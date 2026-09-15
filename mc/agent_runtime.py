@@ -1935,7 +1935,7 @@ class ClaudeRuntime(AgentRuntime):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as fh:
                 for raw_line in fh:
-                    ev = self.parse_event(raw_line)
+                    ev = self.parse_event(_redact_secrets(raw_line))
                     if ev is None:
                         continue
                     ts = (ev.raw or {}).get('timestamp', '')
@@ -3118,7 +3118,7 @@ class GeminiRuntime(AgentRuntime):
             for raw_line in proc.stdout:
                 if session.get('proc') is not proc:
                     break
-                line = raw_line.rstrip('\n\r')
+                line = _redact_secrets(raw_line.rstrip('\n\r'))
                 if not line:
                     continue
 
@@ -3675,6 +3675,25 @@ def _format_tool_activity(name, inp):
     return f'[tool: {name}]'
 
 
+def _redact_secrets(text: str) -> str:
+    """Scrub vault-dispensed secret values from text on its way into Clayrune.
+
+    Applied where provider output first enters (each stream reader's raw line,
+    each transcript line parsed for display) so log_lines, the SSE feed, the
+    agent_log summary and anything Scribe renders all inherit it. Never raises:
+    a redaction failure must not take down a stream reader.
+    """
+    if not text:
+        return text
+    try:
+        from mc.secrets_store import redact  # local import: keep this module leaf-level
+        return redact(text)
+    except Exception as e:
+        from mc.core import _log
+        _log(f"[secrets] redaction skipped: {e}")
+        return text
+
+
 def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                    runtime: 'AgentRuntime') -> None:
     """Generic stdout reader for Mode-A providers. Uses runtime.parse_event()."""
@@ -3708,7 +3727,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
         for raw_line in proc.stdout:
             if session.get('proc') is not proc:
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             ev = runtime.parse_event(line, handle.mc_session_id)

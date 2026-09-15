@@ -3570,7 +3570,7 @@ def _read_agent_stream(proc, session):
             # superseded us — stop writing.
             if not _session_owned_by(session, my_proc):
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _agent_runtime._redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             # Try to parse stream-json output
@@ -3820,7 +3820,7 @@ def _read_agent_stream_b(proc, session):
             obs.heartbeat('stream-reader:b')  # Phase 2 loop observability (1.12)
             if not _session_owned_by(session, my_proc):
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _agent_runtime._redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             try:

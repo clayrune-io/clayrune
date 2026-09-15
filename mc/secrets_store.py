@@ -76,6 +76,7 @@ import re
 import threading
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -660,18 +661,144 @@ def register_dispensed(name: str, value: str) -> None:
         _dispensed[value] = name
 
 
+def _redaction_forms(value: str) -> list[str]:
+    """The value as it appears raw, and as it appears inside a JSON string.
+
+    The stream readers scrub a raw stream-json line before parsing it. A value
+    holding a quote, a backslash or non-ASCII is escaped there, so matching the
+    raw form alone would let exactly those values through.
+    """
+    forms = [value]
+    for ensure_ascii in (False, True):
+        escaped = json.dumps(value, ensure_ascii=ensure_ascii)[1:-1]
+        if escaped not in forms:
+            forms.append(escaped)
+    return forms
+
+
+# ── Cross-process sync ──────────────────────────────────────────────────────
+#
+# with-secret runs as its own process, so the register_dispensed() it triggers
+# fills a table the server never sees. Until this existed the server's
+# redact() had nothing to scrub for the main dispense path: a synthetic secret
+# handed out by with-secret left the server's table at 0 entries (verified
+# 2026-09-15). The audit log is the one record every process shares, so the
+# server reads its 'read' events and registers those values as well.
+#
+# The invariant above still holds: a value is registered only when a read of
+# it was audited at or after the moment it was last set. A rotated-in value
+# nobody has used yet cannot be fingerprinted through the redactor.
+
+_audit_sync_lock = threading.Lock()
+_audit_sync_offset: dict[str, int] = {}  # audit path -> bytes already consumed
+_audit_sync_last_error = ''
+
+
+def _ts_key(ts: Any) -> datetime:
+    """now_iso() drops the fraction when microseconds are 0, so its strings do
+    not sort correctly as text ('...00Z' > '...00.5Z'). Compare as datetimes."""
+    try:
+        return datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def sync_dispensed_from_audit() -> int:
+    """Register values other processes dispensed, per the audit log.
+
+    Returns how many values were newly registered. Reads only the audit bytes
+    added since the last call, so the common case is a single stat(). An
+    absent audit log or store is a no-op: this must never mint a master key on
+    an install that has no vault.
+    """
+    global _audit_sync_last_error
+    ap = audit_path()
+    try:
+        size = ap.stat().st_size
+    except OSError:
+        return 0
+    latest: dict[str, datetime] = {}
+    with _audit_sync_lock:
+        offset = _audit_sync_offset.get(str(ap), 0)
+        if size == offset:
+            return 0
+        if size < offset:
+            offset = 0  # audit log was truncated or replaced
+        try:
+            with open(ap, 'rb') as fh:
+                fh.seek(offset)
+                blob = fh.read(size - offset)
+        except OSError as e:
+            _log(f"[secrets] dispensed sync could not read the audit log: {e}")
+            return 0
+        last_nl = blob.rfind(b'\n')
+        if last_nl < 0:
+            return 0  # a record is mid-write; take it next time
+        _audit_sync_offset[str(ap)] = offset + last_nl + 1
+        for line in blob[:last_nl].decode('utf-8', 'replace').splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or rec.get('event') != 'read':
+                continue
+            name, ts = rec.get('name'), _ts_key(rec.get('ts'))
+            if isinstance(name, str) and (name not in latest or ts > latest[name]):
+                latest[name] = ts
+    if not latest or not store_path().is_file():
+        return 0
+    added = 0
+    with _lock:
+        store = _load_store()
+        for name, ts in latest.items():
+            rec = store['secrets'].get(name)
+            # Deleted since, or a TOTP seed (never meant to be registered; see
+            # generate_totp_code), or rotated after its last audited read.
+            if rec is None or rec.get('kind') == KIND_TOTP:
+                continue
+            if ts < _ts_key(rec.get('updated_at')):
+                continue
+            try:
+                value = _open(name, rec)
+            except Exception as e:
+                msg = f"[secrets] dispensed sync could not open '{name}': {e}"
+                if msg != _audit_sync_last_error:
+                    _log(msg)
+                    _audit_sync_last_error = msg
+                continue
+            with _dispensed_lock:
+                known = value in _dispensed
+            if not known and len(value) >= MIN_REDACTABLE_LEN:
+                register_dispensed(name, value)
+                added += 1
+    return added
+
+
 def redact(text: str) -> str:
     """Replace any dispensed secret value with a named marker.
 
     Call this on anything headed for a transcript, a log, or MEMORY.md.
+
+    Covers values dispensed by THIS process and, through the audit log, by
+    any other process on this machine (with-secret is one). It cannot cover a
+    value that was never audited as read, one shorter than
+    MIN_REDACTABLE_LEN, a TOTP seed or code, or a value an agent transformed
+    (base64, split across lines, URL-encoded).
     """
     if not text:
         return text
+    try:
+        sync_dispensed_from_audit()
+    except Exception as e:
+        # Never let the sync block redacting what this process already knows.
+        _log(f"[secrets] dispensed sync failed: {e}")
     with _dispensed_lock:
         items = sorted(_dispensed.items(), key=lambda kv: len(kv[0]), reverse=True)
     for value, name in items:
-        if value in text:
-            text = text.replace(value, f'[redacted:{name}]')
+        marker = f'[redacted:{name}]'
+        for form in _redaction_forms(value):
+            if form in text:
+                text = text.replace(form, marker)
     return text
 
 
