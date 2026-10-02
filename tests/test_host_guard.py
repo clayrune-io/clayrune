@@ -432,3 +432,40 @@ def test_frontend_callers_of_the_unforced_routes_send_json():
             window = src[i:i + 260]
             assert "application/json" in window, (fname, marker, window)
             i += len(marker)
+
+
+# ── hardening found in security review (Wren) ────────────────────────────────
+
+@pytest.mark.parametrize('raw', ['localhost:\xb2', 'localhost:٣', '[::1]:\xb9'])
+def test_non_ascii_digit_ports_are_refused_not_a_500(client, raw):
+    assert host_guard._split_host(raw) is None
+    r = client.get('/x', headers={'Host': 'localhost:5199', 'Origin': 'http://localhost:\xb2'})
+    assert r.status_code == 200  # GET: Origin is not checked
+    r = client.post('/x', headers={'Host': 'localhost:5199', 'Origin': 'http://localhost:\xb2'}, json={})
+    assert r.status_code == 403
+
+
+def test_keystore_blip_keeps_the_tunnel_hostname(client, provider):
+    assert _get(client, TUNNEL).status_code == 200
+    host_guard._tunnel_at = float('-inf')            # force the next lookup
+    provider.status = lambda: SimpleNamespace(
+        hostname=None, error_code='tunnel_keystore_unavailable')
+    assert _get(client, TUNNEL).status_code == 200   # last good answer kept
+    # a real "not enrolled" (no error code) still drops it
+    provider.status = lambda: SimpleNamespace(hostname=None, error_code=None)
+    host_guard._tunnel_at = float('-inf')
+    assert _get(client, TUNNEL).status_code == 403
+
+
+def test_log_path_is_escaped_so_it_cannot_forge_lines(client, capsys):
+    client.get('/x%0aFAKE', headers={'Host': 'other.example'})
+    client.get('/x\nFAKE [host-guard] refused', headers={'Host': 'other2.example'})
+    out = capsys.readouterr().out
+    assert all(l.startswith('[host-guard]') for l in out.splitlines() if l)
+
+
+def test_varying_the_host_cannot_flood_the_log(client, capsys):
+    for i in range(200):
+        _get(client, f'r{i}.evil.test')
+    out = capsys.readouterr().out
+    assert out.count('[host-guard] refused') == host_guard._LOG_BURST

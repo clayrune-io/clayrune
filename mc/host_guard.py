@@ -28,7 +28,8 @@ Origins: `MC_ALLOWED_ORIGINS` / config.json `allowed_origins` add full origins
 allowed Origin host.
 
 Refusals are 403 JSON that name the setting to change, and are logged
-(rate-limited per distinct value so a flood cannot fill the log).
+(rate-limited per distinct value, and capped per minute overall, so a flood
+cannot fill the log).
 """
 
 import ipaddress
@@ -54,6 +55,7 @@ _SHELL_SCHEMES = frozenset({'tauri', 'capacitor', 'ionic'})
 _TUNNEL_TTL_S = 30.0          # how long a provider hostname lookup is reused
 _TUNNEL_MISS_REFRESH_S = 5.0  # an unknown Host may force a re-lookup this often
 _LOG_SUPPRESS_S = 60.0
+_LOG_BURST = 20               # distinct refusals logged per window, all values together
 
 _get_remote_provider: Callable[[], object] = lambda: None  # wired by server.py
 
@@ -63,6 +65,9 @@ _machine_names: Optional[frozenset] = None
 _tunnel_hosts: frozenset = frozenset()
 _tunnel_at: float = float('-inf')
 _log_seen: dict = {}
+_log_window_at: float = float('-inf')
+_log_window_n = 0
+_log_dropped = 0
 
 
 def wire(*, get_remote_provider_fn):
@@ -102,7 +107,9 @@ def _split_host(value: str):
         return None
     port = None
     if port_s:
-        if not port_s.isdigit() or int(port_s) > 65535:
+        # isascii(): str.isdigit() is True for '²' and Arabic-Indic digits,
+        # and int('²') raises - a 500 plus a traceback per request.
+        if not (port_s.isascii() and port_s.isdigit()) or int(port_s) > 65535:
             return None
         port = int(port_s)
     return host, port
@@ -175,9 +182,15 @@ def _lookup_tunnel_hosts() -> frozenset:
         p = _get_remote_provider()
         if p is None:
             return frozenset()
-        h = getattr(p.status(), 'hostname', None)
+        st = p.status()
+        h = getattr(st, 'hostname', None)
     except Exception:
         return None  # keep whatever we had
+    # The provider reports a read failure as hostname=None plus this code. That
+    # is "can't tell right now", not "not enrolled": keep the last good answer
+    # so a keyring hiccup does not 403 the owner's own remote session.
+    if not h and 'keystore_unavailable' in str(getattr(st, 'error_code', None) or ''):
+        return None
     if not h:
         return frozenset()
     parsed = _split_host(str(h).split('://', 1)[-1].split('/', 1)[0])
@@ -262,16 +275,33 @@ def _origin_allowed(origin: str, req_host: Optional[tuple]) -> bool:
 def _refuse(kind: str, value: str, message: str):
     short = (value or '')[:120]
     key = (kind, short)
+    global _log_window_at, _log_window_n, _log_dropped
     now = _time.monotonic()
+    dropped_note = 0
     with _lock:
         last = _log_seen.get(key)
         quiet = last is not None and now - last < _LOG_SUPPRESS_S
         if not quiet:
-            if len(_log_seen) > 256:
-                _log_seen.clear()
-            _log_seen[key] = now
+            # Per-value suppression alone does not bound the log: a caller that
+            # varies the Host on every request (r1.x.test, r2.x.test, ...) never
+            # repeats a key. Cap the total lines per window as well.
+            if now - _log_window_at >= _LOG_SUPPRESS_S:
+                dropped_note, _log_dropped = _log_dropped, 0
+                _log_window_at, _log_window_n = now, 0
+            if _log_window_n >= _LOG_BURST:
+                _log_dropped += 1
+                quiet = True
+            else:
+                _log_window_n += 1
+                if len(_log_seen) > 256:
+                    _log_seen.clear()
+                _log_seen[key] = now
+    if dropped_note:
+        _log(f"[host-guard] {dropped_note} further refusals not logged last window", flush=True)
     if not quiet:
-        _log(f"[host-guard] refused {request.method} {request.path} - {kind} {short!r} "
+        # !r on the path: request.path is percent-decoded, so %0a in the URL
+        # would otherwise forge extra log lines.
+        _log(f"[host-guard] refused {request.method} {request.path!r} - {kind} {short!r} "
              f"from {request.remote_addr}", flush=True)
     return jsonify({'error': kind, 'message': message}), 403
 
@@ -317,9 +347,13 @@ def check_request():
 
 def _reset_for_tests():
     global _machine_names, _tunnel_hosts, _tunnel_at
+    global _log_window_at, _log_window_n, _log_dropped
     with _lookup_lock:
         _machine_names = None
         _tunnel_hosts = frozenset()
         _tunnel_at = float('-inf')
     with _lock:
         _log_seen.clear()
+        _log_window_at = float('-inf')
+        _log_window_n = 0
+        _log_dropped = 0
