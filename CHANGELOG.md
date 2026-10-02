@@ -1,5 +1,30 @@
 # Clayrune — Changelog
 
+## [2026-11-29] - Host and Origin allowlist for the local server
+
+- New `mc/host_guard.py`, registered as the first `before_request` hook (ahead of
+  the LAN passcode gate). A request is refused with a 403 JSON message unless its
+  `Host` is `localhost`, `*.localhost`, an IP address, this machine's own
+  hostname (and `<name>.local`), the remote-access tunnel hostname, or a name you
+  add.
+- POST/PUT/PATCH/DELETE that carry an `Origin` are refused unless it is
+  same-origin, a loopback origin, an app shell (`tauri://localhost`,
+  `http(s)://tauri.localhost`, `capacitor://localhost`, `ionic://localhost`) or
+  an allowed host. Requests with no `Origin` (curl, agents, server-to-server) are
+  unchanged. With no `Origin`, `Sec-Fetch-Site: cross-site` is also refused.
+- New settings, both optional, comma-separated: `MC_ALLOWED_HOSTS` and
+  `MC_ALLOWED_ORIGINS` (environment), or `allowed_hosts` / `allowed_origins` in
+  `config.json`. The refusal message names the one to change. Restart to apply.
+  See `docs/reference-config-and-features.md`.
+- Routes that parsed their body as JSON whatever the content type
+  (`POST /api/agent/provider/<name>/env`, `DELETE|POST
+  /api/project/<id>/agent/session`, `POST /api/plans/delete`,
+  `POST /api/diag/viewport`, `POST /api/popout/claim|release`) now require
+  `Content-Type: application/json`. The in-app callers already send it.
+- If you reach Clayrune through a reverse proxy or a custom DNS name, add that
+  name to `MC_ALLOWED_HOSTS`.
+- Tests: `tests/test_host_guard.py`.
+
 ## [2026-11-25] - context rollover uses the live first-call floor and measured growth
 
 - Claude's rollover limit now uses the verified first input and dated growth estimates by model, effort, and built-in agent type. The base fallback is 200,000 tokens.

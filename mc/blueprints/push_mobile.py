@@ -1342,7 +1342,7 @@ def api_diag_viewport():
     raw = request.get_data(as_text=False) or b''  # get_json reuses the cached bytes
     if len(raw) > _VIEWPORT_DIAG_MAX_BODY:
         return jsonify({'ok': False, 'error': 'payload_too_large'}), 413
-    body = request.get_json(force=True, silent=True) or {}
+    body = request.get_json(silent=True) or {}
     if not isinstance(body, dict):
         return jsonify({'ok': False, 'error': 'invalid_body'}), 400
     row = dict(body)
