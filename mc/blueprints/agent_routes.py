@@ -6259,6 +6259,29 @@ def _read_agent_stream_b(proc, session):
                     _auto_snapshot_notes_on_turn(session)
                     _emit_coverage_advisory(session)
                     _scan_result_event_for_auth(msg)
+                    # The first result this process emits is an error and the
+                    # process produced no turn: it died on arrival (a `-r` of a
+                    # session whose transcript is gone, measured on claude
+                    # 2.1.289: ONE result event, is_error, num_turns 0, then
+                    # exit 1). That is not a turn boundary. Calling it 'idle'
+                    # made the exit path below read the rc=1 as post-turn
+                    # teardown (the 2026-06-10 fable-5 rule) and record
+                    # 'completed', so the failed-resume recovery never ran and
+                    # the spawner was told the child finished. is_error alone
+                    # is NOT the signal: a later turn's error (turns > 0) is a
+                    # real boundary on a live process and stays 'idle'.
+                    _died_on_arrival = (msg.get('is_error') is True
+                                        and not proc_turns.get('num_turns'))
+                    if _died_on_arrival:
+                        _errs = msg.get('errors')
+                        _why = ('; '.join(str(e) for e in _errs)
+                                if isinstance(_errs, list) and _errs
+                                else str(msg.get('result') or msg.get('subtype') or 'error'))
+                        session['log_lines'].append(
+                            f'[Process failed before producing a turn: {_why[:300]}]')
+                        session['status'] = 'error'
+                        session['last_status_change_time'] = _time.time()
+                        continue
                     # Turn boundary — process stays alive
                     session['status'] = 'idle'
                     session['last_status_change_time'] = _time.time()
