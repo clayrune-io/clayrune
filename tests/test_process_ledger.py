@@ -161,3 +161,17 @@ def test_persist_pid_ledger_never_raises_on_bad_path(monkeypatch):
 def test_should_reap_entry_truth_table(entry, live_image, live_ct, expected):
     import mc.process_ledger as pl
     assert pl._should_reap_entry(entry, live_image, live_ct) is expected
+
+
+# ── pid_matches_identity (shared by the Process Manager's PID-reuse guard) ───
+
+def test_pid_matches_identity_uses_the_reaper_predicate(monkeypatch):
+    import mc.process_ledger as pl
+    live = {'v': ('python.exe', 1000.0)}
+    monkeypatch.setattr(pl, '_proc_identity', lambda pid: live['v'])
+    assert pl.pid_matches_identity(1, 'python.exe', 1001.0) is True
+    assert pl.pid_matches_identity(1, 'python.exe', 1500.0) is False   # recreated
+    assert pl.pid_matches_identity(1, 'chrome.exe', 1000.0) is False   # reused
+    assert pl.pid_matches_identity(1, None, None) is False             # nothing recorded
+    live['v'] = (None, None)
+    assert pl.pid_matches_identity(1, 'python.exe', 1000.0) is False   # unreadable

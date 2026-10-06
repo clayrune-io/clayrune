@@ -110,6 +110,7 @@ async function killTrackedProcess(pid) {
     const res = await fetch(API_BASE + '/api/processes/' + pid + '/kill', { method: 'POST' });
     const data = await res.json();
     if (data.error) showToast(data.error, 4000);
+    else if (data.already_dead) showToast('Process ' + pid + ' had already exited; nothing was killed', 4000);
     else showToast('Process ' + pid + ' killed');
   } catch(e) {
     showToast('Failed to kill process: ' + e.message, 4000);
