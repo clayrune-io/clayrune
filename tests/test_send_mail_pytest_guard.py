@@ -62,27 +62,66 @@ def test_refusal_happens_before_any_credential_or_body_resolution():
         "body-resolution error means the guard did NOT fire first"
 
 
-def test_ledger_line_is_marked_refused(tmp_path):
-    """The sender ledger (~/.clayrune/sent_mail.log) still records the
-    attempt -- just tagged 'refused' instead of 'attempted' -- so an audit of
-    the ledger can tell a blocked test apart from a real send."""
-    import os
-    fake_home = tmp_path / "home"
-    fake_home.mkdir()
-    env = dict(os.environ)
-    env["PYTEST_CURRENT_TEST"] = "tests/test_send_mail_pytest_guard.py::fake"
-    env.pop("MC_LIVE_MAIL_TESTS", None)
-    env["USERPROFILE"] = str(fake_home)  # Path.home() on Windows
-    env["HOME"] = str(fake_home)          # Path.home() on POSIX
+def _run_ledger_probe(env: dict) -> subprocess.CompletedProcess:
     r = subprocess.run(
         [sys.executable, str(_SCRIPT), "--subject", "ledger check", "--body", "x"],
         capture_output=True, text=True, timeout=30, env=env,
     )
     assert r.returncode == 5, r.stderr
-    ledger = fake_home / ".clayrune" / "sent_mail.log"
+    return r
+
+
+def _ledger_env() -> dict:
+    import os
+    env = dict(os.environ)
+    env["PYTEST_CURRENT_TEST"] = "tests/test_send_mail_pytest_guard.py::fake"
+    env.pop("MC_LIVE_MAIL_TESTS", None)
+    return env
+
+
+def test_ledger_line_is_marked_refused(tmp_path):
+    """The sender ledger (sent_mail.log under CLAYRUNE_HOME) still records the
+    attempt -- just tagged 'refused' instead of 'attempted' -- so an audit of
+    the ledger can tell a blocked test apart from a real send."""
+    state = tmp_path / "state"
+    env = _ledger_env()
+    env["CLAYRUNE_HOME"] = str(state)
+    _run_ledger_probe(env)
+    ledger = state / "sent_mail.log"
     assert ledger.exists()
     line = ledger.read_text(encoding="utf-8").strip().splitlines()[-1]
     assert line.endswith("refused"), line
+
+
+def test_ledger_follows_CLAYRUNE_HOME_not_the_real_home(tmp_path):
+    """tests/conftest.py (MC-965) points CLAYRUNE_HOME at a throwaway dir for
+    the whole suite. The ledger used to ignore it and append every test's
+    'refused' row to the operator's real ~/.clayrune/sent_mail.log."""
+    state = tmp_path / "state"
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    env = _ledger_env()
+    env["CLAYRUNE_HOME"] = str(state)
+    env["USERPROFILE"] = str(fake_home)  # Path.home() on Windows
+    env["HOME"] = str(fake_home)          # Path.home() on POSIX
+    _run_ledger_probe(env)
+    assert (state / "sent_mail.log").exists()
+    assert not (fake_home / ".clayrune").exists(),         "ledger row leaked into HOME/.clayrune despite CLAYRUNE_HOME"
+
+
+def test_ledger_defaults_to_home_dot_clayrune_when_CLAYRUNE_HOME_is_unset(tmp_path):
+    """Real (non-test) runs have no CLAYRUNE_HOME: the ledger must stay at
+    ~/.clayrune/sent_mail.log, where the operator's tooling reads it."""
+    fake_home = tmp_path / "home"
+    fake_home.mkdir()
+    env = _ledger_env()
+    env.pop("CLAYRUNE_HOME", None)
+    env["USERPROFILE"] = str(fake_home)
+    env["HOME"] = str(fake_home)
+    _run_ledger_probe(env)
+    ledger = fake_home / ".clayrune" / "sent_mail.log"
+    assert ledger.exists()
+    assert ledger.read_text(encoding="utf-8").strip().splitlines()[-1].endswith("refused")
 
 
 def test_opting_in_with_MC_LIVE_MAIL_TESTS_bypasses_the_guard_but_still_needs_creds():
