@@ -8872,6 +8872,8 @@ def _process_inbox(row):
     import urllib.request
     raw = json.loads(row['payload'])
     payload = raw['payload']
+    # A report that sat in the queue says when it was queued (Quill, 2026-10-07).
+    message = _delegation_wake.delivery_message(payload['message'], row.get('accepted_at'))
     token = row.get('fence_token') or ''
     if not _delivery_store or not token or not _delivery_store.revalidate_claim('inbox', row['event_id'], token):
         raise DeliveryNotHandedOff('inbox claim expired or was fenced before action')
@@ -8891,7 +8893,7 @@ def _process_inbox(row):
         parent = agent_sessions.get(row['parent_session_id'])
         if parent is None:
             return _revive_parent_for_delegation(
-                row['project_id'], row['parent_session_id'], payload['message'],
+                row['project_id'], row['parent_session_id'], message,
                 (load_project(row['project_id']) if callable(load_project) else None) or {})
         if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
             raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
@@ -8911,7 +8913,7 @@ def _process_inbox(row):
             raise DeliveryBlocked('delegation request context is unavailable; explicit recovery required')
         needs_write_ack = parent.get('mode') == 'B'
         with _delegation_app.test_request_context(
-                json={'message': payload['message'],
+                json={'message': message,
                       'session_id': row['parent_session_id'],
                       '_durable_delivery_ack': needs_write_ack}):
             try:
