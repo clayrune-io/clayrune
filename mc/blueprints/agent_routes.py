@@ -6113,6 +6113,8 @@ def _read_agent_stream(proc, session):
                             session['circuit_breaker_tripped'] = False
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
+                if _failed_resume_due(session, proc_turns):
+                    session[_RESUME_HANDOFF_KEY] = True   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
@@ -6125,12 +6127,10 @@ def _read_agent_stream(proc, session):
                     session.pop('_dispatching_followup', None)
 
         # Auto-recover failed resume (Mode A)
-        if (session.get('_resume_id')
-                and session.get('status') == 'error'
-                and not session.get('_resume_recovery_attempted')
-                and _time.time() - session.get('_dispatch_time', 0) < 60
-                and not proc_turns.get('num_turns')):
-            _auto_recover_failed_resume(session)
+        if _failed_resume_due(session, proc_turns):
+            _hand_off_failed_resume(session)
+        else:
+            session.pop(_RESUME_HANDOFF_KEY, None)   # status moved on (e.g. stopped): no hand-off, drop the hold
 
 
 def _read_agent_stream_b(proc, session):
@@ -6425,17 +6425,61 @@ def _read_agent_stream_b(proc, session):
                             session['circuit_breaker_tripped'] = False
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
+                if _failed_resume_due(session, proc_turns):
+                    session[_RESUME_HANDOFF_KEY] = True   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
         # Auto-recover failed resume: if we tried to resume a prior session and
         # it died quickly without producing meaningful output, restart fresh.
-        if (session.get('_resume_id')
+        if _failed_resume_due(session, proc_turns):
+            _hand_off_failed_resume(session)
+        else:
+            session.pop(_RESUME_HANDOFF_KEY, None)   # status moved on (e.g. stopped): no hand-off, drop the hold
+
+
+# A resume that dies before producing a turn is restarted fresh in the SAME
+# session dict (`_auto_recover_failed_resume`): same session id, same
+# `_notify_session`, same durable turn. The flag below says "the process that
+# just exited is being replaced, not finishing" so its exit does not send the
+# spawner a final callback while the replacement is still working. It is set
+# by the reader before `_log_agent_completion`, cleared by
+# `_auto_recover_failed_resume` the moment the replacement is launched, and
+# otherwise settled by `_hand_off_failed_resume`.
+_RESUME_HANDOFF_KEY = '_resume_handoff_pending'
+
+
+def _failed_resume_due(session, proc_turns):
+    """True when the process that just exited was a resume that died quickly
+    without a turn, and the one-shot fresh restart has not been tried."""
+    return bool(session.get('_resume_id')
                 and session.get('status') == 'error'
                 and not session.get('_resume_recovery_attempted')
                 and _time.time() - session.get('_dispatch_time', 0) < 60
-                and not proc_turns.get('num_turns')):
-            _auto_recover_failed_resume(session)
+                and not proc_turns.get('num_turns'))
+
+
+def _hand_off_failed_resume(session):
+    """Run the fresh restart; if it never launched, the failure is final, so
+    deliver the callback that `_maybe_notify_spawner` held back. The restart's
+    own exit sends the real one, once, because the latch was never spent."""
+    try:
+        _auto_recover_failed_resume(session)
+    finally:
+        if session.pop(_RESUME_HANDOFF_KEY, None):
+            last = next((l.strip() for l in reversed(session.get('log_lines') or [])
+                         if (l or '').strip()), '')
+            reason = (last[1:-1] if last.startswith('[Fresh restart also failed')
+                      else 'the project or its folder is unavailable')
+            try:
+                _notify_spawner_unless_jobs_open(
+                    session,
+                    f"[no assistant output — resume of session "
+                    f"{(session.get('_resume_id') or '')[:12]} failed and the fresh "
+                    f"restart did not start: {reason}]")
+            except Exception as e:
+                _log(f"[dispatch] final callback after failed hand-off not sent for "
+                     f"{session.get('session_id', '')[:12]}: {e}")
 
 
 def _auto_recover_failed_resume(session):
@@ -6503,6 +6547,7 @@ def _auto_recover_failed_resume(session):
                 session['last_output_time'] = _time.time()
                 session['last_status_change_time'] = _time.time()
                 session['_resume_id'] = None  # no longer a resume
+                session.pop(_RESUME_HANDOFF_KEY, None)   # fresh process owns the callback now
                 session['guardian_state'] = None
                 session['recovery_attempts'] = 0
                 session['circuit_breaker_tripped'] = False
@@ -6538,6 +6583,7 @@ def _auto_recover_failed_resume(session):
                 session['last_output_time'] = _time.time()
                 session['last_status_change_time'] = _time.time()
                 session['_resume_id'] = None
+                session.pop(_RESUME_HANDOFF_KEY, None)   # fresh process owns the callback now
                 session['guardian_state'] = None
                 session['recovery_attempts'] = 0
                 session['circuit_breaker_tripped'] = False
@@ -8492,6 +8538,15 @@ def _maybe_notify_spawner(session, summary):
         # question (it decides, the child waits). Distinct callback, own
         # dedupe, never touches `_notify_session_sent` -- see mc/question_callback.py.
         _question_callback.notify_spawner_of_question(session, _delivery_store)
+        return
+    if session.get(_RESUME_HANDOFF_KEY):
+        # The process that just exited was a failed resume being replaced by a
+        # fresh one in this same session. Its error is not the outcome of the
+        # work: hold, and let the fresh process's exit (or a failed launch,
+        # `_hand_off_failed_resume`) send the one real callback.
+        _log(f"[notify-spawner] callback held for {session.get('session_id', '')}: "
+             f"resume failed, work handed off to a fresh process in the same session",
+             flush=True)
         return
     notify_sid = (session.get('_notify_session') or '').strip()
     has_spawner = bool(notify_sid) and notify_sid != session.get('session_id')
