@@ -10740,3 +10740,5 @@ html.mc-popout .btn-popout:not(.btn-chat-search) { display: none !important; }
   color: var(--accent); border: 1px solid var(--accent); border-radius: 999px; padding: 1px 8px; }
 .lrn-card-sub { margin: 6px 0 4px; font-size: 13px; }
 .lrn-card-meta { font-size: 11px; color: var(--text-faint); margin-bottom: 12px; }
+/* Paused, not failed: amber rather than the error red. */
+.schedule-card-error.sched-pause-line { color: var(--amber-text); background: var(--amber-dim); }
