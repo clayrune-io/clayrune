@@ -60,6 +60,9 @@ hidden += ['mc.hook_entry', 'steward.fence', 'mc.process_guard']
 # attribution, backlog 40260b57); without it the frozen app degrades to trusting
 # the Origin header, so name it here rather than rely on static analysis.
 hidden += ['psutil']
+# zstandard is imported lazily by mc/agent_runtime.py to read compressed Codex
+# rollouts (.jsonl.zst, openai/codex#54008) on the 3.12 this build uses.
+hidden += collect_submodules('zstandard')
 # py_webauthn (mc/passkeys/ceremony.py) is imported lazily so a build without it
 # degrades to "passkeys unavailable"; name its package so a build that has it
 # bundles every submodule (docs/PASSKEYS_SPEC.md: verify frozen builds).

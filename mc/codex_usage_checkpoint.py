@@ -56,7 +56,8 @@ def _read_boundary(path: Path, native_id: str, boundary: datetime,
     previous_at = None
     found = None
     saw_boundary = False
-    with path.open(encoding='utf-8') as stream:
+    from mc.agent_runtime import open_codex_rollout
+    with open_codex_rollout(path) as stream:
         for raw in stream:
             # Keep prompts/tool bodies out of the projection. Only native metadata
             # and usage records are decoded; no transcript content is retained.
