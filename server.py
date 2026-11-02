@@ -1766,6 +1766,62 @@ def _startup_memory_maintenance():
 # mc/blueprints/agent_routes.py (1.12).
 
 
+# Parent notices for children the restart cut off. Filled by the reconcile
+# below, drained by _deliver_restart_interrupt_notices AFTER the delegation
+# delivery store exists (it is created by start_delegation_delivery, which
+# boots after the reconcile; the store is None while the reconcile runs).
+_restart_interrupt_notices = []
+
+
+def _queue_restart_interrupt_notice(project_id, row):
+    """Remember one flipped row whose spawner should hear about it.
+
+    Skipped: no spawner, a spawner that is the row itself, incognito rows, and
+    workflow steps (trigger_type 'workflow': mc.workflows.adopt_on_startup
+    owns those and decides advance/interrupt itself).
+    """
+    parent = (row.get('spawned_by_session_id') or '').strip()
+    child = (row.get('session_id') or '').strip()
+    if not parent or not child or parent == child:
+        return
+    if row.get('incognito') or row.get('trigger_type') == 'workflow':
+        return
+    _restart_interrupt_notices.append((project_id, parent, dict(row)))
+
+
+def _deliver_restart_interrupt_notices():
+    """Enqueue one spawner notice per queued row through the same durable
+    outbox the live end paths use (_bp_agent._notify_agent_spawner). The event
+    id is the child's turn id, so a repeat enqueue is a no-op. Best-effort:
+    a failure is logged and never breaks boot."""
+    pending = list(_restart_interrupt_notices)
+    _restart_interrupt_notices.clear()
+    for project_id, parent, row in pending:
+        try:
+            sid = row.get('session_id', '')
+            csid = row.get('claude_session_id') or row.get('provider_session_id') or ''
+            summary = (
+                "The Clayrune server restarted while this agent was still working, "
+                "so it was cut off mid-turn. Its work so far is saved; it is not "
+                "running now. To resume it, send it a message: POST "
+                f"/api/project/{project_id}/agent/send with "
+                f'{{"session_id":"{sid}","message":"continue","notify_session":"{parent}"}} '
+                "(naming notify_session asks for a callback when it finishes)."
+                + (f" Native session id: {csid}." if csid else ""))
+            child = {
+                'session_id': sid, 'project_id': project_id,
+                'task': row.get('task', ''), 'status': 'interrupted',
+                'provider': row.get('provider', 'claude'),
+                'agent_model': row.get('agent_model', ''),
+                'character': row.get('character'),
+                '_delegation_turn': row.get('delegation_turn', 1),
+            }
+            _bp_agent._notify_agent_spawner(project_id, parent, child, summary)
+        except Exception as e:
+            _log(f"[reconcile-pending] spawner notice failed for "
+                 f"{row.get('session_id', '')}: {e}")
+
+
 def _reconcile_pending_agent_log_entries():
     """At startup, flip any leftover 'in_progress' agent_log rows to 'interrupted'.
 
@@ -1789,13 +1845,19 @@ def _reconcile_pending_agent_log_entries():
         try:
             log = _load_agent_log(pid)
             changed = False
+            flipped_rows = []
             for e in log:
                 if e.get('status') == 'in_progress':
                     e['status'] = 'interrupted'
                     changed = True
                     flipped_total += 1
+                    flipped_rows.append(e)
             if changed:
                 _save_agent_log(pid, log)
+                # Queue only after the flip is durable, so a row is announced
+                # at most once: the next boot no longer sees it in_progress.
+                for e in flipped_rows:
+                    _queue_restart_interrupt_notice(pid, e)
         except Exception as e:
             _log(f"[reconcile-pending] {pid}: {e}")
     if flipped_total:
@@ -3615,6 +3677,9 @@ def boot(check_port=True):
     # agent-log sweep and never launches a child; stale work is only retried as
     # delivery/parent processing with bounded leases.
     _boot_phase('delegation delivery', _bp_agent.start_delegation_delivery)
+    # Tell each parent that a restart cut off a child it dispatched. Needs the
+    # delivery store the line above creates, hence its own phase after it.
+    _boot_phase('restart interrupt notices', _deliver_restart_interrupt_notices)
     # Workflow run restart adoption (MC-871 spec §Q5, fail-closed): a run whose
     # current step was 'running' when the server went down is checked against
     # the agent_log just reconciled above; confirmed-complete children advance
