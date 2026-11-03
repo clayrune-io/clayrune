@@ -116,3 +116,41 @@ def test_setting_is_saveable_and_defaults_on():
     src = open(settings_routes.__file__, encoding='utf-8').read()
     assert "'browser_read_redact_secrets'" in src
     assert rr.enabled() is True
+
+
+# ── Bearer/Basic: credentials masked, prose kept (Quill, 2026-11-03) ─────────
+import pytest as _pytest  # noqa: E402
+
+from mc import browser_read_redact as _brr  # noqa: E402
+
+_PROSE = [
+    'Basic responsibilities include triage',
+    'Basic\ninternationalization support',
+    'Bearer authentication-is-required',
+    'Basic plan $10/mo',
+    'Pro tier, Basic tier',
+    'our task-management-dashboard',
+]
+_CREDENTIALS = [
+    ('Authorization: Bearer abcdefghijklmnopqrstuvwxyz', 'Authorization: [redacted:token]'),
+    ('Authorization: Basic dXNlcjpwYXNzd29yZA==', 'Authorization: [redacted:token]'),
+    ('Use Bearer abcd1234efgh5678ijkl here', 'Use [redacted:token] here'),
+    ('sk-ant-api03-abcdefghijklmnopqrstuv', '[redacted:token]'),
+    ('ghp_abcdefghijklmnopqrstuvwxyz0123', '[redacted:token]'),
+    ('Basic\nsk-ant-api03-abcdefghijklmnopqrstuv', 'Basic\n[redacted:token]'),
+]
+
+
+@_pytest.mark.parametrize('text', _PROSE)
+def test_bearer_basic_prose_is_not_masked(text):
+    assert _brr.mask(text) == (text, 0)
+
+
+@_pytest.mark.parametrize('text,expected', _CREDENTIALS)
+def test_bearer_basic_credentials_are_masked(text, expected):
+    assert _brr.mask(text) == (expected, 1)
+
+
+def test_desk_connect_pattern_keeps_its_wider_bearer_match():
+    from mc.desk_connect.parameter_schema import TOKEN_PREFIXES
+    assert TOKEN_PREFIXES.search('Bearer authentication-is-required')
