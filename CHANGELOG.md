@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-11-11] - Describe the Claude reset picker without limiting it to 5-hour resets
+
+- Updated the usage popup label and instructions to cover the 5-hour, weekly or Fable resets an account holds. Redemption remains manual in Claude Code; no reset behavior changed.
+
 ## [2026-11-10] - Keep mail-store contention out of shared question handling (MC-1166 unit 7c review)
 
 - Serialized channel selection and ownership admission per question, with factory calls and durable receipt I/O outside the global notification mutex. A stalled mail store no longer blocks unrelated legacy reply polling; concurrent notifications retain one timer and delivery for either channel owner.
