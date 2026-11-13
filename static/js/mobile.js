@@ -618,7 +618,7 @@ function projectRowHTML(p) {
 // the Inbox timeline). Rendered inline at the top of the mobile dashboard from
 // _buildAttentionList; each card carries an Answer / Review / Unblock button that
 // deep-links to the question form / plan card in that chat.
-function _waitingOnYouHTML() {
+function _waitingOnYouHTML(surface) {
   const items = (typeof _buildAttentionList === 'function') ? _buildAttentionList() : [];
   if (!items.length) return '';
   const rows = items.map(it => {
@@ -628,6 +628,8 @@ function _waitingOnYouHTML() {
       <div class="woy-main">
         <div class="woy-project">${esc(it.project)}</div>
         <div class="woy-msg">${esc(it.msg)}</div>
+        ${(it.kind === 'question' || it.kind === 'plan') && window.aipSlotHTML
+          ? window.aipSlotHTML(surface || 'woy', { kind: it.kind, projectId: it.projectId, sessionId: it.sessionId }) : ''}
       </div>
       <button class="woy-act ${filled ? 'woy-primary' : 'woy-ghost'}">${esc(it.action || 'Open')}</button>
     </div>`;
@@ -639,6 +641,9 @@ function _waitingOnYouHTML() {
 }
 
 function _wireWaitingOnYou(col) {
+  // Answer-in-place cards: fill the empty slots from the cached pending map,
+  // and refresh that map (deduped, only when there is something to answer).
+  if (window.aipMountAll && col.querySelector('.aip-slot')) { window.aipMountAll(); window.aipEnsurePending(); }
   col.querySelectorAll('.woy-row').forEach(row => {
     row.addEventListener('click', () => {
       const pid = row.dataset.projectId, sid = row.dataset.sessionId;
@@ -656,13 +661,15 @@ function _wireWaitingOnYou(col) {
 function renderWaitingOnYou() {
   const el = document.getElementById('waiting-on-you');
   if (!el) return;
-  el.innerHTML = _waitingOnYouHTML();
+  if (window.aipFreeze) window.aipFreeze();
+  el.innerHTML = _waitingOnYouHTML('woy-desktop');
   _wireWaitingOnYou(el);
 }
 window.renderWaitingOnYou = renderWaitingOnYou;
 
 function renderMobileChatList(col) {
-  const waiting = _waitingOnYouHTML();
+  if (window.aipFreeze) window.aipFreeze();
+  const waiting = _waitingOnYouHTML('woy-mobile');
   const filtered = filterProjects();
   if (!filtered.length) { col.innerHTML = waiting + '<div class="loading">No projects match filter</div>'; _wireWaitingOnYou(col); return; }
   const rank = p => {

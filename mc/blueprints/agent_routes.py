@@ -99,6 +99,7 @@ from mc import launch_transaction as _launch_transaction
 from mc import delivery_attempt as _delivery_attempt
 from mc.pending_delivery import after_publication, complete_or_defer, delivery_failure_handler, publication_boundary
 from mc.pending_delivery_http import delivery_response
+from mc import answer_guard as _answer_guard
 from mc import workflows as _workflows  # leaf module (no Flask import); see _notify_workflow_step
 from mc import state as _mc_state  # readers write _mc_state._LAST_SYSTEM_STATUS verbatim
 from mc.atomic_json import read_text_with_retry, write_json_atomic
@@ -14362,6 +14363,22 @@ def agent_followup(project_id):
         return jsonify({'error': 'message required'}), 400
     if not session_id:
         return jsonify({'error': 'session_id required'}), 400
+    # Answer-in-place (D3): only the overview sends `expect`. Checked before any
+    # side effect (human-joined mark, habit cue, session revival) so a stale
+    # card delivers nothing and wakes nothing. Chat / email send no `expect`
+    # and skip this entirely.
+    _expect = None
+    if 'expect' in data:
+        _expect = _answer_guard.parse(data.get('expect'))
+        if _expect is None:
+            return jsonify({'error': 'expect must be {kind:"question",question_id} or {kind:"plan"}'}), 400
+        with get_manager(project_id).lock:
+            _cur = agent_sessions.get(session_id)
+            if _cur is not None and _cur.get('project_id') != project_id:
+                _cur = None
+            _stale = _answer_guard.check(_cur, _expect)
+        if _stale:
+            return jsonify({'ok': False, 'stale': True, 'error': _stale}), 409
     if not request.environ.get('clayrune.api_credits_retry'):
         _mark_human_joined(project_id, session_id)   # marks human ownership; no-op for agent callers
     _observe_habit_cue(project_id, session_id, message)
@@ -14511,6 +14528,13 @@ def agent_followup(project_id):
 
         _mail_continuation.guard_session(existing, p)
         _limit_attempt = existing.get('_limit_resume_attempt') if _limit_internal else None
+
+        # Re-check under the lock that clears the gates: two overview answers
+        # racing past the early check cannot both win.
+        if _expect is not None:
+            _stale = _answer_guard.check(existing, _expect)
+            if _stale:
+                return jsonify({'ok': False, 'stale': True, 'error': _stale}), 409
 
         # Clear plan approval / question flags — user has responded
         _mail_continuation.clear_gates(existing)
