@@ -37,12 +37,12 @@ const GOLDEN = 'I answered your AskUserQuestion through the Clayrune UI. The val
   + 'Q: Which database?\nA: Postgres';
 const PLAN_TEXT = '# Plan\n1. Add the table\n2. Write the migration\n3. Backfill';
 
-function entries() {
+function entries(planId = 'pidB1') {
   return [
     { project_id: 'smoke_alpha', session_id: 'sidA', kind: 'question', question_id: 'qa', pending_count: 1, trimmed: false,
       questions: [{ header: 'DB', question: 'Which database?', multiSelect: false,
         options: [{ label: 'Postgres', description: '' }, { label: 'SQLite', description: '' }] }] },
-    { project_id: 'smoke_beta', session_id: 'sidB', kind: 'plan', has_plan_file: true },
+    { project_id: 'smoke_beta', session_id: 'sidB', kind: 'plan', has_plan_file: true, plan_id: planId },
     { project_id: 'smoke_gamma', session_id: 'sidC', kind: 'question', question_id: 'qc', pending_count: 1, trimmed: false,
       questions: [{ header: 'Pick', question: 'Which areas?', multiSelect: true,
         options: [{ label: 'API', description: 'the routes' }, { label: 'UI', description: 'the pages' }] }] },
@@ -69,6 +69,8 @@ async function runOnce(viewport, label) {
   let followupStatus = 200;
   let pendingNow = entries();
   let planFetches = 0;
+  let planFailNext = false;
+  let PLAN_ID = 'pidB1', filePlanId = 'pidB1', planText = PLAN_TEXT;
   let browser, code = 1;
   try {
     browser = await chromium.launch();
@@ -90,9 +92,14 @@ async function runOnce(viewport, label) {
             session_id: 'sidA', claude_session_id: 'csA', state: 'asking', reason: 'question', name: 'Vector',
             task: 'pick a db', age: '1m', provider: 'claude', model: '', character: null, avatar: '' }] }] });
       }
-      if (/\/agent\/plan-file$/.test(path)) { planFetches++; return json({ path: '/p/plan.md', filename: 'plan.md', content: PLAN_TEXT }); }
+      if (/\/agent\/plan-file$/.test(path)) {
+        planFetches++;
+        if (planFailNext) { planFailNext = false; return json({ error: 'file not found' }, 404); }
+        return json({ path: '/p/plan.md', filename: 'plan.md', content: planText, plan_id: filePlanId });
+      }
       if (req.method() === 'POST' && /\/agent\/followup$/.test(path)) {
         posts.push({ path, body: req.postData() || '' });
+        if (followupStatus === 'other409') return json({ ok: false, delivered: false, error: 'allowance exhausted' }, 409);
         if (followupStatus === 409) return json({ ok: false, stale: true, error: 'question is no longer pending' }, 409);
         if (followupStatus === 502) return json({ ok: false, delivered: false, error: 'boom' }, 502);
         return json({ ok: true });
@@ -176,14 +183,32 @@ async function runOnce(viewport, label) {
     // ── plan: no Approve until the text is shown ──────────────────────────
     const beta = page.locator(`${surface} .aip[data-aip-sid="sidB"]`);
     check(await beta.locator('.btn-plan-approve').count() === 0 && planFetches === 0, 'no Approve and no plan fetched before Review', 'Approve present before the plan is shown');
+    // A failed load is shown as a failure, offers no Approve, and is NOT cached.
+    planFailNext = true;
+    await beta.locator('.aip-toggle').click();
+    await beta.locator('.aip-plan-body .aip-err').waitFor({ timeout: 5000 });
+    check(await beta.locator('.btn-plan-approve').count() === 0 && planFetches === 1, 'failed plan load: error shown, no Approve', 'Approve offered after a failed load');
+    await beta.locator('.aip-toggle').click();   // close
+    await beta.locator('.aip-toggle').click();   // reopen -> must refetch
+    await beta.locator('.btn-plan-approve').waitFor({ timeout: 5000 });
+    check(planFetches === 2, 'reopening after a failed load refetches (failure was not cached)', 'plan fetches: ' + planFetches);
+    check(await beta.locator('.plan-card-steps li').count() === 3, 'plan steps rendered before Approve is offered', 'plan steps not rendered');
+
+    // The agent revises the plan: the card is for a different plan now. The old
+    // text must not carry over, so Approve is gone until the new text is shown.
+    PLAN_ID = 'pidB2'; filePlanId = 'pidB2'; planText = PLAN_TEXT + '\n4. Extra step';
+    pendingNow = entries(PLAN_ID);
+    await page.evaluate(() => window.aipEnsurePending(true));
+    await page.waitForFunction((s) => document.querySelector(s + ' .aip[data-aip-sid="sidB"]') && !document.querySelector(s + ' .aip[data-aip-sid="sidB"] .btn-plan-approve'), surface, { timeout: 5000 });
+    ok('a revised plan re-keys the card: old plan text and Approve are gone');
     await beta.locator('.aip-toggle').click();
     await beta.locator('.btn-plan-approve').waitFor({ timeout: 5000 });
-    check(await beta.locator('.plan-card-steps li').count() === 3, 'plan steps rendered before Approve is offered', 'plan steps not rendered');
+    check(planFetches === 3 && await beta.locator('.plan-card-steps li').count() === 4, 'revised plan is fetched and shown before Approve', 'revised plan not shown: fetches ' + planFetches);
     await beta.locator('.btn-plan-approve').click();
     await page.waitForFunction((s) => /Plan approved/.test((document.querySelector(s) || {}).textContent || ''),
       `${surface} .aip[data-aip-sid="sidB"] .aip-status`, { timeout: 5000 });
     const b3 = JSON.parse(posts[posts.length - 1].body);
-    check(b3.message === 'Plan approved, please continue.' && JSON.stringify(b3.expect) === '{"kind":"plan"}' && b3.session_id === 'sidB',
+    check(b3.message === 'Plan approved, please continue.' && JSON.stringify(b3.expect) === '{"kind":"plan","plan_id":"pidB2"}' && b3.session_id === 'sidB',
       'plan approval posts the chat\'s exact message + expect{plan}', 'plan body: ' + JSON.stringify(b3));
     check(await page.evaluate(() => window.__opened) === 0, 'plan controls did not open the chat', 'chat opened from plan controls');
 
@@ -200,6 +225,18 @@ async function runOnce(viewport, label) {
     check(posts.length === before + 1 && JSON.parse(posts[posts.length - 1].body).expect.question_id === 'qa2',
       'the stale click sent expect for the card it showed', 'stale POST body wrong');
     check(await staleCard.locator('button.agent-question-chip').first().isDisabled(), 'stale card inputs disabled', 'stale card still answerable');
+
+    // ── a 409 WITHOUT stale:true (allowance / delivery refusal) is a failed
+    //    delivery, never "Already answered" ──────────────────────────────
+    followupStatus = 'other409';
+    pendingNow = [{ ...entries()[0], question_id: 'qa4', session_id: 'sidA4' }];
+    await page.evaluate(() => window.aipEnsurePending(true));
+    const otherCard = page.locator('.aip[data-aip-sid="sidA4"]').first();
+    await otherCard.waitFor({ timeout: 5000 });
+    await otherCard.locator('.agent-question-chip', { hasText: 'Postgres' }).click();
+    await otherCard.locator('.aip-status.aip-err').waitFor({ timeout: 5000 });
+    check(/Not delivered/.test(await otherCard.locator('.aip-status').innerText()) && !/Already answered/.test(await otherCard.locator('.aip-status').innerText()),
+      'a non-stale 409 shows "Not delivered", not "Already answered"', 'non-stale 409 misreported');
 
     // ── 502 not delivered: inputs come back, error shown, never "Answered" ─
     followupStatus = 502;

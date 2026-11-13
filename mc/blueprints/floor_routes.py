@@ -479,14 +479,6 @@ def name_figure(session_id):
                     'by': (rec or {}).get('by', '')})
 
 
-def _plan_file_exists(s):
-    try:
-        pf = s.get('plan_file')
-        return bool(pf) and Path(pf).is_file()
-    except (OSError, ValueError, TypeError):
-        return False
-
-
 @bp.route('/api/floor/pending')
 def floor_pending():
     """The question / plan each ASKING session is waiting on, trimmed for a card.
@@ -508,7 +500,7 @@ def floor_pending():
         pid = s.get('project_id')
         if not pid:
             continue
-        v = _pending_view.view(s, _plan_file_exists(s))
+        v = _pending_view.view(s)
         if v is None:
             continue
         out.append({'project_id': pid, 'session_id': s.get('session_id'), **v})

@@ -8,7 +8,7 @@ ordinary new message and be delivered to an agent that had already moved on.
 The overview therefore sends `expect` in the body:
 
     {"kind": "question", "question_id": "<hex>"}   # that exact question
-    {"kind": "plan"}                               # a plan approval
+    {"kind": "plan", "plan_id": "<hash>"}          # that exact plan text
 
 and the route refuses with 409 when it is no longer pending. Callers that send
 no `expect` (the chat form, the emailed-question relay) never reach this module
@@ -20,6 +20,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from mc.pending_view import plan_id as _plan_id
+
 KINDS = ('question', 'plan')
 
 
@@ -29,7 +31,10 @@ def parse(raw: Any) -> dict[str, str] | None:
         return None
     kind = raw.get('kind')
     if kind == 'plan':
-        return {'kind': 'plan'}
+        pid = raw.get('plan_id')
+        if isinstance(pid, str) and pid.strip():
+            return {'kind': 'plan', 'plan_id': pid.strip()}
+        return None
     if kind == 'question':
         qid = raw.get('question_id')
         if isinstance(qid, str) and qid.strip():
@@ -42,7 +47,13 @@ def check(session: Any, expect: dict[str, str]) -> str | None:
     if not isinstance(session, dict):
         return 'session is gone'
     if expect['kind'] == 'plan':
-        return None if session.get('waiting_for_plan_approval') else 'plan is no longer awaiting approval'
+        if not session.get('waiting_for_plan_approval'):
+            return 'plan is no longer awaiting approval'
+        # A plan is identified by its text: a revised plan is a different plan,
+        # and approving it needs the text of THAT plan to have been shown.
+        if _plan_id(session) != expect['plan_id']:
+            return 'the plan changed'
+        return None
     if not session.get('waiting_for_question'):
         return 'question is no longer pending'
     pending = session.get('pending_questions')

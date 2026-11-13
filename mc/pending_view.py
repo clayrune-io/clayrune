@@ -16,6 +16,8 @@ yields None (the overview then falls back to "Open").
 """
 from __future__ import annotations
 
+import hashlib
+from pathlib import Path
 from typing import Any
 
 MAX_QUESTIONS = 8
@@ -65,12 +67,31 @@ def _question(q: Any, cut: list) -> dict[str, Any] | None:
             'multiSelect': bool(q.get('multiSelect')), 'options': options}
 
 
-def view(session: Any, plan_file_exists: bool = False) -> dict[str, Any] | None:
+def plan_id_of_text(text: str) -> str:
+    """Identity of a plan's text: a short content hash."""
+    return hashlib.sha1(text.encode('utf-8')).hexdigest()[:16]
+
+
+def plan_id(session: Any) -> str:
+    """Identity of the plan file the session is waiting on, or '' when there is
+    none / it cannot be read. Same text the plan-file endpoint serves, so the id
+    the UI saw with the text equals the id the server checks at approval."""
+    try:
+        pf = session.get('plan_file') if isinstance(session, dict) else None
+        if not pf:
+            return ''
+        return plan_id_of_text(Path(pf).read_text(encoding='utf-8'))
+    except (OSError, ValueError, TypeError):
+        return ''
+
+
+def view(session: Any) -> dict[str, Any] | None:
     """Trimmed pending payload for one asking session, or None."""
     if not isinstance(session, dict):
         return None
     if session.get('waiting_for_plan_approval'):
-        return {'kind': 'plan', 'has_plan_file': bool(plan_file_exists)}
+        pid = plan_id(session)
+        return {'kind': 'plan', 'has_plan_file': bool(pid), 'plan_id': pid}
     if not session.get('waiting_for_question'):
         return None
     pending = session.get('pending_questions')

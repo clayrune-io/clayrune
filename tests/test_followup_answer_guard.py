@@ -6,6 +6,7 @@ fixture shape as test_one_process_per_conversation.py), fake live process.
 """
 import re
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -17,6 +18,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 from mc import answer_guard as ag  # noqa: E402
+from mc import pending_view as pv  # noqa: E402
 
 CSID = '3f6c790f-9ec2-4ded-9793-970a6a2f340b'
 URL = '/api/project/p1/agent/followup'
@@ -62,6 +64,13 @@ def _asking(qid='q1', **kw):
     return _session('a', waiting_for_question=True,
                     pending_questions=[{'question_id': qid, 'questions': [
                         {'question': 'Which?', 'options': [{'label': 'x'}]}]}], **kw)
+
+
+def _plan_session(text='1. a', **kw):
+    d = Path(tempfile.mkdtemp(prefix='aip_plan_'))
+    f = d / 'plan.md'
+    f.write_text(text, encoding='utf-8')
+    return _session('a', waiting_for_plan_approval=True, plan_file=str(f), **kw)
 
 
 def _wait(pred, timeout=3.0):
@@ -119,9 +128,9 @@ def _post(env, sid='a', message='the answer', **extra):
 # ── pure helper ─────────────────────────────────────────────────────────────
 
 def test_parse_accepts_only_the_two_shapes():
-    assert ag.parse({'kind': 'plan'}) == {'kind': 'plan'}
+    assert ag.parse({'kind': 'plan', 'plan_id': ' p1 '}) == {'kind': 'plan', 'plan_id': 'p1'}
     assert ag.parse({'kind': 'question', 'question_id': ' q ', 'x': 1}) == {'kind': 'question', 'question_id': 'q'}
-    for bad in (None, 'plan', [], {}, {'kind': 'question'}, {'kind': 'question', 'question_id': ''},
+    for bad in (None, 'plan', [], {}, {'kind': 'plan'}, {'kind': 'plan', 'plan_id': ''}, {'kind': 'question'}, {'kind': 'question', 'question_id': ''},
                 {'kind': 'question', 'question_id': 5}, {'kind': 'other'}):
         assert ag.parse(bad) is None
 
@@ -133,8 +142,10 @@ def test_check_question_and_plan():
     assert ag.check(_session('a'), q)
     assert ag.check(_session('a', pending_questions=_asking()['pending_questions']), q)  # flag cleared
     assert ag.check(None, q)
-    assert ag.check(_session('a', waiting_for_plan_approval=True), {'kind': 'plan'}) is None
-    assert ag.check(_session('a'), {'kind': 'plan'})
+    plan = _plan_session()
+    assert ag.check(plan, {'kind': 'plan', 'plan_id': pv.plan_id_of_text('1. a')}) is None
+    assert ag.check(plan, {'kind': 'plan', 'plan_id': 'other'})          # a different plan
+    assert ag.check(_session('a'), {'kind': 'plan', 'plan_id': pv.plan_id_of_text('1. a')})
 
 
 # ── with expect ─────────────────────────────────────────────────────────────
@@ -150,9 +161,10 @@ def test_matching_question_expect_is_delivered_and_gates_cleared(env):
 
 
 def test_matching_plan_expect_is_delivered(env):
-    sess = _session('a', waiting_for_plan_approval=True)
+    sess = _plan_session()
     env['sessions']['a'] = sess
-    resp = _post(env, message='Plan approved, please continue.', expect={'kind': 'plan'})
+    resp = _post(env, message='Plan approved, please continue.',
+                 expect={'kind': 'plan', 'plan_id': pv.plan_id_of_text('1. a')})
     assert resp.status_code == 200, resp.get_data(as_text=True)
     assert _wait(lambda: sess['proc'].stdin.written)
     assert sess['waiting_for_plan_approval'] is False
@@ -161,7 +173,7 @@ def test_matching_plan_expect_is_delivered(env):
 @pytest.mark.parametrize('expect,sess_kw', [
     ({'kind': 'question', 'question_id': 'gone'}, {}),                       # wrong qid
     ({'kind': 'question', 'question_id': 'q1'}, {'waiting_for_question': False}),
-    ({'kind': 'plan'}, {}),                                                  # not waiting for a plan
+    ({'kind': 'plan', 'plan_id': 'x'}, {}),                                             # not waiting for a plan
 ])
 def test_stale_expect_is_409_and_nothing_happens(env, expect, sess_kw):
     sess = _asking('q1')
@@ -218,8 +230,8 @@ def test_two_sequential_expect_posts_deliver_exactly_once(env):
 
 
 def test_expect_validation_errors_come_after_the_existing_400s(env):
-    assert _post(env, message='', expect={'kind': 'plan'}).status_code == 400
-    r = env['client'].post(URL, json={'message': 'hi', 'expect': {'kind': 'plan'}})
+    assert _post(env, message='', expect={'kind': 'plan', 'plan_id': 'x'}).status_code == 400
+    r = env['client'].post(URL, json={'message': 'hi', 'expect': {'kind': 'plan', 'plan_id': 'x'}})
     assert r.status_code == 400
 
 
@@ -263,3 +275,86 @@ def test_bytes_written_to_the_agent_are_identical_with_and_without_expect(env):
     assert _wait(lambda: guarded['proc'].stdin.written)
     assert _normalise(plain['proc'].stdin.written) == _normalise(guarded['proc'].stdin.written)
     assert msg in ''.join(plain['proc'].stdin.written).replace('\\n', '\n')
+
+
+# ── review fixes: plan identity, revival, side-effect ordering ──────────────
+
+def test_a_revised_plan_cannot_be_approved_with_the_old_plan_id(env):
+    """The card showed plan v1; the agent has since written v2. Approving with
+    v1's id must be refused and nothing delivered."""
+    sess = _plan_session('1. old')
+    env['sessions']['a'] = sess
+    shown = pv.plan_id_of_text('1. old')
+    Path(sess['plan_file']).write_text('1. new and different', encoding='utf-8')
+    resp = _post(env, message='Plan approved, please continue.', expect={'kind': 'plan', 'plan_id': shown})
+    assert resp.status_code == 409 and resp.get_json()['stale'] is True
+    time.sleep(0.2)
+    assert sess['proc'].stdin.written == [] and sess['waiting_for_plan_approval'] is True
+
+
+def test_plan_without_a_plan_id_is_400(env):
+    env['sessions']['a'] = _plan_session()
+    assert _post(env, expect={'kind': 'plan'}).status_code == 400
+
+
+def test_plan_file_endpoint_id_matches_the_pending_view(env):
+    """The id the UI gets with the text is the id the guard checks."""
+    sess = _plan_session('1. a\n2. b')
+    env['sessions']['a'] = sess
+    env['mp'].setattr(env['ar'], '_is_plan_path', lambda p: True)   # tmp dir is outside the plans dir
+    r = env['client'].get('/api/project/p1/agent/plan-file?session=a')
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert r.get_json()['plan_id'] == pv.view(sess)['plan_id']
+
+
+def test_session_vanishing_after_the_early_check_never_revives(env):
+    """The early check passes, then the session is purged before the revival
+    pre-check: still 409, and _revive_from_agent_log is never reached."""
+    ar = env['ar']
+    env['mp'].setattr(ar, '_revive_from_agent_log', env['no']('revive'))
+    env['mp'].setattr(ar, '_dispatch_agent_internal', env['no']('dispatch'))
+    env['mp'].setattr(ar._answer_guard, 'check', lambda *a, **k: None)
+    resp = _post(env, sid='ghost', expect={'kind': 'question', 'question_id': 'q1'})
+    assert resp.status_code == 409 and resp.get_json()['stale'] is True
+
+
+def _spy_side_effects(env):
+    calls = []
+    ar = env['ar']
+    env['mp'].setattr(ar, '_mark_human_joined', lambda *a, **k: calls.append('joined'))
+    env['mp'].setattr(ar, '_observe_habit_cue', lambda *a, **k: calls.append('cue'))
+    return calls
+
+
+def test_stale_expect_runs_no_human_side_effects(env):
+    calls = _spy_side_effects(env)
+    env['sessions']['a'] = _asking('q1')
+    assert _post(env, expect={'kind': 'question', 'question_id': 'gone'}).status_code == 409
+    assert calls == []
+
+
+def test_lost_locked_recheck_runs_no_human_side_effects(env):
+    """Early check passes, the locked re-check (right before clear_gates) fails."""
+    calls = _spy_side_effects(env)
+    sess = _asking('q1')
+    env['sessions']['a'] = sess
+    n = {'i': 0}
+
+    def flaky(session, expect):
+        n['i'] += 1
+        return None if n['i'] == 1 else 'lost the race'
+    env['mp'].setattr(env['ar']._answer_guard, 'check', flaky)
+    assert _post(env, expect={'kind': 'question', 'question_id': 'q1'}).status_code == 409
+    assert n['i'] == 2 and calls == []
+    assert sess['waiting_for_question'] is True
+
+
+def test_successful_expect_and_plain_followups_still_run_side_effects(env):
+    calls = _spy_side_effects(env)
+    env['sessions']['a'] = _asking('q1')
+    assert _post(env, expect={'kind': 'question', 'question_id': 'q1'}).status_code == 200
+    assert sorted(calls) == ['cue', 'joined']
+    calls.clear()
+    env['sessions']['a'] = _session('a')
+    assert _post(env).status_code == 200
+    assert sorted(calls) == ['cue', 'joined']

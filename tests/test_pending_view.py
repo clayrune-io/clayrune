@@ -74,8 +74,7 @@ def test_caps_are_enforced():
 
 
 def test_plan_entry_and_plan_wins_over_question():
-    assert pv.view({'waiting_for_plan_approval': True}, True) == {'kind': 'plan', 'has_plan_file': True}
-    assert pv.view({'waiting_for_plan_approval': True}) == {'kind': 'plan', 'has_plan_file': False}
+    assert pv.view({'waiting_for_plan_approval': True}) == {'kind': 'plan', 'has_plan_file': False, 'plan_id': ''}
     both = {'waiting_for_plan_approval': True, 'waiting_for_question': True,
             'pending_questions': [_ask()]}
     assert pv.view(both)['kind'] == 'plan'
@@ -83,3 +82,15 @@ def test_plan_entry_and_plan_wins_over_question():
 
 def test_not_waiting_is_none():
     assert pv.view({'pending_questions': [_ask()]}) is None
+
+
+def test_plan_id_follows_the_plan_text(tmp_path):
+    f = tmp_path / 'plan.md'
+    f.write_text('1. a\n2. b', encoding='utf-8')
+    s = {'waiting_for_plan_approval': True, 'plan_file': str(f)}
+    first = pv.view(s)
+    assert first['has_plan_file'] is True and first['plan_id'] == pv.plan_id_of_text('1. a\n2. b')
+    f.write_text('1. a\n2. b\n3. c', encoding='utf-8')
+    assert pv.view(s)['plan_id'] != first['plan_id']
+    f.unlink()
+    assert pv.view(s) == {'kind': 'plan', 'has_plan_file': False, 'plan_id': ''}

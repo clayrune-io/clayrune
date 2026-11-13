@@ -979,6 +979,8 @@ def test_pending_lists_only_asking_sessions(floor, tmp_path):
     assert got['q']['questions'][0]['options'] == [{'label': 'a', 'description': ''},
                                                    {'label': 'b', 'description': ''}]
     assert (got['p']['kind'], got['p']['has_plan_file']) == ('plan', True)
+    from mc.pending_view import plan_id_of_text
+    assert got['p']['plan_id'] == plan_id_of_text('# plan')
 
 
 def test_pending_plan_without_a_file(floor):

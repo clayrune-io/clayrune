@@ -19,7 +19,7 @@
 const _pending = new Map();   // session_id -> entry from /api/floor/pending
 const _nodes = new Map();     // surface|cardKey -> detached-safe DOM node
 const _cards = new Map();     // cardKey -> {status, summary, error, entry, ts}
-const _plans = new Map();     // session_id -> {state:'loading'|'ready'|'error', lines}
+const _plans = new Map();     // session_id|plan_id -> {state:'loading'|'ready'|'error', lines, planId}
 let _inflight = null;
 let _lastFetch = 0;
 let _sig = '';
@@ -31,8 +31,12 @@ const _FRESH_MS = 30000;
 const _esc = (s) => (typeof esc === 'function' ? esc(s) : String(s));
 
 function _cardKey(entry) {
-  return entry.session_id + '|' + (entry.kind === 'plan' ? 'plan' : entry.question_id);
+  return entry.session_id + '|' + (entry.kind === 'plan' ? 'plan:' + (entry.plan_id || '') : entry.question_id);
 }
+
+// A plan's text is cached per plan identity, never per session: a revised plan
+// is a different plan and must be loaded (and shown) again before it can be approved.
+function _planKey(entry) { return entry.session_id + '|' + (entry.plan_id || ''); }
 
 // The chat's own thresholds (conversation.js renderAgentQuestion).
 function _useChips(entry) {
@@ -74,6 +78,8 @@ async function aipEnsurePending(force) {
       // notice has nothing left to show.
       const live = new Set(list.map(_cardKey));
       const now = Date.now();
+      const livePlans = new Set(list.filter(e => e.kind === 'plan').map(_planKey));
+      for (const k of _plans.keys()) if (!livePlans.has(k)) _plans.delete(k);
       for (const [k, c] of _cards) {
         // Still pending well after we answered it: the agent asked again
         // (a revised plan reuses the key), so the old "Answered" is not this card.
@@ -83,7 +89,7 @@ async function aipEnsurePending(force) {
         const keep = (c.status === 'answered' || c.status === 'stale') && now - c.ts < _FRESH_MS;
         if (!live.has(k) && !keep) { _cards.delete(k); _nodes.forEach((_n, nk) => { if (nk.endsWith('|' + k)) _nodes.delete(nk); }); }
       }
-      const sig = JSON.stringify(list.map(e => [e.session_id, e.kind, e.question_id || '']));
+      const sig = JSON.stringify(list.map(e => [e.session_id, e.kind, e.question_id || '', e.plan_id || '']));
       const changed = sig !== _sig;
       _sig = sig;
       return changed;
@@ -238,8 +244,7 @@ function _paint(node) {
 // ── plan ────────────────────────────────────────────────────────────────────
 
 function _paintPlan(node, body, card, busy) {
-  const sid = node.dataset.aipSid;
-  const p = _plans.get(sid);
+  const p = _plans.get(_planKey(node._aipEntry));
   if (!node.classList.contains('aip-open') || !p) { body.textContent = ''; return; }
   if (p.state === 'loading') { body.textContent = 'Loading the plan…'; return; }
   if (p.state === 'error') {
@@ -262,8 +267,10 @@ function _paintPlan(node, body, card, busy) {
 
 async function _loadPlan(node) {
   const sid = node.dataset.aipSid, pid = node.dataset.aipPid;
-  if (_plans.get(sid)) return;
-  _plans.set(sid, { state: 'loading', lines: [] });
+  const entry = node._aipEntry, pk = _planKey(entry);
+  const have = _plans.get(pk);
+  if (have && have.state !== 'error') return;   // a failed load is retried, never kept
+  _plans.set(pk, { state: 'loading', lines: [], planId: '' });
   _paint(node);
   try {
     const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(pid)}/agent/plan-file?session=${encodeURIComponent(sid)}`);
@@ -271,9 +278,13 @@ async function _loadPlan(node) {
     const d = await res.json();
     const content = String(d.content || '');
     if (!content.trim()) throw new Error('empty plan');
-    _plans.set(sid, { state: 'ready', lines: content.split('\n') });
+    // The text on screen must be the plan this card is about. If the plan
+    // changed since the poll, Approve is not offered for it.
+    if (!d.plan_id || d.plan_id !== entry.plan_id) throw new Error('plan changed');
+    _plans.set(pk, { state: 'ready', lines: content.split('\n'), planId: d.plan_id });
   } catch (_) {
-    _plans.set(sid, { state: 'error', lines: [] });
+    _plans.set(pk, { state: 'error', lines: [], planId: '' });
+    aipEnsurePending(true);
   }
   document.querySelectorAll(`.aip[data-aip-sid="${sid}"]`).forEach(_paint);
 }
@@ -344,7 +355,15 @@ async function _send(root, answers) {
   if (cur && cur.status !== 'error') return;   // double click / already done
   const isPlan = entry.kind === 'plan';
   const message = isPlan ? window.PLAN_APPROVED_MESSAGE : window.buildQuestionAnswerMessage(answers);
-  const expect = isPlan ? { kind: 'plan' } : { kind: 'question', question_id: entry.question_id };
+  let expect;
+  if (isPlan) {
+    // Only the plan whose text was loaded and shown can be approved.
+    const shown = _plans.get(_planKey(entry));
+    if (!shown || shown.state !== 'ready' || !shown.planId) return;
+    expect = { kind: 'plan', plan_id: shown.planId };
+  } else {
+    expect = { kind: 'question', question_id: entry.question_id };
+  }
   _setCard(key, { status: 'sending', entry, error: '' });
   let res;
   try {
@@ -358,16 +377,17 @@ async function _send(root, answers) {
     _afterAnswered(entry);
     return;
   }
-  if (res.status === 409) {
+  // Only the guard's own refusal ({stale:true}) means "already answered". The
+  // route has other 409s (allowance refusal, delivery refusal) that happen
+  // AFTER the gates were cleared; those are a failed delivery, not a stale card.
+  let body = null;
+  try { body = await res.json(); } catch (_) {}
+  if (res.status === 409 && body && body.stale === true) {
     _setCard(key, { status: 'stale' });
     _afterAnswered(entry, true);
     return;
   }
-  let delivered = true;
-  try { delivered = (await res.json()).delivered !== false; } catch (_) {}
-  _setCard(key, { status: 'error', error: delivered
-    ? `Could not send (HTTP ${res.status}). Try again or open the chat.`
-    : 'Not delivered — open the chat.' });
+  _setCard(key, { status: 'error', error: 'Not delivered — open the chat.' });
 }
 
 // Same client-side bookkeeping the chat does when it answers, so the rest of
