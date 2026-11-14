@@ -8,6 +8,40 @@ from typing import Callable
 from mc import project_sync
 
 
+def _rewrite(raw: str, base: str, wt: Path) -> str:
+    local = str(wt).replace('\\', '/')
+    out = raw
+    for source, target in ((base, local), (base.replace('/', '\\\\'),
+                                          local.replace('/', '\\\\'))):
+        # Prefer an already-local path to its shorter main-tree prefix.
+        # Reusing a checkout must not nest its worktree path repeatedly.
+        out = re.sub(re.escape(target) + '|' + re.escape(source),
+                     lambda match: target, out)
+    return out
+
+
+def _protect_existing(wt: Path, raw: str, base: str, log: Callable[[str], None]) -> None:
+    """Hide an already-retargeted tracked config, but only when retargeting is
+    its sole difference from the index. Any other edit stays visible. Never
+    raises: on failure the file is left dirty, not hidden."""
+    try:
+        ok, entry = project_sync.git_run(str(wt), ['ls-files', '-v', '--', '.mcp.json'])
+        if not ok or not entry or entry.upper().startswith('S '):
+            return
+        ok, blob = project_sync.git_run(str(wt), ['show', ':.mcp.json'])
+        if not ok:
+            return
+        want = _rewrite(blob, base, wt).replace('\r\n', '\n').strip()
+        if want != raw.replace('\r\n', '\n').strip():
+            return
+        ok, msg = project_sync.git_run(str(wt), [
+            'update-index', '--skip-worktree', '--', '.mcp.json'])
+        if not ok:
+            log(f'[worktree] cannot protect existing MCP config: {msg}')
+    except Exception as exc:
+        log(f'[worktree] existing MCP config protection skipped: {exc}')
+
+
 def retarget_mcp(project: dict, wt: Path, *, log: Callable[[str], None]) -> bool:
     """Retarget the runtime copy, protecting tracked configs in THIS index only.
 
@@ -24,15 +58,9 @@ def retarget_mcp(project: dict, wt: Path, *, log: Callable[[str], None]) -> bool
         if not project.get('project_path'):
             raise ValueError('missing project path')
         raw = path.read_text(encoding='utf-8')
-        local = str(wt).replace('\\', '/')
-        out = raw
-        for source, target in ((base, local), (base.replace('/', '\\\\'),
-                                              local.replace('/', '\\\\'))):
-            # Prefer an already-local path to its shorter main-tree prefix.
-            # Reusing a checkout must not nest its worktree path repeatedly.
-            out = re.sub(re.escape(target) + '|' + re.escape(source),
-                         lambda match: target, out)
+        out = _rewrite(raw, base, wt)
         if out == raw:
+            _protect_existing(wt, raw, base, log)
             return True
         ok, entry = project_sync.git_run(str(wt), ['ls-files', '-v', '--', '.mcp.json'])
         if not ok:

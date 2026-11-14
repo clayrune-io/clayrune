@@ -174,3 +174,41 @@ def test_merge_back_logs_dirty_and_skipped_outcomes(repo, outcome):
     status, detail = w.merge_back(project, 'logtest')
     assert status == outcome, detail
     assert any(f'merge-back logtest {outcome}:' in line and detail in line for line in logs)
+
+
+def legacy_tree(root, project, name, extra=''):
+    """A pre-fix worktree: path already rewritten on disk, no skip-worktree."""
+    ok, path = w.create(project, name, isolated=True)
+    assert ok, path
+    wt = Path(path)
+    base = root.as_posix()
+    raw = (wt / '.mcp.json').read_text(encoding='utf-8')
+    (wt / '.mcp.json').write_text(mcp._rewrite(raw, base, wt) + extra, encoding='utf-8')
+    assert git(wt, 'status', '--porcelain') != b''
+    assert git(wt, 'ls-files', '-v', '--', '.mcp.json').startswith(b'H ')
+    return wt
+
+
+def test_existing_retargeted_tree_gets_skip_worktree(repo):
+    root, project, _ = repo
+    config(root)
+    wt = legacy_tree(root, project, 'legacy')
+    local = (wt / '.mcp.json').read_bytes()
+    assert w.create(project, 'legacy') == (True, str(wt))
+    assert git(wt, 'ls-files', '-v', '--', '.mcp.json').startswith(b'S ')
+    assert git(wt, 'status', '--porcelain') == b''
+    assert (wt / '.mcp.json').read_bytes() == local
+    # Idempotent on an already-protected tree.
+    assert w.create(project, 'legacy') == (True, str(wt))
+    assert git(wt, 'ls-files', '-v', '--', '.mcp.json').startswith(b'S ')
+
+
+def test_existing_retargeted_tree_with_other_edit_stays_visible(repo):
+    root, project, _ = repo
+    config(root)
+    wt = legacy_tree(root, project, 'legacyedit', extra='genuine edit\n')
+    before = (wt / '.mcp.json').read_bytes()
+    assert w.create(project, 'legacyedit') == (True, str(wt))
+    assert git(wt, 'ls-files', '-v', '--', '.mcp.json').startswith(b'H ')
+    assert git(wt, 'status', '--porcelain') != b''
+    assert (wt / '.mcp.json').read_bytes() == before
