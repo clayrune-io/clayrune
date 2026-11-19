@@ -245,6 +245,29 @@ def test_os_process_running_out_of_the_package_dir_blocks(tmp_path, state_file):
     assert box.updater_calls() == []
 
 
+def test_chrome_native_host_still_blocks_but_is_named_with_the_way_out(tmp_path, state_file):
+    """Claude in Chrome's helper runs the CLI's own exe for as long as Chrome
+    is open. It must keep blocking (npm cannot replace a running exe on
+    Windows), but the row has to say what it is and what to do, and it must
+    survive the three-reason cut even behind other holders."""
+    pkg = tmp_path / 'npm' / 'node_modules' / '@anthropic-ai' / 'claude-code' / 'bin'
+    pkg.mkdir(parents=True)
+    exe = pkg / 'claude'
+    exe.write_text('x')
+    box = Box('2.1.325', '2.1.328', bumps_to='2.1.328')
+    live = [{'pid': 17680, 'name': 'claude.exe', 'exe': str(pkg / 'claude.exe'), 'cmdline': 'claude.exe'},
+            {'pid': 5152, 'name': 'claude.exe', 'exe': str(pkg / 'claude.exe'),
+             'cmdline': '"%s" "--chrome-native-host"' % (pkg / 'claude.exe')}]
+    out = _run([FakeRT('claude', exe)], box, listing=lambda: live,
+               in_use=lambda n: ['session a (running)', 'session b (running)'])
+    assert out['checked'] == {'claude': 'skipped_in_use'}
+    assert box.updater_calls() == []
+    text = cli_update.provider_summary('claude')['text']
+    assert 'pid 5152 (Claude in Chrome helper)' in text
+    assert 'Quit Chrome' in text
+    assert 'pid 17680 (claude.exe)' in cli_update.snapshot()['claude']['in_use_by']
+
+
 def test_skipped_in_use_retries_after_an_hour_others_wait_a_day(npm_gemini, state_file):
     box = Box('0.50.0', '0.60.0', bumps_to='0.60.0')
     rts = [FakeRT('gemini', npm_gemini)]
