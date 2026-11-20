@@ -165,6 +165,7 @@ import mc.background_tasks as _bg_tasks  # MC-958 background-job wake tracking (
 import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child reports shown on the parent
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
 import mc.delegation_wake_absent as _delegation_wake_absent  # status-blocked reports of a parent gone from memory
+import mc.delegation_parent_project as _delegation_parent_project  # callback to a parent in another project
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
@@ -9773,6 +9774,25 @@ def _process_inbox(row):
         raise DeliveryUncertain(f'parent revival delivery failed: {exc}') from exc
 
 
+def _child_spawner_of_record(child_sid, project_id):
+    """The child's IMMUTABLE dispatcher, strictly: live `_spawned_by`, else the
+    newest log row's `dispatched_by_session_id`. Unlike `_durable_spawner_of_record`
+    it never falls back to the re-armable `spawned_by_session_id`: this value
+    authorizes a cross-project wake, so '' (unknown) must stay unknown."""
+    try:
+        live = agent_sessions.get(child_sid)
+        if live is not None:
+            return (live.get('_spawned_by') or '').strip()
+        rows = [e for e in _load_agent_log(project_id) if e.get('session_id') == child_sid]
+        if not rows:
+            return ''
+        newest = sorted(rows, key=lambda e: e.get('ts', ''))[-1]
+        return (newest.get('dispatched_by_session_id') or '').strip()
+    except Exception as e:
+        _log(f"[delegation-delivery] spawner-of-record lookup for {child_sid} failed: {e}")
+        return ''
+
+
 def _process_inbox_locked(row):
     """Process an accepted receipt through the guarded parent handoff.
 
@@ -9786,9 +9806,15 @@ def _process_inbox_locked(row):
     token = row.get('fence_token') or ''
     if not store or not token or not store.revalidate_claim('inbox', row['event_id'], token):
         raise DeliveryNotHandedOff('inbox claim expired or was fenced before action')
+    # The row's project is the CHILD's. A parent that dispatched the child from
+    # another project is handed off under ITS project (lock + followup route);
+    # any other cross-project parent keeps the row's project and is blocked
+    # below. See mc/delegation_parent_project.py.
+    parent_project = _delegation_parent_project.delivery_project(
+        row, payload, agent_sessions, _child_spawner_of_record)
     # Revalidate before and after waiting for the manager lock. The second
     # fenced check closes the expired-lease/stale-sender window.
-    manager = get_manager(row['project_id'])
+    manager = get_manager(parent_project)
     with manager.lock:
         if not store.revalidate_claim('inbox', row['event_id'], token):
             raise DeliveryNotHandedOff('inbox claim expired while waiting for parent lock')
@@ -9812,7 +9838,7 @@ def _process_inbox_locked(row):
                 row['project_id'], row['parent_session_id'], payload['message'],
                 (load_project(row['project_id']) if callable(load_project) else None) or {},
                 from_session_id=from_child)
-        if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
+        if parent.get('project_id') != parent_project or parent.get('incognito'):
             raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
         if parent.get('status') == 'running':
             raise DeliveryDeferred('parent is busy; completion remains pending')
@@ -9843,7 +9869,7 @@ def _process_inbox_locked(row):
             request.environ['clayrune.defer_delivery_ack'] = True
             try:
                 response = _delegation_app.make_response(
-                    agent_followup(row['project_id']))
+                    agent_followup(parent_project))
             except Exception as exc:
                 # The provider call may have happened before the exception was
                 # observed; it is never safe to replay this action implicitly.

@@ -1,0 +1,145 @@
+"""A callback to a parent living in ANOTHER project must be delivered (2026-11-20).
+
+Tobin 8b7efddb0940 (mission_control) was dispatched by Dave 806a6d997103
+(clayrune_website). The delivery row carries the CHILD's project, and
+_process_inbox_locked compared the live parent's project against it, so the
+completion was parked `blocked` ("parent identity/privacy state changed") on the
+first attempt, with no retry and nothing shown to the parent.
+
+The guard also stops a dispatch from naming an arbitrary foreign session in
+`notify_session`, so cross-project delivery is allowed only to the child's
+immutable spawner-of-record. These tests pin both halves: the real parent is
+woken under ITS project; a session that merely got named is still refused.
+"""
+import threading
+
+import pytest
+from flask import Flask, jsonify
+
+from mc.blueprints import agent_routes as ar
+from mc.delegation_delivery import DeliveryBlocked, DeliveryStore
+from mc import delegation_parent_project as dpp
+
+CHILD_PROJECT = 'mission_control'
+PARENT_PROJECT = 'clayrune_website'
+
+
+class Rig:
+    """Store + a fake session table; records which project each hop used."""
+
+    def __init__(self, tmp_path, monkeypatch, *, parent_project=PARENT_PROJECT,
+                 child_spawned_by='parent', child_live=True, parent_incognito=False,
+                 log_rows=None):
+        self.store = DeliveryStore(tmp_path / 'delivery.sqlite3')
+        payload = {'event_id': 'child:turn:1', 'child_session_id': 'child', 'who': 'Tobin',
+                   'status': 'idle', 'task': 't', 'summary': 's', 'provider': 'claude',
+                   'model': '', 'message': 'hello parent'}
+        self.store.enqueue('child:turn:1', CHILD_PROJECT, 'parent', payload)
+        self.store.accept('child:turn:1', CHILD_PROJECT, 'parent', payload)
+        self.row = self.store.claim_inbox()
+        assert self.row is not None
+        self.managers = []
+        self.followups = []
+        sessions = {'parent': {'session_id': 'parent', 'project_id': parent_project,
+                               'status': 'idle', 'provider': 'claude', 'agent_model': 'sonnet',
+                               'incognito': parent_incognito}}
+        if child_live:
+            sessions['child'] = {'session_id': 'child', 'project_id': CHILD_PROJECT,
+                                 '_spawned_by': child_spawned_by, '_notify_session': 'parent'}
+        lock = threading.RLock()
+
+        def get_manager(pid):
+            self.managers.append(pid)
+            return type('M', (), {'lock': lock})()
+
+        def followup(pid):
+            self.followups.append(pid)
+            return jsonify({'session_id': 'parent'})
+
+        monkeypatch.setattr(ar, '_delivery_store', self.store)
+        monkeypatch.setattr(ar, '_delegation_app', Flask('cross-project'))
+        monkeypatch.setattr(ar, 'get_manager', get_manager)
+        monkeypatch.setattr(ar, 'agent_sessions', sessions)
+        monkeypatch.setattr(ar, '_model_quota_blocked', lambda *a: '')
+        monkeypatch.setattr(ar, 'agent_followup', followup)
+        monkeypatch.setattr(ar, '_load_agent_log',
+                            lambda pid: list(log_rows or []) if pid == CHILD_PROJECT else [])
+
+    def deliver(self):
+        return ar._process_inbox(self.row)
+
+
+def test_parent_that_dispatched_the_child_is_woken_under_its_own_project(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch)
+    result = rig.deliver()
+    assert rig.followups == [PARENT_PROJECT]
+    assert set(rig.managers) == {PARENT_PROJECT}  # never the child's lock: no cross-lock nesting
+    assert result['parent_session_id'] == 'parent'
+
+
+def test_spawner_is_read_from_the_log_when_the_child_is_no_longer_live(tmp_path, monkeypatch):
+    rows = [{'session_id': 'child', 'ts': '1', 'dispatched_by_session_id': 'parent'}]
+    rig = Rig(tmp_path, monkeypatch, child_live=False, log_rows=rows)
+    rig.deliver()
+    assert rig.followups == [PARENT_PROJECT]
+
+
+def test_a_foreign_session_that_was_only_named_is_still_blocked(tmp_path, monkeypatch):
+    """notify_session in a body can name any session; only the dispatcher counts."""
+    rig = Rig(tmp_path, monkeypatch, child_spawned_by='somebody-else')
+    with pytest.raises(DeliveryBlocked):
+        rig.deliver()
+    assert rig.followups == []
+
+
+def test_unknown_spawner_is_blocked_not_assumed(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch, child_live=False, log_rows=[])
+    with pytest.raises(DeliveryBlocked):
+        rig.deliver()
+    assert rig.followups == []
+
+
+def test_legacy_re_armable_field_does_not_authorize_a_cross_project_wake(tmp_path, monkeypatch):
+    """spawned_by_session_id is overwritten by any send with notify_session (MC-970)."""
+    rows = [{'session_id': 'child', 'ts': '1', 'spawned_by_session_id': 'parent',
+             'trigger_type': 'dispatch'}]
+    rig = Rig(tmp_path, monkeypatch, child_live=False, log_rows=rows)
+    with pytest.raises(DeliveryBlocked):
+        rig.deliver()
+    assert rig.followups == []
+
+
+def test_incognito_cross_project_parent_is_still_blocked(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch, parent_incognito=True)
+    with pytest.raises(DeliveryBlocked):
+        rig.deliver()
+    assert rig.followups == []
+
+
+def test_same_project_parent_is_unchanged(tmp_path, monkeypatch):
+    rig = Rig(tmp_path, monkeypatch, parent_project=CHILD_PROJECT, child_spawned_by='')
+    rig.deliver()
+    assert rig.followups == [CHILD_PROJECT]
+    assert set(rig.managers) == {CHILD_PROJECT}
+
+
+# ── the pure resolver, without Flask ──────────────────────────────────────────
+
+ROW = {'project_id': 'a', 'parent_session_id': 'p', 'event_id': 'c:turn:2'}
+
+
+def test_resolver_returns_the_row_project_for_a_parent_not_in_memory():
+    assert dpp.delivery_project(ROW, {}, {}, lambda *_: 'p') == 'a'
+
+
+def test_resolver_derives_the_child_id_from_the_event_id_when_the_payload_has_none():
+    asked = []
+    sessions = {'p': {'project_id': 'b'}}
+    out = dpp.delivery_project(ROW, {}, sessions, lambda c, proj: asked.append((c, proj)) or 'p')
+    assert out == 'b' and asked == [('c', 'a')]
+
+
+def test_resolver_does_not_consult_the_spawner_when_the_projects_match():
+    def boom(*_):
+        raise AssertionError('same-project delivery must not look up the spawner')
+    assert dpp.delivery_project(ROW, {}, {'p': {'project_id': 'a'}}, boom) == 'a'
