@@ -10507,9 +10507,12 @@ class OpenCodeRuntime(AgentRuntime):
             cmd.extend(['--model', model])
         # No positional message → opencode reads `full` from stdin instead.
         try:
+            from mc import mcp_bridge_opencode
+            env = os.environ.copy()
+            env.update(mcp_bridge_opencode.automations_off_env(env))
             r = subprocess.run(
                 cmd, input=full, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                cwd=cwd or str(Path.home()),
+                cwd=cwd or str(Path.home()), env=env,
                 text=True, encoding='utf-8', errors='replace',
                 timeout=180, creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
             )
