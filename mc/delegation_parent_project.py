@@ -31,19 +31,30 @@ def child_session_id(row: Mapping[str, Any], payload: Mapping[str, Any]) -> str:
 
 def delivery_project(row: Mapping[str, Any], payload: Mapping[str, Any],
                      sessions: Mapping[str, Any],
-                     spawner_of_record: Callable[[str, str], str]) -> str:
+                     spawner_of_record: Callable[[str, str], str],
+                     durable_parent_project: Callable[[str, str], str] = lambda *_: '') -> str:
     """Project to run the parent handoff under (its manager lock and its
     followup route).
 
     `spawner_of_record(child_sid, child_project)` returns the child's immutable
-    dispatcher ('' when unknown). It is only consulted when a LIVE parent sits
-    in a different project than the row; a parent that is not in memory keeps
-    the row's project (the revive path has no cross-project lookup)."""
+    dispatcher ('' when unknown). It is consulted when a LIVE parent sits in a
+    different project than the row, and when a parent that is not in memory
+    might be revived from another project's log.
+
+    A parent not in memory keeps the row's project unless it is provably the
+    child's spawner AND `durable_parent_project(parent_sid, home)` names the
+    one other project whose agent log holds it. After a restart every
+    cross-project parent is out of memory, so the revive ran under the child's
+    project, found no log row there and parked `no durable identity record`
+    (2026-11-23). '' from either lookup keeps the row's project."""
     home = row['project_id']
     parent_sid = row['parent_session_id']
     parent = sessions.get(parent_sid)
     if parent is None:
-        return home
+        spawner = spawner_of_record(child_session_id(row, payload), home)
+        if not spawner or spawner != parent_sid:
+            return home
+        return durable_parent_project(parent_sid, home) or home
     parent_project = parent.get('project_id') or home
     if parent_project == home:
         return home

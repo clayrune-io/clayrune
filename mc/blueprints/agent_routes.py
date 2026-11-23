@@ -9793,6 +9793,29 @@ def _child_spawner_of_record(child_sid, project_id):
         return ''
 
 
+def _durable_parent_project(parent_sid, home_project):
+    """The single OTHER project whose agent log holds `parent_sid`, else ''.
+
+    For a parent that is not in memory: a revive reads the parent's own
+    project's log. Ambiguous (two logs hold it) or not found -> '' so the
+    delivery stays under the row's project and blocks as before."""
+    found = set()
+    try:
+        for log_file in Path(DATA_DIR).glob('*_agent_log.json'):
+            pid = log_file.name[:-len('_agent_log.json')]
+            if pid == home_project:
+                continue
+            try:
+                if any(e.get('session_id') == parent_sid for e in _load_agent_log(pid)):
+                    found.add(pid)
+            except Exception as e:
+                _log(f"[delegation-delivery] parent lookup in {pid} failed: {e}")
+    except Exception as e:
+        _log(f"[delegation-delivery] durable parent project lookup failed: {e}")
+        return ''
+    return next(iter(found)) if len(found) == 1 else ''
+
+
 def _process_inbox_locked(row):
     """Process an accepted receipt through the guarded parent handoff.
 
@@ -9811,7 +9834,8 @@ def _process_inbox_locked(row):
     # any other cross-project parent keeps the row's project and is blocked
     # below. See mc/delegation_parent_project.py.
     parent_project = _delegation_parent_project.delivery_project(
-        row, payload, agent_sessions, _child_spawner_of_record)
+        row, payload, agent_sessions, _child_spawner_of_record,
+        _durable_parent_project)
     # Revalidate before and after waiting for the manager lock. The second
     # fenced check closes the expired-lease/stale-sender window.
     manager = get_manager(parent_project)
@@ -9835,8 +9859,8 @@ def _process_inbox_locked(row):
                       or row['event_id'].rsplit(':turn:', 1)[0])
         if parent is None:
             return _revive_parent_for_delegation(
-                row['project_id'], row['parent_session_id'], payload['message'],
-                (load_project(row['project_id']) if callable(load_project) else None) or {},
+                parent_project, row['parent_session_id'], payload['message'],
+                (load_project(parent_project) if callable(load_project) else None) or {},
                 from_session_id=from_child)
         if parent.get('project_id') != parent_project or parent.get('incognito'):
             raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')

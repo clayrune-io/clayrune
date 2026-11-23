@@ -143,3 +143,64 @@ def test_resolver_does_not_consult_the_spawner_when_the_projects_match():
     def boom(*_):
         raise AssertionError('same-project delivery must not look up the spawner')
     assert dpp.delivery_project(ROW, {}, {'p': {'project_id': 'a'}}, boom) == 'a'
+
+
+# ── a parent that is NOT in memory (every cross-project parent after a restart) ─
+
+def _cold_rig(tmp_path, monkeypatch, *, spawner='parent', logs=None):
+    """Child in CHILD_PROJECT, parent absent from memory, `logs` = {project: rows}."""
+    rig = Rig(tmp_path, monkeypatch, child_live=False,
+              log_rows=[{'session_id': 'child', 'ts': '1', 'dispatched_by_session_id': spawner}])
+    logs = logs if logs is not None else {PARENT_PROJECT: [{'session_id': 'parent', 'ts': '1'}]}
+    for pid in logs:
+        (tmp_path / f'{pid}_agent_log.json').write_text('[]')
+    monkeypatch.setattr(ar, 'DATA_DIR', tmp_path)
+    monkeypatch.setattr(ar, '_load_agent_log', lambda pid: (
+        [{'session_id': 'child', 'ts': '1', 'dispatched_by_session_id': spawner}]
+        if pid == CHILD_PROJECT else list(logs.get(pid, []))))
+    ar.agent_sessions.pop('parent', None)
+    revived = []
+    monkeypatch.setattr(ar, '_revive_parent_for_delegation',
+                        lambda pid, sid, msg, p, from_session_id='':
+                        revived.append(pid) or {'revived': True, 'parent_session_id': sid})
+    return rig, revived
+
+
+def test_parent_not_in_memory_is_revived_under_the_project_whose_log_holds_it(tmp_path, monkeypatch):
+    rig, revived = _cold_rig(tmp_path, monkeypatch)
+    rig.deliver()
+    assert revived == [PARENT_PROJECT]
+    assert set(rig.managers) == {PARENT_PROJECT}
+
+
+def test_cold_parent_that_was_only_named_is_not_looked_up(tmp_path, monkeypatch):
+    rig, revived = _cold_rig(tmp_path, monkeypatch, spawner='somebody-else')
+    rig.deliver()
+    assert revived == [CHILD_PROJECT]  # old behaviour: revive under the row's project, which blocks
+
+
+def test_cold_parent_with_unknown_spawner_stays_under_the_row_project(tmp_path, monkeypatch):
+    rig, revived = _cold_rig(tmp_path, monkeypatch, spawner='')
+    rig.deliver()
+    assert revived == [CHILD_PROJECT]
+
+
+def test_cold_parent_found_in_two_projects_is_ambiguous_and_stays_put(tmp_path, monkeypatch):
+    row = [{'session_id': 'parent', 'ts': '1'}]
+    rig, revived = _cold_rig(tmp_path, monkeypatch, logs={PARENT_PROJECT: row, 'other': row})
+    rig.deliver()
+    assert revived == [CHILD_PROJECT]
+
+
+def test_cold_parent_in_no_log_stays_under_the_row_project(tmp_path, monkeypatch):
+    rig, revived = _cold_rig(tmp_path, monkeypatch, logs={PARENT_PROJECT: []})
+    rig.deliver()
+    assert revived == [CHILD_PROJECT]
+
+
+def test_resolver_cold_parent_needs_spawner_proof_before_the_durable_lookup():
+    def boom(*_):
+        raise AssertionError('no durable lookup without spawner proof')
+    assert dpp.delivery_project(ROW, {}, {}, lambda *_: 'someone', boom) == 'a'
+    assert dpp.delivery_project(ROW, {}, {}, lambda *_: '', boom) == 'a'
+    assert dpp.delivery_project(ROW, {}, {}, lambda *_: 'p', lambda sid, home: 'b') == 'b'
