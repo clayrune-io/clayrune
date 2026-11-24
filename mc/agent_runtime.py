@@ -4349,8 +4349,10 @@ class GeminiRuntime(AgentRuntime):
         except Exception:
             pass
         return ('not_logged_in', None,
-                'Not signed in. Set GEMINI_API_KEY in Provider Settings, or '
-                'click "Launch terminal login" to sign in with Google.')
+                'Not signed in. Set GEMINI_API_KEY in Provider Settings. It '
+                'needs a paid key from Google AI Studio, billed by Google. '
+                'A Google sign-in only works with a Gemini Code Assist '
+                'Standard or Enterprise license.')
 
     def health_check(self) -> HealthStatus:
         bin_path = self.resolve_binary()
