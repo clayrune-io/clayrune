@@ -118,6 +118,23 @@ class TestGeminiRuntime:
         assert 'Launch terminal login' not in err
         assert '—' not in err
 
+    def test_auth_error_translation_leads_with_paid_api_key(self):
+        # explain_exit_error's auth branch must match the not-signed-in
+        # message: no Google OAuth promise, no "Launch terminal login"
+        # button (removed 2026-09-22).
+        msg = self.rt.explain_exit_error(1, 'Error: not authenticated')
+        assert msg.startswith("Gemini isn't signed in. Set GEMINI_API_KEY")
+        assert 'paid' in msg and 'Google AI Studio' in msg
+        assert 'Standard or Enterprise' in msg
+        assert 'Launch terminal login' not in msg
+        assert '—' not in msg
+
+    def test_oauth_rejected_message_has_no_em_dash(self):
+        msg = self.rt.explain_exit_error(
+            1, self.rt._OAUTH_REJECTED_PATTERNS[0])
+        assert msg.startswith('Google rejected this Gemini sign-in')
+        assert '—' not in msg
+
     def test_capabilities_session_resume(self):
         # gemini CLI supports --resume, so this should be True
         caps = self.rt.capabilities()
