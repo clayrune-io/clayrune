@@ -175,7 +175,8 @@ def _read_json_or_empty(path: Path) -> dict[str, Any]:
 # ── Server CRUD — global scope ───────────────────────────────────────────────
 
 def _read_global_servers(*, strict: bool = False) -> dict[str, Any]:
-    data = read_strict(GLOBAL_CLAUDE_JSON) if strict else read_lenient(GLOBAL_CLAUDE_JSON)
+    data = (read_strict(GLOBAL_CLAUDE_JSON, refuse_empty=True) if strict
+            else read_lenient(GLOBAL_CLAUDE_JSON))
     servers = data.get('mcpServers')
     return servers if isinstance(servers, dict) else {}
 
@@ -190,7 +191,7 @@ def _write_global_servers(mutate) -> None:
     JSON object: an unreadable file is not an empty one.
     """
     with _global_write_lock:
-        data = read_strict(GLOBAL_CLAUDE_JSON)
+        data = read_strict(GLOBAL_CLAUDE_JSON, refuse_empty=True)
         servers = data.get('mcpServers')
         if not isinstance(servers, dict):
             servers = {}

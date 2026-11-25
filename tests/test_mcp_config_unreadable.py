@@ -119,13 +119,59 @@ def test_a_read_error_such_as_a_sharing_violation_is_refused_and_unchanged(env, 
     assert env.glob_cfg.read_bytes() == before
 
 
-@pytest.mark.parametrize('content', [None, b'', b'  \n', b'\xef\xbb\xbf'])
-def test_an_absent_or_empty_file_is_still_empty_and_the_write_creates_it(env, content):
+@pytest.fixture
+def no_wait(monkeypatch):
+    from mc import mcp_config_file
+    monkeypatch.setattr(mcp_config_file, 'EMPTY_RETRY_WAIT', 0)
+
+
+def test_an_absent_file_is_still_empty_and_the_write_creates_it(env):
     from mc import mcp
-    if content is not None:
-        _put(env.glob_cfg, content)
+    assert not env.glob_cfg.exists()
     mcp.write_server('new', 'stdio', CFG, 'global')
     assert set(json.loads(env.glob_cfg.read_text(encoding='utf-8'))['mcpServers']) == {'new'}
+
+
+@pytest.mark.parametrize('content', [b'', b'  \n', b'\xef\xbb\xbf'])
+def test_an_empty_global_file_is_refused_and_left_untouched(env, no_wait, content):
+    from mc import mcp
+    from mc.mcp_config_file import McpConfigUnreadable
+    before = _put(env.glob_cfg, content)
+    with pytest.raises(McpConfigUnreadable):
+        mcp.write_server('new', 'stdio', CFG, 'global')
+    assert env.glob_cfg.read_bytes() == before
+    assert _leftovers(env.glob_cfg) == []
+
+
+def test_an_empty_global_file_is_refused_by_the_strict_precheck_too(env, no_wait):
+    from mc import mcp
+    from mc.mcp_config_file import McpConfigUnreadable
+    _put(env.glob_cfg, b'')
+    with pytest.raises(McpConfigUnreadable):
+        mcp._read_global_servers(strict=True)
+
+
+def test_an_empty_read_that_fills_on_retry_succeeds_and_keeps_other_keys(env, monkeypatch):
+    from mc import mcp, mcp_config_file
+    _put(env.glob_cfg, b'')
+    healthy = json.dumps(HEALTHY)
+
+    def fill(_seconds):
+        env.glob_cfg.write_text(healthy, encoding='utf-8')
+    monkeypatch.setattr(mcp_config_file.time, 'sleep', fill)
+    mcp.write_server('new', 'stdio', CFG, 'global')
+    doc = json.loads(env.glob_cfg.read_text(encoding='utf-8'))
+    assert doc['oauthAccount'] == OTHER['oauthAccount'] and doc['numStartups'] == 7
+    assert set(doc['mcpServers']) == {'old', 'new'}
+
+
+def test_an_empty_project_file_still_reads_as_empty_default_behaviour_unchanged(env, no_wait):
+    from mc import mcp
+    from mc.mcp_config_file import read_strict
+    proj = env.glob_cfg.parent / 'emptyproj'
+    proj.mkdir()
+    _put(mcp.project_mcp_path(str(proj)), b'')
+    assert read_strict(mcp.project_mcp_path(str(proj))) == {}
 
 
 def test_delete_on_an_unreadable_file_is_refused_not_reported_as_not_found(env):

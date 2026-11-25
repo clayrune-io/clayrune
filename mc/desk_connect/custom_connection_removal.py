@@ -21,6 +21,7 @@ from mc.desk_connect import custom_npm_artifact as npm
 from mc.desk_connect import custom_package_manifest as manifests
 from mc.desk_connect import remote_mcp_observed as observed
 from mc.desk_connect.mcp_errors import ActivationError
+from mc.mcp_config_file import read_strict
 
 _PROJECT = re.compile(r'^[A-Za-z0-9_.-]{1,120}$')
 _cleanup_lock = threading.Lock()
@@ -96,7 +97,11 @@ def remove(scope: str, project_id: str | None, name: str) -> dict:
                 raise ActivationError('The connection has no saved project folder.', 'project_no_path', 409)
             config = mcp.project_mcp_path(path)
         try:
-            document = json.loads(config.read_text(encoding='utf-8'))
+            if scope == 'global':
+                # An empty global file is a half-written one: refuse rather than treat as {}.
+                document = read_strict(config, refuse_empty=True)
+            else:
+                document = json.loads(config.read_text(encoding='utf-8'))
         except FileNotFoundError:
             document = {}
         if not isinstance(document, dict) or not isinstance(document.get('mcpServers', {}), dict):
