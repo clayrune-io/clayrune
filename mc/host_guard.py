@@ -325,8 +325,11 @@ def check_request():
     if request.method not in _STATE_CHANGING:
         return None
 
-    origin = request.headers.get('Origin')
-    if origin is not None:
+    # An empty Origin value is no origin: a browser sends a real one or the literal
+    # 'null', never an empty string, so it can only come from a non-browser client
+    # (which this guard does not try to stop). It falls through to Sec-Fetch-Site.
+    origin = (request.headers.get('Origin') or '').strip()
+    if origin:
         if not _origin_allowed(origin, req_host):
             return _refuse(
                 'origin_not_allowed', origin,

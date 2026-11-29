@@ -259,6 +259,15 @@ def test_no_origin_is_allowed(client):
     assert _post(client, '127.0.0.1:5199').status_code == 200
 
 
+def test_empty_origin_is_treated_as_no_origin(client):
+    # A browser never sends an empty Origin; only a non-browser client does.
+    assert _post(client, 'localhost:5199', Origin='').status_code == 200
+    # ...and it does not dodge the cross-site metadata check.
+    r = _post(client, 'localhost:5199', Origin='', **{'Sec-Fetch-Site': 'cross-site'})
+    assert r.status_code == 403
+    assert r.get_json()['error'] == 'cross_site_request'
+
+
 def test_foreign_origin_on_get_is_allowed(client):
     # Deliberate: a foreign-Origin GET is a CORS read whose response the browser
     # already cannot expose (add_cors_headers never reflects it), and a
@@ -413,13 +422,13 @@ def test_popout_and_diag_text_plain_body_is_not_parsed(real):
 def test_frontend_callers_of_the_unforced_routes_send_json():
     # The routes above no longer accept text/plain, so every static caller must
     # declare application/json (Blob type for sendBeacon).
+    # mobile.js posts the viewport diag with fetch now, so only fetch is pinned.
     static = PROJECT_ROOT / 'static' / 'js'
     # (file, text that opens the request, how many times it must appear)
     expect = [
         ('agent-log.js', "'/api/plans/delete', {", 2),
         ('provider-auth.js', "/env`, {", 1),
         ('resume-preview.js', "/agent/session`, {", 1),
-        ('mobile.js', "sendBeacon('/api/diag/viewport', new Blob([payload], { type: 'application/json' })", 1),
         ('mobile.js', "fetch('/api/diag/viewport', {", 1),
         ('modal-manager.js', "async function _popoutSlot", 1),
         ('modal-manager.js', "new Blob([JSON.stringify({ session_id: sid })], { type: 'application/json' })", 1),
