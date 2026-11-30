@@ -10109,8 +10109,8 @@ class OpenCodeRuntime(AgentRuntime):
     MODEL_CHOICES = [
         ('anthropic/claude-sonnet-5', 'Claude Sonnet 5'),
         ('anthropic/claude-opus-5', 'Claude Opus 5'),
-        ('openai/gpt-5', 'GPT-5'),
-        ('google/gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('openai/gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('google/gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
@@ -10550,8 +10550,8 @@ class GooseRuntime(AgentRuntime):
     MODEL_CHOICES = [
         ('claude-sonnet-5', 'Claude Sonnet 5'),
         ('claude-opus-5', 'Claude Opus 5'),
-        ('gpt-5', 'GPT-5'),
-        ('gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
@@ -10927,8 +10927,8 @@ class AiderRuntime(AgentRuntime):
         ('sonnet', 'Claude Sonnet (alias)'),
         ('opus', 'Claude Opus (alias)'),
         ('haiku', 'Claude Haiku (alias)'),
-        ('gpt-5', 'GPT-5'),
-        ('gemini/gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('gemini/gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
