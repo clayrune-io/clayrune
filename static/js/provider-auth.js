@@ -307,7 +307,9 @@ async function settingsClaudeAuthCheck() {
 // click "Launch terminal login" to complete the browser flow.
 const PROVIDER_AUTH_KEYS = {
   gemini:   'GEMINI_API_KEY',
-  codex:    'OPENAI_API_KEY',
+  // codex exec ignores a bare OPENAI_API_KEY (live-verified, see
+  // CodexRuntime._codex_auth_state); only CODEX_API_KEY is sent as bearer auth.
+  codex:    'CODEX_API_KEY',
   aider:    'OPENAI_API_KEY',
   opencode: 'OPENCODE_API_KEY',
   goose:    'OPENAI_API_KEY',

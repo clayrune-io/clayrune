@@ -2592,6 +2592,17 @@ def _hydrate_provider_env_into_os() -> None:
                 _provider_env_scope.note_saved(_provider, k, v)
             if k and v is not None and k not in os.environ:
                 os.environ[k] = str(v)
+            # Legacy: the Codex Settings field used to save OPENAI_API_KEY,
+            # which `codex exec` never sends as bearer auth (see
+            # CodexRuntime._codex_auth_state). Offer a value saved under the
+            # codex provider as CODEX_API_KEY too, unless one is already set.
+            # In-memory only: provider_env.json is left as the user saved it,
+            # and OPENAI_API_KEY still reaches Aider/Goose unchanged.
+            if (_provider == 'codex' and k == 'OPENAI_API_KEY' and v
+                    and not os.environ.get('CODEX_API_KEY')
+                    and not any(isinstance(o, dict) and o.get('CODEX_API_KEY')
+                                for o in data.values())):
+                os.environ['CODEX_API_KEY'] = str(v)
 
 
 # _hydrate_provider_env_into_os() is called from wire() — the module-level
