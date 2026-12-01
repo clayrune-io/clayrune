@@ -1,0 +1,147 @@
+"""Perform a single element action on an attended browser target."""
+from __future__ import annotations
+
+import json
+import re
+
+from flask import Blueprint
+
+from mc import browser_page_controls as pc
+from mc.blueprints import browser_routes as br
+from mc.blueprints.browser_screenshot_routes import capture_to_file
+from mc.browser_control_dom import HELPERS
+
+bp = Blueprint('browser_act_routes', __name__)
+
+_ACTIONS = {'click', 'fill', 'select', 'check', 'uncheck', 'focus', 'scroll_into_view', 'hover'}
+_VALUE_ACTIONS = {'fill', 'select'}
+_ACTION_ERRORS = {
+    'stale_ref': ('the element ref is stale; refresh the element map', 409),
+    'not_visible': ('the element has no visible box', 404),
+    'not_actionable': ('the element does not support this action', 422),
+    'disabled': ('the element is disabled', 409),
+    'option_not_found': ('no enabled option matched the value or label', 404),
+    'option_ambiguous': ('more than one enabled option matched; use a unique value', 409),
+    'input_cancelled': ('the page cancelled the input event', 409),
+    'value_rejected': ('the element did not accept the requested value', 422),
+    'not_checked': ('the element did not reach the requested checked state', 409),
+    'hover_blocked': ('the element is outside the viewport or covered', 409),
+}
+
+_ACT_JS = r"""(args => {
+    __HELPERS__
+    const {ref, selector, action, value} = args;
+    const selected = ref === null ? query(selector) : {element:refs.elements.get(ref)};
+    const el = selected.element;
+    if (!el?.isConnected) return {error:selected.error || (ref === null ? 'selector_not_found' : 'stale_ref')};
+    if (!rendered(el)) return {error:'not_visible'};
+    if (disabled(el) && !['scroll_into_view', 'hover'].includes(action)) return {error:'disabled'};
+    const previous_value = valueOf(el);
+
+    const changed = () => {
+        el.dispatchEvent(new Event('input', {bubbles:true, composed:true}));
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+    };
+
+    if (action === 'select') {
+        if (!(el instanceof HTMLSelectElement)) return {error:'not_actionable'};
+        const options = Array.from(el.options).filter(option => !option.matches(':disabled'));
+        const byValue = options.filter(option => option.value === value);
+        const matches = byValue.length ? byValue : options.filter(option => option.label === value);
+        if (!matches.length) return {error:'option_not_found'};
+        if (matches.length > 1) return {error:'option_ambiguous'};
+        el.selectedIndex = matches[0].index;
+        changed();
+    } else if (action === 'fill') {
+        const input = el instanceof HTMLInputElement && ![
+            'hidden', 'file', 'checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'image'
+        ].includes(el.type);
+        const textarea = el instanceof HTMLTextAreaElement;
+        if ((!input && !textarea && !el.isContentEditable) || el.readOnly) return {error:'not_actionable'};
+        el.focus();
+        const inputType = value ? 'insertReplacementText' : 'deleteContentBackward';
+        const detail = {bubbles:true, composed:true, inputType, data:value || null};
+        if (!el.dispatchEvent(new InputEvent('beforeinput', {...detail, cancelable:true}))) {
+            return {error:'input_cancelled'};
+        }
+        if (input || textarea) {
+            const prototype = input ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+            const old = el.value;
+            Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, value);
+            if (value && !el.value) {
+                Object.getOwnPropertyDescriptor(prototype, 'value').set.call(el, old);
+                return {error:'value_rejected'};
+            }
+        } else {
+            el.textContent = value;
+        }
+        el.dispatchEvent(new InputEvent('input', detail));
+        el.dispatchEvent(new Event('change', {bubbles:true}));
+    } else if (action === 'check' || action === 'uncheck') {
+        const native = el instanceof HTMLInputElement && el.type === 'checkbox';
+        const aria = el.getAttribute('role') === 'checkbox';
+        if (!native && !aria) return {error:'not_actionable'};
+        const checked = () => native ? el.checked : el.getAttribute('aria-checked') === 'true';
+        const wanted = action === 'check';
+        if (checked() !== wanted) el.click();
+        if (checked() !== wanted) return {error:'not_checked'};
+    } else if (action === 'click') {
+        if (typeof el.click !== 'function') return {error:'not_actionable'};
+        el.click();
+    } else if (action === 'focus') {
+        if (typeof el.focus !== 'function') return {error:'not_actionable'};
+        el.focus();
+        if (document.activeElement !== el) return {error:'not_actionable'};
+    } else if (action === 'scroll_into_view') {
+        el.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'});
+    } else if (action === 'hover') {
+        const box = bounds(el);
+        if (!onScreen(box)) return {error:'hover_blocked'};
+        const x = (Math.max(0, box.x) + Math.min(viewport.width, box.x + box.w)) / 2;
+        const y = (Math.max(0, box.y) + Math.min(viewport.height, box.y + box.h)) / 2;
+        const hit = document.elementFromPoint(x + viewport.offsetLeft, y + viewport.offsetTop);
+        if (!el.contains(hit)) return {error:'hover_blocked'};
+        return {previous_value, value:previous_value, point:{x,y}};
+    }
+    return {previous_value, value:valueOf(el)};
+})(__ARGS__)"""
+
+
+@bp.post('/api/browser/act')
+@pc.page_endpoint('act')
+def browser_act(conn, pane, sid, data):
+    action = data.get('action')
+    if not isinstance(action, str) or action not in _ACTIONS:
+        raise pc.PageError('bad_request', 'action must be one of ' + ', '.join(sorted(_ACTIONS)), 400)
+    ref, selector = data.get('ref'), data.get('selector')
+    if (ref is None) == (selector is None):
+        raise pc.PageError('bad_request', 'provide exactly one of ref or selector', 400)
+    if ref is not None and (not isinstance(ref, str) or re.fullmatch(r'[0-9a-f-]{1,64}', ref) is None):
+        raise pc.PageError('bad_request', 'ref must come from an element map', 400)
+    value, screenshot = data.get('value'), data.get('screenshot', False)
+    if not isinstance(screenshot, bool):
+        raise pc.PageError('bad_request', 'screenshot must be a boolean', 400)
+    if action in _VALUE_ACTIONS and (not isinstance(value, str) or len(value) > 16384):
+        raise pc.PageError('bad_request', 'fill and select require a string value up to 16384 characters', 400)
+    args = {'ref': ref, 'selector': selector, 'action': action,
+            'value': value if action in _VALUE_ACTIONS else None}
+    page = pc.frame(conn)
+    script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
+    result = pc.evaluate(conn, page, script)
+    if result.get('error') in _ACTION_ERRORS:
+        detail, status = _ACTION_ERRORS[result['error']]
+        raise pc.PageError(result['error'], detail, status)
+    if action == 'hover':
+        pc.assert_same_document(page, pc.frame(conn))
+        conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **result.pop('point')})
+    final = pc.frame(conn)
+    body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
+            'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
+    if screenshot:
+        try:
+            body['screenshot'] = capture_to_file(conn, pane, sid)
+        except Exception as exc:
+            error = pc.cdp_error(exc, 'screenshot')
+            br._log(f'[browser] post-action screenshot failed session={sid}: {error.kind}', flush=True)
+            body['screenshot_error'] = pc.error_body(error, 'screenshot')
+    return body

@@ -92,6 +92,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
+from mc.browser_cdp_requests import ReaderRequests
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
@@ -1690,6 +1691,7 @@ def _run_cdp(session):
         return
     port = session['port']       # None for a pipe session (no TCP endpoint at all)
     _id = [100]
+    requests = ReaderRequests(session, _active_session_id, _guard_set_ua)
 
     def _next_id():
         _id[0] += 1
@@ -1758,14 +1760,7 @@ def _run_cdp(session):
         session['file_chooser'] = None
         session['file_chooser_seq'] = 0
 
-        def send(method, params=None, session_id=None):
-            m = {'id': _next_id(), 'method': method, 'params': params or {}}
-            if session_id:
-                m['sessionId'] = session_id
-            elif method == 'Network.setUserAgentOverride':
-                _guard_set_ua(session, params)
-            ws.send(json.dumps(m))
-            return m['id']
+        send = requests.sender(ws, _next_id)
 
         def start_screencast(session_id=None):
             # The caps only DOWNSCALE an oversized frame; they must stay at
@@ -1900,6 +1895,8 @@ def _run_cdp(session):
                     try:
                         if method == '_auth_trace':
                             _auth_diagnostics.control(session, params['trace'], params['on'], send)
+                        elif method == '_page_call':
+                            requests.dispatch(params['request'], send)
                         elif method == '_activate_tab':
                             _activate_tab_cmd(session, params.get('target_id'), send)
                         elif method == '_close_tab':
@@ -1949,7 +1946,7 @@ def _run_cdp(session):
                 except Exception as e:
                     session['error'] = f'send failed: {e}'
             # Mobile frame narrower/wider than the page (see browser_frame_guard).
-            heal = _frame_guard.due(session, _active_session_id(session), _time.monotonic())
+            heal = None if requests.capturing() else _frame_guard.due(session, _active_session_id(session), _time.monotonic())
             if heal:
                 try:
                     for m_, p_ in _frame_guard.heal_commands(session, heal):
@@ -1982,6 +1979,8 @@ def _run_cdp(session):
                 msg = json.loads(raw)
             except Exception:
                 continue
+            if not isinstance(msg, dict) or requests.resolve(msg):
+                continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
             trace = session.get('auth_trace')
@@ -2008,7 +2007,7 @@ def _run_cdp(session):
                 # else it repaints the new tab's strip with the old tab's
                 # pixels for one frame). Ack it either way; Chromium expects
                 # one per frame regardless of whether we display it.
-                if msg_sid == _active_session_id(session):
+                if msg_sid == _active_session_id(session) and not requests.capturing():
                     session['frame'] = p.get('data')
                     # CDP reports the frame's TRUE viewport in CSS px. It is NOT
                     # VIEW_W x VIEW_H: Emulation.setDeviceMetricsOverride does not
@@ -2223,6 +2222,7 @@ def _run_cdp(session):
         session['status'] = 'error'
         session['error'] = str(e)
     finally:
+        requests.close()
         _auth_diagnostics.session_ended(session)
         # If we fell out of the loop for any reason other than an explicit
         # /stop, make it observable — never leave status 'running' with a dead

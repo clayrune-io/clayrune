@@ -175,14 +175,18 @@ def browser_closed(pane: dict) -> None:
             _log(f'[browser-agent-tab] browser-close cleanup failed: {type(e).__name__}', flush=True)
 
 
+def get_tab(sid: str) -> AgentTab | None:
+    with _lock:
+        return _tabs.get(sid)
+
+
 def route(operation: str, data: dict):
     """None for a browser session; a Flask response for an agent-tab handle."""
     from flask import jsonify
     sid = data.get('session_id')
     if not isinstance(sid, str) or not sid.startswith('agent-tab-'):
         return None
-    with _lock:
-        tab = _tabs.get(sid)
+    tab = get_tab(sid)
     if tab is None or (operation != 'stop' and not tab.running()):
         if tab is not None and tab.pane.get('status') != 'running':
             browser_closed(tab.pane)

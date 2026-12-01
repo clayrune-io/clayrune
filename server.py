@@ -3306,6 +3306,12 @@ app.register_blueprint(_bp_browser_input_timing.bp)
 # Element picker for the pane (human-only; own module, reads via the same envelope).
 from mc.blueprints import browser_pick_routes as _bp_browser_pick  # noqa: E402
 app.register_blueprint(_bp_browser_pick.bp)
+from mc.blueprints import browser_screenshot_routes as _bp_browser_screenshot  # noqa: E402
+app.register_blueprint(_bp_browser_screenshot.bp)
+from mc.blueprints import browser_elements_routes as _bp_browser_elements  # noqa: E402
+app.register_blueprint(_bp_browser_elements.bp)
+from mc.blueprints import browser_act_routes as _bp_browser_act  # noqa: E402
+app.register_blueprint(_bp_browser_act.bp)
 # Agent reads of a saved profile: the human-only policy route + the laundered read-digest.
 from mc.blueprints import browser_agent_read_routes as _bp_browser_agent_read  # noqa: E402
 app.register_blueprint(_bp_browser_agent_read.bp)

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Browser pane screenshots and element controls for agents
+
+- Agents in manual chats can save PNGs of a pane or agent-owned tab, map visible controls to click coordinates, and act on an element by ref or CSS selector. Selecting a dropdown option fires the page's input and change handlers.
+- Screenshot and element data carry untrusted-content warnings. The new routes require a server-attributed manual chat. Unattended sessions use the existing filtered browser digest.
+
 ## [2026-12-01] - Same-provider model tier fallback
 
 - Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. Chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance, including when you send another message in a running Claude chat after it hits its model limit.

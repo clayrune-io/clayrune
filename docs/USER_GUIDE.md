@@ -1669,6 +1669,16 @@ chevron returns to chat while keeping the browser running. During typing the
 pane keeps its full height, so the soft keyboard can cover the bottom toolbar;
 the top-bar X remains available.
 
+### Let an agent see and use the browser pane
+
+In a manual chat, ask the agent to take a browser pane screenshot, read a
+chart, or find and operate a visible control. The agent can open the saved PNG,
+list the page's links and form controls, and target a control directly. For
+example, it can select a graph's time range by its option label and take a
+second screenshot after the graph updates. The PNG stays in Clayrune's uploads.
+The agent treats page pictures, text and labels as third-party data. Scheduled,
+steward and agent-dispatched sessions keep the filtered browser read policy.
+
 ### Measure browser-pane typing delay on a phone
 
 Optional diagnostics start off. To collect timings from your phone, add
