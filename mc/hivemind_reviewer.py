@@ -403,6 +403,9 @@ def launch_reviewer(api: Any, manifest: dict, project: dict, candidate: Candidat
                 character_snapshot=snapshot, work_type='review',
                 worker_provider=cfg.get('worker_provider') or '',
                 previously_defined=bool(cfg.get('reviewer_character_known')))
+            tier_record = worker.tier_preflight(assignment['provider'], assignment['model'])
+            if tier_record:
+                assignment['model'] = tier_record['to']
             snapshot = deepcopy(snapshot)
             runtime = agent_runtime.get_runtime(assignment['provider'])
             if runtime is None:
@@ -460,6 +463,7 @@ def launch_reviewer(api: Any, manifest: dict, project: dict, candidate: Candidat
                    '_system_prompt': context}
         try:
             store.designate(candidate, reviewer_session=sid, reviewer_character=canon)
+            worker.record_tier_fallback(session, tier_record)
             _pending(session)
         except Exception as exc:
             record.update(phase='held', reason=f'reviewer prelaunch persistence failed: {exc}')

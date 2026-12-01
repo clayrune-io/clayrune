@@ -88,6 +88,39 @@ def launch(rig, provider='codex'):
     return hm._hm_spawn_worker_session(rig.manifest, rig.ws, rig.project, 'roster1', 'ws1')
 
 
+@pytest.mark.parametrize('mode', ['ask', 'auto', 'off'])
+def test_tier_fallback_applies_before_freezing_a_worker_assignment(rig, monkeypatch, mode):
+    from mc import allowance_state, engine_fallback, engine_tier_fallback
+
+    monkeypatch.setattr(allowance_state, '_STATE', {})
+    monkeypatch.setattr(allowance_state, '_save', lambda: None)
+    allowance_state.record_exhaustion('claude', limit_kind='seven_day_overage_included',
+                                      resets_at_display='Tomorrow')
+    monkeypatch.setitem(state.CONFIG, engine_tier_fallback.CONFIG_KEY, mode)
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *args: '')
+    monkeypatch.setattr(ar, '_notify_push', lambda **kwargs: None)
+    monkeypatch.setattr(ar, '_log_agent_activity', lambda *args: None)
+    monkeypatch.setattr(rig.runtimes['claude'], 'latest_for',
+                        {'best': 'opus', 'balanced': 'sonnet'}.__getitem__)
+    characters.write_character(
+        'global', 'worker-claude', 'fixture', 'PERSONA-claude',
+        overwrite=True, engine={'provider': 'claude', 'model': 'claude-fable-5-2', 'effort': 'high'})
+    if mode == 'ask':
+        with pytest.raises(engine_fallback.EngineFallbackBlocked, match='To continue on opus') as exc:
+            launch(rig, 'claude')
+        assert 'tier_fallback' not in exc.value.payload
+        assert not rig.runtimes['claude'].calls and not rig.rows
+    else:
+        sid = launch(rig, 'claude')
+        call, = rig.runtimes['claude'].calls
+        session = state.agent_sessions[sid]
+        model = 'opus' if mode == 'auto' else 'claude-fable-5-2'
+        assert call['model'] == session['resolved_assignment']['model'] == model
+        if mode == 'auto':
+            assert rig.rows[0]['engine_fallback'] == session['engine_fallback']
+            assert 'Tier fallback: claude-fable-5-2 → opus' in '\n'.join(session['log_lines'])
+
+
 @pytest.mark.parametrize('provider', PROVIDERS)
 def test_every_provider_gets_ordinary_context_and_pinned_identity(rig, provider):
     sid = launch(rig, provider)

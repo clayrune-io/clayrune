@@ -436,8 +436,9 @@ def test_production_append_and_fresh_dispatch_provenance(monkeypatch):
 
 
 def test_role_engine_resolution_reuses_precedence_and_opt_in_fallback(context_env, monkeypatch):
-    from mc import engine_fallback
+    from mc import engine_fallback, engine_tier_fallback
     ar, project = context_env['ar'], context_env['project']
+    monkeypatch.setitem(ar.state.CONFIG, engine_tier_fallback.CONFIG_KEY, 'off')
     monkeypatch.setattr(ar, '_resolve_character', lambda *a, **k: (
         {'name': 'owner', 'engine': {'provider': 'claude', 'model': 'sonnet', 'effort': 'low'}}, 'voice'))
     monkeypatch.setattr(ar, '_allowance_refusal', lambda *a, **k: '')
@@ -456,6 +457,37 @@ def test_role_engine_resolution_reuses_precedence_and_opt_in_fallback(context_en
     assert selection.provider == 'codex' and selection.effort == 'high'
     assert meta['_role_requested_selection']['provider'] == 'claude'
     assert meta['_role_engine_fallback'] == 'quota blocked'
+
+
+@pytest.mark.parametrize('mode, available', [('ask', False), ('ask', True), ('auto', True)])
+def test_role_engine_resolution_applies_tier_policy_before_vendor_fallback(
+        context_env, monkeypatch, mode, available):
+    from mc import allowance_state, engine_fallback, engine_tier_fallback
+
+    ar, project = context_env['ar'], context_env['project']
+    monkeypatch.setitem(ar.state.CONFIG, engine_tier_fallback.CONFIG_KEY, mode)
+    monkeypatch.setattr(allowance_state, '_STATE', {})
+    monkeypatch.setattr(allowance_state, '_save', lambda: None)
+    allowance_state.record_exhaustion('claude', limit_kind='seven_day_overage_included')
+    monkeypatch.setattr(ar, '_resolve_character', lambda *a, **k: (
+        {'name': 'owner', 'engine': {'provider': 'claude', 'model': 'claude-fable-5-2'}}, 'voice'))
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *a: '')
+    monkeypatch.setitem(ar.state.CONFIG, 'engine_fallback_order', [{'provider': 'codex'}])
+    monkeypatch.setattr(ar, '_provider_available_for_fallback', lambda _provider: available)
+    services = d.SchedulerServices(None, lambda *a: '')
+    row = {'character': 'global:owner'}
+    if not available:
+        with pytest.raises(engine_fallback.EngineFallbackBlocked, match='To continue on opus') as exc:
+            services.resolve(project, row)
+        assert 'tier_fallback' not in exc.value.payload
+    elif mode == 'auto':
+        effective, meta, _ = services.resolve(project, row)
+        assert (effective.provider, effective.model) == ('claude', 'opus')
+        assert meta['_role_tier_fallback']['kind'] == 'tier'
+    else:
+        effective, meta, _ = services.resolve(project, row)
+        assert effective.provider == 'codex'
+        assert meta['_role_tier_fallback'] is None
 
 
 def test_claim_write_failure_before_or_after_launch_holds_recovery(integrated, env, monkeypatch):

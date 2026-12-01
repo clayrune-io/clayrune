@@ -18,7 +18,7 @@ from typing import Any
 import uuid
 
 from mc import agent_worktree as _agent_worktree
-from mc import characters, engine_selection, hivemind_roster as roster
+from mc import characters, engine_selection, engine_tier_fallback, hivemind_roster as roster
 from mc import hivemind_lineage as _hm_lineage
 from mc import hivemind_user_directives as _hm_user_directives
 from mc import project_sync as _sync, state
@@ -125,10 +125,30 @@ def attempt_metadata(session: dict) -> dict[str, Any]:
     """Durable roster-only fields for pending and completion log rows."""
     if not session.get('character_ref'):
         return {}
-    return {key: session[key] for key in (
+    metadata = {key: session[key] for key in (
         'character', 'character_ref', 'assignment_attempt', 'resolved_assignment',
         'model', 'effort', 'requested_effort', 'pinned_prompt_path', 'pinned_prompt_sha256',
         '_agent_cwd', '_worktree_isolated', 'source', 'job_shape')}
+    if session.get('engine_fallback'):
+        metadata['engine_fallback'] = session['engine_fallback']
+    return metadata
+
+
+def tier_preflight(provider: str, model: str) -> dict[str, str] | None:
+    from mc.blueprints import agent_routes as ar
+
+    return engine_tier_fallback.preflight(
+        provider, model, state.CONFIG, quota_blocked=ar._model_quota_blocked)
+
+
+def record_tier_fallback(session: dict, record: dict[str, str] | None) -> None:
+    if not record:
+        return
+    from mc.blueprints import agent_routes as ar
+
+    session['engine_fallback'] = record
+    session['log_lines'].append(engine_tier_fallback.swap_chat_line(record))
+    ar._report_fallback(session['project_id'], record)
 
 
 def runtime_callbacks(provider: str) -> dict:
@@ -271,6 +291,9 @@ def spawn_roster_worker(api: Any, manifest: dict, ws: dict, project: dict,
         previously_defined=bool(ws.get('character_known') or
                                 (previous.get('character_ref') == canon and
                                  previous.get('substituted') is not True)))
+    tier_record = tier_preflight(assignment['provider'], assignment['model'])
+    if tier_record:
+        assignment['model'] = tier_record['to']
     snapshot = deepcopy(snapshot)
     # Resolve runtime/generation before context, disk ownership or worktrees.
     generation = manifest.get('project_generation')
@@ -357,6 +380,7 @@ def spawn_roster_worker(api: Any, manifest: dict, ws: dict, project: dict,
     }
     max_turns = (manifest.get('config', {}).get('worker_max_turns', 0)
                  or state.CONFIG.get('agent_max_turns', 0))
+    record_tier_fallback(session, tier_record)
     return api._hm_runtime_dispatch(
         provider_name=assignment['provider'], project_id=project['id'],
         project_path=run_cwd, task=task, system_prompt=context,
@@ -528,7 +552,8 @@ def spawn_legacy_worker(api: Any, manifest: dict, ws: dict, p: dict, hivemind_id
         state.CONFIG, p, legacy_default='claude',
         provider_override=(ws.get('provider') or _manifest_worker_provider or ''),
         model_override=(ws.get('model') or _model_fallback or None))
-    model = engine.model
+    tier_record = tier_preflight(engine.provider, engine.model)
+    model = tier_record['to'] if tier_record else engine.model
     effort = (ws.get('effort') or
               manifest.get('config', {}).get('worker_effort') or '')
     task = (
@@ -602,6 +627,7 @@ def spawn_legacy_worker(api: Any, manifest: dict, ws: dict, p: dict, hivemind_id
         'housekeeping': True,
         **_hm_lineage.worker_metadata(manifest),
     }
+    record_tier_fallback(pre_session, tier_record)
     return api._hm_runtime_dispatch(
         provider_name=provider_name, project_id=project_id, project_path=run_cwd,
         task=task, system_prompt=worker_context, model=model, effort=effort,

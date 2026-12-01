@@ -1,4 +1,5 @@
 import { deferChatRefresh } from './chat-selection.js';
+import { clearTierFallback, restoreTierFallback, showTierFallback } from './tier-fallback-card.js';
 
 let sseRetryCount = {};       // session_id → number of consecutive reconnect attempts
 // ── Resume-conversation inline preview ───────────────────────────────────────
@@ -269,6 +270,7 @@ function closeAgentTab(projectId, sessionId) {
   }).catch(() => {});
 
   // Remove from frontend state
+  clearTierFallback(sessionId);
   delete agentStatusCache[sessionId];
   delete agentOutputBuffers[sessionId];
   delete agentServerLines[sessionId];
@@ -426,83 +428,94 @@ async function dispatchAgent(projectId) {
   if (_chosenCharacter) body.character = _chosenCharacter;
   _maybeTagMobileClient(body);
 
-  try {
-    const res = await fetch(API_BASE + `/api/project/${projectId}/agent/dispatch`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body)
-    });
-    const data = await res.json();
-    if (!data.ok) {
-      // Dispatch failed — clean up temp session and restore the dispatch screen
-      delete agentOutputBuffers[tempSessionId];
-      delete agentServerLines[tempSessionId];
-      delete agentStatusCache[tempSessionId];
-      const errIdx = agentHistory.findIndex(h => h.sessionId === tempSessionId);
-      if (errIdx >= 0) agentHistory.splice(errIdx, 1);
-      delete activeAgentTab[projectId];
-      agentConvNew[projectId] = true;
-      window.mcSendRefusal.restoreComposer(input, task);  // FE14: also re-seeds textareaValues
-      refreshModal();
-      alert(data.error || 'Dispatch failed');
-      return;
-    }
-    const sessionId = data.session_id;
-
-    // Promote temp → real session ID
-    const savedBuf = agentOutputBuffers[tempSessionId] || [prefix];
-    delete agentOutputBuffers[tempSessionId];
-    delete agentServerLines[tempSessionId];
-    delete agentStatusCache[tempSessionId];
-    const histEntry = agentHistory.find(h => h.sessionId === tempSessionId);
-    if (histEntry) histEntry.sessionId = sessionId;
-    if (activeAgentTab[projectId] === tempSessionId) activeAgentTab[projectId] = sessionId;
-
-    agentOutputBuffers[sessionId] = savedBuf;
-    agentServerLines[sessionId] = 1;
-    // Carries `character` like the temp-session write above (:346) — dropped
-    // here previously, so a just-dispatched chat's persona (or its Channel
-    // roster identity — ws_005) vanished from the cache the instant the temp
-    // ID was promoted, until the next /agent/status poll refilled it.
-    agentStatusCache[sessionId] = { status: 'running', task: displayTask, projectId, startedAt: new Date().toISOString(), claudeSessionId: _pillProvider === 'claude' ? (resumeId || '') : '', providerSessionId: _pillProvider === 'claude' ? '' : (resumeId || ''), incognito: incognitoFlag, provider: _pillProvider, character: _chosenCharMeta };
-
-    // Zero-gap rail row for EVERY provider. The MC session id is available
-    // immediately; provider transcript/thread ids arrive on the status poll.
-    // Keying this only on claude_session_id made fresh Codex chats disappear
-    // from the rail as soon as the user navigated away.
-    upsertConversationCache(
-      projectId, _pillProvider === 'claude' ? (resumeId || '') : '',
-      task || displayTask, 'running', {
-        mcSessionId: sessionId,
-        providerSessionId: _pillProvider === 'claude' ? '' : (resumeId || ''),
-        provider: _pillProvider,
-        live: true,
-        character: _chosenCharMeta,
-      });
-
-    refreshModal();
-    renderAgentConsole();
-    connectAgentStream(projectId, sessionId);
-    // Resume → the server preloaded log_lines from the prior .jsonl transcript
-    // so the chat shows the full history, not just the new prompt. Pull that
-    // server-side buffer in now so the user sees the prior conversation
-    // immediately instead of waiting for the next status poll.
-    if (resumeId) {
-      try { await fetchAgentStatus(projectId); } catch (_) {}
-      refreshModal();
-    }
-  } catch(e) {
+  function restoreDispatchDraft() {
     delete agentOutputBuffers[tempSessionId];
     delete agentServerLines[tempSessionId];
     delete agentStatusCache[tempSessionId];
     const errIdx = agentHistory.findIndex(h => h.sessionId === tempSessionId);
     if (errIdx >= 0) agentHistory.splice(errIdx, 1);
-    delete activeAgentTab[projectId];
-    agentConvNew[projectId] = true;
-    window.mcSendRefusal.restoreComposer(input, task);  // FE14: also re-seeds textareaValues
+    if (activeAgentTab[projectId] === tempSessionId) {
+      delete activeAgentTab[projectId];
+      agentConvNew[projectId] = true;
+      window.mcSendRefusal.restoreComposer(input, task);
+    }
     refreshModal();
-    alert('Failed to dispatch: ' + e.message);
   }
+
+  async function submit(attemptBody) {
+    try {
+      const res = await fetch(API_BASE + `/api/project/${projectId}/agent/dispatch`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(attemptBody)
+      });
+      const data = await res.json();
+      if (!data.ok) {
+        if (data.tier_fallback && showTierFallback(
+          document.getElementById(`agent-output-${tempSessionId}`), data.tier_fallback,
+          overrides => submit({ ...body, ...overrides }), restoreDispatchDraft,
+        )) {
+          hideTypingIndicator(tempSessionId);
+          return;
+        }
+        restoreDispatchDraft();
+        alert(data.error || 'Dispatch failed');
+        return;
+      }
+      const sessionId = data.session_id;
+
+      // Promote temp → real session ID
+      const savedBuf = agentOutputBuffers[tempSessionId] || [prefix];
+      if (data.tier_fallback_line) {
+        const shownTask = `${data.tier_fallback_line} ${displayTask}`;
+        savedBuf[0] = resumeId ? `> [resuming prior session] ${shownTask}` : `> ${userLabel}: ${shownTask}`;
+      }
+      delete agentOutputBuffers[tempSessionId];
+      delete agentServerLines[tempSessionId];
+      delete agentStatusCache[tempSessionId];
+      const histEntry = agentHistory.find(h => h.sessionId === tempSessionId);
+      if (histEntry) histEntry.sessionId = sessionId;
+      if (activeAgentTab[projectId] === tempSessionId) activeAgentTab[projectId] = sessionId;
+
+      agentOutputBuffers[sessionId] = savedBuf;
+      agentServerLines[sessionId] = 1;
+      // Carries `character` like the temp-session write above (:346) — dropped
+      // here previously, so a just-dispatched chat's persona (or its Channel
+      // roster identity — ws_005) vanished from the cache the instant the temp
+      // ID was promoted, until the next /agent/status poll refilled it.
+      agentStatusCache[sessionId] = { status: 'running', task: displayTask, projectId, startedAt: new Date().toISOString(), claudeSessionId: _pillProvider === 'claude' ? (resumeId || '') : '', providerSessionId: _pillProvider === 'claude' ? '' : (resumeId || ''), incognito: incognitoFlag, provider: _pillProvider, character: _chosenCharMeta };
+
+      // Zero-gap rail row for EVERY provider. The MC session id is available
+      // immediately; provider transcript/thread ids arrive on the status poll.
+      // Keying this only on claude_session_id made fresh Codex chats disappear
+      // from the rail as soon as the user navigated away.
+      upsertConversationCache(
+        projectId, _pillProvider === 'claude' ? (resumeId || '') : '',
+        task || displayTask, 'running', {
+          mcSessionId: sessionId,
+          providerSessionId: _pillProvider === 'claude' ? '' : (resumeId || ''),
+          provider: _pillProvider,
+          live: true,
+          character: _chosenCharMeta,
+        });
+
+      refreshModal();
+      renderAgentConsole();
+      connectAgentStream(projectId, sessionId);
+      // Resume → the server preloaded log_lines from the prior .jsonl transcript
+      // so the chat shows the full history, not just the new prompt. Pull that
+      // server-side buffer in now so the user sees the prior conversation
+      // immediately instead of waiting for the next status poll.
+      if (resumeId) {
+        try { await fetchAgentStatus(projectId); } catch (_) {}
+        refreshModal();
+      }
+    } catch(e) {
+      restoreDispatchDraft();
+      alert('Failed to dispatch: ' + e.message);
+    }
+  }
+  await submit(body);
 }
 
 
@@ -793,6 +806,7 @@ function _repaintAgentOutput(sessionId) {
   }
   // "Load earlier conversation" (MC-978) is not a buffered line either; same fix.
   window._restoreRolloverButton?.(sessionId);
+  restoreTierFallback(sessionId, el);
   // In-chat search (chat-search.js) highlights by wrapping rendered text nodes
   // in <mark>; the clear-and-rebuild above just wiped every one of those without
   // going through a template re-render (chatSearchBarHTML never ran), so its own

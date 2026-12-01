@@ -54,7 +54,7 @@ from flask import Blueprint, abort, jsonify, request
 
 from mc import provider_preferences
 from mc import state
-from mc import retry_budgets, retry_capabilities
+from mc import engine_tier_fallback, retry_budgets, retry_capabilities
 from mc.characters import clean_avatar
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
@@ -330,6 +330,7 @@ _CONFIG_EDITABLE_KEYS = {
     # (off); validated below, same "refuse a bad write outright" reasoning as
     # default_provider just above.
     'engine_fallback_order',
+    engine_tier_fallback.CONFIG_KEY,
     # MC-1071: weekly pace routing. Defaults live in mc/engine_pace.py;
     # alternate character mappings are human-owned install data.
     'engine_pace_enabled', 'engine_pace_margin_points',
@@ -373,6 +374,7 @@ _RESPAWN_TRIGGER_KEYS = {
 def get_config():
     """Return editable config plus read-only retry capability metadata."""
     return jsonify({**{k: state.CONFIG.get(k) for k in _CONFIG_EDITABLE_KEYS},
+                    engine_tier_fallback.CONFIG_KEY: engine_tier_fallback.get_mode(state.CONFIG),
                     retry_budgets.CONFIG_KEY: retry_budgets.durations(state.CONFIG),
                     'unattended_retry_capabilities': retry_capabilities.settings_rows()})
 
@@ -492,6 +494,9 @@ def update_config():
             return jsonify({'error': f'unknown provider {prov!r} — available: '
                                      f'{", ".join(sorted(known))}'}), 400
         data['default_provider'] = prov
+    if (engine_tier_fallback.CONFIG_KEY in data
+            and data[engine_tier_fallback.CONFIG_KEY] not in engine_tier_fallback.MODES):
+        return jsonify({'error': 'tier_fallback_mode must be ask, auto, or off'}), 400
     if 'engine_fallback_order' in data:
         # Same reasoning as default_provider above: a hand-typed or stale
         # entry naming a provider that doesn't exist on this box would sit in

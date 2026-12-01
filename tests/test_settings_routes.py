@@ -111,6 +111,17 @@ def test_blueprint_registered(ctx):
     assert 'settings_routes' in server.app.blueprints
 
 
+def test_model_tier_fallback_defaults_to_ask_and_persists_valid_modes(ctx):
+    key = 'tier_fallback_mode'
+    ctx.state.CONFIG.pop(key, None)
+    assert ctx.client.get('/api/config').get_json()[key] == 'ask'
+    assert ctx.client.put('/api/config', json={key: 'auto'}).status_code == 200
+    assert ctx.client.get('/api/config').get_json()[key] == 'auto'
+    assert json.loads(ctx.config_path.read_text())[key] == 'auto'
+    assert ctx.client.put('/api/config', json={key: ['off']}).status_code == 400
+    assert ctx.client.get('/api/config').get_json()[key] == 'auto'
+
+
 def test_desk_suppression_threshold_is_tunable_and_persisted(ctx):
     response = ctx.client.put('/api/config', json={'desk_suppression_impressions': 8})
     assert response.status_code == 200

@@ -219,6 +219,69 @@ def test_under_threshold_with_small_transcript_stays_on_stdin(env, monkeypatch):
     assert not any('Auto-fresh' in l for l in env['activity_lines']), env['activity_lines']
 
 
+@pytest.mark.parametrize('alive,status,choice', [
+    (True, 'running', 'once'),
+    (True, 'idle', 'auto'),
+    (False, 'completed', 'once'),
+])
+def test_fable_limit_send_prompts_then_resumes_the_same_chat(env, monkeypatch, alive, status, choice):
+    ar = env['ar']
+    live = _session('fable-chat', alive=alive, status=status)
+    live['pinned_model'] = 'claude-fable-5-2'
+    if not alive:
+        live['_resume_id'] = CSID  # The previous resume hit the limit before any reply.
+    old_proc = live['proc']
+    env['sessions']['fable-chat'] = live
+    monkeypatch.setattr(ar._allowance_state, '_STATE', {})
+    monkeypatch.setattr(ar._allowance_state, '_save', lambda: None)
+    monkeypatch.setattr(ar._limit_resume, 'store', lambda: None)
+    ar._allowance_state.observe_claude_windows({'type': 'rate_limit_event', 'rate_limit_info': {
+        'status': 'rejected', 'rateLimitType': 'seven_day_overage_included',
+    }})
+    monkeypatch.setitem(ar.state.CONFIG, 'tier_fallback_mode', 'ask')
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *_: '')
+    monkeypatch.setattr(ar, '_notify_push', lambda **_: None)
+    monkeypatch.setattr(ar, '_build_claude_flags',
+                        lambda *a, **kw: ['--model', kw['model_override']])
+    monkeypatch.setattr(ar, '_respawn_sysprompt_args', lambda *a: ([], None))
+    monkeypatch.setattr(ar, '_resume_unresumable', lambda *a: False)
+    monkeypatch.setattr(ar, '_fragile_resume_target', lambda *a: False)
+    new_proc, commands = _Proc(pid=999999), []
+    monkeypatch.setattr(ar, 'spawn_engine_proc', lambda cmd, **kw: commands.append(cmd) or new_proc)
+    monkeypatch.setattr(ar._mail_continuation, 'run_followup', lambda fn: fn())
+
+    def send(**fields):
+        return env['client'].post('/api/project/p1/agent/send',
+                                  headers={'Origin': 'http://localhost'},
+                                  json={'session_id': 'fable-chat', 'message': 'next prompt', **fields})
+
+    before = live['log_lines'][:]
+    response = send()
+    assert response.status_code == 409, response.get_data(as_text=True)
+    assert response.json['tier_fallback']['model'] == 'opus'
+    assert response.json['route'] == 'followup'
+    assert live['status'] == status and live['log_lines'] == before
+    assert not commands and not old_proc.stdin.written
+
+    if choice == 'auto':
+        monkeypatch.setitem(ar.state.CONFIG, 'tier_fallback_mode', 'auto')
+        response = send()
+    else:
+        response = send(tier_fallback_once=True, provider='claude', model='opus')
+    assert response.status_code == 200, response.get_data(as_text=True)
+    assert response.json['session_id'] == live['session_id'] == 'fable-chat'
+    cmd, = commands
+    assert cmd[cmd.index('-r') + 1] == CSID
+    assert cmd[cmd.index('--model') + 1] == 'opus'
+    assert not old_proc.stdin.written
+    assert _wait(lambda: new_proc.stdin.written)
+    assert len(new_proc.stdin.written) == 1 and 'next prompt' in new_proc.stdin.written[0]
+    assert sum('next prompt' in line for line in live['log_lines']) == 1
+    assert live['pinned_model'] == live['engine_fallback']['to'] == 'opus'
+    assert any('Tier fallback:' in line for line in live['log_lines'])
+    assert ar.state.CONFIG['tier_fallback_mode'] == ('auto' if choice == 'auto' else 'ask')
+
+
 def test_in_flight_child_survives_the_token_triggered_roll(env, monkeypatch):
     """A session this parent dispatched (notify_session -> parent) before the
     roll must still resolve to the SAME parent session_id afterward — proves
