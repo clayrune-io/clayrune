@@ -2,8 +2,10 @@
 
 ## [2026-12-01] - Allow browser pane controls for unattended agents on approved sites
 
-- Scheduled, steward and agent-dispatched sessions can take screenshots, list elements, click and type through a saved browser profile when a human enables its **agents** toggle and lists the permitted HTTPS domains.
-- The browser checks the live page and refuses navigation outside the profile's approved sites. Unattended requests record the pane session, profile, host and action in the server log.
+- **Agent operate** is a separate passcode-gated permission on a saved browser profile. It grants screenshots, element maps, clicks, typing and navigation on the HTTPS domains you list.
+- Unattended sessions use their own **Agent** tab. You can watch or close it from the tab strip. Chromium blocks document requests outside the grant before sending them, and the tab closes after two minutes of inactivity.
+- Agent tabs bypass service workers so their cached pages still go through the document check. Sites that depend on service workers may fail in these tabs.
+- Captures request a fresh screencast frame so the pane updates after changes that occur during a capture.
 
 ## [2026-12-01] - Browser pane screenshots and element controls for agents
 

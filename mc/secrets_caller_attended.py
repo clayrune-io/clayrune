@@ -52,9 +52,15 @@ def _session_for(sid: str, agent_sessions: Dict[str, Any]):
 
 
 def caller_unattended(request, agent_sessions: Dict[str, Any],
-                      tracked_processes: Dict[int, Dict[str, Any]], *,
-                      dashboard_input: bool = False) -> Tuple[bool, str]:
+                      tracked_processes: Dict[int, Dict[str, Any]]) -> Tuple[bool, str]:
     """(is_unattended, reason) for the process that made `request`. Never raises."""
+    unattended, reason, _ = classify_caller(request, agent_sessions, tracked_processes)
+    return unattended, reason
+
+
+def classify_caller(request, agent_sessions: Dict[str, Any],
+                    tracked_processes: Dict[int, Dict[str, Any]]) -> tuple[bool, str, str | None]:
+    """A verified managed session ID, when one exists, alongside attendance."""
     try:
         env = getattr(request, 'environ', None) or {}
         att = caller_attribution.attribute_caller(
@@ -63,27 +69,20 @@ def caller_unattended(request, agent_sessions: Dict[str, Any],
             caller_attribution.managed_roots(agent_sessions, tracked_processes))
     except Exception as e:
         _log(f'[secrets] caller attribution failed: {e!r}')
-        return True, 'caller attribution failed (fail-closed)'
-    # The pane's dashboard forwards input from a browser, including from the
-    # phone. Only a positively unattributed peer can use this existing UI path.
-    # A managed agent or a failed lookup cannot upgrade itself with headers.
-    if (dashboard_input and att.status == caller_attribution.UNATTRIBUTED
-            and request.headers.get('Origin') in
-            (f'http://{request.host}', f'https://{request.host}')):
-        return False, 'dashboard browser input'
+        return True, 'caller attribution failed (fail-closed)', None
     if att.status != caller_attribution.ATTRIBUTED:
         return True, (f'caller not attributed to a managed session '
-                      f'({att.status}: {att.detail}) (fail-closed)')
+                      f'({att.status}: {att.detail}) (fail-closed)'), None
     sid = (att.session_id or '').strip()
     sess = _session_for(sid, agent_sessions) if sid else None
     if sess is None:
-        return True, 'the attributed session is not held by the server (fail-closed)'
+        return True, 'the attributed session is not held by the server (fail-closed)', None
     trigger_type = str(sess.get('trigger_type') or '').strip()
     if not trigger_type:
-        return True, 'the attributed session has no recorded trigger_type (fail-closed)'
+        return True, 'the attributed session has no recorded trigger_type (fail-closed)', None
     if trigger_type == 'manual':
-        return False, 'attributed to a manual session'
-    return True, f'attributed to a session with trigger_type={trigger_type}'
+        return False, 'attributed to a manual session', sid
+    return True, f'attributed to a session with trigger_type={trigger_type}', sid
 
 
 def effective_unattended(flag: bool, request, agent_sessions: Dict[str, Any],

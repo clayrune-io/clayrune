@@ -21,32 +21,36 @@ async function bpAgentReadLoad() {
 }
 
 function bpAgentReadChip(name) {
-  const p = _bpArPolicies[name];
-  const on = !!(p && p.enabled && p.domains && p.domains.length);
-  const title = on
-    ? 'Unattended agents may use this login on ' + p.domains.join(', ') + '. Click to change.'
-    : 'Unattended agent access is off. Click to allow chosen sites.';
-  return `<span data-agentread="${_bpArEsc(name)}" title="${_bpArEsc(title)}"
+  const p = _bpArPolicies[name] || {};
+  return ['read', 'operate'].map(kind => {
+    const domains = kind === 'read' ? (p.enabled && p.domains || []) : (p.operate_domains || []);
+    const on = domains.length > 0;
+    const label = kind === 'read' ? 'Agent read' : 'Agent operate';
+    const title = label + (on ? ': ' + domains.join(', ') : ' is off');
+    return `<button type="button" data-agentread="${_bpArEsc(name)}" data-agent-access="${kind}"
+    title="${_bpArEsc(title)}" aria-label="${_bpArEsc(title)}"
     style="font-size:10px;padding:0 5px;border:1px solid ${on ? '#4a6a4a' : '#4a4a4a'};border-radius:99px;
-    color:${on ? '#9ecb9e' : '#888'};cursor:pointer;flex:0 0 auto">${on ? 'agents: ' + _bpArEsc(p.domains.length === 1 ? p.domains[0] : p.domains.length + ' sites') : 'agents: off'}</span>`;
+    background:transparent;color:${on ? '#9ecb9e' : '#aaa'};cursor:pointer;flex:0 0 auto">${label}: ${on ? domains.length : 'off'}</button>`;
+  }).join('');
 }
 
-async function bpAgentReadEdit(name, onDone) {
-  const cur = (_bpArPolicies[name] && _bpArPolicies[name].domains) || [];
+async function bpAgentReadEdit(name, onDone, kind = 'read') {
+  const operate = kind === 'operate';
+  const cur = (_bpArPolicies[name] || {})[operate ? 'operate_domains' : 'domains'] || [];
+  const permission = operate ? 'click, type and navigate on these sites' : 'request filtered answers about these sites';
   const typed = prompt(
-    `Which sites may unattended agents use through "${name}"?\n\n` +
-    'Enter allowed domains separated by commas. Agents can ask questions, take screenshots, ' +
-    'and click or type on those sites. Leave empty to switch access off.', cur.join(', '));
+    `Unattended agents may ${permission} through "${name}".\n\n` +
+    'Enter allowed domains separated by commas. Leave empty to switch this permission off.', cur.join(', '));
   if (typed === null) return;
   const domains = typed.split(',').map(s => s.trim()).filter(Boolean);
   try {
     if (typeof window.humanProofFetch !== 'function') throw new Error('the passcode prompt is not available');
     const res = await window.humanProofFetch(
-      (window.API_BASE || '') + '/api/browser/profiles/' + encodeURIComponent(name) + '/agent-read',
-      { method: 'PUT', body: JSON.stringify({ enabled: domains.length > 0, domains }) },
-      { title: 'Agent browser access', description: domains.length
-        ? `Re-enter your dashboard passcode to let unattended agents see and interact with ${domains.join(', ')} through "${name}".`
-        : `Re-enter your dashboard passcode to turn off unattended agent access through "${name}".` });
+      (window.API_BASE || '') + '/api/browser/profiles/' + encodeURIComponent(name) + '/agent-' + kind,
+      { method: 'PUT', body: JSON.stringify(operate ? { domains } : { enabled: domains.length > 0, domains }) },
+      { title: operate ? 'Agent operate' : 'Agent read', description: domains.length
+        ? `Re-enter your dashboard passcode to let unattended agents ${permission} (${domains.join(', ')}) through "${name}".`
+        : `Re-enter your dashboard passcode to turn off this permission through "${name}".` });
     if (res === null) return;                      // passcode prompt cancelled; nothing was sent
     if (!res.ok) throw new Error((res.body && (res.body.error || res.body.message)) || ('HTTP ' + res.status));
   } catch (e) { alert('Could not save it: ' + e.message); }

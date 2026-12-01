@@ -1419,7 +1419,7 @@ function _bpRenderTabs(win, tabs, activeId) {
   const closeable = tabs.length > 1;  // the pane's own [x] already closes a lone tab
   strip.innerHTML = tabs.map(t => {
     const active = t.target_id === activeId;
-    const label = _bpEsc(t.title || t.url || 'New tab').slice(0, 40);
+    const label = _bpEsc((t.agent_control ? 'Agent · ' : '') + (t.title || t.url || 'New tab')).slice(0, 40);
     return `<div data-bp-tab="${_bpEsc(t.target_id)}" title="${_bpEsc(t.url || '')}"
       style="display:flex;align-items:center;gap:6px;max-width:180px;padding:5px 8px;border-radius:6px 6px 0 0;
       cursor:pointer;font-size:11px;color:${active ? '#fff' : '#aaa'};background:${active ? '#111' : '#2f2f2f'};
@@ -1466,7 +1466,7 @@ function _bpRenderMobileTabSwitcher(win) {
   const activeId = win._bpActiveTab;
   list.innerHTML = tabs.map(t => {
     const active = t.target_id === activeId;
-    const label = _bpEsc(t.title || t.url || 'New tab');
+    const label = _bpEsc((t.agent_control ? 'Agent · ' : '') + (t.title || t.url || 'New tab'));
     const closeable = tabs.length > 1;
     return `<div data-bp-tab="${_bpEsc(t.target_id)}" title="${_bpEsc(t.url || '')}"
       style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;
@@ -1786,7 +1786,8 @@ async function _bpRenderSessionMenu(menu, pid) {
     x.addEventListener('click', (e) => {
       e.stopPropagation();
       if (window.bpAgentReadEdit) {
-        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); });
+        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); },
+                              x.dataset.agentAccess);
       }
     });
   });

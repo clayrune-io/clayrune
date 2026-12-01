@@ -1,6 +1,5 @@
 import base64
 import io
-from contextlib import contextmanager
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from queue import Queue
@@ -45,26 +44,15 @@ class CDP:
         self.end_url = None
         self.failure = None
         self.evaluation = None
-        self.listener = None
-
-    @contextmanager
-    def events(self, listener):
-        self.listener = listener
-        try:
-            yield
-        finally:
-            self.listener = None
 
     def navigate(self, url):
         self.end_url = url
-        if self.listener is not None:
-            self.listener('Page.frameNavigated', {'frame': {'id': 'frame', 'url': url}}, self.call)
 
     def call(self, method, params=None):
         self.calls.append((method, params))
         if method == 'Page.getFrameTree':
             return {'frameTree': {'frame': {'id': 'frame', 'url': self.end_url or self.url,
-                                            'loaderId': 'loader'}}}
+                                            'loaderId': 'loader'}, 'childFrames': getattr(self, 'children', [])}}
         if method == 'Page.createIsolatedWorld':
             return {'executionContextId': 1}
         if method == 'Runtime.evaluate':
@@ -202,15 +190,15 @@ def test_unattended_throwaway_refused_before_cdp_even_with_origin(client, pane, 
     response = client.post('/api/browser/screenshot',
                            json={'session_id': 'pane', 'trigger_type': 'manual'},
                            headers={'Origin': 'http://localhost'})
-    assert_error(response, 403, 'agent_read_off')
-    assert 'toggle' in response.json['detail']
+    assert_error(response, 403, 'agent_operate_off')
+    assert 'Agent operate' in response.json['detail']
     assert not pane.calls and list(tmp_path.iterdir()) == []
 
 
 def test_unattributed_caller_fails_closed(client, pane, monkeypatch):
     monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *args:
                         caller_attribution.Attribution(caller_attribution.UNAVAILABLE))
-    assert_error(post(client), 403, 'agent_read_off')
+    assert_error(post(client), 403, 'agent_operate_off')
     assert not pane.calls
 
 
@@ -271,103 +259,64 @@ ROUTE_INPUTS = {
     'screenshot': {},
     'elements': {},
     'act': {'selector': '#range', 'action': 'click'},
-    'input': {'type': 'text', 'text': 'private text'},
 }
 
 
-@pytest.fixture
-def grant(pane):
-    state.browser_sessions['pane']['profile'] = 'saved'
-    browser_agent_read.set_policy('saved', True, ['example.org'])
-    return pane
-
-
 @pytest.mark.parametrize('route', ROUTE_INPUTS)
-def test_dispatch_refused_with_unmarked_profile(client, pane, route):
+def test_dispatch_refused_with_read_only_profile(client, pane, route):
     state.agent_sessions['caller']['trigger_type'] = 'dispatch'
     state.browser_sessions['pane']['profile'] = 'saved'
+    browser_agent_read.set_policy('saved', True, ['example.org'])
     response = client.post('/api/browser/' + route, json={'session_id': 'pane', **ROUTE_INPUTS[route]},
                            headers={'Origin': 'http://localhost'})
-    assert response.status_code == 403 and response.json['error'] == 'agent_read_off'
-    assert 'toggle' in response.json['detail']
+    assert response.status_code == 403 and response.json['error'] == 'agent_operate_off'
+    assert 'Agent operate' in response.json['detail']
     assert not pane.calls
 
 
-@pytest.mark.parametrize('route', ROUTE_INPUTS)
-def test_allowed_only_on_live_allowlisted_host(client, grant, route, capsys):
-    state.agent_sessions['caller']['trigger_type'] = 'schedule'
-    state.browser_sessions['pane']['live_url'] = 'https://off.example/'
-    if route == 'elements':
-        grant.evaluation = {'elements': []}
-    response = operate(client, route, **ROUTE_INPUTS[route])
-    assert response.status_code == 200, response.json
-    logs = capsys.readouterr().out.splitlines()
-    assert len(logs) == 1
-    assert f'unattended session=pane profile=saved host=example.org action={route}' in logs[0]
-    assert 'private text' not in logs[0]
+def test_unattended_capture_and_typing_refuse_off_list_frames(client, pane, tmp_path):
+    access = browser_page_controls.PageAccess(True, 'screenshot')
+    access.domains = ['example.org']
+    pane.children = [{'frame': {'id': 'child', 'url': 'https://payments.example/'}}]
 
-    grant.calls.clear()
-    grant.url = 'https://off.example/private'
-    response = operate(client, route, **ROUTE_INPUTS[route])
-    assert response.status_code == 403 and response.json['error'] == 'domain_not_allowed'
-    assert grant.calls == [('Page.getFrameTree', None)]
-    assert 'host=off.example' in capsys.readouterr().out
+    with pytest.raises(browser_page_controls.PageError, match='child frame') as capture:
+        shots.capture_to_file(pane, None, access)
+    assert capture.value.kind == 'embedded_page'
+    with pytest.raises(browser_page_controls.PageError, match='child frame') as typing:
+        actions.browser_act.__wrapped__(pane, None, access, {'selector': '#text', 'action': 'type', 'value': 'x'})
+    assert typing.value.kind == 'embedded_page'
+    assert pane.calls == [('Page.getFrameTree', None)] * 2
+    assert list(tmp_path.iterdir()) == []
 
 
-def test_unattended_input_checks_destination_and_stops_on_redirect(client, grant):
-    state.agent_sessions['caller']['trigger_type'] = 'steward'
-    response = operate(client, 'input', type='navigate', url='https://off.example/secret')
-    assert response.status_code == 403 and response.json['error'] == 'domain_not_allowed'
-    assert not any(method == 'Page.navigate' for method, _ in grant.calls)
-
-    grant.redirect = 'https://off.example/secret'
-    response = operate(client, 'input', type='navigate', url='https://sub.example.org/go')
-    assert response.status_code == 403 and response.json['error'] == 'redirect_off_list'
-    assert ('Page.stopLoading', None) in grant.calls
-    assert '/secret' not in response.get_data(as_text=True)
-
-
-def test_unattended_action_stops_on_redirect_before_screenshot(client, grant):
-    state.agent_sessions['caller']['trigger_type'] = 'dispatch'
-    grant.navigate_on_action = 'https://off.example/secret'
-    response = operate(client, 'act', selector='#go', action='click', screenshot=True)
-    assert response.status_code == 403 and response.json['error'] == 'redirect_off_list'
-    assert ('Page.stopLoading', None) in grant.calls
-    assert not any(method == 'Page.captureScreenshot' for method, _ in grant.calls)
-
-
-def test_unattended_agent_tab_uses_parent_profile(client, grant):
-    state.agent_sessions['caller']['trigger_type'] = 'dispatch'
-    tab = browser_agent_tabs.AgentTab(state.browser_sessions['pane'], None)
-    tab.page = CDP()
-    browser_agent_tabs._tabs[tab.handle] = tab
-    response = operate(client, 'input', session_id=tab.handle, type='text', text='abc')
-    assert response.status_code == 200
-    assert ('Input.insertText', {'text': 'abc'}) in tab.page.calls
-    assert not grant.calls
-
-
-@pytest.mark.parametrize('payload', [{'type': 'text', 'text': 'private text'},
-                                    {'type': 'mouse', 'x': 120, 'y': 240}])
-def test_unattended_input_refuses_to_operate_in_an_embedded_document(client, grant, payload):
-    state.agent_sessions['caller']['trigger_type'] = 'dispatch'
-    grant.embedded = True
-    response = operate(client, 'input', **payload)
-    assert response.status_code == 403 and response.json['error'] == 'embedded_page'
-    assert not any(method.startswith('Input.') for method, _ in grant.calls)
-
-
-@pytest.mark.parametrize('dashboard', [False, True])
-def test_manual_and_dashboard_input_still_use_the_queue(client, pane, monkeypatch, dashboard):
+@pytest.mark.parametrize('origin', [None, 'http://localhost', 'tauri://localhost', 'https://tauri.localhost'])
+def test_dashboard_input_and_viewport_need_no_agent_attribution(client, pane, monkeypatch, origin):
+    from threading import Event
     commands = state.browser_sessions['pane']['cmd_queue'] = Queue()
-    if dashboard:
-        monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *args:
-                            caller_attribution.Attribution(caller_attribution.UNATTRIBUTED))
+    resized = Event()
+    calls = []
+
+    def apply_view(session, view, mobile):
+        calls.append((session, view, mobile))
+        resized.set()
+
+    def no_attribution(*args):
+        pytest.fail('dashboard input must not classify its caller')
+
+    monkeypatch.setattr(br, '_apply_view', apply_view)
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', no_attribution)
+    headers = {'Origin': origin} if origin else None
     response = client.post('/api/browser/input',
                            json={'session_id': 'pane', 'type': 'navigate', 'url': 'http://off.example'},
-                           headers={'Origin': 'http://localhost'} if dashboard else None)
+                           headers=headers)
     assert response.status_code == 200 and response.json == {'ok': True}
     assert commands.get_nowait() == ('Page.navigate', {'url': 'http://off.example'})
+    response = client.post('/api/browser/input',
+                           json={'session_id': 'pane', 'type': 'viewport', 'w': 640, 'h': 480, 'mobile': True},
+                           headers=headers)
+    assert response.status_code == 200 and response.json == {'ok': True}
+    assert resized.wait(2)
+    assert calls == [(state.browser_sessions['pane'], (640, 480), True)]
     assert not pane.calls
 
 
@@ -376,6 +325,7 @@ def test_reader_relays_only_the_matching_active_target_reply():
     page = browser_cdp_requests.PanePage(session, 'tab-a')
     reader = browser_cdp_requests.ReaderRequests(session, lambda _: 'flat-session', lambda *_: None)
     sent = []
+    rearmed = []
 
     def send(method, params, session_id):
         sent.append((method, params, session_id))
@@ -388,8 +338,11 @@ def test_reader_relays_only_the_matching_active_target_reply():
         reader.dispatch(data['request'], send)
         assert sent == [('Page.captureScreenshot', {'format': 'png'}, 'flat-session')]
         assert not reader.resolve({'id': 456, 'result': {}})
-        assert reader.resolve({'id': 123, 'result': {'data': 'image'}})
+        assert reader.capturing()
+        assert reader.resolve({'id': 123, 'result': {'data': 'image'}}, rearmed.append)
         assert reply.result(timeout=2) == {'data': 'image'}
+        assert not reader.capturing()
+        assert rearmed == ['flat-session']
 
         reply = pool.submit(page.call, 'Page.getFrameTree')
         _, data = session['cmd_queue'].get(timeout=2)

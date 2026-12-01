@@ -30,7 +30,6 @@ from __future__ import annotations
 
 import itertools
 import json
-from contextlib import contextmanager
 import threading
 import time as _time
 import uuid
@@ -48,29 +47,14 @@ class _Conn:
     def __init__(self, conn):
         self.conn = conn
         self._ids = itertools.count(1)
-        self._page_events = None
-
-    @contextmanager
-    def events(self, handler):
-        self._page_events = handler
-        try:
-            yield
-        finally:
-            self._page_events = None
-
-    def _send(self, method, params=None):
-        i = next(self._ids)
-        self.conn.send(json.dumps({'id': i, 'method': method, 'params': params or {}}))
-        return i
 
     def call(self, method, params=None, timeout=_CALL_TIMEOUT_S):
-        i = self._send(method, params)
+        i = next(self._ids)
+        self.conn.send(json.dumps({'id': i, 'method': method, 'params': params or {}}))
         end = _time.time() + timeout
         while _time.time() < end:
             r = json.loads(self.conn.recv())
             if r.get('id') != i:
-                if self._page_events and r.get('method', '').startswith('Page.'):
-                    self._page_events(r['method'], r['params'], self._send)
                 continue
             if r.get('error'):
                 raise RuntimeError(str((r['error'] or {}).get('message') or 'cdp error'))

@@ -7,7 +7,8 @@ import re
 from contextlib import contextmanager
 from functools import wraps
 from threading import Lock
-from typing import Any, ContextManager, Iterator, Protocol
+from time import monotonic, sleep
+from typing import Any, Iterator, Protocol
 from urllib.parse import urlsplit
 
 from flask import jsonify, request
@@ -15,8 +16,9 @@ from flask import jsonify, request
 from mc import browser_agent_read as policy
 from mc import browser_agent_tabs, state
 from mc.blueprints import browser_routes as br
-from mc.browser_cdp_requests import PageEventHandler, PanePage, TargetChanged
-from mc.secrets_caller_attended import caller_unattended
+from mc.browser_cdp_requests import PanePage, TargetChanged
+from mc.browser_control_lease import Lease
+from mc.secrets_caller_attended import classify_caller
 
 
 class PageError(Exception):
@@ -27,18 +29,20 @@ class PageError(Exception):
 
 class PageConnection(Protocol):
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]: ...
-    def events(self, handler: PageEventHandler) -> ContextManager[None]: ...
 
 
 class PageAccess:
     """Grant and audit context derived from the selected pane, never the body."""
-    def __init__(self, unattended: bool, operation: str):
+    def __init__(self, unattended: bool, operation: str, owner: str | None = None):
         self.unattended = unattended
+        self.owner = owner
         self.action = operation
         self.sid = '-'
         self.profile = None
         self.host = '-'
         self.domains: list[str] = []
+        self.lease: Lease | None = None
+        self.tab_session_id: str | None = None
 
     def set_session(self, sid: Any):
         if not isinstance(sid, str) or re.fullmatch(r'[A-Za-z0-9_-]{1,128}', sid) is None:
@@ -50,15 +54,13 @@ class PageAccess:
         if not self.unattended:
             return
         if self.profile:
-            rec = policy.get_policy(self.profile)
-            if rec['enabled'] and rec['domains']:
-                self.domains = rec['domains']
+            self.domains = policy.get_operate_domains(self.profile)
+            if self.domains:
                 return
         self.host = audit_host(pane.get('live_url') or '')
         name = f"profile '{self.profile}'" if self.profile else 'a named profile'
-        raise PageError('agent_read_off',
-                        f"Use {name} and have a human enable its agents toggle in the "
-                        "browser pane with at least one allowed domain.", 403)
+        raise PageError('agent_operate_off', f"Ask a human to enable Agent operate for {name} "
+                        "with at least one allowed domain.", 403)
 
     def allows(self, url: str) -> bool:
         return policy.url_allowed(url, self.domains) and not br._is_clayrune_own_origin(url)
@@ -69,15 +71,36 @@ class PageAccess:
             raise PageError(error, f"The destination {host} is outside profile "
                             f"'{self.profile}'s allowed HTTPS domains.", 403)
 
-    def frame(self, conn: PageConnection, error: str = 'domain_not_allowed') -> dict[str, Any]:
-        page = conn.call('Page.getFrameTree')['frameTree']['frame']
+    def frame(self, conn: PageConnection, *, check_children: bool = False,
+              allow_blank: bool = False) -> dict[str, Any]:
+        tree = conn.call('Page.getFrameTree')['frameTree']
+        page = tree['frame']
         url = page['url'] + (page.get('urlFragment') or '')
         if self.unattended and self.host == '-':
             self.host = audit_host(url)
         if br._is_clayrune_own_origin(url):
             raise PageError('own_origin_blocked', "the pane may not inspect or operate on Clayrune's own origin", 403)
-        self.check(url, error)
+        if not (allow_blank and page['url'] == 'about:blank'):
+            self.check(url)
+        if self.lease and not self.lease.alive():
+            raise PageError('lease_ended', 'the browser control lease ended', 409)
+        if self.unattended and check_children:
+            for child_url in _child_urls(tree):
+                self.check_embedded(child_url)
+            if self.lease:
+                for child_url in self.lease.remote_frames.copy().values():
+                    self.check_embedded(child_url)
         return {**page, 'url': url}
+
+    def check_embedded(self, url: str):
+        if not url:
+            raise PageError('target_not_ready', 'a child frame is still loading', 409)
+        if url not in ('about:blank', 'about:srcdoc') and not self.allows(url):
+            raise PageError('embedded_page', 'a child frame is outside the approved sites', 403)
+
+    def blocked_since(self, count: int):
+        if self.lease and self.lease.refused[0] > count:
+            raise PageError('redirect_off_list', 'Chromium blocked a document request outside the approved sites', 403)
 
     def audit(self, outcome: str):
         if self.unattended:
@@ -88,8 +111,15 @@ class PageAccess:
 def audit_host(url: str) -> str:
     try:
         return policy.normalize_domain(urlsplit(url).hostname) or '-'
-    except ValueError:
+    except (ValueError, TypeError, AttributeError):
         return '-'
+
+
+def _child_urls(tree: dict[str, Any]) -> Iterator[str]:
+    for child in tree.get('childFrames', []):
+        frame = child['frame']
+        yield frame.get('unreachableUrl') or frame['url']
+        yield from _child_urls(child)
 
 
 def guidance(operation: str) -> str:
@@ -108,6 +138,8 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
         return exc
     if isinstance(exc, TargetChanged):
         return PageError('target_changed', str(exc), 409)
+    if isinstance(exc, browser_agent_tabs.LeaseUnavailable):
+        return PageError('lease_unavailable', str(exc), 502)
     if isinstance(exc, TimeoutError):
         return PageError('cdp_timeout', f'browser {operation} timed out', 504)
     websocket = br._import_ws()
@@ -117,31 +149,103 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
 
 
 @contextmanager
-def target(access: PageAccess) -> Iterator[tuple[PageConnection, dict[str, Any] | None]]:
+def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConnection, dict[str, Any] | None]]:
     tab = browser_agent_tabs.get_tab(access.sid)
-    if tab is not None:
+    if tab is not None and not access.unattended and tab.control is None:
         with tab.lock:
             if tab.running():
                 access.bind(tab.pane)
                 yield tab.page, None
                 return
-    pane = state.browser_sessions.get(access.sid)
+    pane = tab.pane if tab is not None else state.browser_sessions.get(access.sid)
     if not pane or pane.get('status') != 'running':
         raise PageError('unknown_session', 'unknown or stopped browser session', 404)
-    with pane.setdefault('page_controls_lock', Lock()):
+    if access.unattended:
         access.bind(pane)
-        active = pane.get('active_target_id')
+        yield from _control_target(pane, tab, access, data)
+        return
+    with pane.setdefault('page_controls_lock', Lock()):
+        active = pane.get('last_human_target_id') if (
+            pane.get('tabs', {}).get(pane.get('active_target_id'), {}).get('agent_control')
+        ) else pane.get('active_target_id')
         if not active:
             raise PageError('target_not_ready', 'no active page target', 409)
-        yield PanePage(pane, active), pane
+        conn = (PanePage(pane, active) if active == pane.get('active_target_id')
+                else PanePage(pane, active, require_active=False))
+        yield conn, pane
+
+
+def _control_target(pane, tab, access: PageAccess, data):
+    if not access.owner:
+        raise PageError('caller_unknown', 'a verified managed agent session is required', 403)
+    if tab is not None and (tab.control is None or tab.owner != access.owner):
+        raise PageError('unknown_session', 'unknown agent control tab', 404)
+    tab = tab or browser_agent_tabs.control_tab(pane, access.owner, access.domains)
+    with tab.lock:
+        lease = tab.control
+        if lease is None or not lease.alive():
+            raise PageError('lease_ended', 'the browser control lease ended', 409)
+        access.lease = lease
+        access.tab_session_id = tab.handle
+        lease.touch()
+        try:
+            first_use = tab.target_id is None
+            explicit_navigation = access.action == 'act' and data.get('action') == 'navigate'
+            if first_use:
+                start = None
+                if explicit_navigation:
+                    navigation_url(access, data.get('url'))
+                else:
+                    human = pane.get('last_human_target_id') or pane.get('root_target_id')
+                    if not human:
+                        raise PageError('target_not_ready', 'the dashboard tab is not ready', 409)
+                    start = access.frame(PanePage(pane, human, require_active=False))['url']
+                tab.open(None)
+            target_id = tab.target_id
+            if target_id is None:
+                raise PageError('target_not_ready', 'the agent tab is not ready', 409)
+            until = monotonic() + 3
+            while target_id not in pane.get('tabs', {}):
+                if monotonic() >= until or not lease.alive():
+                    raise PageError('target_not_ready', 'the agent tab is not ready', 409)
+                sleep(0.025)
+            conn = PanePage(pane, target_id, require_active=False)
+            if first_use:
+                access.frame(conn, check_children=True, allow_blank=True)
+                if start is not None:
+                    navigate(conn, access, start)
+            yield conn, None
+        except Exception:
+            if tab.target_id is None:
+                tab.close()
+            raise
+        finally:
+            lease.touch()
+
+
+def navigation_url(access: PageAccess, url: Any) -> str:
+    if not isinstance(url, str) or not policy.url_host(url) or br._is_clayrune_own_origin(url):
+        raise PageError('bad_request', 'provide a valid HTTPS destination', 400)
+    access.check(url)
+    return url
+
+
+def navigate(conn: PageConnection, access: PageAccess, url: str):
+    url = navigation_url(access, url)
+    count = access.lease.refused[0] if access.lease else 0
+    result = conn.call('Page.navigate', {'url': url})
+    access.blocked_since(count)
+    if result.get('errorText') or result.get('isDownload'):
+        raise PageError('navigation_failed', 'the page did not load', 502)
+    return access.frame(conn)
 
 
 def page_endpoint(operation: str):
     def decorate(fn):
         @wraps(fn)
         def run():
-            unattended, _ = caller_unattended(request, state.agent_sessions, state.tracked_processes)
-            access = PageAccess(unattended, operation)
+            unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes)
+            access = PageAccess(unattended, operation, owner)
             outcome = 'ok'
             try:
                 data = request.get_json(silent=True)
@@ -153,8 +257,10 @@ def page_endpoint(operation: str):
                     not isinstance(selector, str) or not selector.strip() or len(selector) > 4096
                 ):
                     raise PageError('bad_request', 'selector must be a non-empty CSS string up to 4096 characters', 400)
-                with target(access) as (conn, pane):
+                with target(access, data) as (conn, pane):
                     result = fn(conn, pane, access, data)
+                if access.tab_session_id:
+                    result['session_id'] = access.tab_session_id
                 return jsonify(ok=True, **result)
             except Exception as exc:
                 error = cdp_error(exc, operation)
@@ -216,6 +322,7 @@ def check_input_target(conn: PageConnection, access: PageAccess, page: dict[str,
         return
     if point and not all(math.isfinite(value) for value in point.values()):
         raise PageError('bad_request', 'input coordinates must be finite', 400)
+    assert_same_document(page, access.frame(conn, check_children=True))
     result = evaluate(conn, page, _INPUT_TARGET_JS.replace('__POINT__', json.dumps(point)))
     if result.get('embedded') is not False:
         raise PageError('embedded_page', 'unattended input requires a top-level page target', 403)

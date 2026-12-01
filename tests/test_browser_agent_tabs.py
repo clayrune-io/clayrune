@@ -20,10 +20,7 @@ def _own_port(monkeypatch):
 
 
 @pytest.fixture
-def client(monkeypatch):
-    from mc import browser_page_controls
-    monkeypatch.setattr(browser_page_controls, 'caller_unattended',
-                        lambda *args, **kwargs: (False, 'manual chat'))
+def client():
     app = Flask(__name__)
     app.register_blueprint(br.bp)
     return app.test_client()

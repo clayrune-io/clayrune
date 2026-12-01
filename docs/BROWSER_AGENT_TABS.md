@@ -18,6 +18,28 @@ Targets use the proven hidden-read marker and disposition, registered before cre
 
 Launch reuse metadata is returned per call rather than consumed from the shared session record. Concurrent HTTP callers therefore both receive owned handles, even when they adopt the same profile at the same time.
 
+## Unattended browser controls
+
+`/api/browser/screenshot`, `/api/browser/elements` and `/api/browser/act` use
+the separate **Agent operate** grant. The first request to a running pane
+reserves a tab for the verified managed caller, in the same Chromium profile.
+Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
+The returned session ID identifies the tab for later calls. The ordinary
+hidden adoption above remains the route used by attended chats.
+
+The pane's browser-level CDP connection already holds new tabs before
+Chromium releases their initial navigation. On every lease attachment it
+enables the `Network` domain and sets `Network.setBypassServiceWorker` before
+arming request-stage `Fetch` and resuming the tab, popup or remote frame. The
+root tab waits for the Network replies before accepting its first navigation.
+A setup failure ends the lease. Other targets keep their normal service worker
+behavior.
+
+The page reader adds the lease tab to the tab strip and routes agent commands
+to it even while the dashboard displays another tab. The lease uses the same
+profile and cookies. Closing the tab, revoking or changing its operate domains,
+or leaving it idle for two minutes ends the lease.
+
 ## Desk profiles
 
 New accounts default to configured `browser_default_profile`, or `main`. The first account on a different site shares it. A second same-site account gets a distinct default (X OAuth uses its stable account-id suffix so a held sign-in's profile stays the same across Save). Explicit LinkedIn sharing remains allowed for personal profiles, Pages and unknown destinations.

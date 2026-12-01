@@ -33,6 +33,7 @@ from mc.blueprints import browser_routes as br
 from mc.blueprints.mcp_write_gate import refuse_unattended, require_passcode
 from mc.browser_hidden_read import HiddenTabReader
 from mc.core import _log
+from mc.human_only_gate import human_only
 
 bp = Blueprint('browser_agent_read_routes', __name__)
 
@@ -129,6 +130,26 @@ def agent_read_set(name):
     _log(f"[browser] agent-read policy for profile '{profile}': enabled={rec['enabled']} "
          f"domains={rec['domains']}", flush=True)
     return jsonify({'ok': True, 'profile': profile, **rec})
+
+
+@bp.put('/api/browser/profiles/<name>/agent-operate')
+@human_only('change which sites an agent may operate')
+def agent_operate_set(name):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'send a JSON object'}), 400
+    try:
+        profile, _, domains = policy.validate_policy(name, False, data.get('domains'))
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    if not br.named_profile_exists(profile):
+        return jsonify({'error': f"no saved profile '{profile}'"}), 404
+    refused = require_passcode(data)
+    if refused:
+        return refused
+    policy.set_operate_domains(profile, domains)
+    _log(f"[browser] agent-operate policy for profile '{profile}': domains={domains}", flush=True)
+    return jsonify({'ok': True, 'profile': profile, 'operate_domains': domains})
 
 
 @bp.route('/api/browser/read-digest', methods=['POST'])

@@ -3,13 +3,9 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import Future
-from contextlib import contextmanager
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
-
-PageEventHandler = Callable[[str, dict[str, Any], Callable], None]
-
 
 class TargetChanged(RuntimeError):
     """The requested tab stopped being the pane's active input target."""
@@ -21,28 +17,23 @@ class _Request:
     method: str
     params: dict[str, Any]
     deadline: float
+    require_active: bool
     reply: Future[dict[str, Any]] = field(default_factory=Future)
 
 
 class PanePage:
-    def __init__(self, session: dict[str, Any], target_id: str):
+    def __init__(self, session: dict[str, Any], target_id: str, *, require_active: bool = True):
         self.session = session
         self.target_id = target_id
 
-    @contextmanager
-    def events(self, handler: PageEventHandler):
-        listeners = self.session.setdefault('page_control_events', {})
-        listeners[self.target_id] = handler
-        try:
-            yield
-        finally:
-            listeners.pop(self.target_id, None)
+        self.require_active = require_active
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.session.get('status') != 'running':
             raise TargetChanged('the browser session stopped')
         timeout = 8
-        pending = _Request(self.target_id, method, params or {}, monotonic() + timeout)
+        pending = _Request(self.target_id, method, params or {}, monotonic() + timeout,
+                           self.require_active)
         self.session['cmd_queue'].put(('_page_call', {'request': pending}))
         try:
             return pending.reply.result(timeout=timeout)
@@ -80,42 +71,42 @@ class ReaderRequests:
         try:
             if pending.deadline <= monotonic():
                 raise TimeoutError(pending.method)
-            if self.session.get('active_target_id') != pending.target_id:
-                raise TargetChanged('the active browser tab changed')
-            msg_id = send(pending.method, pending.params, session_id=self.active_sid(self.session))
+            if self._target_changed(pending):
+                raise TargetChanged('the browser tab changed')
+            sid = (self.active_sid(self.session) if pending.require_active else
+                   self.session['tabs'][pending.target_id]['session_id'])
+            msg_id = send(pending.method, pending.params, session_id=sid)
         except Exception as exc:
             pending.reply.set_exception(exc)
         else:
             self.pending[msg_id] = pending
 
-    def resolve(self, msg: dict[str, Any]) -> bool:
+    def _target_changed(self, pending: _Request) -> bool:
+        if pending.require_active:
+            return self.session.get('active_target_id') != pending.target_id
+        return pending.target_id not in self.session.get('tabs', {})
+
+    def resolve(self, msg: dict[str, Any], rearm: Callable[[str | None], None] | None = None) -> bool:
         pending = self.pending.pop(msg.get('id', -1), None)
         if pending is None:
             return False
-        if self.session.get('active_target_id') != pending.target_id:
-            pending.reply.set_exception(TargetChanged('the active browser tab changed'))
+        if self._target_changed(pending):
+            pending.reply.set_exception(TargetChanged('the browser tab changed'))
         elif 'error' in msg:
             pending.reply.set_exception(RuntimeError(str(msg['error'].get('message') or 'CDP error')))
         else:
             pending.reply.set_result(msg.get('result') or {})
+        if (pending.method == 'Page.captureScreenshot' and rearm is not None
+                and pending.target_id == self.session.get('active_target_id')
+                and not self.capturing() and not self.session.get('screencast_paused')):
+            rearm(self.active_sid(self.session))
         return True
-
-    def page_event(self, msg: dict[str, Any], send: Callable):
-        listeners = self.session.get('page_control_events')
-        if not listeners or not str(msg.get('method', '')).startswith('Page.'):
-            return
-        flat_id = msg.get('sessionId')
-        for target_id, handler in tuple(listeners.items()):
-            tab = self.session.get('tabs', {}).get(target_id)
-            if tab is not None and tab.get('session_id') == flat_id:
-                handler(msg['method'], msg['params'],
-                        lambda method: send(method, session_id=flat_id))
-                break
 
     def capturing(self) -> bool:
         # Chromium temporarily resizes its surface when applying a screenshot
         # clip. Don't publish those frames or let viewport healing race it.
         return any(call.method == 'Page.captureScreenshot' and call.deadline > monotonic()
+                   and call.target_id == self.session.get('active_target_id')
                    for call in self.pending.values())
 
     def close(self):

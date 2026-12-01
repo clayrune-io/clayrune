@@ -64,6 +64,8 @@ LIVE_EXCLUDED = {
         'answers 400/404 on the path (required, then opened) before the gate; a real path would reach the import',
     ('POST', '/api/browser/agent-read/requests/<rid>/decision'):
         'answers 400/404 on the decision value and an unknown request id before the gate; a live request id would reach the grant',
+    ('PUT', '/api/browser/profiles/<name>/agent-operate'):
+        'validates the domain list and existing profile before charging a passcode guess; tested by test_browser_agent_read',
     ('PUT', '/api/browser/profiles/<name>/agent-read'):
         'answers 400 on the body (enabled, then at least one allowed domain) before the gate; a valid body would reach a browser-profile write',
     ('PATCH', '/api/desk/connect/browser-profile/<identifier>'):

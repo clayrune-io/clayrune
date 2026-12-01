@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 
 from flask import Blueprint
 
-from mc import browser_control_navigation as navigation
 from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
 from mc.blueprints.browser_screenshot_routes import capture_to_file
@@ -14,8 +14,9 @@ from mc.browser_control_dom import HELPERS
 
 bp = Blueprint('browser_act_routes', __name__)
 
-_ACTIONS = {'click', 'fill', 'select', 'check', 'uncheck', 'focus', 'scroll_into_view', 'hover'}
-_VALUE_ACTIONS = {'fill', 'select'}
+_ACTIONS = {'click', 'fill', 'select', 'check', 'uncheck', 'focus', 'scroll_into_view',
+            'hover', 'type', 'key', 'navigate'}
+_VALUE_ACTIONS = {'fill', 'select', 'type'}
 _ACTION_ERRORS = {
     'stale_ref': ('the element ref is stale; refresh the element map', 409),
     'not_visible': ('the element has no visible box', 404),
@@ -91,7 +92,7 @@ _ACT_JS = r"""(args => {
     } else if (action === 'click') {
         if (typeof el.click !== 'function') return {error:'not_actionable'};
         el.click();
-    } else if (action === 'focus') {
+    } else if (['focus', 'type', 'key'].includes(action)) {
         if (typeof el.focus !== 'function') return {error:'not_actionable'};
         el.focus();
         if (document.activeElement !== el) return {error:'not_actionable'};
@@ -117,47 +118,80 @@ def browser_act(conn, pane, access, data):
     if not isinstance(action, str) or action not in _ACTIONS:
         raise pc.PageError('bad_request', 'action must be one of ' + ', '.join(sorted(_ACTIONS)), 400)
     access.action = 'act:' + action
-    ref, selector = data.get('ref'), data.get('selector')
-    if (ref is None) == (selector is None):
-        raise pc.PageError('bad_request', 'provide exactly one of ref or selector', 400)
-    if ref is not None and (not isinstance(ref, str) or re.fullmatch(r'[0-9a-f-]{1,64}', ref) is None):
-        raise pc.PageError('bad_request', 'ref must come from an element map', 400)
     value, screenshot = data.get('value'), data.get('screenshot', False)
     if not isinstance(screenshot, bool):
         raise pc.PageError('bad_request', 'screenshot must be a boolean', 400)
+    ref, selector = data.get('ref'), data.get('selector')
+    if action == 'navigate':
+        if ref is not None or selector is not None or 'x' in data or 'y' in data:
+            raise pc.PageError('bad_request', 'navigate takes a URL without an element or coordinates', 400)
+        page = access.frame(conn, allow_blank=True)
+        final = pc.navigate(conn, access, data.get('url'))
+        return _body(conn, pane, access, action, page, final, {}, screenshot)
+    count = access.lease.refused[0] if access.lease else 0
+    if action == 'click' and ('x' in data or 'y' in data):
+        if ref is not None or selector is not None:
+            raise pc.PageError('bad_request', 'provide coordinates or an element', 400)
+        point = {axis: data.get(axis) for axis in ('x', 'y')}
+        if not all(type(v) in (float, int) and 0 <= v <= 100_000 and math.isfinite(v)
+                   for v in point.values()):
+            raise pc.PageError('bad_request', 'provide finite nonnegative x and y coordinates', 400)
+        page = access.frame(conn)
+        scale = pc.input_scale(pane)
+        layout_point = {axis: v / scale for axis, v in point.items()}
+        pc.check_input_target(conn, access, page, layout_point)
+        _send_input(conn, {'type': 'mouse', **point}, scale)
+        result = {}
+    else:
+        page, result = _act_on_element(conn, access, action, ref, selector, value, data)
+    access.blocked_since(count)
+    final = access.frame(conn)
+    return _body(conn, pane, access, action, page, final, result, screenshot)
+
+
+def _act_on_element(conn, access, action, ref, selector, value, data):
+    if (ref is None) == (selector is None) or 'x' in data or 'y' in data:
+        raise pc.PageError('bad_request', 'provide exactly one of ref or selector', 400)
+    if ref is not None and (not isinstance(ref, str) or re.fullmatch(r'[0-9a-f-]{1,64}', ref) is None):
+        raise pc.PageError('bad_request', 'ref must come from an element map', 400)
     if action in _VALUE_ACTIONS and (not isinstance(value, str) or len(value) > 16384):
-        raise pc.PageError('bad_request', 'fill and select require a string value up to 16384 characters', 400)
+        raise pc.PageError('bad_request', 'fill, select and type require a string value up to 16384 characters', 400)
+    key = data.get('key')
+    if action == 'key' and (not isinstance(key, str) or not key.strip() or len(key) > 64):
+        raise pc.PageError('bad_request', 'key requires a key name or modifier combination', 400)
     args = {'ref': ref, 'selector': selector, 'action': action, 'unattended': access.unattended,
-            'value': value if action in _VALUE_ACTIONS else None}
-    page = access.frame(conn)
+            'value': value if action in ('fill', 'select') else None}
+    page = access.frame(conn, check_children=action in ('type', 'key', 'fill'))
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
-    with navigation.watch(conn, access, page) as watcher:
+    result = pc.evaluate(conn, page, script)
+    if result.get('error') in _ACTION_ERRORS:
+        detail, status = _ACTION_ERRORS[result['error']]
+        raise pc.PageError(result['error'], detail, status)
+    if action == 'hover':
+        pc.assert_same_document(page, access.frame(conn))
+        point = result.pop('point')
+        pc.check_input_target(conn, access, page, point)
+        conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **point})
+    elif action in ('type', 'key'):
+        pc.check_input_target(conn, access, page, None)
+        _send_input(conn, {'type': 'text', 'text': value} if action == 'type'
+                    else {'type': 'key', 'key': key})
+    return page, result
+
+
+def _send_input(conn, payload, scale=1.0):
+    for method, params in br._input_commands(payload, page_scale=scale):
+        conn.call(method, params)
+
+
+def _body(conn, pane, access, action, page, final, result, screenshot):
+    body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
+            'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
+    if screenshot:
         try:
-            result = pc.evaluate(conn, page, script)
-            if result.get('error') in _ACTION_ERRORS:
-                detail, status = _ACTION_ERRORS[result['error']]
-                raise pc.PageError(result['error'], detail, status)
-            if action == 'hover':
-                pc.assert_same_document(page, access.frame(conn))
-                point = result.pop('point')
-                pc.check_input_target(conn, access, page, point)
-                conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **point})
-        finally:
-            if watcher is not None:
-                watcher.check()
-        final = navigation.finish(conn, access, watcher)
-        body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
-                'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
-        if screenshot:
-            try:
-                body['screenshot'] = capture_to_file(conn, pane, access)
-            except Exception as exc:
-                error = pc.cdp_error(exc, 'screenshot')
-                if access.unattended and error.status == 403:
-                    navigation.finish(conn, access, watcher)
-                    raise
-                br._log(f'[browser] post-action screenshot failed session={access.sid}: {error.kind}', flush=True)
-                body['screenshot_error'] = pc.error_body(error, 'screenshot')
-        if watcher is not None:
-            watcher.check()
+            body['screenshot'] = capture_to_file(conn, pane, access)
+        except Exception as exc:
+            error = pc.cdp_error(exc, 'screenshot')
+            br._log(f'[browser] post-action screenshot failed session={access.sid}: {error.kind}', flush=True)
+            body['screenshot_error'] = pc.error_body(error, 'screenshot')
     return body

@@ -57,7 +57,7 @@ def _capture_rect(metrics: dict[str, Any], box: dict[str, float] | None, full_pa
 
 def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.PageAccess,
              selector: str | None, full_page: bool):
-    page = access.frame(conn)
+    page = access.frame(conn, check_children=True)
     info = pc.evaluate(conn, page, _GEOMETRY_JS.replace('__SELECTOR__', json.dumps(selector)))
     dpr = float(info['dpr'])
     metrics = conn.call('Page.getLayoutMetrics')
@@ -72,7 +72,7 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.Pa
     if clipped:
         params['clip'] = {**rect, 'scale': 1}
     shot = conn.call('Page.captureScreenshot', params)['data']
-    pc.assert_same_document(page, access.frame(conn))
+    pc.assert_same_document(page, access.frame(conn, check_children=True))
     if len(shot) > 4 * ((_MAX_BYTES + 2) // 3):
         raise pc.PageError('too_large', 'PNG exceeds the file size limit', 413)
     png = base64.b64decode(shot, validate=True)
