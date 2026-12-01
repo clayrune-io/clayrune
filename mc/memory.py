@@ -39,6 +39,7 @@ import uuid
 from contextvars import ContextVar
 
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
+from mc import off_record as _off_record   # which conversations memory may never ingest
 from mc import continuity_threads as _cont_threads
 from mc import continuity_authority as _cont_authority  # S2.5: authority screen on extracted lines
 from mc import scribe_user_turn as _scribe_user_turn
@@ -380,7 +381,7 @@ def _extract_user_text(msg_field):
 
 
 def _recent_claude_transcripts(project_path, limit=5, must_include_csids=None,
-                               exclude_transforms=False):
+                               exclude_transforms=False, include_off_record=False):
     """Scan the Claude transcript directory for a project.
 
     Returns [{session_id, mtime, first_user, last_user, turns, size}] sorted by mtime desc.
@@ -389,10 +390,13 @@ def _recent_claude_transcripts(project_path, limit=5, must_include_csids=None,
     they don't rank in the freshest `limit` (see list_sessions docstring, D6).
     `exclude_transforms`: skip Scribe/condense/Distiller transform transcripts
     before the cut, for lists a human or an agent reads as "conversations".
+    `include_off_record`: only the human-facing conversation list sets it;
+    memory and prompt readers never do (mc/off_record.py).
     """
     return _agent_runtime.get_runtime('claude').list_sessions(  # pyright: ignore[reportAttributeAccessIssue]  # moved-verbatim typing debt (mop)
         project_path, limit=limit, must_include_csids=must_include_csids,
-        exclude_transforms=exclude_transforms)
+        exclude_transforms=exclude_transforms,
+        include_off_record=include_off_record)
 
 
 def _find_transcript_file(project_path, claude_session_id):
@@ -5093,6 +5097,12 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
     the reconciler retries.
     SPEC docs/MEMORY_SYSTEM_SPEC.md §3 Leg A/0/C.
     """
+    # Off the record (an incognito chat, or a forgotten one that was resumed):
+    # no entry at all, not even the summary/breadcrumb fallback below. The
+    # row stays unscribed, so "Keep on the record" / "Undo forget" hand it
+    # to the startup reconciler. Fails closed (mc/off_record.py).
+    if _off_record.is_off_record(session):
+        return False
     project_id = p.get('id', '')
     task = (session.get('task', '') or '').strip()
     # Scribe model call is the slow (≤180s) part — OUTSIDE the leaf lock.
@@ -5290,7 +5300,7 @@ def _maybe_checkpoint(session, force=False):
         kb = int(state.CONFIG.get('scribe_checkpoint_kb', 0) or 0)
         if not force and kb <= 0:
             return False
-        if session.get('incognito') or session.get('housekeeping'):
+        if _off_record.is_off_record(session) or session.get('housekeeping'):
             return False
         if (session.get('waiting_for_question')
                 or session.get('waiting_for_plan_approval')):
@@ -6289,7 +6299,7 @@ def _scribe_extract(project, session):
     """
     if not state.CONFIG.get('scribe_enabled', True):
         return None, 'disabled'
-    if session.get('incognito') or session.get('housekeeping'):
+    if _off_record.is_off_record(session) or session.get('housekeeping'):
         return None, 'gated'
     pid = project.get('id', '')
     pp = project.get('project_path', '')

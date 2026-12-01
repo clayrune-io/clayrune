@@ -33,6 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mc import state
+from mc import off_record as _off_record
 from mc.core import _log
 
 MAX_STATEMENT_CHARS = 2000   # same gate `_scribe_classify_habits` applies
@@ -128,6 +129,8 @@ def _resolve_session(project_id, session_id, session):
     """Resolve identity and privacy together before observing any text."""
     if not session_id:
         return None
+    if _off_record.id_off_record(session_id):
+        return None  # off the record by the durable registry; fails closed
     if session is None:
         session = state.agent_sessions.get(session_id)
     if session is not None:
@@ -141,7 +144,7 @@ def _resolve_session(project_id, session_id, session):
             if (r.get('session_id') == session_id
                     or r.get('claude_session_id') == session_id
                     or session_id in (r.get('claude_session_ids') or [])):
-                if r.get('incognito'):
+                if r.get('incognito') or _off_record.is_off_record(r):
                     return None  # A private match takes precedence over an old alias.
                 if match is None:
                     match = r

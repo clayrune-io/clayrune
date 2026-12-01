@@ -2590,8 +2590,14 @@ class ClaudeRuntime(AgentRuntime):
 
     def list_sessions(self, project_path: str, limit: int = 5,
                        must_include_csids: Optional[set] = None,
-                       exclude_transforms: bool = False) -> List[Dict[str, Any]]:
+                       exclude_transforms: bool = False,
+                       include_off_record: bool = False) -> List[Dict[str, Any]]:
         """List recent sessions by scanning the Claude transcript directory.
+
+        `include_off_record=True` is for the conversation list a HUMAN reads
+        (off-the-record chats stay listed and reopenable). Every caller that
+        feeds memory or a prompt leaves it False, which is the default so a
+        new caller cannot ingest them by omission.
 
         Mirrors _recent_claude_transcripts() in server.py. Uses parse_event()
         so the user-text extraction stays consistent with the live stream reader.
@@ -2678,11 +2684,12 @@ class ClaudeRuntime(AgentRuntime):
         # exists to prevent. Loaded once per call, not per file. `None` means
         # the registry couldn't be read at all — fail closed (drop everything
         # rather than guess), see `_load_incognito_registry`.
-        _incog_registry = _load_incognito_registry()
-        if _incog_registry is None:
-            files = []
-        else:
-            files = [t for t in files if t[0].stem not in _incog_registry]
+        if not include_off_record:
+            _incog_registry = _load_incognito_registry()
+            if _incog_registry is None:
+                files = []
+            else:
+                files = [t for t in files if t[0].stem not in _incog_registry]
 
         files.sort(key=lambda x: x[1], reverse=True)
         must_include_csids = set(must_include_csids or ())

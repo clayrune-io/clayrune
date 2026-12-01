@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Incognito chats are off the record, not gone; Forget this conversation
+
+- An incognito chat used to drop out of the conversation list when it ended. It now keeps one listing row in the agent log, shows in the rail and Recent conversations with an `off the record` tag, and can be reopened and resumed. It starts the same way as before (no memory, no rules injected) and a resume stays incognito after a server restart whatever the client sends.
+- Memory still never reads it. The durable registry (`~/.clayrune/incognito_sessions.json`) decides, not the in-memory flag; new `mc/off_record.py` is the one place every reader asks, and an unreadable registry means "off the record". Gated: Scribe, the completion write's summary/breadcrumb fallback, the mid-session checkpointer, the startup Scribe reconciler, the Distiller, the cold search index (rows and transcripts), the Recent conversations prompt block, the Topics digest, the agent-log backfill, automation suggestions and the habit report.
+- **Forget this conversation**: the `⋯` button on any chat row opens Conversation memory. Forget (one confirm step, no passcode) marks the chat off the record, removes its search-index rows and its session-log lines, and moves notes written only from it to `~/.clayrune/forgotten/<project>/<forget id>/`. Nothing is deleted and the transcript is not touched. The result lists what was moved. Notes that also come from other conversations, and log lines another chat with the same title and date could have written, are left in place and listed.
+- **Undo forget** restores the moved notes and the memory files byte for byte and removes only the marks Forget added. If memory changed in between, the removed lines are re-inserted and a note whose name has been reused is left in the archive and reported.
+- **Keep on the record** on an off-the-record chat unmarks it, so memory reads it at the next server start. Stop the chat first.
+- The three write routes are human-only (browser Origin plus managed-agent attribution, no passcode); an agent's `curl` gets 403. Rows added to `tests/route_gate_matrix_data.py`.
+- New: `mc/off_record.py`, `mc/conversation_forget.py`, `mc/blueprints/conversation_forget_routes.py`, `static/js/conversation-forget.js`, `static/css/conversation-forget.css`. Tests: `tests/test_off_record.py`, `tests/test_conversation_forget.py`, `tools/smoke/conversation-forget.mjs`. The server half needs a restart; the browser half needs a hard reload.
+
 ## [2026-12-01] - Same-provider model tier fallback
 
 - Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. Chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance, including when you send another message in a running Claude chat after it hits its model limit.

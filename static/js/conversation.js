@@ -783,7 +783,7 @@ function _incognitoChipHTML(p) {
   const incForced = isIncognitoProject(p);
   return `<div class="incognito-toggle ${incOn ? 'on' : ''} ${incForced ? 'forced' : ''}"
       onclick="${incForced ? '' : `toggleIncognito('${window.jsAttr(p.id)}')`}"
-      title="${incForced ? 'This is the global Incognito agent — sessions here are always incognito.' : (incOn ? 'Incognito ON: agent has full project context, but the session is not logged and nothing is appended to MEMORY.md.' : 'Incognito OFF: standard project context applies.')}">
+      title="${incForced ? 'This is the global Incognito agent — sessions here are always incognito.' : (incOn ? 'Incognito ON: agent has full project context. The chat is off the record: it stays in your list so you can reopen it, and memory never reads it.' : 'Incognito OFF: standard project context applies.')}">
       <span class="inc-mark">&#x1F576;&#xFE0F;</span>
       <span class="inc-label">Incognito${incForced ? '' : (incOn ? ' on' : '')}</span>
     </div>`;
@@ -1168,7 +1168,7 @@ function agentPanelHTML(p) {
       const isOrch = isHivemindOrchestrator(h);
       const hmBadge = isOrch ? '<span class="hm-tab-badge" title="Hivemind orchestrator">&#x2B21;</span>' : '';
       const isInc = h.incognito || (agentStatusCache[h.sessionId] || {}).incognito;
-      const incBadge = isInc ? '<span class="agent-tab-incognito" title="Incognito session — not saved to project memory or agent log">&#x1F576;&#xFE0F;</span>' : '';
+      const incBadge = isInc ? '<span class="agent-tab-incognito" title="Incognito session — off the record: never read by project memory">&#x1F576;&#xFE0F;</span>' : '';
       const isPinnedConv = _isPinnedConv(h);
       const pinMark = `<button class="agent-tab-pin-mark${isPinnedConv ? ' pinned' : ''}" onclick="event.stopPropagation();togglePinConversationSession('${window.jsAttr(p.id)}','${esc(h.sessionId)}')" title="${isPinnedConv ? 'Unpin this chat' : 'Pin this chat'}" aria-label="${isPinnedConv ? 'Unpin this chat' : 'Pin this chat'}" aria-pressed="${isPinnedConv ? 'true' : 'false'}">&#x1F4CC;</button>`;
       return `<div class="agent-tab ${isActive ? 'active' : ''} ${isOrch ? 'hivemind-orch' : ''} ${isInc ? 'incognito' : ''} ${isPinnedConv ? 'pinned-conv' : ''}" onclick="switchAgentTab('${window.jsAttr(p.id)}','${esc(h.sessionId)}')" title="${esc(h.task)}${isInc ? ' (incognito)' : ''}"${isOrch ? ` onmouseenter="showHmWorkerPopover(event,'${esc(h.sessionId)}')" onmouseleave="scheduleHideHmPopover()"` : ''}>
@@ -2674,11 +2674,10 @@ function _convSearchText(c) {
   return `${label} ${_bestConvLabel(c)} ${_convRecent(c)} ${meta}`.toLowerCase();
 }
 
-// Resolve whether a conversation row is an incognito session. Incognito
-// sessions are ephemeral server-side (no agent_log entry), so the row `c`
-// carries no flag — we recover it from the LIVE session state instead:
-// the cache/history entry (keyed by mc id, or matched on the transcript csid)
-// still holds `incognito:true` while the session is live or recent.
+// Resolve whether a conversation row is an incognito session. Since
+// 2026-12-01 the server keeps a listing row for an incognito chat and
+// /conversations stamps `incognito` on it. The live-state fallbacks below
+// still cover a session whose first row has not been written yet.
 function _convIsIncognito(c) {
   if (c && c.incognito) return true;
   const mcsid = (c && c.mc_session_id) || '';
@@ -2792,8 +2791,12 @@ function mobileUserConversationsHTML(p, convos, opts) {
     const meta = [c.ts_relative || '', c.turns ? `${c.turns} turn${c.turns !== 1 ? 's' : ''}` : '',
                   _recent ? _recent.slice(0, 70) : ''].filter(Boolean).join(' · ');
     const incIcon = _convIsIncognito(c)
-      ? '<span class="conv-inc-icon" title="Incognito — not saved to project memory or agent log">&#x1F576;&#xFE0F;</span>'
+      ? '<span class="conv-inc-icon" title="Incognito — off the record: kept as a chat you can reopen, never read by memory">&#x1F576;&#xFE0F;</span>'
       : '';
+    // "off the record" tag + the memory button (Forget / Undo forget / Keep on
+    // the record) both live in conversation-forget.js; absent until it loads.
+    const offRecordTag = window.convOffRecordTagHTML ? window.convOffRecordTagHTML(c) : '';
+    const memoryBtn = window.convMemoryBtnHTML ? window.convMemoryBtnHTML(p.id, c) : '';
     // MC-929: non-Claude providers (Gemini, etc.) keep no transcript, so past
     // turns of a dead session can only be shown read-only, and replying always
     // starts a brand-new session rather than truly resuming. Say so on the row
@@ -2847,9 +2850,9 @@ function mobileUserConversationsHTML(p, convos, opts) {
           <span class="conv-time">${badge || esc(c.ts_relative || '')}</span>
         </div>
         <div class="conv-bot"><span class="conv-sub">${
-          _cWho ? `<span class="conv-who">${esc(_cWho)}</span>` : ''}${readonlyTag}${esc(meta)}</span></div>
+          _cWho ? `<span class="conv-who">${esc(_cWho)}</span>` : ''}${offRecordTag}${readonlyTag}${esc(meta)}</span></div>
       </div>
-      ${splitBtn}${hideBtn}
+      ${memoryBtn}${splitBtn}${hideBtn}
     </div>`;
   };
   // Interleave: each root row immediately followed by its nested children (in

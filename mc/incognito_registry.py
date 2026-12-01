@@ -50,6 +50,36 @@ def mark(path: Path, session_id: str) -> None:
             _log('[incognito] incognito registry is unreadable; leaving it in place')
 
 
+def unmark(path: Path, session_ids) -> list[str]:
+    """Remove marks ("Keep on the record", "Undo forget"). Returns the ids
+    that were actually removed.
+
+    Raises OSError when the registry cannot be read or written: an unmark
+    that silently did nothing would leave the conversation off the record
+    while the caller reports it restored. An unreadable file is left in
+    place, as `load` leaves it. Pending marks for these ids are dropped too,
+    otherwise the next `load` would write them straight back.
+    """
+    wanted = {sid for sid in session_ids if sid}
+    with _lock:
+        data = load(path)
+        if data is None:
+            raise OSError('incognito registry is unreadable')
+        pending = _pending.get(path)
+        if pending:
+            for sid in wanted:
+                pending.pop(sid, None)
+            if not pending:
+                del _pending[path]
+        removed = sorted(sid for sid in wanted if sid in data)
+        if removed:
+            for sid in removed:
+                del data[sid]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+        return removed
+
+
 @atexit.register
 def report_unpersisted_marks() -> None:
     with _lock:

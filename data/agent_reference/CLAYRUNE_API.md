@@ -508,3 +508,17 @@ here, grep `server.py` and `mc/blueprints/*.py` for `.route(` to discover
 endpoints — or run `python tools/regen-api-reference.py`, which reports routes
 missing from this file and paths here that no longer exist (it never writes
 this file).
+
+## Conversation memory (off the record, Forget)
+
+Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line numbers above.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/project/<project_id>/conversation/<id>/memory-state` | `{ids, off_record, incognito, live, registry_readable, forgotten}` for one conversation (`<id>` = Clayrune session id or transcript id). Read-only. |
+| GET | `/api/project/<project_id>/conversations/forgotten` | Forgets on record for the project, newest first. |
+| POST | `/api/project/<project_id>/conversation/<id>/forget` | **Human-only (403 for agents).** Needs `{"confirm": true}`. Marks the chat off the record, purges its search rows and session-log lines, moves single-provenance notes to `~/.clayrune/forgotten/`. Returns what moved. |
+| POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/undo` | **Human-only.** Restores what that forget moved and removes the marks it added. |
+| POST | `/api/project/<project_id>/conversation/<id>/keep-on-record` | **Human-only.** Unmarks an off-the-record chat; 409 while it is live or forgotten. |
+
+`GET .../conversations` rows carry `off_record` and `incognito`. Off-the-record chats are listed there for people; no memory or prompt reader sees them (`mc/off_record.py`).

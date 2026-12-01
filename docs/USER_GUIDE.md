@@ -504,7 +504,7 @@ control; command configuration and results are documented in `LANDING_GATE.md`.
 
 ## Incognito mode
 
-Sidebar → **Incognito**. An ephemeral scratch agent for one-off questions
+Sidebar → **Incognito**. A scratch agent for one-off questions
 or quick experiments that you don't want polluting any project.
 
 - **Skips memory and rules**: Incognito sessions don't load
@@ -517,7 +517,49 @@ or quick experiments that you don't want polluting any project.
   committing it to a real project's agent.
 
 Dispatch and follow-up behavior is otherwise identical to a normal
-project agent. Close the modal when you're done — nothing persists.
+project agent.
+
+### Off the record, not gone
+
+An incognito chat stays in your conversation list with an **off the
+record** tag, so you can reopen it and carry on. This is true of the
+Incognito agent and of the **Incognito** toggle on any project's chat.
+
+- **Memory never reads it.** It is not summarized into the session log,
+  not searched, not used to write notes or skills, and not named in
+  another chat's context.
+- **Resuming keeps it off the record**, including after a server restart.
+- **Keep on the record**: open the `⋯` button on the chat row and choose
+  **Keep**. Memory then treats it like any other chat, starting at the next
+  server start. Stop the chat first if it is still running.
+- The transcript file stays on disk either way, as it always did.
+
+### Forget this conversation
+
+Any chat, incognito or not, can be taken out of memory. Open the `⋯`
+button on its row, choose **Forget**, and confirm.
+
+Forget does four things:
+
+1. Marks the chat off the record, so memory does not read it again.
+2. Removes its rows from memory search.
+3. Removes the session-log lines it wrote.
+4. Moves the notes written only from that chat out of the memory folder
+   into an archive (`~/.clayrune/forgotten/`).
+
+The dialog then lists what was moved. Two things are left in place and
+listed for you to judge: notes that also draw on other conversations, and
+log lines that another chat with the same title on the same day could
+have written.
+
+Nothing is deleted. The chat stays in your list and its transcript is not
+touched. **Undo forget** (in the same dialog, at any later time) puts the
+notes and log lines back and lets memory read the chat again. If a newer
+note has taken a moved note's name, the old one stays in the archive and
+the dialog says so.
+
+Forget, Undo forget and Keep on the record work only from the dashboard.
+An agent cannot call them.
 
 ---
 

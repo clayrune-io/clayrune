@@ -657,6 +657,11 @@ def _distiller_should_proceed(project_id: str, entry_point: str,
     if session is not None:
         if session.get('incognito') or session.get('housekeeping'):
             return False
+        # Off the record by the durable registry too (a forgotten chat, or an
+        # incognito one revived without its flag). Fails closed.
+        from mc import off_record as _off_record
+        if _off_record.is_off_record(session):
+            return False
     return True
 
 
@@ -929,6 +934,14 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
         _increment_counter(project_id, 'daemon_thread_exception')
 
 
+def _transcript_stem(jsonl_path) -> str:
+    """The transcript id a `.jsonl` path names ('' when there is none)."""
+    try:
+        return Path(jsonl_path).stem if jsonl_path else ''
+    except (TypeError, ValueError):
+        return ''
+
+
 def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
                                          jsonl_path: str | None,
                                          unattended: bool = False) -> None:
@@ -941,9 +954,13 @@ def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
         _increment_counter(project_id, 'skipped_no_project')
         return
     # Hard re-check the gate at the entry point (Cond 10 v2 discipline)
+    # The ids ride along so the off-the-record registry can refuse this run
+    # after the live session (and its in-memory flag) is gone.
     if not _distiller_should_proceed(project_id, 'session_end_extract',
                                      session={'incognito': False,
-                                              'housekeeping': False}):
+                                              'housekeeping': False,
+                                              'session_id': sid,
+                                              'claude_session_id': _transcript_stem(jsonl_path)}):
         _structured_log(f"inner_skip_gated:project_id={project_id}")
         _increment_counter(project_id, 'skipped_gated')
         return

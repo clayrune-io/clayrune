@@ -55,6 +55,7 @@ from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as 
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc import empty_turn as _empty_turn
+from mc import off_record as _off_record  # which conversations memory may never ingest
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
@@ -5362,12 +5363,13 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
             "--- INCOGNITO MODE ---\n"
             "This is an incognito session. You can read everything about the project "
             "(rules, memory, recent activity, files) so you have full context to answer. "
-            "However, Clayrune will NOT log this session to the agent log and will "
-            "NOT append a summary to MEMORY.md on completion. Treat this as an off-the-record "
+            "However, Clayrune keeps this chat off the record: it stays in the user's "
+            "conversation list so they can reopen it, and it will NOT be summarized into "
+            "MEMORY.md or read by project memory or search. Treat this as an off-the-record "
             "side conversation: do not modify MEMORY.md, AGENT_RULES.md, or SHARED_RULES.md "
             "and do not push commits unless the user explicitly asks. "
             "Note: Claude still writes a transcript to ~/.claude/projects/, so incognito "
-            "hides this session from Clayrune surfaces, not from disk."
+            "keeps this session out of Clayrune's memory, not off disk."
         )
 
     # Load rules
@@ -5791,7 +5793,8 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
             "label is the user's LAST message):\n" + "\n".join(sess_lines)
         )
     elif _full_context and not _task_shape:
-        agent_log = _load_agent_log(project['id'])[:3]
+        # Another session's prompt: off-the-record rows are never named in it.
+        agent_log = _off_record.on_record(_load_agent_log(project['id']))[:3]
         if agent_log:
             sess_lines = []
             for e in agent_log:
@@ -8900,6 +8903,18 @@ def _note_claude_sid(session, sid):
         # reader learns the csid, so it's where the durable marker gets
         # written — every transcript reader downstream keys off it instead.
         _agent_runtime.mark_transcript_incognito(sid)
+        if not session.get('housekeeping'):
+            # The listing row exists from the first turn on, so a server
+            # that dies mid-chat still leaves a conversation to reopen. It
+            # reads 'interrupted' until a completion overwrites it.
+            _off_record.record_completion(
+                session, '', _update_agent_log, status='interrupted',
+                model=_requested_model_snapshot(session),
+                history=_session_transcript_history(session))
+    elif not session.get('housekeeping'):
+        # A forgotten ordinary chat that is resumed and rolls onto a new
+        # transcript keeps that transcript out of memory too.
+        _off_record.note_session_ids(session)
     if session.get('incognito') or session.get('housekeeping'):
         return
     pid = session.get('project_id')
@@ -10407,10 +10422,18 @@ def _log_agent_completion_body(session):
         except Exception as e:
             _log(f"[worktree] merge-back hook failed: {e}")
 
-    # Incognito sessions are fully ephemeral from MC's perspective: no agent_log
-    # entry, no memory append, no condense trigger. The Claude transcript on
-    # disk is unaffected (that's outside MC's control).
+    # Incognito sessions are off the record, not gone (2026-12-01): they keep
+    # ONE small listing row so the chat stays in the rail and can be reopened
+    # (mc/off_record.py), and nothing else below runs: no spawner wake, no
+    # usage fact, no memory append, no condense trigger. Every memory reader
+    # of the agent log skips that row through `_off_record.is_off_record`.
     if session.get('incognito'):
+        if not session.get('housekeeping') and _done_row is None:
+            _off_record.record_completion(
+                session, _agent_runtime._collect_trailing_reply_text(
+                    session.get('log_lines', [])),
+                _update_agent_log, model=_requested_model_snapshot(session),
+                history=_session_transcript_history(session))
         return
 
     # Skip memory append and condense for housekeeping sessions (prevents circular triggers)
@@ -12781,6 +12804,15 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # Global incognito project always forces incognito on, regardless of caller.
     if p.get('_is_incognito_project') or project_id == INCOGNITO_PROJECT_ID:
         incognito = True
+    # A chat that started incognito resumes incognito whatever the caller
+    # sent: the durable row/registry decides, not a client-held flag.
+    if resume_id and not incognito:
+        try:
+            if _off_record.resume_keeps_incognito(resume_id, _load_agent_log(project_id)):
+                incognito = True
+        except Exception as e:
+            _log(f'[off-record] resume check failed for {project_id}, starting incognito: {e}')
+            incognito = True
 
     canonical_project_generation = _assert_runtime_project_generation(
         project_id, project_generation, incognito=incognito)
@@ -18163,7 +18195,8 @@ def _rollover_lineage(transcripts):
     return heads
 
 
-def _conversation_lineage(project_path, must_include_csids=None):
+def _conversation_lineage(project_path, must_include_csids=None,
+                          include_off_record=False):
     """(transcripts_by_csid, {pred_csid: head_csid}) over a scan WIDER than a
     list's own row limit — a chain's older links are exactly the rows past
     it, and the agent-log merge would otherwise list them again. Rows come
@@ -18181,7 +18214,7 @@ def _conversation_lineage(project_path, must_include_csids=None):
         # link, and counting them let 214 of 265 transcripts eat the window.
         transcripts = _recent_claude_transcripts(
             project_path, limit=n + len(must), must_include_csids=must or None,
-            exclude_transforms=True) or []
+            exclude_transforms=True, include_off_record=include_off_record) or []
         return ({t['session_id']: t for t in transcripts if t.get('session_id')},
                 _rollover_lineage(transcripts))
     except Exception as e:
@@ -18274,7 +18307,8 @@ def get_project_conversations(project_id):
     # hid them client-side (_isNoiseConvoRow), which could not give back the slots.
     convos = _recent_claude_transcripts(project_path, limit=limit,
                                          must_include_csids=set(live_by_csid) | include_csids,
-                                         exclude_transforms=True)
+                                         exclude_transforms=True,
+                                         include_off_record=True)
 
     _full_log = _load_agent_log(project_id)
     log_by_csid = {}
@@ -18307,7 +18341,7 @@ def get_project_conversations(project_id):
 
     # A rollover continues ONE conversation in a new transcript: list the head
     # (newest link) once, carrying the chain, and drop the older links.
-    lin_by_csid, lin_heads = _conversation_lineage(project_path)
+    lin_by_csid, lin_heads = _conversation_lineage(project_path, include_off_record=True)
     # Only fold a link into a head this response actually lists — otherwise
     # the chat would vanish instead of collapsing.
     _listed = {c['session_id'] for c in convos}
@@ -18460,6 +18494,8 @@ def get_project_conversations(project_id):
         keep = max(0, limit - len(live_rows))
         out = live_rows + non_live[:keep]
         out.sort(key=lambda r: r['mtime'], reverse=True)
+    # Badge only: off-the-record chats are listed here and nowhere memory reads.
+    _off_record.annotate(out, _full_log)
     return jsonify(out)
 
 

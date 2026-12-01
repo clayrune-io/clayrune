@@ -1380,6 +1380,7 @@ def _worktree_gc_background_run(snapshot):
 
 import copy
 from mc import agent_log_maintenance as _log_maintenance
+from mc import off_record as _off_record  # the reconciler never scribes an off-the-record row
 from mc import agent_log_file as _agent_log_file
 
 # _load_agent_log / _save_agent_log ── moved to mc/blueprints/agent_routes.py
@@ -1626,6 +1627,8 @@ def _reconcile_unscribed_sessions():
                     break
                 if e.get('scribed'):
                     continue
+                if _off_record.is_off_record(e):
+                    continue  # off the record: never scribed (mc/off_record.py)
                 if e.get('status') not in _SCRIBE_TERMINAL_STATUSES:
                     continue
                 _esid = e.get('session_id', '')
@@ -2322,6 +2325,17 @@ _bp_automation.wire(
     store_path=AUTOMATION_SUGGESTIONS_PATH,
 )
 app.register_blueprint(_bp_automation.bp)
+
+# Forget this conversation / Undo forget / Keep on the record (2026-12-01).
+# The work is in mc/conversation_forget.py and mc/off_record.py.
+from mc.blueprints import conversation_forget_routes as _bp_conversation_forget  # noqa: E402
+_bp_conversation_forget.wire(
+    load_project_fn=_bp_projects.load_project,
+    load_agent_log_fn=_bp_agent._load_agent_log,
+    update_agent_log_fn=_bp_agent._update_agent_log,
+    data_dir=DATA_DIR,
+)
+app.register_blueprint(_bp_conversation_forget.bp)
 
 
 # ── The Desk (docs/THE_DESK_SPEC.md) ─────────────────────────────────────────
