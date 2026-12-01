@@ -52,7 +52,8 @@ def _session_for(sid: str, agent_sessions: Dict[str, Any]):
 
 
 def caller_unattended(request, agent_sessions: Dict[str, Any],
-                      tracked_processes: Dict[int, Dict[str, Any]]) -> Tuple[bool, str]:
+                      tracked_processes: Dict[int, Dict[str, Any]], *,
+                      dashboard_input: bool = False) -> Tuple[bool, str]:
     """(is_unattended, reason) for the process that made `request`. Never raises."""
     try:
         env = getattr(request, 'environ', None) or {}
@@ -63,6 +64,13 @@ def caller_unattended(request, agent_sessions: Dict[str, Any],
     except Exception as e:
         _log(f'[secrets] caller attribution failed: {e!r}')
         return True, 'caller attribution failed (fail-closed)'
+    # The pane's dashboard forwards input from a browser, including from the
+    # phone. Only a positively unattributed peer can use this existing UI path.
+    # A managed agent or a failed lookup cannot upgrade itself with headers.
+    if (dashboard_input and att.status == caller_attribution.UNATTRIBUTED
+            and request.headers.get('Origin') in
+            (f'http://{request.host}', f'https://{request.host}')):
+        return False, 'dashboard browser input'
     if att.status != caller_attribution.ATTRIBUTED:
         return True, (f'caller not attributed to a managed session '
                       f'({att.status}: {att.detail}) (fail-closed)')

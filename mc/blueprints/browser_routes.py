@@ -1983,6 +1983,10 @@ def _run_cdp(session):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
+            try:
+                requests.page_event(msg, send)
+            except Exception as e:
+                _log(f'[browser] page control observer failed: {type(e).__name__}', flush=True)
             trace = session.get('auth_trace')
             if trace and trace.on:
                 try:
@@ -3162,6 +3166,10 @@ def _input_commands(data, page_scale=1.0):
 def browser_input():
     data = request.get_json(silent=True) or {}
     from mc import browser_agent_tabs
+    from mc import browser_unattended_input
+    guarded = browser_unattended_input.route(data)
+    if guarded is not None:
+        return guarded
     answer = browser_agent_tabs.route('input', data)
     if answer is not None:
         return answer

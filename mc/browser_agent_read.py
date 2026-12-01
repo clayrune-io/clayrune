@@ -1,16 +1,13 @@
 """Per-profile "agents may read" policy for the browser pane (backlog 0be19837, MC-1056).
 
-An unattended or dispatched agent may ask for ONE thing from a saved browser profile: a
-laundered answer about a page (`POST /api/browser/read-digest`,
-mc/blueprints/browser_agent_read_routes.py). Whether it may ask, and of which sites, is a
-human decision recorded here, per profile:
+Unattended and dispatched agents can ask for a filtered page digest or operate a live
+pane with a named profile. A human sets the allowed sites on that profile:
 
     {"profiles": {"<name>": {"enabled": true, "domains": ["linkedin.com", ...]}}}
 
 Rules this file pins:
 
-  * DEFAULT OFF. A profile with no record, a record with `enabled` not exactly True, or an
-    empty domain list reads nothing.
+  * DEFAULT OFF. Access requires a record with `enabled` exactly True and a domain list.
   * Stored in `~/.clayrune/browser_agent_read.json` (`clayrune_home()`), never under
     DATA_DIR or the repo: it is operator policy, and nothing in DATA_DIR may be a stray
     sidecar (CLAUDE.md "DATA_DIR pollution").
@@ -93,8 +90,9 @@ def get_policy(profile: str) -> dict[str, Any]:
     rec = _load().get((profile or '').strip().lower())
     if not isinstance(rec, dict):
         return {'enabled': False, 'domains': []}
-    domains = [d for d in (normalize_domain(x) for x in (rec.get('domains') or [])
-                           if isinstance(x, str)) if d]
+    raw_domains = rec.get('domains')
+    domains = ([d for d in (normalize_domain(x) for x in raw_domains) if d]
+               if isinstance(raw_domains, list) else [])
     return {'enabled': rec.get('enabled') is True, 'domains': domains}
 
 

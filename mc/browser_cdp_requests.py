@@ -3,9 +3,12 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import Future
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
+
+PageEventHandler = Callable[[str, dict[str, Any], Callable], None]
 
 
 class TargetChanged(RuntimeError):
@@ -25,6 +28,15 @@ class PanePage:
     def __init__(self, session: dict[str, Any], target_id: str):
         self.session = session
         self.target_id = target_id
+
+    @contextmanager
+    def events(self, handler: PageEventHandler):
+        listeners = self.session.setdefault('page_control_events', {})
+        listeners[self.target_id] = handler
+        try:
+            yield
+        finally:
+            listeners.pop(self.target_id, None)
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.session.get('status') != 'running':
@@ -87,6 +99,18 @@ class ReaderRequests:
         else:
             pending.reply.set_result(msg.get('result') or {})
         return True
+
+    def page_event(self, msg: dict[str, Any], send: Callable):
+        listeners = self.session.get('page_control_events')
+        if not listeners or not str(msg.get('method', '')).startswith('Page.'):
+            return
+        flat_id = msg.get('sessionId')
+        for target_id, handler in tuple(listeners.items()):
+            tab = self.session.get('tabs', {}).get(target_id)
+            if tab is not None and tab.get('session_id') == flat_id:
+                handler(msg['method'], msg['params'],
+                        lambda method: send(method, session_id=flat_id))
+                break
 
     def capturing(self) -> bool:
         # Chromium temporarily resizes its surface when applying a screenshot

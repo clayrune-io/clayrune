@@ -1,4 +1,4 @@
-"""Perform a single element action on an attended browser target."""
+"""Perform a single element action on a browser target."""
 from __future__ import annotations
 
 import json
@@ -6,6 +6,7 @@ import re
 
 from flask import Blueprint
 
+from mc import browser_control_navigation as navigation
 from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
 from mc.blueprints.browser_screenshot_routes import capture_to_file
@@ -26,14 +27,16 @@ _ACTION_ERRORS = {
     'value_rejected': ('the element did not accept the requested value', 422),
     'not_checked': ('the element did not reach the requested checked state', 409),
     'hover_blocked': ('the element is outside the viewport or covered', 409),
+    'embedded_page': ('unattended actions require a top-level page target', 403),
 }
 
 _ACT_JS = r"""(args => {
     __HELPERS__
-    const {ref, selector, action, value} = args;
+    const {ref, selector, action, value, unattended} = args;
     const selected = ref === null ? query(selector) : {element:refs.elements.get(ref)};
     const el = selected.element;
     if (!el?.isConnected) return {error:selected.error || (ref === null ? 'selector_not_found' : 'stale_ref')};
+    if (unattended && el.matches('iframe, frame, object, embed, fencedframe')) return {error:'embedded_page'};
     if (!rendered(el)) return {error:'not_visible'};
     if (disabled(el) && !['scroll_into_view', 'hover'].includes(action)) return {error:'disabled'};
     const previous_value = valueOf(el);
@@ -109,10 +112,11 @@ _ACT_JS = r"""(args => {
 
 @bp.post('/api/browser/act')
 @pc.page_endpoint('act')
-def browser_act(conn, pane, sid, data):
+def browser_act(conn, pane, access, data):
     action = data.get('action')
     if not isinstance(action, str) or action not in _ACTIONS:
         raise pc.PageError('bad_request', 'action must be one of ' + ', '.join(sorted(_ACTIONS)), 400)
+    access.action = 'act:' + action
     ref, selector = data.get('ref'), data.get('selector')
     if (ref is None) == (selector is None):
         raise pc.PageError('bad_request', 'provide exactly one of ref or selector', 400)
@@ -123,25 +127,37 @@ def browser_act(conn, pane, sid, data):
         raise pc.PageError('bad_request', 'screenshot must be a boolean', 400)
     if action in _VALUE_ACTIONS and (not isinstance(value, str) or len(value) > 16384):
         raise pc.PageError('bad_request', 'fill and select require a string value up to 16384 characters', 400)
-    args = {'ref': ref, 'selector': selector, 'action': action,
+    args = {'ref': ref, 'selector': selector, 'action': action, 'unattended': access.unattended,
             'value': value if action in _VALUE_ACTIONS else None}
-    page = pc.frame(conn)
+    page = access.frame(conn)
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
-    result = pc.evaluate(conn, page, script)
-    if result.get('error') in _ACTION_ERRORS:
-        detail, status = _ACTION_ERRORS[result['error']]
-        raise pc.PageError(result['error'], detail, status)
-    if action == 'hover':
-        pc.assert_same_document(page, pc.frame(conn))
-        conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **result.pop('point')})
-    final = pc.frame(conn)
-    body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
-            'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
-    if screenshot:
+    with navigation.watch(conn, access, page) as watcher:
         try:
-            body['screenshot'] = capture_to_file(conn, pane, sid)
-        except Exception as exc:
-            error = pc.cdp_error(exc, 'screenshot')
-            br._log(f'[browser] post-action screenshot failed session={sid}: {error.kind}', flush=True)
-            body['screenshot_error'] = pc.error_body(error, 'screenshot')
+            result = pc.evaluate(conn, page, script)
+            if result.get('error') in _ACTION_ERRORS:
+                detail, status = _ACTION_ERRORS[result['error']]
+                raise pc.PageError(result['error'], detail, status)
+            if action == 'hover':
+                pc.assert_same_document(page, access.frame(conn))
+                point = result.pop('point')
+                pc.check_input_target(conn, access, page, point)
+                conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **point})
+        finally:
+            if watcher is not None:
+                watcher.check()
+        final = navigation.finish(conn, access, watcher)
+        body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
+                'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
+        if screenshot:
+            try:
+                body['screenshot'] = capture_to_file(conn, pane, access)
+            except Exception as exc:
+                error = pc.cdp_error(exc, 'screenshot')
+                if access.unattended and error.status == 403:
+                    navigation.finish(conn, access, watcher)
+                    raise
+                br._log(f'[browser] post-action screenshot failed session={access.sid}: {error.kind}', flush=True)
+                body['screenshot_error'] = pc.error_body(error, 'screenshot')
+        if watcher is not None:
+            watcher.check()
     return body

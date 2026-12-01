@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import itertools
 import json
+from contextlib import contextmanager
 import threading
 import time as _time
 import uuid
@@ -47,14 +48,29 @@ class _Conn:
     def __init__(self, conn):
         self.conn = conn
         self._ids = itertools.count(1)
+        self._page_events = None
 
-    def call(self, method, params=None, timeout=_CALL_TIMEOUT_S):
+    @contextmanager
+    def events(self, handler):
+        self._page_events = handler
+        try:
+            yield
+        finally:
+            self._page_events = None
+
+    def _send(self, method, params=None):
         i = next(self._ids)
         self.conn.send(json.dumps({'id': i, 'method': method, 'params': params or {}}))
+        return i
+
+    def call(self, method, params=None, timeout=_CALL_TIMEOUT_S):
+        i = self._send(method, params)
         end = _time.time() + timeout
         while _time.time() < end:
             r = json.loads(self.conn.recv())
             if r.get('id') != i:
+                if self._page_events and r.get('method', '').startswith('Page.'):
+                    self._page_events(r['method'], r['params'], self._send)
                 continue
             if r.get('error'):
                 raise RuntimeError(str((r['error'] or {}).get('message') or 'cdp error'))
@@ -90,6 +106,7 @@ class HiddenTabReader(br.ProfilePageReader):
         """The `/json/list`-shaped entry `_cdp_page_conn` takes for the new tab: a pipe session
         needs only the id, a port session the page's own websocket address."""
         tid = self._target_id
+        assert tid is not None
         if br._cdp_transport(pane) is not None:
             return {'id': tid, 'webSocketDebuggerUrl': 'pipe:' + tid}
         return {'id': tid, 'webSocketDebuggerUrl':
@@ -124,7 +141,10 @@ class HiddenTabReader(br.ProfilePageReader):
         return None
 
     def _navigate(self, url):
-        self._page.call('Page.navigate', {'url': url})
+        page = self._page
+        if page is None:
+            raise RuntimeError('the browser read has no page target')
+        page.call('Page.navigate', {'url': url})
 
     def _evaluate(self, expression, timeout, recv_rounds):
         page = self._page

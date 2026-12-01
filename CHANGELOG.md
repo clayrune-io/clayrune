@@ -1,9 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Allow browser pane controls for unattended agents on approved sites
+
+- Scheduled, steward and agent-dispatched sessions can take screenshots, list elements, click and type through a saved browser profile when a human enables its **agents** toggle and lists the permitted HTTPS domains.
+- The browser checks the live page and refuses navigation outside the profile's approved sites. Unattended requests record the pane session, profile, host and action in the server log.
+
 ## [2026-12-01] - Browser pane screenshots and element controls for agents
 
 - Agents in manual chats can save PNGs of a pane or agent-owned tab, map visible controls to click coordinates, and act on an element by ref or CSS selector. Selecting a dropdown option fires the page's input and change handlers.
-- Screenshot and element data carry untrusted-content warnings. The new routes require a server-attributed manual chat. Unattended sessions use the existing filtered browser digest.
+- Screenshot and element data carry untrusted-content warnings.
 
 ## [2026-12-01] - Same-provider model tier fallback
 

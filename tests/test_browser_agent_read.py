@@ -8,10 +8,8 @@ model call (the toolless call is a fake that records what it was given).
     writes it (`mc/blueprints/browser_agent_read_routes.py`);
   * `POST /api/browser/read-digest`: allow-list on the requested URL AND on where the page
     ended up, the toolless laundering step (`mc/browser_digest.py`), no raw page text out;
-  * the fence half (`docs/patches/fence-browser-read-digest.patch`): a human applies it,
-    agents cannot edit steward/fence.py. The patched tests run the patch against a temp copy;
-    `test_live_fence_*` runs against steward/fence.py as it is now and is an expected
-    failure until the patch lands, then it must pass (strict xfail).
+  * the fence half (`docs/patches/fence-browser-screenshot.patch`): a human applies it.
+    The patched tests exercise the permitted browser endpoints in a temp copy.
 """
 from __future__ import annotations
 
@@ -29,7 +27,7 @@ import steward.fence as live_fence
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
-PATCH = REPO / 'docs' / 'patches' / 'fence-browser-read-digest.patch'
+PATCH = REPO / 'docs' / 'patches' / 'fence-browser-screenshot.patch'
 
 PASSCODE = 'agent-read-1234'
 MARKER = 'sk-attacker-payload-zzz9812'
@@ -468,7 +466,6 @@ BLOCKED = [
     "curl -s -X POST http://localhost:5199/api/browser/launch -H 'Content-Type: application/json' -d '{\"url\":\"https://x.com\"}'",
     "curl -s -X POST http://localhost:5199/api/browser/read -d '{\"session_id\":\"a\"}'",
     "curl -s http://localhost:5199/api/browser/read",
-    "curl -s -X POST http://localhost:5199/api/browser/input -d '{}'",
     "curl -s -X POST http://localhost:5199/api/browser/navigate -d '{}'",
     "curl -s -X POST http://localhost:5199/api/browser/read-digest/../launch -d '{}'",
     "curl -s -X POST http://localhost:5199/api/browser/read-digest/../read -d '{}'",
@@ -479,7 +476,6 @@ BLOCKED = [
     "curl -s -X POST http://localhost:5199/api/browser/read-digest ; curl -s -X POST http://localhost:5199/api/browser/launch -d '{}'",
     "curl -s -X POST http://localhost:5199/api/browser/READ -d '{}'",
     "wget -qO- --post-data='{}' http://localhost:5199/api/browser/launch",
-    "Invoke-RestMethod -Method Post -Uri http://localhost:5199/api/browser/input -Body '{}'",
 ]
 ALLOWED = [
     "curl -s -X POST http://localhost:5199/api/browser/read-digest -H 'Content-Type: application/json' "
@@ -490,13 +486,15 @@ ALLOWED = [
     "curl -s -X POST http://localhost:5199/api/browser/read-digest?x=1 -d '{}'",
     "curl -s \\\n  -X POST http://localhost:5199/api/browser/read-digest \\\n  -d '{}'",
     "Invoke-RestMethod -Method Post -Uri http://localhost:5199/api/browser/read-digest -Body '{}'",
+    "Invoke-RestMethod -Method Post -Uri http://localhost:5199/api/browser/input -Body '{}'",
+    *(f"curl -s -X POST http://localhost:5199/api/browser/{route} -d '{{}}'"
+      for route in ('input', 'screenshot', 'elements', 'act')),
 ]
 
 
 def _patched_fence(tmp_path):
-    """steward.fence with the MC-1056 patch: the live module when a human has already
-    applied it, otherwise a temp copy with the patch applied (LF copy, LF patch)."""
-    if hasattr(live_fence, '_BROWSER_API_RE'):
+    """Load the human-owned fence with the browser grant patch applied in a temp copy."""
+    if not live_fence.classify_bash(ALLOWED[-1]).blocked and not live_fence.classify_bash(ALLOWED[-4]).blocked:
         return live_fence
     work = tmp_path / 'fence-patched'
     (work / 'steward').mkdir(parents=True)
@@ -505,7 +503,7 @@ def _patched_fence(tmp_path):
     subprocess.run(['git', 'init', '-q'], cwd=work, check=True)
     # A CRLF checkout (core.autocrlf, text=auto) turns the patch into CRLF;
     # the copy above is LF, so normalise the patch the same way.
-    patch = tmp_path / 'fence-browser-read-digest.lf.patch'
+    patch = tmp_path / 'fence-browser-screenshot.lf.patch'
     patch.write_text(PATCH.read_text(encoding='utf-8').replace('\r\n', '\n'),
                      encoding='utf-8', newline='\n')
     subprocess.run(['git', 'apply', '--whitespace=nowarn', str(patch)], cwd=work, check=True)
@@ -527,7 +525,7 @@ def test_patched_fence_keeps_every_other_browser_route_blocked(patched, cmd):
 
 
 @pytest.mark.parametrize('cmd', ALLOWED)
-def test_patched_fence_lets_only_read_digest_through(patched, cmd):
+def test_patched_fence_lets_profile_gated_routes_through(patched, cmd):
     d = patched.classify_bash(cmd)
     assert not d.blocked, (cmd, d.reason)
 

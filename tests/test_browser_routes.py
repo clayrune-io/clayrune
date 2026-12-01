@@ -476,8 +476,11 @@ def test_read_error_shape_always_carries_the_no_downgrade_guidance():
 # ── /api/browser/read route: session/selector validation, CDP failure path ──
 
 @pytest.fixture()
-def app_client():
+def app_client(monkeypatch):
     from flask import Flask
+    from mc import browser_page_controls
+    monkeypatch.setattr(browser_page_controls, 'caller_unattended',
+                        lambda *args, **kwargs: (False, 'manual chat'))
     app = Flask(__name__)
     app.register_blueprint(br.bp)
     browser_sessions.clear()

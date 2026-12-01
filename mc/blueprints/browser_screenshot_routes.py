@@ -1,4 +1,4 @@
-"""PNG captures from an existing browser target for attended agents."""
+"""PNG captures from an existing browser target."""
 from __future__ import annotations
 
 import base64
@@ -55,8 +55,9 @@ def _capture_rect(metrics: dict[str, Any], box: dict[str, float] | None, full_pa
     return {'x': x, 'y': y, 'width': w, 'height': h}
 
 
-def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, selector: str | None, full_page: bool):
-    page = pc.frame(conn)
+def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.PageAccess,
+             selector: str | None, full_page: bool):
+    page = access.frame(conn)
     info = pc.evaluate(conn, page, _GEOMETRY_JS.replace('__SELECTOR__', json.dumps(selector)))
     dpr = float(info['dpr'])
     metrics = conn.call('Page.getLayoutMetrics')
@@ -71,7 +72,7 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, selector: str
     if clipped:
         params['clip'] = {**rect, 'scale': 1}
     shot = conn.call('Page.captureScreenshot', params)['data']
-    pc.assert_same_document(page, pc.frame(conn))
+    pc.assert_same_document(page, access.frame(conn))
     if len(shot) > 4 * ((_MAX_BYTES + 2) // 3):
         raise pc.PageError('too_large', 'PNG exceeds the file size limit', 413)
     png = base64.b64decode(shot, validate=True)
@@ -98,12 +99,13 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, selector: str
     }
 
 
-def capture_to_file(conn: pc.PageConnection, pane: dict[str, Any] | None, sid: str,
+def capture_to_file(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.PageAccess,
                     selector: str | None = None, full_page: bool = False) -> dict[str, Any]:
     if br._UPLOADS_DIR is None:
         raise pc.PageError('not_configured', 'uploads directory is not configured', 500)
 
-    png, body = _capture(conn, pane, selector, full_page)
+    png, body = _capture(conn, pane, access, selector, full_page)
+    sid = access.sid
     try:
         folder = Path(br._UPLOADS_DIR).resolve() / 'browser_shots'
         folder.mkdir(parents=True, exist_ok=True)
@@ -118,15 +120,16 @@ def capture_to_file(conn: pc.PageConnection, pane: dict[str, Any] | None, sid: s
     except OSError as exc:
         br._log(f'[browser] screenshot save failed session={sid}: {exc}', flush=True)
         raise pc.PageError('save_failed', 'could not save the browser screenshot', 500) from exc
-    br._log(f"[browser] screenshot session={sid} size={body['width']}x{body['height']}", flush=True)
+    if not access.unattended:
+        br._log(f"[browser] screenshot session={sid} size={body['width']}x{body['height']}", flush=True)
     return {'path': str(path), 'url': '/api/serve-image?' + urlencode({'path': str(path)}),
             'warning': _WARNING, **body}
 
 
 @bp.post('/api/browser/screenshot')
 @pc.page_endpoint('screenshot')
-def browser_screenshot(conn, pane, sid, data):
+def browser_screenshot(conn, pane, access, data):
     full_page = data.get('full_page', False)
     if not isinstance(full_page, bool):
         raise pc.PageError('bad_request', 'full_page must be a boolean', 400)
-    return capture_to_file(conn, pane, sid, data.get('selector'), full_page)
+    return capture_to_file(conn, pane, access, data.get('selector'), full_page)

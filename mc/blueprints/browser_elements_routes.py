@@ -82,13 +82,13 @@ _ELEMENTS_JS = r"""(selector => {
 
 @bp.post('/api/browser/elements')
 @pc.page_endpoint('elements')
-def browser_elements(conn, pane, _sid, data):
-    page = pc.frame(conn)
+def browser_elements(conn, pane, access, data):
+    page = access.frame(conn)
     script = (_ELEMENTS_JS.replace('__HELPERS__', HELPERS)
               .replace('__HIDDEN__', br._HIDDEN_REASON_JS)
               .replace('__SELECTOR__', json.dumps(data.get('selector'))))
     result = pc.evaluate(conn, page, script)
-    pc.assert_same_document(page, pc.frame(conn))
+    pc.assert_same_document(page, access.frame(conn))
     scale = pc.input_scale(pane)
     for item in result['elements']:
         item['box'] = {key: value * scale for key, value in item['box'].items()}

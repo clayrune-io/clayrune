@@ -1676,8 +1676,13 @@ chart, or find and operate a visible control. The agent can open the saved PNG,
 list the page's links and form controls, and target a control directly. For
 example, it can select a graph's time range by its option label and take a
 second screenshot after the graph updates. The PNG stays in Clayrune's uploads.
-The agent treats page pictures, text and labels as third-party data. Scheduled,
-steward and agent-dispatched sessions keep the filtered browser read policy.
+Scheduled, steward and agent-dispatched sessions can also use a running pane.
+Open the pane's session menu, find the saved login, and click its **agents**
+toggle. Enter the allowed domains and confirm with your dashboard passcode.
+The grant covers screenshots, element actions, clicks and typing on those
+HTTPS domains and their subdomains. Clear the domain list to revoke access.
+The browser checks the live page address, including where navigation lands.
+The server log records the pane session, profile, host and action.
 
 ### Measure browser-pane typing delay on a phone
 
