@@ -193,11 +193,12 @@ def availability_error(provider: str, model: str = '') -> str:
     """Why `provider` (and `model`) cannot run right now, or ''. Read-only: it spends
     no trial run and never picks another provider."""
     from mc import agent_runtime, allowance_state
-    entry = allowance_state.get(provider)
+    key = allowance_state.blocking_key(provider, model)
+    entry = allowance_state.get(key)
     if entry:
         from mc import allowance_unverified
         if not allowance_unverified.is_unverified(entry):   # an unverified record lets one trial run through
-            return allowance_state.refusal_message(provider)
+            return allowance_state.refusal_message(key)
     try:
         health = agent_runtime.get_runtime(provider).health_check()
     except Exception as e:   # a probe that crashed is not a signed-out provider; the call itself will say

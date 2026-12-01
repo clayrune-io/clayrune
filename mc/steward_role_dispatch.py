@@ -308,7 +308,7 @@ class SchedulerServices:
         # Reuse the existing opt-in fallback policy before freezing the effective
         # snapshot. A change goes through the successor policy and guard check;
         # no native conversation id or old character engine pin crosses vendors.
-        refusal = ar._allowance_refusal(engine.provider, user_initiated=False, project=project)
+        refusal = ar._allowance_refusal(engine.provider, model=engine.model, user_initiated=False, project=project)
         refusal = refusal or ar._model_quota_blocked(engine.provider, engine.model)
         if refusal:
             from mc import engine_fallback

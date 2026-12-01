@@ -119,7 +119,8 @@ def validate(project: dict[str, Any], source: dict[str, Any], bound: dict[str, A
         if reason or ar._resume_unresumable(source, project['id'], project['project_path'],
                                             bound['native_id']):
             raise MailHeld('rollover_required')
-    refusal = ar._allowance_refusal(bound['provider'], user_initiated=True) if wake else None
+    model = '' if source.get('model_auto_requested') else ar._continuation_model(source, project)
+    refusal = ar._allowance_refusal(bound['provider'], model=model, user_initiated=True) if wake else None
     if refusal:
         raise MailHeld('provider_quota_held')
 

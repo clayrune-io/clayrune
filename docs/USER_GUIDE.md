@@ -58,6 +58,10 @@ The same screen has the default-off fresh-Claude-prompt-on-resume toggle.
 
 ### Continuing after a usage-limit reset
 
+Claude reports both shared and model-specific limits. If Fable reaches its
+weekly limit, you can select another Claude model that still has allowance.
+A shared five-hour or weekly limit applies across Claude models.
+
 When a scheduled, steward or dispatched run stops on a provider usage limit and
 the provider gives a reset time, Clayrune can keep the task paused and continue
 the same chat two minutes after that reset. The Floor shows **Waiting for reset

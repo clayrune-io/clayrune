@@ -418,7 +418,7 @@ def launch_reviewer(api: Any, manifest: dict, project: dict, candidate: Candidat
                 raise ValueError('review checkout is dirty or unreadable')
             # Claude's prepared-context bridge applies these same gates once.
             if assignment['provider'] != 'claude':
-                refusal = ar._allowance_refusal(assignment['provider'], user_initiated=False, project=project)
+                refusal = ar._allowance_refusal(assignment['provider'], model=assignment['model'], user_initiated=False, project=project)
                 quota = ar._model_quota_blocked(assignment['provider'], assignment['model']) if assignment['model'] else ''
                 if refusal or quota:
                     raise ValueError(refusal or quota)

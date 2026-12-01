@@ -142,3 +142,33 @@ def test_would_bill_credits_shares_eligible_rule():
                                   ('schedule', '', ''), (None, None, None)]:
         s = {'trigger_type': trig, '_spawned_by': spawned, '_notify_session': notify}
         assert billing.would_bill_credits(trig, spawned, notify, 'm') == billing.eligible(s)
+
+
+def test_fable_only_limit_allows_sonnet_dispatch_and_followup(ar, tmp_path, monkeypatch):
+    al.clear_exhaustion('claude')
+    al.record_exhaustion('claude', limit_kind='seven_day_overage_included',
+                         resets_at=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat())
+    with pytest.raises(PastGate):
+        _dispatch(ar, tmp_path, monkeypatch, trigger_type='manual')
+
+    resp = _followup(ar, monkeypatch, trigger_type='manual', pinned_model='claude-fable-5-2')
+    assert resp.status_code == 409
+    assert 'Fable is out of allowance' in resp.get_json()['error']
+    with pytest.raises(PastGate):
+        _followup(ar, monkeypatch, trigger_type='manual', pinned_model='claude-sonnet-5-5')
+
+
+def test_fable_subscription_gate_applies_to_pins_and_project_default(ar, tmp_path, monkeypatch):
+    al.clear_exhaustion('claude')
+    al.record_exhaustion('claude', limit_kind='seven_day_overage_included',
+                         resets_at=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat())
+    from mc import state
+    monkeypatch.setitem(state.CONFIG, 'auto_model_enabled', False)
+    project = dict(_project(tmp_path), agent_model='claude-fable-5-2',
+                   provider_preferences={'claude': {'model': 'claude-fable-5-2'}})
+    monkeypatch.setattr(ar, 'load_project', lambda _: project)
+    monkeypatch.setattr(ar, '_resolve_character', lambda *a, **kw: (None, ''))
+    for override in ('claude-fable-5-2', ''):
+        with pytest.raises(ValueError, match='Fable is out of allowance'):
+            ar._dispatch_agent_internal('p1', 'task', provider_override='claude',
+                                        model_override=override, trigger_type='manual')

@@ -74,7 +74,7 @@ def resolve_fallback(blocked_provider: str, config: Optional[dict],
         provider = entry['provider']
         if not provider or provider == blocked_provider:
             continue
-        if _allowance_state.is_exhausted(provider):
+        if _allowance_state.is_exhausted(provider, entry['model']):
             continue
         try:
             if not is_available(provider):

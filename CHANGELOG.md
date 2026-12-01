@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Claude model families keep separate weekly allowances
+
+- Exhausting Fable's weekly allowance leaves Sonnet, Opus and Haiku available when the shared allowance has headroom. The same distinction applies to Sonnet- and Opus-specific weekly limits. Existing exhaustion records are reclassified on startup.
+
 ## [2026-11-25] - context rollover uses the live first-call floor and measured growth
 
 - Claude's rollover limit now uses the verified first input and dated growth estimates by model, effort, and built-in agent type. The base fallback is 200,000 tokens.

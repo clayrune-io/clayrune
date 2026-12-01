@@ -1025,20 +1025,22 @@ def _dispatch_with_routing_parallel(project, prompt, context_builder, streaming=
     fallback, _source = engine_selection.resolve_model('claude', state.CONFIG, project)
     fut = _classifier_pool.submit(_route_dispatch_model, prompt, fallback)
     context = context_builder() if context_builder else ''
-    timeout = max(1, int(state.CONFIG.get('auto_model_classifier_timeout_secs', 8) or 8))
-    _fallback_reason = ''
-    try:
-        model, source = fut.result(timeout=timeout)
-    except concurrent.futures.TimeoutError:
-        model, source = fallback, 'fallback'
-        _fallback_reason = 'timeout'
-    except Exception as _exc:
-        model, source = fallback, 'fallback'
-        _fallback_reason = type(_exc).__name__
+    model, source, _fallback_reason = _await_routed_model(fut, fallback)
     flags = _build_claude_flags(project, streaming=streaming, model_override=model,
                                 effort_override=effort_override,
                                 character_skills=character_skills)
     return model, source, flags, context, _fallback_reason
+
+
+def _await_routed_model(future, fallback):
+    timeout = max(1, int(state.CONFIG.get('auto_model_classifier_timeout_secs', 8) or 8))
+    try:
+        model, source = future.result(timeout=timeout)
+        return model, source, ''
+    except concurrent.futures.TimeoutError:
+        return fallback, 'fallback', 'timeout'
+    except Exception as exc:
+        return fallback, 'fallback', type(exc).__name__
 
 
 def _sysprompt_file_args(context):
@@ -2511,6 +2513,13 @@ def agent_providers():
                 remote_login = bool(pty_backend.pty_available())
         except Exception:
             remote_login = False
+        warnings = dict(quota_by_provider.get(rt.name, {}))
+        for model in models:
+            key = _allowance_state.blocking_key(rt.name, model['id'])
+            if key != rt.name:
+                warning = _allowance_state.display_text(key)
+                if warning:
+                    warnings[model['id']] = {'detail': warning}
         out.append({
             'name': rt.name,
             'display_name': rt.display_name,
@@ -2529,7 +2538,7 @@ def agent_providers():
             'auth_status': h.auth_state.status if h.auth_state else 'unknown',
             'auth_error_text': h.auth_state.error_text if h.auth_state else None,
             'capabilities': caps_dict,
-            'quota_warnings': quota_by_provider.get(rt.name, {}),
+            'quota_warnings': warnings,
             **({'selected_model': sel_model,
                 'selected_model_image_input': rt.image_input_for(sel_model)}
                if sel_model and sel_provider in ('', rt.name) else {}),
@@ -3983,7 +3992,7 @@ def agent_auth_login(provider):
     return jsonify({'ok': True, 'verified': False, 'command': str(bin_path)})
 
 
-def _allowance_refusal(vendor, *, user_initiated, project=None):
+def _allowance_refusal(vendor, *, user_initiated, project=None, model=''):
     """The refusal text for `vendor`, or '' if it may run.
 
     A record is only as good as its evidence (one failed run), and nothing
@@ -4011,8 +4020,9 @@ def _allowance_refusal(vendor, *, user_initiated, project=None):
     its own. Same `heal()` 30s/vendor throttle bounds repeats; still never a
     fallback to another vendor invented by this function itself.
     """
-    entry = _allowance_state.get(vendor)
-    if entry and (user_initiated
+    key = _allowance_state.blocking_key(vendor, model)
+    entry = _allowance_state.get(key)
+    if key == vendor and entry and (user_initiated
                   or (project and _newer_memory_unit_exists(project, vendor, entry))):
         try:
             rt = _agent_runtime.get_runtime(vendor)
@@ -4021,9 +4031,9 @@ def _allowance_refusal(vendor, *, user_initiated, project=None):
             pass
     # MC-964 T4: a no-reset-time record past its TTL is unverified; the first
     # dispatch to reach the gate is the one trial run that can refute it.
-    if _allowance_state.claim_trial(vendor):
+    if _allowance_state.claim_trial(key):
         return ''
-    return _allowance_state.refusal_message(vendor)
+    return _allowance_state.refusal_message(key)
 
 
 def _provider_available_for_fallback(provider_name: str) -> bool:
@@ -4265,7 +4275,7 @@ def agent_allowance_recheck(provider):
         rt = _agent_runtime.get_runtime(provider)
     except KeyError:
         return jsonify({'error': f'unknown provider: {provider}'}), 404
-    had_record = _allowance_state.get(rt.name) is not None
+    had_record = _allowance_state.get(rt.name) is not None or _allowance_state.has_model_records(rt.name)
     probe = 'unavailable'
     if had_record:
         try:
@@ -4275,7 +4285,7 @@ def agent_allowance_recheck(provider):
             answer = None
         probe = ('usable' if answer is True
                  else 'limited' if answer is False else 'unavailable')
-    _allowance_state.clear_exhaustion(rt.name)
+    _allowance_state.clear_exhaustion(rt.name, include_models=True)
     return jsonify({'ok': True, 'provider': rt.name, 'was_exhausted': had_record,
                     'probe': probe})
 
@@ -12862,13 +12872,42 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # workflow, agent-to-agent) only spends a probe when the corpus itself
     # holds a newer memory unit naming this vendor (MC-964 Step D.2) — passing
     # `project` lets the gate find that with nobody waiting on the result.
+    _resume_auto_requested = False
+    if resume_id and not model_override and not preserve_model:
+        _resume_settings = _prior_conversation_settings(project_id, resume_id, provider_name)
+        _resume_auto_requested = bool(_resume_settings.get('model_auto_requested'))
+        if _resume_auto_requested and provider_name == 'claude':
+            model_override = _continuation_model(_resume_settings, p)
+        else:
+            model_override = _prior_conversation_model(project_id, resume_id, provider_name)
+    # A character's pinned model must be resolved BEFORE the provider branch
+    # below, not after it — the non-claude return happens right here, and a
+    # merge placed after it (as this used to be) never reaches a non-claude
+    # dispatch at all, silently dropping the character's model pin. Same
+    # precedence as provider: explicit per-chat pick > character's own pin.
+    _char_model = _character_engine(character_meta, 'model')
+    if (prepared_context is None and not resume_id and not model_override
+            and _char_model):
+        model_override = _char_model
+    allowance_model = model_override
+    preselected = None
+    _router_fallback_reason = ''
+    if (provider_name == 'claude' and not model_override and not resume_id
+            and prepared_context is None and _allowance_state.has_model_records('claude')
+            and not _allowance_state.is_exhausted('claude')):
+        # Check the model the router actually chose. Reuse the choice at launch.
+        allowance_model, _ = engine_selection.resolve_model('claude', state.CONFIG, p)
+        if task and state.CONFIG.get('auto_model_enabled', False):
+            future = _classifier_pool.submit(_route_dispatch_model, task, allowance_model)
+            allowance_model, source_name, _router_fallback_reason = _await_routed_model(future, allowance_model)
+            preselected = (allowance_model, source_name)
     _allowance_block = _allowance_refusal(
-        provider_name, user_initiated=(trigger_type == 'manual'), project=p)
+        provider_name, model=allowance_model, user_initiated=(trigger_type == 'manual'), project=p)
     # An exhausted Claude SUBSCRIPTION does not block a run that bills the API
     # key (api_credits_session). Manual/attended runs keep the refusal.
     if (_allowance_block and provider_name == 'claude'
             and _credits_session.would_bill_credits(
-                trigger_type, spawned_by, notify_session, model_override,
+                trigger_type, spawned_by, notify_session, allowance_model,
                 billing_preference=(session_metadata or {}).get('billing_preference', 'auto'))):
         _log(f"[allowance] claude subscription exhausted; dispatch ({trigger_type}) "
              "bills API credits, refusal bypassed", flush=True)
@@ -12893,29 +12932,11 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
             provider_name, _allowance_block, project_id=project_id)
         p = dict(p, provider=provider_name)
+        preselected = None
+        _router_fallback_reason = ''
         model_override = _fallback_model or ''
         display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
                          + (display_task if display_task is not None else task))
-    _resume_auto_requested = False
-    if resume_id and not model_override and not preserve_model:
-        _resume_settings = _prior_conversation_settings(project_id, resume_id, provider_name)
-        _resume_auto_requested = bool(_resume_settings.get('model_auto_requested'))
-        if _resume_auto_requested and provider_name == 'claude':
-            model_override = _continuation_model(_resume_settings, p)
-        else:
-            model_override = _prior_conversation_model(project_id, resume_id, provider_name)
-    # A character's pinned model must be resolved BEFORE the provider branch
-    # below, not after it — the non-claude return happens right here, and a
-    # merge placed after it (as this used to be) never reaches a non-claude
-    # dispatch at all, silently dropping the character's model pin. Same
-    # precedence as provider: explicit per-chat pick > character's own pin.
-    # MC-961: a fallback swap already chose provider+model together — the
-    # character's own engine pin belongs to the vendor that just got refused,
-    # so it must not be re-applied on top of the fallback vendor.
-    _char_model = _character_engine(character_meta, 'model')
-    if (prepared_context is None and not resume_id and not model_override
-            and _char_model and not _engine_fallback_record):
-        model_override = _char_model
     # Refuse an incoherent provider/model pair instead of handing a foreign
     # model id to a CLI that will reject it (e.g. a claude-code process
     # launched with a gemini-* model id). Only fires when we can positively
@@ -13164,7 +13185,6 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                             and agent_sessions.get(reuse_session_id) is session_dict_override)))
                     else _fresh_sid)
     _sp_path = None
-    _router_fallback_reason = ''
     if _af_log_line:
         from mc.session_provenance import note_rollover
         note_rollover(project_id, _planned_sid, original_resume)
@@ -13212,15 +13232,12 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             session_id=_planned_sid, character_skills=_char_skills,
             source=source, job_shape=_job_shape, provider=provider_name, model='',
             trigger_type=trigger_type)
-    elif model_override:
-        # Composer "Model" picker, or the character's pinned model: an explicit
-        # choice either way, so the auto-router is bypassed entirely. The
-        # source is reported distinctly so the per-bubble pill can say whether
-        # the user or the agent type chose the engine.
-        routed_model = model_override
-        routed_source = 'character' if model_override == _char_model else 'manual'
+    elif model_override or preselected is not None:
+        # Keep the explicit pin or the router choice already checked for allowance.
+        routed_model, routed_source = preselected or (
+            model_override, 'character' if model_override == _char_model else 'manual')
         base_flags = _build_claude_flags(p, streaming=use_streaming,
-                                         model_override=model_override,
+                                         model_override=routed_model,
                                          effort_override=_char_effort,
                                          max_turns_override=max_turns_override,
                                          character_skills=_char_skills)
@@ -13230,7 +13247,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                        session_id=_planned_sid,
                                        character_skills=_char_skills,
                                        source=source, job_shape=_job_shape,
-                                       provider=provider_name, model=model_override,
+                                       provider=provider_name, model=routed_model,
                                        trigger_type=trigger_type)
     else:
         # context_builder runs IN PARALLEL with the auto-router's classifier
@@ -14749,13 +14766,19 @@ def agent_followup(project_id):
         # fallback, rather than left to _dispatch_agent_internal's own check
         # (which never runs for a followup — the session already has a
         # provider, nothing re-resolves one here).
-        _allowance_block = _allowance_refusal(session_provider,
+        allowance_model = _continuation_model(existing, p) if session_provider == 'claude' else ''
+        if (existing.get('model_auto_requested') and existing.get('mode') == 'B'
+                and existing.get('process_alive') and state.CONFIG.get('auto_model_enabled')):
+            # The next message can select a different model. A past model's
+            # rejection is insufficient to refuse an as-yet unclassified turn.
+            allowance_model = ''
+        _allowance_block = _allowance_refusal(session_provider, model=allowance_model,
                                               user_initiated=True)
         if (_allowance_block and session_provider == 'claude'
                 and _credits_session.would_bill_credits(
                     existing.get('trigger_type'), existing.get('_spawned_by'),
                     existing.get('_notify_session'),
-                    existing.get('model') or existing.get('agent_model') or '',
+                    allowance_model or existing.get('model') or existing.get('agent_model') or '',
                     billing=existing.get('billing') or '',
                     billing_preference=existing.get('billing_preference') or 'auto')):
             _log(f"[allowance] claude subscription exhausted; followup {session_id[:12]} "

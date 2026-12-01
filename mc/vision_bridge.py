@@ -138,7 +138,7 @@ def _describe_one(path: str, agent_provider: str) -> Tuple[Optional[str], str, s
             hit = _cache.get(key)
         if hit:
             return hit[0], hit[1], ''
-        if _allowance_state.is_exhausted(rt.name):
+        if _allowance_state.is_exhausted(rt.name, rt.VISION_DESCRIBE_MODEL):
             continue
         try:
             health = rt.health_check()

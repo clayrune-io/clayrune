@@ -6668,11 +6668,13 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                     # A terminal failure is never content (Fenn #4): this is the
                     # normalized allowance shape, never the vendor's raw quota
                     # text appended as if it were the model's own line.
+                    from mc.claude_allowance_scope import record_key
+                    _scope_key = record_key(runtime.name, ev.payload.get('limit_kind', ''))
                     _allowance_state.record_exhaustion(runtime.name, **ev.payload)
                     from mc.limit_resume import observe as _observe_reset_wait
                     _observe_reset_wait(session, ev.payload)
                     session['log_lines'].append(
-                        f"[{runtime.name}] {_allowance_state.refusal_message(runtime.name)}")
+                        f"[{runtime.name}] {_allowance_state.refusal_message(_scope_key)}")
                     session['last_output_time'] = _time.time()
                     # A session that died on allowance must read that way, not as
                     # a generic 'error' (VENDOR_AGNOSTIC_PROGRAM §4 item 4) — the

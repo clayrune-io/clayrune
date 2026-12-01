@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 from mc import allowance_unverified as _unverified
+from mc import claude_allowance_scope as _scope
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
 
@@ -72,6 +73,13 @@ def _load() -> None:
         if STATE_PATH and STATE_PATH.is_file():
             data = json.loads(STATE_PATH.read_text(encoding='utf-8'))
             _STATE = data if isinstance(data, dict) else {}
+            legacy = _STATE.get('claude')
+            if isinstance(legacy, dict):
+                key = _scope.record_key('claude', legacy.get('limit_kind', ''))
+                if key != 'claude':
+                    _STATE.pop('claude')
+                    _STATE.setdefault(key, legacy)
+                    _save()
         else:
             _STATE = {}
     except Exception as e:
@@ -109,7 +117,8 @@ def record_exhaustion(vendor: str, *, limit_kind: str = '',
     if not vendor:
         return
     with _lock:
-        _STATE[vendor] = {
+        key = _scope.record_key(vendor, limit_kind)
+        _STATE[key] = {
             'limit_kind': limit_kind or 'unknown',
             'resets_at': resets_at,
             'resets_at_display': resets_at_display,
@@ -120,13 +129,16 @@ def record_exhaustion(vendor: str, *, limit_kind: str = '',
         _save()
 
 
-def clear_exhaustion(vendor: str) -> None:
+def clear_exhaustion(vendor: str, *, include_models: bool = False) -> None:
     """Called on the next successful run for a vendor (VENDOR_AGNOSTIC_PROGRAM
     §4: "cleared at resets_at or on the next successful run")."""
     vendor = (vendor or '').strip().lower()
     with _lock:
-        if vendor in _STATE:
-            del _STATE[vendor]
+        keys = [key for key in _STATE if key == vendor or
+                (include_models and key.startswith(vendor + '/'))]
+        if keys:
+            for key in keys:
+                del _STATE[key]
             _save()
 
 
@@ -235,6 +247,12 @@ def _mark_unverified_if_stale(vendor: str, entry: dict) -> None:
              f"unverified, one trial run allowed", flush=True)
 
 
+def has_model_records(vendor: str) -> bool:
+    with _lock:
+        keys = [k for k in _STATE if k.startswith(vendor + '/')]
+    return any(get(k) is not None for k in keys)
+
+
 def claim_trial(vendor: str) -> bool:
     """Grant the ONE trial run an unverified record allows (MC-964 T4).
 
@@ -258,8 +276,16 @@ def claim_trial(vendor: str) -> bool:
     return True
 
 
-def is_exhausted(vendor: str) -> bool:
-    return get(vendor) is not None
+def blocking_key(vendor: str, model: str = '') -> str:
+    """Use shared exhaustion first, then the selected model's own allowance."""
+    scoped = _scope.model_key(vendor, model)
+    if scoped != vendor and get(vendor) is None:
+        return scoped
+    return vendor
+
+
+def is_exhausted(vendor: str, model: str = '') -> bool:
+    return get(blocking_key(vendor, model)) is not None
 
 
 def all_states() -> Dict[str, dict]:
@@ -267,7 +293,7 @@ def all_states() -> Dict[str, dict]:
     Floor/bench/chooser to paint every figure in one pass without one
     `get()` call per card."""
     with _lock:
-        vendors = list(_STATE.keys())
+        vendors = [key for key in _STATE if not key.startswith('claude/')]
     out = {}
     for v in vendors:
         entry = get(v)
@@ -365,6 +391,9 @@ def refusal_message(vendor: str) -> str:
     if not entry:
         return ''
     limit = entry.get('limit_kind') or ''
+    if vendor.startswith('claude/'):
+        vendor = vendor.split('/', 1)[1].title()
+        limit = 'weekly limit'
     if limit in ('', 'unknown'):
         # `record_exhaustion` stores 'unknown' for an unclassified limit;
         # "(unknown)" told the user nothing and read like a missing field.
@@ -382,10 +411,10 @@ def refusal_message(vendor: str) -> str:
             f"{resets_clause(entry)} — no fallback to another vendor{suffix}")
 
 
-def display_text(vendor: str) -> str:
+def display_text(vendor: str, model: str = '') -> str:
     """Short form for a Floor/bench/chooser badge: 'Out of allowance, resets
     <time>'."""
-    entry = get(vendor)
+    entry = get(blocking_key(vendor, model))
     if not entry:
         return ''
     if _unverified.is_unverified(entry):
@@ -563,6 +592,40 @@ def detect(provider: str, msg: dict) -> Optional[dict]:
             return _generic_text_exhaustion(text)
         return None
     return None
+
+
+def observe_claude_windows(msg: dict) -> None:
+    """Apply the rejected window and any explicit per-family recovery signals."""
+    info = msg.get('rate_limit_info') or {}
+    kind = info.get('rateLimitType', '')
+    top_status = info.get('status')
+    top_key = _scope.record_key('claude', kind)
+    if top_status in ('allowed', 'allowed_warning'):
+        if top_status == 'allowed':
+            clear_exhaustion('claude')
+        if top_key != 'claude':
+            clear_exhaustion(top_key)
+    else:
+        observe('claude', msg)
+
+    windows = info.get('unifiedWindows')
+    if not isinstance(windows, dict):
+        return
+    for name, window in windows.items():
+        if name == kind or not isinstance(window, dict):
+            continue
+        key = _scope.record_key('claude', name)
+        status = window.get('status')
+        if key != 'claude' and status in ('allowed', 'allowed_warning'):
+            clear_exhaustion(key)
+        if top_status not in ('rejected', 'exceeded') or status != 'rejected':
+            continue
+        # A rejected family can coincide with a rejected shared window. Keep
+        # both records, but never replace a primary shared reset with a hint.
+        shared_under_family = top_key != 'claude' and name in ('five_hour', 'seven_day')
+        if key != 'claude' or shared_under_family:
+            observe('claude', {'type': 'rate_limit_event',
+                               'rate_limit_info': dict(window, rateLimitType=name)})
 
 
 def observe(provider: str, msg: dict) -> Optional[dict]:

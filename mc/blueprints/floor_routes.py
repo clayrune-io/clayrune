@@ -383,7 +383,8 @@ def _figure(s, proj_default='', labels=None, projects=None, reports_waiting=None
         # <time>" reads from the SAME state a dispatch refusal reads from —
         # never a second, drifting notion of what "exhausted" means. Empty
         # string when the vendor is fine, so the card renders nothing extra.
-        'allowance_exhausted': _allowance_state.display_text(s.get('provider') or 'claude'),
+        'allowance_exhausted': _allowance_state.display_text(
+            s.get('provider') or 'claude', s.get('pinned_model') or _fig_model),
     }
 
 
@@ -564,7 +565,7 @@ def floor():
                 # Rooms this type is ALREADY working in. Empty = free.
                 'rooms': [nm for _, nm in seen],
                 'allowance_exhausted': _allowance_state.display_text(
-                    eng.get('provider') or 'claude')}
+                    eng.get('provider') or 'claude', eng.get('model') or '')}
 
     bench = []
     try:

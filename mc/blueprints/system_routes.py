@@ -591,10 +591,7 @@ def _capture_system_init(msg):
                 # ALLOWANCE_EXHAUSTED record, kept separately from the raw
                 # cache above (that one is a passive mirror of the last event;
                 # this one is a claim a dispatch call site refuses on).
-                if info.get('status') == 'allowed':
-                    _allowance_state.clear_exhaustion('claude')
-                else:
-                    _allowance_state.observe('claude', msg)
+                _allowance_state.observe_claude_windows(msg)
     except Exception as exc:
         _log(f"[system] status capture failed: {exc}", flush=True)
 
