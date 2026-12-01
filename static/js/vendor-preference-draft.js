@@ -1,7 +1,7 @@
 // Vendor settings are a reviewable draft. The existing server gate is used
 // once for the explicit Save; no passcode or unlock permission is cached.
 const TOP_DEFAULTS = {default_provider:'', cli_auto_update_enabled:true,
-  auto_model_enabled:false, engine_fallback_order:[], use_streaming_agent:false,
+  auto_model_enabled:false, engine_fallback_order:[], tier_fallback_mode:'ask', use_streaming_agent:false,
   agent_remote_control:false, agent_channels:''};
 let baseline = null;
 let modelBaseline = {};

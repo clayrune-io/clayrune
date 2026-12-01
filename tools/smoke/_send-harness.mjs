@@ -67,6 +67,8 @@ export async function scenario(browser, options, check) {
       if (path.endsWith('/agent/dispatch')) {
         seen.dispatches = (seen.dispatches || 0) + 1;
         if (options.dispatchNetworkError) return route.abort('failed');
+        if (typeof options.dispatchReply === 'function')
+          return route.fulfill({ json: options.dispatchReply(route.request().postDataJSON()) });
         return route.fulfill({ json: options.dispatchReply || { ok: false, error: 'refused' } });
       }
       if (path.endsWith('/agent/send')) {

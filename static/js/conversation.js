@@ -7,6 +7,7 @@ import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
 import './send-timeout.js';
 import './send-refusal.js';
+import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -5573,11 +5574,14 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
   }
 }
 
-async function sendFollowup(projectId, sessionId, sendMode) {
+async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   const input = document.getElementById(`agent-followup-${sessionId}`);
-  const message = input.value.trim();
+  if (!input) return;
+  const message = retryRequest?.message ?? input.value.trim();
   if (!message) { input.focus(); return; }
-  const answeringQuestion = window.mcSendRefusal.takeQuestionAnswer(sessionId);
+  if (!retryRequest) clearTierFallback(sessionId);
+  const answeringQuestion = retryRequest
+    ? retryRequest.answeringQuestion : window.mcSendRefusal.takeQuestionAnswer(sessionId);
   const sendLinesBefore = (agentOutputBuffers[sessionId] || []).slice();
   let sendEcho;
 
@@ -5606,8 +5610,10 @@ async function sendFollowup(projectId, sessionId, sendMode) {
   // Clear the field BEFORE the frame yield below: a second Send tap landing
   // inside that frame would otherwise see the message still there (and the
   // field no longer focused, so no yield) and send it a second time.
-  input.value = '';
-  if (input.id) delete textareaValues[input.id];
+  if (!retryRequest) {
+    input.value = '';
+    if (input.id) delete textareaValues[input.id];
+  }
   if (input.id) window.syncComposerAction(input.id);
 
   if (_mobileSend) {
@@ -5701,12 +5707,13 @@ async function sendFollowup(projectId, sessionId, sendMode) {
 
   // Upload any pasted images and build final message
   const imageKey = 'fu_' + sessionId;
-  const imagePaths = await uploadAgentImages(imageKey);
-  const fullMessage = buildTaskWithImages(message, imagePaths);
-  clearAgentImages(imageKey);
-  // Remove preview thumbnails from DOM
-  const previewContainer = input.closest('.agent-chat-input')?.querySelector('.agent-image-previews');
-  if (previewContainer) previewContainer.remove();
+  let fullMessage = retryRequest?.body.message;
+  if (!retryRequest) {
+    const imagePaths = await uploadAgentImages(imageKey);
+    fullMessage = buildTaskWithImages(message, imagePaths);
+    clearAgentImages(imageKey);
+    input.closest('.agent-chat-input')?.querySelector('.agent-image-previews')?.remove();
+  }
 
   // Phase 2 of 2026-04-27 race consolidation: frontend never reads cached
   // status to pick the route. We always POST /agent/send and let the server
@@ -5770,6 +5777,7 @@ async function sendFollowup(projectId, sessionId, sendMode) {
   // control asks for the old kill-and-resume.
   if (sendMode === 'interrupt') sendBody.send_mode = 'interrupt';
   _maybeTagMobileClient(sendBody);
+  if (retryRequest) Object.assign(sendBody, retryRequest.body);
   // Preserve a slow revive when the network is alive, while still bounding
   // dead Android Doze sockets and the complete POST (including its body).
   const sendTimeout = window.mcSendTimeout.watchSend(
@@ -5814,6 +5822,19 @@ async function sendFollowup(projectId, sessionId, sendMode) {
       delete _sendInFlight[sessionId];
       delete _preSendStatus[sessionId];
       const delivered = await recoverSend();
+      if (!delivered && showTierFallback(
+        document.getElementById(`agent-output-${sessionId}`), data.tier_fallback,
+        overrides => {
+          sendEcho?.remove();
+          return sendFollowup(projectId, sessionId, sendMode, {
+            message, answeringQuestion, body: { ...sendBody, ...overrides },
+          });
+        },
+        () => window.mcSendRefusal.settleRefusedSend({
+          projectId, sessionId, echo: sendEcho, message, delivered,
+          note: answeringQuestion, error: data.error,
+        }),
+      )) return;
       // MC-961 item 4: no fallback configured (or every entry exhausted) —
       // the dispatch never started, so there's no session/turn to hang this
       // off. Render the same actionable card a scheduled/workflow run's

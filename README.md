@@ -124,6 +124,8 @@ python app.py        # native desktop window
 
 On first run Settings walks you through the port, your projects directory and
 which model to use.
+When a model hits its quota, **Settings > Providers > Advanced** controls whether
+Clayrune asks before switching to a lower tier on the same provider.
 Full configuration reference: [`docs/reference-config-and-features.md`](docs/reference-config-and-features.md).
 
 </details>

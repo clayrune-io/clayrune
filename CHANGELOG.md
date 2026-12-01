@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Same-provider model tier fallback
+
+- Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. The chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance.
+- Automatic tries a lower tier on the same provider before configured Engine fallback and records the switch in chat, Agent Log, and run history. Ask blocks a background run when a lower tier is available and names that model in the refusal.
+
 ## [2026-12-01] - Claude model families keep separate weekly allowances
 
 - Exhausting Fable's weekly allowance leaves Sonnet, Opus and Haiku available when the shared allowance has headroom. The same distinction applies to Sonnet- and Opus-specific weekly limits. Existing exhaustion records are reclassified on startup.

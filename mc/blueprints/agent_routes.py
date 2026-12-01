@@ -138,6 +138,7 @@ from mc import attend_once_pass as _attend_once_pass  # pass record: mode, expir
 from mc import cli_update as _cli_update
 from mc import qwen_cli_install as _qwen_cli_install
 from mc import engine_fallback as _engine_fallback  # MC-961 opt-in vendor swap
+from mc import engine_tier_fallback as _tier_fallback
 from mc import engine_pace_dispatch as _engine_pace_dispatch
 from mc import vision_bridge as _vision_bridge  # describe images for models that cannot see
 import mc.distiller as _distiller          # exploration read-floor (registered by server.py)
@@ -4082,19 +4083,26 @@ def _apply_engine_fallback(blocked_provider, refusal_message, *, project_id):
     record = _engine_fallback.swap_record(
         from_provider=blocked_provider, to_provider=fb['provider'],
         reason=refusal_message, reset_display=reset_display)
+    _report_fallback(project_id, record)
+    return fb['provider'], (fb['model'] or None), record
+
+
+def _report_fallback(project_id, record):
+    title = 'Tier fallback' if record.get('kind') == 'tier' else 'Engine fallback'
+    reset = record['vendor_reset']
+    detail = (f"{record['reason']}, {reset}"
+              if record.get('kind') == 'tier' and reset else record['reason'])
     _log_agent_activity(
         project_id,
-        f"Engine fallback: {record['from']} → {record['to']} "
-        f"({record['reason']})")
+        f"{title}: {record['from']} → {record['to']} ({detail})")
     try:
         _notify_push(
-            title='Engine fallback',
+            title=title,
             body=(f"{record['from']} → {record['to']}: {record['reason']}"
-                  + (f" ({record['vendor_reset']})" if record['vendor_reset'] else '')),
+                  + (f" ({reset})" if reset else '')),
             project_id=project_id, kind='agent')
     except Exception as e:
         _log(f"[engine_fallback] notification failed: {e}", flush=True)
-    return fb['provider'], (fb['model'] or None), record
 
 
 _ALLOWANCE_VENDOR_MENTION_RE_CACHE: dict = {}
@@ -12706,7 +12714,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                              max_turns_override=None,
                              agent_cwd_override=None,
                              isolated_override=False, prepared_context=None,
-                             borrowed_worktree_override=False, force_mode_a=False):
+                             borrowed_worktree_override=False, force_mode_a=False,
+                             tier_fallback_once=False):
     """Core dispatch logic shared by HTTP endpoint and scheduler.
 
     Returns session_id on success, raises ValueError on error.
@@ -12912,6 +12921,17 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         _log(f"[allowance] claude subscription exhausted; dispatch ({trigger_type}) "
              "bills API credits, refusal bypassed", flush=True)
         _allowance_block = ''
+    tier_mode = _tier_fallback.get_mode(state.CONFIG)
+    if tier_fallback_once and tier_mode == 'auto':
+        tier_mode = 'ask'  # A one-time choice applies to the selected model only.
+    tier_allowed = prepared_context is None and not desk_engine_pick
+    tier_model = allowance_model or ''
+    if tier_allowed and tier_mode != 'off' and provider_name in ('claude', 'codex'):
+        if tier_model.startswith('tier:') or (not tier_model and not resume_id):
+            tier_model, _ = engine_selection.resolve_model(
+                provider_name, state.CONFIG, p, override=tier_model or None)
+    tier_attended = (trigger_type == 'manual' and source != 'agent'
+                     and not (spawned_by or notify_session or notify_workflow))
     _engine_fallback_record = None
     if _allowance_block:
         if prepared_context is not None:
@@ -12926,17 +12946,23 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         # prior session) get the swap.
         if desk_engine_pick:
             raise ValueError(_allowance_block)
-        if resume_id:
-            raise _engine_fallback.EngineFallbackBlocked(
-                _engine_fallback.blocked_payload(_allowance_block))
-        provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
-            provider_name, _allowance_block, project_id=project_id)
-        p = dict(p, provider=provider_name)
+        _engine_fallback_record = _tier_fallback.resolve(
+            provider_name, tier_model, _allowance_block, mode=tier_mode,
+            attended=tier_attended, quota_blocked=_model_quota_blocked)
+        if _engine_fallback_record:
+            model_override = _engine_fallback_record['to']
+        else:
+            if resume_id or tier_fallback_once:
+                raise _engine_fallback.EngineFallbackBlocked(
+                    _engine_fallback.blocked_payload(_allowance_block))
+            provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
+                provider_name, _allowance_block, project_id=project_id)
+            p = dict(p, provider=provider_name)
+            model_override = _fallback_model or ''
+            display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
+                            + (display_task if display_task is not None else task))
         preselected = None
         _router_fallback_reason = ''
-        model_override = _fallback_model or ''
-        display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
-                         + (display_task if display_task is not None else task))
     # Refuse an incoherent provider/model pair instead of handing a foreign
     # model id to a CLI that will reject it (e.g. a claude-code process
     # launched with a gemini-* model id). Only fires when we can positively
@@ -12950,20 +12976,26 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             raise ValueError(
                 f"model '{model_override}' belongs to provider '{_mismatch}', "
                 f"not '{provider_name}' — pick a matching model or provider")
-        # MC-934(c): refuse a model MC has already watched fail on quota
-        # within the same window — see _model_quota_blocked for why this is
-        # a hard block rather than a warning.
-        _quota_block = _model_quota_blocked(provider_name, model_override)
-        if _quota_block:
-            if prepared_context is not None:
-                raise ValueError(_quota_block)
-            # MC-961: this model is unavailable right now, the second of the
-            # two trigger shapes the fallback may act on (the first is the
-            # vendor-level allowance check above). Same resume_id exception —
-            # a native resume never swaps vendors automatically.
-            if desk_engine_pick:
-                raise ValueError(_quota_block)
-            if resume_id:
+    # Check the actual tracked/inherited model for tier fallback. Off keeps
+    # MC-934's original check against the explicit model.
+    quota_model = model_override
+    if not _engine_fallback_record and tier_allowed and tier_mode != 'off':
+        quota_model = tier_model
+    _quota_block = _model_quota_blocked(provider_name, quota_model)
+    if _quota_block:
+        if not tier_allowed:
+            raise ValueError(_quota_block)
+        tier_record = _tier_fallback.resolve(
+            provider_name, quota_model, _quota_block,
+            mode='off' if _engine_fallback_record else tier_mode,
+            attended=tier_attended, quota_blocked=_model_quota_blocked)
+        if tier_record:
+            _engine_fallback_record = tier_record
+            model_override = tier_record['to']
+            preselected = None
+            _router_fallback_reason = ''
+        else:
+            if resume_id or tier_fallback_once:
                 raise _engine_fallback.EngineFallbackBlocked(
                     _engine_fallback.blocked_payload(_quota_block))
             provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
@@ -12972,6 +13004,13 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             model_override = _fallback_model or ''
             display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
                              + (display_task if display_task is not None else task))
+    role_tier_record = (getattr(prepared_context, 'character', None) or {}).get('_role_tier_fallback')
+    if role_tier_record:
+        _engine_fallback_record = role_tier_record
+    if _engine_fallback_record and _engine_fallback_record.get('kind') == 'tier':
+        display_task = (_tier_fallback.swap_chat_line(_engine_fallback_record) + ' '
+                        + (display_task if display_task is not None else task))
+        _report_fallback(project_id, _engine_fallback_record)
     # The message that starts the process carries the clock stamp (initial
     # dispatch: stamp only; a re-attached conversation also gets its gap).
     # Built here, outside the project lock -- the briefing shells out to git.
@@ -13819,6 +13858,7 @@ def agent_dispatch(project_id):
                                               strict_character=True,
                                               notify_session=notify_session,
                                               spawned_by=spawned_by,
+                                              tier_fallback_once=data.get('tier_fallback_once') is True,
                                               cross_provider_handoff=cross_provider_handoff)
     except _resume_cwd.ResumeCwdMissing as e:
         return jsonify(_resume_cwd.refusal(
@@ -13835,7 +13875,10 @@ def agent_dispatch(project_id):
     except Exception as e:
         _log(f"[agent-dispatch] {project_id} failed: {type(e).__name__}")
         return jsonify({'error': f'dispatch failed: {e}'}), 500
-    return jsonify({'ok': True, 'session_id': session_id, **pace_record})
+    record = (agent_sessions.get(session_id) or {}).get('engine_fallback') or {}
+    tier_line = _tier_fallback.swap_chat_line(record) if record.get('kind') == 'tier' else ''
+    return jsonify({'ok': True, 'session_id': session_id, **pace_record,
+                    **({'tier_fallback_line': tier_line} if tier_line else {})})
 
 
 @bp.route('/api/project/<project_id>/agent/<session_id>/model', methods=['POST'])
@@ -13966,6 +14009,10 @@ def agent_send(project_id):
     if not message:
         return jsonify({'error': 'message required'}), 400
 
+    tier_fallback_once = data.get('tier_fallback_once') is True
+    model_override = data.get('model') if tier_fallback_once else ''
+    if not isinstance(model_override, str):
+        return jsonify({'error': 'model must be text'}), 400
     native_id = (data.get('provider_session_id') or '').strip()
     if native_id:
         # A native-history tab has no MC run id yet. Never let a failed
@@ -13996,7 +14043,8 @@ def agent_send(project_id):
                     sid = _dispatch_agent_internal(
                         project_id, _apply_mobile_brief(message, data),
                         resume_id=native_id, provider_override='codex', incognito=incognito,
-                        trigger_type=_tt, source=_src)
+                        trigger_type=_tt, source=_src, model_override=model_override,
+                        tier_fallback_once=tier_fallback_once)
                     session = agent_sessions.get(sid)
                     if session is not None:
                         label = state.CONFIG.get('user_name') or 'User'
@@ -14007,6 +14055,8 @@ def agent_send(project_id):
                 except _resume_cwd.ResumeCwdMissing as e:
                     return jsonify(_resume_cwd.refusal(
                         e, data, project_id, _update_agent_log, _log, now_iso())), 409
+                except _engine_fallback.EngineFallbackBlocked as e:
+                    return jsonify(e.payload), 400
                 except Exception as e:
                     _log(f'[send] native conversation resume failed: {e}')
                     return jsonify({'error': f'conversation resume failed: {e}'}), 400
@@ -14243,7 +14293,8 @@ def agent_send(project_id):
             new_session_id = _dispatch_agent_internal(
                 project_id, claude_message, resume_id=resume_from, incognito=incognito,
                 provider_override=(data.get('provider') or '').strip().lower(),
-                trigger_type=_tt, source=_src)
+                trigger_type=_tt, source=_src, model_override=model_override,
+                tier_fallback_once=tier_fallback_once)
         except _resume_cwd.ResumeCwdMissing as e:
             return jsonify(_resume_cwd.refusal(
                 e, data, project_id, _update_agent_log, _log, now_iso())), 409

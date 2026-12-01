@@ -26,6 +26,7 @@ On first run, a `config.json` file is created with defaults:
 | `shared_rules_path` | Path to shared rules file (injected into all agent prompts) | `data/SHARED_RULES.md` |
 | `projects_base` | Base directory for project path validation | User home directory |
 | `agent_model` | Default Claude model for all projects | `""` (CLI default) |
+| `tier_fallback_mode` | Same-provider model fallback on a recorded limit. Values are `ask`, `auto`, and `off`. | `ask` |
 | `agent_max_turns` | Max agent turns per session (0 = unlimited) | `0` |
 | `use_streaming_agent` | Enable Mode B persistent agent process | `false` |
 | `user_name` | Your name (shown in agent context) | `""` |

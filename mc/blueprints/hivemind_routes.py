@@ -1433,9 +1433,13 @@ def _hm_dispatch_orchestrator_claimed(hivemind_id, task_type, extra_context=''):
 
     def _run():
         try:
+            tier_record = _hm_worker.tier_preflight(engine.provider, model)
+            if tier_record:
+                pre_session['model'] = tier_record['to']
+                _hm_worker.record_tier_fallback(pre_session, tier_record)
             _hm_runtime_dispatch(
                 provider_name=engine.provider, project_id=project_id,
-                project_path=pp, task=prompt, system_prompt='', model=model,
+                project_path=pp, task=prompt, system_prompt='', model=pre_session['model'],
                 effort=effort, session_id=session_id, session_dict=pre_session,
                 project_generation=manifest.get('project_generation'),
                 metadata={
