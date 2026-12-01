@@ -313,17 +313,19 @@ class SchedulerServices:
         refusal = refusal or ar._model_quota_blocked(engine.provider, engine.model)
         if refusal:
             from mc import engine_fallback, engine_tier_fallback
+            tier_mode = engine_tier_fallback.get_mode(state.CONFIG)
             tier_record = engine_tier_fallback.resolve(
                 engine.provider, engine.model, refusal,
-                mode=engine_tier_fallback.get_mode(state.CONFIG), attended=False,
-                quota_blocked=ar._model_quota_blocked)
+                mode=tier_mode, attended=False, quota_blocked=ar._model_quota_blocked)
             fallback = (
                 {'provider': engine.provider, 'model': tier_record['to']} if tier_record else
                 engine_fallback.resolve_fallback(
                     engine.provider, state.CONFIG, ar._provider_available_for_fallback)
             )
             if not fallback:
-                raise engine_fallback.EngineFallbackBlocked(engine_fallback.blocked_payload(refusal))
+                raise engine_fallback.EngineFallbackBlocked(engine_tier_fallback.blocked_payload(
+                    refusal, provider=engine.provider, model=engine.model, mode=tier_mode,
+                    quota_blocked=ar._model_quota_blocked))
             meta = dict(meta, _role_requested_selection=asdict(Selection(
                 row['character'], engine.provider, engine.model, engine.effort)),
                 _role_engine_fallback=refusal, _role_tier_fallback=tier_record)

@@ -248,7 +248,7 @@ def test_dispatch_swaps_provider_when_fallback_configured(ar, tmp_path, monkeypa
                          resets_at_display='Sep 24, 2026 7:58 AM')
 
     swap_calls = []
-    def fake_apply(blocked_provider, refusal_message, *, project_id):
+    def fake_apply(blocked_provider, refusal_message, *, project_id, **tier_options):
         record = ef.swap_record(from_provider=blocked_provider, to_provider='gemini',
                                 reason=refusal_message, reset_display='Sep 24, 2026 7:58 AM')
         swap_calls.append(record)

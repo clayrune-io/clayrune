@@ -64,9 +64,10 @@ def test_codex_uses_runtime_heads_and_skips_unavailable_model(dispatch, monkeypa
 def test_ask_blocks_pinned_fable_and_only_offers_buttons_to_chat(dispatch, monkeypatch, trigger, metadata):
     allowance.record_exhaustion('claude', limit_kind='seven_day_overage_included',
                                 resets_at_display='Dec 9, 2026 3:00 PM')
-    monkeypatch.setitem(dispatch.state.CONFIG, 'engine_fallback_order', [{'provider': 'codex'}])
-    monkeypatch.setattr(dispatch, '_apply_engine_fallback', lambda *_a, **_kw: pytest.fail(
-        'cross-provider fallback bypassed consent'))
+    if trigger == 'manual' and not metadata:
+        monkeypatch.setitem(dispatch.state.CONFIG, 'engine_fallback_order', [{'provider': 'codex'}])
+        monkeypatch.setattr(dispatch, '_apply_engine_fallback', lambda *_a, **_kw: pytest.fail(
+            'cross-provider fallback bypassed consent'))
     monkeypatch.setattr(dispatch, '_resolve_character', lambda *_a, **_kw: (
         {'name': 'fenn', 'engine': {'provider': 'claude', 'model': 'claude-fable-5-2'}}, ''))
     with pytest.raises(engine_fallback.EngineFallbackBlocked) as exc:
@@ -81,6 +82,30 @@ def test_ask_blocks_pinned_fable_and_only_offers_buttons_to_chat(dispatch, monke
     else:
         assert 'tier_fallback' not in payload
         assert 'To continue on opus, set Model tier fallback to Automatic' in payload['error']
+
+
+@pytest.mark.parametrize('block', ['allowance', 'model-quota'])
+def test_unattended_ask_walks_the_configured_vendors_before_refusing(dispatch, monkeypatch, block):
+    model = 'claude-fable-5-2'
+    if block == 'allowance':
+        allowance.record_exhaustion('claude', limit_kind='seven_day_overage_included')
+    else:
+        monkeypatch.setattr(dispatch, '_model_quota_blocked', lambda _provider, selected: (
+            'model quota exceeded' if selected == model else ''))
+    monkeypatch.setitem(dispatch.state.CONFIG, 'engine_fallback_order', [{'provider': 'codex'}])
+    monkeypatch.setattr(dispatch, '_provider_available_for_fallback', lambda _provider: True)
+    launches = []
+    monkeypatch.setattr(dispatch, '_dispatch_via_runtime', lambda *_a, **kw: launches.append(kw) or 'sid')
+    kwargs = dict(provider_override='claude', model_override=model, trigger_type='schedule')
+    assert dispatch._dispatch_agent_internal('p1', 'Do the work', **kwargs) == 'sid'
+    call, = launches
+    assert call['provider_name'] == call['engine_fallback']['to'] == 'codex'
+    assert 'To continue on opus' not in call['engine_fallback']['reason']
+
+    monkeypatch.setattr(dispatch, '_provider_available_for_fallback', lambda _provider: False)
+    with pytest.raises(engine_fallback.EngineFallbackBlocked, match='To continue on opus') as exc:
+        dispatch._dispatch_agent_internal('p1', 'Do the work', **kwargs)
+    assert 'tier_fallback' not in exc.value.payload
 
 
 @pytest.mark.parametrize('mode, expected_provider', [('auto', 'codex'), ('off', 'gemini')])

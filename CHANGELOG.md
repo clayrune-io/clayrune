@@ -2,8 +2,8 @@
 
 ## [2026-12-01] - Same-provider model tier fallback
 
-- Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. The chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance.
-- Automatic tries a lower tier on the same provider before configured Engine fallback and records the switch in chat, Agent Log, and run history. Ask blocks a background run when a lower tier is available and names that model in the refusal.
+- Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. Chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance, including when you send another message in a running Claude chat after it hits its model limit.
+- Automatic tries a lower tier on the same provider before configured Engine fallback and records the switch in chat, Agent Log, and run history. Background dispatches in Ask mode try configured Engine fallback where available and name the lower model if the dispatch is still blocked.
 
 ## [2026-12-01] - Claude model families keep separate weekly allowances
 

@@ -1156,12 +1156,16 @@ Go to **Settings > Providers > Advanced > Model tier fallback**. Claude falls
 from Fable to Opus to Sonnet. Codex follows the current Best, Balanced, and
 Fast models in that order. Clayrune skips tiers with a recorded quota block.
 The setting applies when Clayrune dispatches a run, including when the model
-comes from an agent-type pin.
+comes from an agent-type pin. An interactive Claude chat also checks its model's
+allowance on your next message. If you accept a switch, Clayrune continues the
+same chat on the lower model. Your global setting changes only if you save
+Automatic.
 
 - **Ask** is the default. If Clayrune has a lower model to offer, choose
   **Continue on … this time**, **Always fall back**, or **Wait for reset**.
   Always fall back saves Automatic after you confirm with your dashboard
-  passcode. In the background, Clayrune refuses the dispatch and names the lower model.
+  passcode. Background dispatches follow their configured Engine fallback
+  options. If the run is still blocked, the refusal names any available lower tier.
 - **Automatic** uses the first eligible lower tier and records the switch in
   chat and the Agent Log. If no lower tier is eligible, the configured Engine
   fallback can still apply.

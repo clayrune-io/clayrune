@@ -46,9 +46,30 @@ def next_lower(provider: str, model: str, *, quota_blocked: Callable[[str, str],
     return ''
 
 
+def _automatic_hint(lower: str) -> str:
+    return (f'To continue on {lower}, set Model tier fallback to Automatic '
+            'in Settings › Providers › Advanced.')
+
+
+def blocked_payload(refusal: str, *, provider: str, model: str, mode: str,
+                    quota_blocked: Callable[[str, str], str]) -> dict[str, object]:
+    """Build the final refusal after the caller's other fallback options."""
+    payload = engine_fallback.blocked_payload(refusal)
+    if mode == 'ask' and (lower := next_lower(provider, model, quota_blocked=quota_blocked)):
+        payload['error'] = f"{payload['error']}\n{_automatic_hint(lower)}"
+    return payload
+
+
+def _tier_refusal(refusal: str, lower: str) -> dict[str, object]:
+    return {**engine_fallback.blocked_payload(refusal),
+            'error': f'{refusal.rstrip().rstrip(".")}.\n{_automatic_hint(lower)}',
+            'settings_deep_link': SETTINGS_DEEP_LINK}
+
+
 def resolve(provider: str, model: str, refusal: str, *, mode: str, attended: bool,
-            quota_blocked: Callable[[str, str], str]) -> dict[str, str] | None:
-    if mode == 'off':
+            quota_blocked: Callable[[str, str], str],
+            confirmed_model: str = '') -> dict[str, str] | None:
+    if mode == 'off' or (mode == 'ask' and not attended):
         return None
     lower = next_lower(provider, model, quota_blocked=quota_blocked)
     if not lower:
@@ -58,14 +79,10 @@ def resolve(provider: str, model: str, refusal: str, *, mode: str, attended: boo
     reset = allowance_state.resets_clause(entry) if entry else 'reset time unknown'
     family = key.partition('/')[2]
     label = family.capitalize() if family else model
-    if mode == 'ask':
-        payload = engine_fallback.blocked_payload(refusal)
-        payload['settings_deep_link'] = SETTINGS_DEEP_LINK
-        payload['error'] = (f'{refusal.rstrip().rstrip(".")}.\nTo continue on {lower}, set Model tier fallback '
-                            'to Automatic in Settings › Providers › Advanced.')
-        if attended:
-            payload['tier_fallback'] = {'provider': provider, 'model': lower,
-                                        'prompt': f'{label} limit reached ({reset}). Continue on {lower}?'}
+    if (mode == 'ask' or confirmed_model) and confirmed_model != lower:
+        payload = _tier_refusal(refusal, lower)
+        payload['tier_fallback'] = {'provider': provider, 'model': lower,
+                                    'prompt': f'{label} limit reached ({reset}). Continue on {lower}?'}
         raise engine_fallback.EngineFallbackBlocked(payload)
     return {**engine_fallback.swap_record(from_provider=model, to_provider=lower,
                                          reason=f'{label} limit', reset_display=reset),
@@ -91,5 +108,9 @@ def preflight(provider: str, model: str, config: Mapping, *,
     refusal = refusal or quota_blocked(provider, model)
     if not refusal:
         return None
+    # Dedicated Hivemind launches preserve their resolved provider. Their
+    # preflight is the final refusal point when Ask has a lower tier to offer.
+    if mode == 'ask' and (lower := next_lower(provider, model, quota_blocked=quota_blocked)):
+        raise engine_fallback.EngineFallbackBlocked(_tier_refusal(refusal, lower))
     return resolve(provider, model, refusal, mode=mode, attended=False,
                    quota_blocked=quota_blocked)

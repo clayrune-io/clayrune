@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { launch, scenario, runner, pid } from './_send-harness.mjs';
+import { launch, scenario, runner, pid, sid, message, send } from './_send-harness.mjs';
 
 const task = 'Keep this prompt when changing models.';
 const offer = {
@@ -50,6 +50,21 @@ try {
       ]);
     });
   });
+
+  await tests.step('follow-up offers a switch and retries in the same chat', () =>
+    scenario(browser, { reply: { ...offer, status: 409 } }, async ({ page, output, seen }) => {
+      await send(page);
+      const card = output.locator('.tier-fallback-card');
+      await card.waitFor();
+      assert.equal(seen.posts, 1);
+      await page.route('**/agent/send', route =>
+        route.fulfill({ json: { ok: true, session_id: sid, route: 'followup' } }));
+      const retry = page.waitForRequest(request => request.url().endsWith('/agent/send'));
+      await card.getByRole('button', { name: 'Continue on opus this time' }).click();
+      assert.deepEqual((await retry).postDataJSON(), {
+        message, session_id: sid, provider: 'claude', model: 'opus', tier_fallback_once: true,
+      });
+    }));
 
   await tests.step('always retries only after the passcode-protected setting is saved', async () => {
     const requests = [], writes = [];

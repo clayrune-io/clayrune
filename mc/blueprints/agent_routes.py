@@ -4053,7 +4053,8 @@ def _provider_available_for_fallback(provider_name: str) -> bool:
     return bool(h.installed) and bool(h.auth_state) and h.auth_state.status == 'ok'
 
 
-def _apply_engine_fallback(blocked_provider, refusal_message, *, project_id):
+def _apply_engine_fallback(blocked_provider, refusal_message, *, project_id,
+                           blocked_model='', tier_mode='off'):
     """The one place MC-961's opt-in fallback acts on an allowance/model
     refusal from the single dispatch choke point below. Two outcomes:
 
@@ -4077,7 +4078,9 @@ def _apply_engine_fallback(blocked_provider, refusal_message, *, project_id):
         blocked_provider, state.CONFIG, _provider_available_for_fallback)
     if not fb:
         raise _engine_fallback.EngineFallbackBlocked(
-            _engine_fallback.blocked_payload(refusal_message))
+            _tier_fallback.blocked_payload(
+                refusal_message, provider=blocked_provider, model=blocked_model,
+                mode=tier_mode, quota_blocked=_model_quota_blocked))
     entry = _allowance_state.get(blocked_provider)
     reset_display = _allowance_state.format_resets_at(entry) if entry else ''
     record = _engine_fallback.swap_record(
@@ -12954,9 +12957,12 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         else:
             if resume_id or tier_fallback_once:
                 raise _engine_fallback.EngineFallbackBlocked(
-                    _engine_fallback.blocked_payload(_allowance_block))
+                    _tier_fallback.blocked_payload(
+                        _allowance_block, provider=provider_name, model=tier_model,
+                        mode=tier_mode, quota_blocked=_model_quota_blocked))
             provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
-                provider_name, _allowance_block, project_id=project_id)
+                provider_name, _allowance_block, project_id=project_id,
+                blocked_model=tier_model, tier_mode=tier_mode)
             p = dict(p, provider=provider_name)
             model_override = _fallback_model or ''
             display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
@@ -12985,9 +12991,10 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     if _quota_block:
         if not tier_allowed:
             raise ValueError(_quota_block)
+        quota_tier_mode = 'off' if _engine_fallback_record else tier_mode
         tier_record = _tier_fallback.resolve(
             provider_name, quota_model, _quota_block,
-            mode='off' if _engine_fallback_record else tier_mode,
+            mode=quota_tier_mode,
             attended=tier_attended, quota_blocked=_model_quota_blocked)
         if tier_record:
             _engine_fallback_record = tier_record
@@ -12997,9 +13004,12 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         else:
             if resume_id or tier_fallback_once:
                 raise _engine_fallback.EngineFallbackBlocked(
-                    _engine_fallback.blocked_payload(_quota_block))
+                    _tier_fallback.blocked_payload(
+                        _quota_block, provider=provider_name, model=quota_model,
+                        mode=quota_tier_mode, quota_blocked=_model_quota_blocked))
             provider_name, _fallback_model, _engine_fallback_record = _apply_engine_fallback(
-                provider_name, _quota_block, project_id=project_id)
+                provider_name, _quota_block, project_id=project_id,
+                blocked_model=quota_model, tier_mode=quota_tier_mode)
             p = dict(p, provider=provider_name)
             model_override = _fallback_model or ''
             display_task = (_engine_fallback.swap_chat_line(_engine_fallback_record) + ' '
@@ -14091,8 +14101,18 @@ def agent_send(project_id):
             session = None  # session belongs to a different project — ignore
         if session and session.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
+        # A limited Claude chat must reach the follow-up allowance gate even
+        # if its rejection arrived before its result. Let follow-up log only
+        # accepted sends so a tier offer leaves the draft available to retry.
+        check_live_tier = (
+            session and request.environ.get('clayrune.human_continuation')
+            and session.get('mode') == 'B' and (session.get('provider') or 'claude') == 'claude'
+            and _tier_fallback.get_mode(state.CONFIG) != 'off'
+            and _allowance_state.is_exhausted('claude', _continuation_model(session, p)))
         if not session:
             decision = 'fresh_or_revive'
+        elif check_live_tier:
+            decision = 'followup'
         elif session.get('status') == 'running':
             # MC-1086: steer / queue / interrupt -- see mc/mid_turn_send.py.
             decision, _route_why = _mid_turn_send.decide(
@@ -14117,7 +14137,7 @@ def agent_send(project_id):
                 session, message, state.CONFIG.get('user_name') or 'User')
             _midturn.note_user_message(session, message, mid_turn=True)  # MC-1088
             _log_agent_activity(project_id, f"Agent follow-up queued: {message[:100]}")
-        elif session and decision in ('interrupt', 'followup', 'steer'):
+        elif session and not check_live_tier and decision in ('interrupt', 'followup', 'steer'):
             user_label = state.CONFIG.get('user_name') or 'User'
             # The handler can still refuse this message; `note_send_response`
             # below then puts this back (review F6).
@@ -14804,19 +14824,12 @@ def agent_followup(project_id):
         _mail_continuation.guard_session(existing, p)
         _limit_attempt = existing.get('_limit_resume_attempt') if _limit_internal else None
 
-        # Clear plan approval / question flags — user has responded
-        _mail_continuation.clear_gates(existing)
-
         # ── Multi-provider followup ─────────────────────────────────────────
         # Non-claude providers route through the runtime; their write_followup
         # owns process kill + respawn. We just append the user line and hand off.
         session_provider = (existing.get('provider') or 'claude').lower()
-        # VENDOR_AGNOSTIC_PROGRAM.md §4: same refusal as dispatch — a message
-        # into an exhausted vendor's process would just fail the same way
-        # again, so it is refused before the write, named and with no
-        # fallback, rather than left to _dispatch_agent_internal's own check
-        # (which never runs for a followup — the session already has a
-        # provider, nothing re-resolves one here).
+        # Follow-ups keep the conversation's provider and gate allowance
+        # before writing stdin or respawning its process.
         allowance_model = _continuation_model(existing, p) if session_provider == 'claude' else ''
         if (existing.get('model_auto_requested') and existing.get('mode') == 'B'
                 and existing.get('process_alive') and state.CONFIG.get('auto_model_enabled')):
@@ -14835,7 +14848,23 @@ def agent_followup(project_id):
             _log(f"[allowance] claude subscription exhausted; followup {session_id[:12]} "
                  "bills API credits, refusal bypassed", flush=True)
             _allowance_block = ''
-        if _allowance_block:
+        tier_record = None
+        if (_allowance_block and session_provider == 'claude' and existing.get('mode') == 'B'
+                and request.environ.get('clayrune.human_continuation')
+                and not (durable_ack or _limit_internal or request.environ.get('clayrune.api_credits_retry'))):
+            confirmed_model = (data.get('model') if data.get('tier_fallback_once') is True
+                               and data.get('provider') == 'claude' else '')
+            try:
+                tier_record = _tier_fallback.resolve(
+                    session_provider, allowance_model, _allowance_block,
+                    mode=_tier_fallback.get_mode(state.CONFIG), attended=True,
+                    quota_blocked=_model_quota_blocked,
+                    confirmed_model=confirmed_model if isinstance(confirmed_model, str) else '')
+            except _engine_fallback.EngineFallbackBlocked as e:
+                return jsonify(e.payload), 409
+        # A tier offer leaves any pending question or approval available.
+        _mail_continuation.clear_gates(existing)
+        if _allowance_block and not tier_record:
             return jsonify({'error': _allowance_block,
                             'allowance_exhausted': True,
                             'vendor': session_provider}), 409
@@ -14900,6 +14929,10 @@ def agent_followup(project_id):
             return jsonify({'ok': True, 'session_id': session_id})
 
         if existing.get('mode') == 'B':
+            if tier_record:
+                if existing.get('_respawn_in_flight') or existing.get('_interrupting'):
+                    return jsonify({'error': 'Claude is already restarting. Send again when ready.'}), 409
+                existing['process_alive'] = False  # Switch models through the native resume path.
             # Mode B: verify process is actually alive before trusting the flag
             if existing.get('process_alive'):
                 proc = existing.get('proc')
@@ -14952,7 +14985,7 @@ def agent_followup(project_id):
                     context = _fresh_context_for(p, existing, message or '')
                     message = (f"[Resumed session did not provide a continuable session ID. "
                                f"Starting fresh.]\n\n{message}")
-                elif (not request.environ.get('clayrune.limit_resume')
+                elif (not tier_record and not request.environ.get('clayrune.limit_resume')
                       and not request.environ.get('clayrune.api_credits_retry')
                       and _resume_is_fragile(was_resume, existing.get('_resume_confirmed'))):
                     # The resume itself proved fragile — it died BEFORE producing any
@@ -15040,7 +15073,7 @@ def agent_followup(project_id):
                 # Honor a per-chat model pin across the death/respawn so the
                 # conversation keeps its chosen model (else it silently reverts
                 # to the project/global default on the next crash-respawn).
-                _pin = _continuation_model(existing, p)
+                _pin = tier_record['to'] if tier_record else _continuation_model(existing, p)
                 cmd = [_resolve_claude(), *resume_flags,
                        *_build_claude_flags(p, streaming=True, model_override=_pin,
                                             effort_override=_continuation_effort(existing),
@@ -15360,6 +15393,11 @@ def agent_followup(project_id):
                     rb['existing']['proc'] = proc
                     rb['existing']['process_alive'] = True
                     rb['existing']['stdin_lock'] = threading.Lock()
+                    if tier_record:
+                        rb['existing']['pinned_model'] = tier_record['to']
+                        rb['existing']['model_auto_requested'] = False
+                        rb['existing']['engine_fallback'] = tier_record
+                        rb['existing']['log_lines'].append(_tier_fallback.swap_chat_line(tier_record))
                     rb['existing']['pending_recovery_message'] = None
                     rb['existing']['_resume_id'] = None  # clear resume context for future follow-ups
                     # MC-1002: the new process is up — end the handoff window
@@ -15397,6 +15435,8 @@ def agent_followup(project_id):
                                            lock=rb['existing']['stdin_lock'],
                                            wait_for_ack=10.0 if _limit_internal else None,
                                            context='respawn-B')
+                if tier_record:
+                    _report_fallback(rb['project_id'], tier_record)
                 if _limit_internal and ack and ack.get('ack') == 'written':
                     _limit_resume_dispatch.confirm_submission(rb['existing'], _limit_attempt)
                 elif _limit_internal:
