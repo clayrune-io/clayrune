@@ -28,7 +28,7 @@ def create_grant(name):
         return jsonify(error='send a JSON object'), 400
     sid = data.get('agent_session_id')
     if not isinstance(sid, str) or not grants.eligible(sid):
-        return jsonify(error='Choose a running manual chat.'), 403
+        return jsonify(error='Choose a manual chat.'), 403
     try:
         profile, _, _ = browser_agent_read.validate_policy(name, False, [])
         grants.validate_hosts(data.get('hosts'))

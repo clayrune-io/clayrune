@@ -4,7 +4,7 @@ Browser tab ownership lives in `mc/browser_agent_tabs.py`. Desk profile selectio
 
 ## API contract
 
-A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. A running manual chat can also launch using its own approved IP addresses. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller using the same policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
+A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. A manual chat can also launch using its own approved IP addresses. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller using the same policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
 
 ```json
 {"session_id":"agent-tab-...","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
@@ -86,15 +86,17 @@ The human tab keeps its normal network and download behavior.
 
 ### Manual chat IP grants
 
-**Allow a chat** creates an in-memory approval for an attributed running
-manual session and a named profile. It reuses that profile's guarded tab
+**Allow a chat** creates an in-memory approval for a registered manual
+session and a named profile. It reuses that profile's guarded tab
 transport without using the unattended Operate switch. The same exact IPv4
 or IPv6 address must pass approval, frame and intercepted request checks.
 The checks refuse loopback, unspecified, link-local and the server's
 interface addresses and apply the Clayrune origin block. HTTP and HTTPS
-are supported. DNS names are deferred. The grant expires in four hours
-and ends on revoke, chat stop or server restart. An idle chat cannot use
-the grant, and the lease closes when it loses authority.
+are supported. DNS names are deferred. The grant survives turn status
+changes and is available to the verified owner. It expires in four hours
+and ends on revocation, session removal or replacement, a change away from
+the manual trigger, or server restart. The lease closes when it loses
+authority.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same

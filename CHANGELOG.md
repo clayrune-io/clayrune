@@ -2,8 +2,8 @@
 
 ## [2026-12-02] - Let a manual chat operate the browser pane by IP
 
-- **Allow a chat** grants one running manual chat access to specific IPv4 or IPv6 addresses on a saved browser profile after passcode confirmation.
-- Grants support HTTP and HTTPS, expire after four hours or when the chat stops, and can be revoked from the browser pane menu.
+- **Allow a chat** grants one manual chat access to specific IPv4 or IPv6 addresses on a saved browser profile after passcode confirmation. The picker shows recent chats first and marks Incognito chats.
+- Grants support HTTP and HTTPS and persist between turns. They expire after four hours or when the chat is removed, and can be revoked from the browser pane menu.
 
 ## [2026-12-01] - Keep browser pane controls tied to the dashboard
 

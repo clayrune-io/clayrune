@@ -26,7 +26,7 @@ function openSessionGrants(profile) {
   dialog.innerHTML = `
     <h3 id="browser-session-grants-title" style="margin:0 0 12px">Allow a chat</h3>
     <form style="display:grid;gap:8px">
-      <label for="browser-grant-chat">Running chat</label>
+      <label for="browser-grant-chat">Manual chat</label>
       <select id="browser-grant-chat" required></select>
       <label for="browser-grant-hosts">IP addresses, separated by commas</label>
       <input id="browser-grant-hosts" type="text" placeholder="192.168.1.1" maxlength="2200"
@@ -47,8 +47,8 @@ function openSessionGrants(profile) {
     const data = await grantRequest(url);
     const selected = chats.value;
     const labels = new Map(data.chats.map(chat => [chat.agent_session_id,
-      `${chat.name} · ${chat.project_id} · ${chat.agent_session_id}`]));
-    chats.replaceChildren(new Option(labels.size ? 'Choose a chat' : 'No running manual chats', ''));
+      `${chat.name}${chat.incognito ? ' (Incognito)' : ''} · ${chat.project_id} · ${chat.agent_session_id}`]));
+    chats.replaceChildren(new Option(labels.size ? 'Choose a chat' : 'No manual chats available', ''));
     for (const [sid, label] of labels) chats.add(new Option(label, sid));
     chats.value = labels.has(selected) ? selected : '';
     approve.disabled = labels.size === 0;

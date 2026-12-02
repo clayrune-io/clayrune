@@ -1,4 +1,4 @@
-"""In-memory authority for a running manual chat to operate on IP literals."""
+"""In-memory authority for a manual chat to operate on IP literals."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -110,12 +110,12 @@ def validate_hosts(values: Any) -> tuple[IPAddress, ...]:
     return tuple(hosts)
 
 
-def _running_manual(session: dict[str, Any]) -> bool:
-    return session.get('trigger_type') == 'manual' and session.get('status') == 'running'
+def _manual(session: dict[str, Any]) -> bool:
+    return session.get('trigger_type') == 'manual'
 
 
 def eligible(session_id: str) -> bool:
-    return _running_manual(state.agent_sessions.get(session_id, {}))
+    return _manual(state.agent_sessions.get(session_id, {}))
 
 
 def _chat_name(session: dict[str, Any]) -> str:
@@ -123,11 +123,15 @@ def _chat_name(session: dict[str, Any]) -> str:
             or session.get('character_name') or 'Chat')
 
 
-def chat_metadata() -> list[dict[str, str]]:
+def chat_metadata() -> list[dict[str, str | bool]]:
+    chats = [(sid, session) for sid, session in state.agent_sessions.copy().items()
+             if _manual(session)]
+    chats.sort(key=lambda item: (item[1].get('last_output_time') or 0,
+                                 item[1].get('started_at') or ''), reverse=True)
     return [
         {'agent_session_id': sid, 'project_id': session.get('project_id') or '',
-         'name': _chat_name(session)}
-        for sid, session in state.agent_sessions.copy().items() if _running_manual(session)
+         'name': _chat_name(session), 'incognito': bool(session.get('incognito'))}
+        for sid, session in chats
     ]
 
 
@@ -143,12 +147,11 @@ class SessionGrant:
     def _live(self) -> bool:
         session = state.agent_sessions.get(self.agent_session_id)
         return (monotonic() < self._deadline and session is self._session
-                and self._session.get('trigger_type') == 'manual'
-                and self._session.get('status') in ('running', 'idle'))
+                and _manual(self._session))
 
     def current(self) -> bool:
         with browser_operate.lock:
-            return (self._live() and _running_manual(self._session)
+            return (self._live()
                     and _grants.get((self.agent_session_id, self.profile)) is self)
 
     def allows(self, url: str) -> bool:
@@ -174,8 +177,8 @@ def issue(session_id: str, profile: str, values: Any) -> SessionGrant:
     with browser_operate.lock:
         _prune()
         session = state.agent_sessions.get(session_id, {})
-        if not _running_manual(session):
-            raise ValueError('Choose a running manual chat.')
+        if not _manual(session):
+            raise ValueError('Choose a manual chat.')
         grant = SessionGrant(session_id, profile, validate_hosts(values), time() + TTL_SECONDS,
                              monotonic() + TTL_SECONDS, session)
         _grants[(session_id, profile)] = grant

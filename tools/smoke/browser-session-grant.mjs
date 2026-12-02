@@ -8,7 +8,7 @@ const root = resolve(import.meta.dirname, '../..');
 const files = loadStaticJsCss(root);
 const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
 const profilePath = '/api/browser/profiles/main/session-grants';
-const chat = { agent_session_id: 'manual-one', name: 'Dave', project_id: 'mc' };
+const chat = { agent_session_id: 'manual-one', name: 'Dave', project_id: 'mc', incognito: true };
 const project = {
   id: 'mc', name: 'Fixture project', status: 'active', domain: 'general', project_path: '/smoke',
   activity_log: [], backlog: [], display_order: 0,
@@ -69,7 +69,7 @@ try {
     }
     await page.getByRole('button', { name: 'Allow a chat', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Allow a chat' });
-    await dialog.getByLabel('Running chat').selectOption('manual-one');
+    await dialog.getByLabel('Manual chat').selectOption({ label: 'Dave (Incognito) · mc · manual-one' });
     await dialog.getByLabel('IP addresses, separated by commas').fill(addresses.join(', '));
     await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
 
@@ -84,7 +84,7 @@ try {
       agent_session_id: 'manual-one', hosts: addresses, passcode: 'test-passcode',
     }}]);
     assert.match(await dialog.getByRole('list', { name: 'Live grants' }).innerText(), /Dave.*192\.168\.86\.1/);
-    await dialog.getByRole('button', { name: /^Revoke access for Dave/ }).click();
+    await dialog.getByRole('button', { name: /^Revoke access for Dave \(Incognito\)/ }).click();
     await dialog.getByText('Access revoked.').waitFor();
     assert.equal(await dialog.getByRole('listitem').count(), 0);
     assert.deepEqual(writes[1], { method: 'DELETE', body: null });

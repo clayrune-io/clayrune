@@ -3,7 +3,7 @@ import json
 import queue
 from socket import AF_INET, AF_INET6
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import psutil
 import pytest
@@ -38,7 +38,6 @@ def env(monkeypatch, tmp_path):
     manual = {'trigger_type': 'manual', 'status': 'running', 'project_id': 'mc',
               'character': {'agent_name': 'Dave'}, 'incognito': True, 'task': 'private prompt'}
     sessions = {'manual': manual, 'other': dict(manual)}
-    monkeypatch.setattr(state, 'agent_sessions', sessions)
     pane = {'session_id': 'pane', 'status': 'running', 'profile': 'main',
             'cdp': object(), 'tabs': {}, 'cmd_queue': queue.Queue()}
     monkeypatch.setattr(state, 'browser_sessions', {'pane': pane})
@@ -62,7 +61,9 @@ def env(monkeypatch, tmp_path):
     app.register_blueprint(browser_session_grant_routes.bp)
     app.register_blueprint(browser_act_routes.bp)
     app.register_blueprint(br.bp)
-    yield SimpleNamespace(client=app.test_client(), pane=pane, sessions=sessions, local=locals_)
+    with patch.dict(state.agent_sessions, sessions, clear=True):
+        yield SimpleNamespace(client=app.test_client(), pane=pane,
+                              sessions=state.agent_sessions, local=locals_)
     browser_operate.revoke_all()
 
 
@@ -95,11 +96,10 @@ def test_refused_hosts_do_not_spend_a_passcode_guess(env, host):
 
 
 @pytest.mark.parametrize('trigger,status', [
-    ('schedule', 'running'), ('dispatch', 'running'), ('steward', 'running'),
+    ('schedule', 'completed'), ('dispatch', 'idle'), ('steward', 'running'),
     ('workflow', 'running'), ('hivemind', 'running'), (None, 'running'),
-    ('manual', 'idle'), ('manual', 'stopped'), ('manual', 'completed'),
 ])
-def test_only_running_manual_chats_are_listed_and_grantable(env, trigger, status):
+def test_only_manual_chats_are_listed_and_grantable(env, trigger, status):
     env.sessions['candidate'] = {'trigger_type': trigger, 'status': status}
     metadata = env.client.get(ENDPOINT, headers=HUMAN).json
     assert {chat['agent_session_id'] for chat in metadata['chats']} == {'manual', 'other'}
@@ -108,6 +108,21 @@ def test_only_running_manual_chats_are_listed_and_grantable(env, trigger, status
     assert _approve(env, sid='candidate').status_code == 403
     assert _approve(env, sid='unknown').status_code == 403
     assert not grants.list_live('main')
+
+
+@pytest.mark.parametrize('status', ['completed', 'idle', 'stopped', 'error'])
+def test_manual_chats_can_be_approved_between_turns(env, status):
+    env.sessions['manual'].update(status=status, last_output_time=20)
+    env.sessions['other'].update(status='running', last_output_time=30, incognito=False)
+    env.sessions['third'] = dict(env.sessions['other'], last_output_time=10)
+    metadata = env.client.get(ENDPOINT, headers=HUMAN).json
+    assert [chat['agent_session_id'] for chat in metadata['chats']] == ['other', 'manual', 'third']
+    assert metadata['chats'][1] == {
+        'agent_session_id': 'manual', 'project_id': 'mc', 'name': 'Dave', 'incognito': True,
+    }
+    assert 'private prompt' not in str(metadata)
+    assert _approve(env).status_code == 201
+    assert grants.find('manual', 'main') is not None
 
 
 def test_dashboard_proof_metadata_and_revoke(env):
@@ -128,7 +143,7 @@ def test_dashboard_proof_metadata_and_revoke(env):
     assert grants.find('manual', 'main') is None
 
 
-def test_grant_expiry_stop_and_replacement(env, monkeypatch):
+def test_grant_expiry_and_new_approval(env, monkeypatch):
     now = 100.0
     monkeypatch.setattr(grants, 'monotonic', lambda: now)
     first = grants.issue('manual', 'main', [ROUTER])
@@ -139,19 +154,30 @@ def test_grant_expiry_stop_and_replacement(env, monkeypatch):
     now += 1
     assert not second.current() and grants.list_live('main') == []
 
+
+def test_stopping_a_turn_keeps_the_registered_chats_grant(env):
+    from mc.blueprints.agent_routes import _stop_session
+
+    session = env.sessions['manual']
+    session.update(proc=None, log_lines=[])
+    grant = grants.issue('manual', 'main', [ROUTER])
+    assert _stop_session(session, 'manual') is None
+    assert session['status'] == 'stopped'
+    assert grants.find('manual', 'main') is grant
+
+
+@pytest.mark.parametrize('change', ['remove', 'replace', 'change_trigger'])
+def test_grant_ends_when_registered_manual_session_is_lost(env, change):
     active = grants.issue('manual', 'main', [ROUTER])
-    env.sessions['manual']['status'] = 'idle'
+    if change == 'remove':
+        del env.sessions['manual']
+    elif change == 'replace':
+        env.sessions['manual'] = dict(env.sessions['manual'])
+    else:
+        env.sessions['manual']['trigger_type'] = 'dispatch'
     assert not active.current()
-    assert grants.list_live('main') == [active.metadata()]
-    env.sessions['manual']['status'] = 'running'
-    assert active.current()
-    env.sessions['manual']['status'] = 'stopped'
-    assert not active.current() and grants.list_live('main') == []
-    env.sessions['manual']['status'] = 'running'
-    assert not active.current()
-    active = grants.issue('manual', 'main', [ROUTER])
-    env.sessions['manual'] = dict(env.sessions['manual'])
-    assert not active.current()
+    assert grants.find('manual', 'main') is None
+    assert grants.list_live('main') == []
 
 
 @pytest.mark.parametrize('url', [
@@ -277,6 +303,28 @@ def test_http_uses_the_chat_lease_with_operate_off(env, frames, monkeypatch):
     env.client.delete(ENDPOINT + '/manual', headers=HUMAN)
     assert _act(env, url, sid=sid).json['error'] == 'lease_ended'
     assert not tab.control.alive()
+
+
+def test_http_grant_survives_a_completed_turn(env, frames):
+    session = env.sessions['manual']
+    session['status'] = 'completed'
+    approved = _approve(env)
+    assert approved.status_code == 201
+    grant = grants.find('manual', 'main')
+
+    session['status'] = 'running'
+    url = f'http://{ROUTER}/'
+    first = _act(env, url)
+    assert first.status_code == 200, first.json
+    tab_id = first.json['session_id']
+
+    session['status'] = 'completed'
+    assert env.client.get(ENDPOINT, headers=HUMAN).json['grants'] == [approved.json['grant']]
+    session['status'] = 'running'
+    resumed = _act(env, url, sid=tab_id)
+    assert resumed.status_code == 200, resumed.json
+    assert resumed.json['session_id'] == tab_id
+    assert grants.find('manual', 'main') is grant
 
 
 def test_managed_launch_reuses_the_existing_pane(env, frames, monkeypatch):
