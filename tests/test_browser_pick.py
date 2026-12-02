@@ -236,6 +236,26 @@ def test_pick_uses_an_isolated_world_not_the_page_context(client, monkeypatch):
     assert 'Runtime.evaluate' not in methods
 
 
+@pytest.mark.parametrize('box_fails', [False, True])
+def test_hover_releases_both_objects_on_success_and_box_error(client, monkeypatch, box_fails):
+    class HoverConn(FakeConn):
+        def call(self, method, params=None):
+            result = super().call(method, params)
+            if box_fails and method == 'DOM.getBoxModel':
+                raise pr.PickError('cdp_error', 'box failed', 502)
+            return result
+
+    conn = _use(monkeypatch, HoverConn())
+    response = client.post('/api/browser/pick/hover', headers=HUMAN,
+                           json={'session_id': 'sid-1', 'x': 40, 'y': 40})
+    assert response.status_code == (502 if box_fails else 200)
+    group = next(params['objectGroup'] for method, params in conn.calls if method == 'DOM.resolveNode')
+    assert group
+    assert any(method == 'Runtime.callFunctionOn' and params.get('objectGroup') == group
+               and not params['returnByValue'] for method, params in conn.calls)
+    assert conn.calls[-1] == ('Runtime.releaseObjectGroup', {'objectGroup': group})
+
+
 def test_coordinates_are_mapped_through_the_page_scale(client, monkeypatch):
     browser_sessions['sid-1']['page_scale'] = 2.0
     conn = _use(monkeypatch, FakeConn(_js()))

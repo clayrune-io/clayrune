@@ -58,6 +58,7 @@ import base64
 import json
 import os
 import uuid
+from contextlib import contextmanager
 
 from flask import Blueprint, jsonify, request
 
@@ -96,7 +97,7 @@ def _refuse_non_human():
     return None
 
 
-# ── CDP: one short-lived connection per request ─────────────────────────────
+# ── CDP on the pane reader ──────────────────────────────────────────────────
 
 class PickError(Exception):
     def __init__(self, kind, detail, status):
@@ -109,6 +110,9 @@ class _PageConn(PanePage):
 
     def call(self, method, params=None):
         try:
+            if method == 'Runtime.releaseObjectGroup':
+                # Cleanup belongs to the original tab even if it is now hidden.
+                return PanePage(self.session, self.target_id, require_active=False).call(method, params)
             return super().call(method, params)
         except TargetChanged as e:
             raise PickError('target_changed', str(e), 409) from e
@@ -135,7 +139,21 @@ def _page_url(conn):
     return url
 
 
-def _hit_element(conn, session, x, y):
+@contextmanager
+def _pick_objects(conn):
+    group = 'clayrune-pick-' + uuid.uuid4().hex
+    try:
+        yield group
+    finally:
+        try:
+            conn.call('Runtime.releaseObjectGroup', {'objectGroup': group})
+        except PickError as e:
+            # Detaching destroys that CDP session and releases its objects.
+            if e.kind != 'target_changed':
+                br._log(f'[browser] picker object release failed: {e.kind}', flush=True)
+
+
+def _hit_element(conn, session, x, y, group):
     """Object id (in an isolated world) of the element at picture px (x, y).
 
     The page's own JS never runs here and never answers for the element: the
@@ -161,24 +179,28 @@ def _hit_element(conn, session, x, y):
                  .get('frame') or {}).get('id')
     world = conn.call('Page.createIsolatedWorld', {'frameId': frame, 'worldName': _WORLD_NAME})
     node = conn.call('DOM.resolveNode', {
-        'backendNodeId': backend, 'executionContextId': world.get('executionContextId')})
+        'backendNodeId': backend, 'executionContextId': world.get('executionContextId'),
+        'objectGroup': group})
     oid = (node.get('object') or {}).get('objectId')
     if not oid:
         raise PickError('no_element', 'element could not be resolved', 404)
     return oid
 
 
-def _call_on(conn, object_id, fn, args=None, by_value=True):
-    res = conn.call('Runtime.callFunctionOn', {
+def _call_on(conn, object_id, fn, args=None, *, group=None):
+    params = {
         'objectId': object_id, 'functionDeclaration': fn,
-        'arguments': [{'value': a} for a in (args or [])], 'returnByValue': by_value})
+        'arguments': [{'value': a} for a in (args or [])], 'returnByValue': group is None}
+    if group is not None:
+        params['objectGroup'] = group
+    res = conn.call('Runtime.callFunctionOn', params)
     if res.get('exceptionDetails'):
         raise PickError('js_error', str(res['exceptionDetails'].get('text')), 502)
     return res.get('result') or {}
 
 
-def _element_box(conn, object_id):
-    el = _call_on(conn, object_id, bp_mod.ELEMENT_OF_FN, by_value=False)
+def _element_box(conn, object_id, group):
+    el = _call_on(conn, object_id, bp_mod.ELEMENT_OF_FN, group=group)
     if not el.get('objectId'):
         raise PickError('no_element', 'element has no box', 404)
     model = conn.call('DOM.getBoxModel', {'objectId': el['objectId']}).get('model') or {}
@@ -267,12 +289,14 @@ def browser_pick_hover():
     session, x, y, err = _parse(data)
     if err:
         return jsonify(err[0]), err[1]
+    assert session is not None
     try:
         conn = _page_for_pick(session, data.get('target_id'))
         _page_url(conn)
-        oid = _hit_element(conn, session, x, y)
-        rect = _element_box(conn, oid)
-        label = _call_on(conn, oid, bp_mod.HOVER_LABEL_FN).get('value')
+        with _pick_objects(conn) as group:
+            oid = _hit_element(conn, session, x, y, group)
+            rect = _element_box(conn, oid, group)
+            label = _call_on(conn, oid, bp_mod.HOVER_LABEL_FN).get('value')
     except PickError as e:
         body, status = br._read_error(e.kind, e.detail, e.status)
         return jsonify(body), status
@@ -315,6 +339,7 @@ def browser_pick():
     session, x, y, err = _parse(data)
     if err:
         return jsonify(err[0]), err[1]
+    assert session is not None
     uploads = br._UPLOADS_DIR
     if uploads is None:
         body, status = br._read_error('not_configured', 'uploads directory not configured', 500)
@@ -322,10 +347,11 @@ def browser_pick():
     try:
         conn = _page_for_pick(session, data.get('target_id'))
         url = _page_url(conn)
-        oid = _hit_element(conn, session, x, y)
-        res = _call_on(conn, oid, _pick_fn(), [bp_mod.pick_options()])
-        value = res.get('value')
-        rect = _element_box(conn, oid)
+        with _pick_objects(conn) as group:
+            oid = _hit_element(conn, session, x, y, group)
+            res = _call_on(conn, oid, _pick_fn(), [bp_mod.pick_options()])
+            value = res.get('value')
+            rect = _element_box(conn, oid, group)
         shot, ext, shot_status = _capture_screenshot(conn, rect)
         if _page_url(conn) != url:
             raise PickError('target_changed', 'the visible tab navigated while picking', 409)
@@ -346,7 +372,7 @@ def browser_pick():
     os.makedirs(str(uploads), exist_ok=True)
     ctx_path = os.path.abspath(os.path.join(str(uploads), f'browser_pick_{pick_id}.json'))
     try:
-        if shot_path:
+        if shot_path and shot is not None:
             with open(shot_path, 'wb') as f:
                 f.write(shot)
         with open(ctx_path, 'w', encoding='utf-8') as f:

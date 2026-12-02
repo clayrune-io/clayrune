@@ -105,6 +105,30 @@ def test_hover_boxes_the_element_under_the_point(live_pane):
     assert abs(r['w'] - 316) < 2 and abs(r['h'] - 136) < 2
 
 
+def test_hover_releases_remote_objects(live_pane, monkeypatch):
+    client, _ = live_pane
+    original = pr._PageConn.call
+    handles = []
+
+    def track(conn, method, params=None):
+        result = original(conn, method, params)
+        if method == 'DOM.resolveNode':
+            handles.append(result['object']['objectId'])
+        if method == 'Runtime.callFunctionOn' and not params['returnByValue']:
+            handles.append(result['result']['objectId'])
+        return result
+
+    monkeypatch.setattr(pr._PageConn, 'call', track)
+    response = _post(client, '/api/browser/pick/hover', 150, 60)
+    assert response.status_code == 200, response.get_json()
+    assert len(set(handles)) == 2
+    session = browser_sessions[client.pane_id]
+    page = PanePage(session, session['active_target_id'])
+    for handle in handles:
+        with pytest.raises(RuntimeError, match='Could not find object'):
+            page.call('Runtime.getProperties', {'objectId': handle})
+
+
 def test_pick_returns_a_stripped_capped_envelope_and_a_real_screenshot(live_pane):
     client, tmp = live_pane
     resp = _post(client, '/api/browser/pick', 150, 60)
