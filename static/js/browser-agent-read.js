@@ -39,16 +39,43 @@ function bpAgentReadChip(name) {
   }).join('');
 }
 
+function _bpArDomainError(entry) {
+  // Match normalize_domain's treatment of leading wildcards and edge dots.
+  const domain = entry.replace(/^\*\./, '').replace(/^\.+|\.+$/g, '');
+  const labels = domain.split('.');
+  const bareDomainError = `${entry} is not a bare domain. Enter just the domain, such as linkedin.com (no https://, path or port).`;
+  const address = domain.replace(/^\[(.*)\]$/, '$1');
+  const ipv4 = /^(?:[0-9]+\.){3}[0-9]+$/.test(address);
+  const ipv6 = address.split(':').length > 2 && /^[a-f0-9:.]+(?:%[a-z0-9_.-]+)?$/i.test(address);
+  const validLabels = !/\s/.test(domain) &&
+    labels.every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label));
+  if (ipv4 || ipv6 || (labels.length === 1 && validLabels)) {
+    return `${entry} is an IP address or local name. Agents can only be given web domains such as linkedin.com; local addresses are not allowed.`;
+  }
+  if (!validLabels || domain.length > 253 || /^[0-9]+$/.test(labels[labels.length - 1])) {
+    return bareDomainError;
+  }
+  return '';
+}
+
 async function bpAgentReadEdit(name, onDone, kind = 'read') {
   const operate = kind === 'operate';
   const cur = (_bpArPolicies[name] || {})[operate ? 'operate_domains' : 'domains'] || [];
   const permission = operate ? 'click, type and navigate on these sites' : 'request filtered answers about these sites';
-  const typed = prompt(
+  const message =
     (operate && !_bpOperateEnabled ? _bpOperateOff + '\n\n' : '') +
     `Unattended agents may ${permission} through "${name}".\n\n` +
-    'Enter allowed domains separated by commas. Leave empty to switch this permission off.', cur.join(', '));
-  if (typed === null) return;
-  const domains = typed.split(',').map(s => s.trim()).filter(Boolean);
+    'Enter allowed domains separated by commas. Leave empty to switch this permission off.';
+  let typed = cur.join(', ');
+  let domains;
+  while (true) {
+    typed = prompt(message, typed);
+    if (typed === null) return;
+    domains = typed.split(',').map(s => s.trim()).filter(Boolean);
+    const errors = domains.map(_bpArDomainError).filter(Boolean);
+    if (!errors.length) break;
+    alert(errors.join('\n\n'));
+  }
   try {
     const url = (window.API_BASE || '') + '/api/browser/profiles/' + encodeURIComponent(name) + '/agent-' + kind;
     const options = { method: 'PUT', body: JSON.stringify(operate ? { domains } : { enabled: domains.length > 0, domains }) };

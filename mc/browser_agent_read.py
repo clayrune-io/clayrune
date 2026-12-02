@@ -130,6 +130,20 @@ def validate_domains(domains: Any) -> list[str]:
     for raw in domains:
         d = normalize_domain(raw)
         if d is None:
+            if isinstance(raw, str):
+                entry = raw.strip().removeprefix('*.').strip('.')
+                address = entry[1:-1] if entry.startswith('[') and entry.endswith(']') else entry
+                is_local = (entry.isascii() and _LABEL_RE.fullmatch(entry.lower()) is not None
+                            or re.fullmatch(r'(?:[0-9]+\.){3}[0-9]+', address) is not None)
+                if ':' in address:
+                    try:
+                        ipaddress.ip_address(address)
+                        is_local = True
+                    except ValueError:
+                        pass
+                if is_local:
+                    raise ValueError(f'{raw.strip()} is an IP address or local name. Agents can only be given '
+                                     'web domains such as linkedin.com; local addresses are not allowed.')
             raise ValueError(f'not a hostname: {raw!r} (give a bare domain such as linkedin.com)')
         if d not in clean:
             clean.append(d)

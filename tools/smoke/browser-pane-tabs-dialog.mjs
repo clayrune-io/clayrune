@@ -264,10 +264,6 @@ async function testAgentControl() {
   const { page, posts } = await newPage({ sseBody: `data: ${tabs}\n\n` });
   await page.waitForFunction(() => typeof window.bpAgentReadEdit === 'function');
   await page.evaluate(() => {
-    window.prompt = (text, current) => {
-      window.__prompt = { text, current };
-      return 'operate.test';
-    };
     window.humanProofFetch = async (url, options) => {
       window.__proof = { url, body: JSON.parse(options.body) };
       return { ok: true };
@@ -288,12 +284,41 @@ async function testAgentControl() {
   const operate = page.locator('[data-agent-access="operate"]');
   await operate.waitFor();
   if (!(await operate.textContent()).includes('off in Settings')) fail('Operate did not show the master switch status');
+
+  const invalid = '192.168.86.1, https://example.com, *.good.test';
+  const dialogs = [];
+  const answerInvalidGrant = async dialog => {
+    dialogs.push({ type: dialog.type(), message: dialog.message(), current: dialog.defaultValue() });
+    if (dialogs.length === 1 && dialog.type() === 'prompt') await dialog.accept(invalid);
+    else await dialog.dismiss();
+  };
+  page.on('dialog', answerInvalidGrant);
+  await operate.click();
+  page.off('dialog', answerInvalidGrant);
+  const errorMessage = [
+    '192.168.86.1 is an IP address or local name. Agents can only be given web domains such as linkedin.com; local addresses are not allowed.',
+    'https://example.com is not a bare domain. Enter just the domain, such as linkedin.com (no https://, path or port).',
+  ].join('\n\n');
+  if (dialogs.map(d => d.type).join(',') !== 'prompt,alert,prompt' ||
+      dialogs[1].message !== errorMessage || dialogs[2].current !== invalid)
+    fail('invalid operate domains did not show one explanation and reopen with the entered text');
+  if (await page.evaluate(() => Boolean(window.__proof)) || posts.some(p => p.kind === 'operate'))
+    fail('invalid operate domains reached passcode proof or sent a grant request');
+  if (!fails.length) console.log('✓ Invalid Agent operate domains show one explanation and skip passcode proof.');
+
+  await page.evaluate(() => {
+    window.prompt = (text, current) => {
+      window.__prompt = { text, current };
+      return '*.operate.test, .another.test';
+    };
+  });
   await operate.click();
   const edit = await page.evaluate(() => ({ prompt: window.__prompt, proof: window.__proof }));
   if (!edit.prompt.text.includes('switched off in Settings') ||
       !edit.prompt.text.includes('click, type and navigate') || edit.prompt.current)
     fail('operate prompt reused the Read list or omitted the permission');
-  if (!edit.proof.url.endsWith('/main/agent-operate') || edit.proof.body.domains[0] !== 'operate.test')
+  if (!edit.proof?.url.endsWith('/main/agent-operate') ||
+      edit.proof.body.domains.join(', ') !== '*.operate.test, .another.test')
     fail('operate permission did not use its own passcode-gated write');
   await page.evaluate(() => {
     window.prompt = () => '';
