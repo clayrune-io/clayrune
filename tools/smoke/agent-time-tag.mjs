@@ -30,6 +30,36 @@ const project = { id: pid, name: 'Agent times', status: 'active', domain: 'gener
   description: '', summary: '', current_task: 'Idle', next_action: '', blocked: false,
   activity_log: [], backlog: [], project_path: '/smoke/agent-times', last_updated: t('27'),
   display_order: 0, provider: 'claude', use_streaming_agent: true };
+
+async function test_live_browser_markers_wait_for_human_click(page, out, emit) {
+  await page.evaluate(() => {
+    window.browserMarkerCalls = [];
+    window.openBrowserPane = (...args) => window.browserMarkerCalls.push(args);
+  });
+  const calls = () => page.evaluate(() => window.browserMarkerCalls);
+  const url = 'https://example.com/?q="test"&src=<chat>';
+  const pane = 'abcdef123456';
+  await emit({ type: 'output', text: `[browser:${url}]`, ts: t('46') });
+  await emit({ type: 'output', text: `[browser-attach:${pane}]`, ts: t('47') });
+  assert.deepEqual(await calls(), [], 'streamed browser markers must never drive the pane');
+
+  const open = out.getByRole('button', { name: 'Open in browser pane', exact: true });
+  const attach = out.getByRole('button', { name: 'Attach browser pane', exact: true });
+  await open.dispatchEvent('click');
+  await attach.dispatchEvent('click');
+  assert.deepEqual(await calls(), [], 'script-dispatched clicks must never drive the pane');
+  await open.click();
+  await attach.focus();
+  await page.keyboard.press('Enter');
+  assert.deepEqual(await calls(), [[url, pid], [null, pid, pane]]);
+
+  await page.evaluate(sid => _repaintAgentOutput(sid), sid);
+  assert.equal(await open.count(), 1);
+  assert.equal(await attach.count(), 1);
+  assert.deepEqual(await calls(), [[url, pid], [null, pid, pane]], 'replay is passive');
+  console.log('PASS test_live_browser_markers_wait_for_human_click');
+}
+
 const browser = await chromium.launch();
 try {
   for (const width of [1440, 390]) {
@@ -168,6 +198,7 @@ try {
     await page.evaluate(sid => _repaintAgentOutput(sid), sid);
     assert.deepEqual(await tags(), live, 'buffer reconstruction retains streaming timestamps');
     console.log(`PASS ${width}: real SSE, stable first tag, null then valid, entirely undated run and reconstruction`);
+    await test_live_browser_markers_wait_for_human_click(page, out, emit);
 
     await page.evaluate(({ pid, sid }) => {
       conversationsCache[pid][0].rolled_from = ['older-part'];
@@ -220,7 +251,7 @@ try {
     assert.equal(await out.locator('.mermaid-block').getAttribute('data-source'), 'flowchart LR\nA --> B');
     assert.equal(await out.locator('.hl-file-link').getAttribute('title'), '/smoke/report.md');
     assert.equal(await out.locator('.agent-img-wrap').count(), 1);
-    assert((await out.innerText()).includes('[browser:'), 'browser marker preserved for its existing enhancer');
+    assert.equal(await out.getByRole('button', { name: 'Open in browser pane', exact: true }).count(), 1);
     const coldRegressions = await tags();
     await page.evaluate(sid => _repaintAgentOutput(sid), sid);
     assert.deepEqual(await tags(), coldRegressions, 'tagged draft/plan/diagram/table live replay equals cold');

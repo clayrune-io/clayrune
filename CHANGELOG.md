@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Keep browser pane controls tied to the dashboard
+
+- Browser suggestions in chat show **Open in browser pane** or **Attach browser pane**. The pane opens after you click the control.
+- Raw pane reads require a dashboard caller or a manual chat. Unattended sessions use the authorized read digest.
+- Pick and hover follow the shared dashboard caller check and still require Origin.
+
 ## [2026-12-01] - Guard managed browser launches and revocation
 
 - A managed launch into an open profile uses its own domain-restricted tab. Enabling unattended Operate requires Chromium's default pipe connection.

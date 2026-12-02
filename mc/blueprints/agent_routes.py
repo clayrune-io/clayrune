@@ -4384,7 +4384,8 @@ Base: http://localhost:{port}  ·  project_id: {pid}
   POST /api/processes/register {{"pid":NUM,"name":"...","project_id":"{pid}","command":"..."}}
 - Agent dispatch: POST /api/project/{pid}/agent/dispatch {{"task":"..."}}  (you are woken when the child finishes)
 - Browser pane: POST /api/browser/launch {{"profile":"<open approved profile>","url":"https://..."}}
-  · POST /api/browser/read {{"session_id":...}}
+  · POST /api/browser/read {{"session_id":...}} in manual chats
+  · POST /api/browser/read-digest for authorized unattended reads
   · POST /api/browser/screenshot, /api/browser/elements, /api/browser/act (unattended defaults off in Settings)
 - Find a doc (incl. gitignored docs + _journal, invisible from a worktree):
   GET /api/project/{pid}/docs/search?q=<question>&limit=5
@@ -4912,7 +4913,8 @@ def _clayrune_universal_capabilities(port: int | None = None) -> list[str]:
         f"on the host only, the user may not be at that screen, and you can "
         f"neither see nor control it.\n"
         f"  • Just show the user a page: put `[browser:https://example.com]` "
-        f"on its OWN LINE in your reply — Clayrune opens the pane there.\n"
+        f"on its OWN LINE in your reply. Clayrune renders an Open in browser pane button "
+        f"with the destination. The user clicks to open it.\n"
         f"  • Managed launch: POST http://localhost:{port}/api/browser/launch "
         f"with {{\"profile\":\"<open approved profile>\",\"url\":\"https://…\"}}. "
         f"A human must open the saved profile and enable Operate and the domain grant. "
@@ -4920,7 +4922,7 @@ def _clayrune_universal_capabilities(port: int | None = None) -> list[str]:
         f"and /stop. The user can watch or close that tab from the tab strip. "
         f"GET /api/project/<pid>/browser/status lists panes. A human uses "
         f"the dashboard to sign in and to stop a pane.\n"
-        f"  • To read page content for your own reasoning (not just show it), "
+        f"  • To read page content in a manual chat, "
         f"POST /api/browser/read {{\"session_id\":…,\"selector\":\"...\"?}} → the "
         f"visible text of the whole page, or one CSS-selected region. The read "
         f"must be explicit and per-call — never assume a prior navigate already "
@@ -4933,7 +4935,8 @@ def _clayrune_universal_capabilities(port: int | None = None) -> list[str]:
         f"decoder, report the failure instead. That downgrade chain is exactly "
         f"how a 2026-08-28 report showed Claude Code getting compromised by a "
         f"page summarization request. Use WebFetch/WebSearch instead when you "
-        f"don't need the logged-in session the pane holds.\n"
+        f"don't need the logged-in session the pane holds. Unattended sessions use "
+        f"POST /api/browser/read-digest with a human-approved profile and domain.\n"
         f"  • Use POST /api/browser/screenshot, then /api/browser/elements, "
         f"then /api/browser/act by ref or selector, then screenshot again. Pass session_id to "
         f"each call, and echo the observed target_id and document_id for selector or coordinate "

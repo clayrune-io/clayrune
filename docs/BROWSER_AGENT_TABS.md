@@ -16,6 +16,10 @@ Stop closes only the owned target and its CDP connections. A failed close retain
 
 An existing unresolved stream ends when it next tries to send after Operate is enabled. Launch uses dashboard browser metadata when caller attribution has no managed owner. A bare launch request requires a verified managed owner. Dashboard launches into an already-open profile continue to navigate the visible tab. The server has a separate internal background-tab helper for trusted workflows.
 
+Chat browser markers render **Open in browser pane** and **Attach browser pane** buttons. A click opens the shown URL or attaches the existing pane. Live output and transcript replay only render the controls.
+
+Raw `/api/browser/read` requires a dashboard caller or a managed session with a server-recorded manual trigger. The check runs before the pane or agent-tab lookup and applies independently of the steward fence. Unattended text reads use the separately authorized `/api/browser/read-digest`. Pick and hover require Origin and use the shared dashboard gate.
+
 ## Unattended browser controls
 
 This feature defaults to off on every server start. Search Settings for

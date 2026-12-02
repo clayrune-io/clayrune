@@ -27,23 +27,9 @@ behaviour (hover highlights, click picks).
 
 ## Human-only
 
-`_refuse_non_human` runs before anything else on both routes. There is no
-agent-facing way to pick: an agent that wants page content has
-/api/browser/read, which it has always had. Two checks, both already used
-elsewhere in this codebase:
-
-  1. mc.caller_attribution: a loopback caller whose process descends from a
-     session Clayrune spawned for an agent IS that agent, whatever headers it
-     sends (backlog 40260b57).
-  2. An `Origin` header, the signal workflow_routes._is_agent_caller and
-     character_routes use: the SPA's fetch always carries one, an agent's curl
-     does not. Forgeable on its own, which is why (1) comes first.
-
-The retyped dashboard passcode (`_require_human_passcode`, used by the routes
-that expand what an agent may do) is deliberately NOT asked for here: a pick
-grants an agent nothing it lacks, and a passcode prompt on every hover would
-make the feature unusable. If that judgement is wrong, `_refuse_non_human` is
-the single place to tighten it.
+Both routes use the shared dashboard attribution gate before checking for a
+browser `Origin` header. The gate refuses attributed agents and also refuses
+unresolved callers while Operate is enabled.
 
 ## Untrusted content
 
@@ -63,9 +49,8 @@ from contextlib import contextmanager
 from flask import Blueprint, jsonify, request
 
 from mc import browser_pick as bp_mod
-from mc import caller_attribution
-from mc import state
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
+from mc.browser_route_access import refuse_dashboard
 from mc.blueprints import browser_routes as br
 from mc.state import browser_sessions
 
@@ -78,22 +63,12 @@ _WORLD_NAME = 'clayrune-pick'
 
 def _refuse_non_human():
     """None for a human's request, else a (response, 403) to return as-is."""
-    env = request.environ
-    att = caller_attribution.attribute_caller(
-        request.remote_addr or '', env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-        caller_attribution.managed_roots(state.agent_sessions, state.tracked_processes))
-    if att.status == caller_attribution.ATTRIBUTED:
-        print(f"[browser] pick refused: caller is agent session "
-              f"{att.session_id[:12]} ({att.detail})", flush=True)
-        return jsonify({'ok': False, 'error': 'human_only',
-                        'detail': 'picking an element is a human action in the '
-                                  'Clayrune UI; an agent reads a page with '
-                                  '/api/browser/read'}), 403
+    refusal = refuse_dashboard('pick an element')
+    if refusal is not None:
+        return refusal
     if not request.headers.get('Origin'):
         return jsonify({'ok': False, 'error': 'human_only',
-                        'detail': 'picking an element is a human action in the '
-                                  'Clayrune UI; an agent reads a page with '
-                                  '/api/browser/read'}), 403
+                        'detail': 'Picking an element requires a dashboard Origin.'}), 403
     return None
 
 

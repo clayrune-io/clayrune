@@ -88,7 +88,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from mc import state, browser_stream as _bstream, browser_dialog_state as _dialogs
 from mc.human_only_gate import human_only
-from mc.browser_route_access import dashboard_only, dashboard_stream, managed_launch, refuse_stop
+from mc.browser_route_access import dashboard_only, dashboard_stream, managed_launch, raw_read_allowed, refuse_stop
 from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
@@ -3791,6 +3791,12 @@ def browser_read():
     and always records the URL read (see the [browser] log line below) — never
     ambient, never triggered by navigation alone.
     """
+    if not raw_read_allowed():
+        body, status = _read_error(
+            'unattended_raw_read', 'Raw browser text requires a dashboard or a manual chat.', 403)
+        body['guidance'] = ('Use POST /api/browser/read-digest with a human-approved profile and domain. '
+                            + _NO_DOWNGRADE_GUIDANCE)
+        return jsonify(body), status
     data = request.get_json(silent=True) or {}
     from mc import browser_agent_tabs
     answer = browser_agent_tabs.route('read', data)

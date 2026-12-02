@@ -1671,6 +1671,9 @@ the top-bar X remains available.
 
 ### Let an agent see and use the browser pane
 
+When an agent suggests a page in chat, select **Open in browser pane** beside
+the shown destination. Select **Attach browser pane** to view a running pane.
+
 In a manual chat, ask the agent to take a browser pane screenshot, read a
 chart, or find and operate a visible control. The agent can open the saved PNG,
 list the page's links and form controls, and target a control directly. For
@@ -1695,7 +1698,7 @@ affected pane and reopen it with the pipe setting enabled. Use the pane's
 switch off or clear the domain list without re-entering your passcode.
 A restart or a dashboard verifier mismatch clears both approvals.
 **Agent read**, the read-request card and the Desk Read switch grant filtered
-answers.
+answers. Unattended sessions use this filtered read path for page text.
 
 When the global switch is enabled, scheduled, steward and dispatched sessions
 use a separate **Agent** tab with the saved profile. A managed launch or

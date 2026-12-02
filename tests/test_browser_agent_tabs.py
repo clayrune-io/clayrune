@@ -25,7 +25,9 @@ def _own_port(monkeypatch):
 def client():
     app = Flask(__name__)
     app.register_blueprint(br.bp)
-    return app.test_client()
+    client = app.test_client()
+    client.environ_base['HTTP_ORIGIN'] = _DASHBOARD['Origin']
+    return client
 
 
 def test_internal_adoption_opens_two_tabs_without_focus_steal_and_stop_closes_only_one(live_pane, client):

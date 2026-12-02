@@ -5,6 +5,7 @@ import { historySpawner } from './conversation-lineage.js';
 import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
+import { browserChatControlHTML } from './browser-chat-marker.js';
 import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
@@ -1660,7 +1661,7 @@ function agentPanelHTML(p) {
           const html = cls.includes('agent-line-prompt')
             ? escPromptWithImages(line, bufTs[_i] || false)
             : (cls.includes('agent-line-tool') || cls.includes('agent-line-error') || cls.includes('agent-line-followup') || cls.includes('agent-line-queued')
-                ? esc(line) : formatAgentText(line));
+                ? esc(line) : browserChatControlHTML(line, p.id) || formatAgentText(line));
           // MC-957 Entry B: a per-message "Brainstorm this" action on the
           // user's own bubble only (never a slash command — there's no idea
           // in "/compact" to brainstorm). Raw text and the source persona's
@@ -5124,7 +5125,7 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
   } else if (cls.includes('agent-line-tool') || cls.includes('agent-line-error') || cls.includes('agent-line-followup') || cls.includes('agent-line-queued')) {
     div.textContent = text;
   } else {
-    div.innerHTML = formatAgentText(text);
+    div.innerHTML = browserChatControlHTML(text, agentStatusCache[sessionId]?.projectId) || formatAgentText(text);
   }
   el.appendChild(div);
   if (cls === 'agent-line') stampAgentNarration(div, promptTs);

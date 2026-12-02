@@ -1,4 +1,4 @@
-"""Caller and transport checks for the browser dashboard and guarded launch."""
+"""Caller and transport checks for browser pane routes."""
 from functools import wraps
 
 from flask import g, jsonify, request
@@ -26,6 +26,17 @@ def refuse_dashboard(action: str):
         return jsonify({'error': 'caller_unknown',
                         'message': 'The browser dashboard could not resolve the caller.'}), 403
     return None
+
+
+def raw_read_allowed() -> bool:
+    att = attribution()
+    if att.status == caller_attribution.UNATTRIBUTED and (
+        request.headers.get('Origin') or request.headers.get('Sec-Fetch-Site')
+    ):
+        return True
+    unattended, _, _ = classify_caller(
+        request, state.agent_sessions, state.tracked_processes, attribution=att)
+    return not unattended
 
 
 def dashboard_only(action: str):

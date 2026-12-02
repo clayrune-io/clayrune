@@ -291,7 +291,7 @@ function _bpCoords(img, e) {
 //              session (e.g. one an agent launched via /api/browser/launch)
 //              instead of spawning a new one. This is how an agent surfaces a
 //              server-side session into the user's UI — see the
-//              `[browser-attach:<sid>]` marker in resume-preview.js.
+//              `[browser-attach:<sid>]` control in browser-chat-marker.js.
 // profile    — OPTIONAL. Name of a persistent, signed-in Chromium profile
 //              (`~/.clayrune/browser_profiles_named/<name>`). Omit for the
 //              throwaway default; pass one for a site you keep logging into.
