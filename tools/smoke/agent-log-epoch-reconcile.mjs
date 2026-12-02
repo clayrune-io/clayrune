@@ -25,7 +25,7 @@ import vm from 'node:vm';
 const here = dirname(fileURLToPath(import.meta.url));
 // This buffer-only VM has no DOM; gesture coverage runs in chat-text-selection.
 const source = readFileSync(resolve(here, '..', '..', 'static', 'js', 'resume-preview.js'), 'utf8')
-  .replace("import { deferChatRefresh } from './chat-selection.js';", '');
+  .replace(/^import .*;$/gm, '');
 
 const SID = 'sess-revive-1';
 const PID = 'proj-1';
@@ -58,6 +58,7 @@ function makeContext() {
   const context = vm.createContext({
     window: {}, console, setTimeout, clearTimeout,
     deferChatRefresh: () => false,
+    clearTierFallback: () => {}, restoreTierFallback: () => {}, showTierFallback: () => false,
     document: { getElementById: () => dom },
     agentServerLines: {}, agentLogEpoch: {},
     agentOutputBuffers: {}, agentOutputTimestamps: {},

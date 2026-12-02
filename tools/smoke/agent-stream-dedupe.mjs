@@ -7,10 +7,11 @@ import vm from 'node:vm';
 const here = dirname(fileURLToPath(import.meta.url));
 // This cursor-only VM has no DOM; gesture coverage runs in chat-text-selection.
 const source = readFileSync(resolve(here, '..', '..', 'static', 'js', 'resume-preview.js'), 'utf8')
-  .replace("import { deferChatRefresh } from './chat-selection.js';", '');
+  .replace(/^import .*;$/gm, '');
 const context = vm.createContext({
   window: {}, console, setTimeout, clearTimeout,
   deferChatRefresh: () => false,
+  clearTierFallback: () => {}, restoreTierFallback: () => {}, showTierFallback: () => false,
   agentServerLines: {},
   conversationsCache: {}, agentLogCache: {}, pendingResumeId: {},
   pendingResumeProvider: {}, pendingResumeMcSessionId: {}, allProjects: [],
