@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from flask import jsonify, request
 
 from mc import browser_agent_read as policy
-from mc import browser_agent_tabs, browser_operate, state
+from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
 from mc.browser_control_lease import Lease
@@ -43,6 +43,8 @@ class PageAccess:
         self.domains: list[str] = []
         self.lease: Lease | None = None
         self.tab_session_id: str | None = None
+        self.target_id: str | None = None
+        self.has_observation = False
 
     def set_session(self, sid: Any):
         if not isinstance(sid, str) or re.fullmatch(r'[A-Za-z0-9_-]{1,128}', sid) is None:
@@ -72,9 +74,11 @@ class PageAccess:
                             f"'{self.profile}'s allowed HTTPS domains.", 403)
 
     def frame(self, conn: PageConnection, *, check_children: bool = False,
-              allow_blank: bool = False) -> dict[str, Any]:
+              allow_blank: bool = False, expected_document_id: str | None = None) -> dict[str, Any]:
         tree = conn.call('Page.getFrameTree')['frameTree']
         page = tree['frame']
+        if expected_document_id is not None and page.get('loaderId') != expected_document_id:
+            raise stale_observation()
         url = page['url'] + (page.get('urlFragment') or '')
         if self.unattended and self.host == '-':
             self.host = audit_host(url)
@@ -101,6 +105,19 @@ class PageAccess:
     def blocked_since(self, count: int):
         if self.lease and self.lease.refused[0] > count:
             raise PageError('redirect_off_list', 'Chromium blocked a document request outside the approved sites', 403)
+
+    def observation(self, page: dict[str, Any]) -> dict[str, str]:
+        document_id = page.get('loaderId')
+        if not self.target_id or not document_id:
+            raise PageError('target_not_ready', 'the browser document is still opening', 409)
+        return {'target_id': self.target_id, 'document_id': document_id}
+
+    def observed_frame(self, conn: PageConnection, data: dict[str, Any], *,
+                       check_children: bool = False) -> dict[str, Any]:
+        if self.has_observation and data['target_id'] != self.target_id:
+            raise stale_observation()
+        return self.frame(conn, check_children=check_children,
+                          expected_document_id=data['document_id'] if self.has_observation else None)
 
     def audit(self, outcome: str):
         if self.unattended:
@@ -130,12 +147,20 @@ def guidance(operation: str) -> str:
 
 
 def error_body(exc: PageError, operation: str) -> dict[str, Any]:
-    return {'ok': False, 'error': exc.kind, 'detail': exc.detail, 'guidance': guidance(operation)}
+    advice = ('Take another screenshot or get a fresh element map before acting.'
+              if exc.kind == 'stale' else guidance(operation))
+    return {'ok': False, 'error': exc.kind, 'detail': exc.detail, 'guidance': advice}
+
+
+def stale_observation() -> PageError:
+    return PageError('stale', 'the observed browser tab or document changed', 409)
 
 
 def cdp_error(exc: Exception, operation: str) -> PageError:
     if isinstance(exc, PageError):
         return exc
+    if isinstance(exc, browser_cdp_requests.DocumentChanged):
+        return stale_observation()
     if isinstance(exc, TargetChanged):
         return PageError('target_changed', str(exc), 409)
     if isinstance(exc, browser_agent_tabs.LeaseUnavailable):
@@ -156,6 +181,7 @@ def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConne
             if not tab.running():
                 raise PageError('unknown_session', 'the requested agent tab is stopped', 404)
             access.bind(tab.pane)
+            access.target_id = tab.target_id
             yield tab.page, None
             return
     pane = tab.pane if tab is not None else state.browser_sessions.get(access.sid)
@@ -169,7 +195,8 @@ def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConne
         expected = tab.target_id if tab is not None else None
         if tab is not None and expected is None:
             raise PageError('target_not_ready', 'the requested agent tab is still opening', 409)
-        yield PanePage(pane, visible_target(pane, expected)), pane
+        access.target_id = visible_target(pane, expected)
+        yield PanePage(pane, access.target_id), pane
 
 
 def _control_target(pane, tab, access: PageAccess, data):
@@ -189,6 +216,8 @@ def _control_target(pane, tab, access: PageAccess, data):
             first_use = tab.target_id is None
             explicit_navigation = access.action == 'act' and data.get('action') == 'navigate'
             if first_use:
+                if access.has_observation:
+                    raise stale_observation()
                 start = None
                 if explicit_navigation:
                     navigation_url(access, data.get('url'))
@@ -201,6 +230,7 @@ def _control_target(pane, tab, access: PageAccess, data):
             target_id = tab.target_id
             if target_id is None:
                 raise PageError('target_not_ready', 'the agent tab is not ready', 409)
+            access.target_id = target_id
             until = monotonic() + 3
             while target_id not in pane.get('tabs', {}):
                 if monotonic() >= until or not lease.alive():
@@ -257,6 +287,16 @@ def page_endpoint(operation: str):
                     not isinstance(selector, str) or not selector.strip() or len(selector) > 4096
                 ):
                     raise PageError('bad_request', 'selector must be a non-empty CSS string up to 4096 characters', 400)
+                if operation == 'act' and data.get('action') != 'navigate':
+                    access.has_observation = (selector is not None
+                        or (data.get('action') == 'click' and ('x' in data or 'y' in data))
+                        or 'target_id' in data or 'document_id' in data)
+                    if access.has_observation and not all(
+                        isinstance(data.get(key), str) and 0 < len(data[key]) <= 128
+                        for key in ('target_id', 'document_id')
+                    ):
+                        raise PageError('bad_request',
+                                        'provide target_id and document_id from a browser observation', 400)
                 with target(access, data) as (conn, pane):
                     result = fn(conn, pane, access, data)
                 if access.tab_session_id:
@@ -264,6 +304,8 @@ def page_endpoint(operation: str):
                 return jsonify(ok=True, **result)
             except Exception as exc:
                 error = cdp_error(exc, operation)
+                if access.has_observation and error.kind == 'target_changed':
+                    error = stale_observation()
                 outcome = error.kind
                 if not unattended and not isinstance(exc, PageError):
                     br._log(f'[browser] {operation} failed session={access.sid}: {type(exc).__name__}', flush=True)
@@ -279,8 +321,19 @@ def assert_same_document(before: dict[str, Any], after: dict[str, Any]):
         raise PageError('target_changed', 'the page navigated during the operation', 409)
 
 
-def evaluate(conn: PageConnection, page: dict[str, Any], script: str) -> dict[str, Any]:
+def document_connection(conn: PageConnection, page: dict[str, Any], *,
+                        allow_inactive: bool = False) -> PageConnection:
+    if isinstance(conn, browser_cdp_requests.PanePage):
+        return conn.for_document(page['loaderId'], allow_inactive=allow_inactive)
+    return conn
+
+
+def evaluate(conn: PageConnection, page: dict[str, Any], script: str, *,
+             recheck_document: bool = False) -> dict[str, Any]:
     world = conn.call('Page.createIsolatedWorld', {'frameId': page['id'], 'worldName': 'clayrune-page-controls'})
+    if recheck_document:
+        frame = conn.call('Page.getFrameTree')['frameTree']['frame']
+        assert_same_document(page, {**frame, 'url': frame['url'] + (frame.get('urlFragment') or '')})
     expression = ('(() => { if (location.href !== ' + json.dumps(page['url']) +
                   ') return {error:"target_changed"}; return (' + script + '); })()')
     data = conn.call('Runtime.evaluate', {'contextId': world['executionContextId'],
@@ -328,6 +381,6 @@ def check_input_target(conn: PageConnection, access: PageAccess, page: dict[str,
         raise PageError('embedded_page', 'unattended input requires a top-level page target', 403)
 
 
-def input_scale(pane: dict[str, Any] | None) -> float:
+def input_scale(pane: dict[str, Any] | None, visual_scale: float) -> float:
     """Convert the layout coordinates CDP receives to /input picture coordinates."""
-    return 1 / br._inverse_page_scale(pane.get('page_scale', 1.0)) if pane is not None else 1.0
+    return 1 / br._inverse_page_scale(visual_scale) if pane is not None else 1.0

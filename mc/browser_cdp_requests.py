@@ -11,6 +11,10 @@ class TargetChanged(RuntimeError):
     """The requested tab stopped being the pane's active input target."""
 
 
+class DocumentChanged(RuntimeError):
+    """The target committed a different main-frame document."""
+
+
 def visible_target(session: dict[str, Any], expected: str | None = None) -> str:
     target = session.get('active_target_id')
     if not target or (expected is not None and expected != target):
@@ -25,22 +29,29 @@ class _Request:
     params: dict[str, Any]
     deadline: float
     require_active: bool
+    document_id: str | None = None
     reply: Future[dict[str, Any]] = field(default_factory=Future)
 
 
 class PanePage:
-    def __init__(self, session: dict[str, Any], target_id: str, *, require_active: bool = True):
+    def __init__(self, session: dict[str, Any], target_id: str, *, require_active: bool = True,
+                 document_id: str | None = None):
         self.session = session
         self.target_id = target_id
 
         self.require_active = require_active
+        self.document_id = document_id
+
+    def for_document(self, document_id: str, *, allow_inactive: bool = False) -> PanePage:
+        return PanePage(self.session, self.target_id, require_active=self.require_active and not allow_inactive,
+                        document_id=document_id)
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.session.get('status') != 'running':
             raise TargetChanged('the browser session stopped')
         timeout = 8
         pending = _Request(self.target_id, method, params or {}, monotonic() + timeout,
-                           self.require_active)
+                           self.require_active, document_id=self.document_id)
         self.session['cmd_queue'].put(('_page_call', {'request': pending}))
         try:
             return pending.reply.result(timeout=timeout)
@@ -89,7 +100,11 @@ class ReaderRequests:
                 raise TimeoutError(pending.method)
             if self._target_changed(pending):
                 raise TargetChanged('the browser tab changed')
-            sid = self.session['tabs'][pending.target_id].get('session_id')
+            tab = self.session['tabs'][pending.target_id]
+            if (pending.document_id is not None and tab.get('loader_id') is not None
+                    and pending.document_id != tab['loader_id']):
+                raise DocumentChanged('the browser document changed')
+            sid = tab.get('session_id')
             if sid is None and pending.target_id != self.session.get('root_target_id'):
                 raise TargetChanged('the browser tab has no attached page connection')
             msg_id = send(pending.method, pending.params, session_id=sid)

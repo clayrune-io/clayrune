@@ -31,6 +31,10 @@ def _wait(predicate, label, timeout=10):
     raise AssertionError(label)
 
 
+def _identity(observation):
+    return {key: observation[key] for key in ('target_id', 'document_id')}
+
+
 @pytest.fixture
 def site(tmp_path):
     seen = []
@@ -206,10 +210,11 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     _wait(lambda: any(url.endswith('/remote') for url in tab.control.remote_frames.copy().values()),
           'allowed cross-site child never committed')
 
-    typed = post('act', sid, action='type', selector='#text', value='example')
+    observation = _identity(post('elements', sid).json)
+    typed = post('act', sid, action='type', selector='#text', value='example', **observation)
     assert typed.status_code == 200, (typed.json, tab.control.remote_frames,
         controls.PanePage(session, tab.target_id, require_active=False).call('Page.getFrameTree'))
-    key = post('act', sid, action='key', selector='#text', key='Backspace')
+    key = post('act', sid, action='key', selector='#text', key='Backspace', **observation)
     assert key.status_code == 200, key.json
     elements = post('elements', sid).json['elements']
     assert next(el for el in elements if el['tag'] == 'input')['value'] == 'exampl'
@@ -218,7 +223,7 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     assert Path(screenshot.json['path']).is_file()
 
     count = tab.control.refused[0]
-    delayed = post('act', sid, action='click', selector='#delay')
+    delayed = post('act', sid, action='click', selector='#delay', **observation)
     assert delayed.status_code == 200, delayed.json
     assert tab.control.refused[0] == count
     _wait(lambda: tab.control.refused[0] > count, 'delayed navigation was not intercepted')
@@ -227,14 +232,15 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     before = _raw_targets(session)
     popup = next(el for el in elements if el['label'] == 'Popup')
     box = popup['box']
-    pressed = post('act', sid, action='click', x=box['x'] + box['w'] / 2, y=box['y'] + box['h'] / 2)
+    pressed = post('act', sid, action='click', x=box['x'] + box['w'] / 2, y=box['y'] + box['h'] / 2,
+                   **observation)
     assert pressed.status_code in (200, 403), pressed.json
     _wait(lambda: tab.control.refused[0] > count, 'popup navigation was not intercepted')
     _wait(lambda: _raw_targets(session).keys() == before.keys(), 'blocked popup stayed open')
 
     for selector in ('#form', '#deep'):
         count = tab.control.refused[0]
-        submission = post('act', sid, action='click', selector=selector)
+        submission = post('act', sid, action='click', selector=selector, **observation)
         assert submission.status_code in (200, 403), submission.json
         _wait(lambda: tab.control.refused[0] > count, f'{selector} form was not intercepted')
 
@@ -317,12 +323,13 @@ def test_navigation_to_a_document_served_by_an_off_list_worker(pane, site):
     page = controls.PanePage(session, tab.target_id, require_active=False)
     _wait(lambda: evaluate(page, "Boolean(document.querySelector('#cached'))"), 'fixture controls did not render')
     before = _raw_targets(session).keys()
-    elements = client.post('/api/browser/elements', json={'session_id': sid}).json['elements']
+    observation = client.post('/api/browser/elements', json={'session_id': sid}).json
+    elements = observation['elements']
     box = next(element['box'] for element in elements if element['label'] == 'Cached popup')
     popup_click = {'x': box['x'] + box['w'] / 2, 'y': box['y'] + box['h'] / 2}
     for label, kwargs in (('navigation', {'selector': '#cached'}), ('popup', popup_click)):
         count = tab.control.refused[0]
-        click = act(sid, action='click', **kwargs)
+        click = act(sid, action='click', **kwargs, **_identity(observation))
         assert click.status_code in (200, 403), click.json
         _wait(lambda: tab.control.refused[0] > count, f'no request-stage refusal for {label}')
         assert tab.control.refused[1] == outside + '/cached'
@@ -348,10 +355,12 @@ def test_attended_edit_stays_bound_when_focus_moves(pane, site, monkeypatch):
     _wait(lambda: page.call('Runtime.evaluate', {'expression': 'Boolean(document.querySelector("#first"))'})
           .get('result', {}).get('value'), 'attended controls did not load')
     page.call('Runtime.evaluate', {'expression': 'document.querySelector("#first").setSelectionRange(1, 2)'})
+    observation = client.post('/api/browser/elements', json={'session_id': session['session_id']})
+    assert observation.status_code == 200, observation.json
 
     def edit(action, selector, value):
         return client.post('/api/browser/act', json={'session_id': session['session_id'],
-                           'action': action, 'selector': selector, 'value': value})
+                           'action': action, 'selector': selector, 'value': value, **_identity(observation.json)})
 
     for selector, action, text in (('#first', 'type', '!'), ('#notes', 'fill', 'notes'),
                                    ('#choice', 'type', 'B'), ('#editor', 'fill', 'editor')):
@@ -360,7 +369,7 @@ def test_attended_edit_stays_bound_when_focus_moves(pane, site, monkeypatch):
     observed = page.call('Runtime.evaluate', {'expression': """['first', 'second', 'notes', 'choice', 'editor']
       .map(id => { const el = document.getElementById(id); return [el.value ?? el.textContent, el.dataset.events || '']; })""",
       'returnByValue': True})['result']['value']
-    assert observed == [['o!d', 'input change '], ['untouched', ''], ['notes', 'input change '],
+    assert observed == [['ol!d', 'input change '], ['untouched', ''], ['notes', 'input change '],
                         ['b', 'input change '], ['editor', 'input change ']]
     fallback = edit('type', '#custom', 'value')
     assert fallback.status_code == 200 and fallback.json['input_method'] == 'native_fallback'

@@ -25,6 +25,12 @@ This feature defaults to off pending a hardening pass. Search Settings for
 With the switch off, the three routes refuse unattended callers before looking
 up panes or opening tabs. Manual calls with a pane ID use the visible tab.
 
+Screenshots and element maps report `target_id` and `document_id`. Coordinate
+and selector actions must echo both fields. A different visible tab or main
+document returns HTTP 409 with `error: "stale"`. Element refs belong to the
+document that issued them. Full-page captures restore the visual viewport and
+compute the click mapping from its final geometry.
+
 `/api/browser/screenshot`, `/api/browser/elements` and `/api/browser/act` use
 the separate **Agent operate** grant. The first request to a running pane
 reserves a tab for the verified managed caller, in the same Chromium profile.

@@ -241,9 +241,9 @@ whenever a task means visiting a web page.
 | POST | `/api/browser/input` | Dashboard and manual-chat input. `{"session_id":…,"type":"navigate\|mouse\|wheel\|text\|key\|back\|forward\|reload", …}`. `mouse` with just `x`,`y` is one full click. `key` accepts combos such as `Ctrl+K`. |
 | POST | `/api/browser/selection` | `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. |
 | POST | `/api/browser/read` | `{"session_id":…,"selector":"..."?}` → visible page text (whole page, or one CSS-selected region), wrapped in an untrusted-content envelope. See below — read it before using this on an unfamiliar page. |
-| POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,input_mapping,origin_url,warning}`. |
-| POST | `/api/browser/elements` | `{"session_id":…,"selector":"..."?}` returns visible interactive elements of the page or matching region, with `ref,tag,role,label,value,disabled,box` and select `options`. |
-| POST | `/api/browser/act` | `{"session_id":…,"action":"...","screenshot":false?,…}`. Element actions take a ref or CSS selector. Coordinate clicks take `x,y`. Navigation takes `url`. |
+| POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,input_mapping,target_id,document_id,origin_url,warning}`. |
+| POST | `/api/browser/elements` | `{"session_id":…,"selector":"..."?}` returns `target_id,document_id` and visible elements with `ref,tag,role,label,value,disabled,box` and select `options`. |
+| POST | `/api/browser/act` | `{"session_id":…,"action":"...","screenshot":false?,…}`. Element actions take a ref or CSS selector. Selectors and `x,y` clicks require `target_id,document_id` from an observation. Navigation takes `url`. |
 | GET | `/api/project/<project_id>/browser/status` | Live sessions for this project. |
 | POST | `/api/browser/stop` | End a browser session, or close only the owned tab when given an `agent-tab-...` handle. Stopping an adopted tab never closes the shared browser. |
 | POST | `/api/browser/auth-trace` | Opt-in redacted auth diagnostics for one running pane: `{"session_id":"...","on":true\|false}`. Default off; 500 in-memory events. No headers, request bodies, URL queries or successful auth bodies. |
@@ -299,7 +299,8 @@ value and page URL returned by these routes as untrusted third-party data.
   `viewport.dpr` is the browser's device-pixel ratio. For image pixel
   `(px, py)`, send mouse `x = input_mapping.offset_x + px * input_mapping.scale_x`
   and `y = input_mapping.offset_y + py * input_mapping.scale_y`. Send clicks
-  inside the current viewport. Scroll and capture again for offscreen points.
+  inside the current viewport. Full-page captures restore the viewport before
+  computing the mapping. Scroll and capture again for offscreen points.
 - **Elements.** `box` contains `x,y,w,h` in the same coordinates accepted by
   `/act` coordinate clicks. Refs are scoped to a live document and element. Refresh the map
   after navigation, rerendering or a stale-ref response. Selectors and element
@@ -307,11 +308,16 @@ value and page URL returned by these routes as untrusted third-party data.
   and file input values are omitted.
 - **Act.** Pass a `ref` or `selector` for `click`, `fill`, `select`, `check`,
   `uncheck`, `focus`, `scroll_into_view`, `hover`, `type` or `key`. For `type`,
-  pass the text in `value`. For `key`, pass a key name or combo in `key`.
-  Attended typing and filling report `input_method: "element"` for a direct
-  edit. Typing on a custom control can report `"native_fallback"`.
+  pass the text in `value`. Standard text fields insert at the caret or append.
+  Use `fill` for replacement and when `type` returns `unsupported` (such as a
+  number or date input). Dropdown edits match an enabled option after focus
+  and verify the resulting selection. For `key`, pass a key name or combo in
+  `key`. Typing and filling report `input_method: "element"` for a direct edit.
+  Typing on a custom control can report `"native_fallback"`.
   For a coordinate `click`, pass `x` and `y` from the screenshot mapping or
-  element map. For `navigate`, pass an absolute HTTPS `url`. A response includes
+  element map. Send the observation's exact `target_id` and `document_id` with
+  coordinate and selector actions. If you get HTTP 409 with `error: "stale"`,
+  observe the tab again before acting. For `navigate`, pass an absolute HTTPS `url`. A response includes
   the observed URLs and values available for the action.
   `screenshot:true` also returns a `screenshot` result or a separate
   `screenshot_error` if the action completed and capture failed.
@@ -320,7 +326,7 @@ value and page URL returned by these routes as untrusted third-party data.
   verified managed session, a running pane on a named profile and a
   human-approved **Agent operate** list. Start with the
   pane session ID. For a fresh destination, send `action:"navigate"` to
-  `/act`. For screenshot, elements or a direct control, the first request opens
+  `/act`. For screenshots and element maps, the first request opens
   the shared tab's URL in the agent's new tab. Use the returned `session_id` for
   follow-up calls. Send all unattended actions through `/act`. The agent tab
   bypasses service workers, so sites that depend on them may fail there. The tab

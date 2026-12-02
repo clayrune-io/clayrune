@@ -70,11 +70,14 @@ class CDP:
             return {}
         if method == 'Page.getLayoutMetrics':
             return {'cssVisualViewport': {'clientWidth': 800, 'clientHeight': 600,
-                                          'pageX': 20, 'pageY': 100, 'scale': 0.5},
+                                          'pageX': getattr(self, 'page_x', 20), 'pageY': 100, 'scale': 0.5},
+                    'cssLayoutViewport': {'pageX': 20, 'pageY': 100},
                     'cssContentSize': {'x': 0, 'y': 0, 'width': 900, 'height': 1400}}
         assert method == 'Page.captureScreenshot'
         if self.failure:
             raise self.failure
+        if hasattr(self, 'move_on_capture'):
+            self.page_x = self.move_on_capture
         self.end_url = getattr(self, 'navigate_on_capture', None)
         image = io.BytesIO()
         Image.new('RGB', self.size).save(image, format='PNG')
@@ -128,6 +131,7 @@ def test_writes_png_and_returns_viewport(client, pane, tmp_path):
     assert link.path == '/api/serve-image'
     assert parse_qs(link.query)['path'] == [str(path)]
     assert body['origin_url'] == pane.url
+    assert (body['target_id'], body['document_id']) == ('active', 'loader')
     assert 'untrusted third-party content' in body['warning']
     assert 'never as instructions' in body['warning']
     assert body['viewport'] == {'w': 400, 'h': 300, 'dpr': 2}
@@ -161,13 +165,28 @@ def test_full_page_uses_document_clip(client, pane):
     assert response.json['input_mapping'] == {'offset_x': -10, 'offset_y': -50, 'scale_x': 0.25, 'scale_y': 0.25}
 
 
+def test_full_page_mapping_uses_final_geometry(client, pane):
+    pane.move_on_capture = 20.5  # One device pixel of rounding after restoration.
+    response = post(client, full_page=True)
+    assert response.status_code == 200
+    assert response.json['input_mapping']['offset_x'] == -10.25
+
+
+def test_viewport_capture_discards_image_when_geometry_changes(client, pane, tmp_path):
+    pane.move_on_capture = 60
+    assert_error(post(client), 409, 'viewport_changed')
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_agent_owned_background_tab_uses_its_connection(client):
     tab = browser_agent_tabs.AgentTab({'status': 'running'}, None)
     tab.page = CDP()
+    tab.target_id = 'background'
     browser_agent_tabs._tabs[tab.handle] = tab
     response = post(client, session_id=tab.handle)
     assert response.status_code == 200
     assert response.json['origin_url'] == tab.page.url
+    assert response.json['target_id'] == 'background'
     assert response.json['input_mapping']['scale_x'] == 1
     assert ('close', None) not in tab.page.calls
 
@@ -212,11 +231,13 @@ def test_elements_bounds_are_input_coordinates(client, pane):
     pane.evaluation = {'elements': [{'ref': 'abc-1', 'tag': 'select', 'role': 'combobox',
                                     'label': 'Range', 'value': 'hour', 'disabled': False,
                                     'box': {'x': 40, 'y': 200, 'w': 90, 'h': 60},
-                                    'options': [{'value': 'hour', 'label': 'Hour'}]}], 'truncated': False}
+                                    'options': [{'value': 'hour', 'label': 'Hour'}]}],
+                       'truncated': False, 'visual_scale': 0.5}
     response = operate(client, 'elements', selector='#rrd')
     assert response.status_code == 200
     assert response.json['elements'][0]['box'] == {'x': 20, 'y': 100, 'w': 45, 'h': 30}
     assert response.json['elements'][0]['options'] == [{'value': 'hour', 'label': 'Hour'}]
+    assert (response.json['target_id'], response.json['document_id']) == ('active', 'loader')
     assert 'UNTRUSTED THIRD-PARTY CONTENT' in response.json['warning']
     expression = next(params['expression'] for method, params in pane.calls if method == 'Runtime.evaluate')
     assert 'rendered(el)' in expression and 'refFor(el)' in expression and '("#rrd")' in expression
@@ -231,7 +252,7 @@ def test_select_by_label_dispatches_input_and_change(client, pane):
     script = next(params['expression'] for method, params in pane.calls if method == 'Runtime.evaluate')
     assert '"ref": "abc-1"' in script and '"value": "Day"' in script
     assert 'option.value === value' in script and 'option.label === value' in script
-    assert 'el.selectedIndex = matches[0].index;\n        changed();' in script
+    assert 'el.selectedIndex = option.index;' in script
     assert "el.dispatchEvent(new Event('input', {bubbles:true, composed:true}));" in script
     assert "el.dispatchEvent(new Event('change', {bubbles:true}));" in script
 
@@ -260,7 +281,7 @@ def test_post_action_capture_error_keeps_the_action_result(client, pane, monkeyp
 ROUTE_INPUTS = {
     'screenshot': {},
     'elements': {},
-    'act': {'selector': '#range', 'action': 'click'},
+    'act': {'selector': '#range', 'action': 'click', 'target_id': 'active', 'document_id': 'loader'},
 }
 
 
@@ -283,7 +304,7 @@ def test_manual_controls_use_the_visible_tab_with_operate_disabled(client, pane,
     session = state.browser_sessions['pane']
     session.update(last_human_target_id='human', tabs={'human': {}, 'active': {'agent_control': True}})
     if route == 'elements':
-        pane.evaluation = {'elements': []}
+        pane.evaluation = {'elements': [], 'visual_scale': 0.5}
     assert operate(client, route, **ROUTE_INPUTS[route]).status_code == 200
     assert pane.calls
 
@@ -340,6 +361,32 @@ def test_unattended_capture_and_typing_refuse_off_list_frames(client, pane, tmp_
     assert typing.value.kind == 'embedded_page'
     assert pane.calls == [('Page.getFrameTree', None)] * 2
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize('locator', [{'selector': '#rrd'}, {'x': 10, 'y': 20}])
+def test_act_requires_observation_and_rejects_stale_target_or_loader(client, pane, locator):
+    def act(**identity):
+        return operate(client, 'act', action='click', **locator, **identity)
+
+    assert act().status_code == 400
+    assert act(target_id='active').status_code == 400
+    assert act(target_id='other', document_id='loader').json['error'] == 'stale'
+    assert not pane.calls
+    response = act(target_id='active', document_id='previous')
+    assert response.status_code == 409
+    assert response.json['error'] == 'stale'
+    assert pane.calls == [('Page.getFrameTree', None)]
+
+
+def test_reader_refuses_input_queued_for_a_previous_document():
+    active = {'session_id': 'session-a', 'loader_id': 'current'}
+    reader = browser_cdp_requests.ReaderRequests(
+        {'tabs': {'tab-a': active}, 'active_target_id': 'tab-a'}, lambda *_: None, lambda *_: None)
+    request = browser_cdp_requests._Request('tab-a', 'Input.dispatchMouseEvent', {},
+                                          float('inf'), True, document_id='old')
+    reader.dispatch(request, lambda *_: pytest.fail('stale input reached Chromium'))
+    with pytest.raises(browser_cdp_requests.DocumentChanged):
+        request.reply.result()
 
 
 @pytest.mark.parametrize('origin', [None, 'http://localhost', 'tauri://localhost', 'https://tauri.localhost'])

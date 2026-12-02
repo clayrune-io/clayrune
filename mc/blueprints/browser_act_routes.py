@@ -26,6 +26,7 @@ _ACTION_ERRORS = {
     'option_ambiguous': ('more than one enabled option matched; use a unique value', 409),
     'input_cancelled': ('the page cancelled the input event', 409),
     'value_rejected': ('the element did not accept the requested value', 422),
+    'unsupported': ('this field does not support typing at the caret; use fill', 422),
     'not_checked': ('the element did not reach the requested checked state', 409),
     'hover_blocked': ('the element is outside the viewport or covered', 409),
     'embedded_page': ('unattended actions require a top-level page target', 403),
@@ -47,30 +48,41 @@ _ACT_JS = r"""(args => {
         el.dispatchEvent(new Event('change', {bubbles:true}));
     };
 
-    const boundType = action === 'type' && !unattended;
+    const boundType = action === 'type';
     const editing = action === 'fill' || boundType;
     let input_method;
-    if (action === 'select' || (editing && !unattended && el instanceof HTMLSelectElement)) {
+    if (action === 'select' || (editing && el instanceof HTMLSelectElement)) {
         if (!(el instanceof HTMLSelectElement)) return {error:'not_actionable'};
-        const options = Array.from(el.options).filter(option => !option.matches(':disabled'));
-        const byValue = options.filter(option => option.value === value);
-        const matches = byValue.length ? byValue : options.filter(option => option.label === value);
-        if (!matches.length) return {error:'option_not_found'};
-        if (matches.length > 1) return {error:'option_ambiguous'};
         if (editing) {
             el.focus();
             if (!el.isConnected) return {error:'stale_ref'};
             if (disabled(el)) return {error:'disabled'};
             input_method = 'element';
         }
-        el.selectedIndex = matches[0].index;
+        const options = Array.from(el.options).filter(option => !option.matches(':disabled'));
+        const byValue = options.filter(option => option.value === value);
+        const matches = byValue.length ? byValue : options.filter(option => option.label === value);
+        if (!matches.length) return {error:'option_not_found'};
+        if (matches.length > 1) return {error:'option_ambiguous'};
+        const option = matches[0];
+        const requestedValue = option.value;
+        const matchesSelection = () => el.isConnected && !disabled(el) &&
+            el.selectedOptions.length === 1 && el.selectedOptions[0] === option &&
+            !option.matches(':disabled') && option.value === requestedValue &&
+            (byValue.length > 0 || option.label === value);
+        el.selectedIndex = option.index;
+        if (!matchesSelection()) return {error:'value_rejected'};
         changed();
+        if (!matchesSelection()) return {error:'value_rejected'};
     } else if (editing) {
         const input = el instanceof HTMLInputElement && ![
             'hidden', 'file', 'checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'image'
         ].includes(el.type);
         const textarea = el instanceof HTMLTextAreaElement;
         if (el.readOnly) return {error:'not_actionable'};
+        if (boundType && el instanceof HTMLInputElement && el.selectionStart === null) {
+            return {error:'unsupported'};
+        }
         if (!input && !textarea && !el.isContentEditable) {
             if (!boundType || typeof el.focus !== 'function') return {error:'not_actionable'};
             el.focus();
@@ -92,24 +104,28 @@ _ACT_JS = r"""(args => {
             if (input || textarea) {
                 const prototype = input ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
                 const old = el.value;
-                const start = boundType ? el.selectionStart : null;
-                const newValue = start === null ? value : old.slice(0, start) + value + old.slice(el.selectionEnd);
+                const caret = el.selectionDirection === 'backward' ? el.selectionStart : el.selectionEnd;
+                if (boundType && caret === null) return {error:'unsupported'};
+                const newValue = boundType ? old.slice(0, caret) + value + old.slice(caret) : value;
                 const setValue = Object.getOwnPropertyDescriptor(prototype, 'value').set;
                 setValue.call(el, newValue);
                 if (newValue && !el.value) {
                     setValue.call(el, old);
                     return {error:'value_rejected'};
                 }
-                if (start !== null) el.setSelectionRange(start + value.length, start + value.length);
+                if (boundType) el.setSelectionRange(caret + value.length, caret + value.length);
             } else if (boundType) {
                 const selection = el.ownerDocument.getSelection();
-                const selected = selection?.rangeCount ? selection.getRangeAt(0) : null;
-                if (selected && el.contains(selected.commonAncestorContainer)) {
-                    selected.deleteContents();
+                if (selection?.focusNode && el.contains(selection.focusNode)) {
+                    const selected = el.ownerDocument.createRange();
+                    selected.setStart(selection.focusNode, selection.focusOffset);
+                    selected.collapse(true);
                     const text = el.ownerDocument.createTextNode(value);
                     selected.insertNode(text);
                     selected.setStartAfter(text);
                     selected.collapse(true);
+                    selection.removeAllRanges();
+                    selection.addRange(selected);
                 } else {
                     el.append(value);
                 }
@@ -130,7 +146,7 @@ _ACT_JS = r"""(args => {
     } else if (action === 'click') {
         if (typeof el.click !== 'function') return {error:'not_actionable'};
         el.click();
-    } else if (['focus', 'type', 'key'].includes(action)) {
+    } else if (['focus', 'key'].includes(action)) {
         if (typeof el.focus !== 'function') return {error:'not_actionable'};
         el.focus();
         if (document.activeElement !== el) return {error:'not_actionable'};
@@ -174,11 +190,16 @@ def browser_act(conn, pane, access, data):
         if not all(type(v) in (float, int) and 0 <= v <= 100_000 and math.isfinite(v)
                    for v in point.values()):
             raise pc.PageError('bad_request', 'provide finite nonnegative x and y coordinates', 400)
-        page = access.frame(conn)
-        scale = pc.input_scale(pane)
+        page = access.observed_frame(conn, data)
+        action_conn = pc.document_connection(conn, page)
+        visual = action_conn.call('Page.getLayoutMetrics')['cssVisualViewport']
+        scale = pc.input_scale(pane, visual['scale'])
         layout_point = {axis: v / scale for axis, v in point.items()}
-        pc.check_input_target(conn, access, page, layout_point)
-        _send_input(conn, {'type': 'mouse', **point}, scale)
+        if layout_point['x'] >= visual['clientWidth'] or layout_point['y'] >= visual['clientHeight']:
+            raise pc.PageError('bad_request', 'click coordinates must be inside the current viewport', 400)
+        pc.check_input_target(action_conn, access, page, layout_point)
+        pc.assert_same_document(page, access.observed_frame(action_conn, data))
+        _send_input(action_conn, {'type': 'mouse', **layout_point})
         result = {}
     else:
         page, result = _act_on_element(conn, access, action, ref, selector, value, data)
@@ -198,10 +219,11 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
     if action == 'key' and (not isinstance(key, str) or not key.strip() or len(key) > 64):
         raise pc.PageError('bad_request', 'key requires a key name or modifier combination', 400)
     args = {'ref': ref, 'selector': selector, 'action': action, 'unattended': access.unattended,
-            'value': value if action in ('fill', 'select') or (action == 'type' and not access.unattended) else None}
-    page = access.frame(conn, check_children=action in ('type', 'key', 'fill'))
+            'value': value if action in _VALUE_ACTIONS else None}
+    page = access.observed_frame(conn, data, check_children=action in ('type', 'key', 'fill'))
+    conn = pc.document_connection(conn, page)
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
-    result = pc.evaluate(conn, page, script)
+    result = pc.evaluate(conn, page, script, recheck_document=True)
     if result.get('error') in _ACTION_ERRORS:
         detail, status = _ACTION_ERRORS[result['error']]
         raise pc.PageError(result['error'], detail, status)
@@ -210,17 +232,16 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
         point = result.pop('point')
         pc.check_input_target(conn, access, page, point)
         conn.call('Input.dispatchMouseEvent', {'type': 'mouseMoved', **point})
-    elif action == 'key' or (action == 'type' and (
-        access.unattended or result.get('input_method') == 'native_fallback'
-    )):
+    elif action == 'key' or (action == 'type' and result.get('input_method') == 'native_fallback'):
+        pc.assert_same_document(page, access.observed_frame(conn, data))
         pc.check_input_target(conn, access, page, None)
         _send_input(conn, {'type': 'text', 'text': value} if action == 'type'
                     else {'type': 'key', 'key': key})
     return page, result
 
 
-def _send_input(conn, payload, scale=1.0):
-    for method, params in br._input_commands(payload, page_scale=scale):
+def _send_input(conn, payload):
+    for method, params in br._input_commands(payload):
         conn.call(method, params)
 
 

@@ -2083,6 +2083,7 @@ def _run_cdp(session):
                     tabs = session.get('tabs') or {}
                     if tid in tabs:
                         tabs[tid]['url'] = fr['url']
+                        tabs[tid]['loader_id'] = fr.get('loaderId')
                         _bump(session, 'tabs_seq')
                     if tid == session.get('active_target_id'):
                         session['live_url'] = fr['url']

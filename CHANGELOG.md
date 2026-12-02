@@ -4,6 +4,8 @@
 
 - Screenshots, element maps, and actions in manual chats follow the visible tab, as do Copy and Picker. If the tab changes during a request, the pane can ask you to try again.
 - Typing and filling edit the selected standard form control directly. Typing reports when it uses native input for a custom control.
+- Coordinate and selector actions require the observed tab and document IDs. Full-page capture restores the viewport before returning a click mapping.
+- Typing preserves existing text. Fields without caret support ask for an explicit fill. Dropdown edits check the enabled options after focus and verify the selection.
 - Captures request a fresh screencast frame on completion or timeout.
 - **Unattended browser operate** defaults to off pending a hardening pass. The passcode-protected setting and saved-profile **Agent operate** grants are separate.
 - Screenshot and element data carry untrusted-content warnings.

@@ -76,7 +76,7 @@ _ELEMENTS_JS = r"""(selector => {
         }
         elements.push(item);
     }
-    return {elements, truncated:scanned < count};
+    return {elements, truncated:scanned < count, visual_scale:viewport.scale};
 })(__SELECTOR__)"""
 
 
@@ -89,7 +89,8 @@ def browser_elements(conn, pane, access, data):
               .replace('__SELECTOR__', json.dumps(data.get('selector'))))
     result = pc.evaluate(conn, page, script)
     pc.assert_same_document(page, access.frame(conn))
-    scale = pc.input_scale(pane)
+    scale = pc.input_scale(pane, result.pop('visual_scale'))
     for item in result['elements']:
         item['box'] = {key: value * scale for key, value in item['box'].items()}
-    return {'origin_url': page['url'], 'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
+    return {'origin_url': page['url'], 'warning': br._UNTRUSTED_CONTENT_WARNING,
+            **access.observation(page), **result}

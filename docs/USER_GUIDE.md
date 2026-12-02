@@ -1679,6 +1679,10 @@ second screenshot after the graph updates. The PNG stays in Clayrune's uploads.
 Manual chats, Copy and Picker follow the visible tab. Standard inputs,
 textareas, dropdowns and editable text receive changes directly. A custom
 control may need native typing, which the action reports as a fallback.
+If you switch tabs or reload the page, the agent needs a fresh screenshot or
+element map before acting on what it sees. A full-page screenshot preserves
+your scroll and zoom. Ask the agent to **type** to insert text, or **fill** to
+replace a value, including in a number or date field.
 
 **Unattended browser operate** is off by default pending a hardening pass.
 Search for it in Settings to open **Floor defaults**. Changing it requires your
