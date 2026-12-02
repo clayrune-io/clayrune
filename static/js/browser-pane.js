@@ -1740,11 +1740,12 @@ async function _bpRenderSessionMenu(menu, pid) {
     // without it two rows on the same site look identical.
     const badge = s.profile ? `<span title="Signed-in profile: ${_bpEsc(s.profile)}"
       style="font-size:10px;padding:0 5px;border:1px solid #4a4a4a;border-radius:99px;color:#9ecb9e;flex:0 0 auto">${_bpEsc(s.profile)}</span>` : '';
-    return `<div data-sid="${_bpEsc(s.session_id)}" style="display:flex;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer;${active ? 'background:#2f3a2f' : ''}">
+    return `<div data-sid="${_bpEsc(s.session_id)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer;${active ? 'background:#2f3a2f' : ''}">
       <span style="width:8px;height:8px;border-radius:50%;background:${active ? '#4caf50' : '#666'};flex:0 0 auto"></span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_bpEsc(label)}">${_bpEsc(label)}</span>
       ${badge}
       ${s.profile && window.bpAgentReadChip ? window.bpAgentReadChip(s.profile) : ''}
+      ${s.profile && window.bpSessionGrantButton ? window.bpSessionGrantButton() : ''}
       <span data-stop="${_bpEsc(s.session_id)}" role="button" aria-label="Stop this session" title="Stop this session" style="color:#e57373;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;margin:-6px -6px -6px 0;font-size:16px;flex:0 0 auto">&#10005;</span>
     </div>`;
   }).join('') || '<div style="padding:8px;color:#999">No running sessions</div>';
@@ -1756,10 +1757,11 @@ async function _bpRenderSessionMenu(menu, pid) {
     <div style="margin-top:4px;padding:6px 6px 2px;border-top:1px solid #3a3a3a;color:#999;font-size:10px">
       SAVED LOGINS — these keep their cookies
     </div>` + idle.map(p => `
-    <div data-prof="${_bpEsc(p.name)}" style="display:flex;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer">
+    <div data-prof="${_bpEsc(p.name)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer">
       <span style="width:8px;height:8px;border-radius:50%;background:#8ab4f8;flex:0 0 auto"></span>
       <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_bpEsc(p.name)}</span>
       ${window.bpAgentReadChip ? window.bpAgentReadChip(p.name) : ''}
+      ${window.bpSessionGrantButton ? window.bpSessionGrantButton() : ''}
       <span style="color:#777;font-size:10px;flex:0 0 auto">${_bpEsc(p.size_mb)} MB</span>
       <span data-forget="${_bpEsc(p.name)}" title="Forget it — signs this profile out" style="color:#e57373;cursor:pointer;padding:0 4px;flex:0 0 auto">&#10005;</span>
     </div>`).join('') : '';
@@ -1794,6 +1796,14 @@ async function _bpRenderSessionMenu(menu, pid) {
         window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); },
                               x.dataset.agentAccess);
       }
+    });
+  });
+  menu.querySelectorAll('[data-session-grants]').forEach(button => {
+    button.addEventListener('click', e => {
+      e.stopPropagation();
+      const row = button.closest('[data-sid], [data-prof]');
+      const profile = row.dataset.prof || sessions.find(s => s.session_id === row.dataset.sid)?.profile;
+      if (profile && window.bpSessionGrantEdit) window.bpSessionGrantEdit(profile);
     });
   });
   menu.querySelectorAll('[data-forget]').forEach(x => {

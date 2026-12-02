@@ -8,6 +8,8 @@ from mc.secrets_caller_attended import classify_caller
 
 PIPE_REQUIRED = ('Unattended browser operate requires Chromium CDP over a pipe. '
                  'Close WebSocket browser panes and reopen them with browser_cdp_pipe enabled.')
+SESSION_PIPE_REQUIRED = ('Chat grants require Chromium CDP over a pipe. '
+                         'Close this browser pane and reopen it with browser_cdp_pipe enabled.')
 
 
 def attribution() -> caller_attribution.Attribution:
@@ -88,11 +90,12 @@ def managed_launch(data: dict, url: str):
         request.headers.get('Origin') or request.headers.get('Sec-Fetch-Site')
     ):
         return refuse_dashboard('launch a browser pane')
-    _, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes, attribution=att)
-    access = PageAccess(True, 'launch', owner)
+    unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes, attribution=att)
+    attended = not unattended and bool(owner)
+    access = PageAccess(True, 'launch', owner, attended=attended)
     outcome = 'ok'
     try:
-        if not browser_operate.enabled():
+        if not attended and not browser_operate.enabled():
             raise PageError('unattended_operate_disabled',
                             'Unattended browser operate is switched off in Settings.', 403)
         if not owner:
@@ -116,7 +119,7 @@ def managed_launch(data: dict, url: str):
         outcome = error.kind
         if not isinstance(exc, PageError) and error.kind == 'cdp_error':
             br._log(f'[browser] managed launch failed: {type(exc).__name__}', flush=True)
-        return jsonify(error_body(error, 'launch')), error.status
+        return jsonify(error_body(error, 'launch', suggest_session_grant=attended)), error.status
     finally:
         access.audit(outcome)
 

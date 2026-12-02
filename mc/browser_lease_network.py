@@ -22,10 +22,19 @@ def owns_download(session: dict[str, Any], event: dict[str, Any]) -> bool:
             or session.get('page_disposition', {}).get(frame) in ('agent-control', 'agent-popup'))
 
 
-def _document_policy(domains: tuple[str, ...]) -> str:
-    https = ' '.join(f'https://{domain}:* https://*.{domain}:*' for domain in domains)
-    wss = ' '.join(f'wss://{domain}:* wss://*.{domain}:*' for domain in domains)
-    return (f'connect-src {https} {wss}; img-src {https} data: blob:; '
+def _document_policy(domains: tuple[str, ...], literal_hosts: tuple[str, ...] = ()) -> str:
+    if literal_hosts:
+        resources = ' '.join(f'{scheme}://{host}:*'
+                             for host in literal_hosts for scheme in ('http', 'https'))
+        # Chromium may ignore bracketed IPv6 CSP sources. Same-origin
+        # requests still go through the literal-IP Fetch policy.
+        resources = f"'self' {resources}"
+        connections = resources
+    else:
+        resources = ' '.join(f'https://{domain}:* https://*.{domain}:*' for domain in domains)
+        wss = ' '.join(f'wss://{domain}:* wss://*.{domain}:*' for domain in domains)
+        connections = f'{resources} {wss}'
+    return (f'connect-src {connections}; img-src {resources} data: blob:; '
             "worker-src 'none'; object-src 'none'; "
             'sandbox allow-scripts allow-same-origin allow-forms allow-popups allow-modals')
 
@@ -104,7 +113,8 @@ class Documents:
         self.send = send
         self.pending: dict[int, _Response] = {}
 
-    def start(self, event: dict[str, Any], domains: tuple[str, ...], sid: str, lease: str) -> None:
+    def start(self, event: dict[str, Any], domains: tuple[str, ...], sid: str, lease: str,
+              *, literal_hosts: tuple[str, ...] = ()) -> None:
         request = {'requestId': event['requestId']}
         code = event.get('responseStatusCode')
         headers: list[dict[str, str]] = list(event.get('responseHeaders') or ())
@@ -120,7 +130,8 @@ class Documents:
         elif _budget.reserve(lease):
             headers = [h for h in headers if h['name'].lower() not in (
                 'content-encoding', 'content-length', 'transfer-encoding')]
-            headers.append({'name': 'Content-Security-Policy', 'value': _document_policy(domains)})
+            headers.append({'name': 'Content-Security-Policy',
+                            'value': _document_policy(domains, literal_hosts)})
             response = _Response(lease, sid, {**request, 'responseCode': code, 'responseHeaders': headers})
             try:
                 msg_id = self.send('Fetch.takeResponseBodyAsStream', request, sid)

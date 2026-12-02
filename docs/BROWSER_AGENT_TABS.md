@@ -4,7 +4,7 @@ Browser tab ownership lives in `mc/browser_agent_tabs.py`. Desk profile selectio
 
 ## API contract
 
-A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller. The requested HTTPS URL uses the same domain policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
+A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. A running manual chat can also launch using its own approved IP addresses. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller using the same policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
 
 ```json
 {"session_id":"agent-tab-...","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
@@ -67,9 +67,10 @@ the subsequent synthetic change event.
 the separate **Agent operate** grant. The first request to a running pane
 reserves a tab for the verified managed caller, in the same Chromium profile.
 Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
-This applies to managed navigation from a manual chat too. Other attended
-controls using a pane ID still follow the visible dashboard tab. The returned
-session ID identifies the guarded tab for later calls.
+Manual chats can use that policy for managed navigation or use **Allow a
+chat**. With neither path in use, attended controls using a pane ID still
+follow the visible dashboard tab. The returned session ID identifies the
+guarded tab for later calls.
 
 The browser-level guard waits for recursive child auto-attach, network,
 cache-bypass, service-worker-bypass and Fetch acknowledgements before resuming a
@@ -82,6 +83,18 @@ Document bodies are capped at 16 MiB each, 24 MiB across a lease and 64 MiB
 across the server process. The guard admits up to four pending documents per
 lease and sixteen per process. Excess responses are aborted.
 The human tab keeps its normal network and download behavior.
+
+### Manual chat IP grants
+
+**Allow a chat** creates an in-memory approval for an attributed running
+manual session and a named profile. It reuses that profile's guarded tab
+transport without using the unattended Operate switch. The same exact IPv4
+or IPv6 address must pass approval, frame and intercepted request checks.
+The checks refuse loopback, unspecified, link-local and the server's
+interface addresses and apply the Clayrune origin block. HTTP and HTTPS
+are supported. DNS names are deferred. The grant expires in four hours
+and ends on revoke, chat stop or server restart. An idle chat cannot use
+the grant, and the lease closes when it loses authority.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same

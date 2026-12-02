@@ -3349,6 +3349,8 @@ from mc.blueprints import browser_agent_read_routes as _bp_browser_agent_read  #
 app.register_blueprint(_bp_browser_agent_read.bp)
 from mc.blueprints import browser_agent_read_request_routes as _bp_browser_agent_read_req  # noqa: E402
 app.register_blueprint(_bp_browser_agent_read_req.bp)
+from mc.blueprints import browser_session_grant_routes as _bp_browser_session_grant  # noqa: E402
+app.register_blueprint(_bp_browser_session_grant.bp)
 from mc.blueprints import test_run_routes as _bp_test_runs  # noqa: E402
 _bp_test_runs.wire(
     data_root=DATA_DIR.parent,

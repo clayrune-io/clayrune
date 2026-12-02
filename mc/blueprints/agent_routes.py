@@ -15625,6 +15625,8 @@ def _stop_session(session, session_id):
     Must be called with the project's manager lock held. Returns the proc to kill outside the lock."""
     proc = session['proc']
     session['status'] = 'stopped'
+    from mc.browser_session_grant import revoke
+    revoke(session_id)
     session['last_status_change_time'] = _time.time()
     session['log_lines'].append('[Agent stopped by user]')
     # Clear any pending followups — they're stale after a user-initiated stop

@@ -1,0 +1,317 @@
+"""Chat grant approval, lease enforcement and lifecycle with isolated fixtures."""
+import json
+import queue
+from socket import AF_INET, AF_INET6
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import psutil
+import pytest
+from flask import Flask, request
+
+from mc import browser_agent_tabs, browser_operate, browser_operate_auth
+from mc import browser_page_controls as controls, browser_session_grant as grants
+from mc import caller_attribution, state
+from mc.blueprints import browser_act_routes, browser_routes as br, browser_session_grant_routes, local_auth
+from mc.browser_control_lease import DocumentGuard
+
+ENDPOINT = '/api/browser/profiles/main/session-grants'
+PASSCODE = 'fixture-passcode'
+HUMAN = {'Origin': 'http://localhost:5199'}
+ROUTER = '192.168.86.1'
+IPV6_ROUTER = 'fd12:3456::1'
+OWN_V4 = '192.168.86.222'
+OWN_V6 = 'fd12:3456::222'
+
+
+@pytest.fixture
+def env(monkeypatch, tmp_path):
+    monkeypatch.setenv('CLAYRUNE_HOME', str(tmp_path))
+    monkeypatch.delenv('CLAUDE_CODE_SESSION_ID', raising=False)
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', tmp_path / 'local_auth.json')
+    monkeypatch.setattr(local_auth, '_LOCAL_AUTH_FAILS', {})
+    monkeypatch.setattr(browser_operate_auth, '_verifier', None)
+    monkeypatch.setattr(browser_operate_auth, '_cookie_secret', '')
+    browser_operate.revoke_all()
+    local_auth._local_auth_set_passcode(PASSCODE)
+    monkeypatch.setattr(grants, '_grants', {})
+    manual = {'trigger_type': 'manual', 'status': 'running', 'project_id': 'mc',
+              'character': {'agent_name': 'Dave'}, 'incognito': True, 'task': 'private prompt'}
+    sessions = {'manual': manual, 'other': dict(manual)}
+    monkeypatch.setattr(state, 'agent_sessions', sessions)
+    pane = {'session_id': 'pane', 'status': 'running', 'profile': 'main',
+            'cdp': object(), 'tabs': {}, 'cmd_queue': queue.Queue()}
+    monkeypatch.setattr(state, 'browser_sessions', {'pane': pane})
+    monkeypatch.setattr(br, 'browser_sessions', state.browser_sessions)
+    monkeypatch.setattr(br, '_own_remote_access_hostname', lambda: 'this-clayrune.invalid')
+    monkeypatch.setattr(br, 'named_profile_exists', lambda name: name == 'main')
+    monkeypatch.setattr(browser_agent_tabs, '_tabs', {})
+    locals_ = [OWN_V4, OWN_V6 + '%adapter']
+    monkeypatch.setattr(psutil, 'net_if_addrs', lambda: {'test': [
+        SimpleNamespace(address=ip, family=AF_INET6 if ':' in ip else AF_INET) for ip in locals_
+    ]})
+
+    def attribution(*args, **kwargs):
+        owner = request.headers.get('X-Test-Caller')
+        if owner:
+            return caller_attribution.Attribution(caller_attribution.ATTRIBUTED, session_id=owner)
+        return caller_attribution.Attribution(caller_attribution.UNATTRIBUTED)
+
+    monkeypatch.setattr(caller_attribution, 'request_attribution', attribution)
+    app = Flask(__name__)
+    app.register_blueprint(browser_session_grant_routes.bp)
+    app.register_blueprint(browser_act_routes.bp)
+    app.register_blueprint(br.bp)
+    yield SimpleNamespace(client=app.test_client(), pane=pane, sessions=sessions, local=locals_)
+    browser_operate.revoke_all()
+
+
+def _approve(env, *, sid='manual', hosts=None, passcode=PASSCODE, headers=HUMAN):
+    return env.client.post(ENDPOINT, headers=headers, json={
+        'agent_session_id': sid, 'hosts': [ROUTER, IPV6_ROUTER] if hosts is None else hosts,
+        'passcode': passcode,
+    })
+
+
+def _act(env, url, *, owner='manual', sid='pane'):
+    return env.client.post('/api/browser/act', headers={'X-Test-Caller': owner}, json={
+        'session_id': sid, 'action': 'navigate', 'url': url, 'agent_session_id': 'manual',
+    })
+
+
+@pytest.mark.parametrize('host', [
+    'localhost', 'localhost.', 'device', 'device.local', 'example.com',
+    '127.0.0.1', '127.42.17.8', '::1', '::ffff:127.42.17.8',
+    '0.0.0.0', '::', '::ffff:0.0.0.0',
+    '169.254.10.4', 'fe80::1', 'fe80::1%eth0', '::ffff:169.254.10.4',
+    OWN_V4, OWN_V6, '::ffff:' + OWN_V4,
+    '192.168.086.1', '0xc0a85601', '3232257537', '192.168.86.1.',
+    'http://' + ROUTER, ROUTER + ':80', ROUTER + '/path', 'this-clayrune.invalid',
+])
+def test_refused_hosts_do_not_spend_a_passcode_guess(env, host):
+    assert _approve(env, hosts=[host], passcode='bad').status_code == 400
+    assert not local_auth._LOCAL_AUTH_FAILS
+    assert not grants.list_live('main')
+
+
+@pytest.mark.parametrize('trigger,status', [
+    ('schedule', 'running'), ('dispatch', 'running'), ('steward', 'running'),
+    ('workflow', 'running'), ('hivemind', 'running'), (None, 'running'),
+    ('manual', 'idle'), ('manual', 'stopped'), ('manual', 'completed'),
+])
+def test_only_running_manual_chats_are_listed_and_grantable(env, trigger, status):
+    env.sessions['candidate'] = {'trigger_type': trigger, 'status': status}
+    metadata = env.client.get(ENDPOINT, headers=HUMAN).json
+    assert {chat['agent_session_id'] for chat in metadata['chats']} == {'manual', 'other'}
+    assert metadata['chats'][0]['name'] == 'Dave'
+    assert 'private prompt' not in str(metadata)
+    assert _approve(env, sid='candidate').status_code == 403
+    assert _approve(env, sid='unknown').status_code == 403
+    assert not grants.list_live('main')
+
+
+def test_dashboard_proof_metadata_and_revoke(env):
+    caller = {**HUMAN, 'X-Test-Caller': 'manual'}
+    assert _approve(env, headers=caller).json['error'] == 'human_only'
+    assert env.client.get(ENDPOINT, headers=caller).status_code == 403
+    assert _approve(env, passcode='wrong').json['error'] == 'bad_passcode'
+    approved = _approve(env, hosts=[ROUTER, '[FD12:3456:0::1]', ROUTER])
+    assert approved.status_code == 201
+    grant = approved.json['grant']
+    assert grant['hosts'] == [ROUTER, IPV6_ROUTER]
+    assert set(grant) == {'agent_session_id', 'profile', 'hosts', 'expires_at'}
+    assert env.client.get(ENDPOINT, headers=HUMAN).json['grants'] == [grant]
+    assert grants.find('manual', 'other-profile') is None
+    assert grants.find('other', 'main') is None
+    assert env.client.delete(ENDPOINT + '/manual', headers=caller).status_code == 403
+    assert env.client.delete(ENDPOINT + '/manual', headers=HUMAN).json == {'ok': True}
+    assert grants.find('manual', 'main') is None
+
+
+def test_grant_expiry_stop_and_replacement(env, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr(grants, 'monotonic', lambda: now)
+    first = grants.issue('manual', 'main', [ROUTER])
+    second = grants.issue('manual', 'main', [ROUTER])
+    assert not first.current()
+    now += 4 * 60 * 60 - 1
+    assert second.current()
+    now += 1
+    assert not second.current() and grants.list_live('main') == []
+
+    active = grants.issue('manual', 'main', [ROUTER])
+    env.sessions['manual']['status'] = 'idle'
+    assert not active.current()
+    assert grants.list_live('main') == [active.metadata()]
+    env.sessions['manual']['status'] = 'running'
+    assert active.current()
+    env.sessions['manual']['status'] = 'stopped'
+    assert not active.current() and grants.list_live('main') == []
+    env.sessions['manual']['status'] = 'running'
+    assert not active.current()
+    active = grants.issue('manual', 'main', [ROUTER])
+    env.sessions['manual'] = dict(env.sessions['manual'])
+    assert not active.current()
+
+
+@pytest.mark.parametrize('url', [
+    'http://127.42.17.8', 'https://[::1]/', 'http://0.0.0.0', 'https://[::]',
+    'http://169.254.10.4', 'http://[fe80::1]', f'http://{OWN_V4}:8080', f'http://[{OWN_V6}]',
+    'https://localhost', f'http://[::ffff:{OWN_V4}]', 'https://this-clayrune.invalid',
+])
+def test_protected_destinations_fail_at_use_time_even_if_stored(env, url):
+    from dataclasses import replace
+
+    active = grants.issue('manual', 'main', [ROUTER])
+    if address := grants.url_ip(url):
+        # Exercise use-time policy independently of issuance validation.
+        active = replace(active, hosts=(address,))
+        grants._grants[('manual', 'main')] = active
+    assert active.current()
+    assert not active.allows(url)
+
+
+def test_own_origin_and_changing_interfaces_fail_closed(env, monkeypatch):
+    monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda url: url.startswith(f'http://{ROUTER}'))
+    assert _approve(env, hosts=[ROUTER]).status_code == 400
+    monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda url: False)
+    active = grants.issue('manual', 'main', [ROUTER])
+    assert active.allows(f'http://{ROUTER}')
+    monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda url: url.endswith(':5199'))
+    assert not active.allows(f'http://{ROUTER}:5199')
+    env.local.append(ROUTER)
+    assert not active.allows(f'https://{ROUTER}')
+    env.local.remove(ROUTER)
+    monkeypatch.setattr(psutil, 'net_if_addrs', Mock(side_effect=OSError('unavailable')))
+    assert not active.allows(f'http://{ROUTER}')
+    monkeypatch.setattr(caller_attribution, '_load_psutil', lambda: None)
+    assert not active.allows(f'http://{ROUTER}')
+
+
+@pytest.mark.parametrize('url', [
+    'http://192.168.86.2', 'https://[fd12:3456::2]', 'https://router.local',
+    'file://192.168.86.1', 'ftp://192.168.86.1', 'http://192.168.86.1@127.0.0.1',
+    'http://user@192.168.86.1', 'http://192.168.86.1\\@192.168.86.2',
+    'http://[fd12:3456::1]junk:80', 'http://192.168.86.1:bad', 'http://%31%39%32.168.86.1',
+])
+def test_exact_ip_and_scheme_matching(env, url):
+    grant = grants.issue('manual', 'main', [ROUTER, IPV6_ROUTER])
+    assert grant.allows(f'http://{ROUTER}:8080/path')
+    assert grant.allows(f'https://{ROUTER}/')
+    assert grant.allows('http://[FD12:3456:0000:0:0:0:0:1]:88/')
+    assert grant.allows(f'https://[{IPV6_ROUTER}]')
+    assert not grant.allows(url)
+
+
+@pytest.fixture
+def frames(env, monkeypatch):
+    current = {}
+    commands = []
+
+    def open_tab(tab, url):
+        tab.target_id = tab.handle + '-target'
+        current[tab.target_id] = {'url': 'about:blank', 'loaderId': 'blank', 'id': 'root'}
+        tab.pane['tabs'][tab.target_id] = {}
+
+    class FakePage:
+        def __init__(self, pane, target_id, *, lease=None, **kwargs):
+            self.id = target_id
+            self.lease = lease
+
+        def for_document(self, *args, **kwargs):
+            return self
+
+        def call(self, method, params=None):
+            if self.lease:
+                self.lease.require_current()
+            commands.append((method, params))
+            if method == 'Page.navigate':
+                current[self.id] = {'url': params['url'], 'loaderId': 'loaded', 'id': 'root'}
+                return {}
+            if method == 'Page.getFrameTree':
+                return {'frameTree': {'frame': current[self.id]}}
+            if method == 'Page.createIsolatedWorld':
+                return {'executionContextId': 1}
+            if method == 'Runtime.evaluate':
+                return {'result': {'value': {'previous_value': '', 'value': ''}}}
+            raise AssertionError(method)
+
+    monkeypatch.setattr(browser_agent_tabs.AgentTab, 'open', open_tab)
+    monkeypatch.setattr(controls, 'PanePage', FakePage)
+    monkeypatch.setattr(controls, 'input_scale', lambda *args: 1)
+    return commands
+
+
+def test_http_uses_the_chat_lease_with_operate_off(env, frames, monkeypatch):
+    log = Mock()
+    monkeypatch.setattr(br, '_log', log)
+    url = f'http://{ROUTER}/'
+    refused = _act(env, url)
+    assert refused.status_code == 403 and grants.GUIDANCE in refused.json['guidance']
+    assert _approve(env).status_code == 201
+    response = _act(env, url)
+    assert response.status_code == 200, response.json
+    assert response.json['url_after'] == url
+    sid = response.json['session_id']
+    tab = browser_agent_tabs.get_tab(sid)
+    assert tab.pane is env.pane and tab.owner == 'manual'
+    assert tab.control.grant is grants.find('manual', 'main')
+    assert any('action=act:navigate outcome=ok grant=session' in call.args[0]
+               for call in log.call_args_list)
+    assert _act(env, f'https://[{IPV6_ROUTER}]/', sid=sid).json['session_id'] == sid
+    acted = env.client.post('/api/browser/act', headers={'X-Test-Caller': 'manual'}, json={
+        'session_id': sid, 'action': 'click', 'selector': 'button',
+        'target_id': tab.target_id, 'document_id': 'loaded',
+    })
+    assert acted.status_code == 200, acted.json
+    count = len([method for method, _ in frames if method == 'Page.navigate'])
+    assert _act(env, 'http://192.168.86.2', sid=sid).status_code == 403
+    assert _act(env, url, owner='other', sid=sid).status_code == 404
+    for trigger in ('dispatch', 'schedule', 'steward', 'workflow'):
+        env.sessions[trigger] = {'trigger_type': trigger, 'status': 'running'}
+        assert _act(env, url, owner=trigger).json['error'] == 'unattended_operate_disabled'
+    assert count == len([method for method, _ in frames if method == 'Page.navigate'])
+    browser_operate.set_enabled(True)
+    browser_operate.set_domains('main', ['allowed.test'])
+    assert _act(env, url, owner='dispatch').status_code == 400
+    env.client.delete(ENDPOINT + '/manual', headers=HUMAN)
+    assert _act(env, url, sid=sid).json['error'] == 'lease_ended'
+    assert not tab.control.alive()
+
+
+def test_managed_launch_reuses_the_existing_pane(env, frames, monkeypatch):
+    monkeypatch.setattr(br, '_session_using_profile', lambda profile: env.pane if profile == 'main' else None)
+    assert _approve(env).status_code == 201
+    response = env.client.post('/api/browser/launch', headers={'X-Test-Caller': 'manual'},
+                               json={'url': f'http://{ROUTER}/', 'profile': 'main'})
+    assert response.status_code == 200, response.json
+    assert browser_agent_tabs.get_tab(response.json['session_id']).pane is env.pane
+
+
+def test_embedded_and_document_requests_share_the_lease_policy(env, frames):
+    assert _approve(env).status_code == 201
+    sid = _act(env, f'http://{ROUTER}/').json['session_id']
+    lease = browser_agent_tabs.get_tab(sid).control
+    access = controls.PageAccess(True, 'act', 'manual', attended=True)
+    access.bind(env.pane)
+    assert access.guarded and not access.unattended
+    access.check_embedded(f'http://{ROUTER}/frame')
+    with pytest.raises(controls.PageError, match='child frame'):
+        access.check_embedded('http://192.168.86.2/frame')
+
+    sent = []
+    guard = DocumentGuard(env.pane, Mock(send=lambda msg: sent.append(json.loads(msg))))
+    guard.attached({'params': {'targetInfo': {'targetId': 'test-target', 'type': 'page'},
+                               'sessionId': 'cdp-session'}}, lease, True)
+    event = {'method': 'Fetch.requestPaused', 'sessionId': 'cdp-session', 'params': {
+        'resourceType': 'Document', 'requestId': 'req', 'request': {'url': f'http://{ROUTER}/frame'},
+    }}
+    guard.event(event)
+    assert sent[-1]['method'] == 'Fetch.continueRequest'
+    env.local.append(ROUTER)
+    guard.event(event)
+    assert sent[-1]['method'] == 'Fetch.failRequest'
+    from mc.browser_lease_network import _document_policy
+    policy = _document_policy((), lease.literal_hosts())
+    assert f'http://{ROUTER}:*' in policy and f'https://[{IPV6_ROUTER}]:*' in policy
+    assert '*.' not in policy
