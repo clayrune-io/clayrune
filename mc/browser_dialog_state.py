@@ -13,7 +13,9 @@ def update(session: dict[str, Any], target: str | None, dialog: dict[str, Any] |
     if dialog is None:
         dialogs.pop(target, None)
     else:
-        dialogs[target] = {'target_id': target, **dialog}
+        generation = session.get('dialog_generation', 0) + 1
+        session['dialog_generation'] = generation
+        dialogs[target] = {**dialog, 'target_id': target, 'dialog_generation': generation}
     publish(session)
 
 

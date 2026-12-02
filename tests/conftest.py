@@ -771,3 +771,4 @@ def _browser_operate_starts_disabled(monkeypatch):
     monkeypatch.setattr(browser_operate, '_epoch', 0)
     monkeypatch.setattr(browser_operate, '_grants', {})
     monkeypatch.setattr(browser_operate_auth, '_verifier', None)
+    monkeypatch.setattr(browser_operate_auth, '_cookie_secret', '')

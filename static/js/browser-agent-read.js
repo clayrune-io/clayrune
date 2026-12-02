@@ -50,15 +50,21 @@ async function bpAgentReadEdit(name, onDone, kind = 'read') {
   if (typed === null) return;
   const domains = typed.split(',').map(s => s.trim()).filter(Boolean);
   try {
-    if (typeof window.humanProofFetch !== 'function') throw new Error('the passcode prompt is not available');
-    const res = await window.humanProofFetch(
-      (window.API_BASE || '') + '/api/browser/profiles/' + encodeURIComponent(name) + '/agent-' + kind,
-      { method: 'PUT', body: JSON.stringify(operate ? { domains } : { enabled: domains.length > 0, domains }) },
-      { title: operate ? 'Agent operate' : 'Agent read', description: domains.length
-        ? `Re-enter your dashboard passcode to let unattended agents ${permission} (${domains.join(', ')}) through "${name}".`
-        : `Re-enter your dashboard passcode to turn off this permission through "${name}".` });
+    const url = (window.API_BASE || '') + '/api/browser/profiles/' + encodeURIComponent(name) + '/agent-' + kind;
+    const options = { method: 'PUT', body: JSON.stringify(operate ? { domains } : { enabled: domains.length > 0, domains }) };
+    let res;
+    if (operate && domains.length === 0) {
+      const response = await fetch(url, { ...options, headers: { 'Content-Type': 'application/json' } });
+      res = { ok: response.ok, status: response.status, body: await response.json() };
+    } else {
+      if (typeof window.humanProofFetch !== 'function') throw new Error('the passcode prompt is not available');
+      res = await window.humanProofFetch(url, options,
+        { title: operate ? 'Agent operate' : 'Agent read', description: domains.length
+          ? `Re-enter your dashboard passcode to let unattended agents ${permission} (${domains.join(', ')}) through "${name}".`
+          : `Re-enter your dashboard passcode to turn off this permission through "${name}".` });
+    }
     if (res === null) return;                      // passcode prompt cancelled; nothing was sent
-    if (!res.ok) throw new Error((res.body && (res.body.error || res.body.message)) || ('HTTP ' + res.status));
+    if (!res.ok) throw new Error((res.body && (res.body.message || res.body.error)) || ('HTTP ' + res.status));
   } catch (e) { alert('Could not save it: ' + e.message); }
   await bpAgentReadLoad();
   if (typeof onDone === 'function') onDone();

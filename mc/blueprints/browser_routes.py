@@ -88,6 +88,7 @@ from flask import Blueprint, Response, jsonify, request
 
 from mc import state, browser_stream as _bstream, browser_dialog_state as _dialogs
 from mc.human_only_gate import human_only
+from mc.browser_route_access import dashboard_only, dashboard_stream, managed_launch, refuse_stop
 from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
@@ -1242,7 +1243,7 @@ def _start_ua_guard(session, port):
                     # same way, so they arrive here too. Measured 2026-09-28:
                     # nopecha.com challenge 0/6 -> 6/6, cjdropshipping login
                     # 0/2 (600010) -> 2/2.
-                    if _UA_GUARD_CHILDREN and ttype in ('page', 'iframe'):
+                    if not control and _UA_GUARD_CHILDREN and ttype in ('page', 'iframe'):
                         ws.send(json.dumps({'id': 0, 'sessionId': sid,
                                             'method': 'Target.setAutoAttach',
                                             'params': {'autoAttach': True,
@@ -2798,6 +2799,8 @@ def _kill_browser_session(session):
 @bp.route('/api/browser/launch', methods=['POST'])
 def browser_launch():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or (data.get('url') is not None and not isinstance(data['url'], str)):
+        return jsonify({'error': 'send a JSON object with a URL string'}), 400
     project_id = data.get('project_id')
     url = (data.get('url') or 'about:blank').strip()
     if url and not url.startswith(('http://', 'https://', 'about:')):
@@ -2805,6 +2808,9 @@ def browser_launch():
     if _is_clayrune_own_origin(url):
         return jsonify({'error': "the browser pane may not navigate to "
                                  "Clayrune's own origin"}), 403
+    managed = managed_launch(data, url or 'about:blank')
+    if managed is not None:
+        return managed
     profile = data.get('profile')
     reuse_result = {}
     session, err = _launch_browser(project_id, url, profile=profile or None,
@@ -2821,18 +2827,6 @@ def browser_launch():
         return jsonify({'error': err}), (400 if 'profile name' in err else 501)
     reused = (bool(reuse_result['reused']) if 'reused' in reuse_result
               else bool(session.pop('reused', False)))
-    from mc.blueprints.workflow_routes import _is_agent_caller
-    if reused and _is_agent_caller():
-        from mc import browser_agent_tabs
-        try:
-            return jsonify(browser_agent_tabs.adopt(session, url, project_id)), 200
-        except browser_agent_tabs.AdoptionError as e:
-            _log('[browser-agent-tab] failed-open tab retained for cleanup retry', flush=True)
-            return jsonify({'error': 'could not open an agent tab; stop the retained tab handle to retry cleanup',
-                            'session_id': e.handle, 'agent_tab': True}), 502
-        except Exception as e:
-            _log(f'[browser-agent-tab] adoption failed: {type(e).__name__}', flush=True)
-            return jsonify({'error': 'could not open an agent tab in the running browser'}), 502
     if reused and url and url != 'about:blank' and session.get('url') != url:
         # Adopting a signed-in session should still honour where the caller
         # asked to go, or `profile` would silently ignore the URL.
@@ -2880,17 +2874,19 @@ def _resume_screencast_for_new_viewer(session):
 
 
 @bp.route('/api/browser/stream')
+@dashboard_only('view the browser pane')
 def browser_stream():
     sid = request.args.get('session_id')
     session = browser_sessions.get(sid)
     if not session:
         return jsonify({'error': 'unknown session'}), 404
     _resume_screencast_for_new_viewer(session)
-    return Response(_stream_gen(session), mimetype='text/event-stream',
+    return Response(dashboard_stream(_stream_gen(session)), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 @bp.route('/api/browser/frames')
+@dashboard_only('view the browser pane')
 def browser_frames():
     """The same events as /api/browser/stream, JPEG as raw bytes (see mc/browser_stream.py).
     `no-transform` so no proxy gzips (and so buffers) an already-compressed body."""
@@ -2899,7 +2895,7 @@ def browser_frames():
     if not session:
         return jsonify({'error': 'unknown session'}), 404
     _resume_screencast_for_new_viewer(session)
-    return Response(_bstream.bin_gen(session), mimetype=_bstream.FRAMES_MIMETYPE,
+    return Response(dashboard_stream(_bstream.bin_gen(session)), mimetype=_bstream.FRAMES_MIMETYPE,
                     headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
 
@@ -3210,7 +3206,7 @@ def _input_commands(data, page_scale=1.0):
 
 
 @bp.route('/api/browser/input', methods=['POST'])
-@human_only('send input to the browser dashboard')
+@dashboard_only('send input to the browser dashboard')
 def browser_input():
     data = request.get_json(silent=True) or {}
     from mc import browser_agent_tabs
@@ -3302,6 +3298,7 @@ def browser_input():
 
 
 @bp.route('/api/browser/tab', methods=['POST'])
+@dashboard_only('switch or close browser tabs')
 def browser_tab():
     """Switch to or close one tab in the pane's tab strip. `target_id` is a
     CDP target id surfaced on the `tabs` SSE payload (see _stream_gen) — the
@@ -3326,7 +3323,7 @@ def browser_tab():
 
 
 @bp.route('/api/browser/dialog', methods=['POST'])
-@human_only('answer a browser dashboard dialog')
+@dashboard_only('answer a browser dashboard dialog')
 def browser_dialog():
     """Answer the JS dialog (alert/confirm/prompt) currently open on this
     session — see Page.javascriptDialogOpening in _run_cdp. An unanswered
@@ -3338,8 +3335,10 @@ def browser_dialog():
     if not session or session['status'] != 'running':
         return jsonify({'error': 'unknown or stopped session'}), 404
     dlg = _dialogs.visible(session)
-    if not dlg or (data.get('target_id') is not None and data['target_id'] != dlg['target_id']):
-        return jsonify({'error': 'no dialog open'}), 409
+    generation = data.get('dialog_generation')
+    if (not dlg or data.get('target_id') != dlg['target_id']
+            or type(generation) is not int or generation != dlg['dialog_generation']):
+        return jsonify({'error': 'dialog_changed', 'message': 'The browser dialog has changed.'}), 409
     session['cmd_queue'].put(('_dialog_response', {
         'target_id': dlg.get('target_id'),
         'dialog': dlg,
@@ -3355,6 +3354,7 @@ _FILE_CHOOSER_MAX_BYTES = 200 * 1024 * 1024
 
 
 @bp.route('/api/browser/file-chooser', methods=['POST'])
+@dashboard_only('answer the browser file chooser')
 def browser_file_chooser():
     """Answer the file chooser currently open on this session — see
     Page.fileChooserOpened in _run_cdp (armed by
@@ -3486,7 +3486,7 @@ def _cdp_evaluate(session, expression, timeout=3, recv_rounds=20):
 
 
 @bp.route('/api/browser/selection', methods=['POST'])
-@human_only('copy the browser dashboard selection')
+@dashboard_only('copy the browser dashboard selection')
 def browser_selection():
     """Return the page's current text selection (for copy-out to the host
     clipboard). Paste-in needs no endpoint — the pane inserts host-clipboard
@@ -3996,6 +3996,9 @@ class ProfilePageReader:
 @bp.route('/api/browser/stop', methods=['POST'])
 def browser_stop():
     data = request.get_json(silent=True) or {}
+    refused = refuse_stop(data)
+    if refused is not None:
+        return refused
     from mc import browser_agent_tabs
     answer = browser_agent_tabs.route('stop', data)
     if answer is not None:

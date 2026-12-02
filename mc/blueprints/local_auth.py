@@ -76,7 +76,8 @@ def wire(*, local_auth_path, is_cf_tunneled_request):
 def _load_local_auth() -> dict:
     try:
         if LOCAL_AUTH_PATH.exists():
-            return json.loads(LOCAL_AUTH_PATH.read_text(encoding='utf-8')) or {}
+            record = json.loads(LOCAL_AUTH_PATH.read_text(encoding='utf-8'))
+            return record if isinstance(record, dict) else {}
     except Exception:
         pass
     return {}
@@ -111,10 +112,13 @@ def _local_auth_set_passcode(passcode: str, *, refresh_operate_proof: bool = Tru
     # when the passcode changes.
     d['cookie_secret'] = secrets.token_hex(32)
     d['updated_at'] = int(_time.time())
-    _save_local_auth(d)
     if refresh_operate_proof:
-        from mc import browser_operate_auth
-        browser_operate_auth.remember(d)
+        from mc import browser_operate, browser_operate_auth
+        with browser_operate.lock:
+            _save_local_auth(d)
+            browser_operate_auth.remember(_load_local_auth())
+    else:
+        _save_local_auth(d)
 
 
 def _local_auth_verify_passcode(passcode: str) -> bool:
@@ -138,12 +142,13 @@ def _local_auth_make_cookie() -> str:
     return f"{iat}.{sig}"
 
 
-def _local_auth_verify_cookie(val: str) -> bool:
+def _local_auth_verify_cookie(val: str, *, secret: str | None = None) -> bool:
     import hmac as _hmac, hashlib
     if not val or '.' not in val:
         return False
-    secret = (_load_local_auth().get('cookie_secret') or '')
-    if not secret:
+    if secret is None:
+        secret = _load_local_auth().get('cookie_secret')
+    if not isinstance(secret, str) or not secret or not val.isascii():
         return False
     try:
         iat_str, sig = val.split('.', 1)
@@ -280,6 +285,13 @@ def local_auth_gate():
         return None
     if _local_auth_request_ok():
         return None
+    if request.method == 'PUT' and request.endpoint in (
+        'settings_routes.update_config', 'browser_agent_read_routes.agent_operate_set',
+    ):
+        from mc.browser_operate_auth import admits_lan_reduction
+        if admits_lan_reduction(request.endpoint, request.get_json(silent=True),
+                               request.cookies.get(_LOCAL_AUTH_COOKIE, '')):
+            return None
     path = request.path or '/'
     # The auth pages + their API + favicon must stay reachable while locked.
     if (path.startswith('/api/local-auth/')

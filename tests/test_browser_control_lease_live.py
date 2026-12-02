@@ -15,14 +15,18 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
-from flask import Flask
+from flask import Flask, request as flask_request
 
-from mc import browser_agent_read as policy, browser_agent_tabs, browser_operate, browser_page_controls as controls, state
+from mc import browser_agent_read as policy
+from mc import browser_agent_tabs, browser_operate, browser_page_controls as controls, browser_route_access
+from mc import caller_attribution, state
 from mc.blueprints import browser_act_routes, browser_elements_routes, browser_screenshot_routes
 from mc.blueprints import browser_routes as br
+from mc.blueprints import browser_agent_read_routes, local_auth, settings_routes
 from mc.browser_hidden_read import _Conn
 from mc.browser_control_lease import DocumentGuard
 from mc.browser_cdp_requests import ReaderRequests
+from mc.secrets_caller_attended import classify_caller
 
 
 def _wait(predicate, label, timeout=10):
@@ -202,6 +206,12 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
         pytest.skip('Chromium and websocket-client required')
     sessions = {}
     browser_operate.set_enabled(True)
+    if not request.param and request.node.originalname not in (
+        'test_profile_launch_and_dashboard_boundaries', 'test_passcode_revocation_and_transport_enable',
+    ):
+        # Exercise the transport-independent lease internals on both real
+        # transports. The public-boundary tests below keep the production gate.
+        monkeypatch.setattr(browser_route_access, 'pane_uses_pipe', lambda _: True)
     monkeypatch.setattr(state, 'browser_sessions', sessions)
     monkeypatch.setattr(br, 'browser_sessions', sessions)
     # Chromium appends deep Cache Storage paths beneath the named profile.
@@ -229,7 +239,8 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
         _wait(lambda: session.get('live_url') == base + '/dashboard' and session.get('frame'),
               'dashboard page did not paint')
         app = Flask(__name__)
-        for bp in (br.bp, browser_act_routes.bp, browser_elements_routes.bp, browser_screenshot_routes.bp):
+        for bp in (br.bp, browser_act_routes.bp, browser_elements_routes.bp, browser_screenshot_routes.bp,
+                   browser_agent_read_routes.bp, settings_routes.bp):
             app.register_blueprint(bp)
         yield app.test_client(), session
     finally:
@@ -433,10 +444,20 @@ def test_lease_blocks_off_list_resources_and_keeps_dialogs_and_downloads_separat
     client.post('/api/browser/tab', json={'session_id': session['session_id'],
                 'target_id': tab.target_id, 'action': 'activate'})
     _wait(lambda: (session.get('dialog') or {}).get('target_id') == tab.target_id, 'visible dialog did not follow its tab')
+    first_generation = session['dialog']['dialog_generation']
     response = client.post('/api/browser/dialog', headers={'Origin': 'http://localhost:5199'}, json={
-        'session_id': session['session_id'], 'target_id': tab.target_id, 'accept': False})
+        'session_id': session['session_id'], 'target_id': tab.target_id,
+        'dialog_generation': first_generation, 'accept': False})
     assert response.status_code == 200, response.json
     _wait(lambda: tab.target_id not in session.get('dialogs_by_target', {}), 'dialog answer did not reach its tab')
+    js(agent, "setTimeout(() => confirm('Background lease dialog'), 10) && true")
+    second = _wait(lambda: session.get('dialog'), 'second dialog did not open')
+    assert second['dialog_generation'] != first_generation
+    answer = {'session_id': session['session_id'], 'target_id': tab.target_id, 'accept': False}
+    assert client.post('/api/browser/dialog', json={**answer, 'dialog_generation': first_generation}).status_code == 409
+    assert session['dialog'] is second
+    assert client.post('/api/browser/dialog', json={**answer, 'dialog_generation': second['dialog_generation']}).status_code == 200
+    _wait(lambda: session.get('dialog') is None, 'second dialog answer did not reach its tab')
 
     response = client.post('/api/browser/act', json={
         'session_id': tab.handle, 'action': 'navigate', 'url': base + '/download.bin'})
@@ -450,6 +471,165 @@ def test_lease_blocks_off_list_resources_and_keeps_dialogs_and_downloads_separat
     saved = _wait(lambda: next((item for item in (session.get('downloads') or {}).copy().values()
                               if item.get('uploads_path')), None), 'human download did not reach uploads')
     assert Path(saved['uploads_path']).read_bytes() == b'fixture download'
+
+
+def test_profile_launch_and_dashboard_boundaries(pane, site, monkeypatch):
+    client, session = pane
+    base, seen, _ = site
+    origin = {'Origin': 'http://localhost:5199'}
+    human_target = session['active_target_id']
+    owner = 'launch-probe'
+    monkeypatch.setitem(state.agent_sessions, owner, {'trigger_type': 'manual'})
+
+    def caller(*_):
+        status = flask_request.headers.get('X-Test-Attribution', caller_attribution.UNATTRIBUTED)
+        return caller_attribution.Attribution(status, owner if status == caller_attribution.ATTRIBUTED else '')
+
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', caller)
+    monkeypatch.setattr(controls, 'classify_caller', classify_caller)
+    managed = {**origin, 'X-Test-Attribution': caller_attribution.ATTRIBUTED}
+    unknown = {**origin, 'X-Test-Attribution': caller_attribution.UNAVAILABLE}
+    launch = {'profile': 'test-profile', 'url': base + '/resource-policy'}
+    sid = session['session_id']
+    dashboard_calls = [
+        ('GET', f'/api/browser/frames?session_id={sid}', {}),
+        ('GET', f'/api/browser/stream?session_id={sid}', {}),
+        ('POST', '/api/browser/tab', {'session_id': sid, 'target_id': human_target, 'action': 'close'}),
+        ('POST', '/api/browser/tab', {'session_id': sid, 'target_id': human_target, 'action': 'activate'}),
+        ('POST', '/api/browser/file-chooser', {'session_id': sid}),
+        ('POST', '/api/browser/stop', {'session_id': sid}),
+        ('POST', '/api/browser/input', {'session_id': sid, 'type': 'navigate', 'url': base + '/resource-policy'}),
+        ('POST', '/api/browser/selection', {'session_id': sid}),
+    ]
+    unresolved_streams = []
+    for enabled in (False, True):
+        browser_operate.set_enabled(enabled)
+        if enabled:
+            for reply in unresolved_streams:
+                assert next(iter(reply.response), None) is None
+                reply.close()
+        for method, path, data in dashboard_calls:
+            denied = client.open(path, method=method, headers=managed, json=data)
+            assert denied.status_code == 403 and denied.json['error'] == 'human_only', (path, denied.json)
+            if enabled:
+                refused = client.open(path, method=method, headers=unknown, json=data)
+                assert refused.status_code == 403 and refused.json['error'] == 'caller_unknown', (path, refused.json)
+        if not enabled:
+            refused = client.post('/api/browser/launch', headers=managed, json=launch)
+            assert refused.status_code == 403 and refused.json['error'] == 'unattended_operate_disabled'
+            refused_navigation = client.post('/api/browser/act', headers=managed, json={
+                'session_id': sid, 'action': 'navigate', 'url': launch['url']})
+            assert refused_navigation.status_code == 403
+            # Attribution may be unavailable for a desktop or tunnel client.
+            assert client.post('/api/browser/tab', headers=unknown, json=dashboard_calls[3][2]).status_code == 200
+            for _, path, _ in dashboard_calls[:2]:
+                reply = client.get(path, headers=unknown, buffered=False)
+                assert reply.status_code == 200 and next(iter(reply.response))
+                unresolved_streams.append(reply)
+
+    for path in ('frames', 'stream'):
+        reply = client.get(f'/api/browser/{path}?session_id={sid}', buffered=False)
+        assert reply.status_code == 200 and next(iter(reply.response))
+        reply.close()
+    assert client.post('/api/browser/selection', json={'session_id': sid}).status_code == 200
+    assert client.post('/api/browser/launch', headers=unknown, json=launch).status_code == 403
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+    if session['cdp'] is None:
+        refused = client.post('/api/browser/launch', headers=managed, json=launch)
+        assert refused.status_code == 409 and refused.json['error'] == 'pipe_required'
+        assert not session.get('control_tabs')
+    else:
+        refused = client.post('/api/browser/launch', headers=managed, json={
+            **launch, 'url': base.replace('allowed.test', 'outside.test') + '/resource-policy'})
+        assert refused.status_code == 403 and refused.json['error'] == 'domain_not_allowed'
+        blank = client.post('/api/browser/launch', headers=managed, json={'profile': launch['profile']})
+        assert blank.status_code == 200 and blank.json['url'] == 'about:blank', blank.json
+        navigated = client.post('/api/browser/act', headers=managed, json={
+            'session_id': blank.json['session_id'], 'action': 'navigate', 'url': launch['url']})
+        assert navigated.status_code == 200 and navigated.json['session_id'] == blank.json['session_id'], navigated.json
+        opened = client.post('/api/browser/launch', headers=managed, json=launch)
+        assert opened.status_code == 200, opened.json
+        assert opened.json['session_id'] == blank.json['session_id']
+        tab = browser_agent_tabs.get_tab(opened.json['session_id'])
+        assert tab is not None and tab.owner == owner and tab.target_id != human_target
+        assert opened.json['url'] == launch['url']
+        assert client.post('/api/browser/stop', headers=managed, json={
+            'session_id': opened.json['session_id']}).status_code == 200
+        _wait(lambda: browser_agent_tabs.get_tab(tab.handle) is None, 'the managed target did not close')
+    assert session['active_target_id'] == human_target
+    assert session['live_url'] == base + '/dashboard'
+    assert not any(host.startswith('outside.test:') for _, host, _ in seen)
+
+
+def test_passcode_revocation_and_transport_enable(pane, site, monkeypatch, tmp_path):
+    client, session = pane
+    base, _, _ = site
+    headers = {'Origin': 'http://localhost:5199'}
+    passcode = 'local-fixture-passcode'
+    key = browser_operate.CONFIG_KEY
+    grant_path = '/api/browser/profiles/test-profile/agent-operate'
+    auth_path = tmp_path / 'dashboard-auth.json'
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', auth_path)
+    monkeypatch.setattr(br, '_cdp_transport_wanted', lambda *_: True)
+    local_auth._local_auth_set_passcode(passcode)
+    original = auth_path.read_bytes()
+    response = client.put('/api/config', headers=headers, json={key: True, 'passcode': passcode})
+    if session['cdp'] is None:
+        assert response.status_code == 409 and 'pipe' in response.json['error']
+        # Exercise a pre-existing lease's revocation on WebSocket too.
+        monkeypatch.setattr(browser_route_access, 'pane_uses_pipe', lambda _: True)
+        browser_operate.set_enabled(True)
+    else:
+        assert response.status_code == 200, response.json
+    assert client.put(grant_path, headers=headers, json={'domains': ['allowed.test'], 'passcode': passcode}).status_code == 200
+    opened = client.post('/api/browser/act', json={
+        'session_id': session['session_id'], 'action': 'navigate', 'url': base + '/resource-policy'})
+    assert opened.status_code == 200, opened.json
+    handle = opened.json['session_id']
+    saved = browser_operate.grant('test-profile')
+    assert saved is not None and saved.current()
+    auth_path.write_bytes(b'{')
+    disabled = client.put('/api/config', headers=headers, json={key: False})
+    assert disabled.status_code == 200, disabled.json
+    assert not saved.current() and not browser_operate.enabled() and not browser_operate.profiles()
+    assert client.put(grant_path, headers=headers, json={'domains': []}).status_code == 200
+    _wait(lambda: browser_agent_tabs.get_tab(handle) is None, 'revoked target did not close')
+
+    auth_path.write_bytes(original)
+    browser_operate.set_enabled(True)
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+    saved = browser_operate.grant('test-profile')
+    auth_path.write_bytes(b'[]')
+    assert saved is not None and not saved.current()
+    assert not browser_operate.enabled() and not browser_operate.profiles()
+    assert client.put(grant_path, headers=headers, json={'domains': []}).status_code == 200
+    assert session['status'] == 'running'
+
+
+@pytest.mark.parametrize('kind', ['page', 'iframe'])
+def test_recursive_attach_error_ends_live_lease(pane, site, monkeypatch, kind):
+    client, session = pane
+    base, seen, _ = site
+    policy.set_operate_domains('test-profile', ['allowed.test', 'nested.test'])
+    event = DocumentGuard.event
+    rejected = []
+
+    def event_with_attach_error(self, msg):
+        pending = self.pending.get(msg.get('id'))
+        if pending and pending[0] == 'children' and pending[1].kind == kind:
+            rejected.append(pending[1].lease.root)
+            msg = {'id': msg['id'], 'error': {'message': 'fixture attach acknowledgement error'}}
+        return event(self, msg)
+
+    monkeypatch.setattr(DocumentGuard, 'event', event_with_attach_error)
+    opened = client.post('/api/browser/act', json={
+        'session_id': session['session_id'], 'action': 'navigate', 'url': base + '/agent'})
+    if kind == 'page':
+        assert opened.status_code in (409, 502) and opened.json['error'] in ('lease_ended', 'lease_unavailable')
+        assert not any(path == '/agent' for _, _, path in seen)
+    root = _wait(lambda: rejected and rejected[0], 'the requested target did not reach recursive attach')
+    _wait(lambda: root not in {item['id'] for item in br._cdp_targets(session)}, 'failed lease survived')
+    assert session['active_target_id'] == session['root_target_id'] and session['status'] == 'running'
 
 
 def test_detached_lease_is_closed_after_a_close_failure(pane, site, monkeypatch):

@@ -2,7 +2,8 @@
 
 These are targets, never browser/process sessions. The existing hidden-tab
 disposition keeps them and their popups away from the pane's focus/stream.
-No Origin header uses the existing agent routing signal; it grants no authority.
+Public managed launches use control leases. Trusted server-side callers may
+still adopt an unguarded background tab for their own workflow.
 """
 from __future__ import annotations
 

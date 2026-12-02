@@ -75,6 +75,7 @@ class _Target:
     setup_deadline: float = field(default_factory=lambda: monotonic() + _SETUP_SECONDS)
     close_after: float = 0.0
     frame_ids: set[str] = field(default_factory=set)
+    children_confirmed: bool = False
     network_confirmed: bool = False
     bypass_confirmed: bool = False
     cache_confirmed: bool = False
@@ -142,6 +143,9 @@ class DocumentGuard:
         # A service worker can serve a document before Fetch sees its request.
         # Chromium applies the bypass only for enabled Network handlers. These
         # commands set browser-side state before falling through to the renderer.
+        self._send('Target.setAutoAttach', {
+            'autoAttach': True, 'waitForDebuggerOnStart': True, 'flatten': True,
+        }, target.sid, pending=('children', target))
         self._send('Network.enable', {}, target.sid, pending=('network', target))
         self._send('Network.setBypassServiceWorker', {'bypass': True}, target.sid,
                    pending=('bypass', target))
@@ -169,6 +173,7 @@ class DocumentGuard:
                 self._close(target)
 
     def stop_all(self):
+        self.documents.clear()
         for lease in tuple(self.pane.get('control_lease_markers', {}).values()):
             lease.revoke()
         for target in tuple(self.by_id.values()):
@@ -194,13 +199,13 @@ class DocumentGuard:
             elif not target.armed and now >= target.setup_deadline:
                 _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
                      'outcome=target_setup_timeout', flush=True)
-                if target.popup:
+                if target.popup and target.children_confirmed:
                     self._close(target)
                 else:
                     self._stop(target.lease)
 
     def _start_if_armed(self, target: _Target):
-        if not (target.network_confirmed and target.bypass_confirmed and target.cache_confirmed
+        if not (target.children_confirmed and target.network_confirmed and target.bypass_confirmed and target.cache_confirmed
                 and target.fetch_confirmed):
             return
         if target.waiting and not target.resume_sent:
@@ -229,12 +234,14 @@ class DocumentGuard:
             if 'error' in msg:
                 _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
                      f'phase={phase} outcome=cdp_failed', flush=True)
-                if target.popup:
+                if target.popup and phase != 'children':
                     self._close(target)
                 else:
                     self._stop(target.lease)
                 return
-            if phase == 'network':
+            if phase == 'children':
+                target.children_confirmed = True
+            elif phase == 'network':
                 target.network_confirmed = True
             elif phase == 'bypass':
                 target.bypass_confirmed = True
@@ -308,7 +315,7 @@ class DocumentGuard:
         with browser_operate.lock:
             if not target.close_after and target.lease.alive() and target.lease.allows(url):
                 if 'responseStatusCode' in params or 'responseErrorReason' in params:
-                    self.documents.start(params, target.lease.domains, target.sid)
+                    self.documents.start(params, target.lease.domains, target.sid, target.lease.marker)
                 else:
                     self._send('Fetch.continueRequest', reply, target.sid)
                 return

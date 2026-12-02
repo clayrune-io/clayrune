@@ -1,35 +1,50 @@
-# Agent-owned browser tabs (MC-1079)
+# Agent-owned browser tabs (MC-1079, MC-1228)
 
-Branch build, not deployed. New ownership logic lives in `mc/browser_agent_tabs.py`; Desk profile selection lives in `mc/desk_browser_profiles.py`. The browser blueprint has thin launch/input/read/stop/teardown wiring; `_run_cdp` is unchanged so MC-1078 can add its observer independently.
+Browser tab ownership lives in `mc/browser_agent_tabs.py`. Desk profile selection lives in `mc/desk_browser_profiles.py`.
 
 ## API contract
 
-An HTTP launch without a browser Origin uses the existing agent routing signal. When its resolved named profile is already running, `POST /api/browser/launch` creates a `Target.createTarget` with `background:true` in that Chromium. It returns HTTP 200 with:
+A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller. The requested HTTPS URL uses the same domain policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
 
 ```json
-{"session_id":"agent-tab-...","browser_session_id":"existing-pane-id","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
+{"session_id":"agent-tab-...","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
 ```
 
-Use the returned `session_id` for `/api/browser/read` and `/api/browser/stop`. Manual chats can use `/api/browser/act` on the handle. The handle pins to a target. Read uses the existing hidden-content filter, HTML refusal and untrusted-content envelope. It captures the final URL in the same target evaluation and refuses Clayrune's own origin. A lost target fails closed. `/api/browser/input` and `/api/browser/selection` are dashboard-only.
+Use the returned `session_id` for screenshots, elements, actions, and Stop. A managed caller can stop its own lease. The dashboard can still stop the pane, activate or close tabs, answer dialogs and file choosers, use input and Copy, and receive binary and event-stream frames. These dashboard endpoints refuse attributed agents. They also refuse unresolved attribution while Operate is enabled. With Operate off, an unresolved dashboard caller can use its existing controls. A missing Origin alone does not prevent dashboard controls, including frame GETs.
 
 Stop closes only the owned target and its CDP connections. A failed close retains the handle for retry; it never falls back to closing the browser. Closing the pane drops its handle connections; named browser teardown continues to close Chromium gracefully to flush cookies. Handles are runtime-only and disappear on server restart.
 
-Targets use the proven hidden-read marker and disposition, registered before creation; they do not enter the pane's tab strip or steal focus. Popups from those hidden tabs follow the existing hidden-tab popup refusal. Dashboard Origin launches keep today's existing-session navigation behavior. This is routing isolation, not a permission system: no fence, policy, passcode or human-only sign-in gate is expanded.
-
-Launch reuse metadata is returned per call rather than consumed from the shared session record. Concurrent HTTP callers therefore both receive owned handles, even when they adopt the same profile at the same time.
+An existing unresolved stream ends when it next tries to send after Operate is enabled. Launch uses dashboard browser metadata when caller attribution has no managed owner. A bare launch request requires a verified managed owner. Dashboard launches into an already-open profile continue to navigate the visible tab. The server has a separate internal background-tab helper for trusted workflows.
 
 ## Unattended browser controls
 
 This feature defaults to off on every server start. Search Settings for
 **Unattended browser operate** and save through the dashboard passcode prompt.
-With the switch off, the three routes refuse unattended callers before looking
-up panes or opening tabs. Manual calls with a pane ID use the visible tab.
+Operate requires Chromium CDP over an anonymous pipe. On Windows, macOS and
+Linux, ordinary pane launches use a pipe by default. A `browser_cdp_pipe: false`
+setting or a launch that requires port-aware proxy flags uses a WebSocket.
+Enable refuses while a WebSocket pane is running, and each managed operation
+also checks the selected pane's transport. Open the profile in the dashboard
+before starting a managed lease.
+
+Turning off Operate or clearing the profile's domain list takes effect without
+a passcode. A verifier mismatch clears both the switch and every domain grant.
+An already authenticated LAN dashboard can still submit a standalone reduction
+with its existing session cookie if the auth file is damaged.
 The switch and domain grants live in server memory. Existing on-disk values
 grant no authority. The dashboard passcode verifier is pinned at boot and
 refreshed after an authorized passcode change. Operate checks both the pinned
 and current on-disk verifier. The installed server and initial dashboard
 passcode store are part of the trusted bootstrap. The vault restart pipe has
 no independent proof for granting Operate, so restart clears both approvals.
+
+### Security boundary
+
+The pane guards Clayrune routes against hostile page content and overreach by
+attributed callers. A local process running as the same OS user can access
+the signed-in profile outside these routes and can change the boot-time
+verifier before a cold start. Protecting that bootstrap and separating agent
+OS identities requires a separate isolation design.
 
 Screenshots and element maps report `target_id` and `document_id`. Coordinate
 and selector actions must echo both fields. A different visible tab or main
@@ -48,15 +63,20 @@ the subsequent synthetic change event.
 the separate **Agent operate** grant. The first request to a running pane
 reserves a tab for the verified managed caller, in the same Chromium profile.
 Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
-The returned session ID identifies the tab for later calls. The ordinary
-hidden adoption above remains the route used by attended chats.
+This applies to managed navigation from a manual chat too. Other attended
+controls using a pane ID still follow the visible dashboard tab. The returned
+session ID identifies the guarded tab for later calls.
 
-The browser-level guard waits for network, cache-bypass, service-worker-bypass,
-and Fetch acknowledgements before resuming a paused lease target. A held popup
-whose setup fails is closed. A failed root or frame setup revokes the lease.
+The browser-level guard waits for recursive child auto-attach, network,
+cache-bypass, service-worker-bypass and Fetch acknowledgements before resuming a
+paused lease target. A recursive attach failure revokes its lease. Other setup
+failures close a held popup or revoke the lease for a root or frame.
 The guard checks HTTPS requests against the domain grant and adds a policy for
 script connections, images, workers, and downloads before the response renders.
 Reconstructed responses still use Chromium's local-network access checks.
+Document bodies are capped at 16 MiB each, 24 MiB across a lease and 64 MiB
+across the server process. The guard admits up to four pending documents per
+lease and sixteen per process. Excess responses are aborted.
 The human tab keeps its normal network and download behavior.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
@@ -71,6 +91,8 @@ Unattended actions use a selector or element reference. Native key, hover,
 coordinate-click and custom-control typing requests are refused because their
 recipient can change between inspection and dispatch. Dialogs stay with the
 tab that opened them and appear when that tab is selected in the dashboard.
+The dashboard echoes the prompt's generation so a delayed answer to a previous
+dialog cannot answer its successor.
 
 ## Desk profiles
 

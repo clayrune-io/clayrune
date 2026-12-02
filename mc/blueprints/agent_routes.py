@@ -4383,7 +4383,7 @@ Base: http://localhost:{port}  ·  project_id: {pid}
 - Process registration (MANDATORY for every spawned long-running process):
   POST /api/processes/register {{"pid":NUM,"name":"...","project_id":"{pid}","command":"..."}}
 - Agent dispatch: POST /api/project/{pid}/agent/dispatch {{"task":"..."}}  (you are woken when the child finishes)
-- Browser pane: POST /api/browser/launch {{"project_id":"{pid}","url":"..."}}
+- Browser pane: POST /api/browser/launch {{"profile":"<open approved profile>","url":"https://..."}}
   · POST /api/browser/read {{"session_id":...}}
   · POST /api/browser/screenshot, /api/browser/elements, /api/browser/act (unattended defaults off in Settings)
 - Find a doc (incl. gitignored docs + _journal, invisible from a worktree):
@@ -4913,21 +4913,13 @@ def _clayrune_universal_capabilities(port: int | None = None) -> list[str]:
         f"neither see nor control it.\n"
         f"  • Just show the user a page: put `[browser:https://example.com]` "
         f"on its OWN LINE in your reply — Clayrune opens the pane there.\n"
-        f"  • Drive it yourself: POST http://localhost:{port}/api/browser/launch "
-        f"with {{\"project_id\":\"<pid>\",\"url\":\"https://…\"}} → returns "
-        f"{{\"session_id\":…}}. Then emit `[browser-attach:<session_id>]` on its "
-        f"own line so the user sees what you're doing. Use /api/browser/act to steer "
-        f"the tab. Dashboard input and Copy require a dashboard caller. GET /api/project/<pid>/browser/"
-        f"status lists live sessions; POST /api/browser/stop ends one.\n"
-        f"  • Sites you sign into: pass a profile name "
-        f"(`\"profile\":\"reddit\"`) — a persistent Chromium profile that keeps "
-        f"cookies across sessions and restarts, so the next run is already "
-        f"logged in. UNNAMED launches are throwaway and start logged out every "
-        f"time. Check GET /api/browser/profiles FIRST — the account may already "
-        f"be signed in, and naming a profile that's already open adopts that "
-        f"session instead of starting a second Chromium. DELETE "
-        f"/api/browser/profiles/<name> IS the sign-out — destructive, ask "
-        f"first.\n"
+        f"  • Managed launch: POST http://localhost:{port}/api/browser/launch "
+        f"with {{\"profile\":\"<open approved profile>\",\"url\":\"https://…\"}}. "
+        f"A human must open the saved profile and enable Operate and the domain grant. "
+        f"Use the returned agent-tab session_id with /api/browser/act, /elements, /screenshot "
+        f"and /stop. The user can watch or close that tab from the tab strip. "
+        f"GET /api/project/<pid>/browser/status lists panes. A human uses "
+        f"the dashboard to sign in and to stop a pane.\n"
         f"  • To read page content for your own reasoning (not just show it), "
         f"POST /api/browser/read {{\"session_id\":…,\"selector\":\"...\"?}} → the "
         f"visible text of the whole page, or one CSS-selected region. The read "

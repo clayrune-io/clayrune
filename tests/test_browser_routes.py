@@ -50,7 +50,7 @@ def test_launch_reports_profile_held_by_another_browser(monkeypatch):
     monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda _url: False)
     monkeypatch.setattr(br, '_launch_browser', lambda *_args, **_kwargs: (
         None, "profile 'main' is in use by another browser process"))
-    with app.test_request_context(json={'profile': 'main'}):
+    with app.test_request_context(json={'profile': 'main'}, headers={'Origin': 'http://localhost:5199'}):
         response, status = br.browser_launch()
     assert status == 409
     assert 'in use' in response.get_json()['error']
@@ -1244,13 +1244,14 @@ def test_dialog_route_no_dialog_open_is_409(app_client):
 
 def test_dialog_route_queues_the_response_with_prompt_text(app_client):
     q = br.queue.Queue()
-    dialog = {'target_id': 'root', 'type': 'prompt', 'message': 'Name?'}
+    dialog = {'target_id': 'root', 'dialog_generation': 3, 'type': 'prompt', 'message': 'Name?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
         'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
     resp = app_client.post('/api/browser/dialog',
-                           json={'session_id': 'sid-1', 'accept': True, 'text': 'Ron'})
+                           json={'session_id': 'sid-1', 'target_id': 'root', 'dialog_generation': 3,
+                                 'accept': True, 'text': 'Ron'})
     assert resp.status_code == 200
     method, params = q.get_nowait()
     assert method == '_dialog_response'
@@ -1259,12 +1260,13 @@ def test_dialog_route_queues_the_response_with_prompt_text(app_client):
 
 def test_dialog_route_dismiss_defaults_accept_false_and_empty_text(app_client):
     q = br.queue.Queue()
-    dialog = {'target_id': 'root', 'type': 'confirm', 'message': 'Leave?'}
+    dialog = {'target_id': 'root', 'dialog_generation': 4, 'type': 'confirm', 'message': 'Leave?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
         'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
-    resp = app_client.post('/api/browser/dialog', json={'session_id': 'sid-1'})
+    resp = app_client.post('/api/browser/dialog',
+                           json={'session_id': 'sid-1', 'target_id': 'root', 'dialog_generation': 4})
     assert resp.status_code == 200
     method, params = q.get_nowait()
     assert params == {'target_id': 'root', 'dialog': dialog, 'accept': False, 'text': ''}
@@ -1594,7 +1596,7 @@ def test_launch_with_a_view_sizes_the_window_to_it(profiles, monkeypatch):
 
 def test_launch_route_forwards_client_dpr_and_reports_it_back(app_client, profiles, monkeypatch):
     captured = _stub_launch_deps(monkeypatch, profiles)
-    resp = app_client.post('/api/browser/launch', json={
+    resp = app_client.post('/api/browser/launch', headers={'Origin': 'http://localhost:5199'}, json={
         'project_id': 'proj', 'url': 'https://example.com', 'dpr': 2,
     })
     assert resp.status_code == 201

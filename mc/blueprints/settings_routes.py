@@ -45,6 +45,7 @@ mutates them).
 
 NO import cycle: imports leaf modules only (mc.state, mc.core, flask, stdlib).
 """
+from contextlib import nullcontext
 from pathlib import Path
 import json
 
@@ -54,7 +55,8 @@ from flask import Blueprint, abort, jsonify, request
 
 from mc import provider_preferences
 from mc import state
-from mc import browser_operate, engine_tier_fallback, retry_budgets, retry_capabilities
+from mc import browser_operate, browser_operate_auth, browser_route_access
+from mc import engine_tier_fallback, retry_budgets, retry_capabilities
 from mc.characters import clean_avatar
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
@@ -384,6 +386,14 @@ def get_config():
 @provider_preferences.serialized_write
 def update_config():
     """Update config keys and persist to config.json."""
+    data = request.get_json(silent=True)
+    if browser_operate_auth.reduction_only(data):
+        refused = browser_route_access.refuse_dashboard('disable unattended browser operate')
+        if refused is not None:
+            return refused
+        browser_operate.set_enabled(False)
+        return jsonify({'ok': True, 'updated': [browser_operate.CONFIG_KEY],
+                        'rejected': [], 'respawn_flagged': 0})
     if is_unattended_caller():
         # _CONFIG_EDITABLE_KEYS is the Settings panel's own surface — every
         # key on it (agent_permission_mode, exploration_readback_enabled,
@@ -395,10 +405,11 @@ def update_config():
                                  'agent session cannot change settings; ask '
                                  'the user to change it from the Settings UI'}
                        ), 403
-    data = request.get_json() or {}
+    if not isinstance(data, dict):
+        return jsonify({'error': 'send a JSON object'}), 400
+    operate_proof = None
     if browser_operate.CONFIG_KEY in data:
-        from mc.human_only_gate import refuse_non_human
-        refused = refuse_non_human('change unattended browser operate')
+        refused = browser_route_access.refuse_dashboard('change unattended browser operate')
         if refused is not None:
             return refused
         if type(data[browser_operate.CONFIG_KEY]) is not bool:
@@ -407,10 +418,17 @@ def update_config():
     # also requires the retyped dashboard passcode (sharpest single item in
     # the human-proof-guard inventory: this route can flip fence_unattended_
     # enabled/agent_permission_mode/scheduler_paused in one call).
-    if browser_operate.CONFIG_KEY in data:
-        from mc import browser_operate_auth
+    if data.get(browser_operate.CONFIG_KEY) is True:
+        from mc.human_only_gate import refuse_non_human
+        if refused := refuse_non_human('enable unattended browser operate'):
+            return refused
+        if transport_error := browser_route_access.enable_transport_error():
+            return jsonify({'error': transport_error}), 409
+        operate_proof = browser_operate_auth.snapshot()
         refusal = browser_operate_auth.require(data)
     else:
+        if data.get(browser_operate.CONFIG_KEY) is False:
+            browser_operate.set_enabled(False)
         refusal = _require_human_passcode(data)
     if refusal is not None:
         return refusal
@@ -548,21 +566,24 @@ def update_config():
             updated[k] = v
     operate = updated.get(browser_operate.CONFIG_KEY)
     persisted = {k: v for k, v in updated.items() if k != browser_operate.CONFIG_KEY}
-    if persisted:
-        try:
-            if 'provider_defaults' in updated:
-                provider_preferences.backup_legacy_preferences(state.CONFIG, identity='global')
-                persisted['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
-            write_json_atomic(CONFIG_PATH, {**state.CONFIG, **persisted,
-                                           browser_operate.CONFIG_KEY: False},
-                              indent=2, ensure_ascii=False)
-        except Exception as e:
-            return jsonify({'error': f'failed to save config: {e}'}), 500
+    with (browser_operate.lock if operate is True else nullcontext()):
+        if operate is True and not browser_operate_auth.proof_current(operate_proof):
+            return jsonify({'error': 'bad_passcode'}), 403
+        if persisted:
+            try:
+                if 'provider_defaults' in updated:
+                    provider_preferences.backup_legacy_preferences(state.CONFIG, identity='global')
+                    persisted['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
+                write_json_atomic(CONFIG_PATH, {**state.CONFIG, **persisted,
+                                               browser_operate.CONFIG_KEY: False},
+                                  indent=2, ensure_ascii=False)
+            except Exception as e:
+                return jsonify({'error': f'failed to save config: {e}'}), 500
+        if operate is True:
+            browser_operate.set_enabled(True)
     state.CONFIG.update(persisted)
     if 'provider_preferences_version' in persisted:
         updated['provider_preferences_version'] = persisted['provider_preferences_version']
-    if isinstance(operate, bool):
-        browser_operate.set_enabled(operate)
     # Sticky settings: if a spawn-baked (Tier-1) key changed, flag live Mode B
     # claude sessions to resume into a fresh process at their next turn boundary
     # so the change actually takes effect (a running CLI can't see spawn-baked

@@ -28,7 +28,7 @@ def client():
     return app.test_client()
 
 
-def test_live_adoption_opens_two_owned_tabs_without_focus_steal_and_stop_closes_only_one(live_pane, client):
+def test_internal_adoption_opens_two_tabs_without_focus_steal_and_stop_closes_only_one(live_pane, client):
     br, pane, site = live_pane
     user_url = site.base + '/user-tab'
     _wait(lambda: _pane_href(br, pane) == user_url)
@@ -37,10 +37,7 @@ def test_live_adoption_opens_two_owned_tabs_without_focus_steal_and_stop_closes_
     handles = []
     try:
         for _ in range(2):
-            r = client.post('/api/browser/launch', json={
-                'project_id': 'agent-project', 'profile': 'main', 'url': user_url})
-            assert r.status_code == 200, r.get_json()
-            body = r.get_json()
+            body = tabs.adopt(pane, user_url, 'agent-project')
             assert body['agent_tab'] and body['session_id'] != pane['session_id']
             handles.append(body['session_id'])
         assert len(set(handles)) == 2
@@ -86,17 +83,16 @@ def test_concurrent_launches_do_not_consume_each_others_reuse_flag(monkeypatch):
         barrier.wait(timeout=5)
         return pane, None
     monkeypatch.setattr(br, '_launch_browser', launch)
-    monkeypatch.setattr(tabs, 'adopt', lambda p, url, pid: {'agent_tab': True, 'url': url})
     app = Flask(__name__)
     app.register_blueprint(br.bp)
     def request(url):
         with app.test_client() as caller:
-            response = caller.post('/api/browser/launch', json={'profile': 'main', 'url': url})
+            response = caller.post('/api/browser/launch', headers=_DASHBOARD, json={'profile': 'main', 'url': url})
             return response.status_code, response.get_json()
     with ThreadPoolExecutor(max_workers=2) as pool:
         replies = list(pool.map(request, ['https://one.example', 'https://two.example']))
-    assert all(status == 200 and body.get('agent_tab') for status, body in replies)
-    assert pane['cmd_queue'].empty()
+    assert all(status == 200 and body['session_id'] == 'pane' and body['reused'] for status, body in replies)
+    assert pane['cmd_queue'].qsize() == 2
 
 
 def test_tab_input_rejects_own_origin_and_never_queues_to_pane(client):

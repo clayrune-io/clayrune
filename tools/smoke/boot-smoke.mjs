@@ -2602,9 +2602,17 @@ async function runAgentFaceGuard(browser) {
     await save();
     if (puts.length !== 3 || puts[2].browser_unattended_operate_enabled !== true ||
         puts[2].passcode !== 'smoke-dash-passcode') throw new Error('Operate setting skipped the passcode write');
+    await page.evaluate(() => window.openFloorPreferences());
+    await operate.waitFor();
+    if (!(await operate.isChecked())) throw new Error('Enabled Operate did not survive reopening preferences');
+    await operate.uncheck();
+    await page.locator('[data-modal-id="__floor_preferences"]').getByRole('button', {name: 'Save', exact: true}).click();
+    await page.waitForSelector('[data-modal-id="__floor_preferences"]', {state: 'detached'});
+    if (puts.length !== 4 || JSON.stringify(puts[3]) !== '{"browser_unattended_operate_enabled":false}')
+      throw new Error('Turning off Operate did not submit a standalone passcode-free write');
     if (errors.some(e => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e))) throw new Error(errors.join('; '));
     console.log('✅ Floor face: inventory, saved selection, exclusive draft, confirmation, reopen and clear all work.');
-    console.log('✅ Unattended browser operate starts off and saves through the passcode prompt.');
+    console.log('✅ Unattended browser operate starts off, requires a passcode to enable, and turns off without one.');
     return true;
   } catch (error) { console.error('❌ Floor face: ' + error.message); return false; }
   finally { await ctx.close(); }

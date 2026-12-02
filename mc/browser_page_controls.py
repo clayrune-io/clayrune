@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from flask import jsonify, request
 
 from mc import browser_agent_read as policy
-from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, state
+from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, browser_route_access, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
 from mc.browser_control_lease import Lease, LeaseEnded
@@ -59,6 +59,8 @@ class PageAccess:
         if self.profile:
             self.grant = browser_operate.grant(self.profile)
             if self.grant and self.grant.current():
+                if not browser_route_access.pane_uses_pipe(pane):
+                    raise PageError('pipe_required', browser_route_access.PIPE_REQUIRED, 409)
                 self.domains = list(self.grant.domains)
                 return
         self.host = audit_host(pane.get('live_url') or '')
@@ -221,14 +223,14 @@ def _control_target(pane, tab, access: PageAccess, data):
         lease.touch()
         try:
             first_use = tab.target_id is None
-            explicit_navigation = access.action == 'act' and data.get('action') == 'navigate'
+            explicit_navigation = access.action in ('act', 'launch') and data.get('action') == 'navigate'
             if first_use:
                 if access.has_observation:
                     raise stale_observation()
                 start = None
-                if explicit_navigation:
+                if explicit_navigation and not (access.action == 'launch' and data.get('url') == 'about:blank'):
                     navigation_url(access, data.get('url'))
-                else:
+                elif not explicit_navigation:
                     human = pane.get('last_human_target_id') or pane.get('root_target_id')
                     if not human:
                         raise PageError('target_not_ready', 'the dashboard tab is not ready', 409)
@@ -279,13 +281,18 @@ def page_endpoint(operation: str):
         @wraps(fn)
         def run():
             unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes)
+            data = request.get_json(silent=True)
+            if owner and isinstance(data, dict):
+                sid = data.get('session_id')
+                tab = browser_agent_tabs.get_tab(sid) if isinstance(sid, str) and sid.startswith('agent-tab-') else None
+                if (operation == 'act' and data.get('action') == 'navigate') or (tab and tab.control):
+                    unattended = True
             access = PageAccess(unattended, operation, owner)
             outcome = 'ok'
             try:
                 if unattended and not browser_operate.enabled():
                     raise PageError('unattended_operate_disabled',
                                     'Unattended browser operate is switched off; a human enables it in Settings.', 403)
-                data = request.get_json(silent=True)
                 if not isinstance(data, dict):
                     raise PageError('bad_request', 'send a JSON object', 400)
                 access.set_session(data.get('session_id'))

@@ -1688,14 +1688,19 @@ in a number or date field. A dropdown edit reports the option it selected
 and any resulting selection change made by the page.
 
 **Unattended browser operate** starts off. Search for it in Settings to open
-**Floor defaults**. Changing it requires your dashboard passcode. Use the
-pane's **Agent operate** editor to approve domains for a named profile. A
-server restart clears the switch and domain approvals, so they need fresh
-approval. **Agent read**, the read-request card and the Desk Read switch grant
-filtered answers.
+**Floor defaults**. Turning it on requires your dashboard passcode and
+Chromium's default pipe connection. If you see a WebSocket message, close the
+affected pane and reopen it with the pipe setting enabled. Use the pane's
+**Agent operate** editor to approve domains for a named profile. Turn the
+switch off or clear the domain list without re-entering your passcode.
+A restart or a dashboard verifier mismatch clears both approvals.
+**Agent read**, the read-request card and the Desk Read switch grant filtered
+answers.
 
 When the global switch is enabled, scheduled, steward and dispatched sessions
-use a separate **Agent** tab with the saved profile. You can watch or close it
+use a separate **Agent** tab with the saved profile. A managed launch or
+explicit navigation from a manual chat also uses a guarded **Agent** tab.
+Open the profile in the dashboard first. You can watch or close the agent tab
 from the tab strip. The tab closes after two minutes of inactivity, when you
 change its domain grant or turn off the switch. Unattended clicks and edits
 require an element from the page. Agent tabs block downloads and bypass service
@@ -2254,7 +2259,7 @@ In Engagement, **Check now** reports the result of the completed read. A success
 
 For browser sign-in, **Choose an account** lists saved login names and usernames. **Add another account** offers username and password; the final passcode Save stores them together as one login. Personal sign-in uses that username for the account and shows it on Review before Save; a Company Page still has its own destination. The first account on each site uses the shared `main` browser profile (or your configured browser default). A second account on the same site gets a separate profile so its login does not replace the first. Existing connections keep their saved profiles, and you can choose a profile explicitly. LinkedIn accounts can share a saved login or browser profile, whatever their destination kind. A sharing refusal names the account and directs you **Back to Setup**. Information-only connections offer a saved-credential picker and **Add a new credential**. Choosing an existing entry enables Continue; no password is returned by the picker.
 
-When an agent opens a profile already running in the browser pane, it works in its own background tab. Your visible page stays in place, and stopping the agent's tab leaves your browser open. These background tabs are kept outside the pane's tab strip. A launch from the dashboard keeps the usual behavior of showing the requested page. This does not grant agents new read or sign-in permissions.
+When a managed agent opens a profile already running in the browser pane, it works in its own **Agent** tab under the approved domain list. Your visible page stays in place, and stopping the agent's tab leaves your browser open. You can watch or close the tab from the tab strip. Launches from the dashboard continue to show the requested page.
 
 **Software package** accepts a package name or a GitHub repository address. **Find the required details** shows a spinner and a status sentence while reading; Find and Continue stay disabled until it finishes. GitHub checks can take a minute. Repository setup suggests a clone-local Node command from its declared start file or a plain start script where possible; ambiguous packages still need a start command. Review shows the exact commit and command under **Details**. Install steps start unchecked and run only if selected and approved with the final passcode. Select the dependency step and, for a TypeScript repository, its build step when needed. npm uses `ci` when the repository has a lockfile, and dependency lifecycle scripts stay off. Reviewed source files must remain unchanged during setup and are checked before every start; changed source requires Review again. Dependencies and generated build files are recorded once at Save and are not rechecked at start; later changes to them can run code. The approval card states this risk. A saved connection is not proof the repository is safe or successfully signed in.
 

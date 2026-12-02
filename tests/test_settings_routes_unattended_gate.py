@@ -151,3 +151,28 @@ def test_operate_ignores_disk_authority_and_pins_the_passcode(ctx, tmp_path, mon
                               headers={'Origin': 'http://localhost:5199'})
     assert response.status_code == 403 and response.json['error'] == 'bad_passcode'
     assert ctx.client.get('/api/config').json[key] is False
+
+
+def test_authenticated_lan_can_reduce_operate_when_dashboard_verifier_is_damaged(ctx):
+    from mc import browser_operate
+    from mc.blueprints import local_auth
+
+    cookie = local_auth._local_auth_make_cookie()
+    ctx.client.set_cookie(local_auth._LOCAL_AUTH_COOKIE, cookie)
+    lan = {'REMOTE_ADDR': '192.168.1.27'}
+    headers = {'Origin': 'http://192.168.1.10:5199'}
+    key = browser_operate.CONFIG_KEY
+    browser_operate.set_enabled(True)
+    browser_operate.set_domains('saved', ['example.org'])
+    local_auth.LOCAL_AUTH_PATH.write_text('{')
+    assert ctx.client.put('/api/config', json={key: False, 'agent_name': 'changed'},
+                          headers=headers, environ_overrides=lan).status_code == 401
+    assert ctx.client.put('/api/config', json={key: False},
+                          headers=headers, environ_overrides=lan).status_code == 200
+    grant_path = '/api/browser/profiles/saved/agent-operate'
+    assert ctx.client.put(grant_path, json={'domains': []},
+                          headers=headers, environ_overrides=lan).status_code == 200
+    assert not browser_operate.enabled() and not browser_operate.profiles()
+    ctx.client.delete_cookie(local_auth._LOCAL_AUTH_COOKIE)
+    assert ctx.client.put('/api/config', json={key: False},
+                          headers=headers, environ_overrides=lan).status_code == 401
