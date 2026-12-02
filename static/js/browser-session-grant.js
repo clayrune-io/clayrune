@@ -1,18 +1,11 @@
 // The pane calls this for the human's selected profile. Passcode proof stays
-// in the shared dashboard modal; list and revoke need no re-entry.
+// in the shared dashboard modal.
 let activeDialog;
 
 function sessionGrantButton() {
   return '<button type="button" data-session-grants style="font-size:10px;padding:0 5px;' +
     'border:1px solid #4a4a4a;border-radius:99px;background:transparent;color:#aaa;' +
     'cursor:pointer;flex:0 0 auto">Allow a chat</button>';
-}
-
-async function grantRequest(url, options) {
-  const response = await fetch(url, options);
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.message || body.error || 'Could not load chat access.');
-  return body;
 }
 
 function openSessionGrants(profile) {
@@ -42,9 +35,23 @@ function openSessionGrants(profile) {
   const approve = dialog.querySelector('[type="submit"]');
   const status = dialog.querySelector('[role="status"]');
   const list = dialog.querySelector('ul');
+  let data = { chats: [], grants: [] };
 
-  async function refresh() {
-    const data = await grantRequest(url);
+  async function prove(endpoint, options, description) {
+    // The shared passcode modal needs focus above the native grant dialog.
+    const reopen = dialog.open;
+    if (reopen) dialog.close();
+    try {
+      const result = await window.humanProofFetch(endpoint, options, { title: 'Allow a chat', description });
+      if (result === null || !dialog.isConnected) return null;
+      if (!result.ok) throw new Error(result.body.message || result.body.error || 'Could not update chat access.');
+      return result.body;
+    } finally {
+      if (reopen && dialog.isConnected) dialog.showModal();
+    }
+  }
+
+  function render() {
     const selected = chats.value;
     const labels = new Map(data.chats.map(chat => [chat.agent_session_id,
       `${chat.name}${chat.incognito ? ' (Incognito)' : ''} · ${chat.project_id} · ${chat.agent_session_id}`]));
@@ -66,11 +73,15 @@ function openSessionGrants(profile) {
         status.textContent = '';
         revoke.disabled = true;
         try {
-          await grantRequest(url + '/' + encodeURIComponent(grant.agent_session_id), { method: 'DELETE' });
-          await refresh();
+          const result = await prove(url + '/' + encodeURIComponent(grant.agent_session_id), { method: 'DELETE' },
+            `Revoke access for ${label} through "${profile}".`);
+          if (!result) return;
+          data.grants = data.grants.filter(item => item.agent_session_id !== grant.agent_session_id);
+          render();
           status.textContent = 'Access revoked.';
         } catch (error) {
           status.textContent = error.message;
+        } finally {
           revoke.disabled = false;
         }
       };
@@ -86,31 +97,35 @@ function openSessionGrants(profile) {
     if (!hosts.length) { status.textContent = 'Enter an IP address.'; return; }
     const body = JSON.stringify({ agent_session_id: chats.value, hosts });
     const label = chats.selectedOptions[0].textContent;
-    // A native modal sits above the dashboard's passcode window. Hide it
-    // while the shared prompt is active and bring it back with the result.
-    dialog.close();
     try {
-      const result = await window.humanProofFetch(url, { method: 'POST', body }, {
-        title: 'Allow a chat',
-        description: `Allow ${label} to operate ${hosts.join(', ')} through "${profile}" for up to 4 hours.`,
-      });
-      if (result === null) return;
-      if (!result.ok) throw new Error(result.body.message || result.body.error || 'Could not allow the chat.');
+      const result = await prove(url, { method: 'POST', body },
+        `Allow ${label} to operate ${hosts.join(', ')} through "${profile}" for up to 4 hours.`);
+      if (!result) return;
       hostsInput.value = '';
-      await refresh();
+      data.grants = data.grants.filter(item => item.agent_session_id !== result.grant.agent_session_id);
+      data.grants.push(result.grant);
+      render();
       status.textContent = 'Chat access granted.';
     } catch (error) {
       status.textContent = error.message;
-    } finally {
-      if (dialog.isConnected) dialog.showModal();
     }
   };
   const close = () => dialog.remove();
   dialog.querySelector('[data-close]').onclick = close;
   dialog.addEventListener('cancel', close);
   document.body.append(dialog);
-  dialog.showModal();
-  refresh().catch(error => { status.textContent = error.message; });
+  prove(url + '/list', { method: 'POST' }, `View manual chats and live grants for "${profile}".`)
+    .then(result => {
+      if (!result) { close(); return; }
+      data = result;
+      render();
+      dialog.showModal();
+    })
+    .catch(error => {
+      if (!dialog.isConnected) return;
+      status.textContent = error.message;
+      dialog.showModal();
+    });
 }
 
 window.bpSessionGrantButton = sessionGrantButton;

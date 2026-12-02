@@ -19,7 +19,7 @@ const browser = await chromium.launch({ headless: true });
 try {
   for (const width of [1280, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 844 } });
-    const writes = [];
+    const requests = [];
     const grant = { ...chat, profile: 'main', hosts: addresses, expires_at: Date.now() / 1000 + 1000 };
     let grants = [];
     await page.route('**/*', route => {
@@ -39,14 +39,17 @@ try {
       if (path === '/api/browser/profiles') return json({ profiles: [{ name: 'main', in_use_by: 'pane-one' }] });
       if (path === '/api/browser/agent-read') return json({ profiles: {}, unattended_operate_enabled: false });
       if (path === '/api/browser/stream') return route.fulfill({ contentType: 'text/event-stream', body: ': ping\n\n' });
-      if (path === profilePath && req.method() === 'GET') return json({ chats: [chat], grants });
+      if (path === profilePath + '/list' && req.method() === 'POST') {
+        requests.push({ action: 'list', body: req.postDataJSON() });
+        return json({ chats: [chat], grants });
+      }
       if (path === profilePath && req.method() === 'POST') {
-        writes.push({ method: 'POST', body: req.postDataJSON() });
+        requests.push({ action: 'allow', body: req.postDataJSON() });
         grants = [grant];
         return json({ ok: true, grant });
       }
       if (path === profilePath + '/manual-one' && req.method() === 'DELETE') {
-        writes.push({ method: 'DELETE', body: req.postData() });
+        requests.push({ action: 'revoke', body: req.postDataJSON() });
         grants = [];
         return json({ ok: true });
       }
@@ -69,25 +72,32 @@ try {
     }
     await page.getByRole('button', { name: 'Allow a chat', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: 'Allow a chat' });
+    const proof = page.locator('[data-modal-id^="__human-proof-"]');
+    async function confirmProof(message, expectedCount) {
+      await proof.waitFor({ state: 'visible' });
+      assert.equal(requests.length, expectedCount);
+      assert.match(await proof.innerText(), message);
+      await proof.locator('input[id^="hp-passcode-"]').fill('test-passcode');
+      await proof.getByRole('button', { name: 'Confirm', exact: true }).click();
+    }
+    assert.equal(await dialog.isVisible(), false);
+    await confirmProof(/View manual chats and live grants/, 0);
     await dialog.getByLabel('Manual chat').selectOption({ label: 'Dave (Incognito) · mc · manual-one' });
     await dialog.getByLabel('IP addresses, separated by commas').fill(addresses.join(', '));
     await dialog.getByRole('button', { name: 'Allow', exact: true }).click();
 
-    const proof = page.locator('[data-modal-id^="__human-proof-"]');
-    await proof.waitFor({ state: 'visible' });
-    assert.equal(writes.length, 0, 'must ask for proof before the POST');
-    assert.match(await proof.innerText(), /192\.168\.86\.1.*fd12:3456::1.*main/);
-    await proof.locator('input[id^="hp-passcode-"]').fill('test-passcode');
-    await proof.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await confirmProof(/192\.168\.86\.1.*fd12:3456::1.*main/, 1);
     await dialog.getByText('Chat access granted.').waitFor();
-    assert.deepEqual(writes, [{ method: 'POST', body: {
-      agent_session_id: 'manual-one', hosts: addresses, passcode: 'test-passcode',
-    }}]);
+    assert.deepEqual(requests, [
+      { action: 'list', body: { passcode: 'test-passcode' } },
+      { action: 'allow', body: { agent_session_id: 'manual-one', hosts: addresses, passcode: 'test-passcode' } },
+    ]);
     assert.match(await dialog.getByRole('list', { name: 'Live grants' }).innerText(), /Dave.*192\.168\.86\.1/);
     await dialog.getByRole('button', { name: /^Revoke access for Dave \(Incognito\)/ }).click();
+    await confirmProof(/Revoke access for Dave/, 2);
     await dialog.getByText('Access revoked.').waitFor();
     assert.equal(await dialog.getByRole('listitem').count(), 0);
-    assert.deepEqual(writes[1], { method: 'DELETE', body: null });
+    assert.deepEqual(requests[2], { action: 'revoke', body: { passcode: 'test-passcode' } });
     assert.equal(await proof.count(), 0);
     await page.close();
     console.log(`PASS browser session grant (${width}px): profile control, passcode, grant list and revoke`);

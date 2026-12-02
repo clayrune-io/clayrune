@@ -204,3 +204,11 @@ def revoke(session_id: str, profile: str | None = None) -> bool:
         for key in keys:
             del _grants[key]
         return bool(keys)
+
+
+def revoke_profile(profile: str) -> None:
+    profile = profile.strip().lower()
+    with browser_operate.lock:
+        for key in tuple(_grants):
+            if key[1] == profile:
+                del _grants[key]

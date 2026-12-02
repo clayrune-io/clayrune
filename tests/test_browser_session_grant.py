@@ -10,12 +10,15 @@ import pytest
 from flask import Flask, request
 
 from mc import browser_agent_tabs, browser_operate, browser_operate_auth
+from mc import browser_cdp_requests as cdp
 from mc import browser_page_controls as controls, browser_session_grant as grants
 from mc import caller_attribution, state
 from mc.blueprints import browser_act_routes, browser_routes as br, browser_session_grant_routes, local_auth
+from mc.blueprints import browser_screenshot_routes
 from mc.browser_control_lease import DocumentGuard
 
 ENDPOINT = '/api/browser/profiles/main/session-grants'
+LIST_ENDPOINT = ENDPOINT + '/list'
 PASSCODE = 'fixture-passcode'
 HUMAN = {'Origin': 'http://localhost:5199'}
 ROUTER = '192.168.86.1'
@@ -36,6 +39,7 @@ def env(monkeypatch, tmp_path):
     local_auth._local_auth_set_passcode(PASSCODE)
     monkeypatch.setattr(grants, '_grants', {})
     manual = {'trigger_type': 'manual', 'status': 'running', 'project_id': 'mc',
+              'proc': Mock(pid=4000, poll=Mock(return_value=None)),
               'character': {'agent_name': 'Dave'}, 'incognito': True, 'task': 'private prompt'}
     sessions = {'manual': manual, 'other': dict(manual)}
     pane = {'session_id': 'pane', 'status': 'running', 'profile': 'main',
@@ -53,17 +57,22 @@ def env(monkeypatch, tmp_path):
     def attribution(*args, **kwargs):
         owner = request.headers.get('X-Test-Caller')
         if owner:
-            return caller_attribution.Attribution(caller_attribution.ATTRIBUTED, session_id=owner)
+            proc = state.agent_sessions.get(owner, {}).get('proc')
+            return caller_attribution.Attribution(caller_attribution.ATTRIBUTED,
+                                                  session_id=owner, pid=getattr(proc, 'pid', None))
         return caller_attribution.Attribution(caller_attribution.UNATTRIBUTED)
 
+    real_attribution = caller_attribution.request_attribution
     monkeypatch.setattr(caller_attribution, 'request_attribution', attribution)
     app = Flask(__name__)
     app.register_blueprint(browser_session_grant_routes.bp)
     app.register_blueprint(browser_act_routes.bp)
+    app.register_blueprint(browser_screenshot_routes.bp)
     app.register_blueprint(br.bp)
     with patch.dict(state.agent_sessions, sessions, clear=True):
         yield SimpleNamespace(client=app.test_client(), pane=pane,
-                              sessions=state.agent_sessions, local=locals_)
+                              sessions=state.agent_sessions, local=locals_,
+                              real_attribution=real_attribution)
     browser_operate.revoke_all()
 
 
@@ -78,6 +87,14 @@ def _act(env, url, *, owner='manual', sid='pane'):
     return env.client.post('/api/browser/act', headers={'X-Test-Caller': owner}, json={
         'session_id': sid, 'action': 'navigate', 'url': url, 'agent_session_id': 'manual',
     })
+
+
+def _list(env, headers=HUMAN, passcode=PASSCODE):
+    return env.client.post(LIST_ENDPOINT, headers=headers, json={'passcode': passcode})
+
+
+def _revoke(env, headers=HUMAN, passcode=PASSCODE):
+    return env.client.delete(ENDPOINT + '/manual', headers=headers, json={'passcode': passcode})
 
 
 @pytest.mark.parametrize('host', [
@@ -101,7 +118,7 @@ def test_refused_hosts_do_not_spend_a_passcode_guess(env, host):
 ])
 def test_only_manual_chats_are_listed_and_grantable(env, trigger, status):
     env.sessions['candidate'] = {'trigger_type': trigger, 'status': status}
-    metadata = env.client.get(ENDPOINT, headers=HUMAN).json
+    metadata = _list(env).json
     assert {chat['agent_session_id'] for chat in metadata['chats']} == {'manual', 'other'}
     assert metadata['chats'][0]['name'] == 'Dave'
     assert 'private prompt' not in str(metadata)
@@ -115,7 +132,7 @@ def test_manual_chats_can_be_approved_between_turns(env, status):
     env.sessions['manual'].update(status=status, last_output_time=20)
     env.sessions['other'].update(status='running', last_output_time=30, incognito=False)
     env.sessions['third'] = dict(env.sessions['other'], last_output_time=10)
-    metadata = env.client.get(ENDPOINT, headers=HUMAN).json
+    metadata = _list(env).json
     assert [chat['agent_session_id'] for chat in metadata['chats']] == ['other', 'manual', 'third']
     assert metadata['chats'][1] == {
         'agent_session_id': 'manual', 'project_id': 'mc', 'name': 'Dave', 'incognito': True,
@@ -128,19 +145,32 @@ def test_manual_chats_can_be_approved_between_turns(env, status):
 def test_dashboard_proof_metadata_and_revoke(env):
     caller = {**HUMAN, 'X-Test-Caller': 'manual'}
     assert _approve(env, headers=caller).json['error'] == 'human_only'
-    assert env.client.get(ENDPOINT, headers=caller).status_code == 403
+    assert _list(env, headers=caller).status_code == 403
     assert _approve(env, passcode='wrong').json['error'] == 'bad_passcode'
     approved = _approve(env, hosts=[ROUTER, '[FD12:3456:0::1]', ROUTER])
     assert approved.status_code == 201
     grant = approved.json['grant']
     assert grant['hosts'] == [ROUTER, IPV6_ROUTER]
     assert set(grant) == {'agent_session_id', 'profile', 'hosts', 'expires_at'}
-    assert env.client.get(ENDPOINT, headers=HUMAN).json['grants'] == [grant]
+    assert _list(env).json['grants'] == [grant]
     assert grants.find('manual', 'other-profile') is None
     assert grants.find('other', 'main') is None
-    assert env.client.delete(ENDPOINT + '/manual', headers=caller).status_code == 403
-    assert env.client.delete(ENDPOINT + '/manual', headers=HUMAN).json == {'ok': True}
+    assert _revoke(env, headers=caller).status_code == 403
+    assert _revoke(env).json == {'ok': True}
     assert grants.find('manual', 'main') is None
+
+
+def test_unresolved_dashboard_caller_needs_proof_to_list_or_revoke(env, monkeypatch):
+    grant = grants.issue('manual', 'main', [ROUTER])
+    monkeypatch.setattr(caller_attribution, 'request_attribution', lambda *_:
+                        caller_attribution.Attribution(caller_attribution.UNAVAILABLE))
+    denied = _list(env, passcode='wrong')
+    assert denied.status_code == 403 and denied.json == {'error': 'bad_passcode'}
+    assert env.client.get(ENDPOINT, headers=HUMAN).status_code == 405
+    assert _revoke(env, passcode='wrong').status_code == 403
+    assert grant.current()
+    for sid in ('manual', 'absent'):
+        assert _approve(env, sid=sid, passcode='wrong').json == {'error': 'bad_passcode'}
 
 
 def test_grant_expiry_and_new_approval(env, monkeypatch):
@@ -300,7 +330,7 @@ def test_http_uses_the_chat_lease_with_operate_off(env, frames, monkeypatch):
     browser_operate.set_enabled(True)
     browser_operate.set_domains('main', ['allowed.test'])
     assert _act(env, url, owner='dispatch').status_code == 400
-    env.client.delete(ENDPOINT + '/manual', headers=HUMAN)
+    assert _revoke(env).status_code == 200
     assert _act(env, url, sid=sid).json['error'] == 'lease_ended'
     assert not tab.control.alive()
 
@@ -319,7 +349,7 @@ def test_http_grant_survives_a_completed_turn(env, frames):
     tab_id = first.json['session_id']
 
     session['status'] = 'completed'
-    assert env.client.get(ENDPOINT, headers=HUMAN).json['grants'] == [approved.json['grant']]
+    assert _list(env).json['grants'] == [approved.json['grant']]
     session['status'] = 'running'
     resumed = _act(env, url, sid=tab_id)
     assert resumed.status_code == 200, resumed.json
@@ -340,7 +370,7 @@ def test_embedded_and_document_requests_share_the_lease_policy(env, frames):
     assert _approve(env).status_code == 201
     sid = _act(env, f'http://{ROUTER}/').json['session_id']
     lease = browser_agent_tabs.get_tab(sid).control
-    access = controls.PageAccess(True, 'act', 'manual', attended=True)
+    access = controls.PageAccess(True, 'act', 'manual', attended=True, chat_cli=True)
     access.bind(env.pane)
     assert access.guarded and not access.unattended
     access.check_embedded(f'http://{ROUTER}/frame')
@@ -363,3 +393,104 @@ def test_embedded_and_document_requests_share_the_lease_policy(env, frames):
     policy = _document_policy((), lease.literal_hosts())
     assert f'http://{ROUTER}:*' in policy and f'https://[{IPV6_ROUTER}]:*' in policy
     assert '*.' not in policy
+
+
+def test_chat_grant_accepts_cli_root_and_refuses_job_root(env, frames, monkeypatch):
+    from tests.test_caller_attribution import FakePsutil, _conn
+
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    env.sessions['other']['proc'] = None
+    cli_pid = env.sessions['manual']['proc'].pid
+    job_pid = 5000
+    job = {'session_id': 'manual', 'type': 'agent_job', 'proc': Mock(poll=Mock(return_value=None))}
+    ps = FakePsutil(conns=[_conn(51001, 5199, 4100), _conn(51002, 5199, 5100)],
+                    parents={4100: [cli_pid, 1], 5100: [job_pid, 1]})
+    ps.net_if_addrs = psutil.net_if_addrs
+    monkeypatch.setattr(caller_attribution, '_load_psutil', lambda: ps)
+    grants.issue('manual', 'main', [ROUTER])
+
+    def navigate(port, sid):
+        return env.client.post('/api/browser/act', json={
+            'session_id': sid, 'action': 'navigate', 'url': f'http://{ROUTER}/',
+        }, environ_overrides={'REMOTE_PORT': str(port), 'SERVER_PORT': '5199'})
+
+    with patch.dict(state.tracked_processes, {job_pid: job}, clear=True):
+        owner_call = navigate(51001, 'pane')
+        assert owner_call.status_code == 200, owner_call.json
+        tab_id = owner_call.json['session_id']
+        before = list(frames)
+        assert navigate(51002, 'pane').status_code == 403
+        denied = navigate(51002, tab_id)
+        assert denied.status_code == 403 and denied.json['error'] == 'chat_cli_required'
+        assert frames == before
+        stop = env.client.post('/api/browser/stop', json={'session_id': tab_id},
+                               environ_overrides={'REMOTE_PORT': '51002', 'SERVER_PORT': '5199'})
+        assert stop.status_code == 403
+        assert browser_agent_tabs.get_tab(tab_id).control.alive()
+
+
+@pytest.mark.parametrize(('path', 'payload'), [
+    ('screenshot', {}),
+    ('act', {'action': 'click', 'selector': 'button', 'document_id': 'loaded'}),
+])
+def test_visible_control_tab_remains_owner_bound(env, frames, path, payload):
+    grants.issue('manual', 'main', [ROUTER])
+    owner_call = _act(env, f'http://{ROUTER}/')
+    assert owner_call.status_code == 200, owner_call.json
+    tab = browser_agent_tabs.get_tab(owner_call.json['session_id'])
+    env.pane['active_target_id'] = tab.target_id
+    env.pane['tabs'][tab.target_id]['agent_control'] = True
+    if path == 'act':
+        payload = {**payload, 'target_id': tab.target_id}
+    before = list(frames)
+    denied = env.client.post('/api/browser/' + path, headers={'X-Test-Caller': 'other'},
+                             json={'session_id': 'pane', **payload})
+    assert denied.status_code == 403 and denied.json['error'] == 'control_lease_required'
+    assert frames == before
+    if path == 'act':
+        owned = env.client.post('/api/browser/act', headers={'X-Test-Caller': 'manual'},
+                                json={'session_id': 'pane', **payload})
+        assert owned.status_code == 200, owned.json
+
+
+@pytest.mark.parametrize('method', ['Input.dispatchMouseEvent', 'Runtime.evaluate'])
+def test_queued_input_rechecks_the_page_address_at_send(env, method):
+    grant = grants.issue('manual', 'main', [ROUTER])
+    tab = browser_agent_tabs.control_tab(env.pane, 'manual', grant)
+    env.pane['tabs']['leased'] = {'session_id': 'cdp-session', 'loader_id': 'doc', 'url': f'http://{ROUTER}/'}
+    reader = cdp.ReaderRequests(env.pane, Mock(), Mock())
+    send = Mock(return_value=1)
+    allowed = cdp._Request('leased', method, {}, cdp.monotonic() + 8, False,
+                           document_id='doc', lease=tab.control)
+    blocked = cdp._Request('leased', method, {}, cdp.monotonic() + 8, False,
+                           document_id='doc', lease=tab.control)
+    reader.dispatch(allowed, send)
+    assert 1 in reader.pending
+    env.local.append(ROUTER)
+    reader.dispatch(blocked, send)
+    with pytest.raises(cdp.AddressBlocked):
+        blocked.reply.result()
+    send.assert_called_once()
+
+
+def test_forgetting_a_profile_clears_its_chat_grants(env, tmp_path, monkeypatch):
+    from mc import browser_agent_read
+
+    monkeypatch.setattr(br, '_named_profiles_root', lambda: str(tmp_path))
+    monkeypatch.setattr(br, '_profile_dir_locked', lambda _: False)
+    env.pane['status'] = 'stopped'
+    directory = tmp_path / 'main'
+    directory.mkdir()
+    grant = grants.issue('manual', 'main', [ROUTER])
+    second = grants.issue('other', 'main', [ROUTER])
+    unaffected = grants.issue('manual', 'secondary', [ROUTER])
+    browser_agent_read.set_policy('main', True, ['allowed.test'])
+
+    forgotten = env.client.delete('/api/browser/profiles/Main', headers=HUMAN)
+    assert forgotten.status_code == 200, forgotten.json
+    assert not directory.exists()
+    directory.mkdir()
+    assert not grant.current() and not second.current()
+    assert grants.list_live('main') == []
+    assert unaffected.current()
+    assert not browser_agent_read.get_policy('main')['enabled']

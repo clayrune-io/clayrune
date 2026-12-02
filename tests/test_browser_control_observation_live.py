@@ -11,7 +11,7 @@ from test_browser_control_lease_live import _identity, _wait, controls, pane, si
 def _manual(pane, monkeypatch):
     client, session = pane
     browser_operate.set_enabled(False)
-    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (False, 'manual', 'observation-test'))
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (False, 'manual', 'observation-test'))
 
     def post(route, **data):
         return client.post('/api/browser/' + route, json={'session_id': session['session_id'], **data},

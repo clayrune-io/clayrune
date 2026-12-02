@@ -93,18 +93,21 @@ or IPv6 address must pass approval, frame and intercepted request checks.
 The checks refuse loopback, unspecified, link-local and the server's
 interface addresses and apply the Clayrune origin block. HTTP and HTTPS
 are supported. DNS names are deferred. The grant survives turn status
-changes and is available to the verified owner. It expires in four hours
-and ends on revocation, session removal or replacement, a change away from
-the manual trigger, or server restart. The lease closes when it loses
-authority.
+changes and is available to the owning chat's CLI process tree. Viewing,
+approving and revoking grants require the dashboard passcode. A grant expires
+in four hours and ends on revocation, session removal or replacement, a change
+away from the manual trigger, profile removal, or server restart. The lease
+closes when it loses authority.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same
 profile and cookies. Closing the tab, revoking or changing its operate domains,
 turning Operate off, or leaving it idle for two minutes ends the lease. A lease
-keeps ownership of detached tabs until Chromium reports destruction. The reader
-rechecks each queued command before dispatch. Disable and file publication use
-the same lock. Commands already sent to Chromium can finish.
+keeps ownership of detached tabs until Chromium reports destruction. The agent
+control routes require a lease connection to use a leased target even when it
+is visible in the dashboard. The reader rechecks each queued command before
+dispatch and rechecks the page IP for input on chat-granted tabs. Disable and
+file publication use the same lock. Commands already sent to Chromium can finish.
 
 Unattended actions use a selector or element reference. Native key, hover,
 coordinate-click and custom-control typing requests are refused because their

@@ -4073,13 +4073,15 @@ def browser_profile_delete(name):
     if _profile_dir_locked(path):
         return jsonify({'error': f"profile '{name}' is open in another browser"}), 409
     freed = _dir_size(path)
-    try:
-        shutil.rmtree(path)
-    except OSError as exc:
-        print(f"[browser] could not forget profile '{name}': {exc}", flush=True)
-        return jsonify({'error': f"could not remove saved profile '{name}'"}), 500
-    from mc import browser_agent_read
-    browser_agent_read.clear_policy(name)
+    from mc import browser_agent_read, browser_operate, browser_session_grant
+    with browser_operate.lock:
+        try:
+            shutil.rmtree(path)
+        except OSError as exc:
+            print(f"[browser] could not forget profile '{name}': {exc}", flush=True)
+            return jsonify({'error': f"could not remove saved profile '{name}'"}), 500
+        browser_session_grant.revoke_profile(name)
+        browser_agent_read.clear_policy(name)
     print(f"[browser] forgot profile '{name}' "
           f"({freed // (1024 * 1024)} MB, signed out)", flush=True)
     return jsonify({'ok': True, 'forgotten': name})

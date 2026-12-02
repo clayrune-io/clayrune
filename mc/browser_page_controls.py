@@ -34,9 +34,10 @@ class PageConnection(Protocol):
 class PageAccess:
     """Grant and audit context derived from the selected pane, never the body."""
     def __init__(self, unattended: bool, operation: str, owner: str | None = None,
-                 *, attended: bool = False):
+                 *, attended: bool = False, chat_cli: bool = False):
         self.unattended = unattended
         self.attended = attended
+        self.chat_cli = chat_cli
         self.owner = owner
         self.action = operation
         self.sid = '-'
@@ -70,10 +71,12 @@ class PageAccess:
         if isinstance(tab_grant, browser_session_grant.SessionGrant):
             if not self.attended:
                 raise LeaseEnded('the browser chat grant ended')
+            if not self.chat_cli:
+                raise PageError('chat_cli_required', 'This grant requires the owning chat process.', 403)
             self.grant = tab_grant
             if not tab_grant.current():
                 raise LeaseEnded('the browser chat grant ended')
-        elif tab_grant is None and self.attended and self.owner and self.profile:
+        elif tab_grant is None and self.chat_cli and self.owner and self.profile:
             self.grant = browser_session_grant.find(self.owner, self.profile)
         if self.session_grant is not None:
             if not browser_route_access.pane_uses_pipe(pane):
@@ -204,6 +207,8 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
         return exc
     if isinstance(exc, browser_cdp_requests.DocumentChanged):
         return stale_observation()
+    if isinstance(exc, browser_cdp_requests.AddressBlocked):
+        return PageError('domain_not_allowed', str(exc), 403)
     if isinstance(exc, TargetChanged):
         return PageError('target_changed', str(exc), 409)
     if isinstance(exc, browser_agent_tabs.LeaseUnavailable):
@@ -240,6 +245,10 @@ def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConne
         if tab is not None and expected is None:
             raise PageError('target_not_ready', 'the requested agent tab is still opening', 409)
         access.target_id = visible_target(pane, expected)
+        disposition = pane.get('page_disposition', {}).get(access.target_id)
+        if (disposition in ('agent-control', 'agent-popup')
+                or pane.get('tabs', {}).get(access.target_id, {}).get('agent_control')):
+            raise PageError('control_lease_required', 'An agent control tab requires its owning chat or session.', 403)
         yield PanePage(pane, access.target_id), pane
 
 
@@ -324,7 +333,9 @@ def page_endpoint(operation: str):
     def decorate(fn):
         @wraps(fn)
         def run():
-            unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes)
+            att = browser_route_access.attribution()
+            unattended, _, owner = classify_caller(
+                request, state.agent_sessions, state.tracked_processes, attribution=att)
             attended = not unattended and bool(owner)
             data = request.get_json(silent=True)
             navigating = operation == 'act' and isinstance(data, dict) and data.get('action') == 'navigate'
@@ -333,7 +344,8 @@ def page_endpoint(operation: str):
                 tab = browser_agent_tabs.get_tab(sid) if isinstance(sid, str) and sid.startswith('agent-tab-') else None
                 if navigating or (tab and tab.control):
                     unattended = True
-            access = PageAccess(unattended, operation, owner, attended=attended)
+            access = PageAccess(unattended, operation, owner, attended=attended,
+                                chat_cli=attended and browser_route_access.chat_cli_caller(att))
             outcome = 'ok'
             try:
                 if unattended and not attended and not browser_operate.enabled():

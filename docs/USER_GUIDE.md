@@ -1787,14 +1787,15 @@ and any resulting selection change made by the page.
 
 To let a manual chat open a router or another device by IP, open
 the browser pane menu and select **Allow a chat** on the named profile's
-row. Pick the chat by name. The list shows the most recently active chats
-first and marks Incognito chats. Enter one or more IPv4 or IPv6 addresses
-separated by commas and confirm with your dashboard passcode. The chat works
+row. Confirm your dashboard passcode to open the picker and choose the chat by
+name. The list shows the most recently active chats first and marks Incognito
+chats. Enter one or more comma-separated IPv4 or IPv6 addresses and confirm
+with your dashboard passcode. The chat works
 in an **Agent** tab using that profile. HTTP and HTTPS are available for the
 exact addresses you enter. You can grant access between turns, and it persists
-across turns. Access ends after four hours, when the chat is removed, or when
-Clayrune restarts. Open **Allow a chat** again to see granted addresses and
-select **Revoke** without re-entering your passcode.
+across turns. Access ends after four hours, when the chat or profile is removed,
+or when Clayrune restarts. To end access immediately, open **Allow a chat**,
+select **Revoke** next to the grant and confirm your dashboard passcode.
 
 **Unattended browser operate** starts off. Search for it in Settings to open
 **Floor defaults**. Turning it on requires your dashboard passcode and

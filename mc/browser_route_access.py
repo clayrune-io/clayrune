@@ -19,6 +19,21 @@ def attribution() -> caller_attribution.Attribution:
     return g.browser_attribution
 
 
+def chat_cli_caller(att: caller_attribution.Attribution) -> bool:
+    """Require the chat's live CLI root for manual IP grants."""
+    if att.status != caller_attribution.ATTRIBUTED or att.pid is None:
+        return False
+    if state.tracked_processes.get(att.pid, {}).get('type') == 'agent_job':
+        return False
+    proc = state.agent_sessions.get(att.session_id, {}).get('proc')
+    if getattr(proc, 'pid', None) != att.pid:
+        return False
+    try:
+        return proc.poll() is None
+    except (OSError, ValueError):
+        return False
+
+
 def refuse_dashboard(action: str):
     status = attribution().status
     if status == caller_attribution.ATTRIBUTED:
@@ -92,7 +107,8 @@ def managed_launch(data: dict, url: str):
         return refuse_dashboard('launch a browser pane')
     unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes, attribution=att)
     attended = not unattended and bool(owner)
-    access = PageAccess(True, 'launch', owner, attended=attended)
+    access = PageAccess(True, 'launch', owner, attended=attended,
+                        chat_cli=attended and chat_cli_caller(att))
     outcome = 'ok'
     try:
         if not attended and not browser_operate.enabled():
@@ -126,12 +142,13 @@ def managed_launch(data: dict, url: str):
 
 def refuse_stop(data: dict):
     """A managed caller may release only its own lease through Stop."""
-    from mc import browser_agent_tabs
+    from mc import browser_agent_tabs, browser_session_grant
 
     att = attribution()
     sid = data.get('session_id')
     if att.status == caller_attribution.ATTRIBUTED and isinstance(sid, str):
         tab = browser_agent_tabs.get_tab(sid)
         if tab is not None and tab.control and att.session_id and tab.owner == att.session_id:
-            return None
+            if not isinstance(tab.control.grant, browser_session_grant.SessionGrant) or chat_cli_caller(att):
+                return None
     return refuse_dashboard('stop the browser pane')
