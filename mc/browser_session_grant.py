@@ -3,10 +3,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from ipaddress import IPv4Address, IPv6Address, ip_address
+from pathlib import Path
 from socket import AF_INET, AF_INET6
 from time import monotonic, time
 from typing import Any
 from urllib.parse import urlsplit
+from uuid import uuid4
 
 from mc import browser_operate, caller_attribution, state
 from mc.core import _log
@@ -135,6 +137,34 @@ def chat_metadata() -> list[dict[str, str | bool]]:
     ]
 
 
+def _profile_generation(profile: str, *, create: bool = False) -> tuple[int, int, bytes] | None:
+    from mc.blueprints.browser_routes import _profile_dir
+
+    path = _profile_dir(profile)
+    if not path:
+        return None
+    directory = Path(path)
+    marker = directory / '.clayrune-chat-grant-generation'
+    try:
+        before = directory.stat()
+        if create:
+            try:
+                with marker.open('xb') as handle:
+                    handle.write(uuid4().bytes)
+            except FileExistsError:
+                pass  # Reuse the generation shared by grants to this profile.
+        with marker.open('rb') as handle:
+            generation = handle.read(17)
+        after = directory.stat()
+        if len(generation) == 16 and (before.st_dev, before.st_ino) == (after.st_dev, after.st_ino):
+            return after.st_dev, after.st_ino, generation
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except OSError as exc:
+        _log(f'[browser] session grant could not verify profile {profile}: {exc}', flush=True)
+    return None
+
+
 @dataclass(frozen=True, eq=False)
 class SessionGrant:
     agent_session_id: str
@@ -143,11 +173,12 @@ class SessionGrant:
     expires_at: float
     _deadline: float = field(repr=False)
     _session: dict[str, Any] = field(repr=False)
+    _generation: tuple[int, int, bytes] = field(repr=False)
 
     def _live(self) -> bool:
         session = state.agent_sessions.get(self.agent_session_id)
         return (monotonic() < self._deadline and session is self._session
-                and _manual(self._session))
+                and _manual(self._session) and _profile_generation(self.profile) == self._generation)
 
     def current(self) -> bool:
         with browser_operate.lock:
@@ -179,8 +210,12 @@ def issue(session_id: str, profile: str, values: Any) -> SessionGrant:
         session = state.agent_sessions.get(session_id, {})
         if not _manual(session):
             raise ValueError('Choose a manual chat.')
-        grant = SessionGrant(session_id, profile, validate_hosts(values), time() + TTL_SECONDS,
-                             monotonic() + TTL_SECONDS, session)
+        hosts = validate_hosts(values)
+        generation = _profile_generation(profile, create=True)
+        if generation is None:
+            raise ValueError('Could not verify the saved browser profile.')
+        grant = SessionGrant(session_id, profile, hosts, time() + TTL_SECONDS,
+                             monotonic() + TTL_SECONDS, session, generation)
         _grants[(session_id, profile)] = grant
         return grant
 

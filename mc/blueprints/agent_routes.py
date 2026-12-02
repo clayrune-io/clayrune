@@ -1983,10 +1983,10 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     agent's command was written for -- a POSIX `sleep 90; echo done` failed
     in 0.03s with "'sleep' is not recognized".
     """
-    if job_data is None:
-        caller = _caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
-        if caller.status == _caller_attribution.ATTRIBUTED and caller.session_id != session_id:
-            return jsonify({'error': 'a managed caller can only start jobs for its own session'}), 403
+    caller = (_caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
+              if job_data is None else None)
+    if caller and caller.status == _caller_attribution.ATTRIBUTED and caller.session_id != session_id:
+        return jsonify({'error': 'a managed caller can only start jobs for its own session'}), 403
     p = load_project(project_id)
     if not p:
         return jsonify({'error': 'project not found'}), 404
@@ -1996,6 +1996,9 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
         sess = agent_sessions.get(session_id)
         if not sess or sess.get('project_id') != project_id:
             return jsonify({'error': 'session not found'}), 404
+        if (caller and caller.status == _caller_attribution.UNAVAILABLE
+                and sess.get('trigger_type') == 'manual'):
+            return jsonify({'error': 'Could not verify the caller for this manual chat.'}), 403
         if sess.get('incognito'):
             return jsonify({'error': 'incognito sessions cannot receive job '
                             'completion delivery'}), 400

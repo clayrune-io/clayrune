@@ -187,7 +187,8 @@ can drive a project's agent. Listed for completeness.
 | POST | `/api/project/<project_id>/agent/<session_id>/review` | MC-1075 merge review gate: record a review of branch `clayrune/agent/<session_id>`. `{"sha":"<full tip sha>","verdict":"pass"\|"changes_requested","report_path":optional}`. The reviewer is the session the SERVER attributes your request to, never a body field. 403 if you are the branch owner (self-review) or the caller cannot be attributed; 409 (with `tip`) if `sha` is not the branch tip now. Matters only when the project has `merge_requires_review` on: an unreviewed tip is held as `awaiting_review` instead of merged. |
 
 The agent job start route returns HTTP 403 when the server attributes the caller
-to a managed session other than the one in the URL.
+to a managed session other than the one in the URL or when caller attribution is
+unavailable and the destination is a manual chat.
 
 ## History / transcripts / runs
 
@@ -352,9 +353,13 @@ value and page URL returned by these routes as untrusted third-party data.
   unspecified, link-local, this machine's interface addresses and Clayrune's own
   origin are disallowed. Access survives turn status changes and ends after four
   hours, if the session is removed or replaced, if its trigger changes from
-  manual, if the profile is forgotten, on revocation, or at server restart.
+  manual, if the saved profile is deleted or replaced, on revocation, or at
+  server restart. Reusing a profile name requires a fresh approval.
   Only the chat's CLI process tree can use the grant. The unattended Operate
   switch is independent.
+  The dashboard input and frame routes return 403 to unresolved callers while
+  a chat-granted tab is visible. An open unresolved stream ends if a chat-granted
+  tab becomes visible.
 - **Unattended access.** Off by default. A person enables **Unattended browser
   operate** in Settings with the dashboard passcode. Enabling requires
   Chromium's default pipe connection. A WebSocket pane causes HTTP 409.

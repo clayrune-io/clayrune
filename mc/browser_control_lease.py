@@ -146,6 +146,8 @@ class DocumentGuard:
                          p.get('waitingForDebugger', False), popup=kind == 'page' and not is_root)
         self._own_frame(target, target.target_id)
         self.targets[target.sid] = self.by_id[target.target_id] = target
+        if kind == 'page' and isinstance(lease.grant, browser_session_grant.SessionGrant):
+            self.pane.setdefault('chat_grant_targets', set()).add(target.target_id)
         if is_root:
             lease.root = target.target_id
         if lease.stopped or (not is_root and not target.waiting):

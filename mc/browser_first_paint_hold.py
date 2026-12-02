@@ -42,12 +42,12 @@ def holding(session):
     return session.get(_KEY) is not None
 
 
-def defer(session, method, params):
+def defer(session, method, params, *, queued=None):
     """True if `method` was queued behind the hold instead of being sent now."""
     hold = session.get(_KEY)
     if hold is None or method != 'Page.navigate':
         return False
-    hold['pending'].append((method, params))
+    hold['pending'].append(queued if queued is not None else (method, params))
     return True
 
 

@@ -96,7 +96,8 @@ are supported. DNS names are deferred. The grant survives turn status
 changes and is available to the owning chat's CLI process tree. Viewing,
 approving and revoking grants require the dashboard passcode. A grant expires
 in four hours and ends on revocation, session removal or replacement, a change
-away from the manual trigger, profile removal, or server restart. The lease
+away from the manual trigger, profile removal or replacement, or server restart.
+Recreating the profile under the same name requires a fresh approval. The lease
 closes when it loses authority.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
@@ -108,6 +109,9 @@ control routes require a lease connection to use a leased target even when it
 is visible in the dashboard. The reader rechecks each queued command before
 dispatch and rechecks the page IP for input on chat-granted tabs. Disable and
 file publication use the same lock. Commands already sent to Chromium can finish.
+The dashboard streams and input require a resolved dashboard caller while a
+chat-granted tab is visible. An unresolved stream closes if such a tab becomes
+visible after the stream opens.
 
 Unattended actions use a selector or element reference. Native key, hover,
 coordinate-click and custom-control typing requests are refused because their

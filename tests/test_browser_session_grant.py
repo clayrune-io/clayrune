@@ -9,10 +9,10 @@ import psutil
 import pytest
 from flask import Flask, request
 
-from mc import browser_agent_tabs, browser_operate, browser_operate_auth
+from mc import browser_agent_tabs, browser_first_paint_hold, browser_operate, browser_operate_auth
 from mc import browser_cdp_requests as cdp
 from mc import browser_page_controls as controls, browser_session_grant as grants
-from mc import caller_attribution, state
+from mc import browser_route_access, browser_stream, caller_attribution, state
 from mc.blueprints import browser_act_routes, browser_routes as br, browser_session_grant_routes, local_auth
 from mc.blueprints import browser_screenshot_routes
 from mc.browser_control_lease import DocumentGuard
@@ -47,7 +47,9 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(state, 'browser_sessions', {'pane': pane})
     monkeypatch.setattr(br, 'browser_sessions', state.browser_sessions)
     monkeypatch.setattr(br, '_own_remote_access_hostname', lambda: 'this-clayrune.invalid')
-    monkeypatch.setattr(br, 'named_profile_exists', lambda name: name == 'main')
+    profiles = tmp_path / 'browser_profiles_named'
+    (profiles / 'main').mkdir(parents=True)
+    monkeypatch.setattr(br, '_named_profiles_root', lambda: str(profiles))
     monkeypatch.setattr(browser_agent_tabs, '_tabs', {})
     locals_ = [OWN_V4, OWN_V6 + '%adapter']
     monkeypatch.setattr(psutil, 'net_if_addrs', lambda: {'test': [
@@ -71,7 +73,7 @@ def env(monkeypatch, tmp_path):
     app.register_blueprint(br.bp)
     with patch.dict(state.agent_sessions, sessions, clear=True):
         yield SimpleNamespace(client=app.test_client(), pane=pane,
-                              sessions=state.agent_sessions, local=locals_,
+                              sessions=state.agent_sessions, local=locals_, profiles=profiles,
                               real_attribution=real_attribution)
     browser_operate.revoke_all()
 
@@ -473,14 +475,13 @@ def test_queued_input_rechecks_the_page_address_at_send(env, method):
     send.assert_called_once()
 
 
-def test_forgetting_a_profile_clears_its_chat_grants(env, tmp_path, monkeypatch):
+def test_forgetting_a_profile_clears_its_chat_grants(env, monkeypatch):
     from mc import browser_agent_read
 
-    monkeypatch.setattr(br, '_named_profiles_root', lambda: str(tmp_path))
     monkeypatch.setattr(br, '_profile_dir_locked', lambda _: False)
     env.pane['status'] = 'stopped'
-    directory = tmp_path / 'main'
-    directory.mkdir()
+    directory = env.profiles / 'main'
+    (env.profiles / 'secondary').mkdir()
     grant = grants.issue('manual', 'main', [ROUTER])
     second = grants.issue('other', 'main', [ROUTER])
     unaffected = grants.issue('manual', 'secondary', [ROUTER])
@@ -494,3 +495,96 @@ def test_forgetting_a_profile_clears_its_chat_grants(env, tmp_path, monkeypatch)
     assert grants.list_live('main') == []
     assert unaffected.current()
     assert not browser_agent_read.get_policy('main')['enabled']
+
+
+@pytest.mark.parametrize('observe_missing', [False, True])
+def test_deleted_profile_keeps_its_grant_ended_when_recreated(env, observe_missing):
+    from mc import desk_oauth_profile
+
+    env.pane['status'] = 'stopped'
+    url = f'http://{ROUTER}/'
+    grant = grants.issue('manual', 'main', [ROUTER])
+    assert grant.current() and grant.allows(url)
+    assert desk_oauth_profile.forget('main')
+    if observe_missing:
+        assert not grant.current() and not grant.allows(url)
+    (env.profiles / 'main').mkdir()
+    assert not grant.current() and not grant.allows(url)
+    assert grants.list_live('main') == []
+    replacement = grants.issue('manual', 'main', [ROUTER])
+    assert replacement.allows(url) and not grant.allows(url)
+
+
+def _visible_chat_grant(env, frames):
+    grants.issue('manual', 'main', [ROUTER])
+    opened = _act(env, f'http://{ROUTER}/')
+    assert opened.status_code == 200, opened.json
+    tab = browser_agent_tabs.get_tab(opened.json['session_id'])
+    DocumentGuard(env.pane, Mock()).attached({'params': {
+        'sessionId': 'cdp-lease', 'targetInfo': {'type': 'page', 'targetId': tab.target_id},
+    }}, tab.control, True)
+    return tab.target_id
+
+
+@pytest.mark.parametrize('route', ['stream', 'frames', 'input'])
+def test_dashboard_requires_resolved_caller_only_on_visible_chat_grant(env, frames, monkeypatch, route):
+    target = _visible_chat_grant(env, frames)
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    payload = {'session_id': 'pane', 'type': 'text', 'text': 'test'}
+
+    def request_route(**kwargs):
+        if route == 'input':
+            return env.client.post('/api/browser/input', json=payload, headers=HUMAN, **kwargs)
+        return env.client.get(f'/api/browser/{route}?session_id=pane', headers=HUMAN, **kwargs)
+
+    env.pane['active_target_id'] = target
+    with patch.dict(state.tracked_processes, clear=True):
+        denied = request_route()
+        assert denied.status_code == 403 and denied.json['error'] == 'caller_unknown'
+        assert env.pane['cmd_queue'].empty()
+        dashboard = request_route(environ_overrides={'REMOTE_ADDR': '192.0.2.9'})
+        assert dashboard.status_code == 200
+        dashboard.close()
+
+        env.pane['active_target_id'] = 'human'
+        allowed = request_route()
+        assert allowed.status_code == 200
+        allowed.close()
+
+
+@pytest.mark.parametrize('route', ['stream', 'frames'])
+@pytest.mark.parametrize('switch_away', [False, True])
+def test_unresolved_open_stream_never_sends_chat_grant_frames(env, frames, monkeypatch, route, switch_away):
+    target = _visible_chat_grant(env, frames)
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    env.pane['active_target_id'] = 'human'
+    with patch.dict(state.tracked_processes, clear=True):
+        response = env.client.get(f'/api/browser/{route}?session_id=pane', headers=HUMAN)
+    assert response.status_code == 200
+    # A captured grant frame remains protected even if tab focus moves before delivery.
+    env.pane.update(active_target_id='human' if switch_away else target,
+                    frame_seq=1, frame=browser_stream.ChatGrantFrame('cHJpdmF0ZQ=='))
+    body = b''.join(response.response)
+    assert b'cHJpdmF0ZQ==' not in body and b'private' not in body
+    response.close()
+
+
+def test_unresolved_dashboard_navigation_is_rechecked_after_first_paint(env, frames, monkeypatch):
+    target = _visible_chat_grant(env, frames)
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    env.pane['active_target_id'] = 'human'
+    url = 'https://example.test/'
+    with patch.dict(state.tracked_processes, clear=True):
+        response = env.client.post('/api/browser/input', headers=HUMAN, json={
+            'session_id': 'pane', 'type': 'navigate', 'url': url,
+        })
+    assert response.status_code == 200
+    queued = env.pane['cmd_queue'].get_nowait()
+    command = browser_route_access.dashboard_command(env.pane, *queued)
+    assert command == ('Page.navigate', {'url': url})
+    browser_first_paint_hold.arm(env.pane, 1, [])
+    assert browser_first_paint_hold.defer(env.pane, *command, queued=queued)
+    env.pane['active_target_id'] = target
+    assert browser_route_access.dashboard_command(env.pane, *queued) is None
+    [deferred] = browser_first_paint_hold.release(env.pane, 2, 'frame')
+    assert browser_route_access.dashboard_command(env.pane, *deferred) is None

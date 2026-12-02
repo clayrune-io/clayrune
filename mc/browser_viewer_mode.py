@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 
 
-def apply_view(session, view, mobile=None):
+def apply_view(session, view, mobile=None, *, put=None):
     # Serialise the whole transition, not only the real-window fit. A phone
     # resize must not interleave its metrics with a desktop takeover.
     from mc.blueprints import browser_routes as br
@@ -21,21 +21,22 @@ def apply_view(session, view, mobile=None):
             br._log(f"[browser] {session.get('session_id')} device mode {previous} -> "
                     f"{'mobile' if is_mobile else 'desktop'} (viewport {view}, "
                     f"reported mobile={mobile})", flush=True)
-        q = session['cmd_queue']
+        if put is None:
+            put = session['cmd_queue'].put
         for cmd in br._device_mode_commands(session, is_mobile, view):
-            q.put(cmd)
+            put(cmd)
         if is_mobile:
             # Below Chromium's window floor, use only matching mobile metrics.
             if previous == 'desktop':
-                q.put(('Page.reload', {}))
+                put(('Page.reload', {}))
             if session.get('status') == 'running' and not session.get('screencast_paused'):
-                q.put(('Page.stopScreencast', {}))
-                q.put(('Page.startScreencast', session['screencast_params']))
+                put(('Page.stopScreencast', {}))
+                put(('Page.startScreencast', session['screencast_params']))
         else:
             # Queuing the clear is insufficient: fitting uses another CDP
             # connection and may measure before the reader drains that queue.
             if previous == 'mobile':
                 br._fit_and_rearm(session, reset_device=True)
-                q.put(('Page.reload', {}))
+                put(('Page.reload', {}))
             else:
                 br._fit_and_rearm(session)

@@ -86,7 +86,11 @@ def max_fps():
     return min(120.0, max(1.0, v))
 
 
-def events(session) -> Iterator[tuple[str, Any, Any]]:
+class ChatGrantFrame(str):
+    """A frame captured from a chat-granted tab, even after the pane switches."""
+
+
+def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     """Yield `(kind, body, b64_jpeg)` for one viewer until the session stops running:
     ('frame', meta dict, b64 JPEG) | ('msg', dict, None) | ('ping', None, None) | ('end', dict, None).
 
@@ -111,7 +115,10 @@ def events(session) -> Iterator[tuple[str, Any, Any]]:
         file_chooser_seq = session.get('file_chooser_seq', 0)
         sent = False
         gate = 0.0
-        if seq != last and session.get('frame'):
+        frame = session.get('frame')
+        if not allow_chat_grant and isinstance(frame, ChatGrantFrame):
+            return
+        if seq != last and frame:
             now = _time.monotonic()
             tokens = min(2.0, tokens + (now - refilled_at) * fps)
             refilled_at = now
@@ -122,7 +129,7 @@ def events(session) -> Iterator[tuple[str, Any, Any]]:
                                  'url': session.get('live_url') or session.get('url'),
                                  'w': session.get('frame_w'),
                                  'h': session.get('frame_h'),
-                                 's': session.get('page_scale')}, session['frame'])
+                                 's': session.get('page_scale')}, frame)
                 sent = True
             else:
                 gate = (_TOKEN_SLACK - tokens) / fps
@@ -162,11 +169,11 @@ def events(session) -> Iterator[tuple[str, Any, Any]]:
     yield ('end', {'status': session['status'], 'error': session.get('error')}, None)
 
 
-def sse_gen(session):
+def sse_gen(session, *, allow_chat_grant=True):
     """The SSE body for one /api/browser/stream connection. Module-level (not a closure in the
     route) so tests can drive it directly: a streaming response only ends when the session
     stops running, which Flask's test client would wait on forever."""
-    for ev in events(session):
+    for ev in events(session, allow_chat_grant=allow_chat_grant):
         kind = ev[0]
         if kind == 'frame':
             # key order is part of the wire format the tests and older panes see
@@ -183,12 +190,12 @@ def _msg(kind, body):
     return struct.pack('>BI', kind, len(body)) + body
 
 
-def bin_gen(session):
+def bin_gen(session, *, allow_chat_grant=True):
     """Binary body for /api/browser/frames: FRAMES_MAGIC, then messages of
     `type:u8 | length:u32be | body`. JSON messages carry what an SSE `data:` would; a frame's
     body is `metaLen:u32be | meta JSON | raw JPEG`."""
     yield FRAMES_MAGIC
-    for kind, body, img in events(session):
+    for kind, body, img in events(session, allow_chat_grant=allow_chat_grant):
         if kind == 'frame':
             meta = json.dumps(body).encode()
             try:

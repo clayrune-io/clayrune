@@ -4,7 +4,7 @@
 
 - **Allow a chat** grants one manual chat access to specific IPv4 or IPv6 addresses on a saved browser profile after passcode confirmation. The picker shows recent chats first and marks Incognito chats.
 - Grants support HTTP and HTTPS and persist between turns. They expire after four hours or when the chat is removed, and can be revoked from the browser pane menu.
-- Viewing and revoking chat grants require dashboard passcode confirmation. Forgetting a browser profile removes its chat grants.
+- Viewing and revoking chat grants require dashboard passcode confirmation. A deleted or replaced browser profile ends its chat grants, even if the same name is reused.
 
 ## [2026-12-01] - Keep browser pane controls tied to the dashboard
 

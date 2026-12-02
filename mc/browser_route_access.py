@@ -40,9 +40,55 @@ def refuse_dashboard(action: str):
         return jsonify({'error': 'human_only',
                         'message': f'Only a person at the Clayrune dashboard can {action}.'}), 403
     if status == caller_attribution.UNAVAILABLE and browser_operate.enabled():
-        return jsonify({'error': 'caller_unknown',
-                        'message': 'The browser dashboard could not resolve the caller.'}), 403
+        return _unknown_dashboard()
     return None
+
+
+def _unknown_dashboard():
+    return jsonify({'error': 'caller_unknown',
+                    'message': 'The browser dashboard could not resolve the caller.'}), 403
+
+
+def chat_grant_visible(pane: dict) -> bool:
+    return pane.get('active_target_id') in pane.get('chat_grant_targets', ())
+
+
+def dashboard_unresolved() -> bool:
+    return attribution().status == caller_attribution.UNAVAILABLE
+
+
+def refuse_unresolved_dashboard(pane: dict):
+    if dashboard_unresolved() and chat_grant_visible(pane):
+        return _unknown_dashboard()
+    return None
+
+
+_UNRESOLVED_INPUT = '_unresolved_dashboard_input'
+
+
+def dashboard_input_put(pane: dict):
+    put = pane['cmd_queue'].put
+    if not dashboard_unresolved():
+        return put
+
+    def enqueue(command):
+        put((_UNRESOLVED_INPUT, {'command': command}))
+
+    return enqueue
+
+
+def dashboard_view(apply_view, pane, view, mobile, put):
+    if not chat_grant_visible(pane):
+        apply_view(pane, view, mobile, put=put)
+
+
+def dashboard_command(pane: dict, method: str, params: dict):
+    if method != _UNRESOLVED_INPUT:
+        return method, params
+    # Tab activation and queued input are processed by the same CDP reader.
+    if chat_grant_visible(pane):
+        return None
+    return params['command']
 
 
 def raw_read_allowed() -> bool:
@@ -66,13 +112,13 @@ def dashboard_only(action: str):
     return decorate
 
 
-def dashboard_stream(body):
-    if attribution().status != caller_attribution.UNAVAILABLE:
-        return body
+def dashboard_stream(generator, pane):
+    if not dashboard_unresolved():
+        return generator(pane)
 
     def while_disabled():
-        for chunk in body:
-            if browser_operate.enabled():
+        for chunk in generator(pane, allow_chat_grant=False):
+            if browser_operate.enabled() or chat_grant_visible(pane):
                 return
             yield chunk
 

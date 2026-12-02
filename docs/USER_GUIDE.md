@@ -1794,8 +1794,9 @@ with your dashboard passcode. The chat works
 in an **Agent** tab using that profile. HTTP and HTTPS are available for the
 exact addresses you enter. You can grant access between turns, and it persists
 across turns. Access ends after four hours, when the chat or profile is removed,
-or when Clayrune restarts. To end access immediately, open **Allow a chat**,
-select **Revoke** next to the grant and confirm your dashboard passcode.
+or when Clayrune restarts. A replacement profile with the same name needs a new
+approval. To end access immediately, open **Allow a chat**, select **Revoke** next
+to the grant and confirm your dashboard passcode.
 
 **Unattended browser operate** starts off. Search for it in Settings to open
 **Floor defaults**. Turning it on requires your dashboard passcode and

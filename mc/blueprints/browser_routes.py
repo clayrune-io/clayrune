@@ -88,7 +88,11 @@ from flask import Blueprint, Response, jsonify, request
 
 from mc import state, browser_stream as _bstream, browser_dialog_state as _dialogs
 from mc.human_only_gate import human_only
-from mc.browser_route_access import dashboard_only, dashboard_stream, managed_launch, raw_read_allowed, refuse_stop
+from mc.browser_route_access import (
+    chat_grant_visible, dashboard_command, dashboard_input_put, dashboard_only, dashboard_stream,
+    dashboard_unresolved, dashboard_view, managed_launch, raw_read_allowed, refuse_stop,
+    refuse_unresolved_dashboard,
+)
 from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
@@ -1915,7 +1919,8 @@ def _run_cdp(session):
 
         def release_first_paint(reason):
             for m_, p_ in _first_paint.release(session, _time.monotonic(), reason):
-                send(m_, p_, session_id=_active_session_id(session))
+                if command := dashboard_command(session, m_, p_):
+                    send(*command, session_id=_active_session_id(session))
 
         q = session['cmd_queue']
         errors = 0  # consecutive non-timeout recv errors before we give up
@@ -1930,8 +1935,12 @@ def _run_cdp(session):
             #    methods are sentinels handled here rather than sent verbatim.
             try:
                 while True:
-                    method, params = q.get_nowait()
+                    queued = q.get_nowait()
                     try:
+                        command = dashboard_command(session, *queued)
+                        if command is None:
+                            continue
+                        method, params = command
                         if method == '_auth_trace':
                             _auth_diagnostics.control(session, params['trace'], params['on'], send)
                         elif method == '_page_call':
@@ -1977,7 +1986,7 @@ def _run_cdp(session):
                                      session_id=fc_sid)
                             session['file_chooser'] = None
                             _bump(session, 'file_chooser_seq')
-                        elif not _first_paint.defer(session, method, params):
+                        elif not _first_paint.defer(session, method, params, queued=queued):
                             send(method, params, session_id=_active_session_id(session))
                     except Exception as e:
                         session['error'] = f'send failed: {e}'
@@ -2051,7 +2060,9 @@ def _run_cdp(session):
                 # pixels for one frame). Ack it either way; Chromium expects
                 # one per frame regardless of whether we display it.
                 if msg_sid == _active_session_id(session) and not requests.capturing():
-                    session['frame'] = p.get('data')
+                    frame = p.get('data')
+                    session['frame'] = (_bstream.ChatGrantFrame(frame)
+                                        if frame and chat_grant_visible(session) else frame)
                     # CDP reports the frame's TRUE viewport in CSS px. It is NOT
                     # VIEW_W x VIEW_H: Emulation.setDeviceMetricsOverride does not
                     # take effect here, so a 1280x800 window yields a 1264x649
@@ -2235,6 +2246,8 @@ def _run_cdp(session):
                 tid = (msg.get('params') or {}).get('targetId')
                 _handle_target_closed(session, send, tid)
                 if tid:
+                    if grant_targets := session.get('chat_grant_targets'):
+                        grant_targets.discard(tid)
                     browser_lease_cleanup.confirmed(session, tid)
                     if (session.get('page_disposition') or {}).get(tid) == 'agent-control':
                         from mc.browser_agent_tabs import control_destroyed
@@ -2880,8 +2893,10 @@ def browser_stream():
     session = browser_sessions.get(sid)
     if not session:
         return jsonify({'error': 'unknown session'}), 404
+    if refused := refuse_unresolved_dashboard(session):
+        return refused
     _resume_screencast_for_new_viewer(session)
-    return Response(dashboard_stream(_stream_gen(session)), mimetype='text/event-stream',
+    return Response(dashboard_stream(_stream_gen, session), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
@@ -2894,8 +2909,10 @@ def browser_frames():
     session = browser_sessions.get(sid)
     if not session:
         return jsonify({'error': 'unknown session'}), 404
+    if refused := refuse_unresolved_dashboard(session):
+        return refused
     _resume_screencast_for_new_viewer(session)
-    return Response(dashboard_stream(_bstream.bin_gen(session)), mimetype=_bstream.FRAMES_MIMETYPE,
+    return Response(dashboard_stream(_bstream.bin_gen, session), mimetype=_bstream.FRAMES_MIMETYPE,
                     headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
 
@@ -3217,7 +3234,9 @@ def browser_input():
     session = browser_sessions.get(sid)
     if not session or session['status'] != 'running':
         return jsonify({'error': 'unknown or stopped session'}), 404
-    q = session['cmd_queue']
+    if refused := refuse_unresolved_dashboard(session):
+        return refused
+    put = dashboard_input_put(session)
     kind = data.get('type')
     try:
         if kind == 'navigate':
@@ -3228,7 +3247,7 @@ def browser_input():
                 return jsonify({'error': "the browser pane may not navigate "
                                          "to Clayrune's own origin"}), 403
             session['url'] = url
-            q.put(('Page.navigate', {'url': url}))
+            put(('Page.navigate', {'url': url}))
         elif kind == 'new_tab':
             # A real '+' control (Ron, 2026-09-25): open a fresh tab in the
             # SAME session/profile via Target.createTarget rather than a
@@ -3243,7 +3262,7 @@ def browser_input():
             if _is_clayrune_own_origin(url):
                 return jsonify({'error': "the browser pane may not navigate "
                                          "to Clayrune's own origin"}), 403
-            q.put(('_new_tab', {'url': url}))
+            put(('_new_tab', {'url': url}))
         elif kind == 'screencast':
             # Not routed through _input_commands: unlike every other input
             # type, this one mutates session state (screencast_paused) rather
@@ -3252,15 +3271,15 @@ def browser_input():
             action = data.get('action')
             if action == 'stop':
                 session['screencast_paused'] = True
-                q.put(('Page.stopScreencast', {}))
+                put(('Page.stopScreencast', {}))
             elif action == 'start':
                 session['screencast_paused'] = False
-                q.put(('Page.startScreencast', session.get('screencast_params', _SCREENCAST_PARAMS)))
+                put(('Page.startScreencast', session.get('screencast_params', _SCREENCAST_PARAMS)))
             else:
                 return jsonify({'error': f'unknown screencast action: {action!r}'}), 400
         elif kind == 'zoom':
             # Pinch-to-zoom (a real page scale; see _zoom_commands).
-            q.put(('_zoom', {'scale': data['scale'], 'x': data.get('x', 0), 'y': data.get('y', 0)}))
+            put(('_zoom', {'scale': data['scale'], 'x': data.get('x', 0), 'y': data.get('y', 0)}))
         elif kind == 'site':
             # The mobile menu's "Desktop site" switch (like Chrome's): persisted
             # on the session so it survives the pane closing and reopening, and
@@ -3272,8 +3291,8 @@ def browser_input():
                 if session.get('device_mode') == 'mobile':
                     ua = _mobile_ua_override(session)
                     if ua:
-                        q.put(('Network.setUserAgentOverride', ua))
-                    q.put(('Page.reload', {}))
+                        put(('Network.setUserAgentOverride', ua))
+                    put(('Page.reload', {}))
         elif kind == 'viewport':
             # The pane's on-screen size changed (opened, resized, tab strip
             # appeared): make the page that size so it renders 1:1. Sized in
@@ -3288,10 +3307,14 @@ def browser_input():
             # metrics/UA. Absent (desktop panes that predate this) => no
             # device-mode change, same as before.
             mobile = data.get('mobile') if 'mobile' in data else None
-            threading.Thread(target=_apply_view, args=(session, view, mobile), daemon=True).start()
+            if dashboard_unresolved():
+                threading.Thread(target=dashboard_view, args=(_apply_view, session, view, mobile, put),
+                                 daemon=True).start()
+            else:
+                threading.Thread(target=_apply_view, args=(session, view, mobile), daemon=True).start()
         else:
             for cmd in _input_commands(data, page_scale=session.get('page_scale', 1.0)):
-                q.put(cmd)
+                put(cmd)
     except (KeyError, ValueError, TypeError) as e:
         return jsonify({'error': f'bad input payload: {e}'}), 400
     return jsonify({'ok': True})
