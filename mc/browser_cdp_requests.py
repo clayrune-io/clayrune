@@ -3,9 +3,13 @@ from __future__ import annotations
 
 import json
 from concurrent.futures import Future
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
+
+from mc import browser_operate
+from mc.browser_control_lease import Lease
 
 class TargetChanged(RuntimeError):
     """The requested tab stopped being the pane's active input target."""
@@ -30,21 +34,23 @@ class _Request:
     deadline: float
     require_active: bool
     document_id: str | None = None
+    lease: Lease | None = None
     reply: Future[dict[str, Any]] = field(default_factory=Future)
 
 
 class PanePage:
     def __init__(self, session: dict[str, Any], target_id: str, *, require_active: bool = True,
-                 document_id: str | None = None):
+                 document_id: str | None = None, lease: Lease | None = None):
         self.session = session
         self.target_id = target_id
 
         self.require_active = require_active
         self.document_id = document_id
+        self.lease = lease
 
     def for_document(self, document_id: str, *, allow_inactive: bool = False) -> PanePage:
         return PanePage(self.session, self.target_id, require_active=self.require_active and not allow_inactive,
-                        document_id=document_id)
+                        document_id=document_id, lease=self.lease)
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         result = self._call(method, params)
@@ -59,7 +65,7 @@ class PanePage:
             raise TargetChanged('the browser session stopped')
         timeout = 8
         pending = _Request(self.target_id, method, params or {}, monotonic() + timeout,
-                           self.require_active, document_id=self.document_id)
+                           self.require_active, document_id=self.document_id, lease=self.lease)
         self.session['cmd_queue'].put(('_page_call', {'request': pending}))
         try:
             return pending.reply.result(timeout=timeout)
@@ -118,7 +124,11 @@ class ReaderRequests:
             sid = tab.get('session_id')
             if sid is None and pending.target_id != self.session.get('root_target_id'):
                 raise TargetChanged('the browser tab has no attached page connection')
-            msg_id = send(pending.method, pending.params, session_id=sid)
+            lease = pending.lease
+            with browser_operate.lock if lease else nullcontext():
+                if lease:
+                    lease.require_current()
+                msg_id = send(pending.method, pending.params, session_id=sid)
         except Exception as exc:
             pending.reply.set_exception(exc)
         else:

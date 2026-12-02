@@ -98,17 +98,15 @@ def get_policy(profile: str) -> dict[str, Any]:
 
 
 def all_policies() -> dict[str, dict[str, Any]]:
-    return {name: {**get_policy(name), 'operate_domains': _operate_domains(rec)}
-            for name, rec in _load().items() if isinstance(name, str)}
-
-
-def _operate_domains(rec: Any) -> list[str]:
-    raw = rec.get('operate_domains') if isinstance(rec, dict) else None
-    return [d for d in (normalize_domain(x) for x in raw) if d] if isinstance(raw, list) else []
+    from mc import browser_operate
+    return {name: {**get_policy(name), 'operate_domains': get_operate_domains(name)}
+            for name in _load().keys() | browser_operate.profiles()}
 
 
 def get_operate_domains(profile: str) -> list[str]:
-    return _operate_domains(_load().get(profile))
+    from mc import browser_operate
+    grant = browser_operate.grant(profile)
+    return list(grant.domains) if grant else []
 
 
 def validate_policy(profile: Any, enabled: Any, domains: Any) -> tuple[str, bool, list[str]]:
@@ -145,8 +143,8 @@ def _update(profiles: dict, name: str, **fields: Any) -> None:
 
 
 def set_operate_domains(profile: str, domains: list[str]) -> None:
-    with _lock:
-        _update(_load(), profile, operate_domains=domains)
+    from mc import browser_operate
+    browser_operate.set_domains(profile, domains)
 
 
 def set_policy(profile: Any, enabled: Any, domains: Any) -> dict[str, Any]:
@@ -185,6 +183,7 @@ def clear_policy(profile: str) -> None:
     """Forget a profile's policy. Called when the profile itself is forgotten, so a new
     login saved under the same name does not inherit the old one's permission."""
     name = (profile or '').strip().lower()
+    set_operate_domains(name, [])
     with _lock:
         profiles = _load()
         if profiles.pop(name, None) is not None:

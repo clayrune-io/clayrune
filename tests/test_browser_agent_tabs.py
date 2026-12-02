@@ -10,6 +10,8 @@ from mc import browser_agent_tabs as tabs
 from mc.blueprints import browser_routes as br
 from tests.test_browser_agent_read_hidden import (live_pane, _wait, _pane_href, _raw_page_targets)  # noqa: F401
 
+_DASHBOARD = {'Origin': 'http://localhost:5199'}
+
 
 @pytest.fixture(autouse=True)
 def _own_port(monkeypatch):
@@ -44,7 +46,7 @@ def test_live_adoption_opens_two_owned_tabs_without_focus_steal_and_stop_closes_
         assert len(set(handles)) == 2
         assert pane['active_target_id'] == active and _pane_href(br, pane) == user_url
         assert len(_raw_page_targets(br, pane)) == len(before) + 2
-        r = client.post('/api/browser/input', json={
+        r = client.post('/api/browser/input', headers=_DASHBOARD, json={
             'session_id': handles[0], 'type': 'navigate', 'url': site.base + '/agent-page'})
         assert r.status_code == 200
         tab = tabs._tabs[handles[0]]
@@ -102,7 +104,7 @@ def test_tab_input_rejects_own_origin_and_never_queues_to_pane(client):
     tab.page = object()
     tabs._tabs[tab.handle] = tab
     try:
-        r = client.post('/api/browser/input', json={'session_id': tab.handle,
+        r = client.post('/api/browser/input', headers=_DASHBOARD, json={'session_id': tab.handle,
                         'type': 'navigate', 'url': 'http://localhost:5199/'})
         assert r.status_code == 403 and tab.pane['cmd_queue'].empty()
     finally:
@@ -206,7 +208,7 @@ _INPUTS = [
 @pytest.mark.parametrize('payload', _INPUTS, ids=[p['type'] for p in _INPUTS])
 def test_input_refused_when_tab_is_on_own_origin_and_tab_is_moved_off(client, fake_tab, payload):
     tab = fake_tab('http://localhost:5199/dashboard')
-    r = client.post('/api/browser/input', json={'session_id': tab.handle, **payload})
+    r = client.post('/api/browser/input', headers=_DASHBOARD, json={'session_id': tab.handle, **payload})
     assert r.status_code == 403
     assert tab.page.input_calls() == []
     assert tab.page.href == 'about:blank'
@@ -215,7 +217,7 @@ def test_input_refused_when_tab_is_on_own_origin_and_tab_is_moved_off(client, fa
 
 def test_redirect_onto_own_origin_is_refused_and_tab_moved_off(client, fake_tab):
     tab = fake_tab('about:blank', redirects={'https://redirector.example/go': 'http://localhost:5199/'})
-    r = client.post('/api/browser/input', json={
+    r = client.post('/api/browser/input', headers=_DASHBOARD, json={
         'session_id': tab.handle, 'type': 'navigate', 'url': 'https://redirector.example/go'})
     assert r.status_code == 403
     assert tab.page.href == 'about:blank'
@@ -226,7 +228,7 @@ def test_redirect_onto_own_origin_is_refused_and_tab_moved_off(client, fake_tab)
 def test_external_page_still_accepts_input(client, fake_tab):
     tab = fake_tab('https://example.com/')
     for payload in _INPUTS:
-        r = client.post('/api/browser/input', json={'session_id': tab.handle, **payload})
+        r = client.post('/api/browser/input', headers=_DASHBOARD, json={'session_id': tab.handle, **payload})
         assert r.status_code == 200, (payload, r.get_json())
     assert tab.page.href == 'https://example.com/'
     assert len(tab.page.input_calls()) >= len(_INPUTS)
@@ -234,6 +236,7 @@ def test_external_page_still_accepts_input(client, fake_tab):
 
 def test_unreadable_address_fails_closed(client, fake_tab):
     tab = fake_tab('https://example.com/', fail_eval=True)
-    r = client.post('/api/browser/input', json={'session_id': tab.handle, 'type': 'key', 'key': 'a'})
+    r = client.post('/api/browser/input', headers=_DASHBOARD,
+                    json={'session_id': tab.handle, 'type': 'key', 'key': 'a'})
     assert r.status_code == 502
     assert tab.page.input_calls() == []

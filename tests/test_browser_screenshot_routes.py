@@ -217,7 +217,8 @@ def test_navigation_to_own_origin_discards_capture(client, pane, monkeypatch, tm
 
 @pytest.mark.parametrize('trigger', ['dispatch', 'schedule', 'steward', None])
 def test_unattended_throwaway_refused_before_cdp_even_with_origin(client, pane, trigger, tmp_path):
-    state.CONFIG['browser_unattended_operate_enabled'] = True
+    from mc import browser_operate
+    browser_operate.set_enabled(True)
     state.agent_sessions['caller']['trigger_type'] = trigger
     response = client.post('/api/browser/screenshot',
                            json={'session_id': 'pane', 'trigger_type': 'manual'},
@@ -345,9 +346,15 @@ def test_copy_uses_visible_agent_tab_and_rejects_stale_target(client, pane, monk
 
     monkeypatch.setattr(br, 'PanePage', selection)
     pane.evaluation = 'selected in visible tab'
-    stale = operate(client, 'selection', target_id='human')
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *_:
+                        caller_attribution.Attribution(caller_attribution.UNATTRIBUTED))
+    def select(target):
+        return client.post('/api/browser/selection', json={'session_id': 'pane', 'target_id': target},
+                           headers={'Origin': 'http://localhost:5199'})
+
+    stale = select('human')
     assert stale.status_code == 409 and seen == []
-    assert operate(client, 'selection', target_id='active').json == {'text': pane.evaluation}
+    assert select('active').json == {'text': pane.evaluation}
     assert seen == ['active']
 
 
@@ -362,7 +369,8 @@ def test_manual_request_for_an_explicit_stopped_tab_does_not_use_the_visible_tab
 
 @pytest.mark.parametrize('route', ROUTE_INPUTS)
 def test_dispatch_refused_with_read_only_profile(client, pane, route):
-    state.CONFIG['browser_unattended_operate_enabled'] = True
+    from mc import browser_operate
+    browser_operate.set_enabled(True)
     state.agent_sessions['caller']['trigger_type'] = 'dispatch'
     state.browser_sessions['pane']['profile'] = 'saved'
     browser_agent_read.set_policy('saved', True, ['example.org'])
@@ -414,8 +422,39 @@ def test_reader_refuses_input_queued_for_a_previous_document():
         request.reply.result()
 
 
-@pytest.mark.parametrize('origin', [None, 'http://localhost', 'tauri://localhost', 'https://tauri.localhost'])
-def test_dashboard_input_and_viewport_need_no_agent_attribution(client, pane, monkeypatch, origin):
+@pytest.mark.parametrize('reason', ['switch', 'grant'])
+def test_reader_refuses_a_queued_command_after_revocation_and_reapproval(reason):
+    from mc import browser_operate
+    from mc.browser_control_lease import Lease, LeaseEnded
+
+    domains = ['example.org']
+    browser_operate.set_enabled(True)
+    browser_operate.set_domains('saved', domains)
+    grant = browser_operate.grant('saved')
+    lease = Lease('about:blank#fixture', 'saved', tuple(domains), grant)
+    reader = browser_cdp_requests.ReaderRequests({'tabs': {'tab': {'session_id': 'page'}}}, None, None)
+    request = browser_cdp_requests._Request('tab', 'Runtime.evaluate', {}, float('inf'), False, lease=lease)
+    if reason == 'switch':
+        browser_operate.set_enabled(False)
+        browser_operate.set_enabled(True)
+    else:
+        browser_operate.set_domains('saved', [])
+        browser_operate.set_domains('saved', domains)
+    reader.dispatch(request, lambda *args, **kw: pytest.fail('revoked work reached Chromium'))
+    with pytest.raises(LeaseEnded):
+        request.reply.result()
+
+
+@pytest.mark.parametrize('route', ['input', 'selection', 'dialog'])
+def test_dashboard_blocks_attributed_agent_even_with_dashboard_origin(client, route):
+    response = client.post('/api/browser/' + route, json={'session_id': 'pane'},
+                           headers={'Origin': 'http://localhost:5199'})
+    assert response.status_code == 403 and response.json['error'] == 'human_only'
+
+
+@pytest.mark.parametrize('origin', ['http://localhost', 'tauri://localhost', 'https://tauri.localhost',
+                                   'https://phone-tunnel.example'])
+def test_dashboard_input_and_viewport_keep_working(client, pane, monkeypatch, origin):
     from threading import Event
     commands = state.browser_sessions['pane']['cmd_queue'] = Queue()
     resized = Event()
@@ -425,11 +464,9 @@ def test_dashboard_input_and_viewport_need_no_agent_attribution(client, pane, mo
         calls.append((session, view, mobile))
         resized.set()
 
-    def no_attribution(*args):
-        pytest.fail('dashboard input must not classify its caller')
-
     monkeypatch.setattr(br, '_apply_view', apply_view)
-    monkeypatch.setattr(caller_attribution, 'attribute_caller', no_attribution)
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *_:
+                        caller_attribution.Attribution(caller_attribution.UNATTRIBUTED))
     headers = {'Origin': origin} if origin else None
     response = client.post('/api/browser/input',
                            json={'session_id': 'pane', 'type': 'navigate', 'url': 'http://off.example'},

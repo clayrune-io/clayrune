@@ -1545,7 +1545,8 @@ function _bpRenderDialog(win, dlg) {
     if (!_bpSession) return;
     fetch((window.API_BASE || '') + '/api/browser/dialog', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: _bpSession, accept, text: isPrompt ? inputEl.value : '' }),
+      body: JSON.stringify({ session_id: _bpSession, target_id: dlg.target_id,
+        accept, text: isPrompt ? inputEl.value : '' }),
     }).catch(() => {});
     overlay.style.display = 'none';
   };

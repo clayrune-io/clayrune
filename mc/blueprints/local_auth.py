@@ -69,6 +69,8 @@ def wire(*, local_auth_path, is_cf_tunneled_request):
     global LOCAL_AUTH_PATH, _is_cf_tunneled_request
     LOCAL_AUTH_PATH = local_auth_path
     _is_cf_tunneled_request = is_cf_tunneled_request
+    from mc import browser_operate_auth
+    browser_operate_auth.remember(_load_local_auth())
 
 
 def _load_local_auth() -> dict:
@@ -99,7 +101,7 @@ def _local_auth_hash(passcode: str, salt: bytes) -> str:
     return hashlib.pbkdf2_hmac('sha256', passcode.encode('utf-8'), salt, 200_000).hex()
 
 
-def _local_auth_set_passcode(passcode: str) -> None:
+def _local_auth_set_passcode(passcode: str, *, refresh_operate_proof: bool = True) -> None:
     import secrets
     salt = secrets.token_bytes(16)
     d = _load_local_auth()
@@ -110,6 +112,9 @@ def _local_auth_set_passcode(passcode: str) -> None:
     d['cookie_secret'] = secrets.token_hex(32)
     d['updated_at'] = int(_time.time())
     _save_local_auth(d)
+    if refresh_operate_proof:
+        from mc import browser_operate_auth
+        browser_operate_auth.remember(d)
 
 
 def _local_auth_verify_passcode(passcode: str) -> bool:
@@ -230,7 +235,7 @@ def _local_auth_release(success: bool) -> None:
             rec[0] += 1
 
 
-def _local_auth_try_passcode(passcode) -> Optional[bool]:
+def _local_auth_try_passcode(passcode, *, verify=None) -> Optional[bool]:
     """One budgeted guess: None if this IP is out of attempts, else whether
     `passcode` is right. The only way routes should spend the shared budget:
     admit and release are paired in try/finally, so an exception between them
@@ -241,8 +246,8 @@ def _local_auth_try_passcode(passcode) -> Optional[bool]:
         return None
     ok = False
     try:
-        ok = isinstance(passcode, str) and bool(passcode) \
-            and _local_auth_verify_passcode(passcode)
+        verifier = verify or _local_auth_verify_passcode
+        ok = isinstance(passcode, str) and bool(passcode) and verifier(passcode)
     finally:
         _local_auth_release(ok)
     return ok
@@ -324,6 +329,8 @@ def local_auth_set():
     new_pass = (body.get('passcode') or '').strip()
     if len(new_pass) < _LOCAL_AUTH_MIN_LEN:
         return jsonify({'error': 'passcode_too_short', 'min': _LOCAL_AUTH_MIN_LEN}), 400
+    from mc import browser_operate_auth
+    refresh_operate_proof = False
     if not _local_auth_is_configured():
         # P19: the first passcode is host-only AND human-only. Exemption from
         # the LAN gate is not proof of a person: every local process is exempt.
@@ -331,6 +338,7 @@ def local_auth_set():
         refusal = refuse_first_set()
         if refusal is not None:
             return refusal
+        refresh_operate_proof = not browser_operate_auth.configured()
     else:
         # Share /login's guessing budget: MC-994 re-review finding N3 (Fenn,
         # 2026-09-28) — this branch used to verify `current` with no attempt
@@ -349,7 +357,8 @@ def local_auth_set():
             return jsonify({'error': 'too_many_attempts'}), 429
         if not ok:
             return jsonify({'error': 'bad_current_passcode'}), 403
-    _local_auth_set_passcode(new_pass)
+        refresh_operate_proof = isinstance(current, str) and browser_operate_auth.verifies(current.strip())
+    _local_auth_set_passcode(new_pass, refresh_operate_proof=refresh_operate_proof)
     _log(f"[local-auth] passcode set/changed from {request.remote_addr}", flush=True)
     return _local_auth_set_cookie(jsonify({'ok': True, 'configured': True}))
 

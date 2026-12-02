@@ -9,10 +9,16 @@ from time import monotonic
 from typing import Any
 
 from mc import browser_agent_read as policy, browser_operate
+from mc import browser_lease_network as network
 from mc.core import _log
 
 IDLE_SECONDS = 120
-_RESOURCE_PATTERNS = [{'resourceType': 'Document', 'requestStage': 'Request'}]
+_SETUP_SECONDS = 3.0
+_CLOSE_RETRY_SECONDS = 0.5
+
+
+class LeaseEnded(RuntimeError):
+    pass
 
 
 @dataclass(eq=False)
@@ -20,6 +26,7 @@ class Lease:
     marker: str
     profile: str
     domains: tuple[str, ...]
+    grant: browser_operate.Grant | None = None
     ready: Event = field(default_factory=Event)
     deadline: float = field(init=False)
     root: str | None = None
@@ -34,8 +41,17 @@ class Lease:
         self.deadline = monotonic() + IDLE_SECONDS
 
     def alive(self) -> bool:
-        return (browser_operate.enabled() and not self.stopped and monotonic() < self.deadline
-                and tuple(policy.get_operate_domains(self.profile)) == self.domains)
+        return (not self.stopped and monotonic() < self.deadline
+                and self.grant is not None and self.grant.current())
+
+    def require_current(self) -> None:
+        if not self.alive():
+            raise LeaseEnded('the browser control lease ended')
+
+    def revoke(self) -> None:
+        with browser_operate.lock:
+            self.stopped = True
+            self.ready.set()
 
     def allows(self, url: str) -> bool:
         from mc.blueprints.browser_routes import _is_clayrune_own_origin
@@ -56,9 +72,14 @@ class _Target:
     kind: str
     waiting: bool
     popup: bool = False
-    closing: bool = False
+    setup_deadline: float = field(default_factory=lambda: monotonic() + _SETUP_SECONDS)
+    close_after: float = 0.0
+    frame_ids: set[str] = field(default_factory=set)
     network_confirmed: bool = False
     bypass_confirmed: bool = False
+    cache_confirmed: bool = False
+    fetch_confirmed: bool = False
+    resume_sent: bool = False
     armed: bool = False
 
 
@@ -77,6 +98,7 @@ class DocumentGuard:
         self.by_id: dict[str, _Target] = {}
         self.pending: dict[int, tuple[str, _Target]] = {}
         self.ids = itertools.count(100)
+        self.documents = network.Documents(self._send)
         self.next_tick = 0.0
 
     def _send(self, method, params, sid=None, pending=None):
@@ -87,6 +109,7 @@ class DocumentGuard:
         if pending:
             self.pending[request_id] = pending
         self.ws.send(json.dumps(msg))
+        return request_id
 
     def match(self, msg: dict[str, Any]) -> tuple[Lease, bool] | None:
         p = msg['params']
@@ -107,81 +130,125 @@ class DocumentGuard:
         kind = info['type']
         target = _Target(lease, info['targetId'], p['sessionId'], kind,
                          p.get('waitingForDebugger', False), popup=kind == 'page' and not is_root)
+        self._own_frame(target, target.target_id)
         self.targets[target.sid] = self.by_id[target.target_id] = target
         if is_root:
             lease.root = target.target_id
-        if lease.stopped or (target.popup and not target.waiting):
-            # Never send a resume without knowing Fetch has armed. A new
-            # popup that Chromium did not pause cannot belong to a live lease.
+        if lease.stopped or (not is_root and not target.waiting):
+            # The blank root has no network or scripts before the first command.
+            # A child already running has no equivalent startup guarantee.
             self._stop(lease)
             return
         # A service worker can serve a document before Fetch sees its request.
         # Chromium applies the bypass only for enabled Network handlers. These
         # commands set browser-side state before falling through to the renderer.
-        # A held popup may have no renderer to reply until we resume it, so wait
-        # for the browser's Fetch.enable reply before resuming that target.
         self._send('Network.enable', {}, target.sid, pending=('network', target))
         self._send('Network.setBypassServiceWorker', {'bypass': True}, target.sid,
                    pending=('bypass', target))
-        self._send('Fetch.enable', {'patterns': _RESOURCE_PATTERNS}, target.sid,
+        self._send('Network.setCacheDisabled', {'cacheDisabled': True}, target.sid,
+                   pending=('cache', target))
+        self._send('Fetch.enable', {'patterns': network.RESOURCE_PATTERNS}, target.sid,
                    pending=('enable', target))
         if kind == 'iframe':
             lease.remote_frames[target.target_id] = info.get('url', '')
 
     def _close(self, target: _Target):
-        if not target.closing:
-            target.closing = True
-            self._send('Target.closeTarget', {'targetId': target.target_id})
+        now = monotonic()
+        if now < target.close_after:
+            return
+        target.close_after = now + _CLOSE_RETRY_SECONDS
+        for request_id, (phase, owner) in tuple(self.pending.items()):
+            if phase == 'close' and owner is target:
+                self.pending.pop(request_id)
+        self._send('Target.closeTarget', {'targetId': target.target_id}, pending=('close', target))
 
     def _stop(self, lease: Lease):
-        lease.stopped = True
-        lease.ready.set()
+        lease.revoke()
         for target in tuple(self.by_id.values()):
             if target.lease is lease and target.kind == 'page':
                 self._close(target)
 
     def stop_all(self):
         for lease in tuple(self.pane.get('control_lease_markers', {}).values()):
-            lease.stopped = True
-            lease.ready.set()
+            lease.revoke()
         for target in tuple(self.by_id.values()):
             if target.kind == 'page':
                 # The pane reader can still close these targets if the UA
                 # guard has lost its own connection.
-                self.pane['cmd_queue'].put(('_close_tab', {'target_id': target.target_id}))
+                self.pane['cmd_queue'].put(('_close_guarded_tab', {'target_id': target.target_id}))
+
+    def _own_frame(self, target: _Target, frame_id: str):
+        target.frame_ids.add(frame_id)
+        self.pane.setdefault('control_download_frames', {})[frame_id] = target.target_id
 
     def tick(self):
         now = monotonic()
         if now < self.next_tick:
             return
-        self.next_tick = now + 0.5
-        for lease in {target.lease for target in self.targets.values()}:
-            if not lease.alive():
-                self._stop(lease)
+        self.next_tick = now + _CLOSE_RETRY_SECONDS
+        for target in tuple(self.by_id.values()):
+            if not target.lease.alive():
+                self._stop(target.lease)
+            elif target.close_after:
+                self._close(target)
+            elif not target.armed and now >= target.setup_deadline:
+                _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
+                     'outcome=target_setup_timeout', flush=True)
+                if target.popup:
+                    self._close(target)
+                else:
+                    self._stop(target.lease)
+
+    def _start_if_armed(self, target: _Target):
+        if not (target.network_confirmed and target.bypass_confirmed and target.cache_confirmed
+                and target.fetch_confirmed):
+            return
+        if target.waiting and not target.resume_sent:
+            target.resume_sent = True
+            self._send('Runtime.runIfWaitingForDebugger', {}, target.sid, pending=('resume', target))
+        elif not target.waiting:
+            target.armed = True
+            if target.lease.root == target.target_id:
+                target.lease.ready.set()
 
     def event(self, msg: dict[str, Any]):
+        if msg.get('id') in self.documents.pending:
+            with browser_operate.lock:
+                self.documents.event(msg, self._may_respond)
+            return
         pending = self.pending.pop(msg.get('id', -1), None)
         if pending:
             phase, target = pending
-            if target.lease.stopped or self.targets.get(target.sid) is not target:
+            if phase == 'close':
+                if 'error' in msg or not (msg.get('result') or {}).get('success'):
+                    _log(f'[browser] lease profile={target.lease.profile} outcome=target_close_retry',
+                         flush=True)
+                return  # Only Target.targetDestroyed proves ownership ended.
+            if target.lease.stopped or target.close_after or self.targets.get(target.sid) is not target:
                 return
             if 'error' in msg:
                 _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
                      f'phase={phase} outcome=cdp_failed', flush=True)
-                self._stop(target.lease)
+                if target.popup:
+                    self._close(target)
+                else:
+                    self._stop(target.lease)
                 return
             if phase == 'network':
                 target.network_confirmed = True
             elif phase == 'bypass':
                 target.bypass_confirmed = True
-            elif phase == 'enable' and target.waiting:
-                self._send('Runtime.runIfWaitingForDebugger', {}, target.sid,
-                           pending=('resume', target))
-            else:
-                target.armed = True
-            if (target.armed and target.network_confirmed and target.bypass_confirmed
-                    and target.lease.root == target.target_id):
-                target.lease.ready.set()
+            elif phase == 'cache':
+                target.cache_confirmed = True
+            elif phase == 'enable':
+                target.fetch_confirmed = True
+            elif phase == 'resume':
+                target.waiting = False
+            with browser_operate.lock:
+                if not target.lease.alive():
+                    self._stop(target.lease)
+                else:
+                    self._start_if_armed(target)
             return
 
         method = msg.get('method')
@@ -189,12 +256,27 @@ class DocumentGuard:
         if method == 'Target.detachedFromTarget':
             target = self.targets.pop(params.get('sessionId', ''), None)
             if target is not None:
+                self.documents.forget(target.sid)
+                if self.by_id.get(target.target_id) is target:
+                    # A close sends detach before destruction. A stray detach
+                    # must stop execution while retaining the owned target id.
+                    if not target.close_after:
+                        self._stop(target.lease)
+            return
+
+        if method == 'Target.targetDestroyed':
+            target = self.by_id.pop(params.get('targetId', ''), None)
+            if target:
+                self.targets.pop(target.sid, None)
+                self.documents.forget(target.sid)
+                target.lease.remote_frames.pop(target.target_id, None)
+                frames = self.pane.get('control_download_frames', {})
+                for frame_id in target.frame_ids:
+                    if frames.get(frame_id) == target.target_id:
+                        frames.pop(frame_id)
                 for request_id, (_, owner) in tuple(self.pending.items()):
                     if owner is target:
                         self.pending.pop(request_id)
-                if self.by_id.get(target.target_id) is target:
-                    self.by_id.pop(target.target_id)
-                    target.lease.remote_frames.pop(target.target_id, None)
                 if target.target_id == target.lease.root:
                     self._stop(target.lease)
                     from mc.browser_agent_tabs import control_destroyed
@@ -209,6 +291,8 @@ class DocumentGuard:
             elif target and target.popup:
                 url = info.get('url', '')
                 if url and url != 'about:blank' and not target.lease.allows(url):
+                    if not target.close_after:
+                        target.lease.refuse(url)
                     self._close(target)
             return
 
@@ -217,12 +301,23 @@ class DocumentGuard:
         target = self.targets.get(msg.get('sessionId', ''))
         if target is None:
             return
+        if frame_id := params.get('frameId'):
+            self._own_frame(target, frame_id)
         url = params['request']['url']
         reply = {'requestId': params['requestId']}
-        if not target.closing and target.lease.alive() and target.lease.allows(url):
-            self._send('Fetch.continueRequest', reply, target.sid)
-        else:
-            target.lease.refuse(url)
+        with browser_operate.lock:
+            if not target.close_after and target.lease.alive() and target.lease.allows(url):
+                if 'responseStatusCode' in params or 'responseErrorReason' in params:
+                    self.documents.start(params, target.lease.domains, target.sid)
+                else:
+                    self._send('Fetch.continueRequest', reply, target.sid)
+                return
+            if params.get('resourceType') == 'Document':
+                target.lease.refuse(url)
+                if target.popup:
+                    self._close(target)
             self._send('Fetch.failRequest', {**reply, 'errorReason': 'Aborted'}, target.sid)
-            if target.popup:
-                self._close(target)
+
+    def _may_respond(self, sid: str) -> bool:
+        target = self.targets.get(sid)
+        return target is not None and not target.close_after and target.lease.alive()

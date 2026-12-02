@@ -10,7 +10,7 @@ An HTTP launch without a browser Origin uses the existing agent routing signal. 
 {"session_id":"agent-tab-...","browser_session_id":"existing-pane-id","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
 ```
 
-Use the returned `session_id` for `/api/browser/input`, `/api/browser/read`, and `/api/browser/stop`. The handle pins to a target, never the pane's current tab or a URL-matched tab. Read uses the existing hidden-content filter, HTML refusal and untrusted-content envelope; it captures the final URL in the same target evaluation and refuses Clayrune's own origin. A lost target fails closed. Input supports the existing page navigation, mouse, wheel, typing, key, history and reload operations; pane-wide viewport/site/screencast commands are not accepted on a tab handle.
+Use the returned `session_id` for `/api/browser/read` and `/api/browser/stop`. Manual chats can use `/api/browser/act` on the handle. The handle pins to a target. Read uses the existing hidden-content filter, HTML refusal and untrusted-content envelope. It captures the final URL in the same target evaluation and refuses Clayrune's own origin. A lost target fails closed. `/api/browser/input` and `/api/browser/selection` are dashboard-only.
 
 Stop closes only the owned target and its CDP connections. A failed close retains the handle for retry; it never falls back to closing the browser. Closing the pane drops its handle connections; named browser teardown continues to close Chromium gracefully to flush cookies. Handles are runtime-only and disappear on server restart.
 
@@ -20,10 +20,16 @@ Launch reuse metadata is returned per call rather than consumed from the shared 
 
 ## Unattended browser controls
 
-This feature defaults to off pending a hardening pass. Search Settings for
+This feature defaults to off on every server start. Search Settings for
 **Unattended browser operate** and save through the dashboard passcode prompt.
 With the switch off, the three routes refuse unattended callers before looking
 up panes or opening tabs. Manual calls with a pane ID use the visible tab.
+The switch and domain grants live in server memory. Existing on-disk values
+grant no authority. The dashboard passcode verifier is pinned at boot and
+refreshed after an authorized passcode change. Operate checks both the pinned
+and current on-disk verifier. The installed server and initial dashboard
+passcode store are part of the trusted bootstrap. The vault restart pipe has
+no independent proof for granting Operate, so restart clears both approvals.
 
 Screenshots and element maps report `target_id` and `document_id`. Coordinate
 and selector actions must echo both fields. A different visible tab or main
@@ -45,22 +51,26 @@ Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
 The returned session ID identifies the tab for later calls. The ordinary
 hidden adoption above remains the route used by attended chats.
 
-The pane's browser-level CDP connection already holds new tabs before
-Chromium releases their initial navigation. On every lease attachment it
-enables the `Network` domain and sets `Network.setBypassServiceWorker` before
-arming request-stage `Fetch` and resuming the tab, popup or remote frame. The
-root tab waits for the Network replies before accepting its first navigation.
-A setup failure ends the lease. Other targets keep their normal service worker
-behavior.
+The browser-level guard waits for network, cache-bypass, service-worker-bypass,
+and Fetch acknowledgements before resuming a paused lease target. A held popup
+whose setup fails is closed. A failed root or frame setup revokes the lease.
+The guard checks HTTPS requests against the domain grant and adds a policy for
+script connections, images, workers, and downloads before the response renders.
+Reconstructed responses still use Chromium's local-network access checks.
+The human tab keeps its normal network and download behavior.
 
 The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same
 profile and cookies. Closing the tab, revoking or changing its operate domains,
-or leaving it idle for two minutes ends the lease.
+turning Operate off, or leaving it idle for two minutes ends the lease. A lease
+keeps ownership of detached tabs until Chromium reports destruction. The reader
+rechecks each queued command before dispatch. Disable and file publication use
+the same lock. Commands already sent to Chromium can finish.
 
-The follow-up hardening pass covers ownership after debugger detach, revocation
-generations for queued work, the child target startup barrier, downloads,
-per-target dialogs, grant-file integrity and unattended native input races.
+Unattended actions use a selector or element reference. Native key, hover,
+coordinate-click and custom-control typing requests are refused because their
+recipient can change between inspection and dispatch. Dialogs stay with the
+tab that opened them and appear when that tab is selected in the dashboard.
 
 ## Desk profiles
 

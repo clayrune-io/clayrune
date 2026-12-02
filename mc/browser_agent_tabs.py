@@ -11,6 +11,7 @@ import threading
 import uuid
 from typing import Any
 
+from mc.browser_operate import Grant
 from mc.browser_control_lease import Lease
 from mc.core import _log
 
@@ -153,11 +154,13 @@ class AgentTab:
     def close(self) -> None:
         with self.lock:
             if self.control and self.pane.get('status') == 'running' and self.target_id:
-                self.control.stopped = True
-                self.pane['cmd_queue'].put(('_close_tab', {'target_id': self.target_id}))
+                self.control.revoke()
+                self.pane['cmd_queue'].put(('_close_guarded_tab', {'target_id': self.target_id}))
                 # Keep its registration until Chromium actually confirms close.
-                if self.browser is None and self.page is None:
-                    return
+                if self.browser is not None:
+                    self.browser.close()
+                    self.browser = None
+                return
             if self.browser is not None and self.target_id:
                 # On failure retain the handle and disposition for a retry; never
                 # fall back to closing Chromium or removing its saved profile.
@@ -182,7 +185,7 @@ class AgentTab:
                 self.pane['control_tabs'].pop(self.owner, None)
 
 
-def control_tab(pane: dict, owner: str, domains: list[str]) -> AgentTab:
+def control_tab(pane: dict, owner: str, grant: Grant) -> AgentTab:
     """Reserve one tab per verified caller. Its caller holds the lock to open it."""
     with _lock:
         by_owner = pane.setdefault('control_tabs', {})
@@ -191,7 +194,7 @@ def control_tab(pane: dict, owner: str, domains: list[str]) -> AgentTab:
             return tab
         tab = AgentTab(pane, pane.get('project_id'))
         tab.owner = owner
-        tab.control = Lease(tab.marker, pane['profile'], tuple(domains))
+        tab.control = Lease(tab.marker, grant.profile, grant.domains, grant)
         pane.setdefault('control_lease_markers', {})[tab.marker] = tab.control
         by_owner[owner] = tab
         _tabs[tab.handle] = tab
@@ -202,9 +205,10 @@ def control_destroyed(pane: dict, target_id: str):
     """Release the connection after Chromium confirms the control tab is gone."""
     with _lock:
         tab = next((tab for tab in _tabs.values()
-                    if tab.pane is pane and tab.control and tab.target_id == target_id), None)
+                    if tab.pane is pane and tab.control
+                    and target_id in (tab.control.root, tab.target_id)), None)
     if tab and tab.control:
-        tab.control.stopped = True
+        tab.control.revoke()
         tab._forget()
 
 

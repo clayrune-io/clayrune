@@ -1,6 +1,7 @@
 """Exercise the document gate through Flask and Chromium using local HTTPS only."""
 import base64
 import datetime as dt
+import gzip
 import hashlib
 import http.server
 import ssl
@@ -9,16 +10,19 @@ import time
 from pathlib import Path
 
 import pytest
+from PIL import Image
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from flask import Flask
 
-from mc import browser_agent_read as policy, browser_agent_tabs, browser_page_controls as controls, state
+from mc import browser_agent_read as policy, browser_agent_tabs, browser_operate, browser_page_controls as controls, state
 from mc.blueprints import browser_act_routes, browser_elements_routes, browser_screenshot_routes
 from mc.blueprints import browser_routes as br
 from mc.browser_hidden_read import _Conn
+from mc.browser_control_lease import DocumentGuard
+from mc.browser_cdp_requests import ReaderRequests
 
 
 def _wait(predicate, label, timeout=10):
@@ -46,6 +50,20 @@ def site(tmp_path):
             port = self.server.server_port
             outside = f'https://outside.test:{port}'
             nested = f'https://nested.test:{port}'
+            if path == '/download.bin':
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Disposition', 'attachment; filename="plant-report.bin"')
+                self.end_headers()
+                self.wfile.write(b'fixture download')
+                return
+            if path == '/picture.svg':
+                color = '#e91a93' if host.startswith('outside.test:') else '#11a144'
+                self.send_response(200)
+                self.send_header('Content-Type', 'image/svg+xml')
+                self.end_headers()
+                self.wfile.write(f'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80"><rect width="80" height="80" fill="{color}"/></svg>'.encode())
+                return
             if path == '/worker.js':
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/javascript')
@@ -66,6 +84,22 @@ def site(tmp_path):
                 return
             pages = {
                 '/dashboard': '<!doctype html><title>Dashboard page</title><input value="human state">',
+                '/resource-policy': f"""<!doctype html><meta charset="utf-8"><title>Ressourcé policy</title>
+                  <img id="outside" src="{outside}/picture.svg" width="80" height="80">
+                  <img id="allowed" src="/picture.svg" width="80" height="80">
+                  <button onclick="confirm('Background lease dialog')" id="confirm">Confirm</button>
+                  <script>
+                    const probe = new XMLHttpRequest();
+                    probe.open('GET', '{outside}/api');
+                    probe.onerror = () => document.body.dataset.xhr = 'blocked';
+                    probe.send();
+                    fetch('/allowed-api').then(() => document.body.dataset.allowed = 'yes');
+                    try {{
+                      const socket = new WebSocket('wss://outside.test:{port}/socket');
+                      socket.onerror = () => document.body.dataset.socket = 'blocked';
+                      socket.onclose = () => document.body.dataset.socket = 'blocked';
+                    }} catch {{ document.body.dataset.socket = 'blocked'; }}
+                  </script>""",
                 '/attended-controls': """<!doctype html><title>Attended controls</title>
                   <input id="first" value="old" onfocus="document.querySelector('#second').focus()">
                   <input id="second" value="untouched">
@@ -102,10 +136,14 @@ def site(tmp_path):
                   <form target="deepChild" method="post" action="{outside}/deep"></form>
                   <script>onmessage = e => {{if (e.data === 'submit') document.forms[0].submit()}}</script>""",
             }
+            payload = pages.get(path, '<!doctype html><p>Child</p>').encode()
             self.send_response(200)
             self.send_header('Content-Type', 'text/html')
+            if path == '/resource-policy':
+                self.send_header('Content-Encoding', 'gzip')
+                payload = gzip.compress(payload)
             self.end_headers()
-            self.wfile.write(pages.get(path, '<!doctype html><p>Child</p>').encode())
+            self.wfile.write(payload)
 
         do_GET = do_POST = visit
 
@@ -152,12 +190,18 @@ def _raw_targets(pane):
         browser.close()
 
 
+def _native_fixture_click(page, box):
+    point = {'x': box['x'] + box['w'] / 2, 'y': box['y'] + box['h'] / 2}
+    for event in ('mousePressed', 'mouseReleased'):
+        page.call('Input.dispatchMouseEvent', {'type': event, 'button': 'left', 'clickCount': 1, **point})
+
+
 @pytest.fixture(params=[False, True], ids=['websocket', 'pipe'])
 def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
     if not br._find_chromium() or br._import_ws() is None:
         pytest.skip('Chromium and websocket-client required')
     sessions = {}
-    monkeypatch.setitem(state.CONFIG, 'browser_unattended_operate_enabled', True)
+    browser_operate.set_enabled(True)
     monkeypatch.setattr(state, 'browser_sessions', sessions)
     monkeypatch.setattr(br, 'browser_sessions', sessions)
     # Chromium appends deep Cache Storage paths beneath the named profile.
@@ -172,9 +216,13 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
     monkeypatch.setattr(controls, 'classify_caller', lambda *_: (True, 'dispatch', 'lease-probe'))
     policy.set_policy('test-profile', True, ['allowed.test'])
     base, _, cert_pin = site
+    # The three test sites use loopback to stand in for public HTTPS servers.
+    # Chromium applies its local-network policy to synthesized document responses.
+    fixture_port = base.rsplit(':', 1)[1]
     session, error = br._launch_browser('lease-probe', base + '/dashboard', profile='test-profile',
                                        extra_args=['--no-proxy-server', f'--ignore-certificate-errors-spki-list={cert_pin}',
-                                                   '--host-resolver-rules=MAP *.test 127.0.0.1'])
+                                                   '--host-resolver-rules=MAP *.test 127.0.0.1',
+                                                   f'--ip-address-space-overrides=127.0.0.1:{fixture_port}=public'])
     assert error is None, error
     try:
         assert (session['port'] is None) == request.param
@@ -215,9 +263,9 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     assert typed.status_code == 200, (typed.json, tab.control.remote_frames,
         controls.PanePage(session, tab.target_id, require_active=False).call('Page.getFrameTree'))
     key = post('act', sid, action='key', selector='#text', key='Backspace', **observation)
-    assert key.status_code == 200, key.json
+    assert key.status_code == 422 and key.json['error'] == 'unsupported'
     elements = post('elements', sid).json['elements']
-    assert next(el for el in elements if el['tag'] == 'input')['value'] == 'exampl'
+    assert next(el for el in elements if el['tag'] == 'input')['value'] == 'example'
     screenshot = post('screenshot', sid)
     assert screenshot.status_code == 200, screenshot.json
     assert Path(screenshot.json['path']).is_file()
@@ -228,14 +276,16 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     assert tab.control.refused[0] == count
     _wait(lambda: tab.control.refused[0] > count, 'delayed navigation was not intercepted')
 
-    count = tab.control.refused[0]
     before = _raw_targets(session)
     popup = next(el for el in elements if el['label'] == 'Popup')
     box = popup['box']
-    pressed = post('act', sid, action='click', x=box['x'] + box['w'] / 2, y=box['y'] + box['h'] / 2,
+    unbound = post('act', sid, action='click', x=box['x'] + box['w'] / 2, y=box['y'] + box['h'] / 2,
                    **observation)
-    assert pressed.status_code in (200, 403), pressed.json
-    _wait(lambda: tab.control.refused[0] > count, 'popup navigation was not intercepted')
+    assert unbound.status_code == 422 and unbound.json['error'] == 'unsupported'
+    closed_before = set(session.get('closed_control_targets', ()))
+    _native_fixture_click(controls.PanePage(session, tab.target_id, require_active=False), box)
+    _wait(lambda: set(session.get('closed_control_targets', ())) - closed_before,
+          'the blocked popup was not destroyed')
     _wait(lambda: _raw_targets(session).keys() == before.keys(), 'blocked popup stayed open')
 
     for selector in ('#form', '#deep'):
@@ -277,14 +327,18 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     assert next_sid != sid
     next_tab = browser_agent_tabs.get_tab(next_sid)
     assert next_tab and next_tab.control
+    next_target = next_tab.target_id
     next_tab.control.deadline = time.monotonic() - 1
     _wait(lambda: browser_agent_tabs.get_tab(next_sid) is None, 'idle lease stayed open')
+    assert next_target not in _raw_targets(session)
 
     started_again = post('act', session['session_id'], action='navigate', url=base + '/agent')
     assert started_again.status_code == 200, started_again.json
     next_sid = started_again.json['session_id']
+    next_target = session['control_tabs']['lease-probe'].target_id
     policy.set_operate_domains('test-profile', [])
     _wait(lambda: browser_agent_tabs.get_tab(next_sid) is None, 'policy revocation left a lease open')
+    assert next_target not in _raw_targets(session)
 
 
 def test_navigation_to_a_document_served_by_an_off_list_worker(pane, site):
@@ -324,15 +378,16 @@ def test_navigation_to_a_document_served_by_an_off_list_worker(pane, site):
     _wait(lambda: evaluate(page, "Boolean(document.querySelector('#cached'))"), 'fixture controls did not render')
     before = _raw_targets(session).keys()
     observation = client.post('/api/browser/elements', json={'session_id': sid}).json
-    elements = observation['elements']
-    box = next(element['box'] for element in elements if element['label'] == 'Cached popup')
-    popup_click = {'x': box['x'] + box['w'] / 2, 'y': box['y'] + box['h'] / 2}
-    for label, kwargs in (('navigation', {'selector': '#cached'}), ('popup', popup_click)):
-        count = tab.control.refused[0]
-        click = act(sid, action='click', **kwargs, **_identity(observation))
-        assert click.status_code in (200, 403), click.json
-        _wait(lambda: tab.control.refused[0] > count, f'no request-stage refusal for {label}')
-        assert tab.control.refused[1] == outside + '/cached'
+    count = tab.control.refused[0]
+    click = act(sid, action='click', selector='#cached', **_identity(observation))
+    assert click.status_code in (200, 403), click.json
+    _wait(lambda: tab.control.refused[0] > count, 'no request-stage refusal for navigation')
+    assert tab.control.refused[1] == outside + '/cached'
+    closed_before = set(session.get('closed_control_targets', ()))
+    box = next(element['box'] for element in observation['elements'] if element['label'] == 'Cached popup')
+    _native_fixture_click(page, box)
+    _wait(lambda: set(session.get('closed_control_targets', ())) - closed_before,
+          'the popup serving a cached page was not destroyed')
     _wait(lambda: _raw_targets(session).keys() == before, 'blocked popup stayed open')
     assert page.call('Page.getFrameTree')['frameTree']['frame']['url'] == base + '/worker-launch'
 
@@ -344,10 +399,171 @@ def test_navigation_to_a_document_served_by_an_off_list_worker(pane, site):
     assert not any(path == '/cached' for _, _, path in seen)
 
 
+def test_lease_blocks_off_list_resources_and_keeps_dialogs_and_downloads_separate(pane, site):
+    client, session = pane
+    base, seen, _ = site
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+    response = client.post('/api/browser/act', json={
+        'session_id': session['session_id'], 'action': 'navigate', 'url': base + '/resource-policy'})
+    assert response.status_code == 200, response.json
+    tab = session['control_tabs']['lease-probe']
+    agent = controls.PanePage(session, tab.target_id, require_active=False)
+    human = controls.PanePage(session, session['root_target_id'])
+
+    def js(page, expression):
+        return page.call('Runtime.evaluate', {'expression': expression, 'returnByValue': True})['result'].get('value')
+
+    _wait(lambda: js(agent, 'document.body.dataset.allowed') == 'yes', 'the allowlisted API failed')
+    assert js(agent, 'document.title') == 'Ressourcé policy'
+    _wait(lambda: js(agent, "document.body.dataset.socket === 'blocked'"), 'the socket did not settle')
+    _wait(lambda: js(agent, 'document.querySelector("#allowed").naturalWidth') == 80, 'the allowlisted image failed')
+    assert js(agent, 'document.querySelector("#outside").naturalWidth') == 0
+    shot = client.post('/api/browser/screenshot', json={'session_id': tab.handle})
+    assert shot.status_code == 200, shot.json
+    with Image.open(shot.json['path']) as image:
+        colors = dict((color, count) for count, color in image.convert('RGB').getcolors(image.width * image.height))
+    assert colors.get((17, 161, 68), 0) >= 100
+    assert (233, 26, 147) not in colors
+    assert not any(host.startswith('outside.test:') for _, host, _ in seen)
+
+    js(agent, "setTimeout(() => confirm('Background lease dialog'), 10) && true")
+    _wait(lambda: tab.target_id in session.get('dialogs_by_target', {}), 'background dialog was not tracked')
+    assert session.get('dialog') is None
+    assert js(human, 'document.title') == 'Dashboard page'
+    client.post('/api/browser/tab', json={'session_id': session['session_id'],
+                'target_id': tab.target_id, 'action': 'activate'})
+    _wait(lambda: (session.get('dialog') or {}).get('target_id') == tab.target_id, 'visible dialog did not follow its tab')
+    response = client.post('/api/browser/dialog', headers={'Origin': 'http://localhost:5199'}, json={
+        'session_id': session['session_id'], 'target_id': tab.target_id, 'accept': False})
+    assert response.status_code == 200, response.json
+    _wait(lambda: tab.target_id not in session.get('dialogs_by_target', {}), 'dialog answer did not reach its tab')
+
+    response = client.post('/api/browser/act', json={
+        'session_id': tab.handle, 'action': 'navigate', 'url': base + '/download.bin'})
+    assert response.status_code == 502 and response.json['error'] == 'navigation_failed', response.json
+    assert not tuple(Path(session['download_dir']).iterdir())
+    assert list(Path(shot.json['path']).parent.parent.glob('bpdl_*')) == []
+    client.post('/api/browser/tab', json={'session_id': session['session_id'],
+                'target_id': session['root_target_id'], 'action': 'activate'})
+    _wait(lambda: session['active_target_id'] == session['root_target_id'], 'the human tab did not return')
+    assert human.call('Page.navigate', {'url': base + '/download.bin'}).get('isDownload')
+    saved = _wait(lambda: next((item for item in (session.get('downloads') or {}).copy().values()
+                              if item.get('uploads_path')), None), 'human download did not reach uploads')
+    assert Path(saved['uploads_path']).read_bytes() == b'fixture download'
+
+
+def test_detached_lease_is_closed_after_a_close_failure(pane, site, monkeypatch):
+    client, session = pane
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+    original_tick, original_send = DocumentGuard.tick, DocumentGuard._send
+    inject = threading.Event()
+    detach = threading.Event()
+    attempted = []
+
+    def send(guard, method, params, sid=None, pending=None):
+        if method == 'Target.closeTarget' and detach.is_set():
+            attempted.append(params['targetId'])
+            if len(attempted) == 1:
+                msg_id = next(guard.ids)
+                if pending:
+                    guard.pending[msg_id] = pending
+                guard.event({'id': msg_id, 'result': {'success': False}})
+                return
+        return original_send(guard, method, params, sid, pending)
+
+    def tick(guard):
+        if inject.is_set() and not detach.is_set() and guard.by_id:
+            target = next(iter(guard.by_id.values()))
+            detach.set()
+            guard._send('Target.detachFromTarget', {'sessionId': target.sid})
+        original_tick(guard)
+
+    monkeypatch.setattr(DocumentGuard, '_send', send)
+    monkeypatch.setattr(DocumentGuard, 'tick', tick)
+    response = client.post('/api/browser/act', json={'session_id': session['session_id'],
+                           'action': 'navigate', 'url': site[0] + '/resource-policy'})
+    assert response.status_code == 200, response.json
+    tab = session['control_tabs']['lease-probe']
+    target = tab.target_id
+    inject.set()
+    _wait(lambda: target not in _raw_targets(session), 'the detached tab was not destroyed')
+    assert attempted.count(target) >= 2
+    _wait(lambda: browser_agent_tabs.get_tab(tab.handle) is None, 'the destroyed tab stayed registered')
+
+
+def test_disabling_operate_revokes_queued_work_and_screenshot_publication(pane, site, monkeypatch):
+    client, session = pane
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+
+    def start():
+        response = client.post('/api/browser/act', json={'session_id': session['session_id'],
+                               'action': 'navigate', 'url': site[0] + '/attended-controls'})
+        assert response.status_code == 200, response.json
+        return session['control_tabs']['lease-probe']
+
+    first = start()
+    observation = client.post('/api/browser/elements', json={'session_id': first.handle})
+    assert observation.status_code == 200, observation.json
+    identity = _identity(observation.json)
+    page = controls.PanePage(session, first.target_id, require_active=False)
+    page.call('Runtime.evaluate', {'expression': 'first.setSelectionRange(3, 3)'})
+    typed = client.post('/api/browser/act', json={'session_id': first.handle, 'action': 'type',
+                        'selector': '#first', 'value': '!', **identity})
+    assert typed.status_code == 200 and typed.json['input_method'] == 'element'
+    fields = page.call('Runtime.evaluate', {
+        'expression': '[first.value, second.value, document.activeElement.id]', 'returnByValue': True,
+    })['result']['value']
+    assert fields == ['old!', 'untouched', 'second']
+    custom = client.post('/api/browser/act', json={'session_id': first.handle, 'action': 'type',
+                         'selector': '#custom', 'value': 'fixture', **identity})
+    assert custom.status_code == 422 and custom.json['error'] == 'unsupported'
+    dispatch = ReaderRequests.dispatch
+    sent = []
+
+    def disable_before_dispatch(reader, pending, send):
+        if pending.lease and pending.method == 'Runtime.evaluate':
+            browser_operate.set_enabled(False)
+
+            def record(*args, **kwargs):
+                sent.append(pending.method)
+                return send(*args, **kwargs)
+
+            return dispatch(reader, pending, record)
+        return dispatch(reader, pending, send)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(ReaderRequests, 'dispatch', disable_before_dispatch)
+        action = client.post('/api/browser/act', json={'session_id': first.handle, 'action': 'fill',
+                             'selector': '#first', 'value': 'fixture', **identity})
+    assert action.status_code == 409 and action.json['error'] == 'lease_ended'
+    assert not sent
+    _wait(lambda: first.target_id not in _raw_targets(session), 'the disabled lease stayed open')
+
+    browser_operate.set_enabled(True)
+    second = start()
+    frame_before = session['frame_seq']
+    client.post('/api/browser/tab', json={'session_id': session['session_id'],
+                'target_id': second.target_id, 'action': 'activate'})
+    _wait(lambda: session['active_target_id'] == second.target_id and session['frame_seq'] > frame_before,
+          'the reapproved tab did not paint before capture')
+    capture = browser_screenshot_routes._capture
+
+    def disable_after_capture(*args):
+        result = capture(*args)
+        browser_operate.set_enabled(False)
+        return result
+
+    monkeypatch.setattr(browser_screenshot_routes, '_capture', disable_after_capture)
+    shot = client.post('/api/browser/screenshot', json={'session_id': second.handle})
+    assert shot.status_code == 409 and shot.json['error'] == 'lease_ended'
+    assert br._UPLOADS_DIR is not None
+    assert not list(Path(br._UPLOADS_DIR).glob('browser_shots/*.png'))
+
+
 def test_attended_edit_stays_bound_when_focus_moves(pane, site, monkeypatch):
     client, session = pane
     base, _, _ = site
-    monkeypatch.setitem(state.CONFIG, 'browser_unattended_operate_enabled', False)
+    browser_operate.set_enabled(False)
     monkeypatch.setattr(controls, 'classify_caller', lambda *_: (False, 'manual', 'lease-probe'))
     page = controls.PanePage(session, session['root_target_id'])
     url = base + '/attended-controls'

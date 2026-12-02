@@ -482,6 +482,7 @@ def app_client():
     app.register_blueprint(br.bp)
     browser_sessions.clear()
     with app.test_client() as c:
+        c.environ_base['HTTP_ORIGIN'] = 'http://localhost:5199'
         yield c
     browser_sessions.clear()
 
@@ -1243,28 +1244,30 @@ def test_dialog_route_no_dialog_open_is_409(app_client):
 
 def test_dialog_route_queues_the_response_with_prompt_text(app_client):
     q = br.queue.Queue()
+    dialog = {'target_id': 'root', 'type': 'prompt', 'message': 'Name?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
-        'dialog': {'target_id': 'root', 'type': 'prompt', 'message': 'Name?'},
+        'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
     resp = app_client.post('/api/browser/dialog',
                            json={'session_id': 'sid-1', 'accept': True, 'text': 'Ron'})
     assert resp.status_code == 200
     method, params = q.get_nowait()
     assert method == '_dialog_response'
-    assert params == {'target_id': 'root', 'accept': True, 'text': 'Ron'}
+    assert params == {'target_id': 'root', 'dialog': dialog, 'accept': True, 'text': 'Ron'}
 
 
 def test_dialog_route_dismiss_defaults_accept_false_and_empty_text(app_client):
     q = br.queue.Queue()
+    dialog = {'target_id': 'root', 'type': 'confirm', 'message': 'Leave?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
-        'dialog': {'target_id': 'root', 'type': 'confirm', 'message': 'Leave?'},
+        'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
     resp = app_client.post('/api/browser/dialog', json={'session_id': 'sid-1'})
     assert resp.status_code == 200
     method, params = q.get_nowait()
-    assert params == {'target_id': 'root', 'accept': False, 'text': ''}
+    assert params == {'target_id': 'root', 'dialog': dialog, 'accept': False, 'text': ''}
 
 
 # ── /api/browser/file-chooser: B1, gap #4 ────────────────────────────────────

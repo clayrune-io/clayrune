@@ -35,6 +35,7 @@ from mc.browser_hidden_read import HiddenTabReader
 from mc.core import _log
 from mc.human_only_gate import human_only
 from mc import browser_operate
+from mc import browser_operate_auth
 
 bp = Blueprint('browser_agent_read_routes', __name__)
 
@@ -145,7 +146,7 @@ def agent_operate_set(name):
         return jsonify({'error': str(e)}), 400
     if not br.named_profile_exists(profile):
         return jsonify({'error': f"no saved profile '{profile}'"}), 404
-    refused = require_passcode(data)
+    refused = browser_operate_auth.require(data)
     if refused:
         return refused
     policy.set_operate_domains(profile, domains)

@@ -762,3 +762,12 @@ def _codex_live_usage_never_spawns(monkeypatch):
     monkeypatch.setattr(codex_live_usage, "_read_snapshot", lambda: None)
     yield
     codex_live_usage.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
+def _browser_operate_starts_disabled(monkeypatch):
+    from mc import browser_operate, browser_operate_auth
+    monkeypatch.setattr(browser_operate, '_enabled', False)
+    monkeypatch.setattr(browser_operate, '_epoch', 0)
+    monkeypatch.setattr(browser_operate, '_grants', {})
+    monkeypatch.setattr(browser_operate_auth, '_verifier', None)

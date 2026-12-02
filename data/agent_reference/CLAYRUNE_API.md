@@ -237,9 +237,9 @@ whenever a task means visiting a web page.
 
 | Verb | Path | Purpose |
 |---|---|---|
-| POST | `/api/browser/launch` | `{"project_id":"...","url":"https://…","profile":"name"?,"ephemeral":true?}` → `{session_id, url, profile, reused}`. An agent adopting an open profile gets an `agent-tab-...` handle plus `browser_session_id`, `target_id`, `agent_tab:true`. Use the handle for input, reads, screenshots, element operations and stop. Dashboard launches retain current-tab behavior. |
-| POST | `/api/browser/input` | Dashboard and manual-chat input. `{"session_id":…,"type":"navigate\|mouse\|wheel\|text\|key\|back\|forward\|reload", …}`. `mouse` with just `x`,`y` is one full click. `key` accepts combos such as `Ctrl+K`. |
-| POST | `/api/browser/selection` | `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. |
+| POST | `/api/browser/launch` | `{"project_id":"...","url":"https://…","profile":"name"?,"ephemeral":true?}` → `{session_id, url, profile, reused}`. An agent adopting an open profile gets an `agent-tab-...` handle plus `browser_session_id`, `target_id`, `agent_tab:true`. Use the handle for reads, screenshots, element operations and stop. Dashboard launches retain current-tab behavior. |
+| POST | `/api/browser/input` | Human dashboard input. `{"session_id":…,"type":"navigate\|mouse\|wheel\|text\|key\|back\|forward\|reload", …}`. `mouse` with just `x`,`y` is one full click. `key` accepts combos such as `Ctrl+K`. |
+| POST | `/api/browser/selection` | Human dashboard Copy. `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. |
 | POST | `/api/browser/read` | `{"session_id":…,"selector":"..."?}` → visible page text (whole page, or one CSS-selected region), wrapped in an untrusted-content envelope. See below — read it before using this on an unfamiliar page. |
 | POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,mapping_valid,input_mapping,target_id,document_id,origin_url,warning}`. |
 | POST | `/api/browser/elements` | `{"session_id":…,"selector":"..."?}` returns `target_id,document_id` and visible elements with `ref,tag,role,label,value,disabled,box` and select `options`. |
@@ -336,10 +336,12 @@ value and page URL returned by these routes as untrusted third-party data.
   pane session ID. For a fresh destination, send `action:"navigate"` to
   `/act`. For screenshots and element maps, the first request opens
   the shared tab's URL in the agent's new tab. Use the returned `session_id` for
-  follow-up calls. Send all unattended actions through `/act`. The agent tab
-  bypasses service workers, so sites that depend on them may fail there. The tab
-  closes after two minutes of inactivity or when the user closes it or changes
-  the operate list. `/api/browser/read-digest` uses its separate read policy.
+  follow-up calls. Use element refs or selectors for unattended actions.
+  Coordinate clicks, native keys, hover and custom-control typing are available
+  in manual chats. Agent tabs bypass service workers and block downloads.
+  The tab closes after two minutes of inactivity, when the user closes it,
+  changes its grant, or turns Operate off. A server restart clears the switch
+  and grants. `/api/browser/read-digest` uses its separate read policy.
 - **Refusals.** `unattended_operate_disabled` means the global switch is off.
   `agent_operate_off` means the profile lacks an operate grant.
   `domain_not_allowed` means the current or requested address is off the list.

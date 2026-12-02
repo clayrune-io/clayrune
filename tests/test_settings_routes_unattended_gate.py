@@ -130,3 +130,24 @@ def test_unattended_browser_operate_needs_human_and_passcode(ctx, monkeypatch):
     assert ctx.client.put('/api/config', json={key: True, 'passcode': PASSCODE}, headers=headers).status_code == 200
     assert ctx.client.get('/api/config').json[key] is True
     assert ctx.client.get('/api/browser/agent-read').json['unattended_operate_enabled'] is True
+
+
+def test_operate_ignores_disk_authority_and_pins_the_passcode(ctx, tmp_path, monkeypatch):
+    import json
+    from mc import browser_agent_read, browser_operate
+    from mc.blueprints import local_auth
+
+    key = browser_operate.CONFIG_KEY
+    monkeypatch.setattr(browser_agent_read, 'policy_path', lambda: tmp_path / 'browser_agent_read.json')
+    ctx.state.CONFIG[key] = True
+    (tmp_path / 'config.json').write_text(json.dumps({key: True}))
+    browser_agent_read.policy_path().write_text(json.dumps({'saved': {'operate_domains': ['example.org']}}))
+    assert ctx.client.get('/api/config').json[key] is False
+    assert browser_agent_read.get_operate_domains('saved') == []
+
+    # Use a fixture passcode record different from the one accepted at setup.
+    local_auth._local_auth_set_passcode('fixture-replacement', refresh_operate_proof=False)
+    response = ctx.client.put('/api/config', json={key: True, 'passcode': 'fixture-replacement'},
+                              headers={'Origin': 'http://localhost:5199'})
+    assert response.status_code == 403 and response.json['error'] == 'bad_passcode'
+    assert ctx.client.get('/api/config').json[key] is False

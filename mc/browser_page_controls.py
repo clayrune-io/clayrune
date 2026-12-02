@@ -17,7 +17,7 @@ from mc import browser_agent_read as policy
 from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
-from mc.browser_control_lease import Lease
+from mc.browser_control_lease import Lease, LeaseEnded
 from mc.secrets_caller_attended import classify_caller
 
 
@@ -41,6 +41,7 @@ class PageAccess:
         self.profile = None
         self.host = '-'
         self.domains: list[str] = []
+        self.grant: browser_operate.Grant | None = None
         self.lease: Lease | None = None
         self.tab_session_id: str | None = None
         self.target_id: str | None = None
@@ -56,8 +57,9 @@ class PageAccess:
         if not self.unattended:
             return
         if self.profile:
-            self.domains = policy.get_operate_domains(self.profile)
-            if self.domains:
+            self.grant = browser_operate.grant(self.profile)
+            if self.grant and self.grant.current():
+                self.domains = list(self.grant.domains)
                 return
         self.host = audit_host(pane.get('live_url') or '')
         name = f"profile '{self.profile}'" if self.profile else 'a named profile'
@@ -87,7 +89,7 @@ class PageAccess:
         if not (allow_blank and page['url'] == 'about:blank'):
             self.check(url)
         if self.lease and not self.lease.alive():
-            raise PageError('lease_ended', 'the browser control lease ended', 409)
+            self.lease.require_current()
         if self.unattended and check_children:
             for child_url in _child_urls(tree):
                 self.check_embedded(child_url)
@@ -165,6 +167,8 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
         return PageError('target_changed', str(exc), 409)
     if isinstance(exc, browser_agent_tabs.LeaseUnavailable):
         return PageError('lease_unavailable', str(exc), 502)
+    if isinstance(exc, LeaseEnded):
+        return PageError('lease_ended', str(exc), 409)
     if isinstance(exc, TimeoutError):
         return PageError('cdp_timeout', f'browser {operation} timed out', 504)
     websocket = br._import_ws()
@@ -204,7 +208,10 @@ def _control_target(pane, tab, access: PageAccess, data):
         raise PageError('caller_unknown', 'a verified managed agent session is required', 403)
     if tab is not None and (tab.control is None or tab.owner != access.owner):
         raise PageError('unknown_session', 'unknown agent control tab', 404)
-    tab = tab or browser_agent_tabs.control_tab(pane, access.owner, access.domains)
+    grant = access.grant
+    if grant is None:
+        raise LeaseEnded('the browser control lease ended')
+    tab = tab or browser_agent_tabs.control_tab(pane, access.owner, grant)
     with tab.lock:
         lease = tab.control
         if lease is None or not lease.alive():
@@ -236,7 +243,7 @@ def _control_target(pane, tab, access: PageAccess, data):
                 if monotonic() >= until or not lease.alive():
                     raise PageError('target_not_ready', 'the agent tab is not ready', 409)
                 sleep(0.025)
-            conn = PanePage(pane, target_id, require_active=False)
+            conn = PanePage(pane, target_id, require_active=False, lease=lease)
             if first_use:
                 access.frame(conn, check_children=True, allow_blank=True)
                 if start is not None:
@@ -329,15 +336,17 @@ def document_connection(conn: PageConnection, page: dict[str, Any], *,
 
 
 def evaluate(conn: PageConnection, page: dict[str, Any], script: str, *,
-             recheck_document: bool = False) -> dict[str, Any]:
+             recheck_document: bool = False, user_gesture: bool = False) -> dict[str, Any]:
     world = conn.call('Page.createIsolatedWorld', {'frameId': page['id'], 'worldName': 'clayrune-page-controls'})
     if recheck_document:
         frame = conn.call('Page.getFrameTree')['frameTree']['frame']
         assert_same_document(page, {**frame, 'url': frame['url'] + (frame.get('urlFragment') or '')})
     expression = ('(() => { if (location.href !== ' + json.dumps(page['url']) +
                   ') return {error:"target_changed"}; return (' + script + '); })()')
-    data = conn.call('Runtime.evaluate', {'contextId': world['executionContextId'],
-                                        'returnByValue': True, 'expression': expression})
+    params = {'contextId': world['executionContextId'], 'returnByValue': True, 'expression': expression}
+    if user_gesture:
+        params['userGesture'] = True
+    data = conn.call('Runtime.evaluate', params)
     if data.get('exceptionDetails'):
         raise PageError('cdp_error', 'could not evaluate the page operation', 502)
     result = data.get('result', {}).get('value')

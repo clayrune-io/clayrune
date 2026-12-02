@@ -407,7 +407,11 @@ def update_config():
     # also requires the retyped dashboard passcode (sharpest single item in
     # the human-proof-guard inventory: this route can flip fence_unattended_
     # enabled/agent_permission_mode/scheduler_paused in one call).
-    refusal = _require_human_passcode(data)
+    if browser_operate.CONFIG_KEY in data:
+        from mc import browser_operate_auth
+        refusal = browser_operate_auth.require(data)
+    else:
+        refusal = _require_human_passcode(data)
     if refusal is not None:
         return refusal
     if 'hivemind_role_fallbacks' in data or 'hivemind_complexity_tiers' in data:
@@ -542,15 +546,23 @@ def update_config():
             if k == 'agent_avatar':
                 v = clean_avatar(v)
             updated[k] = v
-    if updated:
+    operate = updated.get(browser_operate.CONFIG_KEY)
+    persisted = {k: v for k, v in updated.items() if k != browser_operate.CONFIG_KEY}
+    if persisted:
         try:
             if 'provider_defaults' in updated:
                 provider_preferences.backup_legacy_preferences(state.CONFIG, identity='global')
-                updated['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
-            write_json_atomic(CONFIG_PATH, {**state.CONFIG, **updated}, indent=2, ensure_ascii=False)
+                persisted['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
+            write_json_atomic(CONFIG_PATH, {**state.CONFIG, **persisted,
+                                           browser_operate.CONFIG_KEY: False},
+                              indent=2, ensure_ascii=False)
         except Exception as e:
             return jsonify({'error': f'failed to save config: {e}'}), 500
-    state.CONFIG.update(updated)
+    state.CONFIG.update(persisted)
+    if 'provider_preferences_version' in persisted:
+        updated['provider_preferences_version'] = persisted['provider_preferences_version']
+    if isinstance(operate, bool):
+        browser_operate.set_enabled(operate)
     # Sticky settings: if a spawn-baked (Tier-1) key changed, flag live Mode B
     # claude sessions to resume into a fresh process at their next turn boundary
     # so the change actually takes effect (a running CLI can't see spawn-baked

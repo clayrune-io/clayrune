@@ -1687,16 +1687,19 @@ the agent to **type** to insert text, or **fill** to replace a value, including
 in a number or date field. A dropdown edit reports the option it selected
 and any resulting selection change made by the page.
 
-**Unattended browser operate** is off by default pending a hardening pass.
-Search for it in Settings to open **Floor defaults**. Changing it requires your
-dashboard passcode. The pane's **Agent operate** editor can still save allowed
-domains for a named profile and shows when the global switch is off. **Agent
-read**, the read-request card and the Desk Read switch grant filtered answers.
+**Unattended browser operate** starts off. Search for it in Settings to open
+**Floor defaults**. Changing it requires your dashboard passcode. Use the
+pane's **Agent operate** editor to approve domains for a named profile. A
+server restart clears the switch and domain approvals, so they need fresh
+approval. **Agent read**, the read-request card and the Desk Read switch grant
+filtered answers.
 
 When the global switch is enabled, scheduled, steward and dispatched sessions
 use a separate **Agent** tab with the saved profile. You can watch or close it
-from the tab strip. The tab closes after two minutes of inactivity. Agent tabs
-bypass service workers, so sites that depend on them may fail there.
+from the tab strip. The tab closes after two minutes of inactivity, when you
+change its domain grant or turn off the switch. Unattended clicks and edits
+require an element from the page. Agent tabs block downloads and bypass service
+workers, so some sites may work differently there.
 
 ### Measure browser-pane typing delay on a phone
 

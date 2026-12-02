@@ -5,6 +5,7 @@ import base64
 import json
 import math
 import struct
+from contextlib import nullcontext
 from pathlib import Path
 from time import time_ns
 from typing import Any
@@ -12,6 +13,7 @@ from urllib.parse import urlencode
 
 from flask import Blueprint
 
+from mc import browser_operate
 from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage
@@ -151,13 +153,22 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.Pa
     if clipped:
         params['clip'] = {**rect, 'scale': 1}
     capture_conn = pc.document_connection(conn, page)
-    capture = capture_conn.call('Page.captureScreenshot', params)
-    shot = capture['data']
+    capture: dict[str, Any] | None = None
     mapping_valid = True
-    if full_page:
-        captured = capture.get('viewport_after_capture') or capture_conn.call('Page.getLayoutMetrics')
-        visual, mapping_valid = _restore_viewport(conn, access, page, metrics, captured, dpr, input_revision)
-    else:
+    try:
+        capture = capture_conn.call('Page.captureScreenshot', params)
+    finally:
+        if full_page:
+            try:
+                captured = (capture or {}).get('viewport_after_capture') or capture_conn.call('Page.getLayoutMetrics')
+                visual, mapping_valid = _restore_viewport(conn, access, page, metrics, captured, dpr, input_revision)
+            except Exception as exc:
+                if capture is not None:
+                    raise
+                br._log(f'[browser] capture cleanup failed session={access.sid}: {type(exc).__name__}', flush=True)
+    assert capture is not None
+    shot = capture['data']
+    if not full_page:
         current = conn.call('Page.getLayoutMetrics')['cssVisualViewport']
         if not _same_viewport(visual, current, 0):
             raise pc.PageError('viewport_changed', 'the browser viewport changed during capture', 409)
@@ -198,8 +209,20 @@ def capture_to_file(conn: pc.PageConnection, pane: dict[str, Any] | None, access
 
     png, body = _capture(conn, pane, access, selector, full_page)
     sid = access.sid
+    lease = access.lease
+    with browser_operate.lock if lease else nullcontext():
+        if lease:
+            lease.require_current()
+        path = _write_capture(sid, png, br._UPLOADS_DIR)
+    if not access.unattended:
+        br._log(f"[browser] screenshot session={sid} size={body['width']}x{body['height']}", flush=True)
+    return {'path': str(path), 'url': '/api/serve-image?' + urlencode({'path': str(path)}),
+            'warning': _WARNING, **body}
+
+
+def _write_capture(sid: str, png: bytes, uploads: Path | str) -> Path:
     try:
-        folder = Path(br._UPLOADS_DIR).resolve() / 'browser_shots'
+        folder = Path(uploads).resolve() / 'browser_shots'
         folder.mkdir(parents=True, exist_ok=True)
         path = folder / f'{sid}_{time_ns()}.png'
         file = path.open('xb')
@@ -212,10 +235,7 @@ def capture_to_file(conn: pc.PageConnection, pane: dict[str, Any] | None, access
     except OSError as exc:
         br._log(f'[browser] screenshot save failed session={sid}: {exc}', flush=True)
         raise pc.PageError('save_failed', 'could not save the browser screenshot', 500) from exc
-    if not access.unattended:
-        br._log(f"[browser] screenshot session={sid} size={body['width']}x{body['height']}", flush=True)
-    return {'path': str(path), 'url': '/api/serve-image?' + urlencode({'path': str(path)}),
-            'warning': _WARNING, **body}
+    return path
 
 
 @bp.post('/api/browser/screenshot')

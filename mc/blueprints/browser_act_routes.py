@@ -87,6 +87,7 @@ _ACT_JS = r"""(args => {
             return {error:'unsupported'};
         }
         if (!input && !textarea && !el.isContentEditable) {
+            if (unattended) return {error:'unsupported'};
             if (!boundType || typeof el.focus !== 'function') return {error:'not_actionable'};
             el.focus();
             if (!el.matches(':focus')) return {error:'not_actionable'};
@@ -175,6 +176,8 @@ def browser_act(conn, pane, access, data):
     if not isinstance(action, str) or action not in _ACTIONS:
         raise pc.PageError('bad_request', 'action must be one of ' + ', '.join(sorted(_ACTIONS)), 400)
     access.action = 'act:' + action
+    if access.unattended and (action in ('hover', 'key') or (action == 'click' and ('x' in data or 'y' in data))):
+        raise pc.PageError('unsupported', 'unattended input requires a bound element action', 422)
     value, screenshot = data.get('value'), data.get('screenshot', False)
     if not isinstance(screenshot, bool):
         raise pc.PageError('bad_request', 'screenshot must be a boolean', 400)
@@ -236,7 +239,8 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
     page = access.observed_frame(conn, data, check_children=action in ('type', 'key', 'fill'))
     conn = pc.document_connection(conn, page)
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
-    result = pc.evaluate(conn, page, script, recheck_document=True)
+    result = pc.evaluate(conn, page, script, recheck_document=True,
+                         user_gesture=access.unattended and action == 'click')
     if result.get('error') in _ACTION_ERRORS:
         detail, status = _ACTION_ERRORS[result['error']]
         raise pc.PageError(result['error'], detail, status)

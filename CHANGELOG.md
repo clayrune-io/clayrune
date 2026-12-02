@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Unattended browser permissions and tab isolation
+
+- The passcode-protected switch and named-profile **Agent operate** grants live in server memory. A restart clears both and returns unattended Operate to off.
+- Turning Operate off or changing a grant cancels queued work and closes its tabs. Unattended actions use bound element controls. Downloads are blocked in Agent tabs.
+- The dashboard shows the visible tab's dialog. Input, Copy and dialog answers require a dashboard caller. Full-page capture attempts viewport restoration after a capture error.
+
 ## [2026-12-01] - Browser pane controls for manual chats
 
 - Screenshots, element maps, and actions in manual chats follow the visible tab, as do Copy and Picker. If the tab changes during a request, the pane can ask you to try again.
