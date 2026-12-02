@@ -179,7 +179,8 @@ def _index_transcript_file(conn: sqlite3.Connection, path: Path) -> Optional[int
         return None
     session_id = path.stem
     # F7: an incognito transcript must never enter the cold search index —
-    # `_off_record.path_off_record` fails closed (an unreadable
+    # `_off_record.path_off_record` (which asks
+    # `_agent_runtime.is_transcript_incognito`) fails closed (an unreadable
     # registry answers True), so an indexing failure here can only ever be
     # "indexed too little," never "leaked an incognito chat." Any rows a
     # PRIOR build already wrote for this file (before the marker existed, or

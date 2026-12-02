@@ -273,11 +273,17 @@ def transcript_owner_ids(path) -> list:
 
 
 def path_off_record(path, registry=_UNSET) -> bool:
-    """The memory gate for a transcript file. Fails closed."""
-    reg = snapshot() if registry is _UNSET else registry
-    if reg is None:
+    """The memory gate for a transcript file. Fails closed.
+
+    Without a registry in hand it asks `is_transcript_incognito` per owner
+    id, the one question every transcript reader in agent_runtime already
+    asks (tests/test_memory_fts.py pins that seam for the indexer)."""
+    owners = transcript_owner_ids(path)
+    if registry is _UNSET:
+        return any(_agent_runtime.is_transcript_incognito(i) for i in owners)
+    if registry is None:
         return True
-    return any(i in reg for i in transcript_owner_ids(path))
+    return any(i in registry for i in owners)
 
 
 class Recheck:
