@@ -256,6 +256,28 @@ def test_a_bad_shape_is_refused_before_the_passcode_and_writes_nothing(env):
     assert not _policy_file(env).exists()
 
 
+@pytest.mark.parametrize('kind', ['read', 'operate'])
+@pytest.mark.parametrize('entry', ['192.168.86.1', '::1', '[::1]', 'localhost', '*.LOCALHOST.'])
+def test_grant_rejects_local_addresses_with_a_plain_explanation(env, kind, entry):
+    r = env.client.put(f'/api/browser/profiles/li/agent-{kind}', headers=HUMAN,
+                       json={'enabled': True, 'domains': ['linkedin.com', entry]})
+    assert r.status_code == 400
+    assert r.get_json()['error'] == (
+        f'{entry} is an IP address or local name. Agents can only be given web domains such as '
+        'linkedin.com; local addresses are not allowed.'
+    )
+    assert not _policy_file(env).exists()
+
+
+@pytest.mark.parametrize('entry', ['linkedin.com:443', 'https://linkedin.com', 'example.123'])
+def test_other_invalid_domain_shapes_keep_their_error(entry):
+    from mc.browser_agent_read import validate_domains
+
+    with pytest.raises(ValueError) as exc:
+        validate_domains([entry])
+    assert str(exc.value) == f'not a hostname: {entry!r} (give a bare domain such as linkedin.com)'
+
+
 def test_policy_for_a_profile_that_does_not_exist_is_refused(env):
     r = env.client.put('/api/browser/profiles/nope/agent-read',
                        json={'enabled': True, 'domains': ['linkedin.com'], 'passcode': PASSCODE})
