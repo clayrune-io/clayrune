@@ -28,8 +28,15 @@ up panes or opening tabs. Manual calls with a pane ID use the visible tab.
 Screenshots and element maps report `target_id` and `document_id`. Coordinate
 and selector actions must echo both fields. A different visible tab or main
 document returns HTTP 409 with `error: "stale"`. Element refs belong to the
-document that issued them. Full-page captures restore the visual viewport and
-compute the click mapping from its final geometry.
+document that issued them. Full-page captures restore capture-induced viewport
+movement only while the capture's scroll position still matches. Intervening
+dashboard input or scroll invalidates the click mapping. The PNG still returns
+with `mapping_valid: false` and a null `input_mapping`.
+
+Dropdown actions confirm the selected option before firing events. A committed
+action reports `committed`, `post_event_value`, and `options_rebuilt` in its
+success response. If an input handler reverts the selection, the action skips
+the subsequent synthetic change event.
 
 `/api/browser/screenshot`, `/api/browser/elements` and `/api/browser/act` use
 the separate **Agent operate** grant. The first request to a running pane

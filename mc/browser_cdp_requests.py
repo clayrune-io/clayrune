@@ -47,6 +47,14 @@ class PanePage:
                         document_id=document_id)
 
     def call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        result = self._call(method, params)
+        if method == 'Page.captureScreenshot' and params and params.get('captureBeyondViewport'):
+            # Sample Chromium's viewport before returning the capture to the
+            # route. Its temporary surface resize can leave pinch pan shifted.
+            result['viewport_after_capture'] = self._call('Page.getLayoutMetrics')
+        return result
+
+    def _call(self, method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
         if self.session.get('status') != 'running':
             raise TargetChanged('the browser session stopped')
         timeout = 8
@@ -75,6 +83,9 @@ class ReaderRequests:
                 msg['sessionId'] = session_id
             elif method == 'Network.setUserAgentOverride':
                 self.guard_ua(self.session, params)
+            # Dashboard input can reach Chromium while a capture is pending.
+            if method.startswith('Input.') or method == 'Emulation.setPageScaleFactor':
+                self.session['viewport_input_revision'] = self.session.get('viewport_input_revision', 0) + 1
             ws.send(json.dumps(msg))
             return msg['id']
         return send

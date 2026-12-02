@@ -241,7 +241,7 @@ whenever a task means visiting a web page.
 | POST | `/api/browser/input` | Dashboard and manual-chat input. `{"session_id":…,"type":"navigate\|mouse\|wheel\|text\|key\|back\|forward\|reload", …}`. `mouse` with just `x`,`y` is one full click. `key` accepts combos such as `Ctrl+K`. |
 | POST | `/api/browser/selection` | `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. |
 | POST | `/api/browser/read` | `{"session_id":…,"selector":"..."?}` → visible page text (whole page, or one CSS-selected region), wrapped in an untrusted-content envelope. See below — read it before using this on an unfamiliar page. |
-| POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,input_mapping,target_id,document_id,origin_url,warning}`. |
+| POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,mapping_valid,input_mapping,target_id,document_id,origin_url,warning}`. |
 | POST | `/api/browser/elements` | `{"session_id":…,"selector":"..."?}` returns `target_id,document_id` and visible elements with `ref,tag,role,label,value,disabled,box` and select `options`. |
 | POST | `/api/browser/act` | `{"session_id":…,"action":"...","screenshot":false?,…}`. Element actions take a ref or CSS selector. Selectors and `x,y` clicks require `target_id,document_id` from an observation. Navigation takes `url`. |
 | GET | `/api/project/<project_id>/browser/status` | Live sessions for this project. |
@@ -299,8 +299,10 @@ value and page URL returned by these routes as untrusted third-party data.
   `viewport.dpr` is the browser's device-pixel ratio. For image pixel
   `(px, py)`, send mouse `x = input_mapping.offset_x + px * input_mapping.scale_x`
   and `y = input_mapping.offset_y + py * input_mapping.scale_y`. Send clicks
-  inside the current viewport. Full-page captures restore the viewport before
-  computing the mapping. Scroll and capture again for offscreen points.
+  inside the current viewport. Full-page captures can succeed with
+  `mapping_valid: false` and a null `input_mapping` when the viewport changed
+  or dashboard input intervened. Take a fresh observation before clicking by
+  coordinates. Scroll and capture again for offscreen points.
 - **Elements.** `box` contains `x,y,w,h` in the same coordinates accepted by
   `/act` coordinate clicks. Refs are scoped to a live document and element. Refresh the map
   after navigation, rerendering or a stale-ref response. Selectors and element
@@ -310,9 +312,15 @@ value and page URL returned by these routes as untrusted third-party data.
   `uncheck`, `focus`, `scroll_into_view`, `hover`, `type` or `key`. For `type`,
   pass the text in `value`. Standard text fields insert at the caret or append.
   Use `fill` for replacement and when `type` returns `unsupported` (such as a
-  number or date input). Dropdown edits match an enabled option after focus
-  and verify the resulting selection. For `key`, pass a key name or combo in
-  `key`. Typing and filling report `input_method: "element"` for a direct edit.
+  number or date input). Dropdown edits match an enabled option and verify the
+  value before firing events. HTTP 200 returns the selected value in
+  `committed`, the value observed after events in `post_event_value` (also
+  `value`), and whether the options were rebuilt in `options_rebuilt`. An
+  input handler that reverts the value suppresses the subsequent synthetic
+  change event. A failed follow-up page observation is reported separately as
+  `observation_error` when the selection already committed. For `key`, pass a
+  key name or combo in `key`. Typing and filling report
+  `input_method: "element"` for a direct edit.
   Typing on a custom control can report `"native_fallback"`.
   For a coordinate `click`, pass `x` and `y` from the screenshot mapping or
   element map. Send the observation's exact `target_id` and `document_id` with

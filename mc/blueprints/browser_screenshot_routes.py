@@ -14,6 +14,7 @@ from flask import Blueprint
 
 from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
+from mc.browser_cdp_requests import PanePage
 
 bp = Blueprint('browser_screenshot_routes', __name__)
 
@@ -39,20 +40,25 @@ _GEOMETRY_JS = """(() => {
 # zoom it can restore the size but change the visual viewport's pan. scrollTo
 # restores the layout origin. Centering a fixed point restores the visual pan
 # without sending a wheel event to whatever content is under the cursor.
-_RESTORE_VIEWPORT_JS = """(view => {
-    scrollTo({left:view.layoutX, top:view.layoutY, behavior:'instant'});
+_RESTORE_VIEWPORT_JS = """(({original, captured, tolerance}) => {
     const v = visualViewport;
-    if (Math.abs(v.pageLeft - view.pageX) <= view.tolerance &&
-        Math.abs(v.pageTop - view.pageY) <= view.tolerance) return {};
+    const matches = (actual, expected) => Math.abs(actual - expected) < 0.01;
+    if (v.scale !== captured.scale ||
+        !matches(v.pageLeft, captured.pageX) || !matches(v.pageTop, captured.pageY) ||
+        !matches(scrollX, captured.layoutX) || !matches(scrollY, captured.layoutY) ||
+        !matches(v.width, captured.width) || !matches(v.height, captured.height)) return {restored:false};
+    scrollTo({left:original.layoutX, top:original.layoutY, behavior:'instant'});
+    if (Math.abs(v.pageLeft - original.pageX) <= tolerance &&
+        Math.abs(v.pageTop - original.pageY) <= tolerance) return {restored:true};
     const marker = document.createElement('div');
     marker.style.cssText = 'all:initial!important;position:fixed!important;display:block!important;' +
         'width:0!important;height:0!important;visibility:hidden!important;pointer-events:none!important;';
-    marker.style.setProperty('left', (view.pageX - scrollX + v.width / 2 - 0.5) + 'px', 'important');
-    marker.style.setProperty('top', (view.pageY - scrollY + v.height / 2 - 0.5) + 'px', 'important');
+    marker.style.setProperty('left', (original.pageX - scrollX + v.width / 2 - 0.5) + 'px', 'important');
+    marker.style.setProperty('top', (original.pageY - scrollY + v.height / 2 - 0.5) + 'px', 'important');
     document.documentElement.append(marker);
     try { marker.scrollIntoView({block:'center', inline:'center', behavior:'instant'}); }
     finally { marker.remove(); }
-    return {};
+    return {restored:true};
 })(__VIEW__)"""
 
 
@@ -80,31 +86,57 @@ def _same_viewport(before: dict[str, Any], after: dict[str, Any], tolerance: flo
         for key in ('pageX', 'pageY', 'clientWidth', 'clientHeight'))
 
 
+def _viewport_position(metrics: dict[str, Any]) -> dict[str, Any]:
+    visual = metrics['cssVisualViewport']
+    # cssLayoutViewport rounds to integers. The visual origin and its offset
+    # retain the fractional CSS coordinates reported by window.scrollX/Y.
+    return {'pageX': visual['pageX'], 'pageY': visual['pageY'], 'scale': visual['scale'],
+            'width': visual['clientWidth'], 'height': visual['clientHeight'],
+            'layoutX': visual['pageX'] - visual['offsetX'],
+            'layoutY': visual['pageY'] - visual['offsetY']}
+
+
+def _same_viewport_position(before: dict[str, Any], after: dict[str, Any], tolerance: float) -> bool:
+    original, current = _viewport_position(before), _viewport_position(after)
+    return original['scale'] == current['scale'] and all(
+        abs(original[key] - current[key]) <= tolerance
+        for key in ('pageX', 'pageY', 'width', 'height', 'layoutX', 'layoutY'))
+
+
 def _restore_viewport(conn: pc.PageConnection, access: pc.PageAccess, page: dict[str, Any],
-                      before: dict[str, Any], dpr: float) -> dict[str, Any]:
+                      before: dict[str, Any], captured: dict[str, Any], dpr: float,
+                      input_revision: int) -> tuple[dict[str, Any], bool]:
+    session = conn.session if isinstance(conn, PanePage) else {}
     conn = pc.document_connection(conn, page, allow_inactive=True)
     pc.assert_same_document(page, access.frame(conn))
-    visual = before['cssVisualViewport']
-    layout = before['cssLayoutViewport']
-    after = conn.call('Page.getLayoutMetrics')
+    current = conn.call('Page.getLayoutMetrics')
+    visual = current['cssVisualViewport']
+    if (session.get('viewport_input_revision', 0) != input_revision
+            or not _same_viewport_position(captured, current, 0)):
+        return visual, False
     # Blink rounds visual scroll offsets to device pixels.
     tolerance = 1 / dpr
-    if (not _same_viewport(visual, after['cssVisualViewport'], tolerance)
-            or layout != after['cssLayoutViewport']):
-        view = {'pageX': visual['pageX'], 'pageY': visual['pageY'], 'tolerance': tolerance,
-                'layoutX': layout['pageX'], 'layoutY': layout['pageY']}
-        pc.evaluate(conn, page, _RESTORE_VIEWPORT_JS.replace('__VIEW__', json.dumps(view)),
-                    recheck_document=True)
-        after = conn.call('Page.getLayoutMetrics')
-    if (not _same_viewport(visual, after['cssVisualViewport'], tolerance)
-            or layout != after['cssLayoutViewport']):
-        raise pc.PageError('viewport_changed', 'the original browser viewport could not be restored', 409)
-    return after['cssVisualViewport']
+    if _same_viewport_position(before, current, tolerance):
+        return visual, True
+    # Full-page capture can redistribute a pinch-zoomed viewport's pan.
+    # Leave other viewport changes to the page or the person using it.
+    if visual['scale'] <= 1 or visual['scale'] != before['cssVisualViewport']['scale']:
+        return visual, False
+    view = {'original': _viewport_position(before), 'captured': _viewport_position(captured),
+            'tolerance': tolerance}
+    restore = pc.evaluate(conn, page, _RESTORE_VIEWPORT_JS.replace('__VIEW__', json.dumps(view)),
+                          recheck_document=True)
+    current = conn.call('Page.getLayoutMetrics')
+    mapping_valid = (restore['restored'] and session.get('viewport_input_revision', 0) == input_revision
+                     and _same_viewport_position(before, current, tolerance))
+    return current['cssVisualViewport'], mapping_valid
 
 
 def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.PageAccess,
              selector: str | None, full_page: bool):
     page = access.frame(conn, check_children=True)
+    session = conn.session if isinstance(conn, PanePage) else {}
+    input_revision = session.get('viewport_input_revision', 0)
     info = pc.evaluate(conn, page, _GEOMETRY_JS.replace('__SELECTOR__', json.dumps(selector)))
     dpr = float(info['dpr'])
     metrics = conn.call('Page.getLayoutMetrics')
@@ -118,12 +150,14 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.Pa
     params: dict[str, Any] = {'format': 'png', 'captureBeyondViewport': full_page}
     if clipped:
         params['clip'] = {**rect, 'scale': 1}
-    try:
-        shot = pc.document_connection(conn, page).call('Page.captureScreenshot', params)['data']
-    finally:
-        if full_page:
-            visual = _restore_viewport(conn, access, page, metrics, dpr)
-    if not full_page:
+    capture_conn = pc.document_connection(conn, page)
+    capture = capture_conn.call('Page.captureScreenshot', params)
+    shot = capture['data']
+    mapping_valid = True
+    if full_page:
+        captured = capture.get('viewport_after_capture') or capture_conn.call('Page.getLayoutMetrics')
+        visual, mapping_valid = _restore_viewport(conn, access, page, metrics, captured, dpr, input_revision)
+    else:
         current = conn.call('Page.getLayoutMetrics')['cssVisualViewport']
         if not _same_viewport(visual, current, 0):
             raise pc.PageError('viewport_changed', 'the browser viewport changed during capture', 409)
@@ -147,12 +181,13 @@ def _capture(conn: pc.PageConnection, pane: dict[str, Any] | None, access: pc.Pa
         'width': width, 'height': height, 'origin_url': page['url'],
         **access.observation(page),
         'viewport': {'w': visual['clientWidth'] * scale, 'h': visual['clientHeight'] * scale, 'dpr': dpr},
+        'mapping_valid': mapping_valid,
         'input_mapping': {
             'offset_x': (rect['x'] - visual['pageX']) * scale,
             'offset_y': (rect['y'] - visual['pageY']) * scale,
             'scale_x': rect['width'] * scale / width,
             'scale_y': rect['height'] * scale / height,
-        },
+        } if mapping_valid else None,
     }
 
 

@@ -43,11 +43,6 @@ _ACT_JS = r"""(args => {
     if (disabled(el) && !['scroll_into_view', 'hover'].includes(action)) return {error:'disabled'};
     const previous_value = valueOf(el);
 
-    const changed = () => {
-        el.dispatchEvent(new Event('input', {bubbles:true, composed:true}));
-        el.dispatchEvent(new Event('change', {bubbles:true}));
-    };
-
     const boundType = action === 'type';
     const editing = action === 'fill' || boundType;
     let input_method;
@@ -59,21 +54,29 @@ _ACT_JS = r"""(args => {
             if (disabled(el)) return {error:'disabled'};
             input_method = 'element';
         }
-        const options = Array.from(el.options).filter(option => !option.matches(':disabled'));
+        const optionsBefore = Array.from(el.options);
+        const options = optionsBefore.filter(option => !option.matches(':disabled'));
         const byValue = options.filter(option => option.value === value);
         const matches = byValue.length ? byValue : options.filter(option => option.label === value);
         if (!matches.length) return {error:'option_not_found'};
         if (matches.length > 1) return {error:'option_ambiguous'};
         const option = matches[0];
         const requestedValue = option.value;
-        const matchesSelection = () => el.isConnected && !disabled(el) &&
-            el.selectedOptions.length === 1 && el.selectedOptions[0] === option &&
-            !option.matches(':disabled') && option.value === requestedValue &&
-            (byValue.length > 0 || option.label === value);
+        const matchesValue = () => el.isConnected && !disabled(el) &&
+            el.selectedOptions.length === 1 && el.value === requestedValue &&
+            !el.selectedOptions[0].matches(':disabled');
         el.selectedIndex = option.index;
-        if (!matchesSelection()) return {error:'value_rejected'};
-        changed();
-        if (!matchesSelection()) return {error:'value_rejected'};
+        if (!matchesValue() || el.selectedOptions[0] !== option) return {error:'value_rejected'};
+        const committed = el.value;
+        el.dispatchEvent(new Event('input', {bubbles:true, composed:true}));
+        // An input handler can revert the selection. A change event then would
+        // announce the page's value as though this action had selected it.
+        if (matchesValue()) el.dispatchEvent(new Event('change', {bubbles:true}));
+        const post_event_value = el.isConnected ? el.value : null;
+        const options_rebuilt = !el.isConnected || optionsBefore.length !== el.options.length ||
+            optionsBefore.some((option, index) => option !== el.options[index]);
+        return {previous_value, value:post_event_value, input_method,
+                committed, post_event_value, options_rebuilt};
     } else if (editing) {
         const input = el instanceof HTMLInputElement && ![
             'hidden', 'file', 'checkbox', 'radio', 'range', 'color', 'button', 'submit', 'reset', 'image'
@@ -203,8 +206,18 @@ def browser_act(conn, pane, access, data):
         result = {}
     else:
         page, result = _act_on_element(conn, access, action, ref, selector, value, data)
-    access.blocked_since(count)
-    final = access.frame(conn)
+    try:
+        access.blocked_since(count)
+        final = access.frame(conn)
+    except Exception as exc:
+        if 'committed' not in result:
+            raise
+        error = pc.cdp_error(exc, 'act')
+        br._log(f'[browser] post-select observation failed session={access.sid}: {error.kind}', flush=True)
+        result['observation_error'] = pc.error_body(error, 'act')
+        if screenshot:
+            result['screenshot_error'] = pc.error_body(error, 'screenshot')
+        return _body(conn, pane, access, action, page, None, result, False)
     return _body(conn, pane, access, action, page, final, result, screenshot)
 
 
@@ -246,7 +259,7 @@ def _send_input(conn, payload):
 
 
 def _body(conn, pane, access, action, page, final, result, screenshot):
-    body = {'action': action, 'url_before': page['url'], 'url_after': final['url'],
+    body = {'action': action, 'url_before': page['url'], 'url_after': final['url'] if final else None,
             'warning': br._UNTRUSTED_CONTENT_WARNING, **result}
     if screenshot:
         try:

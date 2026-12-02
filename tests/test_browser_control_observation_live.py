@@ -106,9 +106,65 @@ def test_edits_preserve_existing_text_and_verify_live_select_option(pane, monkey
         changed = edit(action, '#choice', value)
         assert changed.status_code == 200 and changed.json['value'] == 'b', changed.json
         assert _js(page, '[selectedValue, choice.selectedIndex]') == ['b', 2]
-    _js(page, "choice.onchange = () => choice.value = 'x'")
-    rejected = edit('fill', '#choice', 'b')
-    assert rejected.status_code == 422 and rejected.json['error'] == 'value_rejected', rejected.json
+
+
+@pytest.mark.parametrize('behavior', ['rebuild', 'revert'])
+def test_select_commit_survives_event_handlers(pane, monkeypatch, behavior):
+    post, session = _manual(pane, monkeypatch)
+    page = controls.PanePage(session, session['active_target_id'])
+    identity = _identity(post('elements').json)
+    for action in ('fill', 'type', 'select'):
+        _js(page, """document.body.innerHTML =
+            '<select id="choice"><option value="a">A</option><option value="b">B</option></select>';
+            window.inputs = [];
+            window.changes = [];
+            choice.oninput = () => inputs.push(choice.value);
+            choice.onchange = () => changes.push(choice.value);
+        """)
+        if behavior == 'rebuild':
+            _js(page, """choice.addEventListener('change', () => {
+                choice.replaceChildren(new Option('A', 'a'), new Option('B', 'b'));
+                choice.value = 'b';
+            });""")
+        else:
+            _js(page, "choice.addEventListener('input', () => { choice.value = 'a'; })")
+
+        response = post('act', action=action, selector='#choice', value='b', **identity)
+        assert response.status_code == 200, response.json
+        body = response.json
+        assert body['committed'] == 'b'
+        post_event_value = 'b' if behavior == 'rebuild' else 'a'
+        assert body['post_event_value'] == body['value'] == post_event_value
+        assert body['options_rebuilt'] is (behavior == 'rebuild')
+        assert _js(page, '[choice.value, inputs, changes]') == [
+            post_event_value, ['b'], ['b'] if behavior == 'rebuild' else [],
+        ]
+
+
+def test_full_page_capture_preserves_dashboard_scroll(pane, monkeypatch):
+    post, session = _manual(pane, monkeypatch)
+    page = controls.PanePage(session, session['active_target_id'])
+    _js(page, "document.body.style.height = '2500px'; scrollTo(0, 200);")
+    assert _js(page, 'scrollY') == 200
+    call = controls.PanePage.call
+
+    def scroll_at_capture_reply(conn, method, params=None):
+        reply = call(conn, method, params)
+        if method == 'Page.captureScreenshot':
+            response = post('input', type='wheel', x=100, y=100, deltaX=0, deltaY=180)
+            assert response.status_code == 200, response.json
+            _wait(lambda: _js(page, 'scrollY') == 380, 'dashboard wheel did not scroll to y=380')
+        return reply
+
+    monkeypatch.setattr(controls.PanePage, 'call', scroll_at_capture_reply)
+    response = post('screenshot', full_page=True)
+    assert _js(page, 'scrollY') == 380
+    assert response.status_code == 200, response.json
+    shot = response.json
+    assert shot['mapping_valid'] is False
+    assert shot['input_mapping'] is None
+    with Image.open(shot['path']) as image:
+        assert image.format == 'PNG'
 
 
 @pytest.fixture
@@ -144,6 +200,7 @@ def test_zoomed_mobile_capture_preserves_viewport_and_maps_the_png(phone, pane, 
         response = post('screenshot', **extra)
         assert response.status_code == 200, response.json
         shot = response.json
+        assert shot['mapping_valid'] is True
         assert _js(page, geometry) == pytest.approx(before, abs=0.5)
         with Image.open(shot['path']) as image:
             pixels = image.convert('RGB')
@@ -160,6 +217,27 @@ def test_zoomed_mobile_capture_preserves_viewport_and_maps_the_png(phone, pane, 
 
     for variant in ({}, {'selector': '#target'}, {'full_page': True}):
         capture_and_click(**variant)
+
+    # Scroll after the capture snapshot and the server's geometry check,
+    # just before the renderer receives the conditional restoration script.
+    call = controls.PanePage.call
+    intervening_view = None
+
+    def scroll_before_restore(conn, method, params=None):
+        nonlocal intervening_view
+        if method == 'Runtime.evaluate' and 'captured.layoutX' in params['expression']:
+            _js(page, "scrollTo({left:0, top:650, behavior:'instant'})")
+            intervening_view = _js(page, geometry)
+        return call(conn, method, params)
+
+    with monkeypatch.context() as interleave:
+        interleave.setattr(controls.PanePage, 'call', scroll_before_restore)
+        response = post('screenshot', full_page=True)
+    assert intervening_view is not None
+    assert _js(page, geometry) == intervening_view
+    assert response.status_code == 200 and response.json['mapping_valid'] is False, response.json
+
+    _js(page, "scrollTo({left:0, top:420, behavior:'instant'})")
     page.call('Input.synthesizeScrollGesture', {'x': 110, 'y': 80, 'xDistance': -75, 'yDistance': -86,
                                                 'speed': 1500, 'gestureSourceType': 'mouse'})
     assert _js(page, geometry)['x'] > 60

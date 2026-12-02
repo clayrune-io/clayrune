@@ -69,8 +69,10 @@ class CDP:
         if method.startswith('Input.') or method == 'Page.stopLoading':
             return {}
         if method == 'Page.getLayoutMetrics':
+            x = getattr(self, 'page_x', 20)
             return {'cssVisualViewport': {'clientWidth': 800, 'clientHeight': 600,
-                                          'pageX': getattr(self, 'page_x', 20), 'pageY': 100, 'scale': 0.5},
+                                          'pageX': x, 'pageY': 100, 'scale': 0.5,
+                                          'offsetX': x - 20, 'offsetY': 0},
                     'cssLayoutViewport': {'pageX': 20, 'pageY': 100},
                     'cssContentSize': {'x': 0, 'y': 0, 'width': 900, 'height': 1400}}
         assert method == 'Page.captureScreenshot'
@@ -170,6 +172,15 @@ def test_full_page_mapping_uses_final_geometry(client, pane):
     response = post(client, full_page=True)
     assert response.status_code == 200
     assert response.json['input_mapping']['offset_x'] == -10.25
+
+
+def test_full_page_keeps_png_when_unzoomed_viewport_moves(client, pane):
+    pane.move_on_capture = 60
+    response = post(client, full_page=True)
+    assert response.status_code == 200
+    assert response.json['mapping_valid'] is False
+    assert response.json['input_mapping'] is None
+    assert Path(response.json['path']).is_file()
 
 
 def test_viewport_capture_discards_image_when_geometry_changes(client, pane, tmp_path):
@@ -276,6 +287,20 @@ def test_post_action_capture_error_keeps_the_action_result(client, pane, monkeyp
     response = operate(client, 'act', ref='abc-1', action='select', value='Day', screenshot=True)
     assert response.status_code == 200 and response.json['value'] == 'day'
     assert response.json['screenshot_error']['error'] == 'cdp_timeout'
+
+
+def test_post_select_navigation_error_keeps_the_commit(client, pane, monkeypatch):
+    own_origin = 'http://localhost:5199/'
+    monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda url: url == own_origin)
+    pane.evaluation = {'committed': 'day', 'post_event_value': 'day', 'options_rebuilt': False}
+    pane.navigate_on_action = own_origin
+    response = operate(client, 'act', ref='abc-1', action='select', value='Day', screenshot=True)
+    assert response.status_code == 200
+    assert response.json['committed'] == 'day'
+    assert response.json['url_after'] is None
+    assert response.json['observation_error']['error'] == 'own_origin_blocked'
+    assert response.json['screenshot_error']['error'] == 'own_origin_blocked'
+    assert all(method != 'Page.captureScreenshot' for method, _ in pane.calls)
 
 
 ROUTE_INPUTS = {
