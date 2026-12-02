@@ -83,6 +83,21 @@ def is_human_reader() -> bool:
             and (headers.get('Sec-Fetch-Mode') or '').strip().lower() != 'navigate')
 
 
+def refuse_non_human_reader(action: str) -> tuple[Response, int] | None:
+    """`refuse_non_human` for a GET: None for a person at the dashboard, else
+    the same 403. For a read that an agent must not get at all (the forget
+    records hold a forgotten chat's title and memory lines). It asks
+    `is_human_reader`, because `refuse_non_human` reads `Origin` and a
+    browser sends none on a same-origin GET."""
+    if is_human_reader():
+        return None
+    return jsonify({
+        'error': 'human_only',
+        'message': (f'Only a person at the Clayrune dashboard can {action}. '
+                    'Agent and unattended callers are refused.'),
+    }), 403
+
+
 def human_only(action: str):
     """Decorator form of `refuse_non_human` for a Flask view."""
     def deco(fn):

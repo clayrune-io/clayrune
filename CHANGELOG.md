@@ -20,6 +20,15 @@
   - **Undo forget** resolves the whole conversation again (rows plus live sessions), so ids gained by a resume while forgotten are unmarked too; a chat that was already off the record before the forget stays off the record and the dialog says so.
   - A resumed session's ids are learned from the agent-log rows when the registry cannot answer.
   - New: `mc/off_record_repair.py`, `mc/conversation_forget_artifacts.py`, `tests/test_off_record_review.py`, `tests/test_conversation_forget_review.py`.
+- Re-review fixes (on `7ea27c11`):
+  - **Forget moves the Distiller's stored signals too.** The signals of a forgotten chat (summary and verbatim quote) stayed in `<project>_skill_stats.json`, and a later session end rebuilt the purged artifact from them once the 7-day proposal dedupe lapsed. Forget now moves them out of the project's stats file, its cold archive and the global stats file into the forget record; Undo puts them back. The Distiller also skips any off-the-record signal when it aggregates, so a signal that could not be moved still feeds nothing. New signals carry the transcript id (`csid`) next to the session id.
+  - **A Forget during a Distiller model call wins.** The registry is read again after the extraction call returns, again under the stats lock when signals are committed, and again under that lock before each artifact is written. Forget moves proposed artifacts under the same lock.
+  - **Every server start applies the forgets again**, not only a restore through the dashboard: a restore run with the server down (`tools/clayrune-backup.py restore`, a hand-copied file) is caught at the next start. Idempotent; the log line gives the counts.
+  - **The forget-record GETs are human-only** (`/conversation/<id>/memory-state`, `/conversations/forgotten`): an agent caller gets 403. `GET .../transcript/<id>` refuses an off-the-record transcript to an agent caller as well.
+  - **Forget no longer depends on the agent-log row.** The agent log is capped, so an older chat has no row. Its ids now also come from checkpoint watermarks, stored signals, the worktree directory and the handoff lineage, and its title from the transcript's first turn (`mc/conversation_forget_titles.py`). When no memory line can be matched the result says so (`log_match: "unmatched"`) instead of a silent zero. Re-applying a forget works from the forget record alone: the ids, titles, dates and every line it removed.
+  - **A registry file removed under a running server** is answered from what the process last read and written back, so transcript readers are not open until the next start.
+  - Re-applied forgets count each removed line once.
+  - New: `mc/conversation_forget_signals.py`, `mc/conversation_forget_titles.py`, `tests/test_off_record_rereview.py`.
 
 ## [2026-12-01] - Browser pane controls for manual chats
 

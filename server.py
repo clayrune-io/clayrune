@@ -1773,8 +1773,12 @@ def _startup_memory_maintenance():
     synthesized orphan rows backfill creates). Off the app.run() path."""
     try:
         # First: a lost off-the-record registry is rebuilt from the rows and
-        # forget records before anything below reads a transcript.
-        _off_record_repair.rebuild_marks()
+        # forget records before anything below reads a transcript, and every
+        # forget that was not undone is applied again. A restore can run with
+        # the server down (tools/clayrune-backup.py restore, a hand-copied
+        # file) and bring back what a forget removed; this start is the first
+        # code to see it. Idempotent, and logged with its counts.
+        _off_record_repair.after_restore('startup')
     except Exception as e:
         _log(f"[off-record] startup repair failed: {e}")
     try:

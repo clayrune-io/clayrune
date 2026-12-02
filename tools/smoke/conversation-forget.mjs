@@ -66,6 +66,7 @@ const FORGET_RESULT = {
   flagged_log_lines: [], log_lines_removed: 4, fts_rows_removed: 3, pointers_removed: 1,
   artifacts_moved: ['smoke_forget/2026-11-30-osprey-cache-exploration'],
   promoted_review: ['~/.claude/skills/osprey-cache-tuning/SKILL.md'],
+  signals_removed: 2, signals_error: '', log_match: 'rows',
 };
 
 const ok = (m) => console.log('  ✓ ' + m);
@@ -74,6 +75,7 @@ const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 const check = (cond, good, wrong) => (cond ? ok(good) : fail(wrong));
 
 const calls = [];   // {method, path, body}
+let forgetVariant = {};   // fields the next /forget answer overrides
 const state = { 'csid-private': { off_record: true, incognito: true, live: false },
                 'csid-normal': { off_record: false, incognito: false, live: false } };
 
@@ -109,7 +111,7 @@ try {
       if (action === 'memory-state') {
         return json({ ids: [id], registry_readable: true, forgotten: null, ...state[id] });
       }
-      if (action === 'forget') return json(FORGET_RESULT);
+      if (action === 'forget') return json({ ...FORGET_RESULT, ...forgetVariant });
       return json({ ok: true, ids_unmarked: [id], rows_changed: 1, index_files_released: 1,
                     message: 'On the record. Memory reads it at the next server start; search picks it up at the next index build.' });
     }
@@ -183,6 +185,9 @@ try {
         && /Review manually/.test(result) && result.includes('osprey-cache-tuning/SKILL.md'),
         'result lists the Distiller artifact moved and the installed skill to review manually',
         'result text: ' + result.replace(/\s+/g, ' '));
+  check(/2 learning signals moved out/.test(result) && !/could not be matched/.test(result),
+        'result counts the learning signals moved, and shows no "could not be matched" notice',
+        'result text: ' + result.replace(/\s+/g, ' '));
 
   // ── 4. Undo forget ───────────────────────────────────────────────────────
   await page.click('.convmem-dialog .convmem-actions .convmem-btn:not(.convmem-primary)');
@@ -199,6 +204,26 @@ try {
   check(await page.evaluate(() => !!document.querySelector('.conv-row[data-csid="csid-private"]')),
         'Escape closed the dialog only: the project modal and its rail are still open',
         'Escape also closed the project modal underneath the dialog');
+
+  // ── 5. A chat with no agent-log row left: the result says its lines were not matched ─
+  forgetVariant = { log_match: 'unmatched', log_lines_removed: 0, signals_removed: 0 };
+  await page.click('.conv-row[data-csid="csid-normal"] .conv-memory-btn');
+  await page.waitForSelector('.convmem-dialog .convmem-choice', { timeout: 5000 });
+  await page.click('.convmem-dialog .convmem-danger');
+  await page.waitForFunction(() => /Forget this conversation\?/.test(
+    document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
+  await page.click('.convmem-dialog .convmem-danger');
+  await page.waitForFunction(() => /^Forgotten/.test(
+    document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
+  const unmatched = await page.evaluate(() => ({
+    warn: document.querySelector('.convmem-body .convmem-warn')?.textContent || '',
+    body: document.querySelector('.convmem-body').textContent }));
+  check(/could not be matched by title/.test(unmatched.warn) && /0 session-log lines removed/.test(unmatched.body)
+        && !/learning signal/.test(unmatched.body),
+        'no agent-log row: the result warns that its session-log lines could not be matched',
+        'result: ' + JSON.stringify(unmatched).replace(/\s+/g, ' '));
+  forgetVariant = {};
+  await page.keyboard.press('Escape');
 
   // ── 6. Keep on the record: offered when off the record, disabled when live ─
   state['csid-private'].live = true;

@@ -116,6 +116,25 @@ def id_off_record(session_id, registry=_UNSET) -> bool:
     return bool(session_id) and session_id in reg
 
 
+def signal_off_record(signal, registry=_UNSET) -> bool:
+    """The memory gate for one Distiller signal: `sid` is the Clayrune session
+    it came from, `csid` the transcript (signals stored before 2026-12-01
+    carry `sid` only). Fails closed."""
+    reg = snapshot() if registry is _UNSET else registry
+    if reg is None or not isinstance(signal, dict):
+        return True
+    return any(i in reg for i in (signal.get('sid'), signal.get('csid')) if i)
+
+
+def on_record_signals(signals, registry=_UNSET) -> list:
+    """`signals` without the off-the-record ones. The registry is read once;
+    an unreadable one returns [] (nothing is known to be safe)."""
+    reg = snapshot() if registry is _UNSET else registry
+    if reg is None:
+        return []
+    return [s for s in signals or [] if not signal_off_record(s, reg)]
+
+
 def on_record(rows, registry=_UNSET) -> list:
     """`rows` without the off-the-record ones. The registry is read once.
     An unreadable registry returns [] (nothing is known to be safe)."""

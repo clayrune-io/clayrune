@@ -160,8 +160,12 @@ def test_commit_refuses_under_the_lock_and_writes_nothing(env):
 # ── finding 3: a missing registry ───────────────────────────────────────────
 
 def _lose_registry(env):
+    """The registry is gone and a NEW process starts: nothing remembers the
+    marks. (A file removed under a running server is answered from what the
+    process last read, see test_off_record_rereview.py.)"""
     env.registry.unlink()
     incognito_registry._pending.clear()
+    incognito_registry._last_good.clear()
 
 
 def test_missing_registry_keeps_a_forgotten_chat_off_record(env):

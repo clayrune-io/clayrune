@@ -65,14 +65,25 @@ function _resultHTML(res) {
   const flagged = (res.flagged_log_lines || []).map(l => l.line);
   const artifacts = res.artifacts_moved || [];
   const promoted = res.promoted_review || [];
+  // No agent-log row was left for this chat and no memory line carried the
+  // title its transcript gave: say so instead of showing a bare "0 removed".
+  const unmatched = res.log_match === 'unmatched'
+    ? '<p class="convmem-warn">This conversation is too old to have a row in the agent log, so its session-log lines could not be matched by title. If memory holds lines from it, they are still there. Search rows and notes are matched by id and were handled.</p>'
+    : '';
+  const signalsWarn = res.signals_error
+    ? '<p class="convmem-warn">The learning signals taken from this conversation could not be moved. They are still ignored while it is forgotten.</p>'
+    : '';
   const counts = [
     `${res.log_lines_removed || 0} session-log line${res.log_lines_removed === 1 ? '' : 's'} removed`,
     `${res.fts_rows_removed || 0} search row${res.fts_rows_removed === 1 ? '' : 's'} removed`,
     `${moved.length} note${moved.length === 1 ? '' : 's'} moved out of memory`,
   ].concat(artifacts.length ? [
-    `${artifacts.length} learned item${artifacts.length === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
+    `${artifacts.length} learned item${artifacts.length === 1 ? '' : 's'} moved out`] : [])
+   .concat(res.signals_removed ? [
+    `${res.signals_removed} learning signal${res.signals_removed === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
   return `<p class="convmem-lead">Forgotten. Memory will not read this conversation again.</p>
     <p class="convmem-counts">${counts}</p>
+    ${unmatched}${signalsWarn}
     ${_list('Notes moved to the archive', moved)}
     ${_list('Explorations and proposed skills built from it, moved to the archive', artifacts)}
     ${_list('Review manually: installed skills that were built from this conversation. They were not changed', promoted)}

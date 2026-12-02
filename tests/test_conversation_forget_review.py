@@ -111,6 +111,7 @@ def test_a_restore_from_before_the_forget_is_forgotten_again(env, tmp_path):
         slice(None), json.loads(json.dumps(rows_before))))
     (env.home / 'incognito_sessions.json').unlink()
     incognito_registry._pending.clear()
+    incognito_registry._last_good.clear()            # another machine: nothing remembers
     env.fts.build_index(env.project, data_dir=env.srv.DATA_DIR)
     assert env.fts.cold_search(env.project, 'osprey') != []      # the restore really undid it
 
@@ -183,6 +184,7 @@ def test_backup_carries_the_registry_and_a_restore_merges_it(tmp_path, monkeypat
     # A machine that lost the registry gets the archived marks back.
     registry.unlink()
     incognito_registry._pending.clear()
+    incognito_registry._last_good.clear()            # a new process on that machine
     report = bk.restore_backup(archive)
     assert report['off_record_marks_merged'] == 1
     assert off_record.snapshot() == {'backed-up-1': stamp}
@@ -220,7 +222,8 @@ def test_route_forget_stamps_the_rows_and_undo_after_a_resume_clears_everything(
         assert not off_record.is_off_record(resumed)
         assert off_record.snapshot() == {}
         assert not any(row.get('off_record') for row in env.srv._load_agent_log('forgetp'))
-        state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state').get_json()
+        state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state',
+                               headers=UI).get_json()
         assert state['off_record'] is False and state['forgotten'] is None
     finally:
         env.srv._bp_agent.agent_sessions.pop('mcsess-resumed', None)
@@ -233,10 +236,10 @@ def test_route_keep_on_record_clears_a_row_marker_with_no_forget_record(env):
     off_record.mark([TARGET, 'mcsess-target'])
     off_record.set_row_marker(update, 'forgetp', [TARGET], True)
     state_url = f'/api/project/forgetp/conversation/{TARGET}/memory-state'
-    assert env.client.get(state_url).get_json()['off_record'] is True
+    assert env.client.get(state_url, headers=UI).get_json()['off_record'] is True
 
     r = env.client.post(f'/api/project/forgetp/conversation/{TARGET}/keep-on-record', headers=UI)
     assert r.status_code == 200
     assert not any(row.get('off_record') for row in env.srv._load_agent_log('forgetp'))
     assert off_record_repair.rebuild_marks()['marked'] == 0      # nothing re-marks it
-    assert env.client.get(state_url).get_json()['off_record'] is False
+    assert env.client.get(state_url, headers=UI).get_json()['off_record'] is False

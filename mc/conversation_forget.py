@@ -1,6 +1,6 @@
 """Forget this conversation: take one chat out of memory, reversibly.
 
-`forget()` does five things for one conversation:
+`forget()` does six things for one conversation:
 
   a. marks every id it has in the off-the-record registry and stamps its
      agent-log rows with the off-the-record marker, so nothing ingests it
@@ -12,16 +12,25 @@
      an archive outside the live memory dir, and drops their index pointers;
   e. MOVES the Distiller's proposed artifacts whose evidence names it
      (mc/conversation_forget_artifacts.py), and lists promoted skills that
-     name it for a person to review. Promoted skills are never touched.
+     name it for a person to review. Promoted skills are never touched;
+  f. MOVES the Distiller's stored signals of it (the text a later session
+     would rebuild such an artifact from, mc/conversation_forget_signals.py).
 
 Nothing is deleted. Every byte that leaves the memory dir is kept under
 ~/.clayrune/forgotten/<project>/<forget_id>/ with a manifest, and `undo()`
 puts it back. The transcript file is never read for writing or touched.
 
 The manifest is also the conversation's TOMBSTONE. While it is not undone,
-`reapply()` runs the same purge again: a restored backup or a rolled-back
-restore point can bring the removed lines, notes and unmarked rows back, and
-mc/off_record_repair.py calls it for every tombstone after one.
+`reapply()` runs the purge again: a restored backup, a rolled-back restore
+point or a hand-copied file can bring the removed lines, notes and unmarked
+rows back. mc/off_record_repair.py calls it for every tombstone at every
+server start and after a restore. It works from what the tombstone holds (the
+ids, the titles and dates, every line it removed), never from the agent log
+alone: rows age out of the capped log.
+
+The agent-log row is one source of the conversation's ids and titles, not the
+only one (mc/conversation_forget_titles.py). When a forget had no row and no
+title could be matched, the result says so (`log_match`).
 
 What stays where it is, and is REPORTED instead of moved:
 
@@ -40,6 +49,8 @@ import sqlite3
 from pathlib import Path
 
 from mc import conversation_forget_artifacts as _artifacts
+from mc import conversation_forget_signals as _signals
+from mc import conversation_forget_titles as _titles
 from mc import off_record as _off_record
 from mc.core import _atomic_write_text, _log, now_iso
 
@@ -263,27 +274,40 @@ def _windows(rows, entry_label, today=''):
     return out
 
 
-def plan_log_removal(text, ids, own, other, *, group_key, entry_label, wm_prefix, live=False):
+def plan_log_removal(text, ids, own, other, *, group_key, entry_label, wm_prefix, live=False,
+                     windows=None, recorded=(), keep=(), not_after=''):
     """Decide which lines of one memory file belong to the conversation.
 
     -> (kept_text, removed, flagged). `removed` is [{'line', 'prev'}] in file
     order (`prev` is the line that stays above it, the anchor an undo uses
     when the file has changed since). `flagged` are lines that match this
     conversation's title and dates but equally match another conversation.
+
+    `windows` ({title: (first_day, last_day)}) replaces the titles and dates
+    of `own`: a forget adds the transcript's titles to the rows', and a
+    re-application uses the ones its tombstone recorded. The other three are
+    a re-application's: `recorded` are raw lines the forget removed (dropped
+    again wherever they reappear), `keep` are lines it flagged and left
+    (left again), and `not_after` is the day it ran: a title match dated
+    later is another conversation's line, written since.
     """
     today = _day(now_iso()) if live else ''
-    mine = _windows(own, entry_label, today)
+    mine = dict(windows) if windows is not None else _windows(own, entry_label, today)
     theirs = _windows(other, entry_label)
     wm_heads = tuple(f'{wm_prefix}{sid} ' for sid in ids)
+    recorded, keep = set(recorded), set(keep)
     kept, removed, flagged = [], [], []
     for raw in text.splitlines(keepends=True):
         line = raw.rstrip('\r\n')
         drop = False
-        if line.startswith(wm_heads):
+        if line.startswith(wm_heads) or raw in recorded:
             drop = True
+        elif line[:300] in keep:
+            pass
         else:
             key = group_key(line)
-            if key and key[1] in mine and mine[key[1]][0] <= key[0] <= mine[key[1]][1]:
+            if (key and key[1] in mine and mine[key[1]][0] <= key[0] <= mine[key[1]][1]
+                    and (not not_after or key[0] <= not_after)):
                 rival = theirs.get(key[1])
                 if rival and rival[0] <= key[0] <= rival[1]:
                     flagged.append(line)
@@ -363,14 +387,18 @@ def _file_entry(manifest, name):
 
 
 def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
-                  again='') -> dict:
+                  again='', windows=None) -> dict:
     """Steps (c) and (d): move the conversation's notes and remove its log
     lines, recording everything in `manifest`. Under the memory write lock.
 
     `again` names a re-application (after a restore). Then the files may no
     longer be the ones the first pass saw, so nothing already archived is
     overwritten, and each touched file's entry is set to merge on undo
-    (`after_sha256` cleared) instead of being put back byte-for-byte.
+    (`after_sha256` cleared) instead of being put back byte-for-byte. It
+    also drops every line the forget recorded as removed, leaves the ones it
+    flagged, and takes no title match dated after the forget.
+
+    `windows` are the conversation's titles and dates (see `plan_log_removal`).
     -> {'notes': n, 'log_lines': n, 'pointers': n}
     """
     from mc import memory as _mem
@@ -415,9 +443,23 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
             if data is None:
                 continue
             text = data.decode('utf-8')
+            replay = {}
+            if again:
+                had = _file_entry(manifest, path.name) or {}
+                # Index pointers are recorded with the lines; they are
+                # `_strip_pointers`' to drop again, and to count as pointers.
+                links = tuple(f']({name})' for name in moved)
+                replay = {
+                    'recorded': [r.get('line', '') for r in had.get('removed') or []
+                                 if not any(link in r.get('line', '') for link in links)],
+                    'keep': [f.get('line', '') for f in manifest['flagged_log_lines']
+                             if f.get('file') == path.name],
+                    'not_after': _day(manifest.get('forgotten_at')),
+                }
             new_text, removed, flagged = plan_log_removal(
                 text, ids, own, other, group_key=_mem._entry_group_key,
-                entry_label=_mem._entry_label, wm_prefix=_mem._MEM_WM_PREFIX, live=live)
+                entry_label=_mem._entry_label, wm_prefix=_mem._MEM_WM_PREFIX, live=live,
+                windows=windows, **replay)
             pointers = []
             if path == mem_path and moved:
                 new_text, pointers = _strip_pointers(new_text, moved)
@@ -440,9 +482,14 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
                 manifest['files'].append(entry)
             else:
                 entry['after_sha256'] = ''      # changed twice: undo merges
-            entry['removed'].extend(r for r in removed + pointers if r not in entry['removed'])
-            entry['log_lines'] += len(removed)
-            entry['pointers'] += len(pointers)
+            # The entry counts each line once (it is what the result shows and
+            # what undo puts back); `done` counts what this pass removed. A
+            # re-application that drops the same lines again adds nothing here.
+            new_lines = [r for r in removed if r not in entry['removed']]
+            new_pointers = [r for r in pointers if r not in entry['removed']]
+            entry['removed'].extend(new_lines + new_pointers)
+            entry['log_lines'] += len(new_lines)
+            entry['pointers'] += len(new_pointers)
             _save(dest, manifest)
             _write_bytes(path, new_data)
             done['log_lines'] += len(removed)
@@ -450,16 +497,40 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
     return done
 
 
+def _purge_signals(project, ids, dest: Path, manifest) -> int:
+    """Step (f). Never raises: with the signals left in place the Distiller
+    still skips them (it reads no off-the-record signal), and the result
+    says they were not moved."""
+    try:
+        done = _signals.purge(project.get('id', ''), ids, dest)
+    except Exception as e:
+        _log(f'[forget] Distiller signals could not be moved: {e}')
+        manifest['signals_error'] = str(e)[:300]
+        return 0
+    manifest.pop('signals_error', None)
+    had = manifest.setdefault('signals', {'signals': 0, 'archived': 0})
+    for key, n in done.items():
+        had[key] = had.get(key, 0) + n
+    return sum(done.values())
+
+
 def _purge_artifacts(project, ids, dest: Path, manifest, *, prefix='') -> int:
     """Step (e). Never raises: an artifact that will not move is logged and
-    left, and the rest of the forget stands."""
+    left, and the rest of the forget stands.
+
+    The move runs under the Distiller's stats lock for the project. The
+    Distiller checks the registry and writes an artifact under that lock, so
+    a run that was mid-render when the conversation was marked either wrote
+    its artifact before this (and it is moved here) or sees the mark."""
     try:
+        from mc import distiller as _distiller
         before = list(manifest.get('artifacts') or [])
 
         def save(records):
             manifest['artifacts'] = before + records
             _save(dest, manifest)
-        records = _artifacts.move_proposed(ids, dest, save, prefix=prefix)
+        with _distiller._get_skill_stats_lock(project.get('id', '')):
+            records = _artifacts.move_proposed(ids, dest, save, prefix=prefix)
         manifest['artifacts'] = before + records
         for path in _artifacts.find_promoted(ids, project):
             if path not in manifest['promoted_review']:
@@ -484,9 +555,18 @@ def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log
     ids = resolve_ids(conversation_id, rows, live_sessions)
     if not ids:
         raise ForgetError('no conversation id given')
+    # The rows are one source of the conversation's ids and titles; its
+    # transcripts, watermarks and signals are the others (rows age out).
+    ids, titled = _without_rows(project, ids)
+    ids = resolve_ids(conversation_id, rows, live_sessions, seed=ids)
     own, other = _own_rows(ids, rows)
     own_live = [s for s in live_sessions or []
                 if isinstance(s, dict) and set(ids).intersection(_off_record.ids_of(s))]
+    from mc import memory as _mem
+    windows = _windows(own, _mem._entry_label, _day(now_iso()) if own_live else '')
+    for label, (lo, hi) in titled.items():
+        had = windows.get(label)
+        windows[label] = (min(lo, had[0]), max(hi, had[1])) if had else (lo, hi)
 
     before = _off_record.snapshot()
     if before is None:
@@ -508,9 +588,14 @@ def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log
         'conversation_id': conversation_id, 'ids': ids,
         'newly_marked': newly_marked, 'was_off_record': was_off_record,
         'rows_stamped': [], 'forgotten_at': now_iso(),
-        'label': next((str(r.get('task') or '')[:120] for r in own if r.get('task')), ''),
+        'label': next((str(r.get('task') or '')[:120] for r in own if r.get('task')),
+                      next(iter(titled), '')),
+        # How its memory lines are found: by the rows' titles, by the
+        # transcript's own first turn when no row is left, or not at all.
+        'titled_by': 'rows' if own else ('transcript' if titled else 'none'),
+        'windows': {label: list(span) for label, span in windows.items()},
         'notes': [], 'mixed_notes': [], 'files': [], 'flagged_log_lines': [],
-        'artifacts': [], 'promoted_review': [],
+        'artifacts': [], 'promoted_review': [], 'signals': {'signals': 0, 'archived': 0},
         'fts_rows_removed': 0, 'undone_at': '',
     }
     _save(dest, manifest)
@@ -525,10 +610,46 @@ def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log
         _save(dest, manifest)
 
     manifest['fts_rows_removed'] = fts_purge(project, ids)
-    _purge_memory(project, ids, own, other, dest, manifest, live=bool(own_live))
+    _purge_memory(project, ids, own, other, dest, manifest, live=bool(own_live),
+                  windows=windows)
+    _purge_signals(project, ids, dest, manifest)
     _purge_artifacts(project, ids, dest, manifest)
     _save(dest, manifest)
     return summary(manifest)
+
+
+def _without_rows(project, ids) -> tuple:
+    """-> (ids, {title: (first_day, last_day)}) from everything but the agent
+    log. Never raises: a forget with rows does not depend on it."""
+    try:
+        from mc import memory as _mem
+        texts = []
+        for path in (_mem._get_session_log_path(project), _mem._get_archive_path(project),
+                     _mem._get_memory_path(project)):
+            data = _read_bytes(path)
+            if data is not None:
+                texts.append(data.decode('utf-8', errors='replace'))
+        project_id = project.get('id', '')
+        return _titles.expand(
+            project, ids, entry_label=_mem._entry_label,
+            find_transcript=_mem._find_transcript_file, memory_texts=texts,
+            wm_parse=_mem._wm_parse, wm_prefix=_mem._MEM_WM_PREFIX,
+            signal_ids=lambda known: _signals.linked_ids(project_id, known))
+    except Exception as e:
+        _log(f'[forget] ids and titles could not be read without the agent log: {e}')
+        return list(ids), {}
+
+
+def _log_match(manifest) -> str:
+    """'rows' | 'transcript' | 'unmatched'. 'unmatched': the conversation had
+    no agent-log row, and no memory line carried a title its transcript
+    gave (or it gave none). Its lines, if it has any, are still in memory."""
+    how = manifest.get('titled_by') or 'rows'
+    if how == 'rows':
+        return 'rows'
+    if how == 'transcript' and any(f.get('log_lines') for f in manifest.get('files') or []):
+        return 'transcript'
+    return 'unmatched'
 
 
 def summary(manifest) -> dict:
@@ -548,6 +669,9 @@ def summary(manifest) -> dict:
         'mixed_notes': manifest.get('mixed_notes') or [],
         'flagged_log_lines': manifest.get('flagged_log_lines') or [],
         'artifacts_moved': [a.get('path', '') for a in manifest.get('artifacts') or []],
+        'signals_removed': sum((manifest.get('signals') or {}).values()),
+        'signals_error': manifest.get('signals_error', ''),
+        'log_match': _log_match(manifest),
         # Promoted skills that name this conversation. Left exactly as they
         # are: a person installed them. Review manually.
         'promoted_review': manifest.get('promoted_review') or [],
@@ -569,6 +693,7 @@ def reapply(project, forget_id, *, rows, update_agent_log=None) -> dict:
     for key in ('notes', 'mixed_notes', 'files', 'flagged_log_lines', 'artifacts',
                 'promoted_review', 'rows_stamped'):
         manifest.setdefault(key, [])
+    # The tombstone's own ids first; rows that still name one add theirs.
     ids = resolve_ids('', rows, seed=manifest.get('ids') or [])
     if not ids:
         return {'forget_id': forget_id, 'skipped': 'no ids'}
@@ -584,11 +709,20 @@ def reapply(project, forget_id, *, rows, update_agent_log=None) -> dict:
     stamp = now_iso()[:19].replace(':', '').replace('-', '')
     own, other = _own_rows(ids, rows)
     fts_rows = fts_purge(project, ids)
-    done = _purge_memory(project, ids, own, other, dest, manifest, again=stamp)
+    # The titles and dates the forget recorded, not the rows': the rows may
+    # be gone. A record from before `windows` was kept falls back to the rows.
+    recorded = manifest.get('windows')
+    windows = ({label: (str(span[0]), str(span[1])) for label, span in recorded.items()
+                if isinstance(span, (list, tuple)) and len(span) == 2}
+               if isinstance(recorded, dict) else None)
+    done = _purge_memory(project, ids, own, other, dest, manifest, again=stamp,
+                         windows=windows)
+    signals = _purge_signals(project, ids, dest, manifest)
     artifacts = _purge_artifacts(project, ids, dest, manifest, prefix=f'r{stamp}-')
     result = {'forget_id': forget_id, 'rows_stamped': len(stamped),
-              'fts_rows_removed': fts_rows, 'artifacts_moved': artifacts, **done}
-    if stamped or fts_rows or artifacts or any(done.values()):
+              'fts_rows_removed': fts_rows, 'artifacts_moved': artifacts,
+              'signals_removed': signals, **done}
+    if stamped or fts_rows or artifacts or signals or any(done.values()):
         manifest.setdefault('reapplied', []).append({'at': now_iso(), **{
             k: v for k, v in result.items() if k != 'forget_id'}})
         _save(dest, manifest)
@@ -725,6 +859,11 @@ def undo(project, forget_id, *, data_dir=None, rows=(), live_sessions=(),
     except Exception as e:
         _log(f'[forget] undo {forget_id}: artifacts not restored: {e}')
         artifact_conflicts = [a.get('path', '') for a in manifest.get('artifacts') or []]
+    signals_restored = 0
+    try:
+        signals_restored = _signals.restore(project_id, dest)
+    except Exception as e:
+        _log(f'[forget] undo {forget_id}: Distiller signals not restored: {e}')
     released = fts_release(project, ids if was_off else to_unmark, data_dir)
     manifest['undone_at'] = now_iso()
     _save(dest, manifest)
@@ -734,6 +873,7 @@ def undo(project, forget_id, *, data_dir=None, rows=(), live_sessions=(),
             'files_merged': merged, 'ids_unmarked': to_unmark,
             'artifacts_restored': artifacts_restored,
             'artifact_conflicts': artifact_conflicts,
+            'signals_restored': signals_restored,
             'still_off_record': bool(was_off),
             'index_files_released': released}
 

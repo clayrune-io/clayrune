@@ -581,8 +581,8 @@ Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line num
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/project/<project_id>/conversation/<id>/memory-state` | `{ids, off_record, incognito, live, registry_readable, forgotten}` for one conversation (`<id>` = Clayrune session id or transcript id). Read-only. |
-| GET | `/api/project/<project_id>/conversations/forgotten` | Forgets on record for the project, newest first. |
+| GET | `/api/project/<project_id>/conversation/<id>/memory-state` | **Human-only (403 for agents).** `{ids, off_record, incognito, live, registry_readable, forgotten}` for one conversation (`<id>` = Clayrune session id or transcript id). Read-only. |
+| GET | `/api/project/<project_id>/conversations/forgotten` | **Human-only (403 for agents).** Forgets on record for the project, newest first. |
 | POST | `/api/project/<project_id>/conversation/<id>/forget` | **Human-only (403 for agents).** Needs `{"confirm": true}`. Marks the chat off the record, purges its search rows and session-log lines, moves single-provenance notes to `~/.clayrune/forgotten/`. Returns what moved. |
 | POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/undo` | **Human-only.** Restores what that forget moved and removes the marks it added. |
 | POST | `/api/project/<project_id>/conversation/<id>/keep-on-record` | **Human-only.** Unmarks an off-the-record chat; 409 while it is live or forgotten. |
@@ -591,4 +591,6 @@ Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line num
 
 `GET .../agent-log`: an off-the-record row comes back to an agent caller with its ids, status and timing only (`task` and `summary` empty, `redacted: true`). Do not try to read that text another way. Off-the-record sessions are also absent from the coordination roster.
 
-The forget result also carries `artifacts_moved` (Distiller explorations and proposed artifacts built from the conversation, moved to the archive) and `promoted_review` (installed skills built from it, never changed). Undo returns `still_off_record` and `artifact_conflicts`.
+The forget result also carries `artifacts_moved` (Distiller explorations and proposed artifacts built from the conversation, moved to the archive) and `promoted_review` (installed skills built from it, never changed). Undo returns `still_off_record` and `artifact_conflicts`. The result also carries `signals_removed` (Distiller signals moved out of the stats files), `signals_error`, and `log_match` (`rows`, `transcript`, or `unmatched` when the chat had no agent-log row and no memory line carried its transcript's title).
+
+`GET /api/project/<project_id>/transcript/<id>` answers 403 `off_record` to an agent caller when the transcript is off the record.

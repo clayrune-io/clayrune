@@ -288,7 +288,8 @@ def test_route_forget_needs_confirm_then_lists_what_was_pulled(env):
     assert body['ok'] is True and body['notes_moved'] == ['discovery_osprey_cache.md']
     assert body['mixed_notes'][0]['file'] == 'shared_note.md'
 
-    state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state').get_json()
+    state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state',
+                           headers=UI).get_json()
     assert state['off_record'] is True and state['forgotten']['forget_id'] == body['forget_id']
     assert env.client.post(url, json={'confirm': True}, headers=UI).status_code == 409   # already forgotten
 
@@ -300,7 +301,8 @@ def test_route_forget_needs_confirm_then_lists_what_was_pulled(env):
     undo = env.client.post(f"/api/project/forgetp/conversations/forgotten/{body['forget_id']}/undo",
                            headers=UI)
     assert undo.status_code == 200 and undo.get_json()['notes_restored'] == ['discovery_osprey_cache.md']
-    state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state').get_json()
+    state = env.client.get(f'/api/project/forgetp/conversation/{TARGET}/memory-state',
+                           headers=UI).get_json()
     assert state['off_record'] is False and state['forgotten'] is None
 
 

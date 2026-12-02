@@ -577,6 +577,10 @@ def _isolated_incognito_registry(tmp_path, monkeypatch):
     _reg = sys.modules.get('mc.incognito_registry')
     if _reg is not None:
         _reg._pending.clear()
+        # ... and what the process last read: a registry file a test removes
+        # is answered from there (a file lost under a running server), which
+        # would hand this test the previous test's marks.
+        _reg._last_good.clear()
     suite_home = os.environ.get('CLAYRUNE_HOME')
     _ar = sys.modules.get('mc.agent_runtime')
     if _ar is None:

@@ -10,6 +10,13 @@ from mc.core import _atomic_write_text, _log, now_iso
 
 _lock = threading.RLock()
 _pending: dict[Path, dict[str, str]] = {}
+# What this process last read from or wrote to each registry file. A file
+# that held marks and is then removed under a running server is NOT a fresh
+# install: `load` answers from here and writes the file back, so no transcript
+# reader sees "nothing is off the record" between the loss and the next start
+# (which rebuilds from rows and forget records, mc/off_record_repair.py).
+# Emptied only by `unmark`; a new process starts without it.
+_last_good: dict[Path, dict[str, str]] = {}
 
 
 def load(path: Path) -> dict[str, str] | None:
@@ -19,27 +26,35 @@ def load(path: Path) -> dict[str, str] | None:
     A failed write still returns a snapshot that includes the pending marks.
     """
     with _lock:
+        lost = False
         try:
             data = json.loads(path.read_text(encoding='utf-8'))
         except FileNotFoundError:
-            data = {}
+            data = dict(_last_good.get(path) or {})
+            lost = bool(data)
         except (OSError, ValueError, RecursionError):
             return None
         if not isinstance(data, dict):
             return None
 
         pending = _pending.get(path)
+        missing = {}
         if pending:
             missing = {sid: stamp for sid, stamp in pending.items() if sid not in data}
             data.update(missing)
-            if missing:
-                try:
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
-                except (OSError, ValueError, RecursionError) as exc:
-                    _log(f'[incognito] failed to persist pending transcript marks: {exc}')
-                    return data
+        if missing or lost:
+            if lost:
+                _log(f'[incognito] the registry file was removed while running; '
+                     f'writing its {len(data)} mark(s) back', level='error')
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+            except (OSError, ValueError, RecursionError) as exc:
+                _log(f'[incognito] failed to persist pending transcript marks: {exc}')
+                return data
+        if pending:
             del _pending[path]
+        _last_good[path] = dict(data)
         return data
 
 
@@ -77,6 +92,7 @@ def unmark(path: Path, session_ids) -> list[str]:
                 del data[sid]
             path.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+            _last_good[path] = dict(data)
         return removed
 
 
@@ -103,6 +119,7 @@ def merge(path: Path, marks) -> list[str]:
                 data[sid] = wanted[sid]
             path.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+            _last_good[path] = dict(data)
         return added
 
 

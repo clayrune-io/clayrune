@@ -6,6 +6,10 @@ Human-only, no passcode (Ron, 2026-12-01): each of these changes what memory
 may learn from, so an agent's `curl` is refused, and each is reversible, so
 a confirm dialog in the UI is the whole ceremony. The server still requires
 `{"confirm": true}` on Forget so a stray request cannot do it.
+
+The two GETs are human-only as well. A forget record holds the forgotten
+chat's title, the memory lines it matched and its note names: the text
+`/agent/log` withholds from an agent caller for the same chat.
 """
 
 from flask import Blueprint, jsonify, request
@@ -14,7 +18,7 @@ from mc import conversation_forget as _forget
 from mc import off_record as _off_record
 from mc import state
 from mc.core import _log
-from mc.human_only_gate import human_only
+from mc.human_only_gate import human_only, refuse_non_human_reader
 
 bp = Blueprint('conversation_forget_routes', __name__)
 
@@ -81,6 +85,9 @@ def _state_of(project_id, rows, live, ids):
 
 @bp.route('/api/project/<project_id>/conversation/<conversation_id>/memory-state')
 def conversation_memory_state(project_id, conversation_id):
+    refusal = refuse_non_human_reader("read a conversation's memory state")
+    if refusal is not None:
+        return refusal
     try:
         _, rows, live, ids = _context(project_id, conversation_id)
     except _Refuse as r:
@@ -90,6 +97,9 @@ def conversation_memory_state(project_id, conversation_id):
 
 @bp.route('/api/project/<project_id>/conversations/forgotten')
 def conversations_forgotten(project_id):
+    refusal = refuse_non_human_reader('list forgotten conversations')
+    if refusal is not None:
+        return refusal
     return jsonify(_forget.list_forgets(project_id))
 
 

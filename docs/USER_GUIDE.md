@@ -546,7 +546,7 @@ Incognito agent and of the **Incognito** toggle on any project's chat.
 Any chat, incognito or not, can be taken out of memory. Open the `⋯`
 button on its row, choose **Forget**, and confirm.
 
-Forget does five things:
+Forget does six things:
 
 1. Marks the chat off the record, so memory does not read it again.
 2. Removes its rows from memory search, including its subagents' rows.
@@ -555,12 +555,20 @@ Forget does five things:
    into an archive (`~/.clayrune/forgotten/`).
 5. Moves the explorations and proposed skills that were built from it
    into the same archive.
+6. Moves the learning signals taken from it (the short summaries and
+   quotes a later proposal would be built from) into the same archive.
 
 The dialog then lists what was moved. Three things are left in place and
 listed for you to judge: notes that also draw on other conversations, log
 lines that another chat with the same title on the same day could have
 written, and installed skills that were built from the chat (**Review
 manually**; Forget never changes a skill you installed).
+
+Session-log lines carry a title and a date, not a chat id. For a recent
+chat Clayrune matches them through the agent log. For an older chat, whose
+agent-log entry has aged out, it uses the chat's own first message as the
+title. If no line matches, the dialog says the lines could not be matched;
+the search rows and notes are found by id and are still handled.
 
 Nothing is deleted. The chat stays in your list and its transcript is not
 touched. **Undo forget** (in the same dialog, at any later time) puts the
@@ -571,10 +579,17 @@ name, the old one stays in the archive and the dialog says so.
 
 A forget survives a restore. If you restore a backup or roll a project
 back to a point from before the forget, Clayrune applies the forget again
-straight away.
+straight away. It also re-applies every forget each time the server
+starts, which covers a restore done from the command line or by copying
+files while Clayrune was stopped.
+
+The archive (`~/.clayrune/forgotten/`) is not part of a backup. On a
+machine rebuilt from a backup a forgotten chat stays off the record, but
+Undo for forgets made before the rebuild has nothing to put back.
 
 Forget, Undo forget and Keep on the record work only from the dashboard.
-An agent cannot call them.
+An agent cannot call them, cannot list what was forgotten, and cannot
+read the transcript of an off-the-record chat through Clayrune.
 
 ---
 

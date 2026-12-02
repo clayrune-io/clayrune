@@ -16,12 +16,14 @@ Three owners can rebuild a mark, and this module is where they meet:
   * the registry inside a backup archive, which a restore MERGES into the
     live one instead of copying over it (`merge_archived_registry`).
 
-`rebuild_marks()` is cheap (one agent-log read per project) and runs at every
-server start, before anything reads a transcript. `after_restore()` runs
-after a backup restore, a project import or a restore-point rollback: it
-rebuilds the marks and then re-applies every tombstone, because a restore
-also brings back the log lines, notes, artifacts and unmarked rows a forget
-had removed.
+`rebuild_marks()` is cheap (one agent-log read per project).
+`after_restore()` rebuilds the marks and then re-applies every tombstone,
+because a restore also brings back the log lines, notes, artifacts, signals
+and unmarked rows a forget had removed. It runs after a backup restore, a
+project import and a restore-point rollback, AND at every server start
+(before anything reads a transcript): a restore run with the server down
+(tools/clayrune-backup.py restore, a hand-copied file) has no route to call
+it, and the next start is the first code that can. Re-applying is idempotent.
 """
 
 import json

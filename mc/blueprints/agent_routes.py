@@ -17028,6 +17028,14 @@ def get_project_transcript(project_id, claude_session_id):
     if not p:
         return jsonify({'error': 'project not found'}), 404
     provider = request.args.get('provider', 'claude').strip().lower()
+    # An off-the-record transcript is shown to a person only: an agent that
+    # read it here would carry its text into an on-record transcript (the
+    # reason /agent/log redacts the same chat's row). Fails closed.
+    if (_off_record.id_off_record(claude_session_id)
+            and not _human_only_gate.is_human_reader()):
+        return jsonify({'error': 'off_record',
+                        'message': 'This conversation is off the record. Only a person '
+                                   'at the Clayrune dashboard can read it.'}), 403
     payload, status = resolve_transcript_messages(p, claude_session_id, provider)
     if status == 200 and 'csid' not in payload and provider != 'codex':
         payload = dict(payload, csid=claude_session_id)
