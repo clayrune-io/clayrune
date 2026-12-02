@@ -117,8 +117,13 @@ def plan_exact(text, *, wm_heads, known, note_exists, moved_now=()) -> tuple:
     return ''.join(kept), removed, pointers
 
 
-def candidate(file, raw) -> dict:
-    return {'file': file, 'line': raw.rstrip('\r\n'), 'sha256': line_hash(raw)}
+def candidate(file, raw, why='') -> dict:
+    """A line a title links to the conversation and nothing clears: listed
+    for a person, with the reason it was left (`why`)."""
+    item = {'file': file, 'line': raw.rstrip('\r\n'), 'sha256': line_hash(raw)}
+    if why:
+        item['why'] = why
+    return item
 
 
 def take_matching(text, sha256) -> tuple:

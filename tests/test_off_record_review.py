@@ -48,7 +48,7 @@ def _sub_transcript(tdir, parent, name, text, *, under=()):
 def _forget(env, conversation_id='csid-normal-1'):
     return conversation_forget.forget(
         env.project, conversation_id, rows=env.srv._load_agent_log('offrec'),
-        update_agent_log=env.srv._bp_agent._update_agent_log)
+        live_sessions=[], update_agent_log=env.srv._bp_agent._update_agent_log)
 
 
 # ── finding 1: subagent transcripts ─────────────────────────────────────────

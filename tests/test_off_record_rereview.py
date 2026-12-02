@@ -522,4 +522,4 @@ def test_r8_as_written_the_result_says_the_lines_could_not_be_matched(env):
 def _forget_other(env):
     return conversation_forget.forget(env.project, OTHER,
                                       rows=env.srv._load_agent_log('forgetp'),
-                                      update_agent_log=env.srv._bp_agent._update_agent_log)
+                                      live_sessions=[], update_agent_log=env.srv._bp_agent._update_agent_log)

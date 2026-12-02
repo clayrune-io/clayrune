@@ -35,6 +35,12 @@
   - **Signals stored with a session id only.** Every server start copies each session's transcript ids from its agent-log rows onto the Distiller's stored signals (`csids`), while the rows are still in the capped log, so a later Forget that knows only the transcript id finds them. A signal whose row was already gone cannot be tied to any transcript; a row-less Forget reports how many there are (`signals_unchecked`) instead of guessing.
   - **Forget records written before this change** hold no fingerprints. They are re-applied by id only (marks, search rows, watermarks, notes, signals, artifacts); what that skips is logged once per record.
   - New: `mc/conversation_forget_exact.py`, `tests/test_off_record_third_review.py`.
+- Fourth-review fixes (on `cc65412b`):
+  - **A Forget no longer takes the line of a same-titled chat that has no agent-log row.** The check for another chat of the same title read the agent log only, so a chat in its first turn, or one whose row had aged out of the capped log, lost its line. A title now removes a line only when it is shown that no other conversation of that title touches those days: the other rows, the live sessions and the project's Claude transcripts (new `mc/conversation_forget_rivals.py`) are all looked at, a line dated where the agent log no longer reaches is never cleared, and a source that cannot be listed clears nothing. Every line left this way is a candidate with its reason (`why`: `rival` or `unproven`) and its own **Remove** button; `rivals_unlisted` names a source that could not be listed.
+  - **`signals_unchecked` was 0 for a chat that continues another session** (a rollover whose earlier transcript is gone, a handoff from another engine): the id read from the handoff header has no transcript here and was taken for a session id. It now reports the count.
+  - Known limit: only Claude transcripts are listed. A same-titled chat on another engine is seen through its agent-log row or its live session, not through a transcript.
+  - Known limit, accepted: the fingerprint of a line is its text. A line byte-identical to a forgotten one, written later by another chat, is removed at the next start.
+  - New: `mc/conversation_forget_rivals.py`, `tests/test_off_record_fourth_review.py`.
 
 ## [2026-12-01] - Browser pane controls for manual chats
 

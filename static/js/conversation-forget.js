@@ -61,17 +61,29 @@ function _list(title, items) {
 
 // Lines a forget could only match by their title. It removed none of them:
 // each one goes only when a person says it is this conversation's.
+// Why a titled line was left for a person (`why` on a candidate).
+const _CANDIDATE_WHY = {
+  rival: 'Another conversation has this title on these days.',
+  unproven: 'Another conversation with this title could not be ruled out.',
+};
+
 function _candidatesHTML(res) {
   const items = res.log_candidates || [];
   if (!items.length || !res.forget_id) return '';
   return `<div class="convmem-list convmem-candidates"><div class="convmem-list-title">Unmatched, needs a person: these memory lines have this conversation's title. None was removed. Remove a line only if it came from this conversation</div><ul>${
-    items.map(c => `<li><span dir="auto">${_esc(c.line)}</span><button class="convmem-btn convmem-mini" onclick="convMemoryConfirmLine('${_attr(res.forget_id)}','${_attr(c.file)}','${_attr(c.sha256)}')">Remove</button></li>`).join('')}</ul></div>`;
+    items.map(c => `<li><span dir="auto">${_esc(c.line)}${
+      _CANDIDATE_WHY[c.why] ? `<small class="convmem-why">${_CANDIDATE_WHY[c.why]}</small>` : ''}</span><button class="convmem-btn convmem-mini" onclick="convMemoryConfirmLine('${_attr(res.forget_id)}','${_attr(c.file)}','${_attr(c.sha256)}')">Remove</button></li>`).join('')}</ul></div>`;
 }
 
 function _resultHTML(res) {
   const moved = res.notes_moved || [];
   const mixed = (res.mixed_notes || []).map(n => n.file);
-  const flagged = (res.flagged_log_lines || []).map(l => l.line);
+  // A flagged line that is also a candidate is shown once, where it can be removed.
+  const listed = new Set((res.log_candidates || []).map(c => c.line));
+  const flagged = (res.flagged_log_lines || []).map(l => l.line).filter(l => !listed.has(l));
+  const unlisted = (res.rivals_unlisted || []).length
+    ? `<p class="convmem-warn">Clayrune could not list the ${_esc(res.rivals_unlisted.join(' and '))} to check for another conversation with this title, so no line was removed by its title.</p>`
+    : '';
   const artifacts = res.artifacts_moved || [];
   const promoted = res.promoted_review || [];
   // No agent-log row was left for this chat, so no session-log line can be
@@ -97,7 +109,7 @@ function _resultHTML(res) {
     `${res.signals_removed} learning signal${res.signals_removed === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
   return `<p class="convmem-lead">Forgotten. Memory will not read this conversation again.</p>
     <p class="convmem-counts">${counts}</p>
-    ${unmatched}${signalsWarn}${unchecked}
+    ${unmatched}${unlisted}${signalsWarn}${unchecked}
     ${_candidatesHTML(res)}
     ${_list('Notes moved to the archive', moved)}
     ${_list('Explorations and proposed skills built from it, moved to the archive', artifacts)}

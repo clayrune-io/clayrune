@@ -144,6 +144,7 @@ def _snapshot(env):
 def _forget(env):
     return conversation_forget.forget(env.project, TARGET,
                                       rows=env.srv._load_agent_log('forgetp'),
+                                      live_sessions=[],       # listed: nothing is running
                                       update_agent_log=env.srv._bp_agent._update_agent_log)
 
 

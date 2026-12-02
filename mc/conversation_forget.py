@@ -60,6 +60,7 @@ from pathlib import Path
 
 from mc import conversation_forget_artifacts as _artifacts
 from mc import conversation_forget_exact as _exact
+from mc import conversation_forget_rivals as _rivals
 from mc import conversation_forget_signals as _signals
 from mc import conversation_forget_titles as _titles
 from mc import off_record as _off_record
@@ -286,7 +287,7 @@ def _windows(rows, entry_label, today=''):
 
 
 def plan_log_removal(text, ids, own, other, *, group_key, entry_label, wm_prefix, live=False,
-                     maybe=None, file=''):
+                     maybe=None, file='', rivals=None):
     """Decide which lines of one memory file a FORGET removes (a re-apply
     never comes here: see `conversation_forget_exact.plan_exact`).
 
@@ -297,10 +298,17 @@ def plan_log_removal(text, ids, own, other, *, group_key, entry_label, wm_prefix
     match another conversation's row.
 
     A line is removed on its title only when one of the conversation's OWN
-    rows (`own`) carries that title on those days. `maybe` ({title:
-    (first_day, last_day)}) are titles with no row behind them, read from the
-    transcript: a line that matches one is returned in `candidates` and
-    stays where it is.
+    rows (`own`) carries that title on those days, no other conversation of
+    that title touches them, and that can be shown (`rivals`, a
+    `conversation_forget_rivals.Rivals`: other live sessions, other
+    transcripts, how far back the agent log reaches). With `rivals` None
+    nothing can be shown, and no line is removed on its title.
+
+    Every titled line that is not removed is returned in `candidates` with
+    its reason and stays where it is: a rival was found (also in `flagged`),
+    a rival could not be ruled out, or (`maybe`, {title: (first_day,
+    last_day)}) the title has no row behind it and was read from the
+    transcript.
     """
     today = _day(now_iso()) if live else ''
     mine = _windows(own, entry_label, today)
@@ -317,12 +325,16 @@ def plan_log_removal(text, ids, own, other, *, group_key, entry_label, wm_prefix
             key = group_key(line)
             if key and key[1] in mine and mine[key[1]][0] <= key[0] <= mine[key[1]][1]:
                 rival = theirs.get(key[1])
-                if rival and rival[0] <= key[0] <= rival[1]:
+                if (rival and rival[0] <= key[0] <= rival[1]) or (
+                        rivals is not None and rivals.found(key[1], key[0])):
                     flagged.append(line)
+                    candidates.append(_exact.candidate(file, raw, _rivals.RIVAL))
+                elif rivals is None or not rivals.cleared(key[0]):
+                    candidates.append(_exact.candidate(file, raw, _rivals.UNPROVEN))
                 else:
                     kind = _exact.LINE
             elif key and key[1] in maybe and maybe[key[1]][0] <= key[0] <= maybe[key[1]][1]:
-                candidates.append(_exact.candidate(file, raw))
+                candidates.append(_exact.candidate(file, raw, _rivals.NO_ROW))
         if kind:
             removed.append(_exact.removed_item(raw, kept[-1] if kept else '', kind))
         else:
@@ -429,7 +441,7 @@ def _record_removal(dest: Path, manifest, path: Path, data: bytes, new_text, rem
 
 
 def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
-                  again='', maybe=None) -> dict:
+                  again='', maybe=None, live_sessions=None) -> dict:
     """Steps (c) and (d): move the conversation's notes and remove its log
     lines, recording everything in `manifest`. Under the memory write lock.
 
@@ -437,9 +449,10 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
     and nothing else), and watermarks by the id in them.
 
     The FORGET (`again` empty) also removes the lines its own rows title
-    (`plan_log_removal`), lists the ones only the transcript titles
-    (`maybe`) as candidates, and drops the index pointers of the notes it
-    moved.
+    when no other conversation could have written them (`plan_log_removal`;
+    `live_sessions` and the project's transcripts are where the rivals
+    without a row are looked for), lists every other titled line as a
+    candidate, and drops the index pointers of the notes it moved.
 
     A RE-APPLICATION (`again` names it) matches no title: it removes what
     the record's fingerprints name (`_exact.plan_exact`). The files may no
@@ -487,6 +500,15 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
 
         known = _exact.fingerprints(manifest) if again else {}
         wm_heads = tuple(f'{_mem._MEM_WM_PREFIX}{sid} ' for sid in ids)
+        rivals = None
+        if not again and own:
+            today = _day(now_iso())
+            rivals = _rivals.discover(
+                project, ids, list(own) + list(other), live_sessions,
+                _windows(own, _mem._entry_label, today if live else ''),
+                _mem._entry_label, today)
+            if rivals.blind:
+                manifest['rivals_unlisted'] = rivals.blind
         for path in (log_path, arc_path, mem_path):
             data = _read_bytes(path)
             if data is None:
@@ -502,7 +524,7 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
                 new_text, removed, flagged, candidates = plan_log_removal(
                     text, ids, own, other, group_key=_mem._entry_group_key,
                     entry_label=_mem._entry_label, wm_prefix=_mem._MEM_WM_PREFIX, live=live,
-                    maybe=maybe, file=path.name)
+                    maybe=maybe, file=path.name, rivals=rivals)
                 new_text, pointers = _strip_pointers(new_text, linked)
                 for ln in flagged:
                     item = {'file': path.name, 'line': ln[:300]}
@@ -564,8 +586,12 @@ def _purge_artifacts(project, ids, dest: Path, manifest, *, prefix='') -> int:
         return 0
 
 
-def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log=None) -> dict:
+def forget(project, conversation_id, *, rows, live_sessions=None, update_agent_log=None) -> dict:
     """Take one conversation out of memory. Returns what was done.
+
+    `live_sessions` are the project's running sessions ([] when none run).
+    None means the caller did not list them: a running chat with the same
+    title cannot then be ruled out, and no line is removed on its title.
 
     `update_agent_log(project_id, mutate)` is how the conversation's rows get
     the off-the-record marker (the second owner of "this chat is forgotten",
@@ -580,7 +606,8 @@ def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log
         raise ForgetError('no conversation id given')
     # The rows are one source of the conversation's ids and titles; its
     # transcripts, watermarks and signals are the others (rows age out).
-    ids, titled = _without_rows(project, ids)
+    learned = {}
+    ids, titled = _without_rows(project, ids, learned)
     ids = resolve_ids(conversation_id, rows, live_sessions, seed=ids)
     own, other = _own_rows(ids, rows)
     own_live = [s for s in live_sessions or []
@@ -630,18 +657,19 @@ def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log
 
     manifest['fts_rows_removed'] = fts_purge(project, ids)
     _purge_memory(project, ids, own, other, dest, manifest, live=bool(own_live),
-                  maybe=titled)
+                  maybe=titled, live_sessions=live_sessions)
     _purge_signals(project, ids, dest, manifest)
     if not own:
-        manifest['signals_unchecked'] = _signals_unchecked(project, ids)
+        manifest['signals_unchecked'] = _signals_unchecked(project, ids, learned)
     _purge_artifacts(project, ids, dest, manifest)
     _save(dest, manifest)
     return summary(manifest)
 
 
-def _without_rows(project, ids) -> tuple:
+def _without_rows(project, ids, learned=None) -> tuple:
     """-> (ids, {title: (first_day, last_day)}) from everything but the agent
-    log. Never raises: a forget with rows does not depend on it."""
+    log. `learned` (a dict) receives what `_titles.expand` says about the
+    ids it added. Never raises: a forget with rows does not depend on it."""
     try:
         from mc import memory as _mem
         texts = []
@@ -655,21 +683,29 @@ def _without_rows(project, ids) -> tuple:
             project, ids, entry_label=_mem._entry_label,
             find_transcript=_mem._find_transcript_file, memory_texts=texts,
             wm_parse=_mem._wm_parse, wm_prefix=_mem._MEM_WM_PREFIX,
-            signal_ids=lambda known: _signals.linked_ids(project_id, known))
+            signal_ids=lambda known: _signals.linked_ids(project_id, known),
+            learned=learned)
     except Exception as e:
         _log(f'[forget] ids and titles could not be read without the agent log: {e}')
         return list(ids), {}
 
 
-def _signals_unchecked(project, ids) -> int:
+def _signals_unchecked(project, ids, learned=None) -> int:
     """Stored signals that could not be checked against a conversation with
     no row: it is known by its transcript ids only, and these carry a
     Clayrune session id that nothing links to any transcript. 0 when one of
-    `ids` is a session id (signals are then matched by it). Never raises."""
+    `ids` is a session id (signals are then matched by it).
+
+    An id is a session id when it is neither a transcript on disk nor an id
+    read from a handoff header (`learned['continued']`: the transcript or
+    the other engine's session this chat continues, which may have no file
+    here and is still no Clayrune session id). Never raises."""
     try:
         from mc import memory as _mem
         project_path = project.get('project_path') or ''
-        if not project_path or not all(_mem._find_transcript_file(project_path, i) for i in ids):
+        continued = set((learned or {}).get('continued') or ())
+        if not project_path or not all(
+                i in continued or _mem._find_transcript_file(project_path, i) for i in ids):
             return 0
         return _signals.unlinked_count(project.get('id', ''))
     except Exception as e:
@@ -706,9 +742,14 @@ def summary(manifest) -> dict:
         'signals_unchecked': manifest.get('signals_unchecked', 0),
         'log_match': _log_match(manifest),
         # Unmatched, needs a person: lines a title links to it. Still in memory.
+        # `why`: no_row (only its transcript titles the line), rival (another
+        # conversation has that title on those days), unproven (one could
+        # not be ruled out).
         'log_candidates': [{'file': c.get('file', ''), 'line': str(c.get('line', ''))[:300],
-                            'sha256': c.get('sha256', '')}
+                            'sha256': c.get('sha256', ''),
+                            'why': c.get('why') or _rivals.NO_ROW}
                            for c in manifest.get('candidates') or []],
+        'rivals_unlisted': manifest.get('rivals_unlisted') or [],
         # Promoted skills that name this conversation. Left exactly as they
         # are: a person installed them. Review manually.
         'promoted_review': manifest.get('promoted_review') or [],

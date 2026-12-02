@@ -565,14 +565,24 @@ written, and installed skills that were built from the chat (**Review
 manually**; Forget never changes a skill you installed).
 
 Session-log lines carry a title and a date, not a chat id. For a recent
-chat Clayrune matches them through the chat's own entry in the agent log.
-For an older chat, whose agent-log entry has aged out, a title is all that
-is left, and a title is not proof: another chat can have the same one. So
-Forget removes none of those lines. It lists the ones that carry the
-chat's title under **Unmatched, needs a person**, each with a **Remove**
-button. Remove a line only if it came from this chat. The list stays in
-the chat's memory dialog, so you can come back to it. The search rows and
-notes are found by id and are handled either way.
+chat Clayrune matches them through the chat's own entry in the agent log,
+and removes a line only when it can show that no other chat with the same
+title was active on those days. It looks for one among the other agent-log
+entries, the chats running right now, and the project's transcripts.
+
+When it cannot show that, Forget removes none of those lines. It lists
+them under **Unmatched, needs a person**, each with a **Remove** button
+and, where it applies, the reason:
+
+- another conversation has this title on these days;
+- another conversation with this title could not be ruled out (the line is
+  older than the agent log reaches, or a source could not be listed);
+- no reason shown: the chat itself has no agent-log entry left, so its
+  title is all that links the line to it.
+
+Remove a line only if it came from this chat. The list stays in the chat's
+memory dialog, so you can come back to it. The search rows and notes are
+found by id and are handled either way.
 
 If the dialog says some learning signals could not be checked, those are
 older signals stored without a conversation id. Clayrune cannot tell which

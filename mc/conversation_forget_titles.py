@@ -110,13 +110,16 @@ def _watermark_ids(texts, ids, wm_parse, wm_prefix) -> list:
 
 
 def expand(project, ids, *, entry_label, find_transcript, memory_texts=(),
-           wm_parse=None, wm_prefix='', signal_ids=None) -> tuple:
+           wm_parse=None, wm_prefix='', signal_ids=None, learned=None) -> tuple:
     """-> (ids, windows): `ids` with every id learned without the agent log,
     and {label: (first_day, last_day)} from the transcripts' own first turns,
     padded a day each side like the row windows.
 
     `find_transcript(project_path, id)` returns the transcript file or None;
-    `signal_ids(ids)` returns ids the Distiller's signals link to them."""
+    `signal_ids(ids)` returns ids the Distiller's signals link to them.
+    `learned` (a dict) receives `continued`: the ids read from a handoff
+    header. Such an id names what this chat continues (an earlier transcript,
+    or another engine's session); it may have no file here."""
     ids = [i for i in ids or () if i]
     windows = {}
     project_path = (project or {}).get('project_path') or ''
@@ -151,6 +154,8 @@ def expand(project, ids, *, entry_label, find_transcript, memory_texts=(),
             lineage = _agent_runtime.handoff_lineage(text)
             if lineage and lineage[1] and lineage[1] not in ids:
                 ids.append(lineage[1])      # the transcript this one continues
+                if learned is not None:
+                    learned.setdefault('continued', []).append(lineage[1])
             days = [d for d in (day,) if d]
             try:
                 from datetime import datetime, timezone

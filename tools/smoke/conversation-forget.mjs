@@ -75,7 +75,7 @@ const FORGET_RESULT = {
 const CANDIDATES = [
   { file: 'SESSION_LOG.md', sha256: 'a'.repeat(64),
     line: '- [2026-12-01] **Tune the osprey cache** — osprey cache tuned to 40ms' },
-  { file: 'SESSION_LOG.md', sha256: 'b'.repeat(64),
+  { file: 'SESSION_LOG.md', sha256: 'b'.repeat(64), why: 'rival',
     line: '- [2026-11-30] **Tune the osprey cache** — the run of the day before' },
 ];
 
@@ -224,7 +224,9 @@ try {
 
   // ── 5. A chat with no agent-log row left: the result says its lines were not matched ─
   forgetVariant = { log_match: 'unmatched', log_lines_removed: 0, signals_removed: 0,
-                    signals_unchecked: 3, log_candidates: CANDIDATES };
+                    signals_unchecked: 3, log_candidates: CANDIDATES,
+                    // The same line flagged AND listed: shown once, with its button.
+                    flagged_log_lines: [{ file: 'SESSION_LOG.md', line: CANDIDATES[1].line }] };
   await page.click('.conv-row[data-csid="csid-normal"] .conv-memory-btn');
   await page.waitForSelector('.convmem-dialog .convmem-choice', { timeout: 5000 });
   await page.click('.convmem-dialog .convmem-danger');
@@ -253,6 +255,14 @@ try {
         && listed.lines[1].includes('the run of the day before'),
         'the lines only its title matches are listed, each with its own Remove button',
         'candidates: ' + JSON.stringify(listed));
+  const reasons = await page.evaluate(() => ({
+    why: [...document.querySelectorAll('.convmem-candidates li')].map(
+      li => li.querySelector('.convmem-why')?.textContent || ''),
+    shown: document.querySelector('.convmem-body').textContent.split('the run of the day before').length - 1 }));
+  check(reasons.why[0] === '' && /Another conversation has this title/.test(reasons.why[1])
+        && reasons.shown === 1,
+        'a line another conversation could have written says so, and is listed once (not again as "left in place")',
+        'reasons: ' + JSON.stringify(reasons));
   const postsBefore = calls.filter(c => c.method === 'POST').length;
   await page.click('.convmem-candidates li:first-child button');
   await page.waitForFunction(() => document.querySelectorAll('.convmem-candidates li').length === 1,

@@ -327,10 +327,13 @@ def test_a_person_confirms_each_candidate_and_only_that_removes_it(env):
 
 def test_with_its_row_a_forget_still_removes_its_own_titled_lines(env):
     """The one place a title selects a removal: a person's Forget of a chat
-    whose own agent-log row carries that title on those days."""
+    whose own agent-log row carries that title on those days, when no other
+    conversation of that title touches them (tests/test_off_record_fourth_review.py).
+    The standup line is another chat's too: it is left, and listed."""
     log_path, _, _ = _paths(env)
     out = _forget(env)
-    assert out['log_match'] == 'rows' and out['log_candidates'] == []
+    assert out['log_match'] == 'rows'
+    assert [(c['line'] + '\n', c['why']) for c in out['log_candidates']] == [(SHARED, 'rival')]
     text = log_path.read_text(encoding='utf-8')
     assert TUNED not in text and SECOND not in text and SHARED in text
 
