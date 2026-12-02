@@ -34,6 +34,7 @@ from mc.blueprints.mcp_write_gate import refuse_unattended, require_passcode
 from mc.browser_hidden_read import HiddenTabReader
 from mc.core import _log
 from mc.human_only_gate import human_only
+from mc import browser_operate
 
 bp = Blueprint('browser_agent_read_routes', __name__)
 
@@ -107,7 +108,7 @@ def href_host(href):
 @bp.route('/api/browser/agent-read', methods=['GET'])
 def agent_read_policies():
     """Metadata only: which profiles an agent may read, and the domains. Never a page."""
-    return jsonify({'profiles': policy.all_policies()})
+    return jsonify({'profiles': policy.all_policies(), 'unattended_operate_enabled': browser_operate.enabled()})
 
 
 @bp.route('/api/browser/profiles/<name>/agent-read', methods=['PUT'])

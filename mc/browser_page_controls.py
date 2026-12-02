@@ -14,9 +14,9 @@ from urllib.parse import urlsplit
 from flask import jsonify, request
 
 from mc import browser_agent_read as policy
-from mc import browser_agent_tabs, state
+from mc import browser_agent_tabs, browser_operate, state
 from mc.blueprints import browser_routes as br
-from mc.browser_cdp_requests import PanePage, TargetChanged
+from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
 from mc.browser_control_lease import Lease
 from mc.secrets_caller_attended import classify_caller
 
@@ -153,10 +153,11 @@ def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConne
     tab = browser_agent_tabs.get_tab(access.sid)
     if tab is not None and not access.unattended and tab.control is None:
         with tab.lock:
-            if tab.running():
-                access.bind(tab.pane)
-                yield tab.page, None
-                return
+            if not tab.running():
+                raise PageError('unknown_session', 'the requested agent tab is stopped', 404)
+            access.bind(tab.pane)
+            yield tab.page, None
+            return
     pane = tab.pane if tab is not None else state.browser_sessions.get(access.sid)
     if not pane or pane.get('status') != 'running':
         raise PageError('unknown_session', 'unknown or stopped browser session', 404)
@@ -165,14 +166,10 @@ def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConne
         yield from _control_target(pane, tab, access, data)
         return
     with pane.setdefault('page_controls_lock', Lock()):
-        active = pane.get('last_human_target_id') if (
-            pane.get('tabs', {}).get(pane.get('active_target_id'), {}).get('agent_control')
-        ) else pane.get('active_target_id')
-        if not active:
-            raise PageError('target_not_ready', 'no active page target', 409)
-        conn = (PanePage(pane, active) if active == pane.get('active_target_id')
-                else PanePage(pane, active, require_active=False))
-        yield conn, pane
+        expected = tab.target_id if tab is not None else None
+        if tab is not None and expected is None:
+            raise PageError('target_not_ready', 'the requested agent tab is still opening', 409)
+        yield PanePage(pane, visible_target(pane, expected)), pane
 
 
 def _control_target(pane, tab, access: PageAccess, data):
@@ -248,6 +245,9 @@ def page_endpoint(operation: str):
             access = PageAccess(unattended, operation, owner)
             outcome = 'ok'
             try:
+                if unattended and not browser_operate.enabled():
+                    raise PageError('unattended_operate_disabled',
+                                    'Unattended browser operate is switched off; a human enables it in Settings.', 403)
                 data = request.get_json(silent=True)
                 if not isinstance(data, dict):
                     raise PageError('bad_request', 'send a JSON object', 400)

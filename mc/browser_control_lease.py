@@ -8,7 +8,7 @@ from threading import Event
 from time import monotonic
 from typing import Any
 
-from mc import browser_agent_read as policy
+from mc import browser_agent_read as policy, browser_operate
 from mc.core import _log
 
 IDLE_SECONDS = 120
@@ -34,7 +34,7 @@ class Lease:
         self.deadline = monotonic() + IDLE_SECONDS
 
     def alive(self) -> bool:
-        return (not self.stopped and monotonic() < self.deadline
+        return (browser_operate.enabled() and not self.stopped and monotonic() < self.deadline
                 and tuple(policy.get_operate_domains(self.profile)) == self.domains)
 
     def allows(self, url: str) -> bool:

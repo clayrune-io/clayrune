@@ -1676,22 +1676,20 @@ chart, or find and operate a visible control. The agent can open the saved PNG,
 list the page's links and form controls, and target a control directly. For
 example, it can select a graph's time range by its option label and take a
 second screenshot after the graph updates. The PNG stays in Clayrune's uploads.
-Scheduled, steward and agent-dispatched sessions can use a running pane with
-a saved login. In the pane's session menu, choose **Agent operate** beside
-that login, enter the permitted domains and confirm with your dashboard passcode.
-This grants screenshots, element actions, clicks, typing and navigation on those
-HTTPS domains and their subdomains. **Agent read**, the read-request card and
-the Desk Read switch grant filtered answers only.
+Manual chats, Copy and Picker follow the visible tab. Standard inputs,
+textareas, dropdowns and editable text receive changes directly. A custom
+control may need native typing, which the action reports as a fallback.
 
-The agent works in a separate **Agent** tab that uses the saved sign-in. Select
-it in the tab strip to watch, or close it there to stop its work. The tab closes
-after two minutes without a control request. Clear **Agent operate** to revoke
-the permission. Chromium blocks document requests outside the approved domains,
-including redirects and internal frames, and closes off-list popups. Agent tabs
-bypass service workers during unattended work, so sites that depend on them may
-fail in those tabs. Your dashboard tab and attended chats use service workers
-as usual. The server log records the pane session, profile, host and action for
-each unattended call.
+**Unattended browser operate** is off by default pending a hardening pass.
+Search for it in Settings to open **Floor defaults**. Changing it requires your
+dashboard passcode. The pane's **Agent operate** editor can still save allowed
+domains for a named profile and shows when the global switch is off. **Agent
+read**, the read-request card and the Desk Read switch grant filtered answers.
+
+When the global switch is enabled, scheduled, steward and dispatched sessions
+use a separate **Agent** tab with the saved profile. You can watch or close it
+from the tab strip. The tab closes after two minutes of inactivity. Agent tabs
+bypass service workers, so sites that depend on them may fail there.
 
 ### Measure browser-pane typing delay on a phone
 

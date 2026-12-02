@@ -27,6 +27,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(state, 'browser_sessions', {})
     monkeypatch.setattr(state, 'agent_sessions', {'caller': {'trigger_type': 'manual'}})
     monkeypatch.setattr(state, 'tracked_processes', {})
+    monkeypatch.setattr(state, 'CONFIG', {})
     monkeypatch.setattr(br, 'browser_sessions', state.browser_sessions)
     monkeypatch.setattr(browser_agent_read, 'policy_path', lambda: tmp_path / 'policy.json')
     monkeypatch.setattr(browser_agent_tabs, '_tabs', {})
@@ -186,6 +187,7 @@ def test_navigation_to_own_origin_discards_capture(client, pane, monkeypatch, tm
 
 @pytest.mark.parametrize('trigger', ['dispatch', 'schedule', 'steward', None])
 def test_unattended_throwaway_refused_before_cdp_even_with_origin(client, pane, trigger, tmp_path):
+    state.CONFIG['browser_unattended_operate_enabled'] = True
     state.agent_sessions['caller']['trigger_type'] = trigger
     response = client.post('/api/browser/screenshot',
                            json={'session_id': 'pane', 'trigger_type': 'manual'},
@@ -198,7 +200,7 @@ def test_unattended_throwaway_refused_before_cdp_even_with_origin(client, pane, 
 def test_unattributed_caller_fails_closed(client, pane, monkeypatch):
     monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *args:
                         caller_attribution.Attribution(caller_attribution.UNAVAILABLE))
-    assert_error(post(client), 403, 'agent_operate_off')
+    assert_error(post(client), 403, 'unattended_operate_disabled')
     assert not pane.calls
 
 
@@ -263,7 +265,58 @@ ROUTE_INPUTS = {
 
 
 @pytest.mark.parametrize('route', ROUTE_INPUTS)
+@pytest.mark.parametrize('trigger', ['dispatch', 'schedule', 'steward'])
+def test_disabled_operate_refuses_before_any_tab_or_cdp(client, pane, route, trigger):
+    state.agent_sessions['caller']['trigger_type'] = trigger
+    session = state.browser_sessions['pane']
+    session['profile'] = 'saved'
+    browser_agent_read.set_operate_domains('saved', ['example.org'])
+    response = operate(client, route, **ROUTE_INPUTS[route])
+    assert response.status_code == 403 and response.json['error'] == 'unattended_operate_disabled'
+    assert response.json['ok'] is False and response.json['guidance']
+    assert 'a human enables it in Settings' in response.json['detail']
+    assert not session.get('control_tabs') and not browser_agent_tabs._tabs and not pane.calls
+
+
+@pytest.mark.parametrize('route', ROUTE_INPUTS)
+def test_manual_controls_use_the_visible_tab_with_operate_disabled(client, pane, monkeypatch, route):
+    session = state.browser_sessions['pane']
+    session.update(last_human_target_id='human', tabs={'human': {}, 'active': {'agent_control': True}})
+    if route == 'elements':
+        pane.evaluation = {'elements': []}
+    assert operate(client, route, **ROUTE_INPUTS[route]).status_code == 200
+    assert pane.calls
+
+
+def test_copy_uses_visible_agent_tab_and_rejects_stale_target(client, pane, monkeypatch):
+    session = state.browser_sessions['pane']
+    session.update(last_human_target_id='human', tabs={'human': {}, 'active': {'agent_control': True}})
+    seen = []
+
+    def selection(session, target):
+        seen.append(target)
+        return pane
+
+    monkeypatch.setattr(br, 'PanePage', selection)
+    pane.evaluation = 'selected in visible tab'
+    stale = operate(client, 'selection', target_id='human')
+    assert stale.status_code == 409 and seen == []
+    assert operate(client, 'selection', target_id='active').json == {'text': pane.evaluation}
+    assert seen == ['active']
+
+
+def test_manual_request_for_an_explicit_stopped_tab_does_not_use_the_visible_tab(client, pane):
+    session = state.browser_sessions['pane']
+    tab = browser_agent_tabs.AgentTab(session, 'project')
+    browser_agent_tabs._tabs[tab.handle] = tab
+    response = operate(client, 'screenshot', session_id=tab.handle)
+    assert_error(response, 404, 'unknown_session')
+    assert not pane.calls
+
+
+@pytest.mark.parametrize('route', ROUTE_INPUTS)
 def test_dispatch_refused_with_read_only_profile(client, pane, route):
+    state.CONFIG['browser_unattended_operate_enabled'] = True
     state.agent_sessions['caller']['trigger_type'] = 'dispatch'
     state.browser_sessions['pane']['profile'] = 'saved'
     browser_agent_read.set_policy('saved', True, ['example.org'])
@@ -321,7 +374,8 @@ def test_dashboard_input_and_viewport_need_no_agent_attribution(client, pane, mo
 
 
 def test_reader_relays_only_the_matching_active_target_reply():
-    session = {'status': 'running', 'active_target_id': 'tab-a', 'cmd_queue': Queue()}
+    session = {'status': 'running', 'active_target_id': 'tab-a', 'cmd_queue': Queue(),
+               'tabs': {'tab-a': {'session_id': 'flat-session'}}}
     page = browser_cdp_requests.PanePage(session, 'tab-a')
     reader = browser_cdp_requests.ReaderRequests(session, lambda _: 'flat-session', lambda *_: None)
     sent = []
@@ -351,3 +405,30 @@ def test_reader_relays_only_the_matching_active_target_reply():
         with pytest.raises(browser_cdp_requests.TargetChanged):
             reply.result(timeout=2)
         assert len(sent) == 1
+
+
+@pytest.mark.parametrize('late_reply', [False, True])
+def test_expired_capture_rearms_once(monkeypatch, late_reply):
+    session = {'active_target_id': 'tab-a', 'tabs': {'tab-a': {'session_id': 'flat-a'}}}
+    reader = browser_cdp_requests.ReaderRequests(session, lambda _: 'flat-a', lambda *_: None)
+    capture = browser_cdp_requests._Request('tab-a', 'Page.captureScreenshot', {}, 2, True)
+    rearmed = []
+    monkeypatch.setattr(browser_cdp_requests, 'monotonic', lambda: 1)
+    reader.dispatch(capture, lambda *args, **kwargs: 123)
+    monkeypatch.setattr(browser_cdp_requests, 'monotonic', lambda: 3)
+    if not late_reply:
+        reader.expire(rearmed.append)
+    assert reader.resolve({'id': 123, 'result': {'data': 'late'}}, rearmed.append) is late_reply
+    with pytest.raises(TimeoutError):
+        capture.reply.result(timeout=0)
+    reader.expire(rearmed.append)
+    assert rearmed == ['flat-a']
+
+
+def test_reader_does_not_send_a_non_root_request_without_a_tab_connection():
+    session = {'root_target_id': 'root', 'active_target_id': 'visible', 'tabs': {'visible': {}}}
+    reader = browser_cdp_requests.ReaderRequests(session, lambda _: None, lambda *_: None)
+    request = browser_cdp_requests._Request('visible', 'Runtime.evaluate', {}, float('inf'), True)
+    reader.dispatch(request, lambda *args, **kwargs: pytest.fail('a root CDP command would hit the wrong tab'))
+    with pytest.raises(browser_cdp_requests.TargetChanged, match='no attached page connection'):
+        request.reply.result(timeout=0)

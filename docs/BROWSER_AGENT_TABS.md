@@ -20,6 +20,11 @@ Launch reuse metadata is returned per call rather than consumed from the shared 
 
 ## Unattended browser controls
 
+This feature defaults to off pending a hardening pass. Search Settings for
+**Unattended browser operate** and save through the dashboard passcode prompt.
+With the switch off, the three routes refuse unattended callers before looking
+up panes or opening tabs. Manual calls with a pane ID use the visible tab.
+
 `/api/browser/screenshot`, `/api/browser/elements` and `/api/browser/act` use
 the separate **Agent operate** grant. The first request to a running pane
 reserves a tab for the verified managed caller, in the same Chromium profile.
@@ -39,6 +44,10 @@ The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same
 profile and cookies. Closing the tab, revoking or changing its operate domains,
 or leaving it idle for two minutes ends the lease.
+
+The follow-up hardening pass covers ownership after debugger detach, revocation
+generations for queued work, the child target startup barrier, downloads,
+per-target dialogs, grant-file integrity and unattended native input races.
 
 ## Desk profiles
 

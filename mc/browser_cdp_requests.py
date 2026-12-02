@@ -11,6 +11,13 @@ class TargetChanged(RuntimeError):
     """The requested tab stopped being the pane's active input target."""
 
 
+def visible_target(session: dict[str, Any], expected: str | None = None) -> str:
+    target = session.get('active_target_id')
+    if not target or (expected is not None and expected != target):
+        raise TargetChanged('The visible browser tab changed or is still opening. Try again on the visible tab.')
+    return target
+
+
 @dataclass
 class _Request:
     target_id: str
@@ -61,11 +68,20 @@ class ReaderRequests:
             return msg['id']
         return send
 
-    def dispatch(self, pending: _Request, send: Callable):
+    def expire(self, rearm: Callable[[str | None], None]):
+        capture = None
+        now = monotonic()
         for msg_id, expired in list(self.pending.items()):
-            if expired.deadline <= monotonic():
+            if expired.deadline <= now:
                 del self.pending[msg_id]
                 expired.reply.set_exception(TimeoutError(expired.method))
+                if (expired.method == 'Page.captureScreenshot'
+                        and expired.target_id == self.session.get('active_target_id')):
+                    capture = expired
+        if capture is not None:
+            self._maybe_rearm_capture(capture, rearm)
+
+    def dispatch(self, pending: _Request, send: Callable):
         if not pending.reply.set_running_or_notify_cancel():
             return
         try:
@@ -73,8 +89,9 @@ class ReaderRequests:
                 raise TimeoutError(pending.method)
             if self._target_changed(pending):
                 raise TargetChanged('the browser tab changed')
-            sid = (self.active_sid(self.session) if pending.require_active else
-                   self.session['tabs'][pending.target_id]['session_id'])
+            sid = self.session['tabs'][pending.target_id].get('session_id')
+            if sid is None and pending.target_id != self.session.get('root_target_id'):
+                raise TargetChanged('the browser tab has no attached page connection')
             msg_id = send(pending.method, pending.params, session_id=sid)
         except Exception as exc:
             pending.reply.set_exception(exc)
@@ -82,25 +99,30 @@ class ReaderRequests:
             self.pending[msg_id] = pending
 
     def _target_changed(self, pending: _Request) -> bool:
-        if pending.require_active:
-            return self.session.get('active_target_id') != pending.target_id
-        return pending.target_id not in self.session.get('tabs', {})
+        return (pending.target_id not in self.session.get('tabs', {})
+                or (pending.require_active and self.session.get('active_target_id') != pending.target_id))
 
     def resolve(self, msg: dict[str, Any], rearm: Callable[[str | None], None] | None = None) -> bool:
         pending = self.pending.pop(msg.get('id', -1), None)
         if pending is None:
             return False
-        if self._target_changed(pending):
+        if pending.deadline <= monotonic():
+            pending.reply.set_exception(TimeoutError(pending.method))
+        elif self._target_changed(pending):
             pending.reply.set_exception(TargetChanged('the browser tab changed'))
         elif 'error' in msg:
             pending.reply.set_exception(RuntimeError(str(msg['error'].get('message') or 'CDP error')))
         else:
             pending.reply.set_result(msg.get('result') or {})
+        self._maybe_rearm_capture(pending, rearm)
+        return True
+
+    def _maybe_rearm_capture(self, pending: _Request, rearm: Callable[[str | None], None] | None) -> None:
         if (pending.method == 'Page.captureScreenshot' and rearm is not None
                 and pending.target_id == self.session.get('active_target_id')
+                and not self._target_changed(pending)
                 and not self.capturing() and not self.session.get('screencast_paused')):
             rearm(self.active_sid(self.session))
-        return True
 
     def capturing(self) -> bool:
         # Chromium temporarily resizes its surface when applying a screenshot

@@ -8,6 +8,8 @@
 // window.* (discovery_es_module_cross_boundary_globals).
 
 let _bpArPolicies = {};
+let _bpOperateEnabled = false;
+const _bpOperateOff = 'Unattended browser operate is switched off in Settings.';
 
 const _bpArEsc = (s) => (typeof esc === 'function' ? esc(String(s)) :
   String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
@@ -15,8 +17,10 @@ const _bpArEsc = (s) => (typeof esc === 'function' ? esc(String(s)) :
 async function bpAgentReadLoad() {
   try {
     const r = await fetch((window.API_BASE || '') + '/api/browser/agent-read');
-    _bpArPolicies = (await r.json()).profiles || {};
-  } catch (e) { _bpArPolicies = {}; }
+    const data = await r.json();
+    _bpArPolicies = data.profiles || {};
+    _bpOperateEnabled = data.unattended_operate_enabled === true;
+  } catch (e) { _bpArPolicies = {}; _bpOperateEnabled = false; }
   return _bpArPolicies;
 }
 
@@ -24,13 +28,14 @@ function bpAgentReadChip(name) {
   const p = _bpArPolicies[name] || {};
   return ['read', 'operate'].map(kind => {
     const domains = kind === 'read' ? (p.enabled && p.domains || []) : (p.operate_domains || []);
-    const on = domains.length > 0;
+    const switchedOff = kind === 'operate' && !_bpOperateEnabled;
+    const on = !switchedOff && domains.length > 0;
     const label = kind === 'read' ? 'Agent read' : 'Agent operate';
-    const title = label + (on ? ': ' + domains.join(', ') : ' is off');
+    const title = switchedOff ? _bpOperateOff : label + (on ? ': ' + domains.join(', ') : ' is off');
     return `<button type="button" data-agentread="${_bpArEsc(name)}" data-agent-access="${kind}"
     title="${_bpArEsc(title)}" aria-label="${_bpArEsc(title)}"
     style="font-size:10px;padding:0 5px;border:1px solid ${on ? '#4a6a4a' : '#4a4a4a'};border-radius:99px;
-    background:transparent;color:${on ? '#9ecb9e' : '#aaa'};cursor:pointer;flex:0 0 auto">${label}: ${on ? domains.length : 'off'}</button>`;
+    background:transparent;color:${on ? '#9ecb9e' : '#aaa'};cursor:pointer;flex:0 0 auto">${label}: ${switchedOff ? 'off in Settings' : on ? domains.length : 'off'}</button>`;
   }).join('');
 }
 
@@ -39,6 +44,7 @@ async function bpAgentReadEdit(name, onDone, kind = 'read') {
   const cur = (_bpArPolicies[name] || {})[operate ? 'operate_domains' : 'domains'] || [];
   const permission = operate ? 'click, type and navigate on these sites' : 'request filtered answers about these sites';
   const typed = prompt(
+    (operate && !_bpOperateEnabled ? _bpOperateOff + '\n\n' : '') +
     `Unattended agents may ${permission} through "${name}".\n\n` +
     'Enter allowed domains separated by commas. Leave empty to switch this permission off.', cur.join(', '));
   if (typed === null) return;

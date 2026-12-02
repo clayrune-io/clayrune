@@ -1,24 +1,20 @@
 """Element picker against a REAL Chromium (the fake-CDP tests in
 test_browser_pick.py cannot prove the CDP call sequence works).
 
-Launches its own headless Chromium (dedicated user-data-dir and debugging port,
-killed by its own PID) against a page served from 127.0.0.1 -- never a
-third-party site. Skipped when Chromium or websocket-client is unavailable.
+Launches an isolated browser pane against a page served from 127.0.0.1.
+Skipped when Chromium or websocket-client is unavailable.
 """
 import http.server
 import json
 import os
-import shutil
-import subprocess
-import tempfile
 import threading
 import time
-import urllib.request
 
 import pytest
 from flask import Flask
 
 from mc import caller_attribution as ca
+from mc.browser_cdp_requests import PanePage
 from mc.blueprints import browser_pick_routes as pr
 from mc.blueprints import browser_routes as br
 from mc.state import browser_sessions
@@ -47,9 +43,6 @@ def live_pane(monkeypatch, tmp_path):
     ws_mod = br._import_ws()
     if not exe or ws_mod is None:
         pytest.skip('Chromium or websocket-client not available')
-    port = br._free_port()
-    udd = tempfile.mkdtemp(prefix='mc-pick-test-')
-
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             body = PAGE.encode()
@@ -64,71 +57,42 @@ def live_pane(monkeypatch, tmp_path):
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     url = f'http://127.0.0.1:{srv.server_port}/'
-    proc = subprocess.Popen([exe, '--headless=new', f'--remote-debugging-port={port}',
-                             '--remote-allow-origins=*', f'--user-data-dir={udd}',
-                             '--no-first-run', '--disable-gpu', '--window-size=1000,700',
-                             'about:blank'],
-                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                            stderr=subprocess.DEVNULL)
+    monkeypatch.setattr(br, '_SERVER_PORT', 5199)
+    monkeypatch.setattr(br, '_UPLOADS_DIR', str(tmp_path))
+    monkeypatch.setattr(br, '_swept_orphans', True)
+    monkeypatch.setattr(pr.caller_attribution, 'attribute_caller',
+                        lambda *a, **k: ca.Attribution(ca.UNATTRIBUTED, detail='test'))
+    browser_sessions.clear()
+    session = None
     try:
-        page = None
+        session, error = br._launch_browser('proj', url, ephemeral=True)
+        assert session and error is None, error
         for _ in range(100):
-            try:
-                targets = json.load(urllib.request.urlopen(
-                    f'http://127.0.0.1:{port}/json/list', timeout=1))
-                page = next((t for t in targets if t.get('type') == 'page'), None)
-                if page:
-                    break
-            except Exception:
-                pass
-            time.sleep(0.1)
-        assert page, 'devtools endpoint never came up'
-        ws = ws_mod.create_connection(page['webSocketDebuggerUrl'], timeout=5)
-        ids = iter(range(1, 1000))
-
-        def call(method, params=None):
-            i = next(ids)
-            ws.send(json.dumps({'id': i, 'method': method, 'params': params or {}}))
-            while True:
-                msg = json.loads(ws.recv())
-                if msg.get('id') == i:
-                    return msg
-
-        try:
-            call('Page.navigate', {'url': url})     # argv URLs are not loaded by this headless mode
-            for _ in range(100):
-                r = call('Runtime.evaluate', {
+            if session.get('live_url') == url and session.get('frame'):
+                page = PanePage(session, session['active_target_id'])
+                result = page.call('Runtime.evaluate', {
                     'expression': "document.readyState === 'complete' && !!document.getElementById('card')",
                     'returnByValue': True})
-                if r.get('result', {}).get('result', {}).get('value') is True:
+                if result.get('result', {}).get('value') is True:
                     break
-                time.sleep(0.1)
-            else:
-                pytest.fail('the fixture document never finished loading')
-        finally:
-            ws.close()
-        monkeypatch.setattr(br, '_SERVER_PORT', 5199)
-        monkeypatch.setattr(br, '_UPLOADS_DIR', str(tmp_path))
-        monkeypatch.setattr(pr.caller_attribution, 'attribute_caller',
-                            lambda *a, **k: ca.Attribution(ca.UNATTRIBUTED, detail='test'))
-        browser_sessions.clear()
-        browser_sessions['sid-live'] = {
-            'session_id': 'sid-live', 'status': 'running', 'url': url, 'live_url': url,
-            'project_id': 'proj', 'port': port, 'page_scale': 1.0}
+            time.sleep(0.1)
+        else:
+            pytest.fail('the fixture document never finished loading')
         app = Flask(__name__)
         app.register_blueprint(pr.bp)
         with app.test_client() as c:
+            c.pane_id = session['session_id']
             yield c, tmp_path
     finally:
+        if session:
+            br._kill_browser_session(session)
         browser_sessions.clear()
-        proc.kill()  # our own PID only
-        proc.wait(timeout=10)
         srv.shutdown()
-        shutil.rmtree(udd, ignore_errors=True)
+        srv.server_close()
 
 
 def _post(client, path, x, y):
-    return client.post(path, json={'session_id': 'sid-live', 'x': x, 'y': y}, headers=HUMAN)
+    return client.post(path, json={'session_id': client.pane_id, 'x': x, 'y': y}, headers=HUMAN)
 
 
 def test_hover_boxes_the_element_under_the_point(live_pane):
@@ -170,5 +134,5 @@ def test_pick_returns_a_stripped_capped_envelope_and_a_real_screenshot(live_pane
 
 def test_point_outside_the_page_is_a_clean_404(live_pane):
     client, _ = live_pane
-    resp = _post(client, '/api/browser/pick', 900, 600)
+    resp = _post(client, '/api/browser/pick', 4000, 4000)
     assert resp.status_code == 404 and resp.get_json()['error'] == 'no_element'

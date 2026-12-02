@@ -92,7 +92,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
-from mc.browser_cdp_requests import ReaderRequests
+from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
@@ -1910,6 +1910,7 @@ def _run_cdp(session):
         q = session['cmd_queue']
         errors = 0  # consecutive non-timeout recv errors before we give up
         while session['status'] == 'running':
+            requests.expire(rearm_after_capture)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
             #    control). Ordinary input/nav commands are stamped with the
             #    ACTIVE tab's sessionId so a click always lands on whatever the
@@ -3461,14 +3462,6 @@ def _cdp_evaluate(session, expression, timeout=3, recv_rounds=20):
             pass
 
 
-def _read_page_selection(session):
-    """Read the page's current text selection (for copy-out to the host
-    clipboard)."""
-    ok, value = _cdp_evaluate(session, 'window.getSelection().toString()',
-                              timeout=3, recv_rounds=20)
-    return (value or '') if ok else ''
-
-
 @bp.route('/api/browser/selection', methods=['POST'])
 def browser_selection():
     """Return the page's current text selection (for copy-out to the host
@@ -3479,7 +3472,23 @@ def browser_selection():
     session = browser_sessions.get(sid)
     if not session or session['status'] != 'running':
         return jsonify({'error': 'unknown or stopped session'}), 404
-    return jsonify({'text': _read_page_selection(session)})
+    try:
+        target = visible_target(session, data.get('target_id'))
+        result = PanePage(session, target).call('Runtime.evaluate', {
+            'expression': 'window.getSelection().toString()', 'returnByValue': True,
+        })
+        visible_target(session, target)
+    except TargetChanged as e:
+        return jsonify({'error': 'target_changed', 'detail': str(e)}), 409
+    except TimeoutError:
+        return jsonify({'error': 'cdp_timeout', 'detail': 'Reading the visible tab selection timed out.'}), 504
+    except RuntimeError as e:
+        _log(f'[browser] selection failed: {type(e).__name__}', flush=True)
+        result = {'exceptionDetails': True}
+    value = (result.get('result') or {}).get('value')
+    if result.get('exceptionDetails') or not isinstance(value, str):
+        return jsonify({'error': 'cdp_error', 'detail': 'Could not read the visible tab selection.'}), 502
+    return jsonify({'text': value})
 
 
 # ── Full-page read — untrusted content, handled around a real attack ────────

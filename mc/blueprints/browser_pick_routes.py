@@ -1,9 +1,7 @@
 """Browser-pane element picker -- routes, the human-only gate, and the CDP calls.
 
 Pure helpers (caps, the in-page reader, geometry) live in mc/browser_pick.py.
-This module is the I/O half: two POST routes, each ONE short-lived CDP
-websocket to the pane's page target (the same shape `_cdp_evaluate` uses for
-/api/browser/read, kept off the reader thread's single-sender socket):
+Both routes use the pane reader's CDP connection to the visible target:
 
   /api/browser/pick/hover  {session_id, x, y}  -> box + label of the element
                                                   under that point (highlight)
@@ -25,7 +23,7 @@ sender for screencast acks and input. Driving the overlay there means routing
 into a screencast is not tappable on a phone. DOM.getNodeForLocation is
 stateless, takes the same coordinates a tap already produces, and the pane draws
 the highlight itself from the box this route returns. Same user-visible
-behaviour (hover highlights, click picks), one connection per request.
+behaviour (hover highlights, click picks).
 
 ## Human-only
 
@@ -60,19 +58,18 @@ import base64
 import json
 import os
 import uuid
-from time import monotonic
 
 from flask import Blueprint, jsonify, request
 
 from mc import browser_pick as bp_mod
 from mc import caller_attribution
 from mc import state
+from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
 from mc.blueprints import browser_routes as br
 from mc.state import browser_sessions
 
 bp = Blueprint('browser_pick_routes', __name__)
 
-_CONN_TIMEOUT_S = 8
 _WORLD_NAME = 'clayrune-pick'
 
 
@@ -107,71 +104,35 @@ class PickError(Exception):
         self.kind, self.detail, self.status = kind, detail, status
 
 
-class _PageConn:
-    """One websocket to the pane's page target; `call` returns a CDP result
-    dict or raises PickError. A context manager, so the socket always closes."""
-
-    def __init__(self, session, timeout=_CONN_TIMEOUT_S):
-        self._session, self._timeout = session, timeout
-        self._ws, self._ids = None, iter(range(1, 1_000_000))
-
-    def __enter__(self):
-        websocket = br._import_ws()
-        if websocket is None:
-            raise PickError('cdp_error', 'websocket-client not installed', 502)
-        self._websocket = websocket
-        s = self._session
-        try:
-            targets = br._cdp_targets(s, timeout=2)
-            page = br._pick_page_target(targets, s.get('live_url') or s.get('url') or '')
-            if not page or not page.get('webSocketDebuggerUrl'):
-                raise PickError('cdp_error', 'no page target', 502)
-            self._ws = br._cdp_page_conn(s, page, timeout=self._timeout)
-        except PickError:
-            raise
-        except Exception as e:
-            raise PickError('cdp_error', f'connect failed: {e}', 502)
-        return self
-
-    def __exit__(self, *exc):
-        try:
-            if self._ws:
-                self._ws.close()
-        except Exception:
-            pass
-        return False
+class _PageConn(PanePage):
+    """Translate reader failures to the pick routes' response format."""
 
     def call(self, method, params=None):
-        conn = self._ws
-        if conn is None:
-            raise PickError('cdp_error', 'page connection is closed', 502)
-        i = next(self._ids)
-        deadline = monotonic() + self._timeout
         try:
-            conn.settimeout(self._timeout)
-            conn.send(json.dumps({'id': i, 'method': method, 'params': params or {}}))
-            while True:
-                remaining = deadline - monotonic()
-                if remaining <= 0:
-                    raise PickError('cdp_timeout', f'{method} timed out', 504)
-                conn.settimeout(remaining)
-                r = json.loads(conn.recv())
-                if r.get('id') != i:
-                    continue    # an unrelated event; keep reading
-                if r.get('error'):
-                    raise PickError('cdp_error', f"{method}: {r['error'].get('message')}", 502)
-                return r.get('result') or {}
-        except PickError:
-            raise
-        except Exception as e:
-            if isinstance(e, getattr(self._websocket, 'WebSocketTimeoutException', ())):
-                raise PickError('cdp_timeout', f'{method} timed out', 504)
+            return super().call(method, params)
+        except TargetChanged as e:
+            raise PickError('target_changed', str(e), 409) from e
+        except TimeoutError as e:
+            raise PickError('cdp_timeout', f'{method} timed out', 504) from e
+        except RuntimeError as e:
             raise PickError('cdp_error', f'{method}: {e}', 502)
 
 
-def _open_conn(session):
-    """Seam for tests: the route code only needs `with ... as conn: conn.call`."""
-    return _PageConn(session)
+def _page_for_pick(session, expected):
+    try:
+        return _PageConn(session, visible_target(session, expected))
+    except TargetChanged as e:
+        raise PickError('target_changed', str(e), 409) from e
+
+
+def _page_url(conn):
+    result = conn.call('Page.getFrameTree')
+    url = (result.get('frameTree') or {}).get('frame', {}).get('url')
+    if not isinstance(url, str) or not url:
+        raise PickError('cdp_error', 'the visible tab address is unavailable', 502)
+    if br._is_clayrune_own_origin(url):
+        raise PickError('own_origin_blocked', "the browser pane may not read Clayrune's own origin", 403)
+    return url
 
 
 def _hit_element(conn, session, x, y):
@@ -294,10 +255,6 @@ def _parse(data):
         x, y = float(data['x']), float(data['y'])
     except (KeyError, TypeError, ValueError):
         return None, 0, 0, br._read_error('bad_request', 'x and y must be numbers', 400)
-    url = session.get('live_url') or session.get('url') or ''
-    if br._is_clayrune_own_origin(url):
-        return None, 0, 0, br._read_error(
-            'own_origin_blocked', "the browser pane may not read Clayrune's own origin", 403)
     return session, x, y, None
 
 
@@ -306,14 +263,16 @@ def browser_pick_hover():
     refusal = _refuse_non_human()
     if refusal is not None:
         return refusal
-    session, x, y, err = _parse(request.get_json(silent=True) or {})
+    data = request.get_json(silent=True) or {}
+    session, x, y, err = _parse(data)
     if err:
         return jsonify(err[0]), err[1]
     try:
-        with _open_conn(session) as conn:
-            oid = _hit_element(conn, session, x, y)
-            rect = _element_box(conn, oid)
-            label = _call_on(conn, oid, bp_mod.HOVER_LABEL_FN).get('value')
+        conn = _page_for_pick(session, data.get('target_id'))
+        _page_url(conn)
+        oid = _hit_element(conn, session, x, y)
+        rect = _element_box(conn, oid)
+        label = _call_on(conn, oid, bp_mod.HOVER_LABEL_FN).get('value')
     except PickError as e:
         body, status = br._read_error(e.kind, e.detail, e.status)
         return jsonify(body), status
@@ -340,6 +299,8 @@ def _capture_screenshot(conn, rect):
                 return raw, ext, 'attached'
         return None, '', 'too_large'
     except PickError as e:
+        if e.kind == 'target_changed':
+            raise
         return None, '', f'failed:{e.kind}'
     except Exception as e:
         return None, '', f'failed:{type(e).__name__}'
@@ -350,25 +311,28 @@ def browser_pick():
     refusal = _refuse_non_human()
     if refusal is not None:
         return refusal
-    session, x, y, err = _parse(request.get_json(silent=True) or {})
+    data = request.get_json(silent=True) or {}
+    session, x, y, err = _parse(data)
     if err:
         return jsonify(err[0]), err[1]
     uploads = br._UPLOADS_DIR
     if uploads is None:
         body, status = br._read_error('not_configured', 'uploads directory not configured', 500)
         return jsonify(body), status
-    url = session.get('live_url') or session.get('url') or ''
     try:
-        with _open_conn(session) as conn:
-            oid = _hit_element(conn, session, x, y)
-            res = _call_on(conn, oid, _pick_fn(), [bp_mod.pick_options()])
-            value = res.get('value')
-            rect = _element_box(conn, oid)
-            shot, ext, shot_status = _capture_screenshot(conn, rect)
+        conn = _page_for_pick(session, data.get('target_id'))
+        url = _page_url(conn)
+        oid = _hit_element(conn, session, x, y)
+        res = _call_on(conn, oid, _pick_fn(), [bp_mod.pick_options()])
+        value = res.get('value')
+        rect = _element_box(conn, oid)
+        shot, ext, shot_status = _capture_screenshot(conn, rect)
+        if _page_url(conn) != url:
+            raise PickError('target_changed', 'the visible tab navigated while picking', 409)
     except PickError as e:
         body, status = br._read_error(e.kind, e.detail, e.status)
         print(f"[browser] pick FAILED session={session.get('session_id')} "
-              f"url={url!r} reason={e.kind}", flush=True)
+              f"reason={e.kind}", flush=True)
         return jsonify(body), status
 
     pick_id = uuid.uuid4().hex[:10]

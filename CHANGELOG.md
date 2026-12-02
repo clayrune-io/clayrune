@@ -1,15 +1,11 @@
 # Clayrune — Changelog
 
-## [2026-12-01] - Allow browser pane controls for unattended agents on approved sites
+## [2026-12-01] - Browser pane controls for manual chats
 
-- **Agent operate** is a separate passcode-gated permission on a saved browser profile. It grants screenshots, element maps, clicks, typing and navigation on the HTTPS domains you list.
-- Unattended sessions use their own **Agent** tab. You can watch or close it from the tab strip. Chromium blocks document requests outside the grant before sending them, and the tab closes after two minutes of inactivity.
-- Agent tabs bypass service workers so their cached pages still go through the document check. Sites that depend on service workers may fail in these tabs.
-- Captures request a fresh screencast frame so the pane updates after changes that occur during a capture.
-
-## [2026-12-01] - Browser pane screenshots and element controls for agents
-
-- Agents in manual chats can save PNGs of a pane or agent-owned tab, map visible controls to click coordinates, and act on an element by ref or CSS selector. Selecting a dropdown option fires the page's input and change handlers.
+- Screenshots, element maps, and actions in manual chats follow the visible tab, as do Copy and Picker. If the tab changes during a request, the pane can ask you to try again.
+- Typing and filling edit the selected standard form control directly. Typing reports when it uses native input for a custom control.
+- Captures request a fresh screencast frame on completion or timeout.
+- **Unattended browser operate** defaults to off pending a hardening pass. The passcode-protected setting and saved-profile **Agent operate** grants are separate.
 - Screenshot and element data carry untrusted-content warnings.
 
 ## [2026-12-01] - Same-provider model tier fallback
