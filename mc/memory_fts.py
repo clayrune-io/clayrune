@@ -45,6 +45,7 @@ from mc import state
 from mc.core import _log
 
 import mc.agent_runtime as _agent_runtime
+from mc import off_record as _off_record
 
 DB_FILE = 'session_search.db'
 
@@ -178,12 +179,15 @@ def _index_transcript_file(conn: sqlite3.Connection, path: Path) -> Optional[int
         return None
     session_id = path.stem
     # F7: an incognito transcript must never enter the cold search index —
-    # `_agent_runtime.is_transcript_incognito` fails closed (an unreadable
+    # `_off_record.path_off_record` (which asks
+    # `_agent_runtime.is_transcript_incognito`) fails closed (an unreadable
     # registry answers True), so an indexing failure here can only ever be
     # "indexed too little," never "leaked an incognito chat." Any rows a
     # PRIOR build already wrote for this file (before the marker existed, or
     # before this check shipped) are purged rather than left stale.
-    if _agent_runtime.is_transcript_incognito(session_id):
+    # A subagent transcript (`<parent>/subagents/agent-<id>.jsonl`) is gated
+    # on its PARENT's id as well: its own stem is never in the registry.
+    if _off_record.path_off_record(path):
         # Already purged at this fingerprint (recorded with zero rows): there
         # is nothing to delete and nothing new to record. A file indexed
         # BEFORE it was marked has rows > 0, so it still takes the purge.
@@ -236,9 +240,14 @@ def _index_agent_log(conn: sqlite3.Connection, data_dir: Path, project_id: str) 
         return None
     conn.execute('DELETE FROM session_fts WHERE source_file = ?', (key,))
     rows = 0
+    # Off-the-record rows (an incognito chat's listing row, a forgotten chat)
+    # never enter the index. One registry read per file; None fails closed.
+    off_registry = _off_record.snapshot()
     for e in entries if isinstance(entries, list) else []:
         if not isinstance(e, dict):
             continue    # one stray value must not cost the rest of the file
+        if _off_record.is_off_record(e, off_registry):
+            continue
         session_id = e.get('claude_session_id') or e.get('session_id') or ''
         ts = e.get('started_at') or e.get('ts') or ''
         for role, field in (('task', 'task'), ('summary', 'summary')):

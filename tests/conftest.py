@@ -564,6 +564,46 @@ def _isolated_allowance_state():
     _as.STATE_PATH, _as._STATE = saved
 
 
+@pytest.fixture(autouse=True)
+def _isolated_incognito_registry(tmp_path, monkeypatch):
+    """The suite's CLAYRUNE_HOME (set above) is shared by every test and is
+    never emptied between runs, so `incognito_sessions.json` there kept every
+    mark any test had ever made. Since 2026-12-01 an incognito session marks
+    ALL its ids, and memory readers skip a marked row: a dispatch test that
+    ran an incognito chat with transcript id `c1` took `c1` out of memory for
+    every later test (tests/test_habit_report.py's reconciler tests saw
+    nothing to scribe). Every test starts with its own empty registry."""
+    # sys.modules, never a fresh import: see `_isolated_allowance_state`.
+    _reg = sys.modules.get('mc.incognito_registry')
+    if _reg is not None:
+        _reg._pending.clear()
+        # ... and what the process last read: a registry file a test removes
+        # is answered from there (a file lost under a running server), which
+        # would hand this test the previous test's marks.
+        _reg._last_good.clear()
+    suite_home = os.environ.get('CLAYRUNE_HOME')
+    _ar = sys.modules.get('mc.agent_runtime')
+    if _ar is None:
+        # Nothing to redirect yet. A test that imports the runtime later reads
+        # the suite's file, so it must not inherit an earlier run's marks.
+        # Only ever the suite's own throwaway home, never an operator's.
+        if suite_home and Path(suite_home).is_relative_to(os.environ['PYTEST_DEBUG_TEMPROOT']):
+            (Path(suite_home) / 'incognito_sessions.json').unlink(missing_ok=True)
+        yield
+        return
+    real_path = _ar._incognito_registry_path
+    private = tmp_path / 'incognito_sessions.json'
+
+    def _path():
+        # A test that moves CLAYRUNE_HOME itself gets the registry it asked for.
+        if os.environ.get('CLAYRUNE_HOME') != suite_home:
+            return real_path()
+        return private
+
+    monkeypatch.setattr(_ar, '_incognito_registry_path', _path)
+    yield
+
+
 def pytest_sessionfinish(session, exitstatus):
     # A leaked thread can fire after the last test's teardown; nothing else sees it.
     if _REAL_CLI_ATTEMPTS and session.exitstatus == 0:

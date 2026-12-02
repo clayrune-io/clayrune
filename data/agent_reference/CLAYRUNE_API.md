@@ -584,3 +584,24 @@ here, grep `server.py` and `mc/blueprints/*.py` for `.route(` to discover
 endpoints — or run `python tools/regen-api-reference.py`, which reports routes
 missing from this file and paths here that no longer exist (it never writes
 this file).
+
+## Conversation memory (off the record, Forget)
+
+Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line numbers above.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/project/<project_id>/conversation/<id>/memory-state` | **Human-only (403 for agents).** `{ids, off_record, incognito, live, registry_readable, forgotten}` for one conversation (`<id>` = Clayrune session id or transcript id). Read-only. |
+| GET | `/api/project/<project_id>/conversations/forgotten` | **Human-only (403 for agents).** Forgets on record for the project, newest first. |
+| POST | `/api/project/<project_id>/conversation/<id>/forget` | **Human-only (403 for agents).** Needs `{"confirm": true}`. Marks the chat off the record, purges its search rows and session-log lines, moves single-provenance notes to `~/.clayrune/forgotten/`. Returns what moved. |
+| POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/undo` | **Human-only.** Restores what that forget moved and removes the marks it added. |
+| POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/confirm-line` | **Human-only.** `{"file", "sha256"}` of one line the forget listed in `log_candidates`. Removes that exact line and records it; 409 when it is not a listed candidate or is no longer in the file. |
+| POST | `/api/project/<project_id>/conversation/<id>/keep-on-record` | **Human-only.** Unmarks an off-the-record chat; 409 while it is live or forgotten. |
+
+`GET .../conversations` rows carry `off_record` and `incognito`. Off-the-record chats are listed there for the dashboard only; an agent caller gets the list without them, and no memory or prompt reader sees them (`mc/off_record.py`).
+
+`GET .../agent-log`: an off-the-record row comes back to an agent caller with its ids, status and timing only (`task` and `summary` empty, `redacted: true`). Do not try to read that text another way. Off-the-record sessions are also absent from the coordination roster.
+
+The forget result also carries `artifacts_moved` (Distiller explorations and proposed artifacts built from the conversation, moved to the archive) and `promoted_review` (installed skills built from it, never changed). Undo returns `still_off_record` and `artifact_conflicts`. The result also carries `signals_removed` (Distiller signals moved out of the stats files), `signals_error`, `signals_unchecked` (stored signals with no transcript id, which a forget of a chat with no agent-log row could not check), `log_match` (`rows`, or `unmatched` when the chat had no agent-log row) and `log_candidates` (`[{file, line, sha256, why}]`: lines only a title links to the chat; none is removed until a person confirms it; `why` is `no_row`, `rival` (another conversation has that title on those days: a row, a live session or a transcript) or `unproven` (one could not be ruled out)) and `rivals_unlisted` (the sources that could not be listed; non-empty means no line was removed by title). A forget and its re-apply at server start delete by id or by recorded fingerprint only, never by title, date or filename.
+
+`GET /api/project/<project_id>/transcript/<id>` answers 403 `off_record` to an agent caller when the transcript is off the record.

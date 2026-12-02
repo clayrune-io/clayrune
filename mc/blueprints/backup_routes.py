@@ -116,6 +116,7 @@ from flask import Blueprint, jsonify, request
 
 from mc import backup as _backup
 from mc import memory_snapshot as _memory_snapshot
+from mc import off_record_repair as _off_record_repair  # a restore never puts a forgotten chat back
 from mc import obs
 from mc import state as _state
 from mc.core import _log
@@ -560,6 +561,9 @@ def api_backup_restore():
         # The daily memory copy (mc/memory_snapshot.py) stands off while this runs.
         with _memory_snapshot.restoring('backup restore'):
             report = _backup.restore_backup(Path(path), categories=categories)
+            # The archive may predate a Forget: marks are put back and every
+            # forget that was not undone is applied again (never raises).
+            report['off_record'] = _off_record_repair.after_restore('backup restore')
     except _backup.BackupFormatError as e:
         return _err(e, 409)
     except _backup.BackupIntegrityError as e:
@@ -646,6 +650,9 @@ def api_backup_import():
                 new_project_path=data.get('new_project_path'),
                 vault_passphrase=data.get('vault_passphrase'),
                 unattended=False)
+            # Imported rows carry their own off-the-record marker; the
+            # registry learns their ids here (never raises).
+            _off_record_repair.after_restore('project import')
     except _backup.BackupFormatError as e:
         return _err(e, 409)
     except _backup.BackupIntegrityError as e:
@@ -738,6 +745,9 @@ def api_backup_rollback(project_id, snap_id):
                     project_id, snap_id,
                     restore_memory_index=bool(data.get('restore_memory_index')),
                     unattended=_is_unattended(project_id), dry_run=False)
+                # A restore point from before a Forget brings its rows, notes
+                # and log lines back: the forget is applied again (never raises).
+                _off_record_repair.after_restore(f'rollback {project_id}')
     except _backup.BackupIntegrityError as e:
         return _err(e, 422)
     except _backup.BackupError as e:

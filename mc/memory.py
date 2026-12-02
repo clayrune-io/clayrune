@@ -39,6 +39,7 @@ import uuid
 from contextvars import ContextVar
 
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
+from mc import off_record as _off_record   # which conversations memory may never ingest
 from mc import continuity_threads as _cont_threads
 from mc import continuity_authority as _cont_authority  # S2.5: authority screen on extracted lines
 from mc import scribe_user_turn as _scribe_user_turn
@@ -380,7 +381,7 @@ def _extract_user_text(msg_field):
 
 
 def _recent_claude_transcripts(project_path, limit=5, must_include_csids=None,
-                               exclude_transforms=False):
+                               exclude_transforms=False, include_off_record=False):
     """Scan the Claude transcript directory for a project.
 
     Returns [{session_id, mtime, first_user, last_user, turns, size}] sorted by mtime desc.
@@ -389,10 +390,13 @@ def _recent_claude_transcripts(project_path, limit=5, must_include_csids=None,
     they don't rank in the freshest `limit` (see list_sessions docstring, D6).
     `exclude_transforms`: skip Scribe/condense/Distiller transform transcripts
     before the cut, for lists a human or an agent reads as "conversations".
+    `include_off_record`: only the human-facing conversation list sets it;
+    memory and prompt readers never do (mc/off_record.py).
     """
     return _agent_runtime.get_runtime('claude').list_sessions(  # pyright: ignore[reportAttributeAccessIssue]  # moved-verbatim typing debt (mop)
         project_path, limit=limit, must_include_csids=must_include_csids,
-        exclude_transforms=exclude_transforms)
+        exclude_transforms=exclude_transforms,
+        include_off_record=include_off_record)
 
 
 def _find_transcript_file(project_path, claude_session_id):
@@ -4870,7 +4874,7 @@ def _supersedable_hashes(wm_markers):
 
 
 def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
-                          supersede_sid=None):
+                          supersede_sid=None, refuse_if=None):
     """Leaf-locked atomic commit — the write path shared by the completion
     scribe, the Step-6 checkpoint worker, and teardown (the structured Leg C
     `_condense_apply` is a co-equal writer under the SAME leaf lock + atomic
@@ -4895,6 +4899,12 @@ def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
     OUTSIDE the lock. File failures propagate; callers must not acknowledge
     failed writes. SPEC §3.A.MID committee blocker #3.
 
+    `refuse_if` is asked once, under the lock, before anything is read or
+    written; a true answer makes this a no-op that returns False. The scribe
+    and the checkpointer pass an `_off_record.Recheck`: their model call sits
+    between their first gate and this write, and a "Forget this conversation"
+    that landed in between must win (its own edits take this same lock).
+
     `supersede_sid` fixes the checkpoint pile-up. Step-6 checkpointing folds
     each transcript delta into a CUMULATIVE `running_summary`, so every
     `_(live)_` entry it writes is a strict superset of the one before — yet
@@ -4916,6 +4926,8 @@ def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
     # one place every writer meets (and before `last_entry_hash` is taken).
     mem_entry = _entry_line.one_line(mem_entry, log=_log, project_id=project_id)
     with _get_mem_write_lock(project_id):
+        if refuse_if is not None and refuse_if():
+            return False
         existing = (mem_path.read_text(encoding='utf-8')
                     if mem_path.exists() else '')
         # Leg 0: idempotent, additive migration on whatever MEMORY.md still
@@ -5093,6 +5105,12 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
     the reconciler retries.
     SPEC docs/MEMORY_SYSTEM_SPEC.md §3 Leg A/0/C.
     """
+    # Off the record (an incognito chat, or a forgotten one that was resumed):
+    # no entry at all, not even the summary/breadcrumb fallback below. The
+    # row stays unscribed, so "Keep on the record" / "Undo forget" hand it
+    # to the startup reconciler. Fails closed (mc/off_record.py).
+    if _off_record.is_off_record(session):
+        return False
     project_id = p.get('id', '')
     task = (session.get('task', '') or '').strip()
     # Scribe model call is the slow (≤180s) part — OUTSIDE the leaf lock.
@@ -5123,8 +5141,15 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
     # supersedes the last `_(live)_` checkpoint entry rather than sitting
     # next to it saying the same thing.
     _sid = session.get('session_id') or session.get('id')
+    # The Scribe call above took up to 180 s. A Forget that landed meanwhile
+    # must win: the gate is asked again under the write lock.
+    _went_off_record = _off_record.Recheck(session)
     do_condense = _commit_managed_entry(
-        p, mem_entry=mem_entry, wm_remove_sid=_sid, supersede_sid=_sid)
+        p, mem_entry=mem_entry, wm_remove_sid=_sid, supersede_sid=_sid,
+        refuse_if=_went_off_record)
+    if _went_off_record.refused:
+        _scribe_stat(project_id, 'scribe_refused:off_record')
+        return False
     if do_condense:
         _dispatch_condense(p)
     # Phase 4 Distiller — daemon-thread dispatch parallel to Scribe (v2.1 §4.8).
@@ -5290,7 +5315,7 @@ def _maybe_checkpoint(session, force=False):
         kb = int(state.CONFIG.get('scribe_checkpoint_kb', 0) or 0)
         if not force and kb <= 0:
             return False
-        if session.get('incognito') or session.get('housekeeping'):
+        if _off_record.is_off_record(session) or session.get('housekeeping'):
             return False
         if (session.get('waiting_for_question')
                 or session.get('waiting_for_plan_approval')):
@@ -5470,6 +5495,11 @@ def _checkpoint_worker(snap):
             _reset_transform_context(token)
         rec = {'session_id': sid, 'transcript_path': tf,
                'byte_offset': new_off, 'slice_hash': _sha8(delta)}
+        # The model call above is slow; a Forget that landed meanwhile must
+        # win. Asked again under the write lock by `_commit_managed_entry`.
+        _went_off_record = _off_record.Recheck(
+            {'session_id': sid, 'claude_session_id': csid,
+             'provider_session_id': provider_sid})
         if provider in ('', 'claude'):
             rec['claude_session_id'] = csid
         else:
@@ -5485,8 +5515,11 @@ def _checkpoint_worker(snap):
                 return False
             # Deterministically thin delta: no entry; retain prior summary.
             rec['running_summary'] = prev_summary
-            if _commit_managed_entry(p, wm_upsert=rec):
+            if _commit_managed_entry(p, wm_upsert=rec, refuse_if=_went_off_record):
                 _dispatch_condense(p)
+            if _went_off_record.refused:
+                _scribe_stat(pid, 'checkpoint_refused:off_record')
+                return False
             _scribe_stat(pid, f'checkpoint_skipped:{reason}')
             return True
         if prev_summary:
@@ -5512,8 +5545,13 @@ def _checkpoint_worker(snap):
         rec['running_summary'] = merged
         entry = f"- [{now_iso()[:10]}] **{_entry_label(task)}** _(live)_ — {merged}"
         if _commit_managed_entry(p, mem_entry=entry, wm_upsert=rec,
-                                 supersede_sid=sid):
+                                 supersede_sid=sid, refuse_if=_went_off_record):
             _dispatch_condense(p)
+        if _went_off_record.refused:
+            # Also stops the continuity extraction below: it would write
+            # working state from the same delta.
+            _scribe_stat(pid, 'checkpoint_refused:off_record')
+            return False
         _scribe_stat(pid, 'checkpoint_extracted')
         # Continuity rides the SAME delta the checkpoint just rendered — no
         # extra transcript read, no second debounce, one cheap model call at a
@@ -6289,7 +6327,7 @@ def _scribe_extract(project, session):
     """
     if not state.CONFIG.get('scribe_enabled', True):
         return None, 'disabled'
-    if session.get('incognito') or session.get('housekeeping'):
+    if _off_record.is_off_record(session) or session.get('housekeeping'):
         return None, 'gated'
     pid = project.get('id', '')
     pp = project.get('project_path', '')

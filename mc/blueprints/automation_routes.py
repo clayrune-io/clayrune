@@ -29,6 +29,7 @@ from typing import Callable, Optional
 from flask import Blueprint, jsonify, request
 
 from mc import automation_suggestions as _sugg
+from mc import off_record as _off_record
 from mc.human_only_gate import human_only
 from mc.core import _log
 from mc.blueprints import scheduler_routes as _sched
@@ -71,6 +72,9 @@ def _refresh(project_id: str) -> None:
     except Exception as e:
         _log(f'[automation] could not read agent log for {project_id}: {e}')
         return
+    # A suggestion quotes the task it was mined from, so off-the-record rows
+    # are dropped before mining (mc/off_record.py; fails closed).
+    entries = _off_record.on_record(entries)
     scheduled = _scheduled_tasks_for(project_id)
     live = _sugg.mine_recurring_manual_tasks(project_id, entries, scheduled)
     # Prune first: a pattern the human has since scheduled by hand, or that has

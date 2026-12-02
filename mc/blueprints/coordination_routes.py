@@ -36,6 +36,7 @@ from typing import Any, Callable
 from flask import Blueprint, Response, jsonify, request
 
 from mc import obs, state
+from mc import off_record as _off_record
 from mc.core import _atomic_write_text, _log, now_iso, time_ago
 
 bp = Blueprint('coordination_routes', __name__)
@@ -215,9 +216,17 @@ def _live_sessions(project_id: str) -> list[tuple[str, dict]]:
         pairs = get_manager(project_id).iter_sessions()
     except Exception:
         return []
+    # An off-the-record chat (incognito, or forgotten and resumed) is not on
+    # the roster at all: its task would otherwise land in another agent's
+    # prompt, then in that agent's on-record transcript, then in memory. One
+    # registry read per call; an unreadable registry lists nobody (fails
+    # closed, mc/off_record.py).
+    registry = _off_record.snapshot()
     out = []
     for sid, s in pairs:
         if not isinstance(s, dict):
+            continue
+        if _off_record.is_off_record(s, registry):
             continue
         if s.get('status') in ('running', 'idle'):
             out.append((sid, s))

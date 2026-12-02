@@ -657,6 +657,11 @@ def _distiller_should_proceed(project_id: str, entry_point: str,
     if session is not None:
         if session.get('incognito') or session.get('housekeeping'):
             return False
+        # Off the record by the durable registry too (a forgotten chat, or an
+        # incognito one revived without its flag). Fails closed.
+        from mc import off_record as _off_record
+        if _off_record.is_off_record(session):
+            return False
     return True
 
 
@@ -929,6 +934,31 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
         _increment_counter(project_id, 'daemon_thread_exception')
 
 
+def _transcript_stem(jsonl_path) -> str:
+    """The transcript id a `.jsonl` path names ('' when there is none)."""
+    try:
+        return Path(jsonl_path).stem if jsonl_path else ''
+    except (TypeError, ValueError):
+        return ''
+
+
+def _session_went_off_record(sid: str, jsonl_path) -> bool:
+    """The gate asked again after a model call. `_distiller_should_proceed`
+    runs before the extraction call; that call takes minutes and holds no
+    lock, so a Forget can land inside it. Fails closed (mc/off_record.py)."""
+    from mc import off_record as _off_record
+    return _off_record.is_off_record(
+        {'session_id': sid, 'claude_session_id': _transcript_stem(jsonl_path)})
+
+
+def _on_record_signals(signals: list[dict]) -> list[dict]:
+    """`signals` without those of an off-the-record session (a forgotten
+    chat's stored signals must never feed a proposal). Fails closed: with the
+    registry unreadable nothing is known to be safe and [] comes back."""
+    from mc import off_record as _off_record
+    return _off_record.on_record_signals(signals)
+
+
 def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
                                          jsonl_path: str | None,
                                          unattended: bool = False) -> None:
@@ -941,9 +971,13 @@ def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
         _increment_counter(project_id, 'skipped_no_project')
         return
     # Hard re-check the gate at the entry point (Cond 10 v2 discipline)
+    # The ids ride along so the off-the-record registry can refuse this run
+    # after the live session (and its in-memory flag) is gone.
     if not _distiller_should_proceed(project_id, 'session_end_extract',
                                      session={'incognito': False,
-                                              'housekeeping': False}):
+                                              'housekeeping': False,
+                                              'session_id': sid,
+                                              'claude_session_id': _transcript_stem(jsonl_path)}):
         _structured_log(f"inner_skip_gated:project_id={project_id}")
         _increment_counter(project_id, 'skipped_gated')
         return
@@ -1029,6 +1063,14 @@ def _do_extract_aggregate(project_id: str, project: dict,
             f"transcript_chars={len(transcript)}:err={type(e).__name__}:{e}"
         )
         return
+    # A Forget that landed during the call above must win: nothing of this
+    # session is committed or proposed. Asked again under the stats lock by
+    # `_commit_signals` and before every artifact write (the Scribe's
+    # `Recheck` rule at this writer).
+    if _session_went_off_record(sid, jsonl_path):
+        _structured_log(f"do_skip_off_record:project_id={project_id}:sid={sid[:12]}")
+        _increment_counter(project_id, 'skipped_off_record')
+        return
     parsed = _parse_extraction(raw)
     if parsed is None:
         _increment_counter(project_id, 'extraction_parse_error')
@@ -1044,7 +1086,14 @@ def _do_extract_aggregate(project_id: str, project: dict,
     # Commit signals first (Option A: signal-before-generate)
     new_signals = _normalize_signals(project_id, sid, parsed,
                                      unattended=unattended)
-    _commit_signals(project_id, new_signals)
+    # The transcript id rides on every signal: "Forget this conversation"
+    # finds a conversation's signals by either id (the agent-log row that
+    # links the two ages out of the capped log).
+    csid = _transcript_stem(jsonl_path)
+    if csid:
+        for sig in new_signals:
+            sig['csid'] = csid
+    new_signals = _commit_signals(project_id, new_signals)
     # Aggregate per-project and emit candidates
     candidates = _aggregate_per_project(project_id, project, new_signals)
     # Generate artifacts (cheap-model calls, no locks)
@@ -1204,15 +1253,25 @@ def _parse_extraction(raw: str) -> dict | None:
         return None
 
 
-def _commit_signals(project_id: str, signals: list[dict]) -> None:
-    """Append signals to _skill_stats.json under the per-project lock."""
+def _commit_signals(project_id: str, signals: list[dict]) -> list[dict]:
+    """Append signals to _skill_stats.json under the per-project lock.
+    Returns the signals committed.
+
+    Off-the-record signals are dropped here, under the lock: "Forget this
+    conversation" marks the registry first and then removes the conversation's
+    signals under this same lock, so whichever of the two runs second sees the
+    other (mc/conversation_forget_signals.py)."""
     if not signals:
-        return
+        return []
     with _get_skill_stats_lock(project_id):
+        signals = _on_record_signals(signals)
+        if not signals:
+            return []
         stats = _read_skill_stats_for_update(project_id)
         stats['signals'].extend(signals)
         _cold_archive_old_signals(project_id, stats)
         _write_skill_stats(project_id, stats)
+    return signals
 
 
 _SIGNAL_RETENTION_FACTOR = 3  # hot-file retention = this × distiller_window_days
@@ -1292,11 +1351,15 @@ def _aggregate_per_project(project_id: str, project: dict,
     pref_min_rec = int(_pcfg(project, 'distiller_preference_min_recurrence', 1))
     window_days = int(_cfg('distiller_window_days', 30))
     dedupe_days = int(_cfg('distiller_proposal_dedupe_days', 7))
+    # A forgotten conversation's signals feed nothing: not the recurrence
+    # counts, not the evidence, not the stranded-preference rescue below.
+    new_signals = _on_record_signals(new_signals)
     new_fingerprints = {(s['exact'], s['coarse'], s['kind'])
                         for s in new_signals}
     with _get_skill_stats_lock(project_id):
         stats = _read_skill_stats(project_id)
-        window_signals = _filter_window(stats['signals'], window_days)
+        window_signals = _on_record_signals(
+            _filter_window(stats['signals'], window_days))
         # Build exact + coarse recurrence indexes per kind
         kind_exact: dict[tuple[str, str], set[str]] = {}  # (kind, exact) → sids
         kind_coarse: dict[tuple[str, str], set[str]] = {}
@@ -1925,17 +1988,27 @@ def _generate_and_write_artifact(project_id: str, project: dict,
                 f"skip_already_installed:kind={kind}:project_id={project_id}:"
                 f"fingerprint={candidate['exact']}")
             return
-        # Atomic write via .tmp + rename
-        target_path.parent.mkdir(parents=True, exist_ok=True)
-        cast(Callable[[Path, str], None], _atomic_write_text)(target_path, body)
-        # Outbox marker (D7) — under lock, after successful artifact land
+        # Atomic write via .tmp + rename, then the outbox marker (D7), both
+        # under the stats lock. The render call above took a while: if a
+        # session in the evidence was forgotten meanwhile, nothing is written.
+        # "Forget this conversation" moves proposed artifacts under this same
+        # lock, so it either finds this one or this check sees its mark.
+        evidence = candidate.get('evidence_signals') or []
         with _get_skill_stats_lock(project_id):
-            stats = _read_skill_stats_for_update(project_id)
-            stats.setdefault('outbox', {})[f"{candidate['exact']}:{kind}"] = {
-                'last_proposed_at': cast(Callable[[], str], _now_iso)(),
-                'last_proposed_path': str(target_path),
-            }
-            _write_skill_stats(project_id, stats)
+            went_off_record = len(_on_record_signals(evidence)) != len(evidence)
+            if not went_off_record:
+                target_path.parent.mkdir(parents=True, exist_ok=True)
+                cast(Callable[[Path, str], None], _atomic_write_text)(target_path, body)
+                stats = _read_skill_stats_for_update(project_id)
+                stats.setdefault('outbox', {})[f"{candidate['exact']}:{kind}"] = {
+                    'last_proposed_at': cast(Callable[[], str], _now_iso)(),
+                    'last_proposed_path': str(target_path),
+                }
+                _write_skill_stats(project_id, stats)
+        if went_off_record:
+            # Outside the lock: _increment_counter re-acquires it (see above).
+            _increment_counter(project_id, f'render_refuse_off_record:{kind}')
+            return
         _increment_counter(project_id, f'proposed:{kind}')
         # Passive yield telemetry for the auto-scope retrospective (committee
         # M12/S2-C4): count proposals that would meet the ratified auto-install

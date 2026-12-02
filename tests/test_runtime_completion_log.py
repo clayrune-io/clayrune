@@ -282,11 +282,24 @@ def test_scribe_is_triggered_with_log_lines_for_mc922_fallback(env):
 
 # ── exclusions that must survive ─────────────────────────────────────────────
 
-def test_incognito_non_claude_session_logs_nothing(env):
+def test_incognito_non_claude_session_keeps_a_listing_row_and_writes_no_memory(env):
+    """Until 2026-12-01 an incognito turn logged nothing at all. It is now off
+    the record, not gone: it keeps ONE listing row so the chat can be reopened
+    (mc/off_record.py). The exclusion that must survive is memory: the row
+    says incognito, every memory reader's gate skips it, and the Scribe is
+    never called."""
+    from mc import off_record
     sid, handle = _dispatch(env, incognito=True)
     env['runtime'].run_turn(handle, ['secret'])
 
-    assert _log_rows(env) == []
+    rows = _log_rows(env)
+    assert len(rows) == 1
+    assert rows[0]['incognito'] is True and rows[0]['scribed'] is False
+    assert off_record.is_off_record(rows[0])
+    # The row's own flag would satisfy the gate above; the durable registry
+    # must hold the mark as well (it is what guards the transcript itself).
+    assert rows[0]['session_id'] in (off_record.snapshot() or {})
+    assert off_record.on_record(rows) == []
     assert env['scribe_calls'] == []
 
 
