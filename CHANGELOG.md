@@ -41,6 +41,7 @@
   - Known limit (accepted in review): only Claude transcripts are listed. A same-titled chat on another engine is seen through its agent-log row or its live session (the live check is engine-agnostic), not through a transcript; once its record is gone it cannot be checked. The Forget question says so.
   - A candidate line that was moved to the archive before the person confirmed it can still be confirmed: the confirm looks in all three memory files by fingerprint, as the re-apply does.
   - Reopening the dialog on a forgotten chat shows the "could not be matched" warning and the unchecked-signals count again, not only the candidates.
+  - Fifth review: how far the agent log reaches is taken from the other rows' last write (`ts`), not from any row's start. A long-lived chat's own first day used to set it, so a same-titled line from before the log's coverage was removed without being listed.
   - Known limit, accepted: the fingerprint of a line is its text. A line byte-identical to a forgotten one, written later by another chat, is removed at the next start.
   - New: `mc/conversation_forget_rivals.py`, `tests/test_off_record_fourth_review.py`.
 

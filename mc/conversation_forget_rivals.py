@@ -63,7 +63,7 @@ class Rivals:
 
     `windows`: {title: (first_day, last_day)} of other conversations found
     outside the agent-log rows. `reach`: the last day the agent log cannot
-    answer for ('' when it has no dated row: nothing is cleared). `blind`:
+    answer for ('' when no other row is dated: nothing is cleared). `blind`:
     the sources that could not be listed."""
 
     def __init__(self, windows=None, reach='', blind=()):
@@ -81,12 +81,26 @@ class Rivals:
 
 
 def log_reach(rows) -> str:
-    """The last day the agent log cannot answer for: its oldest row's day,
-    and the day after (a row's stamps are UTC, an entry's date need not be).
-    Rows older than that have aged out of the capped log, so a conversation
-    of those days may have none. '' when no row carries a day."""
-    days = [d for row in rows or () if isinstance(row, dict)
-            for d in (_day(row.get('started_at')), _day(row.get('ts'))) if _is_day(d)]
+    """The last day the agent log cannot answer for: the day of its oldest
+    last write (`ts`), and the day after (a row's stamps are UTC, an entry's
+    date need not be). A conversation last written before that may have no
+    row left. '' when no row carries a day.
+
+    The log is trimmed by position and a row moves to the front each time it
+    is written, so what the log still holds follows `ts`. The day a session
+    STARTED says nothing about it: a long-lived chat's row began long before
+    rows that have since aged out. `started_at` stands in only for a row
+    with no `ts`. `rows` are the OTHER conversations' rows: the forgotten
+    chat's own row does not set how far the log reaches."""
+    days = []
+    for row in rows or ():
+        if not isinstance(row, dict):
+            continue
+        day = _day(row.get('ts'))
+        if not _is_day(day):
+            day = _day(row.get('started_at'))
+        if _is_day(day):
+            days.append(day)
     return _shift(min(days), 1) if days else ''
 
 
@@ -151,8 +165,9 @@ def transcript_windows(project_path, own_ids, labels, since, entry_label) -> dic
 def discover(project, own_ids, rows, live_sessions, mine, entry_label, today) -> Rivals:
     """Look for other conversations that carry one of this conversation's
     titles (`mine`: {title: (first_day, last_day)}) outside the agent-log
-    rows, and say how far the look could see. Never raises: a source that
-    fails is recorded as blind."""
+    rows, and say how far the look could see (`rows`: the other
+    conversations' agent-log rows, see `log_reach`). Never raises: a source
+    that fails is recorded as blind."""
     windows, blind = {}, []
     if live_sessions is None:
         blind.append('live sessions')

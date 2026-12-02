@@ -504,7 +504,7 @@ def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
         if not again and own:
             today = _day(now_iso())
             rivals = _rivals.discover(
-                project, ids, list(own) + list(other), live_sessions,
+                project, ids, list(other), live_sessions,
                 _windows(own, _mem._entry_label, today if live else ''),
                 _mem._entry_label, today)
             if rivals.blind:

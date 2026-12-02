@@ -176,6 +176,34 @@ def test_v2b_where_the_log_no_longer_reaches_nothing_goes_by_title(env):
     assert log_path.read_text(encoding='utf-8') == text
 
 
+def test_c2_reach_is_not_set_by_the_forgotten_chats_own_start(env):
+    """Fifth review, probe C2, VERBATIM scenario. The forgotten chat's row
+    began on 10-01 and was last written on 12-01; every other row is of
+    11-20 or later. A same-titled line of 10-20 has no row, no transcript
+    and no live session: the log does not reach that day, whatever the
+    forgotten chat's own first day is."""
+    log_path, _, _ = _paths(env)
+    env.srv._bp_agent._update_agent_log('forgetp', lambda log: [
+        r.__setitem__('started_at', '2026-10-01T11:00:00Z')
+        for r in log if r.get('session_id') == 'mcsess-target'])
+    october = "- [2026-10-20] **Tune the osprey cache** — a chat of October, its row long gone\n"
+    _append(log_path, october)
+    out = _forget(env)
+    assert october in log_path.read_text(encoding='utf-8')
+    assert _why(out)[october] == 'unproven' and october not in _removed(out)
+    off_record_repair.after_restore('startup')
+    assert october in log_path.read_text(encoding='utf-8')
+
+
+def test_log_reach_follows_the_last_write_not_the_session_start():
+    reach = conversation_forget_rivals.log_reach
+    rows = [{'started_at': '2026-10-01T11:00:00Z', 'ts': '2026-12-01T12:00:00Z'},
+            {'started_at': '2026-11-20T09:00:00Z', 'ts': '2026-11-20T10:00:00Z'}]
+    assert reach(rows) == '2026-11-21'
+    assert reach([{'started_at': '2026-11-25T09:00:00Z'}]) == '2026-11-26'    # no ts: its start
+    assert reach([]) == '' and reach([{'task': 'undated'}]) == ''
+
+
 # ── a source that could not be listed clears nothing ────────────────────────
 
 def test_live_sessions_not_listed_removes_nothing_by_title(env):
