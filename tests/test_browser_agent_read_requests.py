@@ -191,7 +191,7 @@ def test_always_allow_adds_the_domain_to_the_profile_list_and_the_read_then_work
     r = _answer_card(asking, 'always')
     assert r.status_code == 200 and r.get_json()['state'] == 'always'
     got = asking.client.get('/api/browser/agent-read').get_json()['profiles']['li']
-    assert got == {'enabled': True, 'domains': ['www.linkedin.com']}
+    assert got == {'enabled': True, 'domains': ['www.linkedin.com'], 'operate_domains': []}
     assert _read(asking).status_code == 200 and fb.launched == 1
 
 

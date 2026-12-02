@@ -112,17 +112,24 @@ async function _bpPasteViaApi() {
 // Copy the page's current selection to the HOST clipboard via
 // /api/browser/selection — shared by the Ctrl/Cmd+C keydown handler and the
 // toolbar copy button so both paths behave identically.
-async function _bpCopySelection(cut) {
+async function _bpCopySelection(cut, win) {
   try {
+    const session = _bpSession;
+    const target = win._bpActiveTab;
     const r = await fetch((window.API_BASE || '') + '/api/browser/selection', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: _bpSession }),
+      body: JSON.stringify({ session_id: session, target_id: target }),
     });
     const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || d.error || 'The visible tab is unavailable.');
+    if (_bpSession !== session || win._bpActiveTab !== target) throw new Error('The visible tab changed.');
     if (d && d.text) {
       await navigator.clipboard.writeText(d.text);
-      if (cut) _bpSend({ type: 'key', key: 'Delete', code: 'Delete', keyCode: 46 });
-      if (typeof showToast === 'function') showToast(cut ? 'Cut to clipboard' : 'Copied to clipboard');
+      const canCut = cut && _bpSession === session && win._bpActiveTab === target;
+      if (canCut)
+        _bpSend({ type: 'key', key: 'Delete', code: 'Delete', keyCode: 46 });
+      if (typeof showToast === 'function')
+        showToast(canCut ? 'Cut to clipboard' : cut ? 'Copied. The tab changed before cutting.' : 'Copied to clipboard');
     } else if (typeof showToast === 'function') {
       showToast('Nothing selected in the page');
     }
@@ -585,7 +592,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     // text goes to whatever the page has focused via CDP either way. When the
     // clipboard API is unavailable (plain http) the paste sheet takes over.
     $('mm-paste').onclick = () => { menu.style.display = 'none'; pasteFromClipboard(); };
-    $('mm-copy').onclick = async () => { menu.style.display = 'none'; imeShadow.focus(); await _bpCopySelection(false); };
+    $('mm-copy').onclick = async () => { menu.style.display = 'none'; imeShadow.focus(); await _bpCopySelection(false, win); };
     // "Back to chat" HIDES the pane (same minimize path as desktop, chip in the
     // dock) and leaves the session running; only the menu's "Close browser"
     // ends it. It used to POST /api/browser/stop behind a back arrow, so a
@@ -631,7 +638,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       const t = prompt('Paste here and press OK — this types it into the page:');
       if (t) _bpSend({ type: 'text', text: t });
     };
-    $('copy').onclick = async () => { imeShadow.focus(); await _bpCopySelection(false); };
+    $('copy').onclick = async () => { imeShadow.focus(); await _bpCopySelection(false, win); };
     $('sessions').onclick = (e) => { e.stopPropagation(); _bpToggleSessionMenu(win, pid); };
   }
 
@@ -639,6 +646,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
   if (window.bpPickInit) window.bpPickInit({
     win, img, mobile,
     getSession: () => _bpSession,
+    getTarget: () => win._bpActiveTab,
     getProject: () => pid,
     geometry: () => ({ ..._bpContentRect(img), viewW: _bpViewW, viewH: _bpViewH }),
   });
@@ -754,7 +762,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     clearTimeout(lpHideTimer); lpHideTimer = setTimeout(hideLongPress, 7000);
   };
   lpMenu.querySelector('[data-bp="lp-paste"]').onclick = () => { hideLongPress(); pasteFromClipboard(); };
-  lpMenu.querySelector('[data-bp="lp-copy"]').onclick = () => { hideLongPress(); _bpCopySelection(false); };
+  lpMenu.querySelector('[data-bp="lp-copy"]').onclick = () => { hideLongPress(); _bpCopySelection(false, win); };
 
   // ── mobile: the soft keyboard must not re-layout the pane ──
   // mobile.js shrinks --mc-app-vh by the keyboard's height whenever a text field
@@ -856,7 +864,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     }
     if (mod && (k === 'c' || k === 'x')) {          // copy / cut: page selection → host
       e.preventDefault();
-      await _bpCopySelection(k === 'x');
+      await _bpCopySelection(k === 'x', win);
       return;
     }
     if ((e.ctrlKey || e.metaKey || e.altKey) &&
@@ -1398,6 +1406,8 @@ function _bpRenderDownloads(win, downloads) {
 function _bpRenderTabs(win, tabs, activeId) {
   if (!win) return;
   tabs = tabs || [];
+  win._bpTabs = tabs;
+  win._bpActiveTab = activeId;
   // MC-980: the mobile sheet has no tab STRIP at all — tabs are a full-screen
   // switcher (_bpRenderMobileTabSwitcher) opened from the bottom bar's count
   // button. Stash the data on `win` either way (the switcher, opened later
@@ -1405,7 +1415,6 @@ function _bpRenderTabs(win, tabs, activeId) {
   // count button's badge current; re-render the switcher live only if it's
   // the screen currently on top.
   if (win.dataset.mobile === '1') {
-    win._bpTabs = tabs; win._bpActiveTab = activeId;
     const btn = win.querySelector('[data-bp="tabsbtn"]');
     if (btn) btn.textContent = String(tabs.length || 1);
     const switcher = win.querySelector('[data-bp="tabswitch"]');
@@ -1419,7 +1428,7 @@ function _bpRenderTabs(win, tabs, activeId) {
   const closeable = tabs.length > 1;  // the pane's own [x] already closes a lone tab
   strip.innerHTML = tabs.map(t => {
     const active = t.target_id === activeId;
-    const label = _bpEsc(t.title || t.url || 'New tab').slice(0, 40);
+    const label = _bpEsc((t.agent_control ? 'Agent · ' : '') + (t.title || t.url || 'New tab')).slice(0, 40);
     return `<div data-bp-tab="${_bpEsc(t.target_id)}" title="${_bpEsc(t.url || '')}"
       style="display:flex;align-items:center;gap:6px;max-width:180px;padding:5px 8px;border-radius:6px 6px 0 0;
       cursor:pointer;font-size:11px;color:${active ? '#fff' : '#aaa'};background:${active ? '#111' : '#2f2f2f'};
@@ -1466,7 +1475,7 @@ function _bpRenderMobileTabSwitcher(win) {
   const activeId = win._bpActiveTab;
   list.innerHTML = tabs.map(t => {
     const active = t.target_id === activeId;
-    const label = _bpEsc(t.title || t.url || 'New tab');
+    const label = _bpEsc((t.agent_control ? 'Agent · ' : '') + (t.title || t.url || 'New tab'));
     const closeable = tabs.length > 1;
     return `<div data-bp-tab="${_bpEsc(t.target_id)}" title="${_bpEsc(t.url || '')}"
       style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;
@@ -1786,7 +1795,8 @@ async function _bpRenderSessionMenu(menu, pid) {
     x.addEventListener('click', (e) => {
       e.stopPropagation();
       if (window.bpAgentReadEdit) {
-        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); });
+        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); },
+                              x.dataset.agentAccess);
       }
     });
   });

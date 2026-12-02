@@ -136,7 +136,8 @@ def events(session) -> Iterator[tuple[str, Any, Any]]:
         if 'tabs' in session and tabs_seq != last_tabs:
             last_tabs = tabs_seq
             tabs = [{'target_id': tid, 'url': t.get('url', ''), 'title': t.get('title', ''),
-                     'opener_id': t.get('opener_id')}
+                     'opener_id': t.get('opener_id'),
+                     **({'agent_control': True} if t.get('agent_control') else {})}
                     for tid, t in (session.get('tabs') or {}).items()]
             yield ('msg', {'tabs': tabs, 'active_target_id': session.get('active_target_id')}, None)
             sent = True

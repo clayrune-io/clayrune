@@ -17,7 +17,7 @@ import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(resolve(here, '..', '..', 'static', 'js', 'resume-preview.js'), 'utf8')
-  .replace("import { deferChatRefresh } from './chat-selection.js';", '');
+  .replace(/^import .*;$/gm, '');
 
 const SID = 'sess-catchup-1';
 const PID = 'proj-1';
@@ -28,6 +28,7 @@ function makeContext(serverLines, serverTs) {
   const context = vm.createContext({
     window: {}, console, setTimeout, clearTimeout,
     deferChatRefresh: () => false,
+    clearTierFallback: () => {}, restoreTierFallback: () => {}, showTierFallback: () => false,
     document: { getElementById: () => null },
     agentServerLines: {}, agentLogEpoch: {},
     agentOutputBuffers: {}, agentOutputTimestamps: {},

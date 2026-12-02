@@ -10,6 +10,16 @@
 - The three write routes are human-only (browser Origin plus managed-agent attribution, no passcode); an agent's `curl` gets 403. Rows added to `tests/route_gate_matrix_data.py`.
 - New: `mc/off_record.py`, `mc/conversation_forget.py`, `mc/blueprints/conversation_forget_routes.py`, `static/js/conversation-forget.js`, `static/css/conversation-forget.css`. Tests: `tests/test_off_record.py`, `tests/test_conversation_forget.py`, `tools/smoke/conversation-forget.mjs`. The server half needs a restart; the browser half needs a hard reload.
 
+## [2026-12-01] - Browser pane controls for manual chats
+
+- Screenshots, element maps, and actions in manual chats follow the visible tab, as do Copy and Picker. If the tab changes during a request, the pane can ask you to try again.
+- Typing and filling edit the selected standard form control directly. Typing reports when it uses native input for a custom control.
+- Coordinate and selector actions require the observed tab and document IDs. Full-page capture preserves intervening dashboard scroll and returns the PNG with its click mapping marked invalid.
+- Typing preserves existing text. Fields without caret support ask for an explicit fill. Dropdown edits confirm the selected value before firing events and report any changes made by the page separately.
+- Captures request a fresh screencast frame on completion or timeout.
+- **Unattended browser operate** defaults to off pending a hardening pass. The passcode-protected setting and saved-profile **Agent operate** grants are separate.
+- Screenshot and element data carry untrusted-content warnings.
+
 ## [2026-12-01] - Same-provider model tier fallback
 
 - Set **Model tier fallback** in **Settings > Providers > Advanced**. Ask is the default. Chat offers a one-time switch, Automatic, or waiting for reset when a lower tier has allowance, including when you send another message in a running Claude chat after it hits its model limit.

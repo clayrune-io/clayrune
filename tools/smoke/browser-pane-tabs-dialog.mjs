@@ -24,6 +24,7 @@ function htmlShell() {
       window.showToast = m => { window.__toasts = window.__toasts || []; window.__toasts.push(m); };
     </script>
     <script type="module" src="/static/js/browser-pane.js"></script>
+    <script type="module" src="/static/js/browser-agent-read.js"></script>
   </body>`;
 }
 
@@ -41,6 +42,8 @@ async function newPage({ sseBody, selectionText } = {}) {
     const url = route.request().url();
     if (url.endsWith('/browser-pane.js'))
       return route.fulfill({ contentType: 'application/javascript', body: JS });
+    if (url.endsWith('/browser-agent-read.js'))
+      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-agent-read.js', import.meta.url), 'utf8') });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
     if (url.endsWith('/browser-pane-stream.js'))   // browser-pane.js imports it; this stub serves files by hand
@@ -68,8 +71,11 @@ async function newPage({ sseBody, selectionText } = {}) {
     }
     if (url.includes('/browser/status'))
       return route.fulfill({ contentType: 'application/json', body: '{"sessions":[]}' });
-    if (url.includes('/api/browser/profiles'))
-      return route.fulfill({ contentType: 'application/json', body: '{"profiles":[]}' });
+    if (url.endsWith('/api/browser/profiles'))
+      return route.fulfill({ contentType: 'application/json', body: '{"profiles":[{"name":"main","size_mb":1}]}' });
+    if (url.endsWith('/api/browser/agent-read'))
+      return route.fulfill({ contentType: 'application/json',
+        body: '{"unattended_operate_enabled":false,"profiles":{"main":{"enabled":true,"domains":["read.test"],"operate_domains":[]}}}' });
     if (url.includes('/api/browser/stream'))
       return route.fulfill({ contentType: 'text/event-stream', body: sseBody || '' });
     return route.fulfill({ contentType: 'text/html', body: htmlShell() });
@@ -217,9 +223,11 @@ async function testDialogs() {
 // ── A3: copy button — POSTs /api/browser/selection and writes the result to
 //       the HOST clipboard, same path as the existing Ctrl/Cmd+C handler. ────
 async function testCopyButton() {
-  const { page, posts } = await newPage({ selectionText: 'hello from the page' });
+  const tabs = JSON.stringify({tabs: [{target_id: 'shown', title: 'Shown'}], active_target_id: 'shown'});
+  const { page, posts } = await newPage({ selectionText: 'hello from the page', sseBody: `data: ${tabs}\n\n` });
   await page.evaluate(() => window.openBrowserPane('about:blank', 'p1'));
   await page.locator('#mc-browser-pane').waitFor({ state: 'attached' });
+  await page.locator('[data-bp-tab="shown"]').waitFor();
 
   // Regression: the glyph used to be a page-facing-up emoji that read as
   // "new tab" (Ron, 2026-09-25) rather than copy. An unambiguous copy icon
@@ -235,6 +243,7 @@ async function testCopyButton() {
   await page.waitForTimeout(80);
   const sel = posts.find(p => p.kind === 'selection');
   if (!sel) fail('copy button: click did not POST /api/browser/selection');
+  else if (sel.body.target_id !== 'shown') fail('copy button omitted the displayed target ID');
   const clip = await page.evaluate(() => navigator.clipboard.readText());
   if (clip !== 'hello from the page') fail(`copy button: host clipboard got "${clip}", expected "hello from the page"`);
 
@@ -242,9 +251,52 @@ async function testCopyButton() {
   if (!fails.length) console.log('✅ copy button: reads the page selection via /api/browser/selection and writes it to the host clipboard.');
 }
 
+async function testAgentControl() {
+  const tabs = JSON.stringify({ tabs: [
+    { target_id: 'root', title: 'Shared page' },
+    { target_id: 'controlled', title: 'Working page', agent_control: true },
+  ], active_target_id: 'root' });
+  const { page, posts } = await newPage({ sseBody: `data: ${tabs}\n\n` });
+  await page.waitForFunction(() => typeof window.bpAgentReadEdit === 'function');
+  await page.evaluate(() => {
+    window.prompt = (text, current) => {
+      window.__prompt = { text, current };
+      return 'operate.test';
+    };
+    window.humanProofFetch = async (url, options) => {
+      window.__proof = { url, body: JSON.parse(options.body) };
+      return { ok: true };
+    };
+    return window.openBrowserPane('about:blank', 'p1');
+  });
+  const agent = page.locator('[data-bp-tab="controlled"]');
+  await agent.waitFor();
+  if (!(await agent.textContent()).includes('Agent · Working page')) fail('agent tab has no operator label');
+  await agent.click();
+  await page.locator('[data-bp-tab-close="controlled"]').click();
+  await page.waitForTimeout(50);
+  for (const action of ['activate', 'close']) {
+    if (!posts.some(p => p.kind === 'tab' && p.body.action === action && p.body.target_id === 'controlled'))
+      fail('agent tab did not send ' + action);
+  }
+  await page.locator('[data-bp="sessions"]').click();
+  const operate = page.locator('[data-agent-access="operate"]');
+  await operate.waitFor();
+  if (!(await operate.textContent()).includes('off in Settings')) fail('Operate did not show the master switch status');
+  await operate.click();
+  const edit = await page.evaluate(() => ({ prompt: window.__prompt, proof: window.__proof }));
+  if (!edit.prompt.text.includes('switched off in Settings') ||
+      !edit.prompt.text.includes('click, type and navigate') || edit.prompt.current)
+    fail('operate prompt reused the Read list or omitted the permission');
+  if (!edit.proof.url.endsWith('/main/agent-operate') || edit.proof.body.domains[0] !== 'operate.test')
+    fail('operate permission did not use its own passcode-gated write');
+  await page.close();
+}
+
 await testTabStrip();
 await testDialogs();
 await testCopyButton();
+await testAgentControl();
 await browser.close();
 
 if (!fails.length) console.log('✅ PASS — browser-pane tab strip, JS dialogs, and copy button all verified against the real static/js/browser-pane.js.');

@@ -90,6 +90,7 @@ class HiddenTabReader(br.ProfilePageReader):
         """The `/json/list`-shaped entry `_cdp_page_conn` takes for the new tab: a pipe session
         needs only the id, a port session the page's own websocket address."""
         tid = self._target_id
+        assert tid is not None
         if br._cdp_transport(pane) is not None:
             return {'id': tid, 'webSocketDebuggerUrl': 'pipe:' + tid}
         return {'id': tid, 'webSocketDebuggerUrl':
@@ -124,7 +125,10 @@ class HiddenTabReader(br.ProfilePageReader):
         return None
 
     def _navigate(self, url):
-        self._page.call('Page.navigate', {'url': url})
+        page = self._page
+        if page is None:
+            raise RuntimeError('the browser read has no page target')
+        page.call('Page.navigate', {'url': url})
 
     def _evaluate(self, expression, timeout, recv_rounds):
         page = self._page

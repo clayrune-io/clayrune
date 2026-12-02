@@ -28,7 +28,8 @@ def _wired(monkeypatch, tmp_path):
                         lambda *a, **k: ca.Attribution(ca.UNATTRIBUTED, detail='test'))
     browser_sessions.clear()
     browser_sessions['sid-1'] = {'session_id': 'sid-1', 'status': 'running', 'url': URL,
-                                 'project_id': 'proj', 'port': 1, 'page_scale': 1.0}
+                                 'project_id': 'proj', 'port': 1, 'page_scale': 1.0,
+                                 'active_target_id': 'tab-a'}
     yield
     browser_sessions.clear()
 
@@ -41,23 +42,17 @@ def client():
         yield c
 
 
-def test_picker_cdp_call_times_out_despite_unrelated_events(monkeypatch):
-    from types import SimpleNamespace
+def test_picker_translates_reader_timeout(monkeypatch):
+    def timeout(*args):
+        raise TimeoutError()
 
-    clock = iter((0, 1, 4, 6))
-    timeouts = []
-    frames = iter(({'method': 'Other.event'}, {'method': 'Other.event'}, {'id': 1}))
-    connection = pr._PageConn({}, timeout=5)
-    connection._websocket = SimpleNamespace()
-    connection._ws = SimpleNamespace(send=lambda message: None, settimeout=timeouts.append,
-                                     recv=lambda: json.dumps(next(frames)))
-    monkeypatch.setattr(pr, 'monotonic', lambda: next(clock), raising=False)
+    monkeypatch.setattr(pr.PanePage, 'call', timeout)
+    connection = pr._PageConn({}, 'visible-tab')
 
     with pytest.raises(pr.PickError, match='timed out') as error:
         connection.call('DOM.getNodeForLocation')
 
     assert error.value.kind == 'cdp_timeout'
-    assert timeouts == [5, 4, 1]
 
 
 def _png(n):
@@ -69,6 +64,7 @@ class FakeConn:
 
     def __init__(self, js=None, png_bytes=2000, jpeg_bytes=2000):
         self.js, self.calls = js, []
+        self.url = URL
         self.png_bytes, self.jpeg_bytes = png_bytes, jpeg_bytes
 
     def __enter__(self):
@@ -79,6 +75,8 @@ class FakeConn:
 
     def call(self, method, params=None):
         self.calls.append((method, params))
+        if method == 'Page.getFrameTree':
+            return {'frameTree': {'frame': {'url': self.url}}}
         if method == 'DOM.getNodeForLocation':
             return {'backendNodeId': 7, 'frameId': 'F'}
         if method == 'Page.createIsolatedWorld':
@@ -116,7 +114,7 @@ def _js(**over):
 
 
 def _use(monkeypatch, conn):
-    monkeypatch.setattr(pr, '_open_conn', lambda session: conn)
+    monkeypatch.setattr(pr, '_PageConn', lambda session, target_id: conn)
     return conn
 
 
@@ -177,11 +175,33 @@ def test_non_numeric_point_400(client):
 
 
 def test_clayrune_own_origin_is_not_pickable(client, monkeypatch):
-    browser_sessions['sid-1']['url'] = 'http://localhost:5199/'
     conn = _use(monkeypatch, FakeConn(_js()))
+    conn.url = 'http://localhost:5199/'
     resp = client.post('/api/browser/pick', json={'session_id': 'sid-1', 'x': 1, 'y': 1}, headers=HUMAN)
     assert resp.status_code == 403 and resp.get_json()['error'] == 'own_origin_blocked'
-    assert conn.calls == []
+    assert conn.calls == [('Page.getFrameTree', None)]
+
+
+@pytest.mark.parametrize('path', ['/api/browser/pick', '/api/browser/pick/hover'])
+def test_picker_pins_visible_agent_tab_or_refuses_stale_target(client, monkeypatch, path):
+    session = browser_sessions['sid-1']
+    session.update(active_target_id='agent-tab', last_human_target_id='tab-a',
+                   tabs={'tab-a': {}, 'agent-tab': {'agent_control': True}})
+    conn = FakeConn(_js())
+    conn.url = 'https://visible.example/page'
+    opens = []
+
+    def connect(session, target_id):
+        opens.append(target_id)
+        return conn
+
+    monkeypatch.setattr(pr, '_PageConn', connect)
+    data = {'session_id': 'sid-1', 'target_id': 'tab-a', 'x': 5, 'y': 5}
+    stale = client.post(path, json=data, headers=HUMAN)
+    assert stale.status_code == 409 and stale.json['error'] == 'target_changed'
+    assert opens == []
+    assert client.post(path, json={**data, 'target_id': 'agent-tab'}, headers=HUMAN).status_code == 200
+    assert opens == ['agent-tab']
 
 
 # ── envelope ────────────────────────────────────────────────────────────────
@@ -214,6 +234,26 @@ def test_pick_uses_an_isolated_world_not_the_page_context(client, monkeypatch):
     methods = [m for m, _ in conn.calls]
     assert 'Page.createIsolatedWorld' in methods
     assert 'Runtime.evaluate' not in methods
+
+
+@pytest.mark.parametrize('box_fails', [False, True])
+def test_hover_releases_both_objects_on_success_and_box_error(client, monkeypatch, box_fails):
+    class HoverConn(FakeConn):
+        def call(self, method, params=None):
+            result = super().call(method, params)
+            if box_fails and method == 'DOM.getBoxModel':
+                raise pr.PickError('cdp_error', 'box failed', 502)
+            return result
+
+    conn = _use(monkeypatch, HoverConn())
+    response = client.post('/api/browser/pick/hover', headers=HUMAN,
+                           json={'session_id': 'sid-1', 'x': 40, 'y': 40})
+    assert response.status_code == (502 if box_fails else 200)
+    group = next(params['objectGroup'] for method, params in conn.calls if method == 'DOM.resolveNode')
+    assert group
+    assert any(method == 'Runtime.callFunctionOn' and params.get('objectGroup') == group
+               and not params['returnByValue'] for method, params in conn.calls)
+    assert conn.calls[-1] == ('Runtime.releaseObjectGroup', {'objectGroup': group})
 
 
 def test_coordinates_are_mapped_through_the_page_scale(client, monkeypatch):
