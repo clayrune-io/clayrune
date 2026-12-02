@@ -123,10 +123,11 @@ function bpPickInit(ctx) {
     if (mode.inflight) return;
     const m = mode;
     const p = m.queued; m.queued = null; m.inflight = true;
-    api('/api/browser/pick/hover', { session_id: ctx.getSession(), x: p.x, y: p.y })
+    const target = ctx.getTarget?.();
+    api('/api/browser/pick/hover', { session_id: ctx.getSession(), target_id: target, x: p.x, y: p.y })
       .then(res => {
         if (mode !== m) return;
-        if (res.ok) paint(res.d); else hideBox();
+        if (res.ok && ctx.getTarget?.() === target) paint(res.d); else hideBox();
       })
       .catch(() => { if (mode === m) hideBox(); })
       .finally(() => {
@@ -140,14 +141,20 @@ function bpPickInit(ctx) {
     if (!m || m.busy) return;
     m.busy = true;
     m.msg.textContent = 'Picking…';
+    const target = ctx.getTarget?.();
     let res;
     try {
-      res = await api('/api/browser/pick', { session_id: ctx.getSession(), x: pt.x, y: pt.y });
+      res = await api('/api/browser/pick', { session_id: ctx.getSession(), target_id: target, x: pt.x, y: pt.y });
     } catch (err) {
       res = { ok: false, d: { error: 'network', detail: String(err && err.message || err) } };
     }
     if (mode !== m) return;
     m.busy = false;
+    if (ctx.getTarget?.() !== target) {
+      m.msg.textContent = m.hint;
+      _bpPickToast('Pick failed: the visible tab changed.', 6000);
+      return;
+    }
     if (!res.ok) {
       m.msg.textContent = m.hint;
       const d = res.d || {};

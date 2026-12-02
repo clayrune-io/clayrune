@@ -54,7 +54,7 @@ from flask import Blueprint, abort, jsonify, request
 
 from mc import provider_preferences
 from mc import state
-from mc import engine_tier_fallback, retry_budgets, retry_capabilities
+from mc import browser_operate, engine_tier_fallback, retry_budgets, retry_capabilities
 from mc.characters import clean_avatar
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
@@ -114,6 +114,7 @@ def _save_settings(settings):
 # ── Global config endpoints ────────────────────────────────────────────────
 
 _CONFIG_EDITABLE_KEYS = {
+    browser_operate.CONFIG_KEY,
     'hivemind_role_fallbacks', 'hivemind_complexity_tiers',
     'user_name', 'agent_name', 'agent_avatar', 'agent_model', 'agent_effort',
     'provider_defaults',
@@ -374,6 +375,7 @@ _RESPAWN_TRIGGER_KEYS = {
 def get_config():
     """Return editable config plus read-only retry capability metadata."""
     return jsonify({**{k: state.CONFIG.get(k) for k in _CONFIG_EDITABLE_KEYS},
+                    browser_operate.CONFIG_KEY: browser_operate.enabled(),
                     engine_tier_fallback.CONFIG_KEY: engine_tier_fallback.get_mode(state.CONFIG),
                     retry_budgets.CONFIG_KEY: retry_budgets.durations(state.CONFIG),
                     'unattended_retry_capabilities': retry_capabilities.settings_rows()})
@@ -394,6 +396,13 @@ def update_config():
                                  'the user to change it from the Settings UI'}
                        ), 403
     data = request.get_json() or {}
+    if browser_operate.CONFIG_KEY in data:
+        from mc.human_only_gate import refuse_non_human
+        refused = refuse_non_human('change unattended browser operate')
+        if refused is not None:
+            return refused
+        if type(data[browser_operate.CONFIG_KEY]) is not bool:
+            return jsonify({'error': 'browser_unattended_operate_enabled must be true or false'}), 400
     # MC-995: is_unattended_caller() alone is forgeable — every config write
     # also requires the retyped dashboard passcode (sharpest single item in
     # the human-proof-guard inventory: this route can flip fence_unattended_

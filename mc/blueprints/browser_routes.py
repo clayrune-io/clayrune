@@ -92,6 +92,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
+from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
@@ -793,7 +794,8 @@ def _without_hidden_reads(session, targets):
     or a pick would land in it. The UA guard's probe tab (`_UA_PROBE_FRAGMENT`) is dropped
     the same way."""
     hidden_urls = session.get('hidden_read_urls') or ()
-    hidden_ids = {t for t, d in (session.get('page_disposition') or {}).items() if d == 'hidden'}
+    hidden_ids = {t for t, d in (session.get('page_disposition') or {}).items()
+                  if d in ('hidden', 'agent-control', 'agent-popup')}
     return [t for t in targets
             if t.get('id') not in hidden_ids and (t.get('url') or '') not in hidden_urls
             and not (t.get('url') or '').endswith(_UA_PROBE_FRAGMENT)]
@@ -905,6 +907,8 @@ def _switch_active_tab(session, send, new_target_id, old_session_id=None):
         except Exception as e:
             session['error'] = f'stop old tab screencast failed: {e}'
     session['active_target_id'] = new_target_id
+    if not tabs[new_target_id].get('agent_control'):
+        session['last_human_target_id'] = new_target_id
     # The opener may not navigate when an OAuth popup closes. Without this,
     # fresh opener frames still carry the closed popup's URL in the SSE.
     session['live_url'] = tabs[new_target_id].get('url') or 'about:blank'
@@ -1166,11 +1170,14 @@ def _start_ua_guard(session, port):
     ua_sids: set = set()
     ua_q: queue.Queue = queue.Queue()
     session['ua_guard_q'] = ua_q
+    from mc.browser_control_lease import DocumentGuard
+    document_guard = DocumentGuard(session, ws)
 
     def guard():
         ws.settimeout(0.1)
         try:
             while session.get('status') == 'running':
+                document_guard.tick()
                 # A UA change from the reader (mobile <-> desktop, Desktop site):
                 # the override that counts is the one THIS connection set, so the
                 # new string has to be re-sent down every session it holds.
@@ -1196,14 +1203,15 @@ def _start_ua_guard(session, port):
                         continue
                 if msg.get('method') == 'Target.detachedFromTarget':
                     ua_sids.discard((msg.get('params') or {}).get('sessionId'))
-                    continue
                 if msg.get('method') != 'Target.attachedToTarget':
+                    document_guard.event(msg)
                     continue
                 p = msg.get('params') or {}
                 sid = p.get('sessionId')
                 ttype = (p.get('targetInfo') or {}).get('type')
                 if ttype in _UA_OVERRIDE_TYPES:
                     ua_sids.add(sid)
+                control = document_guard.match(msg)
                 try:
                     # Same connection, same session: Chromium runs these in
                     # order, so the override is in place before the release.
@@ -1229,8 +1237,10 @@ def _start_ua_guard(session, port):
                                             'params': {'autoAttach': True,
                                                        'waitForDebuggerOnStart': True,
                                                        'flatten': True}}))
+                    if control:
+                        document_guard.attached(msg, *control)
                 finally:
-                    if p.get('waitingForDebugger'):
+                    if p.get('waitingForDebugger') and not control:
                         ws.send(json.dumps({'id': 0, 'sessionId': sid,
                                             'method': 'Runtime.runIfWaitingForDebugger',
                                             'params': {}}))
@@ -1239,9 +1249,14 @@ def _start_ua_guard(session, port):
                 session['error'] = f'UA guard stopped: {e}'
         finally:
             try:
+                document_guard.stop_all()
+            except Exception as e:
+                if session.get('status') == 'running':
+                    _log(f'[browser] document guard close failed: {type(e).__name__}', flush=True)
+            try:
                 ws.close()
-            except Exception:
-                pass
+            except Exception as e:
+                _log(f'[browser] UA guard close failed: {type(e).__name__}', flush=True)
 
     threading.Thread(target=guard, daemon=True,
                      name=f"ua-guard-{session.get('session_id')}").start()
@@ -1605,7 +1620,11 @@ def _page_disposition(session, target_info):
         return None
     known = session.setdefault('page_disposition', {})
     if tid not in known:
-        if (target_info.get('url') or '') in session.get('hidden_read_urls', ()):
+        if (target_info.get('url') or '') in session.get('control_lease_markers', {}):
+            known[tid] = 'agent-control'
+        elif known.get(target_info.get('openerId')) in ('agent-control', 'agent-popup'):
+            known[tid] = 'agent-popup'  # the lease guard attaches and checks this target
+        elif (target_info.get('url') or '') in session.get('hidden_read_urls', ()):
             # A background tab an agent read opened in this Chromium (mc/browser_hidden_read.py):
             # not the user's, so never shown in the strip, never closed from under the read.
             known[tid] = 'hidden'
@@ -1690,6 +1709,7 @@ def _run_cdp(session):
         return
     port = session['port']       # None for a pipe session (no TCP endpoint at all)
     _id = [100]
+    requests = ReaderRequests(session, _active_session_id, _guard_set_ua)
 
     def _next_id():
         _id[0] += 1
@@ -1745,6 +1765,7 @@ def _run_cdp(session):
         root_id = page.get('id')
         session['root_target_id'] = root_id
         session['active_target_id'] = root_id
+        session['last_human_target_id'] = root_id
         session['tabs'] = {root_id: {'session_id': None, 'url': session.get('url') or '',
                                      'title': '', 'opener_id': None}}
         session['tabs_seq'] = 1
@@ -1752,20 +1773,13 @@ def _run_cdp(session):
         # not attached yet — the only opener-less pages that are ours; see
         # _page_disposition.
         session['requested_tabs'] = 0
-        session['page_disposition'] = {}
+        session.setdefault('page_disposition', {})
         session['dialog'] = None
         session['dialogs_seq'] = 0
         session['file_chooser'] = None
         session['file_chooser_seq'] = 0
 
-        def send(method, params=None, session_id=None):
-            m = {'id': _next_id(), 'method': method, 'params': params or {}}
-            if session_id:
-                m['sessionId'] = session_id
-            elif method == 'Network.setUserAgentOverride':
-                _guard_set_ua(session, params)
-            ws.send(json.dumps(m))
-            return m['id']
+        send = requests.sender(ws, _next_id)
 
         def start_screencast(session_id=None):
             # The caps only DOWNSCALE an oversized frame; they must stay at
@@ -1773,6 +1787,13 @@ def _run_cdp(session):
             # adopts a coordinate space smaller than the page's.
             send('Page.startScreencast',
                  session.get('screencast_params', _SCREENCAST_PARAMS), session_id=session_id)
+
+        def rearm_after_capture(session_id):
+            try:
+                send('Page.stopScreencast', {}, session_id=session_id)
+                start_screencast(session_id)
+            except Exception as e:
+                session['error'] = f'capture screencast rearm failed: {e}'
 
         send('Page.enable')
         if session.get('init_script'):
@@ -1889,6 +1910,7 @@ def _run_cdp(session):
         q = session['cmd_queue']
         errors = 0  # consecutive non-timeout recv errors before we give up
         while session['status'] == 'running':
+            requests.expire(rearm_after_capture)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
             #    control). Ordinary input/nav commands are stamped with the
             #    ACTIVE tab's sessionId so a click always lands on whatever the
@@ -1900,6 +1922,8 @@ def _run_cdp(session):
                     try:
                         if method == '_auth_trace':
                             _auth_diagnostics.control(session, params['trace'], params['on'], send)
+                        elif method == '_page_call':
+                            requests.dispatch(params['request'], send)
                         elif method == '_activate_tab':
                             _activate_tab_cmd(session, params.get('target_id'), send)
                         elif method == '_close_tab':
@@ -1949,7 +1973,7 @@ def _run_cdp(session):
                 except Exception as e:
                     session['error'] = f'send failed: {e}'
             # Mobile frame narrower/wider than the page (see browser_frame_guard).
-            heal = _frame_guard.due(session, _active_session_id(session), _time.monotonic())
+            heal = None if requests.capturing() else _frame_guard.due(session, _active_session_id(session), _time.monotonic())
             if heal:
                 try:
                     for m_, p_ in _frame_guard.heal_commands(session, heal):
@@ -1982,6 +2006,8 @@ def _run_cdp(session):
                 msg = json.loads(raw)
             except Exception:
                 continue
+            if not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture):
+                continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
             trace = session.get('auth_trace')
@@ -2008,7 +2034,7 @@ def _run_cdp(session):
                 # else it repaints the new tab's strip with the old tab's
                 # pixels for one frame). Ack it either way; Chromium expects
                 # one per frame regardless of whether we display it.
-                if msg_sid == _active_session_id(session):
+                if msg_sid == _active_session_id(session) and not requests.capturing():
                     session['frame'] = p.get('data')
                     # CDP reports the frame's TRUE viewport in CSS px. It is NOT
                     # VIEW_W x VIEW_H: Emulation.setDeviceMetricsOverride does not
@@ -2057,6 +2083,7 @@ def _run_cdp(session):
                     tabs = session.get('tabs') or {}
                     if tid in tabs:
                         tabs[tid]['url'] = fr['url']
+                        tabs[tid]['loader_id'] = fr.get('loaderId')
                         _bump(session, 'tabs_seq')
                     if tid == session.get('active_target_id'):
                         session['live_url'] = fr['url']
@@ -2091,7 +2118,7 @@ def _run_cdp(session):
                 # connection attaches to every new page first, so that flag
                 # is always true now and would hide every popup from the
                 # tab strip. Whether THIS reader has it is what counts.
-                elif disposition == 'focus' and ti.get('targetId') not in (session.get('tabs') or {}):
+                elif disposition in ('focus', 'agent-control') and ti.get('targetId') not in (session.get('tabs') or {}):
                     try:
                         send('Target.attachToTarget',
                              {'targetId': ti.get('targetId'), 'flatten': True})
@@ -2105,19 +2132,22 @@ def _run_cdp(session):
                 disposition = _page_disposition(session, ti)
                 if disposition == 'close':
                     pass  # Target.closeTarget already sent on targetCreated
-                elif disposition == 'focus' and tid in (session.get('tabs') or {}):
+                elif disposition in ('focus', 'agent-control') and tid in (session.get('tabs') or {}):
                     # A second session onto a tab we already hold (auto-attach
                     # and the manual attach above both landing). Keep the
                     # first; this one has no domains enabled and stays idle.
                     pass
-                elif disposition == 'focus':
+                elif disposition in ('focus', 'agent-control'):
                     tabs = session.setdefault('tabs', {})
                     tabs[tid] = {'session_id': sid, 'url': ti.get('url', ''),
                                 'title': ti.get('title', ''), 'opener_id': ti.get('openerId'),
-                                'can_access_opener': bool(ti.get('canAccessOpener'))}
+                                'can_access_opener': bool(ti.get('canAccessOpener')),
+                                'agent_control': disposition == 'agent-control'}
                     _bump(session, 'tabs_seq')
                     try:
                         send('Page.enable', {}, session_id=sid)
+                        if disposition == 'agent-control':
+                            send('Emulation.setFocusEmulationEnabled', {'enabled': True}, session_id=sid)
                         if trace and trace.on:
                             trace.attach(send, sid, ti.get('url'), tid)
                         if session.get('init_script'):
@@ -2152,8 +2182,9 @@ def _run_cdp(session):
                     # A real browser opens a window.open()/OAuth popup in front
                     # of the page that spawned it — match that, rather than
                     # requiring a manual tab click to ever see it.
-                    _switch_active_tab(session, send, tid,
-                                       old_session_id=_active_session_id(session))
+                    if disposition == 'focus':
+                        _switch_active_tab(session, send, tid,
+                                           old_session_id=_active_session_id(session))
                     # Shared opener does not mean stale: concurrent OAuth/helper
                     # windows may still need each other. Let the site or user close them.
                     # A popup opens at whatever size headless Chromium picks
@@ -2164,7 +2195,7 @@ def _run_cdp(session):
                     # frame at the window's width around the phone-width page
                     # (see browser_frame_guard) -- the same reason apply_view
                     # never fits a mobile session's windows.
-                    if session.get('device_mode') != 'mobile':
+                    if disposition == 'focus' and session.get('device_mode') != 'mobile':
                         threading.Thread(target=_fit_and_rearm, args=(session, [tid]),
                                          daemon=True).start()
                 elif p.get('waitingForDebugger') and sid:
@@ -2223,6 +2254,7 @@ def _run_cdp(session):
         session['status'] = 'error'
         session['error'] = str(e)
     finally:
+        requests.close()
         _auth_diagnostics.session_ended(session)
         # If we fell out of the loop for any reason other than an explicit
         # /stop, make it observable — never leave status 'running' with a dead
@@ -3431,14 +3463,6 @@ def _cdp_evaluate(session, expression, timeout=3, recv_rounds=20):
             pass
 
 
-def _read_page_selection(session):
-    """Read the page's current text selection (for copy-out to the host
-    clipboard)."""
-    ok, value = _cdp_evaluate(session, 'window.getSelection().toString()',
-                              timeout=3, recv_rounds=20)
-    return (value or '') if ok else ''
-
-
 @bp.route('/api/browser/selection', methods=['POST'])
 def browser_selection():
     """Return the page's current text selection (for copy-out to the host
@@ -3449,7 +3473,23 @@ def browser_selection():
     session = browser_sessions.get(sid)
     if not session or session['status'] != 'running':
         return jsonify({'error': 'unknown or stopped session'}), 404
-    return jsonify({'text': _read_page_selection(session)})
+    try:
+        target = visible_target(session, data.get('target_id'))
+        result = PanePage(session, target).call('Runtime.evaluate', {
+            'expression': 'window.getSelection().toString()', 'returnByValue': True,
+        })
+        visible_target(session, target)
+    except TargetChanged as e:
+        return jsonify({'error': 'target_changed', 'detail': str(e)}), 409
+    except TimeoutError:
+        return jsonify({'error': 'cdp_timeout', 'detail': 'Reading the visible tab selection timed out.'}), 504
+    except RuntimeError as e:
+        _log(f'[browser] selection failed: {type(e).__name__}', flush=True)
+        result = {'exceptionDetails': True}
+    value = (result.get('result') or {}).get('value')
+    if result.get('exceptionDetails') or not isinstance(value, str):
+        return jsonify({'error': 'cdp_error', 'detail': 'Could not read the visible tab selection.'}), 502
+    return jsonify({'text': value})
 
 
 # ── Full-page read — untrusted content, handled around a real attack ────────

@@ -107,3 +107,26 @@ def test_manual_session_and_no_session_still_succeed(ctx):
     res = ctx.client.put('/api/config', json={'log_level': 'warn', 'passcode': PASSCODE})
     assert res.status_code == 200
     assert ctx.state.CONFIG['log_level'] == 'warn'
+
+
+def test_unattended_browser_operate_needs_human_and_passcode(ctx, monkeypatch):
+    from mc import caller_attribution
+    key = 'browser_unattended_operate_enabled'
+    headers = {'Origin': 'http://localhost:5199'}
+    ctx.state.CONFIG.pop(key, None)
+    assert ctx.client.get('/api/config').json[key] is False
+    assert ctx.client.put('/api/config', json={key: True}, headers=headers).status_code == 403
+
+    ctx.state.agent_sessions['manual-1'] = {'status': 'running', 'trigger_type': 'manual', 'project_id': 'p'}
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *args:
+                        caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'manual-1'))
+    refused = ctx.client.put('/api/config', json={key: True, 'passcode': PASSCODE}, headers=headers)
+    assert refused.status_code == 403 and refused.json['error'] == 'human_only'
+    assert key not in ctx.state.CONFIG
+
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *args:
+                        caller_attribution.Attribution(caller_attribution.UNATTRIBUTED))
+    assert ctx.client.put('/api/config', json={key: 'true', 'passcode': PASSCODE}, headers=headers).status_code == 400
+    assert ctx.client.put('/api/config', json={key: True, 'passcode': PASSCODE}, headers=headers).status_code == 200
+    assert ctx.client.get('/api/config').json[key] is True
+    assert ctx.client.get('/api/browser/agent-read').json['unattended_operate_enabled'] is True

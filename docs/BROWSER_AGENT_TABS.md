@@ -18,6 +18,50 @@ Targets use the proven hidden-read marker and disposition, registered before cre
 
 Launch reuse metadata is returned per call rather than consumed from the shared session record. Concurrent HTTP callers therefore both receive owned handles, even when they adopt the same profile at the same time.
 
+## Unattended browser controls
+
+This feature defaults to off pending a hardening pass. Search Settings for
+**Unattended browser operate** and save through the dashboard passcode prompt.
+With the switch off, the three routes refuse unattended callers before looking
+up panes or opening tabs. Manual calls with a pane ID use the visible tab.
+
+Screenshots and element maps report `target_id` and `document_id`. Coordinate
+and selector actions must echo both fields. A different visible tab or main
+document returns HTTP 409 with `error: "stale"`. Element refs belong to the
+document that issued them. Full-page captures restore capture-induced viewport
+movement only while the capture's scroll position still matches. Intervening
+dashboard input or scroll invalidates the click mapping. The PNG still returns
+with `mapping_valid: false` and a null `input_mapping`.
+
+Dropdown actions confirm the selected option before firing events. A committed
+action reports `committed`, `post_event_value`, and `options_rebuilt` in its
+success response. If an input handler reverts the selection, the action skips
+the subsequent synthetic change event.
+
+`/api/browser/screenshot`, `/api/browser/elements` and `/api/browser/act` use
+the separate **Agent operate** grant. The first request to a running pane
+reserves a tab for the verified managed caller, in the same Chromium profile.
+Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
+The returned session ID identifies the tab for later calls. The ordinary
+hidden adoption above remains the route used by attended chats.
+
+The pane's browser-level CDP connection already holds new tabs before
+Chromium releases their initial navigation. On every lease attachment it
+enables the `Network` domain and sets `Network.setBypassServiceWorker` before
+arming request-stage `Fetch` and resuming the tab, popup or remote frame. The
+root tab waits for the Network replies before accepting its first navigation.
+A setup failure ends the lease. Other targets keep their normal service worker
+behavior.
+
+The page reader adds the lease tab to the tab strip and routes agent commands
+to it even while the dashboard displays another tab. The lease uses the same
+profile and cookies. Closing the tab, revoking or changing its operate domains,
+or leaving it idle for two minutes ends the lease.
+
+The follow-up hardening pass covers ownership after debugger detach, revocation
+generations for queued work, the child target startup barrier, downloads,
+per-target dialogs, grant-file integrity and unattended native input races.
+
 ## Desk profiles
 
 New accounts default to configured `browser_default_profile`, or `main`. The first account on a different site shares it. A second same-site account gets a distinct default (X OAuth uses its stable account-id suffix so a held sign-in's profile stays the same across Save). Explicit LinkedIn sharing remains allowed for personal profiles, Pages and unknown destinations.

@@ -52,7 +52,7 @@
           <input type="text" class="desk-v1-rules-textinput" data-agentread-input maxlength="253" placeholder="linkedin.com" aria-label="Site agents may read">
           <button type="button" class="desk-v1-conn-btn" data-agentread-add>Allow site</button>
         </div>
-        <div class="desk-v1-rules-hint">Agents get an answer about a page on these sites, never the page, and cannot click or type. Changing the list asks for your passcode.</div>
+        <div class="desk-v1-rules-hint">This grants filtered answers about pages on these sites. Profile interaction has its own permission. Changing the list asks for your passcode.</div>
         <div class="desk-v1-rules-hint" data-agentread-status></div>`;
   }
 

@@ -531,6 +531,7 @@ def _load_config():
         # make the 🌐 Browser button reuse one persistent, signed-in profile.
         # Per-launch opt-out: POST /api/browser/launch {"ephemeral": true}.
         'browser_default_profile': '',
+        'browser_unattended_operate_enabled': False,
         # Browser pane transport: True (default) speaks CDP over a pipe, so no
         # debugging port exists for another local process to attach to
         # (backlog 6b313cb6). False returns every launch to the TCP port.
@@ -3306,6 +3307,12 @@ app.register_blueprint(_bp_browser_input_timing.bp)
 # Element picker for the pane (human-only; own module, reads via the same envelope).
 from mc.blueprints import browser_pick_routes as _bp_browser_pick  # noqa: E402
 app.register_blueprint(_bp_browser_pick.bp)
+from mc.blueprints import browser_screenshot_routes as _bp_browser_screenshot  # noqa: E402
+app.register_blueprint(_bp_browser_screenshot.bp)
+from mc.blueprints import browser_elements_routes as _bp_browser_elements  # noqa: E402
+app.register_blueprint(_bp_browser_elements.bp)
+from mc.blueprints import browser_act_routes as _bp_browser_act  # noqa: E402
+app.register_blueprint(_bp_browser_act.bp)
 # Agent reads of a saved profile: the human-only policy route + the laundered read-digest.
 from mc.blueprints import browser_agent_read_routes as _bp_browser_agent_read  # noqa: E402
 app.register_blueprint(_bp_browser_agent_read.bp)

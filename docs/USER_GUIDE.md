@@ -1669,6 +1669,35 @@ chevron returns to chat while keeping the browser running. During typing the
 pane keeps its full height, so the soft keyboard can cover the bottom toolbar;
 the top-bar X remains available.
 
+### Let an agent see and use the browser pane
+
+In a manual chat, ask the agent to take a browser pane screenshot, read a
+chart, or find and operate a visible control. The agent can open the saved PNG,
+list the page's links and form controls, and target a control directly. For
+example, it can select a graph's time range by its option label and take a
+second screenshot after the graph updates. The PNG stays in Clayrune's uploads.
+Manual chats, Copy and Picker follow the visible tab. Standard inputs,
+textareas, dropdowns and editable text receive changes directly. A custom
+control may need native typing, which the action reports as a fallback.
+If you switch tabs or reload the page, the agent needs a fresh screenshot or
+element map before acting on what it sees. You can keep scrolling during a
+full-page screenshot. If you move the viewport during capture, the agent
+gets the image and needs a fresh view before clicking by coordinates. Ask
+the agent to **type** to insert text, or **fill** to replace a value, including
+in a number or date field. A dropdown edit reports the option it selected
+and any resulting selection change made by the page.
+
+**Unattended browser operate** is off by default pending a hardening pass.
+Search for it in Settings to open **Floor defaults**. Changing it requires your
+dashboard passcode. The pane's **Agent operate** editor can still save allowed
+domains for a named profile and shows when the global switch is off. **Agent
+read**, the read-request card and the Desk Read switch grant filtered answers.
+
+When the global switch is enabled, scheduled, steward and dispatched sessions
+use a separate **Agent** tab with the saved profile. You can watch or close it
+from the tab strip. The tab closes after two minutes of inactivity. Agent tabs
+bypass service workers, so sites that depend on them may fail there.
+
 ### Measure browser-pane typing delay on a phone
 
 Optional diagnostics start off. To collect timings from your phone, add

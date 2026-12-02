@@ -11,6 +11,7 @@ import threading
 import uuid
 from typing import Any
 
+from mc.browser_control_lease import Lease
 from mc.core import _log
 
 _tabs: dict[str, AgentTab] = {}
@@ -22,6 +23,10 @@ class AdoptionError(RuntimeError):
     def __init__(self, handle: str):
         super().__init__('agent tab open failed; cleanup needs retry')
         self.handle = handle
+
+
+class LeaseUnavailable(RuntimeError):
+    pass
 
 
 def _br():
@@ -40,8 +45,10 @@ class AgentTab:
         self.page: Any = None
         self.url = self.marker
         self.lock = threading.RLock()
+        self.control: Lease | None = None
+        self.owner: str | None = None
 
-    def open(self, url: str) -> None:
+    def open(self, url: str | None) -> None:
         from mc.browser_hidden_read import _Conn
         br = _br()
         self.pane.setdefault('hidden_read_urls', set()).add(self.marker)
@@ -50,7 +57,16 @@ class AgentTab:
             self.target_id = self.browser.call('Target.createTarget', {
                 'url': self.marker, 'background': True})['targetId']
             # Pin the disposition before navigating away from the marker.
-            self.pane.setdefault('page_disposition', {})[self.target_id] = 'hidden'
+            self.pane.setdefault('page_disposition', {})[self.target_id] = (
+                'agent-control' if self.control else 'hidden')
+            if self.control:
+                if not self.control.ready.wait(5) or not self.control.alive():
+                    raise LeaseUnavailable('Chromium did not arm document interception')
+                # Guarded commands use the pane reader's CDP session so capture
+                # can share its screencast lifecycle.
+                self.browser.close()
+                self.browser = None
+                return
             transport = br._cdp_transport(self.pane)
             address = ('pipe:' + str(self.target_id) if transport is not None else
                        f"ws://127.0.0.1:{self.pane.get('port')}/devtools/page/{self.target_id}")
@@ -66,8 +82,9 @@ class AgentTab:
                 method, params = br._mobile_metrics_cmd(vw, vh, self.pane.get('dpr', 1))
                 self.page.call(method, params)
             self.page.call('Emulation.setFocusEmulationEnabled', {'enabled': True})
-            self.page.call('Page.navigate', {'url': url})
-            self.url = url
+            if url is not None:
+                self.page.call('Page.navigate', {'url': url})
+                self.url = url
         except Exception:
             try:
                 self.close()
@@ -76,7 +93,11 @@ class AgentTab:
             raise
 
     def running(self) -> bool:
-        return self.pane.get('status') == 'running' and self.page is not None
+        if self.pane.get('status') != 'running':
+            return False
+        if self.control:
+            return self.target_id is not None and self.control.alive()
+        return self.page is not None
 
     def evaluate(self, expression: str) -> tuple[bool, Any]:
         with self.lock:
@@ -131,10 +152,16 @@ class AgentTab:
 
     def close(self) -> None:
         with self.lock:
+            if self.control and self.pane.get('status') == 'running' and self.target_id:
+                self.control.stopped = True
+                self.pane['cmd_queue'].put(('_close_tab', {'target_id': self.target_id}))
+                # Keep its registration until Chromium actually confirms close.
+                if self.browser is None and self.page is None:
+                    return
             if self.browser is not None and self.target_id:
                 # On failure retain the handle and disposition for a retry; never
                 # fall back to closing Chromium or removing its saved profile.
-                if self.pane.get('status') == 'running':
+                if self.pane.get('status') == 'running' and (not self.control or not self.control.stopped):
                     result = self.browser.call('Target.closeTarget', {'targetId': self.target_id}, timeout=3)
                     if result.get('success') is False:
                         raise RuntimeError('target could not be closed')
@@ -142,10 +169,43 @@ class AgentTab:
                 if conn is not None:
                     conn.close()
             self.page = self.browser = None
-            self.pane.get('hidden_read_urls', set()).discard(self.marker)
+            self._forget()
+
+    def _forget(self):
+        self.pane.get('hidden_read_urls', set()).discard(self.marker)
+        if not self.control:
             self.pane.get('page_disposition', {}).pop(self.target_id, None)
-            with _lock:
-                _tabs.pop(self.handle, None)
+        with _lock:
+            self.pane.get('control_lease_markers', {}).pop(self.marker, None)
+            _tabs.pop(self.handle, None)
+            if self.owner and self.pane.get('control_tabs', {}).get(self.owner) is self:
+                self.pane['control_tabs'].pop(self.owner, None)
+
+
+def control_tab(pane: dict, owner: str, domains: list[str]) -> AgentTab:
+    """Reserve one tab per verified caller. Its caller holds the lock to open it."""
+    with _lock:
+        by_owner = pane.setdefault('control_tabs', {})
+        tab = by_owner.get(owner)
+        if tab is not None and tab.control is not None and tab.control.alive():
+            return tab
+        tab = AgentTab(pane, pane.get('project_id'))
+        tab.owner = owner
+        tab.control = Lease(tab.marker, pane['profile'], tuple(domains))
+        pane.setdefault('control_lease_markers', {})[tab.marker] = tab.control
+        by_owner[owner] = tab
+        _tabs[tab.handle] = tab
+        return tab
+
+
+def control_destroyed(pane: dict, target_id: str):
+    """Release the connection after Chromium confirms the control tab is gone."""
+    with _lock:
+        tab = next((tab for tab in _tabs.values()
+                    if tab.pane is pane and tab.control and tab.target_id == target_id), None)
+    if tab and tab.control:
+        tab.control.stopped = True
+        tab._forget()
 
 
 def adopt(pane: dict, url: str, project_id: str | None) -> dict:
@@ -175,14 +235,18 @@ def browser_closed(pane: dict) -> None:
             _log(f'[browser-agent-tab] browser-close cleanup failed: {type(e).__name__}', flush=True)
 
 
+def get_tab(sid: str) -> AgentTab | None:
+    with _lock:
+        return _tabs.get(sid)
+
+
 def route(operation: str, data: dict):
     """None for a browser session; a Flask response for an agent-tab handle."""
     from flask import jsonify
     sid = data.get('session_id')
     if not isinstance(sid, str) or not sid.startswith('agent-tab-'):
         return None
-    with _lock:
-        tab = _tabs.get(sid)
+    tab = get_tab(sid)
     if tab is None or (operation != 'stop' and not tab.running()):
         if tab is not None and tab.pane.get('status') != 'running':
             browser_closed(tab.pane)
@@ -193,6 +257,8 @@ def route(operation: str, data: dict):
         if operation == 'stop':
             tab.close()
             return jsonify({'ok': True})
+        if tab.control:
+            return jsonify({'error': 'use the guarded browser controls for this agent tab'}), 403
         if operation == 'input':
             tab.input(data)
             return jsonify({'ok': True})

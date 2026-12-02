@@ -1,21 +1,19 @@
 """Per-profile "agents may read" policy for the browser pane (backlog 0be19837, MC-1056).
 
-An unattended or dispatched agent may ask for ONE thing from a saved browser profile: a
-laundered answer about a page (`POST /api/browser/read-digest`,
-mc/blueprints/browser_agent_read_routes.py). Whether it may ask, and of which sites, is a
-human decision recorded here, per profile:
+Unattended and dispatched agents can ask for a filtered page digest. The same
+profile can carry a separate list of domains for interactive browser controls:
 
-    {"profiles": {"<name>": {"enabled": true, "domains": ["linkedin.com", ...]}}}
+    {"profiles": {"<name>": {"enabled": true, "domains": ["linkedin.com"],
+                            "operate_domains": ["example.org"]}}}
 
 Rules this file pins:
 
-  * DEFAULT OFF. A profile with no record, a record with `enabled` not exactly True, or an
-    empty domain list reads nothing.
+  * DEFAULT OFF. Access requires a record with `enabled` exactly True and a domain list.
   * Stored in `~/.clayrune/browser_agent_read.json` (`clayrune_home()`), never under
     DATA_DIR or the repo: it is operator policy, and nothing in DATA_DIR may be a stray
     sidecar (CLAUDE.md "DATA_DIR pollution").
-  * The write path is `set_policy`, called only from a route that has refused an
-    unattended caller and checked the dashboard passcode. There is no agent-facing writer.
+  * Only the passcode-gated profile editor writes `operate_domains`. Read-only
+    writers preserve it. An absent or empty list means operation is off.
   * A malformed file reads as "everything off": this module fails closed.
 
 `url_allowed` is the one definition of "is this address on the list", used for the
@@ -93,13 +91,24 @@ def get_policy(profile: str) -> dict[str, Any]:
     rec = _load().get((profile or '').strip().lower())
     if not isinstance(rec, dict):
         return {'enabled': False, 'domains': []}
-    domains = [d for d in (normalize_domain(x) for x in (rec.get('domains') or [])
-                           if isinstance(x, str)) if d]
+    raw_domains = rec.get('domains')
+    domains = ([d for d in (normalize_domain(x) for x in raw_domains) if d]
+               if isinstance(raw_domains, list) else [])
     return {'enabled': rec.get('enabled') is True, 'domains': domains}
 
 
 def all_policies() -> dict[str, dict[str, Any]]:
-    return {name: get_policy(name) for name in _load() if isinstance(name, str)}
+    return {name: {**get_policy(name), 'operate_domains': _operate_domains(rec)}
+            for name, rec in _load().items() if isinstance(name, str)}
+
+
+def _operate_domains(rec: Any) -> list[str]:
+    raw = rec.get('operate_domains') if isinstance(rec, dict) else None
+    return [d for d in (normalize_domain(x) for x in raw) if d] if isinstance(raw, list) else []
+
+
+def get_operate_domains(profile: str) -> list[str]:
+    return _operate_domains(_load().get(profile))
 
 
 def validate_policy(profile: Any, enabled: Any, domains: Any) -> tuple[str, bool, list[str]]:
@@ -110,6 +119,13 @@ def validate_policy(profile: Any, enabled: Any, domains: Any) -> tuple[str, bool
         raise ValueError(f"invalid profile name '{profile}'")
     if not isinstance(enabled, bool):
         raise ValueError('enabled must be true or false')
+    clean = validate_domains(domains)
+    if enabled and not clean:
+        raise ValueError('turn on agent reads only with at least one allowed domain')
+    return name, enabled, clean
+
+
+def validate_domains(domains: Any) -> list[str]:
     if not isinstance(domains, list) or len(domains) > MAX_DOMAINS:
         raise ValueError(f'domains must be a list of at most {MAX_DOMAINS} hostnames')
     clean: list[str] = []
@@ -119,9 +135,18 @@ def validate_policy(profile: Any, enabled: Any, domains: Any) -> tuple[str, bool
             raise ValueError(f'not a hostname: {raw!r} (give a bare domain such as linkedin.com)')
         if d not in clean:
             clean.append(d)
-    if enabled and not clean:
-        raise ValueError('turn on agent reads only with at least one allowed domain')
-    return name, enabled, clean
+    return clean
+
+
+def _update(profiles: dict, name: str, **fields: Any) -> None:
+    previous = profiles.get(name)
+    profiles[name] = {**(previous if isinstance(previous, dict) else {}), **fields}
+    _save(profiles)
+
+
+def set_operate_domains(profile: str, domains: list[str]) -> None:
+    with _lock:
+        _update(_load(), profile, operate_domains=domains)
 
 
 def set_policy(profile: Any, enabled: Any, domains: Any) -> dict[str, Any]:
@@ -129,9 +154,7 @@ def set_policy(profile: Any, enabled: Any, domains: Any) -> dict[str, Any]:
     checked who is asking; this validates the shape and raises ValueError on a bad one."""
     name, enabled, clean = validate_policy(profile, enabled, domains)
     with _lock:
-        profiles = _load()
-        profiles[name] = {'enabled': enabled, 'domains': clean}
-        _save(profiles)
+        _update(_load(), name, enabled=enabled, domains=clean)
     return {'enabled': enabled, 'domains': clean}
 
 
@@ -154,8 +177,7 @@ def allow_domain(profile: Any, domain: Any) -> dict[str, Any]:
             if len(domains) >= MAX_DOMAINS:
                 raise ValueError(f'domains must be a list of at most {MAX_DOMAINS} hostnames')
             domains.append(d)
-        profiles[name] = {'enabled': True, 'domains': domains}
-        _save(profiles)
+        _update(profiles, name, enabled=True, domains=domains)
     return {'enabled': True, 'domains': domains}
 
 
