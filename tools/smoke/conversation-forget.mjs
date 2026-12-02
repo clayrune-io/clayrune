@@ -232,6 +232,10 @@ try {
   await page.click('.convmem-dialog .convmem-danger');
   await page.waitForFunction(() => /Forget this conversation\?/.test(
     document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
+  const help = await page.evaluate(() => document.querySelector('.convmem-body').textContent);
+  check(/Chats on other engines whose record is gone cannot be checked/.test(help),
+        'the Forget question states the limit: chats on other engines whose record is gone cannot be checked',
+        'help: ' + help.replace(/\s+/g, ' '));
   await page.click('.convmem-dialog .convmem-danger');
   await page.waitForFunction(() => /^Forgotten/.test(
     document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
@@ -279,6 +283,23 @@ try {
         'after the click the count is 1 and the other line is still listed, not removed',
         'result: ' + afterConfirm.replace(/\s+/g, ' '));
   forgetVariant = {};
+  await page.keyboard.press('Escape');
+
+  // ── 8. Reopened on a forgotten chat: the same notices are shown again ────
+  state['csid-normal'].forgotten = { ...FORGET_RESULT, log_match: 'unmatched', log_lines_removed: 0,
+                                     signals_unchecked: 3, log_candidates: CANDIDATES };
+  await page.click('.conv-row[data-csid="csid-normal"] .conv-memory-btn');
+  await page.waitForFunction(() => /was forgotten/.test(
+    document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
+  const reopened = await page.evaluate(() => ({
+    body: document.querySelector('.convmem-body').textContent,
+    candidates: document.querySelectorAll('.convmem-candidates li').length }));
+  check(/could not be matched to it/.test(reopened.body)
+        && /3 stored learning signals carry no conversation id/.test(reopened.body)
+        && reopened.candidates === 2,
+        'reopened on a forgotten chat: the unmatched warning, the unchecked-signals count and the candidates are all shown',
+        'reopened: ' + JSON.stringify(reopened).replace(/\s+/g, ' '));
+  state['csid-normal'].forgotten = null;
   await page.keyboard.press('Escape');
 
   // ── 6. Keep on the record: offered when off the record, disabled when live ─

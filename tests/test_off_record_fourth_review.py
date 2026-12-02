@@ -72,6 +72,25 @@ def test_v3_same_title_live_rival_without_a_row_is_left(env):
     assert log_path.read_text(encoding='utf-8') == text
 
 
+def test_a_live_rival_on_another_engine_is_a_rival(env):
+    """The live source does not look at the engine: a running Codex, Gemini
+    or Qwen chat of that title (no Claude id, no transcript here, no row) is
+    a rival like any other."""
+    for provider in ('codex', 'gemini', 'qwen'):
+        live = [{'project_id': 'forgetp', 'session_id': f'mcsess-{provider}', 'status': 'running',
+                 'provider': provider, 'provider_session_id': f'{provider}-native-1',
+                 'task': 'Tune the osprey cache', 'started_at': '2026-12-01T15:00:00Z'}]
+        found = conversation_forget_rivals.live_windows(
+            live, {TARGET, 'mcsess-target'}, lambda task: task, '2026-12-01')
+        assert found == {'Tune the osprey cache': ('2026-11-30', '2026-12-02')}, provider
+    log_path, _, _ = _paths(env)
+    _append(log_path, LIVE_RIVAL)
+    out = _forget_with(env, live)
+    text = log_path.read_text(encoding='utf-8')
+    assert LIVE_RIVAL in text and TUNED in text and SECOND in text
+    assert _why(out)[LIVE_RIVAL] == 'rival' and _why(out)[TUNED] == 'rival'
+
+
 def test_the_conversations_own_live_session_is_no_rival(env):
     """Forgetting a chat while it runs: its own session is in the live list
     and must not stand in the way of its own lines."""
@@ -217,6 +236,31 @@ def test_a_confirmed_rival_candidate_is_fingerprinted_and_stays_out(env):
     assert TUNED not in text and RIVAL in text and SECOND in text
     _undo(env, out['forget_id'])
     assert TUNED in log_path.read_text(encoding='utf-8')
+
+
+def test_a_candidate_moved_to_the_archive_since_can_still_be_confirmed(env):
+    """Fourth review, minor: the line was listed in the session log and
+    demoted to the archive before the person confirmed it. The confirm looks
+    in all three files by fingerprint, as the re-apply does."""
+    log_path, arc_path, _ = _paths(env)
+    _append(log_path, RIVAL)
+    _transcript(env.tdir, 'csid-rival-1', [('user', 'Tune the osprey cache'), ('assistant', 'ok')])
+    out = _forget(env)
+    pick = next(c for c in out['log_candidates'] if c['line'] + '\n' == TUNED)
+    assert pick['file'] == log_path.name
+    log_path.write_bytes(log_path.read_text(encoding='utf-8').replace(TUNED, '').encode('utf-8'))
+    _append(arc_path, TUNED)                                    # demoted since
+    url = f"/api/project/forgetp/conversations/forgotten/{out['forget_id']}/confirm-line"
+    r = env.client.post(url, json={'file': pick['file'], 'sha256': pick['sha256']}, headers=UI)
+    assert r.status_code == 200, r.get_data(as_text=True)
+    assert TUNED not in arc_path.read_text(encoding='utf-8')
+    assert TUNED not in [c['line'] + '\n' for c in r.get_json()['log_candidates']]
+    removed = {f['file']: [i['line'] for i in f['removed'] if i['kind'] == 'line']
+               for f in _manifest(out['forget_id'])[1]['files']}
+    assert TUNED in removed[arc_path.name]
+    assert all(i.get('sha256') for f in _manifest(out['forget_id'])[1]['files'] for i in f['removed'])
+    _undo(env, out['forget_id'])
+    assert TUNED in arc_path.read_text(encoding='utf-8')
 
 
 # ── X4: the unchecked-signals count ─────────────────────────────────────────

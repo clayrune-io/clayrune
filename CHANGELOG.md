@@ -38,7 +38,9 @@
 - Fourth-review fixes (on `cc65412b`):
   - **A Forget no longer takes the line of a same-titled chat that has no agent-log row.** The check for another chat of the same title read the agent log only, so a chat in its first turn, or one whose row had aged out of the capped log, lost its line. A title now removes a line only when it is shown that no other conversation of that title touches those days: the other rows, the live sessions and the project's Claude transcripts (new `mc/conversation_forget_rivals.py`) are all looked at, a line dated where the agent log no longer reaches is never cleared, and a source that cannot be listed clears nothing. Every line left this way is a candidate with its reason (`why`: `rival` or `unproven`) and its own **Remove** button; `rivals_unlisted` names a source that could not be listed.
   - **`signals_unchecked` was 0 for a chat that continues another session** (a rollover whose earlier transcript is gone, a handoff from another engine): the id read from the handoff header has no transcript here and was taken for a session id. It now reports the count.
-  - Known limit: only Claude transcripts are listed. A same-titled chat on another engine is seen through its agent-log row or its live session, not through a transcript.
+  - Known limit (accepted in review): only Claude transcripts are listed. A same-titled chat on another engine is seen through its agent-log row or its live session (the live check is engine-agnostic), not through a transcript; once its record is gone it cannot be checked. The Forget question says so.
+  - A candidate line that was moved to the archive before the person confirmed it can still be confirmed: the confirm looks in all three memory files by fingerprint, as the re-apply does.
+  - Reopening the dialog on a forgotten chat shows the "could not be matched" warning and the unchecked-signals count again, not only the candidates.
   - Known limit, accepted: the fingerprint of a line is its text. A line byte-identical to a forgotten one, written later by another chat, is removed at the next start.
   - New: `mc/conversation_forget_rivals.py`, `tests/test_off_record_fourth_review.py`.
 

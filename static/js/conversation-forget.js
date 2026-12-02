@@ -75,17 +75,9 @@ function _candidatesHTML(res) {
       _CANDIDATE_WHY[c.why] ? `<small class="convmem-why">${_CANDIDATE_WHY[c.why]}</small>` : ''}</span><button class="convmem-btn convmem-mini" onclick="convMemoryConfirmLine('${_attr(res.forget_id)}','${_attr(c.file)}','${_attr(c.sha256)}')">Remove</button></li>`).join('')}</ul></div>`;
 }
 
-function _resultHTML(res) {
-  const moved = res.notes_moved || [];
-  const mixed = (res.mixed_notes || []).map(n => n.file);
-  // A flagged line that is also a candidate is shown once, where it can be removed.
-  const listed = new Set((res.log_candidates || []).map(c => c.line));
-  const flagged = (res.flagged_log_lines || []).map(l => l.line).filter(l => !listed.has(l));
-  const unlisted = (res.rivals_unlisted || []).length
-    ? `<p class="convmem-warn">Clayrune could not list the ${_esc(res.rivals_unlisted.join(' and '))} to check for another conversation with this title, so no line was removed by its title.</p>`
-    : '';
-  const artifacts = res.artifacts_moved || [];
-  const promoted = res.promoted_review || [];
+// What a forget could not do, said in words. Shown after the forget and
+// again whenever the dialog is reopened on a forgotten chat.
+function _noticesHTML(res) {
   // No agent-log row was left for this chat, so no session-log line can be
   // shown to be its own: say so instead of showing a bare "0 removed".
   const unmatched = res.log_match === 'unmatched'
@@ -96,6 +88,20 @@ function _resultHTML(res) {
   const unchecked = res.signals_unchecked
     ? `<p class="convmem-warn">${res.signals_unchecked} stored learning signal${res.signals_unchecked === 1 ? '' : 's'} carry no conversation id, so ${res.signals_unchecked === 1 ? 'it' : 'they'} could not be checked against this chat.</p>`
     : '';
+  const unlisted = (res.rivals_unlisted || []).length
+    ? `<p class="convmem-warn">Clayrune could not list the ${_esc(res.rivals_unlisted.join(' and '))} to check for another conversation with this title, so no line was removed by its title.</p>`
+    : '';
+  return unmatched + unlisted + unchecked;
+}
+
+function _resultHTML(res) {
+  const moved = res.notes_moved || [];
+  const mixed = (res.mixed_notes || []).map(n => n.file);
+  // A flagged line that is also a candidate is shown once, where it can be removed.
+  const listed = new Set((res.log_candidates || []).map(c => c.line));
+  const flagged = (res.flagged_log_lines || []).map(l => l.line).filter(l => !listed.has(l));
+  const artifacts = res.artifacts_moved || [];
+  const promoted = res.promoted_review || [];
   const signalsWarn = res.signals_error
     ? '<p class="convmem-warn">The learning signals taken from this conversation could not be moved. They are still ignored while it is forgotten.</p>'
     : '';
@@ -109,7 +115,7 @@ function _resultHTML(res) {
     `${res.signals_removed} learning signal${res.signals_removed === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
   return `<p class="convmem-lead">Forgotten. Memory will not read this conversation again.</p>
     <p class="convmem-counts">${counts}</p>
-    ${unmatched}${unlisted}${signalsWarn}${unchecked}
+    ${_noticesHTML(res)}${signalsWarn}
     ${_candidatesHTML(res)}
     ${_list('Notes moved to the archive', moved)}
     ${_list('Explorations and proposed skills built from it, moved to the archive', artifacts)}
@@ -130,6 +136,7 @@ function _stateHTML(st) {
       <p class="convmem-note">Undo puts back the ${(f.notes_moved || []).length} note${
         (f.notes_moved || []).length === 1 ? '' : 's'} and ${f.log_lines_removed || 0} session-log line${
         f.log_lines_removed === 1 ? '' : 's'} that were pulled, and lets memory read the chat again.</p>
+      ${_noticesHTML(f)}
       ${_candidatesHTML(f)}
       <div class="convmem-actions">
         <button class="convmem-btn" onclick="closeConvMemory()">Close</button>
@@ -185,6 +192,7 @@ function convMemoryAskForget() {
   if (!_open) return;
   _shell(`<p class="convmem-lead">Forget this conversation?</p>
     <p class="convmem-note">Memory stops reading it. Its search rows and session-log lines are removed, and notes written only from it are moved to an archive. The chat itself stays in your list. You can undo this.</p>
+    <p class="convmem-note">A session-log line is removed only when no other chat with the same title could have written it. Chats on other engines whose record is gone cannot be checked.</p>
     <div class="convmem-actions">
       <button class="convmem-btn" onclick="closeConvMemory()">Cancel</button>
       <button class="convmem-btn convmem-danger" onclick="convMemoryForget()">Forget</button>

@@ -816,11 +816,14 @@ def reapply(project, forget_id, *, rows, update_agent_log=None) -> dict:
 
 def confirm_candidate(project, forget_id, file, sha256) -> dict:
     """A person confirmed that one candidate line is this conversation's:
-    remove it (every line of that file with that exact fingerprint), record
-    it so an undo puts it back and a re-apply keeps it out. -> `summary`.
+    remove it (every line with that exact fingerprint), record it so an undo
+    puts it back and a re-apply keeps it out. -> `summary`.
+
+    The line is looked for in all three memory files, as the re-apply does:
+    one listed in the session log may have been moved to the archive since.
 
     Only a line the forget listed can be confirmed. Raises ForgetError when
-    it is not a candidate or is no longer in the file."""
+    it is not a candidate or is no longer in any of the files."""
     from mc import memory as _mem
     project_id = project.get('id', '')
     dest, manifest = _load_manifest(project_id, forget_id)
@@ -832,19 +835,23 @@ def confirm_candidate(project, forget_id, file, sha256) -> dict:
         raise ForgetError('that line is not a candidate of this forget')
     paths = (_mem._get_session_log_path(project), _mem._get_archive_path(project),
              _mem._get_memory_path(project))
-    path = next((p for p in paths if p.name == file), None)
-    if path is None:
+    if not any(p.name == file for p in paths):
         raise ForgetError('that line is not in a memory file')
     manifest.setdefault('files', [])
     with _mem._get_mem_write_lock(project_id):
-        data = _read_bytes(path)
-        new_text, removed = (_exact.take_matching(data.decode('utf-8'), sha256)
-                             if data is not None else ('', []))
         manifest['candidates'] = [c for c in manifest['candidates'] if c not in listed]
-        if data is None or not removed:
+        found = False
+        for path in paths:
+            data = _read_bytes(path)
+            if data is None:
+                continue
+            new_text, removed = _exact.take_matching(data.decode('utf-8'), sha256)
+            if removed:
+                found = True
+                _record_removal(dest, manifest, path, data, new_text, removed, [])
+        if not found:
             _save(dest, manifest)
-            raise ForgetError('that line is no longer in the file; nothing was removed')
-        _record_removal(dest, manifest, path, data, new_text, removed, [])
+            raise ForgetError('that line is no longer in the memory files; nothing was removed')
     return summary(manifest)
 
 

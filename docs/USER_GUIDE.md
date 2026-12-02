@@ -568,7 +568,9 @@ Session-log lines carry a title and a date, not a chat id. For a recent
 chat Clayrune matches them through the chat's own entry in the agent log,
 and removes a line only when it can show that no other chat with the same
 title was active on those days. It looks for one among the other agent-log
-entries, the chats running right now, and the project's transcripts.
+entries, the chats running right now (on any engine), and the project's
+Claude transcripts. One case it cannot check: a chat on another engine
+whose record is gone.
 
 When it cannot show that, Forget removes none of those lines. It lists
 them under **Unmatched, needs a person**, each with a **Remove** button
