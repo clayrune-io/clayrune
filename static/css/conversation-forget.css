@@ -40,6 +40,10 @@
 .convmem-list-title { font-size: 12px; font-weight: 700; margin-bottom: 4px; }
 .convmem-list ul { margin: 0; padding-left: 18px; max-height: 140px; overflow-y: auto; }
 .convmem-list li { font-size: 12px; overflow-wrap: anywhere; line-height: 1.4; }
+.convmem-candidates ul { max-height: 220px; }
+.convmem-candidates li { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 6px; }
+.convmem-candidates li > span { flex: 1; min-width: 0; }
+.convmem-btn.convmem-mini { font-size: 11.5px; padding: 2px 9px; border-radius: 6px; }
 .convmem-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 12px; }
 .convmem-btn {
   flex-shrink: 0; font: inherit; font-size: 13px; padding: 6px 14px; border-radius: 8px;

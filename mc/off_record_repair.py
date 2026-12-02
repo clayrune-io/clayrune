@@ -17,19 +17,26 @@ Three owners can rebuild a mark, and this module is where they meet:
     live one instead of copying over it (`merge_archived_registry`).
 
 `rebuild_marks()` is cheap (one agent-log read per project).
+`stamp_signal_ids()` copies each session's transcript ids from its agent-log
+rows onto the Distiller's stored signals, while the rows are still in the
+capped log: a later Forget of that conversation then finds its signals by
+id (mc/conversation_forget_signals.py).
 `after_restore()` rebuilds the marks and then re-applies every tombstone,
 because a restore also brings back the log lines, notes, artifacts, signals
 and unmarked rows a forget had removed. It runs after a backup restore, a
 project import and a restore-point rollback, AND at every server start
 (before anything reads a transcript): a restore run with the server down
 (tools/clayrune-backup.py restore, a hand-copied file) has no route to call
-it, and the next start is the first code that can. Re-applying is idempotent.
+it, and the next start is the first code that can. Re-applying is idempotent
+and exact: it removes what an id or a recorded fingerprint names, and never
+matches a title, a date or a filename (mc/conversation_forget_exact.py).
 """
 
 import json
 from pathlib import Path
 
 from mc import conversation_forget as _forget
+from mc import conversation_forget_signals as _signals
 from mc import incognito_registry as _incognito_registry
 from mc import off_record as _off_record
 from mc.core import _log
@@ -144,17 +151,39 @@ def reapply_tombstones() -> dict:
                 out['failed'].append(forget_id)
                 _log(f'[off-record] repair: forget {pid}/{forget_id} not re-applied: {e}')
                 continue
-            if any(v for k, v in done.items() if k not in ('forget_id', 'skipped')):
+            if any(v for k, v in done.items() if k not in ('forget_id', 'skipped', 'legacy')):
                 out['changed'] += 1
                 _log(f'[off-record] repair: forget {pid}/{forget_id} re-applied: {done}')
     return out
+
+
+def stamp_signal_ids() -> int:
+    """-> the stored signals that gained an id. Never raises."""
+    stamped = 0
+    try:
+        projects = _projects()
+    except Exception as e:
+        _log(f'[off-record] repair: projects unreadable: {e}')
+        return stamped
+    for project in projects:
+        pid = project['id']
+        try:
+            rows = _load_agent_log(pid) if _load_agent_log is not None else []
+            stamped += _signals.stamp_ids(pid, rows)
+        except Exception as e:
+            _log(f'[off-record] repair: Distiller signals of {pid} not stamped: {e}')
+    return stamped
 
 
 def after_restore(reason='') -> dict:
     """A backup restore, a project import or a rollback just finished."""
     marks = rebuild_marks()
     tombstones = reapply_tombstones()
+    # After the tombstones: what a restore brought back of a forgotten chat
+    # has just been moved out again, so only signals that stay are stamped.
+    stamped = stamp_signal_ids()
     _log(f"[off-record] after {reason or 'restore'}: {marks['marked']} mark(s) put back, "
+         f"{stamped} signal(s) given their transcript ids, "
          f"{tombstones['changed']} of {tombstones['tombstones']} forget(s) re-applied, "
          f"{len(tombstones['failed'])} failed")
-    return {'marks': marks, 'tombstones': tombstones}
+    return {'marks': marks, 'signals_stamped': stamped, 'tombstones': tombstones}

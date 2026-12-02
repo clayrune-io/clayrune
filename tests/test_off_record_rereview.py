@@ -154,7 +154,10 @@ def test_forget_moves_signals_out_of_every_store_and_undo_returns_them(env):
     undone = _undo(env, res['forget_id'])
     assert undone['signals_restored'] == 4
     restored = json.loads(_stats_text())['signals']
-    assert sorted(map(json.dumps, restored)) == sorted(map(json.dumps, hot_before))
+    # The other session's signal gained its transcript id at the restore
+    # above (`csids`, stamped from its row); nothing else differs.
+    core = conversation_forget_signals._core
+    assert sorted(json.dumps(core(s)) for s in restored) == sorted(map(json.dumps, hot_before))
     assert json.loads(_stats_text(d._GLOBAL_SUPPRESSION_PID))['signals'] == global_before
     assert cold_ours in cold.read_text(encoding='utf-8')
 
@@ -449,13 +452,19 @@ def test_reapply_without_rows_works_from_the_tombstone_alone(env):
     assert later in log.read_text(encoding='utf-8')
 
 
-def test_r8_forget_without_rows_removes_the_lines_its_transcript_titles(env):
+def test_r8_forget_without_rows_lists_the_lines_its_transcript_titles(env):
     """ADAPTED: in the probe's fixture the row's task ('Tune the osprey
     cache') is not the transcript's first turn ('tune the osprey cache
     please') and the watermark names no transcript, which no real session
     produces: a session's task IS its first turn, and a watermark records
-    its transcript path. With that fixed, a chat with no row is forgotten by
-    what its transcript and watermark say."""
+    its transcript path.
+
+    ADAPTED AGAIN after the third review (Dave: delete only by exact
+    identity). With no row, a title is all that links a session-log line to
+    this chat, and a title removes nothing: the lines are listed for a
+    person (tests/test_off_record_third_review.py confirms them one by
+    one). What an id names still goes: the watermark, the note, the search
+    rows."""
     import mc.memory as m
     _transcript(env.tdir, TARGET, [
         ('user', '[Now 2026-12-01 09:00 PST] Tune the osprey cache'),
@@ -470,20 +479,22 @@ def test_r8_forget_without_rows_removes_the_lines_its_transcript_titles(env):
 
     out = _forget(env)
 
-    assert out['log_match'] == 'transcript'
+    assert out['log_match'] == 'unmatched'
     manifest = conversation_forget._load_manifest('forgetp', out['forget_id'])[1]
     assert sorted(manifest['ids']) == sorted([TARGET, 'mcsess-target'])   # the watermark linked them
     assert manifest['titled_by'] == 'transcript'
     log = log_path.read_text(encoding='utf-8')
-    assert 'osprey cache tuned' not in log and 'second osprey entry' not in log
+    assert 'osprey cache tuned' in log and 'second osprey entry' in log
     assert 'clayrune:wm:mcsess-target' not in log
     assert 'wren work finished' in log and 'heron migration planned' in log
     archive = m._get_archive_path(env.project).read_text(encoding='utf-8')
-    assert 'an older osprey line already archived' not in archive
-    assert 'two months earlier, not this chat' in archive
+    assert 'an older osprey line already archived' in archive
+    assert sorted(c['line'].split(' — ')[1] for c in out['log_candidates']) == [
+        'an older osprey line already archived', 'osprey cache tuned to 40ms',
+        'second osprey entry']
     assert out['notes_moved'] == ['discovery_osprey_cache.md']
     assert out['fts_rows_removed'] > 0 and env.fts.cold_search(env.project, 'osprey') == []
-    assert out['log_lines_removed'] == 4            # two log lines, the watermark, one archive line
+    assert out['log_lines_removed'] == 1            # the watermark, by the id in it
 
 
 def test_r8_as_written_the_result_says_the_lines_could_not_be_matched(env):

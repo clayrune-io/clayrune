@@ -116,14 +116,22 @@ def id_off_record(session_id, registry=_UNSET) -> bool:
     return bool(session_id) and session_id in reg
 
 
+def _signal_ids(signal) -> list:
+    more = signal.get('csids')
+    named = [signal.get('sid'), signal.get('csid')]
+    named.extend(more if isinstance(more, (list, tuple)) else ())
+    return [i for i in named if isinstance(i, str) and i]
+
+
 def signal_off_record(signal, registry=_UNSET) -> bool:
     """The memory gate for one Distiller signal: `sid` is the Clayrune session
-    it came from, `csid` the transcript (signals stored before 2026-12-01
-    carry `sid` only). Fails closed."""
+    it came from, `csid` the transcript, `csids` every other id of that
+    session (signals stored before 2026-12-01 carry `sid` only until a server
+    start stamps them, mc/conversation_forget_signals.py). Fails closed."""
     reg = snapshot() if registry is _UNSET else registry
     if reg is None or not isinstance(signal, dict):
         return True
-    return any(i in reg for i in (signal.get('sid'), signal.get('csid')) if i)
+    return any(i in reg for i in _signal_ids(signal))
 
 
 def on_record_signals(signals, registry=_UNSET) -> list:

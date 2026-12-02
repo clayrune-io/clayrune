@@ -29,6 +29,12 @@
   - **A registry file removed under a running server** is answered from what the process last read and written back, so transcript readers are not open until the next start.
   - Re-applied forgets count each removed line once.
   - New: `mc/conversation_forget_signals.py`, `mc/conversation_forget_titles.py`, `tests/test_off_record_rereview.py`.
+- Third-review fixes (on `ebea7f1f`). One rule now holds everywhere in Forget and its re-apply: **delete only by exact identity, never by resemblance.**
+  - **A restart no longer removes memory of chats nobody forgot.** The re-apply at every server start matched session-log lines by the titles and dates its record held, and index pointers by note filename. Titles recur, and the agent-log rows that told two same-titled chats apart age out; a later chat with the same title, a line the forget had flagged and left, or a new note under a moved note's name lost memory at a routine restart. The forget record now holds a fingerprint (SHA-256, kind, file) of every line, pointer and note it removed, and a re-apply removes only what an id or a fingerprint names. A recorded pointer is replayed only while the note it linked to is absent.
+  - **A chat with no agent-log row: a title removes nothing.** Lines that carry its transcript's title are listed in the dialog as "Unmatched, needs a person" (`log_candidates`), each with its own **Remove** button (`POST .../conversations/forgotten/<forget_id>/confirm-line`, human-only). A confirmed line is fingerprinted like any other, so Undo puts it back and a restore cannot bring it back. `log_match` is now `rows` or `unmatched`. With its row, a Forget still removes the lines that row titles; that is the one place a title selects a removal.
+  - **Signals stored with a session id only.** Every server start copies each session's transcript ids from its agent-log rows onto the Distiller's stored signals (`csids`), while the rows are still in the capped log, so a later Forget that knows only the transcript id finds them. A signal whose row was already gone cannot be tied to any transcript; a row-less Forget reports how many there are (`signals_unchecked`) instead of guessing.
+  - **Forget records written before this change** hold no fingerprints. They are re-applied by id only (marks, search rows, watermarks, notes, signals, artifacts); what that skips is logged once per record.
+  - New: `mc/conversation_forget_exact.py`, `tests/test_off_record_third_review.py`.
 
 ## [2026-12-01] - Browser pane controls for manual chats
 

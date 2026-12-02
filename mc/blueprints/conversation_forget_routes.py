@@ -159,6 +159,33 @@ def conversation_forget_undo(project_id, forget_id):
     return jsonify({'ok': True, **result})
 
 
+@bp.route('/api/project/<project_id>/conversations/forgotten/<forget_id>/confirm-line',
+          methods=['POST'])
+@human_only("remove a memory line a forget could only match by its title")
+def conversation_forget_confirm_line(project_id, forget_id):
+    """A forget lists lines that only a title links to the conversation and
+    removes none of them. This is the person saying "that one is its"."""
+    if _load_project is None:
+        return jsonify({'error': 'not_wired'}), 503
+    project = _load_project(project_id)
+    if not project:
+        return jsonify({'error': 'project_not_found'}), 404
+    data = request.get_json(silent=True) or {}
+    file, sha256 = str(data.get('file') or ''), str(data.get('sha256') or '')
+    if not file or not sha256:
+        return jsonify({'error': 'line_required',
+                        'message': 'Send {"file": ..., "sha256": ...} of a listed line.'}), 400
+    try:
+        result = _forget.confirm_candidate(project, forget_id, file, sha256)
+    except _forget.ForgetError as e:
+        return jsonify({'error': 'confirm_failed', 'message': str(e)}), 409
+    except Exception as e:
+        _log(f'[forget] confirm line {project_id}/{forget_id} failed: {e}')
+        return jsonify({'error': 'confirm_failed', 'message': str(e)}), 500
+    _log(f'[forget] {project_id}: a person confirmed one line of {forget_id} ({file})')
+    return jsonify({'ok': True, **result})
+
+
 @bp.route('/api/project/<project_id>/conversation/<conversation_id>/keep-on-record',
           methods=['POST'])
 @human_only('put an off-the-record conversation on the record')

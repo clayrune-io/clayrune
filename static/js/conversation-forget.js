@@ -59,16 +59,30 @@ function _list(title, items) {
     items.map(i => `<li>${_esc(i)}</li>`).join('')}</ul></div>`;
 }
 
+// Lines a forget could only match by their title. It removed none of them:
+// each one goes only when a person says it is this conversation's.
+function _candidatesHTML(res) {
+  const items = res.log_candidates || [];
+  if (!items.length || !res.forget_id) return '';
+  return `<div class="convmem-list convmem-candidates"><div class="convmem-list-title">Unmatched, needs a person: these memory lines have this conversation's title. None was removed. Remove a line only if it came from this conversation</div><ul>${
+    items.map(c => `<li><span dir="auto">${_esc(c.line)}</span><button class="convmem-btn convmem-mini" onclick="convMemoryConfirmLine('${_attr(res.forget_id)}','${_attr(c.file)}','${_attr(c.sha256)}')">Remove</button></li>`).join('')}</ul></div>`;
+}
+
 function _resultHTML(res) {
   const moved = res.notes_moved || [];
   const mixed = (res.mixed_notes || []).map(n => n.file);
   const flagged = (res.flagged_log_lines || []).map(l => l.line);
   const artifacts = res.artifacts_moved || [];
   const promoted = res.promoted_review || [];
-  // No agent-log row was left for this chat and no memory line carried the
-  // title its transcript gave: say so instead of showing a bare "0 removed".
+  // No agent-log row was left for this chat, so no session-log line can be
+  // shown to be its own: say so instead of showing a bare "0 removed".
   const unmatched = res.log_match === 'unmatched'
-    ? '<p class="convmem-warn">This conversation is too old to have a row in the agent log, so its session-log lines could not be matched by title. If memory holds lines from it, they are still there. Search rows and notes are matched by id and were handled.</p>'
+    ? `<p class="convmem-warn">This conversation is too old to have a row in the agent log, so its session-log lines could not be matched to it. ${
+        (res.log_candidates || []).length ? 'The lines that carry its title are listed below and are still in memory.'
+          : 'No memory line carries its title.'} Search rows and notes are matched by id and were handled.</p>`
+    : '';
+  const unchecked = res.signals_unchecked
+    ? `<p class="convmem-warn">${res.signals_unchecked} stored learning signal${res.signals_unchecked === 1 ? '' : 's'} carry no conversation id, so ${res.signals_unchecked === 1 ? 'it' : 'they'} could not be checked against this chat.</p>`
     : '';
   const signalsWarn = res.signals_error
     ? '<p class="convmem-warn">The learning signals taken from this conversation could not be moved. They are still ignored while it is forgotten.</p>'
@@ -83,7 +97,8 @@ function _resultHTML(res) {
     `${res.signals_removed} learning signal${res.signals_removed === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
   return `<p class="convmem-lead">Forgotten. Memory will not read this conversation again.</p>
     <p class="convmem-counts">${counts}</p>
-    ${unmatched}${signalsWarn}
+    ${unmatched}${signalsWarn}${unchecked}
+    ${_candidatesHTML(res)}
     ${_list('Notes moved to the archive', moved)}
     ${_list('Explorations and proposed skills built from it, moved to the archive', artifacts)}
     ${_list('Review manually: installed skills that were built from this conversation. They were not changed', promoted)}
@@ -103,6 +118,7 @@ function _stateHTML(st) {
       <p class="convmem-note">Undo puts back the ${(f.notes_moved || []).length} note${
         (f.notes_moved || []).length === 1 ? '' : 's'} and ${f.log_lines_removed || 0} session-log line${
         f.log_lines_removed === 1 ? '' : 's'} that were pulled, and lets memory read the chat again.</p>
+      ${_candidatesHTML(f)}
       <div class="convmem-actions">
         <button class="convmem-btn" onclick="closeConvMemory()">Close</button>
         <button class="convmem-btn convmem-primary" onclick="convMemoryUndo('${_esc(f.forget_id)}')">Undo forget</button>
@@ -200,6 +216,17 @@ async function convMemoryUndo(forgetId) {
   } catch (e) { _shell(_errorHTML(e)); }
 }
 
+async function convMemoryConfirmLine(forgetId, file, sha256) {
+  if (!_open) return;
+  const { projectId } = _open;
+  _shell('<p class="convmem-note">Removing that line&hellip;</p>');
+  try {
+    const res = await _call(`/api/project/${encodeURIComponent(projectId)}/conversations/forgotten/${
+      encodeURIComponent(forgetId)}/confirm-line`, 'POST', { file, sha256 });
+    _shell(_resultHTML(res));
+  } catch (e) { _shell(_errorHTML(e)); }
+}
+
 async function convMemoryKeep() {
   if (!_open) return;
   const { projectId, id } = _open;
@@ -227,3 +254,4 @@ window.convMemoryAskForget = convMemoryAskForget;
 window.convMemoryForget = convMemoryForget;
 window.convMemoryUndo = convMemoryUndo;
 window.convMemoryKeep = convMemoryKeep;
+window.convMemoryConfirmLine = convMemoryConfirmLine;

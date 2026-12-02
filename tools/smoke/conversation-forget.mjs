@@ -15,6 +15,9 @@
  *  5. Escape closes the dialog and not the project modal under it.
  *  6. An off-the-record chat offers "Keep on the record"; a live one has the
  *     button disabled.
+ *  7. A chat with no agent-log row: the lines that only its title matches
+ *     are LISTED, each with its own Remove button, and a click posts that
+ *     one line (file + sha256) to /confirm-line. Nothing else is posted.
  *
  * Real index.html + real static/js|css served verbatim, the API mocked, no
  * server and no network (same harness as conversation-persona-filter.mjs).
@@ -69,6 +72,13 @@ const FORGET_RESULT = {
   signals_removed: 2, signals_error: '', log_match: 'rows',
 };
 
+const CANDIDATES = [
+  { file: 'SESSION_LOG.md', sha256: 'a'.repeat(64),
+    line: '- [2026-12-01] **Tune the osprey cache** — osprey cache tuned to 40ms' },
+  { file: 'SESSION_LOG.md', sha256: 'b'.repeat(64),
+    line: '- [2026-11-30] **Tune the osprey cache** — the run of the day before' },
+];
+
 const ok = (m) => console.log('  ✓ ' + m);
 let bad = 0;
 const fail = (m) => { console.error('  ✗ ' + m); bad++; };
@@ -115,6 +125,13 @@ try {
       return json({ ok: true, ids_unmarked: [id], rows_changed: 1, index_files_released: 1,
                     message: 'On the record. Memory reads it at the next server start; search picks it up at the next index build.' });
     }
+    if (path === `/api/project/${PID}/conversations/forgotten/${FORGET_RESULT.forget_id}/confirm-line`) {
+      let body = null;
+      try { body = req.postDataJSON(); } catch (_) { body = null; }
+      calls.push({ method: req.method(), path, body });
+      return json({ ...FORGET_RESULT, ...forgetVariant, log_lines_removed: 1,
+                    log_candidates: CANDIDATES.filter(c => c.sha256 !== (body || {}).sha256) });
+    }
     if (path === `/api/project/${PID}/conversations/forgotten/${FORGET_RESULT.forget_id}/undo`) {
       calls.push({ method: req.method(), path, body: null });
       return json({ ok: true, notes_restored: ['discovery_osprey_cache.md'],
@@ -129,7 +146,7 @@ try {
         'uncaught page error during boot: ' + pageErrors.join(' | '));
 
   const bridged = await page.evaluate(() => ['convOffRecordTagHTML', 'convMemoryBtnHTML', 'openConvMemory',
-    'convMemoryAskForget', 'convMemoryForget', 'convMemoryUndo', 'convMemoryKeep']
+    'convMemoryAskForget', 'convMemoryForget', 'convMemoryUndo', 'convMemoryKeep', 'convMemoryConfirmLine']
     .filter(n => typeof window[n] !== 'function'));
   check(bridged.length === 0, 'conversation-forget.js loaded and bridged',
         'missing bridges: ' + bridged.join(', '));
@@ -206,7 +223,8 @@ try {
         'Escape also closed the project modal underneath the dialog');
 
   // ── 5. A chat with no agent-log row left: the result says its lines were not matched ─
-  forgetVariant = { log_match: 'unmatched', log_lines_removed: 0, signals_removed: 0 };
+  forgetVariant = { log_match: 'unmatched', log_lines_removed: 0, signals_removed: 0,
+                    signals_unchecked: 3, log_candidates: CANDIDATES };
   await page.click('.conv-row[data-csid="csid-normal"] .conv-memory-btn');
   await page.waitForSelector('.convmem-dialog .convmem-choice', { timeout: 5000 });
   await page.click('.convmem-dialog .convmem-danger');
@@ -218,10 +236,38 @@ try {
   const unmatched = await page.evaluate(() => ({
     warn: document.querySelector('.convmem-body .convmem-warn')?.textContent || '',
     body: document.querySelector('.convmem-body').textContent }));
-  check(/could not be matched by title/.test(unmatched.warn) && /0 session-log lines removed/.test(unmatched.body)
-        && !/learning signal/.test(unmatched.body),
+  check(/could not be matched to it/.test(unmatched.warn) && /0 session-log lines removed/.test(unmatched.body)
+        && !/learning signals? moved out/.test(unmatched.body),
         'no agent-log row: the result warns that its session-log lines could not be matched',
         'result: ' + JSON.stringify(unmatched).replace(/\s+/g, ' '));
+  check(/3 stored learning signals carry no conversation id/.test(unmatched.body),
+        'the result says how many learning signals could not be checked',
+        'result: ' + unmatched.body.replace(/\s+/g, ' '));
+
+  // ── 7. The title-only lines are listed; one click removes one line ───────
+  const listed = await page.evaluate(() => ({
+    title: document.querySelector('.convmem-candidates .convmem-list-title')?.textContent || '',
+    lines: [...document.querySelectorAll('.convmem-candidates li span')].map(s => s.textContent),
+    buttons: document.querySelectorAll('.convmem-candidates li button').length }));
+  check(/^Unmatched, needs a person/.test(listed.title) && listed.lines.length === 2 && listed.buttons === 2
+        && listed.lines[1].includes('the run of the day before'),
+        'the lines only its title matches are listed, each with its own Remove button',
+        'candidates: ' + JSON.stringify(listed));
+  const postsBefore = calls.filter(c => c.method === 'POST').length;
+  await page.click('.convmem-candidates li:first-child button');
+  await page.waitForFunction(() => document.querySelectorAll('.convmem-candidates li').length === 1,
+                             null, { timeout: 5000 });
+  const confirms = calls.filter(c => c.path.endsWith('/confirm-line'));
+  check(confirms.length === 1 && confirms[0].method === 'POST'
+        && confirms[0].body.file === 'SESSION_LOG.md' && confirms[0].body.sha256 === 'a'.repeat(64)
+        && calls.filter(c => c.method === 'POST').length === postsBefore + 1,
+        'Remove posted that one line (file + sha256) to /confirm-line, and nothing else',
+        'calls: ' + JSON.stringify(confirms));
+  const afterConfirm = await page.evaluate(() => document.querySelector('.convmem-body').textContent);
+  check(/1 session-log line removed/.test(afterConfirm) && afterConfirm.includes('the run of the day before')
+        && !afterConfirm.includes('osprey cache tuned to 40ms'),
+        'after the click the count is 1 and the other line is still listed, not removed',
+        'result: ' + afterConfirm.replace(/\s+/g, ' '));
   forgetVariant = {};
   await page.keyboard.press('Escape');
 

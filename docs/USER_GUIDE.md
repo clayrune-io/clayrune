@@ -565,10 +565,18 @@ written, and installed skills that were built from the chat (**Review
 manually**; Forget never changes a skill you installed).
 
 Session-log lines carry a title and a date, not a chat id. For a recent
-chat Clayrune matches them through the agent log. For an older chat, whose
-agent-log entry has aged out, it uses the chat's own first message as the
-title. If no line matches, the dialog says the lines could not be matched;
-the search rows and notes are found by id and are still handled.
+chat Clayrune matches them through the chat's own entry in the agent log.
+For an older chat, whose agent-log entry has aged out, a title is all that
+is left, and a title is not proof: another chat can have the same one. So
+Forget removes none of those lines. It lists the ones that carry the
+chat's title under **Unmatched, needs a person**, each with a **Remove**
+button. Remove a line only if it came from this chat. The list stays in
+the chat's memory dialog, so you can come back to it. The search rows and
+notes are found by id and are handled either way.
+
+If the dialog says some learning signals could not be checked, those are
+older signals stored without a conversation id. Clayrune cannot tell which
+chat they came from, so it leaves them.
 
 Nothing is deleted. The chat stays in your list and its transcript is not
 touched. **Undo forget** (in the same dialog, at any later time) puts the
@@ -581,7 +589,10 @@ A forget survives a restore. If you restore a backup or roll a project
 back to a point from before the forget, Clayrune applies the forget again
 straight away. It also re-applies every forget each time the server
 starts, which covers a restore done from the command line or by copying
-files while Clayrune was stopped.
+files while Clayrune was stopped. Applying a forget again removes exactly
+what it removed the first time, recognised by a fingerprint of each line
+and note. It never goes by a title or a file name, so a later chat with
+the same title keeps its memory.
 
 The archive (`~/.clayrune/forgotten/`) is not part of a backup. On a
 machine rebuilt from a backup a forgotten chat stays off the record, but
