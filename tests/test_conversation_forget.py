@@ -68,6 +68,12 @@ def env(tmp_data_dir, tmp_path, monkeypatch):
     import mc.memory as m
     monkeypatch.setattr(m, 'CLAUDE_HOME', fake_home)
     monkeypatch.setattr(agent_runtime, '_CLAUDE_HOME', fake_home)
+    # Forget moves Distiller artifacts and lists promoted skills: keep both
+    # away from the real data/skills and ~/.claude/skills.
+    import mc.distiller as _d
+    import mc.skills as _sk
+    monkeypatch.setattr(_d, '_skills_root', tmp_path / 'skills_root')
+    monkeypatch.setattr(_sk, 'GLOBAL_SKILLS_DIR', tmp_path / 'home_skills')
     # The routes are human-only (browser Origin + OS attribution to a managed
     # agent). pytest itself runs under an agent here, so pin attribution to
     # "not a managed agent": UI = a person, no Origin = an agent's curl.
@@ -137,7 +143,14 @@ def _snapshot(env):
 
 def _forget(env):
     return conversation_forget.forget(env.project, TARGET,
-                                      rows=env.srv._load_agent_log('forgetp'))
+                                      rows=env.srv._load_agent_log('forgetp'),
+                                      update_agent_log=env.srv._bp_agent._update_agent_log)
+
+
+def _undo(env, forget_id, live=()):
+    return conversation_forget.undo(env.project, forget_id, data_dir=env.srv.DATA_DIR,
+                                    rows=env.srv._load_agent_log('forgetp'), live_sessions=live,
+                                    update_agent_log=env.srv._bp_agent._update_agent_log)
 
 
 def test_forget_marks_purges_and_moves_only_what_is_this_chats(env):
@@ -195,9 +208,12 @@ def test_undo_restores_every_byte_and_unmarks(env):
     res = _forget(env)
     assert _snapshot(env) != before
 
-    out = conversation_forget.undo(env.project, res['forget_id'], data_dir=env.srv.DATA_DIR)
+    assert all(r.get('off_record') for r in env.srv._load_agent_log('forgetp')
+               if r['session_id'] == 'mcsess-target')   # the rows say it themselves
+    out = _undo(env, res['forget_id'])
 
     assert _snapshot(env) == before                 # byte-for-byte, every file
+    assert not any(r.get('off_record') for r in env.srv._load_agent_log('forgetp'))
     assert out['notes_restored'] == ['discovery_osprey_cache.md']
     assert out['files_merged'] == [] and out['note_conflicts'] == []
     assert not agent_runtime.is_transcript_incognito(TARGET)
@@ -213,7 +229,8 @@ def test_undo_keeps_a_mark_the_forget_did_not_make(env):
     off the record: Undo removes only the marks Forget itself added."""
     off_record.mark([TARGET])
     res = _forget(env)
-    conversation_forget.undo(env.project, res['forget_id'], data_dir=env.srv.DATA_DIR)
+    out = _undo(env, res['forget_id'])
+    assert out['still_off_record'] is True
     assert agent_runtime.is_transcript_incognito(TARGET)
     assert not agent_runtime.is_transcript_incognito('mcsess-target')
 
@@ -276,7 +293,7 @@ def test_route_forget_needs_confirm_then_lists_what_was_pulled(env):
     assert env.client.post(url, json={'confirm': True}, headers=UI).status_code == 409   # already forgotten
 
     listed = {c['claude_session_id']: c for c in
-              env.client.get('/api/project/forgetp/conversations?limit=20').get_json()}
+              env.client.get('/api/project/forgetp/conversations?limit=20', headers=UI).get_json()}
     assert listed[TARGET]['off_record'] is True      # still in the list, badged
     assert listed[OTHER]['off_record'] is False
 

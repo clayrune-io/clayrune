@@ -1772,6 +1772,12 @@ def _startup_memory_maintenance():
     reconcile unscribed sessions (order matters — reconcile needs the
     synthesized orphan rows backfill creates). Off the app.run() path."""
     try:
+        # First: a lost off-the-record registry is rebuilt from the rows and
+        # forget records before anything below reads a transcript.
+        _off_record_repair.rebuild_marks()
+    except Exception as e:
+        _log(f"[off-record] startup repair failed: {e}")
+    try:
         _migrate_agent_log_provider_field()
     except Exception as e:
         _log(f"[provider-migrate] failed: {e}")
@@ -2337,6 +2343,13 @@ _bp_conversation_forget.wire(
     data_dir=DATA_DIR,
 )
 app.register_blueprint(_bp_conversation_forget.bp)
+# The registry is rebuilt at startup and after a restore (mc/off_record_repair.py).
+from mc import off_record_repair as _off_record_repair  # noqa: E402
+_off_record_repair.wire(
+    load_projects_fn=_bp_projects.load_projects,
+    load_agent_log_fn=_bp_agent._load_agent_log,
+    update_agent_log_fn=_bp_agent._update_agent_log,
+)
 
 
 # ── The Desk (docs/THE_DESK_SPEC.md) ─────────────────────────────────────────

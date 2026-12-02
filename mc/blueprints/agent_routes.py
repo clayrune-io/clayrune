@@ -56,6 +56,7 @@ from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc import empty_turn as _empty_turn
 from mc import off_record as _off_record  # which conversations memory may never ingest
+from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
@@ -8924,8 +8925,9 @@ def _note_claude_sid(session, sid):
                 history=_session_transcript_history(session))
     elif not session.get('housekeeping'):
         # A forgotten ordinary chat that is resumed and rolls onto a new
-        # transcript keeps that transcript out of memory too.
-        _off_record.note_session_ids(session)
+        # transcript keeps that transcript out of memory too. The agent log
+        # is the second owner when the registry cannot answer.
+        _off_record.note_session_ids(session, _load_agent_log)
     if session.get('incognito') or session.get('housekeeping'):
         return
     pid = session.get('project_id')
@@ -10646,6 +10648,9 @@ def _log_agent_completion_body(session):
             # New standalone/housekeeping history has no destination to own.
             # Give the inserted row its identity; never adopt an existing row.
             entry.update(_delivery_attempt.pending_fields(session))
+        # A forgotten chat that was resumed: its new row carries the
+        # off-the-record marker too (mc/off_record.py, the second owner).
+        _off_record.stamp_row(entry, session, log)
         log.insert(0, entry)
         return True
     if _done_row is not None:
@@ -12819,7 +12824,11 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # sent: the durable row/registry decides, not a client-held flag.
     if resume_id and not incognito:
         try:
-            if _off_record.resume_keeps_incognito(resume_id, _load_agent_log(project_id)):
+            _resume_rows = _load_agent_log(project_id)
+            # A marked row re-marks its ids: the registry may have gone
+            # missing since this chat was forgotten.
+            _off_record.heal_from_rows(resume_id, _resume_rows)
+            if _off_record.resume_keeps_incognito(resume_id, _resume_rows):
                 incognito = True
         except Exception as e:
             _log(f'[off-record] resume check failed for {project_id}, starting incognito: {e}')
@@ -16936,6 +16945,12 @@ def get_agent_log(project_id):
             # first turn, so at least strip what MC injected into it.
             entry['first_user'] = entry['last_user'] = _agent_runtime.strip_injected_preamble(
                 entry.get('task') or '')[:300]
+    # Off-the-record rows go out whole to the human dashboard only. Any other
+    # caller (an agent's curl; the mc-project-status skill reads this route)
+    # gets their ids and status with no task or reply text: that text would
+    # enter an on-record transcript and be scribed from there.
+    if not _human_only_gate.is_human_reader():
+        log = _off_record.agent_view(log)
     return jsonify(log)
 
 
@@ -18507,6 +18522,10 @@ def get_project_conversations(project_id):
         out.sort(key=lambda r: r['mtime'], reverse=True)
     # Badge only: off-the-record chats are listed here and nowhere memory reads.
     _off_record.annotate(out, _full_log)
+    # ... and listed for a person only: these rows carry the chat's first and
+    # last messages, so an agent caller gets the list without them.
+    if not _human_only_gate.is_human_reader():
+        out = _off_record.agent_listing(out, _full_log)
     return jsonify(out)
 
 

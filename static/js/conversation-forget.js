@@ -63,14 +63,19 @@ function _resultHTML(res) {
   const moved = res.notes_moved || [];
   const mixed = (res.mixed_notes || []).map(n => n.file);
   const flagged = (res.flagged_log_lines || []).map(l => l.line);
+  const artifacts = res.artifacts_moved || [];
+  const promoted = res.promoted_review || [];
   const counts = [
     `${res.log_lines_removed || 0} session-log line${res.log_lines_removed === 1 ? '' : 's'} removed`,
     `${res.fts_rows_removed || 0} search row${res.fts_rows_removed === 1 ? '' : 's'} removed`,
     `${moved.length} note${moved.length === 1 ? '' : 's'} moved out of memory`,
-  ].join(' &middot; ');
+  ].concat(artifacts.length ? [
+    `${artifacts.length} learned item${artifacts.length === 1 ? '' : 's'} moved out`] : []).join(' &middot; ');
   return `<p class="convmem-lead">Forgotten. Memory will not read this conversation again.</p>
     <p class="convmem-counts">${counts}</p>
     ${_list('Notes moved to the archive', moved)}
+    ${_list('Explorations and proposed skills built from it, moved to the archive', artifacts)}
+    ${_list('Review manually: installed skills that were built from this conversation. They were not changed', promoted)}
     ${_list('Left in place: these notes also come from other conversations', mixed)}
     ${_list('Left in place: another conversation with the same title could have written these log lines', flagged)}
     <div class="convmem-actions">
@@ -170,11 +175,15 @@ async function convMemoryUndo(forgetId) {
     const res = await _call(`/api/project/${encodeURIComponent(projectId)}/conversations/forgotten/${
       encodeURIComponent(forgetId)}/undo`, 'POST', {});
     const conflicts = res.note_conflicts || [];
-    _shell(`<p class="convmem-lead">Restored. Memory can read this conversation again.</p>
+    const lead = res.still_off_record
+      ? 'Restored. This conversation is still off the record, as it was before the forget.'
+      : 'Restored. Memory can read this conversation again.';
+    _shell(`<p class="convmem-lead">${lead}</p>
       <p class="convmem-counts">${(res.notes_restored || []).length} note${
         (res.notes_restored || []).length === 1 ? '' : 's'} put back &middot; ${
         (res.files_restored || []).length} memory file${(res.files_restored || []).length === 1 ? '' : 's'} restored</p>
       ${_list('Not restored: a newer note now has this name (the old one is still in the archive)', conflicts)}
+      ${_list('Not restored: these learned items exist again at their old place', res.artifact_conflicts || [])}
       <div class="convmem-actions"><button class="convmem-btn convmem-primary" onclick="closeConvMemory()">Done</button></div>`);
     _refresh(projectId);
   } catch (e) { _shell(_errorHTML(e)); }

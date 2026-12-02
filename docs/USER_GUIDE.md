@@ -528,7 +528,14 @@ Incognito agent and of the **Incognito** toggle on any project's chat.
 - **Memory never reads it.** It is not summarized into the session log,
   not searched, not used to write notes or skills, and not named in
   another chat's context.
+- **Other agents do not see it.** A running off-the-record chat is left
+  out of the "sibling activity" list other agents get, and an agent that
+  reads the agent log or the conversation list over the API gets no task
+  or reply text for it. Only the dashboard shows it in full.
 - **Resuming keeps it off the record**, including after a server restart.
+- **A backup or restore keeps it off the record.** Backups carry the list
+  of off-the-record chats, and restoring an older backup adds to that list
+  and never shortens it.
 - **Keep on the record**: open the `⋯` button on the chat row and choose
   **Keep**. Memory then treats it like any other chat, starting at the next
   server start. Stop the chat first if it is still running.
@@ -539,24 +546,32 @@ Incognito agent and of the **Incognito** toggle on any project's chat.
 Any chat, incognito or not, can be taken out of memory. Open the `⋯`
 button on its row, choose **Forget**, and confirm.
 
-Forget does four things:
+Forget does five things:
 
 1. Marks the chat off the record, so memory does not read it again.
-2. Removes its rows from memory search.
+2. Removes its rows from memory search, including its subagents' rows.
 3. Removes the session-log lines it wrote.
 4. Moves the notes written only from that chat out of the memory folder
    into an archive (`~/.clayrune/forgotten/`).
+5. Moves the explorations and proposed skills that were built from it
+   into the same archive.
 
-The dialog then lists what was moved. Two things are left in place and
-listed for you to judge: notes that also draw on other conversations, and
-log lines that another chat with the same title on the same day could
-have written.
+The dialog then lists what was moved. Three things are left in place and
+listed for you to judge: notes that also draw on other conversations, log
+lines that another chat with the same title on the same day could have
+written, and installed skills that were built from the chat (**Review
+manually**; Forget never changes a skill you installed).
 
 Nothing is deleted. The chat stays in your list and its transcript is not
 touched. **Undo forget** (in the same dialog, at any later time) puts the
-notes and log lines back and lets memory read the chat again. If a newer
-note has taken a moved note's name, the old one stays in the archive and
-the dialog says so.
+notes, log lines and learned items back and lets memory read the chat
+again. A chat that was already off the record before you forgot it stays
+off the record after the undo. If a newer note has taken a moved note's
+name, the old one stays in the archive and the dialog says so.
+
+A forget survives a restore. If you restore a backup or roll a project
+back to a point from before the forget, Clayrune applies the forget again
+straight away.
 
 Forget, Undo forget and Keep on the record work only from the dashboard.
 An agent cannot call them.

@@ -179,12 +179,14 @@ def _index_transcript_file(conn: sqlite3.Connection, path: Path) -> Optional[int
         return None
     session_id = path.stem
     # F7: an incognito transcript must never enter the cold search index —
-    # `_agent_runtime.is_transcript_incognito` fails closed (an unreadable
+    # `_off_record.path_off_record` fails closed (an unreadable
     # registry answers True), so an indexing failure here can only ever be
     # "indexed too little," never "leaked an incognito chat." Any rows a
     # PRIOR build already wrote for this file (before the marker existed, or
     # before this check shipped) are purged rather than left stale.
-    if _agent_runtime.is_transcript_incognito(session_id):
+    # A subagent transcript (`<parent>/subagents/agent-<id>.jsonl`) is gated
+    # on its PARENT's id as well: its own stem is never in the registry.
+    if _off_record.path_off_record(path):
         # Already purged at this fingerprint (recorded with zero rows): there
         # is nothing to delete and nothing new to record. A file indexed
         # BEFORE it was marked has rows > 0, so it still takes the purge.

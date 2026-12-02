@@ -18,7 +18,19 @@ id, the provider's own id) is marked there.
 Every memory reader asks this module, never the in-memory flag alone. All
 answers FAIL CLOSED: an unreadable registry means "off the record", so the
 worst outcome of a damaged file is that memory learns too little.
+
+A MISSING registry is not unreadable: a fresh install has none, so it cannot
+mean "everything is off the record". That leaves one hole (the file is
+deleted, or a backup is restored over a machine that never had it), and it
+is closed by a second durable owner: every off-the-record agent-log row
+carries its own marker (`incognito: True` for an incognito chat,
+`off_record: True` for a forgotten one), and every gate here ORs the row's
+marker with the registry. The registry is rebuilt from those rows and from
+the forget records at startup and after a restore (mc/off_record_repair.py).
+It never shrinks except through "Keep on the record" / "Undo forget".
 """
+
+from pathlib import Path
 
 from mc import agent_runtime as _agent_runtime
 from mc.core import _log, now_iso
@@ -28,6 +40,28 @@ _UNSET = object()
 # Fields that name a conversation on an agent-log row or a live session dict.
 _ID_FIELDS = ('session_id', 'claude_session_id', 'provider_session_id')
 _ID_LIST_FIELDS = ('claude_session_ids', '_claude_transcript_history')
+
+# The marker a forgotten conversation's agent-log rows (and its live session
+# dict) carry. An incognito row carries `incognito: True` instead; both count.
+ROW_MARKER = 'off_record'
+
+# What an agent caller may see of an off-the-record row (`agent_view`): ids,
+# status and timing only. A whitelist, so a text field added to rows later
+# is withheld by default.
+_AGENT_VISIBLE_FIELDS = (
+    'ts', 'status', 'session_id', 'claude_session_id', 'claude_session_ids',
+    'provider_session_id', 'started_at', 'provider', 'trigger_type',
+    'incognito', ROW_MARKER, 'ts_relative', 'started_relative')
+
+
+def registry_path() -> Path:
+    """Where the registry lives (backups copy it; a restore merges into it)."""
+    return _agent_runtime._incognito_registry_path()
+
+
+def has_own_marker(obj) -> bool:
+    """True when the row/session says so itself, whatever the registry says."""
+    return isinstance(obj, dict) and bool(obj.get('incognito') or obj.get(ROW_MARKER))
 
 
 def snapshot():
@@ -62,8 +96,11 @@ def is_marked(obj, registry=_UNSET) -> bool:
 
 
 def is_off_record(obj, registry=_UNSET) -> bool:
-    """The memory gate for a row or a session dict. Fails closed."""
-    if isinstance(obj, dict) and obj.get('incognito'):
+    """The memory gate for a row or a session dict. Fails closed.
+
+    The row's own marker is checked first, so a marked row stays off the
+    record when the registry file is missing."""
+    if has_own_marker(obj):
         return True
     reg = snapshot() if registry is _UNSET else registry
     if reg is None:
@@ -104,14 +141,179 @@ def unmark(ids) -> list:
         _agent_runtime._incognito_registry_path(), ids)
 
 
-def note_session_ids(session) -> None:
+def note_session_ids(session, load_rows=None) -> None:
     """A session learned a new id (a transcript id on INIT or rollover).
     If the conversation is off the record, the new id is too. A normal chat
-    that was forgotten and later resumed keeps its marks this way."""
+    that was forgotten and later resumed keeps its marks this way.
+
+    `load_rows(project_id)` returns the project's agent log. It is the second
+    owner: when the registry has no mark for this session (it is unreadable,
+    missing, or lost the mark), a marked row that shares an id decides. With
+    the registry unreadable AND no rows to ask, the id is marked: nothing
+    says the conversation is safe to ingest.
+    """
     if not isinstance(session, dict):
         return
-    if session.get('incognito') or is_marked(session):
-        mark(ids_of(session))
+    ids = ids_of(session)
+    off = has_own_marker(session)
+    if not off:
+        reg = snapshot()
+        off = bool(reg) and any(i in reg for i in ids)
+        if not off and load_rows is not None:
+            try:
+                wanted = set(ids)
+                off = any(has_own_marker(r) and wanted.intersection(ids_of(r))
+                          for r in load_rows(session.get('project_id')) or [])
+            except Exception as e:
+                _log(f'[off-record] agent log unreadable while noting a session id: {e}')
+                off = reg is None
+        elif not off and reg is None:
+            off = True
+    if off:
+        if not session.get('incognito'):
+            session[ROW_MARKER] = True
+        mark(ids)
+
+
+def heal_from_rows(resume_id, rows) -> bool:
+    """A chat is being resumed: when a marked row names `resume_id`, put every
+    id of that row (and the resume id) back in the registry. This is what
+    keeps a forgotten chat out of memory when it is resumed after the
+    registry file went missing. Returns whether its rows mark it."""
+    if not resume_id:
+        return False
+    found = False
+    for row in rows or []:
+        if has_own_marker(row) and resume_id in ids_of(row):
+            found = True
+            mark(ids_of(row))
+    return found
+
+
+def stamp_row(entry, session, log) -> bool:
+    """A completion row is about to be written (call it under the agent-log
+    lock, with the log in hand). When the conversation is off the record
+    (the session says so, the registry holds one of its ids, or an earlier
+    row of the same conversation carries the marker) the new row gets the
+    marker too, the session dict gets it, and every id is marked. Positive
+    marks only: an unreadable registry stamps nothing, because a stamp is
+    permanent and the gates already fail closed while it is unreadable.
+    Never raises."""
+    try:
+        ids = ids_of(entry)
+        for i in ids_of(session):
+            if i not in ids:
+                ids.append(i)
+        off = isinstance(session, dict) and bool(session.get(ROW_MARKER))
+        if not off:
+            reg = snapshot()
+            off = bool(reg) and any(i in reg for i in ids)
+        if not off:
+            wanted = set(ids)
+            off = any(isinstance(r, dict) and r.get(ROW_MARKER)
+                      and wanted.intersection(ids_of(r)) for r in log or [])
+        if not off:
+            return False
+        entry[ROW_MARKER] = True
+        if isinstance(session, dict):
+            session[ROW_MARKER] = True
+        mark(ids)
+        return True
+    except Exception as e:
+        _log(f'[off-record] could not stamp a completion row: {e}')
+        return False
+
+
+def set_row_marker(update_agent_log, project_id, ids, value) -> list:
+    """Set or clear the forgotten-row marker on every row naming one of
+    `ids`. Returns the session ids of the rows changed."""
+    wanted = set(ids or ())
+    changed = []
+
+    def flip(log):
+        for row in log:
+            if isinstance(row, dict) and wanted.intersection(ids_of(row)):
+                if bool(row.get(ROW_MARKER)) != bool(value):
+                    if value:
+                        row[ROW_MARKER] = True
+                    else:
+                        row.pop(ROW_MARKER, None)
+                    changed.append(row.get('session_id', ''))
+    update_agent_log(project_id, flip)
+    return changed
+
+
+def marked_row_ids(rows) -> list:
+    """Every id named by a row that carries its own marker."""
+    out = []
+    for row in rows or []:
+        if has_own_marker(row):
+            for i in ids_of(row):
+                if i not in out:
+                    out.append(i)
+    return out
+
+
+def transcript_owner_ids(path) -> list:
+    """The ids that decide whether a transcript FILE is off the record: its
+    own stem, and for a subagent transcript the conversation it belongs to.
+
+    A Task-tool or Workflow subagent writes `<parent>/subagents/agent-<id>.jsonl`
+    (nested deeper for a workflow). Its stem is never in the registry, so the
+    directory above `subagents`, which is named after the parent transcript,
+    decides too.
+    """
+    p = Path(path)
+    ids = [p.stem] if p.stem else []
+    parts = p.parts
+    for i, part in enumerate(parts[:-1]):
+        if part == 'subagents' and i > 0 and parts[i - 1] not in ids:
+            ids.append(parts[i - 1])
+    return ids
+
+
+def path_off_record(path, registry=_UNSET) -> bool:
+    """The memory gate for a transcript file. Fails closed."""
+    reg = snapshot() if registry is _UNSET else registry
+    if reg is None:
+        return True
+    return any(i in reg for i in transcript_owner_ids(path))
+
+
+class Recheck:
+    """The gate asked a second time, immediately before a memory write.
+
+    A model call (Scribe, the checkpointer) sits between a writer's first
+    gate and its write and can take minutes. A Forget that lands in that
+    window has already cleaned the files; without this the writer would put
+    the conversation straight back. The writer passes this object to
+    `_commit_managed_entry`, which calls it under the memory write lock (the
+    lock Forget's own edits take), and then reads `.refused`."""
+
+    def __init__(self, obj):
+        self.obj = obj
+        self.refused = False
+
+    def __call__(self) -> bool:
+        self.refused = is_off_record(self.obj)
+        return self.refused
+
+
+def agent_view(rows, registry=_UNSET) -> list:
+    """Agent-log rows as an AGENT caller may read them: an off-the-record
+    row keeps its ids, status and timing and loses its task and reply text
+    (and every other field). The human dashboard gets the rows whole. An
+    unreadable registry redacts every row (fails closed)."""
+    reg = snapshot() if registry is _UNSET else registry
+    out = []
+    for row in rows or []:
+        if isinstance(row, dict) and is_off_record(row, reg):
+            slim = {k: row[k] for k in _AGENT_VISIBLE_FIELDS if k in row}
+            slim.update({'task': '', 'summary': '', ROW_MARKER: True, 'redacted': True})
+            out.append(slim)
+        else:
+            out.append(row)
+    return out
 
 
 def resume_keeps_incognito(resume_id, rows) -> bool:
@@ -227,20 +429,42 @@ def set_row_launch_shape(update_agent_log, project_id, ids, incognito) -> int:
     return changed
 
 
+def agent_listing(listing, agent_log=None) -> list:
+    """The conversation list as an AGENT caller may read it: without the
+    off-the-record chats (the rows carry the chat's first and last messages).
+    An unreadable registry lists nothing (fails closed)."""
+    reg = snapshot()
+    if reg is None:
+        return []
+    marked = set(marked_row_ids(agent_log))
+    out = []
+    for item in listing or []:
+        if not isinstance(item, dict):
+            continue
+        ids = [item.get('claude_session_id'), item.get('mc_session_id'),
+               item.get('provider_session_id'), item.get('session_id')]
+        if item.get('incognito') or any(i and (i in reg or i in marked) for i in ids):
+            continue
+        out.append(item)
+    return out
+
+
 def annotate(listing, agent_log=None) -> list:
     """Stamp `off_record` on conversation-list rows (in place) for the badge.
     Positive marks only: an unreadable registry badges nothing."""
     reg = snapshot() or {}
-    incognito_ids = set()
+    incognito_ids, marked_ids = set(), set()
     for row in agent_log or []:
         if isinstance(row, dict) and row.get('incognito'):
             incognito_ids.update(ids_of(row))
+        if has_own_marker(row):
+            marked_ids.update(ids_of(row))
     for item in listing or []:
         if not isinstance(item, dict):
             continue
         ids = [item.get('claude_session_id'), item.get('mc_session_id'),
                item.get('provider_session_id')]
         ids = [i for i in ids if i]
-        item['off_record'] = any(i in reg or i in incognito_ids for i in ids)
+        item['off_record'] = any(i in reg or i in marked_ids for i in ids)
         item['incognito'] = any(i in incognito_ids for i in ids)
     return listing

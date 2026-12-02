@@ -70,6 +70,7 @@ from mc.blueprints.project_routes import EXCLUDED_SIDECAR_SUFFIXES
 from mc import backup_path_guard as _path_guard
 from mc import backup_stream as _stream
 from mc import backup_restore_point_guard as _rp_guard
+from mc import off_record_repair as _off_record_repair  # the registry is merged on restore, never copied over
 from mc import secrets_store as _secrets_store
 from mc import state as _state
 from mc.atomic_json import write_json_atomic
@@ -126,6 +127,8 @@ def _paths():
         'backup_dir': _configured_backup_dir() or (clayrune_home() / 'backups'),
         'incoming_dir': clayrune_home() / 'backups' / '_incoming',
         'restore_points_dir': clayrune_home() / 'restore-points',
+        # Which conversations memory may never read (mc/off_record.py).
+        'off_record_registry': _off_record_repair.registry_path(),
     }
 
 
@@ -429,6 +432,13 @@ def _enumerate_records(paths: dict, projects: list[dict]) -> tuple[list[_Entry],
         if f.is_file():
             entries.append(_Entry(dest=f, category='records', arc_prefix=arc, relpath=f.name,
                                   reserialize_json=(f.suffix == '.json'), group_path=f.parent))
+    # The off-the-record registry travels with the agent logs and memory it
+    # guards. A restore merges it into the live file (restore_backup).
+    registry = paths['off_record_registry']
+    if registry.is_file():
+        entries.append(_Entry(dest=registry, category='records',
+                              arc_prefix=_off_record_repair.REGISTRY_ARC_PREFIX,
+                              relpath=registry.name, group_path=registry.parent))
     for key, arc in (('hiveminds_dir', 'records/hiveminds'), ('skills_dir', 'records/data-skills'),
                      ('mcp_dir', 'records/mcp')):
         entries += _walk_dir(paths[key], 'records', arc)
@@ -1257,6 +1267,17 @@ def restore_backup(archive_path: Path, categories: Optional[list[str]] = None,
             if refusal:
                 bucket['refused'] += 1
                 bucket['errors'].append(refusal)
+                continue
+
+            if _off_record_repair.is_registry_member(arcname):
+                # Union, never copy over: a backup taken before a Forget must
+                # not put that conversation back on the record.
+                try:
+                    added = _off_record_repair.merge_archived_registry(zf.read(arcname), dest)
+                    report['off_record_marks_merged'] = len(added)
+                    bucket['restored'] += 1
+                except (OSError, ValueError) as exc:
+                    bucket['errors'].append(f'{dest}: off-the-record registry not merged: {exc}')
                 continue
 
             try:

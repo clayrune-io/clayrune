@@ -4874,7 +4874,7 @@ def _supersedable_hashes(wm_markers):
 
 
 def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
-                          supersede_sid=None):
+                          supersede_sid=None, refuse_if=None):
     """Leaf-locked atomic commit — the write path shared by the completion
     scribe, the Step-6 checkpoint worker, and teardown (the structured Leg C
     `_condense_apply` is a co-equal writer under the SAME leaf lock + atomic
@@ -4899,6 +4899,12 @@ def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
     OUTSIDE the lock. File failures propagate; callers must not acknowledge
     failed writes. SPEC §3.A.MID committee blocker #3.
 
+    `refuse_if` is asked once, under the lock, before anything is read or
+    written; a true answer makes this a no-op that returns False. The scribe
+    and the checkpointer pass an `_off_record.Recheck`: their model call sits
+    between their first gate and this write, and a "Forget this conversation"
+    that landed in between must win (its own edits take this same lock).
+
     `supersede_sid` fixes the checkpoint pile-up. Step-6 checkpointing folds
     each transcript delta into a CUMULATIVE `running_summary`, so every
     `_(live)_` entry it writes is a strict superset of the one before — yet
@@ -4920,6 +4926,8 @@ def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
     # one place every writer meets (and before `last_entry_hash` is taken).
     mem_entry = _entry_line.one_line(mem_entry, log=_log, project_id=project_id)
     with _get_mem_write_lock(project_id):
+        if refuse_if is not None and refuse_if():
+            return False
         existing = (mem_path.read_text(encoding='utf-8')
                     if mem_path.exists() else '')
         # Leg 0: idempotent, additive migration on whatever MEMORY.md still
@@ -5133,8 +5141,15 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
     # supersedes the last `_(live)_` checkpoint entry rather than sitting
     # next to it saying the same thing.
     _sid = session.get('session_id') or session.get('id')
+    # The Scribe call above took up to 180 s. A Forget that landed meanwhile
+    # must win: the gate is asked again under the write lock.
+    _went_off_record = _off_record.Recheck(session)
     do_condense = _commit_managed_entry(
-        p, mem_entry=mem_entry, wm_remove_sid=_sid, supersede_sid=_sid)
+        p, mem_entry=mem_entry, wm_remove_sid=_sid, supersede_sid=_sid,
+        refuse_if=_went_off_record)
+    if _went_off_record.refused:
+        _scribe_stat(project_id, 'scribe_refused:off_record')
+        return False
     if do_condense:
         _dispatch_condense(p)
     # Phase 4 Distiller — daemon-thread dispatch parallel to Scribe (v2.1 §4.8).
@@ -5480,6 +5495,11 @@ def _checkpoint_worker(snap):
             _reset_transform_context(token)
         rec = {'session_id': sid, 'transcript_path': tf,
                'byte_offset': new_off, 'slice_hash': _sha8(delta)}
+        # The model call above is slow; a Forget that landed meanwhile must
+        # win. Asked again under the write lock by `_commit_managed_entry`.
+        _went_off_record = _off_record.Recheck(
+            {'session_id': sid, 'claude_session_id': csid,
+             'provider_session_id': provider_sid})
         if provider in ('', 'claude'):
             rec['claude_session_id'] = csid
         else:
@@ -5495,8 +5515,11 @@ def _checkpoint_worker(snap):
                 return False
             # Deterministically thin delta: no entry; retain prior summary.
             rec['running_summary'] = prev_summary
-            if _commit_managed_entry(p, wm_upsert=rec):
+            if _commit_managed_entry(p, wm_upsert=rec, refuse_if=_went_off_record):
                 _dispatch_condense(p)
+            if _went_off_record.refused:
+                _scribe_stat(pid, 'checkpoint_refused:off_record')
+                return False
             _scribe_stat(pid, f'checkpoint_skipped:{reason}')
             return True
         if prev_summary:
@@ -5522,8 +5545,13 @@ def _checkpoint_worker(snap):
         rec['running_summary'] = merged
         entry = f"- [{now_iso()[:10]}] **{_entry_label(task)}** _(live)_ — {merged}"
         if _commit_managed_entry(p, mem_entry=entry, wm_upsert=rec,
-                                 supersede_sid=sid):
+                                 supersede_sid=sid, refuse_if=_went_off_record):
             _dispatch_condense(p)
+        if _went_off_record.refused:
+            # Also stops the continuity extraction below: it would write
+            # working state from the same delta.
+            _scribe_stat(pid, 'checkpoint_refused:off_record')
+            return False
         _scribe_stat(pid, 'checkpoint_extracted')
         # Continuity rides the SAME delta the checkpoint just rendered — no
         # extra transcript read, no second debounce, one cheap model call at a

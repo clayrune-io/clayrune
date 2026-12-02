@@ -9,6 +9,17 @@
 - **Keep on the record** on an off-the-record chat unmarks it, so memory reads it at the next server start. Stop the chat first.
 - The three write routes are human-only (browser Origin plus managed-agent attribution, no passcode); an agent's `curl` gets 403. Rows added to `tests/route_gate_matrix_data.py`.
 - New: `mc/off_record.py`, `mc/conversation_forget.py`, `mc/blueprints/conversation_forget_routes.py`, `static/js/conversation-forget.js`, `static/css/conversation-forget.css`. Tests: `tests/test_off_record.py`, `tests/test_conversation_forget.py`, `tools/smoke/conversation-forget.mjs`. The server half needs a restart; the browser half needs a hard reload.
+- Review fixes (nine findings on `e85e55f6`):
+  - **A lost registry no longer puts chats back on the record.** Every off-the-record agent-log row carries its own marker (`off_record: true`) and every reader ORs it with the registry. Backups carry the registry (`records/off-record/incognito_sessions.json`); a restore, project import or restore-point rollback merges it (union, never copy over) and applies every forget that was not undone again. Startup rebuilds missing marks from the rows and forget records before any memory reader runs (`mc/off_record_repair.py`). The registry shrinks only through Keep on the record and Undo forget.
+  - **Subagent transcripts** of an off-the-record chat are skipped by the search indexer and purged by Forget (a subagent file is owned by its parent conversation's id).
+  - **A chat forgotten while Scribe is summarizing it** no longer gets its summary written: the registry is read again after the model call returns, immediately before the write (session memory and both checkpoint commits).
+  - **Desk voice seeding** asks the registry per transcript file.
+  - **Forget also moves Distiller explorations and proposed artifacts** whose evidence names the conversation into the forget archive; Undo puts them back. Installed (promoted) skills built from it are never changed; the result lists them under "Review manually".
+  - **Agent callers do not get off-the-record text.** `GET .../agent-log` returns those rows whole to the dashboard only; any other caller gets ids, status and timing with `task` and `summary` empty and `redacted: true`. `GET .../conversations` omits them for non-dashboard callers (`human_only_gate.is_human_reader`).
+  - **Off-the-record sessions are left out of the coordination roster**, so a live off-the-record task never lands in another agent's prompt.
+  - **Undo forget** resolves the whole conversation again (rows plus live sessions), so ids gained by a resume while forgotten are unmarked too; a chat that was already off the record before the forget stays off the record and the dialog says so.
+  - A resumed session's ids are learned from the agent-log rows when the registry cannot answer.
+  - New: `mc/off_record_repair.py`, `mc/conversation_forget_artifacts.py`, `tests/test_off_record_review.py`, `tests/test_conversation_forget_review.py`.
 
 ## [2026-12-01] - Browser pane controls for manual chats
 

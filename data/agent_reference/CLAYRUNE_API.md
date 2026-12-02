@@ -587,4 +587,8 @@ Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line num
 | POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/undo` | **Human-only.** Restores what that forget moved and removes the marks it added. |
 | POST | `/api/project/<project_id>/conversation/<id>/keep-on-record` | **Human-only.** Unmarks an off-the-record chat; 409 while it is live or forgotten. |
 
-`GET .../conversations` rows carry `off_record` and `incognito`. Off-the-record chats are listed there for people; no memory or prompt reader sees them (`mc/off_record.py`).
+`GET .../conversations` rows carry `off_record` and `incognito`. Off-the-record chats are listed there for the dashboard only; an agent caller gets the list without them, and no memory or prompt reader sees them (`mc/off_record.py`).
+
+`GET .../agent-log`: an off-the-record row comes back to an agent caller with its ids, status and timing only (`task` and `summary` empty, `redacted: true`). Do not try to read that text another way. Off-the-record sessions are also absent from the coordination roster.
+
+The forget result also carries `artifacts_moved` (Distiller explorations and proposed artifacts built from the conversation, moved to the archive) and `promoted_review` (installed skills built from it, never changed). Undo returns `still_off_record` and `artifact_conflicts`.

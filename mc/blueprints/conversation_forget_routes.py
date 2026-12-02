@@ -68,10 +68,11 @@ def _state_of(project_id, rows, live, ids):
     own = [r for r in rows if isinstance(r, dict) and wanted.intersection(_off_record.ids_of(r))]
     own_live = [s for s in live if wanted.intersection(_off_record.ids_of(s))]
     incognito = any(r.get('incognito') for r in own + own_live)
+    own_marker = any(_off_record.has_own_marker(r) for r in own + own_live)
     return {
         'ids': ids,
         'registry_readable': registry is not None,
-        'off_record': bool(incognito or (registry and any(i in registry for i in ids))),
+        'off_record': bool(own_marker or (registry and any(i in registry for i in ids))),
         'incognito': bool(incognito),
         'live': bool(own_live),
         'forgotten': _forget.active_forget(project_id, ids),
@@ -107,7 +108,8 @@ def conversation_forget(project_id, conversation_id):
         return jsonify({'error': 'already_forgotten',
                         'message': 'This conversation is already forgotten.'}), 409
     try:
-        result = _forget.forget(project, conversation_id.strip(), rows=rows, live_sessions=live)
+        result = _forget.forget(project, conversation_id.strip(), rows=rows, live_sessions=live,
+                                update_agent_log=_update_agent_log)
     except _forget.ForgetError as e:
         return jsonify({'error': 'forget_failed', 'message': str(e)}), 500
     except Exception as e:
@@ -115,7 +117,8 @@ def conversation_forget(project_id, conversation_id):
         return jsonify({'error': 'forget_failed', 'message': str(e)}), 500
     _log(f"[forget] {project_id}: forgot {conversation_id[:12]} "
          f"({len(result['notes_moved'])} notes, {result['log_lines_removed']} log lines, "
-         f"{result['fts_rows_removed']} index rows) as {result['forget_id']}")
+         f"{result['fts_rows_removed']} index rows, "
+         f"{len(result['artifacts_moved'])} Distiller artifacts) as {result['forget_id']}")
     return jsonify({'ok': True, **result})
 
 
@@ -128,7 +131,12 @@ def conversation_forget_undo(project_id, forget_id):
     if not project:
         return jsonify({'error': 'project_not_found'}), 404
     try:
-        result = _forget.undo(project, forget_id, data_dir=_data_dir)
+        # The rows and live sessions are how Undo finds ids the conversation
+        # gained while it was forgotten (a resume makes a new session id).
+        rows = (_load_agent_log(project_id) or []) if _load_agent_log is not None else []
+        result = _forget.undo(project, forget_id, data_dir=_data_dir, rows=rows,
+                              live_sessions=_live_sessions(project_id),
+                              update_agent_log=_update_agent_log)
     except _forget.ForgetError as e:
         return jsonify({'error': 'undo_failed', 'message': str(e)}), 409
     except OSError as e:
@@ -162,6 +170,9 @@ def conversation_keep_on_record(project_id, conversation_id):
     try:
         unmarked = _off_record.unmark(ids)
         changed = _off_record.set_row_launch_shape(_update_agent_log, project_id, ids, False)
+        # ... and the rows stop saying so themselves, or the next startup
+        # repair would mark the conversation again from them.
+        changed += len(_off_record.set_row_marker(_update_agent_log, project_id, ids, False))
     except OSError as e:
         return jsonify({'error': 'keep_failed',
                         'message': f'The conversation is still off the record: {e}'}), 500

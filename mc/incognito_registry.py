@@ -80,6 +80,32 @@ def unmark(path: Path, session_ids) -> list[str]:
         return removed
 
 
+def merge(path: Path, marks) -> list[str]:
+    """Union `marks` ({id: marked_at}) into the registry; returns the ids
+    added. A restore uses this instead of copying the archived file over the
+    live one: the registry never shrinks except through `unmark`, so a
+    backup taken before a Forget cannot put that conversation back on the
+    record. Existing stamps are kept.
+
+    Raises OSError when the live registry cannot be read or written (the
+    caller must not report the marks as carried over when they were not).
+    """
+    wanted = {sid: (stamp if isinstance(stamp, str) and stamp else now_iso())
+              for sid, stamp in (marks.items() if isinstance(marks, dict) else ())
+              if isinstance(sid, str) and sid}
+    with _lock:
+        data = load(path)
+        if data is None:
+            raise OSError('incognito registry is unreadable')
+        added = sorted(sid for sid in wanted if sid not in data)
+        if added:
+            for sid in added:
+                data[sid] = wanted[sid]
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
+        return added
+
+
 @atexit.register
 def report_unpersisted_marks() -> None:
     with _lock:

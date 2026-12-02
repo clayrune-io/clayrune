@@ -296,6 +296,9 @@ def test_incognito_non_claude_session_keeps_a_listing_row_and_writes_no_memory(e
     assert len(rows) == 1
     assert rows[0]['incognito'] is True and rows[0]['scribed'] is False
     assert off_record.is_off_record(rows[0])
+    # The row's own flag would satisfy the gate above; the durable registry
+    # must hold the mark as well (it is what guards the transcript itself).
+    assert rows[0]['session_id'] in (off_record.snapshot() or {})
     assert off_record.on_record(rows) == []
     assert env['scribe_calls'] == []
 

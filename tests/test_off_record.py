@@ -16,6 +16,10 @@ import pytest
 
 from mc import agent_runtime, incognito_registry, off_record
 
+# What a dashboard fetch carries. The bare test client is read as an agent's
+# curl, and an agent caller is not shown off-the-record chats.
+DASHBOARD = {'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}
+
 
 def _server(tmp_data_dir):
     srv = importlib.import_module('server')
@@ -34,6 +38,12 @@ def env(tmp_data_dir, tmp_path, monkeypatch):
     import mc.memory as m
     monkeypatch.setattr(m, 'CLAUDE_HOME', fake_home)
     monkeypatch.setattr(agent_runtime, '_CLAUDE_HOME', fake_home)
+    # Forget moves Distiller artifacts and lists promoted skills: keep both
+    # away from the real data/skills and ~/.claude/skills.
+    import mc.distiller as _d
+    import mc.skills as _sk
+    monkeypatch.setattr(_d, '_skills_root', tmp_path / 'skills_root')
+    monkeypatch.setattr(_sk, 'GLOBAL_SKILLS_DIR', tmp_path / 'home_skills')
     project_path = tmp_path / 'proj'
     project_path.mkdir()
     project = {'id': 'offrec', 'name': 'Off Rec', 'project_path': str(project_path)}
@@ -134,7 +144,8 @@ def test_conversation_list_shows_the_chat_with_the_badge(env):
     env.srv._bp_agent._log_agent_completion_body(_incognito_session())
     _seed(env, _normal_row())
 
-    rows = env.srv.app.test_client().get('/api/project/offrec/conversations?limit=20').get_json()
+    rows = env.srv.app.test_client().get('/api/project/offrec/conversations?limit=20',
+                                         headers=DASHBOARD).get_json()
     by_csid = {r['claude_session_id']: r for r in rows}
     assert by_csid['csid-private-1']['off_record'] is True
     assert by_csid['csid-private-1']['incognito'] is True

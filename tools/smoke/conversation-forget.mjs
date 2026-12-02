@@ -64,6 +64,8 @@ const FORGET_RESULT = {
   notes_moved: ['discovery_osprey_cache.md'],
   mixed_notes: [{ file: 'shared_note.md', other_sessions: ['mc-other'] }],
   flagged_log_lines: [], log_lines_removed: 4, fts_rows_removed: 3, pointers_removed: 1,
+  artifacts_moved: ['smoke_forget/2026-11-30-osprey-cache-exploration'],
+  promoted_review: ['~/.claude/skills/osprey-cache-tuning/SKILL.md'],
 };
 
 const ok = (m) => console.log('  ✓ ' + m);
@@ -114,7 +116,8 @@ try {
     if (path === `/api/project/${PID}/conversations/forgotten/${FORGET_RESULT.forget_id}/undo`) {
       calls.push({ method: req.method(), path, body: null });
       return json({ ok: true, notes_restored: ['discovery_osprey_cache.md'],
-                    files_restored: ['SESSION_LOG.md', 'MEMORY.md'], files_merged: [], note_conflicts: [] });
+                    files_restored: ['SESSION_LOG.md', 'MEMORY.md'], files_merged: [], note_conflicts: [],
+                    still_off_record: true, artifact_conflicts: [] });
     }
     return route.abort();
   });
@@ -176,6 +179,10 @@ try {
         && /4 session-log lines removed/.test(result) && /1 note moved out of memory/.test(result),
         'result lists the note moved, the mixed-provenance note left in place, and the counts',
         'result text: ' + result.replace(/\s+/g, ' '));
+  check(result.includes('2026-11-30-osprey-cache-exploration') && /1 learned item moved out/.test(result)
+        && /Review manually/.test(result) && result.includes('osprey-cache-tuning/SKILL.md'),
+        'result lists the Distiller artifact moved and the installed skill to review manually',
+        'result text: ' + result.replace(/\s+/g, ' '));
 
   // ── 4. Undo forget ───────────────────────────────────────────────────────
   await page.click('.convmem-dialog .convmem-actions .convmem-btn:not(.convmem-primary)');
@@ -183,6 +190,9 @@ try {
     document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
   check(calls.some(c => c.method === 'POST' && c.path.endsWith(`/forgotten/${FORGET_RESULT.forget_id}/undo`)),
         'Undo forget posted to the undo route of that forget id', `calls: ${JSON.stringify(calls.map(c => c.path))}`);
+  const undoLead = await page.evaluate(() => document.querySelector('.convmem-lead').textContent);
+  check(/still off the record/.test(undoLead), 'undo of a chat that was off the record before says it still is',
+        'undo lead: ' + undoLead);
   await page.keyboard.press('Escape');
   check(await page.evaluate(() => !document.querySelector('.convmem-overlay')), 'Escape closes the dialog',
         'dialog still open after Escape');

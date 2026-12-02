@@ -1,18 +1,27 @@
 """Forget this conversation: take one chat out of memory, reversibly.
 
-`forget()` does four things for one conversation:
+`forget()` does five things for one conversation:
 
-  a. marks every id it has in the off-the-record registry, so nothing
-     ingests it again (mc/off_record.py);
-  b. removes its rows from the cold search index;
+  a. marks every id it has in the off-the-record registry and stamps its
+     agent-log rows with the off-the-record marker, so nothing ingests it
+     again even if the registry file is lost (mc/off_record.py);
+  b. removes its rows from the cold search index, its subagents' included;
   c. removes the session-log lines attributable to it (SESSION_LOG.md, the
      archive, and its live watermark);
   d. MOVES topic notes whose provenance names only this conversation into
-     an archive outside the live memory dir, and drops their index pointers.
+     an archive outside the live memory dir, and drops their index pointers;
+  e. MOVES the Distiller's proposed artifacts whose evidence names it
+     (mc/conversation_forget_artifacts.py), and lists promoted skills that
+     name it for a person to review. Promoted skills are never touched.
 
 Nothing is deleted. Every byte that leaves the memory dir is kept under
 ~/.clayrune/forgotten/<project>/<forget_id>/ with a manifest, and `undo()`
 puts it back. The transcript file is never read for writing or touched.
+
+The manifest is also the conversation's TOMBSTONE. While it is not undone,
+`reapply()` runs the same purge again: a restored backup or a rolled-back
+restore point can bring the removed lines, notes and unmarked rows back, and
+mc/off_record_repair.py calls it for every tombstone after one.
 
 What stays where it is, and is REPORTED instead of moved:
 
@@ -30,6 +39,7 @@ import secrets
 import sqlite3
 from pathlib import Path
 
+from mc import conversation_forget_artifacts as _artifacts
 from mc import off_record as _off_record
 from mc.core import _atomic_write_text, _log, now_iso
 
@@ -61,11 +71,15 @@ def _sha(data: bytes) -> str:
 
 # ── which ids are this conversation ─────────────────────────────────────────
 
-def resolve_ids(conversation_id, rows, live_sessions=()) -> list:
+def resolve_ids(conversation_id, rows, live_sessions=(), seed=()) -> list:
     """Every id of the conversation `conversation_id` belongs to: the ids of
     each agent-log row and live session that shares one with it, to a
-    fixpoint (a session that rolled onto a new transcript names both)."""
+    fixpoint (a session that rolled onto a new transcript names both).
+    `seed` adds ids already known to be the conversation's (a manifest's)."""
     ids = [conversation_id] if conversation_id else []
+    for i in seed or ():
+        if i and i not in ids:
+            ids.append(i)
     pool = [r for r in list(rows or []) + list(live_sessions or []) if isinstance(r, dict)]
     for _ in range(_MAX_ID_ROUNDS):
         grew = False
@@ -103,8 +117,22 @@ def _fts_conn(project):
     return conn
 
 
+def _owned_files(conn, table, column, ids) -> list:
+    """Paths in `table`.`column` that belong to the conversation: a
+    transcript named after one of `ids`, or a subagent transcript under it
+    (`<id>/subagents/...`, whose own stem is `agent-<n>`)."""
+    wanted = set(ids)
+    out = []
+    for (path,) in conn.execute(f'SELECT DISTINCT {column} FROM {table}'):
+        if path and wanted.intersection(_off_record.transcript_owner_ids(path)):
+            out.append(path)
+    return out
+
+
 def fts_purge(project, ids) -> int:
-    """Delete the conversation's rows from the cold index. Returns the count.
+    """Delete the conversation's rows from the cold index, and the rows of
+    its subagent transcripts (those carry `session_id = agent-<n>`, so they
+    are found by the file they came from). Returns the count.
     Raises ForgetError when an existing index cannot be purged."""
     try:
         conn = _fts_conn(project)
@@ -114,6 +142,9 @@ def fts_purge(project, ids) -> int:
             removed = 0
             for sid in ids:
                 cur = conn.execute('DELETE FROM session_fts WHERE session_id = ?', (sid,))
+                removed += max(cur.rowcount or 0, 0)
+            for path in _owned_files(conn, 'session_fts', 'source_file', ids):
+                cur = conn.execute('DELETE FROM session_fts WHERE source_file = ?', (path,))
                 removed += max(cur.rowcount or 0, 0)
             conn.commit()
             return removed
@@ -127,18 +158,16 @@ def fts_release(project, ids, data_dir=None) -> int:
     """After an unmark: forget that these files were "already indexed" so the
     next build indexes them again. A transcript purged while marked is
     recorded with zero rows at its current fingerprint and would otherwise
-    never be re-read. Best-effort; returns the files released."""
+    never be re-read. Covers the conversation's subagent transcripts.
+    Best-effort; returns the files released."""
     try:
         conn = _fts_conn(project)
         if conn is None:
             return 0
         try:
             released = 0
-            for sid in ids:
-                cur = conn.execute(
-                    "DELETE FROM indexed_files WHERE path LIKE ? ESCAPE '\\'",
-                    ('%' + sid.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
-                     + '.jsonl',))
+            for path in _owned_files(conn, 'indexed_files', 'path', ids):
+                cur = conn.execute('DELETE FROM indexed_files WHERE path = ?', (path,))
                 released += max(cur.rowcount or 0, 0)
             if data_dir is not None:
                 log = Path(data_dir) / f"{project.get('id', '')}_agent_log.json"
@@ -280,19 +309,25 @@ def _strip_pointers(text, filenames):
 
 
 def _reinsert(text, removed):
-    """Put removed lines back after their anchors (file changed since)."""
+    """Put removed lines back after their anchors (file changed since).
+    Lines that were removed from under the same anchor go back in their
+    original order: each one follows the one put back before it."""
     lines = text.splitlines(keepends=True)
+    placed = {}                 # anchor -> the last line put back under it
     for item in removed:
         raw, prev = item['line'], item.get('prev') or ''
         if raw in lines:
+            placed[prev] = raw
             continue
+        after = placed.get(prev, prev)
         try:
-            at = lines.index(prev) + 1 if prev else 0
+            at = lines.index(after) + 1 if after else 0
         except ValueError:
             at = len(lines)
             if lines and not lines[-1].endswith(('\n', '\r')):
                 lines[-1] += '\n'
         lines.insert(at, raw)
+        placed[prev] = raw
     return ''.join(lines)
 
 
@@ -316,65 +351,63 @@ def _write_bytes(path: Path, data: bytes) -> None:
 
 # ── forget ──────────────────────────────────────────────────────────────────
 
-def forget(project, conversation_id, *, rows, live_sessions=()) -> dict:
-    """Take one conversation out of memory. Returns what was done.
+def _save(dest: Path, manifest) -> None:
+    _atomic_write_text(dest / MANIFEST, json.dumps(manifest, indent=2, ensure_ascii=False))
 
-    Raises ForgetError before anything is changed when the marks cannot be
-    written: an unmarked conversation would simply be ingested again.
+
+def _file_entry(manifest, name):
+    for item in manifest['files']:
+        if item.get('file') == name:
+            return item
+    return None
+
+
+def _purge_memory(project, ids, own, other, dest: Path, manifest, *, live=False,
+                  again='') -> dict:
+    """Steps (c) and (d): move the conversation's notes and remove its log
+    lines, recording everything in `manifest`. Under the memory write lock.
+
+    `again` names a re-application (after a restore). Then the files may no
+    longer be the ones the first pass saw, so nothing already archived is
+    overwritten, and each touched file's entry is set to merge on undo
+    (`after_sha256` cleared) instead of being put back byte-for-byte.
+    -> {'notes': n, 'log_lines': n, 'pointers': n}
     """
     from mc import memory as _mem
     project_id = project.get('id', '')
-    ids = resolve_ids(conversation_id, rows, live_sessions)
-    if not ids:
-        raise ForgetError('no conversation id given')
-    own, other = _own_rows(ids, rows)
-    live = any(set(ids).intersection(_off_record.ids_of(s)) for s in live_sessions or [])
-
-    before = _off_record.snapshot()
-    if before is None:
-        raise ForgetError('the off-the-record registry is unreadable; nothing was changed')
-    _off_record.mark(ids)
-    after = _off_record.snapshot()
-    if after is None or any(i not in after for i in ids):
-        raise ForgetError('the conversation could not be marked; nothing else was changed')
-    newly_marked = [i for i in ids if i not in before]
-
-    forget_id = now_iso()[:19].replace(':', '').replace('-', '') + '-' + secrets.token_hex(3)
-    dest = archive_root(project_id) / forget_id
-    (dest / 'notes').mkdir(parents=True, exist_ok=True)
-    (dest / 'files').mkdir(parents=True, exist_ok=True)
-    manifest = {
-        'forget_id': forget_id, 'project_id': project_id,
-        'conversation_id': conversation_id, 'ids': ids,
-        'newly_marked': newly_marked, 'forgotten_at': now_iso(),
-        'label': next((str(r.get('task') or '')[:120] for r in own if r.get('task')), ''),
-        'notes': [], 'mixed_notes': [], 'files': [], 'flagged_log_lines': [],
-        'fts_rows_removed': 0, 'undone_at': '',
-    }
-
-    def save():
-        _atomic_write_text(dest / MANIFEST, json.dumps(manifest, indent=2, ensure_ascii=False))
-    save()
-
-    manifest['fts_rows_removed'] = fts_purge(project, ids)
-
     mem_path = _mem._get_memory_path(project)
     mem_dir = mem_path.parent
     log_path = _mem._get_session_log_path(project)
     arc_path = _mem._get_archive_path(project)
     reserved = {mem_path.name, log_path.name, arc_path.name}
+    done = {'notes': 0, 'log_lines': 0, 'pointers': 0}
     with _mem._get_mem_write_lock(project_id):
         single, mixed = (classify_notes(mem_dir, ids, reserved) if mem_dir.is_dir() else ([], []))
-        manifest['mixed_notes'] = mixed
+        for item in mixed:
+            if item not in manifest['mixed_notes']:
+                manifest['mixed_notes'].append(item)
         for path in single:
             data = path.read_bytes()
-            kept = dest / 'notes' / path.name
-            kept.write_bytes(data)
+            sub = 'notes'
+            kept = dest / sub / path.name
+            if kept.exists() and kept.read_bytes() != data:
+                # A different note under a name already archived (a restore
+                # brought back another version): keep both.
+                sub = f'notes-{again or "again"}'
+                kept = dest / sub / path.name
+            if not kept.exists():
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_bytes(data)
             if kept.read_bytes() != data:
                 raise ForgetError(f'archive copy of {path.name} did not verify; note left in place')
-            manifest['notes'].append({'file': path.name, 'sha256': _sha(data), 'bytes': len(data)})
-            save()
+            entry = {'file': path.name, 'sha256': _sha(data), 'bytes': len(data)}
+            if sub != 'notes':
+                entry['dir'] = sub
+            if entry not in manifest['notes']:
+                manifest['notes'].append(entry)
+            _save(dest, manifest)
             path.unlink()
+            done['notes'] += 1
         moved = [n['file'] for n in manifest['notes']]
 
         for path in (log_path, arc_path, mem_path):
@@ -388,20 +421,113 @@ def forget(project, conversation_id, *, rows, live_sessions=()) -> dict:
             pointers = []
             if path == mem_path and moved:
                 new_text, pointers = _strip_pointers(new_text, moved)
-            manifest['flagged_log_lines'].extend(
-                {'file': path.name, 'line': ln[:300]} for ln in flagged)
+            for ln in flagged:
+                item = {'file': path.name, 'line': ln[:300]}
+                if item not in manifest['flagged_log_lines']:
+                    manifest['flagged_log_lines'].append(item)
             if not removed and not pointers:
                 continue
-            (dest / 'files' / path.name).write_bytes(data)
+            kept = dest / 'files' / path.name
+            if not kept.exists():
+                kept.parent.mkdir(parents=True, exist_ok=True)
+                kept.write_bytes(data)
             new_data = new_text.encode('utf-8')
-            manifest['files'].append({
-                'file': path.name, 'before_sha256': _sha(data),
-                'after_sha256': _sha(new_data),
-                'removed': removed + pointers,
-                'log_lines': len(removed), 'pointers': len(pointers)})
-            save()
+            entry = _file_entry(manifest, path.name)
+            if entry is None:
+                entry = {'file': path.name, 'before_sha256': _sha(data),
+                         'after_sha256': '' if again else _sha(new_data),
+                         'removed': [], 'log_lines': 0, 'pointers': 0}
+                manifest['files'].append(entry)
+            else:
+                entry['after_sha256'] = ''      # changed twice: undo merges
+            entry['removed'].extend(r for r in removed + pointers if r not in entry['removed'])
+            entry['log_lines'] += len(removed)
+            entry['pointers'] += len(pointers)
+            _save(dest, manifest)
             _write_bytes(path, new_data)
-    save()
+            done['log_lines'] += len(removed)
+            done['pointers'] += len(pointers)
+    return done
+
+
+def _purge_artifacts(project, ids, dest: Path, manifest, *, prefix='') -> int:
+    """Step (e). Never raises: an artifact that will not move is logged and
+    left, and the rest of the forget stands."""
+    try:
+        before = list(manifest.get('artifacts') or [])
+
+        def save(records):
+            manifest['artifacts'] = before + records
+            _save(dest, manifest)
+        records = _artifacts.move_proposed(ids, dest, save, prefix=prefix)
+        manifest['artifacts'] = before + records
+        for path in _artifacts.find_promoted(ids, project):
+            if path not in manifest['promoted_review']:
+                manifest['promoted_review'].append(path)
+        return len(records)
+    except Exception as e:
+        _log(f'[forget] Distiller artifacts could not be moved: {e}')
+        return 0
+
+
+def forget(project, conversation_id, *, rows, live_sessions=(), update_agent_log=None) -> dict:
+    """Take one conversation out of memory. Returns what was done.
+
+    `update_agent_log(project_id, mutate)` is how the conversation's rows get
+    the off-the-record marker (the second owner of "this chat is forgotten",
+    for when the registry file is lost).
+
+    Raises ForgetError before anything is changed when the marks cannot be
+    written: an unmarked conversation would simply be ingested again.
+    """
+    project_id = project.get('id', '')
+    ids = resolve_ids(conversation_id, rows, live_sessions)
+    if not ids:
+        raise ForgetError('no conversation id given')
+    own, other = _own_rows(ids, rows)
+    own_live = [s for s in live_sessions or []
+                if isinstance(s, dict) and set(ids).intersection(_off_record.ids_of(s))]
+
+    before = _off_record.snapshot()
+    if before is None:
+        raise ForgetError('the off-the-record registry is unreadable; nothing was changed')
+    _off_record.mark(ids)
+    after = _off_record.snapshot()
+    if after is None or any(i not in after for i in ids):
+        raise ForgetError('the conversation could not be marked; nothing else was changed')
+    newly_marked = [i for i in ids if i not in before]
+    was_off_record = (any(i in before for i in ids)
+                      or any(_off_record.has_own_marker(r) for r in own + own_live))
+
+    forget_id = now_iso()[:19].replace(':', '').replace('-', '') + '-' + secrets.token_hex(3)
+    dest = archive_root(project_id) / forget_id
+    (dest / 'notes').mkdir(parents=True, exist_ok=True)
+    (dest / 'files').mkdir(parents=True, exist_ok=True)
+    manifest = {
+        'forget_id': forget_id, 'project_id': project_id,
+        'conversation_id': conversation_id, 'ids': ids,
+        'newly_marked': newly_marked, 'was_off_record': was_off_record,
+        'rows_stamped': [], 'forgotten_at': now_iso(),
+        'label': next((str(r.get('task') or '')[:120] for r in own if r.get('task')), ''),
+        'notes': [], 'mixed_notes': [], 'files': [], 'flagged_log_lines': [],
+        'artifacts': [], 'promoted_review': [],
+        'fts_rows_removed': 0, 'undone_at': '',
+    }
+    _save(dest, manifest)
+
+    # The rows and the live session say it themselves from here on.
+    for s in own_live:
+        if not s.get('incognito'):
+            s[_off_record.ROW_MARKER] = True
+    if update_agent_log is not None:
+        manifest['rows_stamped'] = _off_record.set_row_marker(
+            update_agent_log, project_id, ids, True)
+        _save(dest, manifest)
+
+    manifest['fts_rows_removed'] = fts_purge(project, ids)
+    _purge_memory(project, ids, own, other, dest, manifest, live=bool(own_live))
+    _purge_artifacts(project, ids, dest, manifest)
+    _save(dest, manifest)
     return summary(manifest)
 
 
@@ -421,7 +547,86 @@ def summary(manifest) -> dict:
         'notes_moved': [n['file'] for n in manifest.get('notes') or []],
         'mixed_notes': manifest.get('mixed_notes') or [],
         'flagged_log_lines': manifest.get('flagged_log_lines') or [],
+        'artifacts_moved': [a.get('path', '') for a in manifest.get('artifacts') or []],
+        # Promoted skills that name this conversation. Left exactly as they
+        # are: a person installed them. Review manually.
+        'promoted_review': manifest.get('promoted_review') or [],
     }
+
+
+# ── re-apply (the manifest as a tombstone) ──────────────────────────────────
+
+def reapply(project, forget_id, *, rows, update_agent_log=None) -> dict:
+    """Run a forget's purge again. A restored backup or a rolled-back restore
+    point can put back what the forget removed: unmarked rows, the session
+    log lines, the notes, the artifacts, the index rows. Idempotent: with
+    nothing brought back it changes nothing. A forget that was undone is
+    skipped. Raises ForgetError when the conversation cannot be marked."""
+    project_id = project.get('id', '')
+    dest, manifest = _load_manifest(project_id, forget_id)
+    if manifest.get('undone_at'):
+        return {'forget_id': forget_id, 'skipped': 'undone'}
+    for key in ('notes', 'mixed_notes', 'files', 'flagged_log_lines', 'artifacts',
+                'promoted_review', 'rows_stamped'):
+        manifest.setdefault(key, [])
+    ids = resolve_ids('', rows, seed=manifest.get('ids') or [])
+    if not ids:
+        return {'forget_id': forget_id, 'skipped': 'no ids'}
+    _off_record.mark(ids)
+    after = _off_record.snapshot()
+    if after is None or any(i not in after for i in ids):
+        raise ForgetError(f'forget {forget_id} could not be re-marked')
+    manifest['ids'] = ids
+    stamped = []
+    if update_agent_log is not None:
+        stamped = _off_record.set_row_marker(update_agent_log, project_id, ids, True)
+        manifest['rows_stamped'].extend(s for s in stamped if s not in manifest['rows_stamped'])
+    stamp = now_iso()[:19].replace(':', '').replace('-', '')
+    own, other = _own_rows(ids, rows)
+    fts_rows = fts_purge(project, ids)
+    done = _purge_memory(project, ids, own, other, dest, manifest, again=stamp)
+    artifacts = _purge_artifacts(project, ids, dest, manifest, prefix=f'r{stamp}-')
+    result = {'forget_id': forget_id, 'rows_stamped': len(stamped),
+              'fts_rows_removed': fts_rows, 'artifacts_moved': artifacts, **done}
+    if stamped or fts_rows or artifacts or any(done.values()):
+        manifest.setdefault('reapplied', []).append({'at': now_iso(), **{
+            k: v for k, v in result.items() if k != 'forget_id'}})
+        _save(dest, manifest)
+    return result
+
+
+def active_manifests(project_id) -> list:
+    """Forget ids of this project that have not been undone (its tombstones)."""
+    root = archive_root(project_id)
+    out = []
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        try:
+            manifest = json.loads((d / MANIFEST).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict) and not manifest.get('undone_at'):
+            out.append(manifest.get('forget_id') or d.name)
+    return out
+
+
+def tombstone_ids(project_id) -> list:
+    """Every id named by a forget of this project that has not been undone."""
+    root = archive_root(project_id)
+    out = []
+    if not root.is_dir():
+        return out
+    for d in sorted(root.iterdir()):
+        try:
+            manifest = json.loads((d / MANIFEST).read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if isinstance(manifest, dict) and not manifest.get('undone_at'):
+            for i in manifest.get('ids') or []:
+                if isinstance(i, str) and i and i not in out:
+                    out.append(i)
+    return out
 
 
 # ── undo ────────────────────────────────────────────────────────────────────
@@ -439,17 +644,45 @@ def _load_manifest(project_id, forget_id) -> tuple:
     return dest, manifest
 
 
-def undo(project, forget_id, *, data_dir=None) -> dict:
-    """Restore what a forget moved and unmark what it marked."""
+def undo(project, forget_id, *, data_dir=None, rows=(), live_sessions=(),
+         update_agent_log=None) -> dict:
+    """Restore what a forget moved and put the conversation back on the
+    record: the WHOLE conversation, including ids and rows it gained while
+    it was forgotten (a resume makes a new session id, and that id is marked
+    as it appears). A conversation that was already off the record before
+    the forget (an incognito chat) goes back to exactly that: only what this
+    forget added is removed."""
     from mc import memory as _mem
     project_id = project.get('id', '')
     dest, manifest = _load_manifest(project_id, forget_id)
     if manifest.get('undone_at'):
         raise ForgetError('this forget was already undone')
 
+    ids = list(manifest.get('ids') or [])
+    newly = list(manifest.get('newly_marked') or [])
+    was_off = manifest.get('was_off_record')
+    if was_off is None:                     # a record from before the field existed
+        was_off = set(newly) != set(ids)
+    if was_off:
+        to_unmark, row_ids = newly, list(manifest.get('rows_stamped') or [])
+    else:
+        to_unmark = resolve_ids('', rows, live_sessions, seed=ids)
+        row_ids = to_unmark
+
     # Unmark first: if the registry cannot be written, nothing is restored
     # into a memory dir that readers would then be free to ingest half of.
-    _off_record.unmark(manifest.get('newly_marked') or [])
+    _off_record.unmark(to_unmark)
+    try:
+        if update_agent_log is not None and row_ids:
+            _off_record.set_row_marker(update_agent_log, project_id, row_ids, False)
+    except Exception as e:
+        _off_record.mark(to_unmark)         # still forgotten, and it says so
+        raise ForgetError(
+            f'the conversation log could not be updated; nothing was restored: {e}') from e
+    wanted = set(row_ids)
+    for s in live_sessions or []:
+        if isinstance(s, dict) and wanted.intersection(_off_record.ids_of(s)):
+            s.pop(_off_record.ROW_MARKER, None)
 
     mem_path = _mem._get_memory_path(project)
     mem_dir = mem_path.parent
@@ -459,8 +692,11 @@ def undo(project, forget_id, *, data_dir=None) -> dict:
     restored, conflicts, merged = [], [], []
     with _mem._get_mem_write_lock(project_id):
         mem_dir.mkdir(parents=True, exist_ok=True)
-        for note in manifest.get('notes') or []:
-            src, target = dest / 'notes' / note['file'], mem_dir / note['file']
+        # Newest archived version first: after a re-application the same name
+        # can be archived twice, and the later one is what was live last.
+        for note in reversed(manifest.get('notes') or []):
+            src = dest / note.get('dir', 'notes') / note['file']
+            target = mem_dir / note['file']
             if target.exists():
                 conflicts.append(note['file'])   # a newer note took the name; ours stays archived
                 continue
@@ -473,20 +709,32 @@ def undo(project, forget_id, *, data_dir=None) -> dict:
             path = by_name.get(item['file'])
             if path is None:
                 continue
-            original = (dest / 'files' / item['file']).read_bytes()
             current = _read_bytes(path)
-            if current is None or _sha(current) == item.get('after_sha256'):
-                _write_bytes(path, original)           # untouched since: byte-for-byte
+            after = item.get('after_sha256')
+            if current is None or (after and _sha(current) == after):
+                # untouched since: byte-for-byte
+                _write_bytes(path, (dest / 'files' / item['file']).read_bytes())
             else:
                 _write_bytes(path, _reinsert(current.decode('utf-8'),
                                              item.get('removed') or []).encode('utf-8'))
                 merged.append(item['file'])
-    released = fts_release(project, manifest.get('ids') or [], data_dir)
+    artifacts_restored, artifact_conflicts = [], []
+    try:
+        artifacts_restored, artifact_conflicts = _artifacts.restore_proposed(
+            manifest.get('artifacts') or [], dest)
+    except Exception as e:
+        _log(f'[forget] undo {forget_id}: artifacts not restored: {e}')
+        artifact_conflicts = [a.get('path', '') for a in manifest.get('artifacts') or []]
+    released = fts_release(project, ids if was_off else to_unmark, data_dir)
     manifest['undone_at'] = now_iso()
-    _atomic_write_text(dest / MANIFEST, json.dumps(manifest, indent=2, ensure_ascii=False))
-    return {'forget_id': forget_id, 'notes_restored': restored, 'note_conflicts': conflicts,
+    _save(dest, manifest)
+    return {'forget_id': forget_id, 'notes_restored': sorted(restored),
+            'note_conflicts': conflicts,
             'files_restored': [f['file'] for f in manifest.get('files') or []],
-            'files_merged': merged, 'ids_unmarked': manifest.get('newly_marked') or [],
+            'files_merged': merged, 'ids_unmarked': to_unmark,
+            'artifacts_restored': artifacts_restored,
+            'artifact_conflicts': artifact_conflicts,
+            'still_off_record': bool(was_off),
             'index_files_released': released}
 
 

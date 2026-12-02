@@ -37,6 +37,7 @@ from typing import Iterable
 import json
 import re
 
+from mc import agent_runtime as _agent_runtime
 from mc.core import _log
 from mc.desk_local_url import local_url
 
@@ -236,6 +237,12 @@ def collect(data_dir: Path,
     for f in files:
         if len(out) >= limit:
             break
+        # Off the record by the durable registry: a forgotten chat, or an
+        # incognito chat started inside an ordinary project (its cwd is the
+        # project's, so the cwd check below cannot see it). Checked before the
+        # file is opened; fails closed on an unreadable registry.
+        if _agent_runtime.is_transcript_incognito(f.stem):
+            continue
         try:
             text = f.read_text(encoding='utf-8', errors='replace')
         except Exception:
