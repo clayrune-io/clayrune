@@ -62,6 +62,18 @@ def site(tmp_path):
                 return
             pages = {
                 '/dashboard': '<!doctype html><title>Dashboard page</title><input value="human state">',
+                '/attended-controls': """<!doctype html><title>Attended controls</title>
+                  <input id="first" value="old" onfocus="document.querySelector('#second').focus()">
+                  <input id="second" value="untouched">
+                  <textarea id="notes">old</textarea>
+                  <select id="choice"><option value="a">A</option><option value="b">B</option></select>
+                  <div id="editor" contenteditable>old</div><div id="custom" tabindex="0">Custom</div>
+                  <script>
+                    for (const event of ['input', 'change']) {
+                      document.addEventListener(event, ({target}) =>
+                        target.dataset.events = (target.dataset.events || '') + event + ' ');
+                    }
+                  </script>""",
                 '/worker-setup': """<!doctype html><script>
                   caches.open('lease-test').then(cache => cache.put('/cached', new Response(
                     '<!doctype html><title>Cached document</title><script>' +
@@ -141,6 +153,7 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
     if not br._find_chromium() or br._import_ws() is None:
         pytest.skip('Chromium and websocket-client required')
     sessions = {}
+    monkeypatch.setitem(state.CONFIG, 'browser_unattended_operate_enabled', True)
     monkeypatch.setattr(state, 'browser_sessions', sessions)
     monkeypatch.setattr(br, 'browser_sessions', sessions)
     # Chromium appends deep Cache Storage paths beneath the named profile.
@@ -322,3 +335,32 @@ def test_navigation_to_a_document_served_by_an_off_list_worker(pane, site):
     _wait(lambda: evaluate(root, 'document.title') == 'Cached document', 'dashboard lost worker access')
     assert evaluate(root, 'localStorage.cachedVisits') == '2'
     assert not any(path == '/cached' for _, _, path in seen)
+
+
+def test_attended_edit_stays_bound_when_focus_moves(pane, site, monkeypatch):
+    client, session = pane
+    base, _, _ = site
+    monkeypatch.setitem(state.CONFIG, 'browser_unattended_operate_enabled', False)
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (False, 'manual', 'lease-probe'))
+    page = controls.PanePage(session, session['root_target_id'])
+    url = base + '/attended-controls'
+    page.call('Page.navigate', {'url': url})
+    _wait(lambda: page.call('Runtime.evaluate', {'expression': 'Boolean(document.querySelector("#first"))'})
+          .get('result', {}).get('value'), 'attended controls did not load')
+    page.call('Runtime.evaluate', {'expression': 'document.querySelector("#first").setSelectionRange(1, 2)'})
+
+    def edit(action, selector, value):
+        return client.post('/api/browser/act', json={'session_id': session['session_id'],
+                           'action': action, 'selector': selector, 'value': value})
+
+    for selector, action, text in (('#first', 'type', '!'), ('#notes', 'fill', 'notes'),
+                                   ('#choice', 'type', 'B'), ('#editor', 'fill', 'editor')):
+        result = edit(action, selector, text)
+        assert result.status_code == 200 and result.json['input_method'] == 'element', result.json
+    observed = page.call('Runtime.evaluate', {'expression': """['first', 'second', 'notes', 'choice', 'editor']
+      .map(id => { const el = document.getElementById(id); return [el.value ?? el.textContent, el.dataset.events || '']; })""",
+      'returnByValue': True})['result']['value']
+    assert observed == [['o!d', 'input change '], ['untouched', ''], ['notes', 'input change '],
+                        ['b', 'input change '], ['editor', 'input change ']]
+    fallback = edit('type', '#custom', 'value')
+    assert fallback.status_code == 200 and fallback.json['input_method'] == 'native_fallback'
