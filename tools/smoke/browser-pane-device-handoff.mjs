@@ -34,7 +34,8 @@ const browserServer = await chromium.launchServer();
 await register(browserServer.process().pid, 'Device handoff viewers', 'Playwright Chromium (isolated)');
 const browser = await chromium.connect(browserServer.wsEndpoint());
 const api = async (path, body) => {
-  const res = await fetch(base + path, body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const res = await fetch(base + path, body && { method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: base }, body: JSON.stringify(body) });
   assert(res.ok, `${path}: ${res.status}`);
   return res.json();
 };

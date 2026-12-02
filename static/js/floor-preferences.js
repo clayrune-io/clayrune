@@ -1,12 +1,13 @@
 // Working preferences live beside the agents they affect. These are global
 // defaults for untyped agents; a figure's own name and a type's pins stay local.
 const ID = '__floor_preferences';
+const OPERATE_SETTING = 'browser_unattended_operate_enabled';
 const FIELDS = [
   {key: 'agent_name', label: 'Default agent name', type: 'text', section: 'Identity'},
   {key: 'agent_avatar', label: 'Default agent face', type: 'text', section: 'Identity', hint: 'An emoji or a figure such as fig:navigator. Hired agents keep their own faces.'},
   {key: 'agent_max_turns', label: 'Maximum turns', type: 'number', section: 'Working defaults', hint: '0 means unlimited.'},
   {key: 'agent_permission_mode', label: 'Tool permissions', type: 'select', section: 'Working defaults', choices: [['','Provider default'],['default','Ask'],['plan','Plan'],['auto-edit','Auto-edit'],['full-auto','Full auto']]},
-  {key: 'browser_unattended_operate_enabled', label: 'Unattended browser operate', type: 'checkbox', section: 'Working defaults', hint: 'Off by default. Enables browser controls for managed jobs on profiles with an Agent operate grant. Saving requires your dashboard passcode.'},
+  {key: OPERATE_SETTING, label: 'Unattended browser operate', type: 'checkbox', section: 'Working defaults', hint: 'Requires a Chromium pipe and your dashboard passcode to turn on. You can turn it off immediately. The switch and grants reset when the server restarts.'},
   {key: 'test_run_progress_enabled', label: 'Live test-run progress', type: 'checkbox', section: 'Working defaults', hint: 'When an agent runs tests (pytest, smoke scripts), show a progress card in its chat, a testing N% badge on its Floor figure, and a Test runs tab in the project. Experimental. Changing it needs your dashboard passcode.'},
   {key: 'masked_test_verdict_enabled', label: 'Flag hidden test results', type: 'checkbox', section: 'Working defaults', hint: 'When a test command hides its own pass or fail (piped into another command, followed by another command, or ending in || true), add one line to the chat saying the result is unverified. It only reports: no command is changed or rerun.'},
   {key: 'test_run_retention_days', label: 'Keep test runs for (days)', type: 'number', section: 'Working defaults', hint: 'Finished test runs older than this are deleted once a day. 0 keeps them all; a run still in progress is never deleted. Changing it needs your dashboard passcode.'},
@@ -85,11 +86,26 @@ async function open(profileOnly = false) {
     const button = win.querySelector('button[type="submit"]');
     button.disabled = true;
     try {
-      const result = await humanProofFetch(API_BASE + '/api/config', {method: 'PUT', body: JSON.stringify(body)}, {
-        title: 'Save preferences', description: 'Re-enter your dashboard passcode to change these defaults.'});
-      if (!result) { status.textContent = 'Changes have not been saved.'; return; }
-      if (!result.ok) { status.textContent = result.body.error || 'Could not save preferences.'; return; }
-      Object.assign(_globalConfig, body);
+      if (body[OPERATE_SETTING] === false) {
+        const response = await fetch(API_BASE + '/api/config', {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ [OPERATE_SETTING]: false }),
+        });
+        if (!response.ok) {
+          const failure = await response.json();
+          status.textContent = failure.message || failure.error || 'Could not turn off unattended browser operate.';
+          return;
+        }
+        original[OPERATE_SETTING] = _globalConfig[OPERATE_SETTING] = false;
+        delete body[OPERATE_SETTING];
+      }
+      if (Object.keys(body).length) {
+        const result = await humanProofFetch(API_BASE + '/api/config', {method: 'PUT', body: JSON.stringify(body)}, {
+          title: 'Save preferences', description: 'Re-enter your dashboard passcode to change these defaults.'});
+        if (!result) { status.textContent = 'Other changes have not been saved.'; return; }
+        if (!result.ok) { status.textContent = result.body.error || 'Could not save preferences.'; return; }
+        Object.assign(_globalConfig, body);
+      }
       if (window.EnginePreferences) window.EnginePreferences.invalidate();
       closeModalById(ID);
       if (window.refreshFloor && openModals.has('__floor')) await window.refreshFloor();

@@ -60,7 +60,7 @@ def live_pane(monkeypatch, tmp_path):
     monkeypatch.setattr(br, '_SERVER_PORT', 5199)
     monkeypatch.setattr(br, '_UPLOADS_DIR', str(tmp_path))
     monkeypatch.setattr(br, '_swept_orphans', True)
-    monkeypatch.setattr(pr.caller_attribution, 'attribute_caller',
+    monkeypatch.setattr(ca, 'attribute_caller',
                         lambda *a, **k: ca.Attribution(ca.UNATTRIBUTED, detail='test'))
     browser_sessions.clear()
     session = None

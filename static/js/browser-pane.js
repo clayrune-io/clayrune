@@ -11,14 +11,9 @@ import { inputTiming } from './browser-input-timing.js';
 
 // Human-opened panes default to this persistent profile instead of a
 // throwaway one — before this, every login typed into a hand-opened pane was
-// gone on the next open (Ron, 2026-09-24). Agent launches never go through
-// this file (they POST /api/browser/launch directly), so they are untouched
-// and stay throwaway unless an agent names a profile itself. Deliberately a
-// constant here rather than `browser_default_profile` in config.json: that
-// config key feeds the BACKEND's unnamed-launch default
-// (browser_routes._default_profile), which — if set — would apply to every
-// unnamed launch including agent ones. Keeping config empty and defaulting
-// only in this human-facing file is what keeps the two paths separate.
+// gone on the next open (Ron, 2026-09-24). Managed callers use the separate
+// guarded launch path. Its unnamed profile selection uses the explicit
+// server setting `browser_default_profile`.
 const BP_DEFAULT_PROFILE = 'main';
 
 // MC-980: below this the pane is a full-screen phone-browser sheet, not the
@@ -296,7 +291,7 @@ function _bpCoords(img, e) {
 //              session (e.g. one an agent launched via /api/browser/launch)
 //              instead of spawning a new one. This is how an agent surfaces a
 //              server-side session into the user's UI — see the
-//              `[browser-attach:<sid>]` marker in resume-preview.js.
+//              `[browser-attach:<sid>]` control in browser-chat-marker.js.
 // profile    — OPTIONAL. Name of a persistent, signed-in Chromium profile
 //              (`~/.clayrune/browser_profiles_named/<name>`). Omit for the
 //              throwaway default; pass one for a site you keep logging into.
@@ -1545,7 +1540,8 @@ function _bpRenderDialog(win, dlg) {
     if (!_bpSession) return;
     fetch((window.API_BASE || '') + '/api/browser/dialog', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ session_id: _bpSession, accept, text: isPrompt ? inputEl.value : '' }),
+      body: JSON.stringify({ session_id: _bpSession, target_id: dlg.target_id, dialog_generation: dlg.dialog_generation,
+        accept, text: isPrompt ? inputEl.value : '' }),
     }).catch(() => {});
     overlay.style.display = 'none';
   };

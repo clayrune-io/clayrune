@@ -2,18 +2,20 @@
 from PIL import Image
 import pytest
 
+from mc import browser_operate
 from mc.blueprints import browser_routes as br
 
-from test_browser_control_lease_live import _identity, _wait, controls, pane, site, state
+from test_browser_control_lease_live import _identity, _wait, controls, pane, site
 
 
 def _manual(pane, monkeypatch):
     client, session = pane
-    monkeypatch.setitem(state.CONFIG, 'browser_unattended_operate_enabled', False)
+    browser_operate.set_enabled(False)
     monkeypatch.setattr(controls, 'classify_caller', lambda *_: (False, 'manual', 'observation-test'))
 
     def post(route, **data):
-        return client.post('/api/browser/' + route, json={'session_id': session['session_id'], **data})
+        return client.post('/api/browser/' + route, json={'session_id': session['session_id'], **data},
+                           headers={'Origin': 'http://localhost:5199'})
 
     return post, session
 
@@ -146,6 +148,9 @@ def test_full_page_capture_preserves_dashboard_scroll(pane, monkeypatch):
     page = controls.PanePage(session, session['active_target_id'])
     _js(page, "document.body.style.height = '2500px'; scrollTo(0, 200);")
     assert _js(page, 'scrollY') == 200
+    _js(page, "const paragraph = document.createElement('p'); paragraph.textContent = 'Dashboard selection';"
+              "document.body.append(paragraph); getSelection().selectAllChildren(paragraph);")
+    assert post('selection', target_id=session['active_target_id']).json == {'text': 'Dashboard selection'}
     call = controls.PanePage.call
 
     def scroll_at_capture_reply(conn, method, params=None):
@@ -217,6 +222,21 @@ def test_zoomed_mobile_capture_preserves_viewport_and_maps_the_png(phone, pane, 
 
     for variant in ({}, {'selector': '#target'}, {'full_page': True}):
         capture_and_click(**variant)
+
+    before = _js(page, geometry)
+    call = controls.PanePage.call
+
+    def fail_after_capture(conn, method, params=None):
+        reply = call(conn, method, params)
+        if method == 'Page.captureScreenshot':
+            raise RuntimeError('fixture capture failure')
+        return reply
+
+    with monkeypatch.context() as fault:
+        fault.setattr(controls.PanePage, 'call', fail_after_capture)
+        refused = post('screenshot', full_page=True)
+    assert refused.status_code == 502 and refused.json['error'] == 'cdp_error'
+    assert _js(page, geometry) == pytest.approx(before, abs=0.5)
 
     # Scroll after the capture snapshot and the server's geometry check,
     # just before the renderer receives the conditional restoration script.

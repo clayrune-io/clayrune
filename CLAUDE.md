@@ -288,6 +288,11 @@ HTML comments) is stripped and counted in `hidden_content`, never silently
 passed through. See `mc/blueprints/browser_routes.py`
 (`_build_read_envelope`, `_READ_JS_TEMPLATE`), `tests/test_browser_routes.py`.
 
+Raw reads require a dashboard caller or a managed manual chat. Unattended
+sessions use the authorized `/api/browser/read-digest` route. A
+`[browser:URL]` line in a reply gives the user an **Open in browser pane**
+button with the destination.
+
 ## Showing the user an image in chat
 
 Output its absolute path **on its own line** — the agent-chat renderer

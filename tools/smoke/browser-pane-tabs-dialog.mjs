@@ -76,6 +76,10 @@ async function newPage({ sseBody, selectionText } = {}) {
     if (url.endsWith('/api/browser/agent-read'))
       return route.fulfill({ contentType: 'application/json',
         body: '{"unattended_operate_enabled":false,"profiles":{"main":{"enabled":true,"domains":["read.test"],"operate_domains":[]}}}' });
+    if (url.endsWith('/api/browser/profiles/main/agent-operate')) {
+      posts.push({ kind: 'operate', body: JSON.parse(route.request().postData() || '{}') });
+      return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
+    }
     if (url.includes('/api/browser/stream'))
       return route.fulfill({ contentType: 'text/event-stream', body: sseBody || '' });
     return route.fulfill({ contentType: 'text/html', body: htmlShell() });
@@ -161,7 +165,7 @@ async function testTabStrip() {
 //       accept/text, and the overlay clears the moment the SSE says dialog:null
 //       (proving an answered dialog never leaves the pane stuck). ────────────
 async function testDialogs() {
-  const promptDialog = JSON.stringify({ dialog: { target_id: 'root', type: 'prompt',
+  const promptDialog = JSON.stringify({ dialog: { target_id: 'root', dialog_generation: 5, type: 'prompt',
     message: 'Enter your name', default_prompt: 'Ron' } });
 
   // Sub-test 1: an open prompt() renders correctly and OK POSTs the answer.
@@ -190,8 +194,9 @@ async function testDialogs() {
     await page.locator('[data-bp="dialog-ok"]').click();
     await page.waitForTimeout(50);
     const answer = posts.find(p => p.kind === 'dialog');
-    if (!answer || answer.body.accept !== true || answer.body.text !== 'Ronald')
-      fail(`dialog: OK did not POST {accept:true, text:"Ronald"} — got ${JSON.stringify(answer && answer.body)}`);
+    if (!answer || answer.body.target_id !== 'root' || answer.body.dialog_generation !== 5 ||
+        answer.body.accept !== true || answer.body.text !== 'Ronald')
+      fail(`dialog: OK omitted the displayed target, generation or answer: ${JSON.stringify(answer && answer.body)}`);
     const overlayAfterAnswer = await overlay.evaluate(el => getComputedStyle(el).display);
     if (overlayAfterAnswer !== 'none') fail('dialog: overlay still shown right after clicking OK');
     await page.close();
@@ -290,6 +295,13 @@ async function testAgentControl() {
     fail('operate prompt reused the Read list or omitted the permission');
   if (!edit.proof.url.endsWith('/main/agent-operate') || edit.proof.body.domains[0] !== 'operate.test')
     fail('operate permission did not use its own passcode-gated write');
+  await page.evaluate(() => {
+    window.prompt = () => '';
+    window.humanProofFetch = () => { throw new Error('revocation asked for a passcode'); };
+    return window.bpAgentReadEdit('main', null, 'operate');
+  });
+  if (!posts.some(p => p.kind === 'operate' && JSON.stringify(p.body) === '{"domains":[]}'))
+    fail('clearing Agent operate did not send a standalone revocation');
   await page.close();
 }
 

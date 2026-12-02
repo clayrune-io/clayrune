@@ -15,7 +15,7 @@
 //      way a page-driven or Chromium-driven resize arrives): each delivers a new frame at
 //      the new height to the pane's <img> within 3s.
 //   3. The same five resizes on two sessions launched through the API with NO pane attached
-//      (how an agent opens one): each bumps the server's frame to the new height within 3s.
+//      each bumps the server's frame to the new height within 3s.
 //      This is the check that fails without the re-arm and without CPU load (12 of 22
 //      stuck, measured); with a pane attached the stall only showed up under load.
 //
@@ -126,7 +126,8 @@ try {
   }
   // ── 3: API-launched, no pane attached ──
   {
-    const api = (u, b) => fetch(BASE + u, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    const api = (u, b) => fetch(BASE + u, { method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: BASE },
       body: JSON.stringify(b) }).then(x => x.json());
     let good = 0, total = 0;
     for (let k = 0; k < 2; k++) {

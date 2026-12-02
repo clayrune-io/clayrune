@@ -17,9 +17,10 @@ requested: a request to an open route is a real call.
 
 The live probe (4) sends one request per row with an empty JSON body and no
 passcode, against the real `server.app` with a passcode configured in a temp auth
-file. A 'passcode' row gets a browser-style Origin, so the only thing left to
-refuse it is the passcode check; a 'human_only' row gets no Origin, which every
-human-only gate here reads as an agent caller. Both must answer 403.
+file. A 'passcode' row gets a browser-style Origin to reach the passcode check.
+A 'human_only' row gets no Origin by default. Browser dashboard routes that
+allow unresolved callers with Operate off get positive agent attribution.
+Both kinds of gate must answer 403.
 
 Because a misclassified row would ACT instead of refusing, the probe arms these
 before any request is sent, each of which records the call and raises:
@@ -120,11 +121,13 @@ LIVE_EXCLUDED = {
         "answers 400 'not an otpauth-migration:// URI' before the gate; a valid migration URI would write the operator's vault",
 }
 
-# Rows probed with something other than an empty body. (method, rule) -> kwargs for
-# the request: 'json' (the body), 'base_url' (a browser-style host) and 'error' (the
-# refusal code the view must answer). The body only gets the request past input
-# validation that runs before the gate; it carries no passcode and no proof.
+# Routes with special probe inputs. 'json' and 'base_url' prepare the request.
+# 'attributed_agent' simulates a managed process match at caller attribution.
+# 'error' is the expected refusal code. Bodies carry no valid passcode or proof.
 PROBE_OVERRIDES = {
+    ('POST', '/api/browser/dialog'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/selection'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/local-auth/set'): {'json': {'passcode': 'a-new-probe-passcode'}, 'error': 'bad_current_passcode'},
 }
 
@@ -235,17 +238,22 @@ def test_live_probe_set_is_what_the_table_says():
 
 
 @pytest.mark.parametrize('method,rule,gate', PROBED, ids=[f'{m} {r}' for m, r, _g in PROBED])
-def test_gated_row_refuses_without_proof(armed, method, rule, gate):
+def test_gated_row_refuses_without_proof(armed, monkeypatch, method, rule, gate):
     client, acted = armed
     headers = {'Origin': BROWSER_ORIGIN} if gate == 'passcode' else {}
     ov = PROBE_OVERRIDES.get((method, rule), {})
+    if ov.get('attributed_agent'):
+        from mc import caller_attribution
+        match = caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'route-matrix-agent')
+        monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *_: match)
     kwargs = {'base_url': ov['base_url']} if 'base_url' in ov else {}
     resp = client.open(_url(rule), method=method, json=ov.get('json', {}), headers=headers, **kwargs)
     assert acted == [], f'{method} {rule} ({gate}) reached {acted} instead of refusing'
     assert resp.status_code == 403, (
         f'{method} {rule} is marked {gate} but answered {resp.status_code}: '
         f'{resp.get_data(as_text=True)[:200]}')
-    if gate == 'passcode':
-        assert (resp.get_json(silent=True) or {}).get('error') == ov.get('error', 'bad_passcode'), (
-            f'{method} {rule} is marked passcode but refused for another reason than {ov.get("error", "bad_passcode")!r}: '
+    expected_error = ov.get('error', 'bad_passcode' if gate == 'passcode' else None)
+    if expected_error is not None:
+        assert (resp.get_json(silent=True) or {}).get('error') == expected_error, (
+            f'{method} {rule} is marked {gate} but refused for another reason than {expected_error!r}: '
             f'{resp.get_data(as_text=True)[:200]}')

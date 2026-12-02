@@ -9,7 +9,7 @@ import os
 import pytest
 from flask import Flask
 
-from mc import browser_pick as bpm
+from mc import browser_operate, browser_pick as bpm
 from mc import caller_attribution as ca
 from mc.blueprints import browser_pick_routes as pr
 from mc.blueprints import browser_routes as br
@@ -24,7 +24,7 @@ def _wired(monkeypatch, tmp_path):
     monkeypatch.setattr(br, '_SERVER_PORT', 5199)
     monkeypatch.setattr(br, '_UPLOADS_DIR', str(tmp_path))
     # Deterministic: the caller is a human's UI unless a test says otherwise.
-    monkeypatch.setattr(pr.caller_attribution, 'attribute_caller',
+    monkeypatch.setattr(ca, 'attribute_caller',
                         lambda *a, **k: ca.Attribution(ca.UNATTRIBUTED, detail='test'))
     browser_sessions.clear()
     browser_sessions['sid-1'] = {'session_id': 'sid-1', 'status': 'running', 'url': URL,
@@ -133,7 +133,7 @@ def test_no_origin_header_is_refused_before_any_cdp(client, monkeypatch, path):
 def test_agent_session_caller_is_refused_even_with_a_forged_origin(client, monkeypatch, path):
     """An agent can send any Origin it likes; what it cannot change is which
     process the connection came from."""
-    monkeypatch.setattr(pr.caller_attribution, 'attribute_caller',
+    monkeypatch.setattr(ca, 'attribute_caller',
                         lambda *a, **k: ca.Attribution(ca.ATTRIBUTED, 'sess-abcdef123456', 42, 'agent'))
     conn = _use(monkeypatch, FakeConn(_js()))
     resp = client.post(path, json={'session_id': 'sid-1', 'x': 5, 'y': 5}, headers=HUMAN)
@@ -142,13 +142,33 @@ def test_agent_session_caller_is_refused_even_with_a_forged_origin(client, monke
     assert conn.calls == []
 
 
+@pytest.mark.parametrize('path', ['/api/browser/pick', '/api/browser/pick/hover'])
+def test_picker_refuses_unresolved_dashboard_caller_with_operate_enabled(client, monkeypatch, path):
+    monkeypatch.setattr(ca, 'attribute_caller',
+                        lambda *a, **kw: ca.Attribution(ca.UNAVAILABLE, detail='test'))
+    monkeypatch.setattr(browser_operate, 'enabled', lambda: True)
+    conn = _use(monkeypatch, FakeConn(_js()))
+    data = {'session_id': 'sid-1', 'x': 5, 'y': 5}
+
+    resp = client.post(path, json=data, headers=HUMAN)
+    assert resp.status_code == 403
+    assert resp.get_json()['error'] == 'caller_unknown'
+    assert conn.calls == []
+
+    monkeypatch.setattr(browser_operate, 'enabled', lambda: False)
+    assert client.post(path, json=data).status_code == 403
+    assert conn.calls == []
+    assert client.post(path, json=data, headers=HUMAN).status_code == 200
+    assert conn.calls
+
+
 def test_gate_asks_attribution_with_the_managed_roots(client, monkeypatch):
     seen = {}
 
     def fake(addr, peer_port, server_port, roots, **kw):
         seen.update(addr=addr, roots=roots)
         return ca.Attribution(ca.UNATTRIBUTED, detail='t')
-    monkeypatch.setattr(pr.caller_attribution, 'attribute_caller', fake)
+    monkeypatch.setattr(ca, 'attribute_caller', fake)
     _use(monkeypatch, FakeConn(_js()))
     client.post('/api/browser/pick', json={'session_id': 'sid-1', 'x': 5, 'y': 5}, headers=HUMAN)
     assert seen['addr'] == '127.0.0.1' and isinstance(seen['roots'], dict)

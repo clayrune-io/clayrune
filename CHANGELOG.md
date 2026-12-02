@@ -1,5 +1,23 @@
 # Clayrune — Changelog
 
+## [2026-12-01] - Keep browser pane controls tied to the dashboard
+
+- Browser suggestions in chat show **Open in browser pane** or **Attach browser pane**. The pane opens after you click the control.
+- Raw pane reads require a dashboard caller or a manual chat. Unattended sessions use the authorized read digest.
+- Pick and hover follow the shared dashboard caller check and still require Origin.
+
+## [2026-12-01] - Guard managed browser launches and revocation
+
+- A managed launch into an open profile uses its own domain-restricted tab. Enabling unattended Operate requires Chromium's default pipe connection.
+- Turning Operate off or clearing a profile grant no longer asks for a passcode. A dashboard verifier mismatch clears the switch and all grants.
+- Dashboard streams, tab controls, file choosers and Stop refuse attributed agents. Dialog replies match the displayed prompt, and lease startup waits for recursive child attachment before loading.
+
+## [2026-12-01] - Unattended browser permissions and tab isolation
+
+- The passcode-protected switch and named-profile **Agent operate** grants live in server memory. A restart clears both and returns unattended Operate to off.
+- Turning Operate off or changing a grant cancels queued work and closes its tabs. Unattended actions use bound element controls. Downloads are blocked in Agent tabs.
+- The dashboard shows the visible tab's dialog. Input, Copy and dialog answers require a dashboard caller. Full-page capture attempts viewport restoration after a capture error.
+
 ## [2026-12-01] - Browser pane controls for manual chats
 
 - Screenshots, element maps, and actions in manual chats follow the visible tab, as do Copy and Picker. If the tab changes during a request, the pane can ask you to try again.

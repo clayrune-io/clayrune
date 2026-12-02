@@ -158,7 +158,7 @@ function bpPickInit(ctx) {
     if (!res.ok) {
       m.msg.textContent = m.hint;
       const d = res.d || {};
-      _bpPickToast('Pick failed: ' + (d.detail || d.error || ('HTTP ' + res.status)), 6000);
+      _bpPickToast('Pick failed: ' + (d.detail || d.message || d.error || ('HTTP ' + res.status)), 6000);
       return;
     }
     const d = res.d;

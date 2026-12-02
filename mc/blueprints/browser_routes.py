@@ -86,8 +86,9 @@ from typing import Any, Callable
 
 from flask import Blueprint, Response, jsonify, request
 
-from mc import state, browser_stream as _bstream
+from mc import state, browser_stream as _bstream, browser_dialog_state as _dialogs
 from mc.human_only_gate import human_only
+from mc.browser_route_access import dashboard_only, dashboard_stream, managed_launch, raw_read_allowed, refuse_stop
 from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
@@ -98,6 +99,7 @@ from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
 from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
+from mc import browser_lease_cleanup, browser_lease_network
 
 bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
@@ -415,7 +417,7 @@ def _delete_partial_download(session, guid):
         print(f'[browser] partial download cleanup failed for {path}: {e}', flush=True)
 
 
-def _on_download_will_begin(session, params):
+def _on_download_will_begin(session, params, send=None):
     """Handle a Browser.downloadWillBegin CDP event (called from _run_cdp).
 
     Fires on the same page-level ws once Browser.setDownloadBehavior
@@ -441,6 +443,10 @@ def _on_download_will_begin(session, params):
         entry['state'] = 'canceled'
         entry['error'] = ('Downloads are off in temp sessions. '
                           'Open a signed-in profile to download.')
+    elif browser_lease_network.owns_download(session, params):
+        entry.update(state='canceled', error='Downloads are off in Agent operate tabs.', lease_blocked=True)
+        if send is not None:
+            send('Browser.cancelDownload', {'guid': guid})
     session.setdefault('downloads', {})[guid] = entry
     _bump(session, 'downloads_seq')
 
@@ -458,6 +464,10 @@ def _on_download_progress(session, params, send):
     if d is None:
         return
     state = params.get('state')  # 'inProgress' | 'completed' | 'canceled'
+    if d.get('lease_blocked'):
+        if state in ('completed', 'canceled'):
+            _delete_partial_download(session, guid)
+        return
     received = params.get('receivedBytes', 0)
     if state == 'inProgress' and received > _DOWNLOAD_MAX_BYTES:
         try:
@@ -907,6 +917,7 @@ def _switch_active_tab(session, send, new_target_id, old_session_id=None):
         except Exception as e:
             session['error'] = f'stop old tab screencast failed: {e}'
     session['active_target_id'] = new_target_id
+    _dialogs.publish(session)
     if not tabs[new_target_id].get('agent_control'):
         session['last_human_target_id'] = new_target_id
     # The opener may not navigate when an OAuth popup closes. Without this,
@@ -1159,6 +1170,7 @@ def _start_ua_guard(session, port):
         session['ua_override'] = override
         call('Target.setAutoAttach', {'autoAttach': True, 'waitForDebuggerOnStart': True,
                                       'flatten': True, 'filter': _UA_GUARD_BROWSER_FILTER})
+        call('Target.setDiscoverTargets', {'discover': True})
     except Exception as e:
         session['error'] = f'UA guard setup failed: {e}'
         try:
@@ -1231,7 +1243,7 @@ def _start_ua_guard(session, port):
                     # same way, so they arrive here too. Measured 2026-09-28:
                     # nopecha.com challenge 0/6 -> 6/6, cjdropshipping login
                     # 0/2 (600010) -> 2/2.
-                    if _UA_GUARD_CHILDREN and ttype in ('page', 'iframe'):
+                    if not control and _UA_GUARD_CHILDREN and ttype in ('page', 'iframe'):
                         ws.send(json.dumps({'id': 0, 'sessionId': sid,
                                             'method': 'Target.setAutoAttach',
                                             'params': {'autoAttach': True,
@@ -1653,9 +1665,7 @@ def _handle_target_closed(session, send, target_id):
         return
     closed = tabs.pop(target_id)
     _bump(session, 'tabs_seq')
-    if session.get('dialog', {}) and (session.get('dialog') or {}).get('target_id') == target_id:
-        session['dialog'] = None
-        _bump(session, 'dialogs_seq')
+    _dialogs.update(session, target_id, None)
     if session.get('active_target_id') != target_id:
         return
     opener_id = closed.get('opener_id')
@@ -1911,6 +1921,8 @@ def _run_cdp(session):
         errors = 0  # consecutive non-timeout recv errors before we give up
         while session['status'] == 'running':
             requests.expire(rearm_after_capture)
+            if session.get('control_close_retry'):
+                browser_lease_cleanup.poll(session, send)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
             #    control). Ordinary input/nav commands are stamped with the
             #    ACTIVE tab's sessionId so a click always lands on whatever the
@@ -1928,6 +1940,8 @@ def _run_cdp(session):
                             _activate_tab_cmd(session, params.get('target_id'), send)
                         elif method == '_close_tab':
                             send('Target.closeTarget', {'targetId': params.get('target_id')})
+                        elif method == '_close_guarded_tab':
+                            browser_lease_cleanup.track(session, params['target_id'])
                         elif method == '_new_tab':
                             # Target.createTarget is a browser-level (not
                             # per-target) command -- sent with NO session_id,
@@ -1943,13 +1957,15 @@ def _run_cdp(session):
                                                         session_id=_active_session_id(session))
                         elif method == '_dialog_response':
                             tabs = session.get('tabs') or {}
-                            dlg_sid = (tabs.get(params.get('target_id')) or {}).get('session_id')
+                            target = params.get('target_id')
+                            if target not in tabs or _dialogs.visible(session) is not params['dialog']:
+                                continue
+                            dlg_sid = tabs[target].get('session_id')
                             send('Page.handleJavaScriptDialog',
                                  {'accept': bool(params.get('accept')),
                                   'promptText': params.get('text') or ''},
                                  session_id=dlg_sid)
-                            session['dialog'] = None
-                            _bump(session, 'dialogs_seq')
+                            _dialogs.update(session, target, None)
                         elif method == '_file_chooser_response':
                             tabs = session.get('tabs') or {}
                             fc_sid = (tabs.get(params.get('target_id')) or {}).get('session_id')
@@ -2216,28 +2232,30 @@ def _run_cdp(session):
                     tabs[tid]['title'] = ti.get('title', tabs[tid].get('title', ''))
                     _bump(session, 'tabs_seq')
             elif method == 'Target.targetDestroyed':
-                _handle_target_closed(session, send, (msg.get('params') or {}).get('targetId'))
+                tid = (msg.get('params') or {}).get('targetId')
+                _handle_target_closed(session, send, tid)
+                if tid:
+                    browser_lease_cleanup.confirmed(session, tid)
+                    if (session.get('page_disposition') or {}).get(tid) == 'agent-control':
+                        from mc.browser_agent_tabs import control_destroyed
+                        control_destroyed(session, tid)
             elif method == 'Target.detachedFromTarget':
                 p = msg.get('params') or {}
                 tid = p.get('targetId') or _target_id_for_sid(session, p.get('sessionId'))
                 _handle_target_closed(session, send, tid)
             elif method == 'Page.javascriptDialogOpening':
                 p = msg.get('params') or {}
-                session['dialog'] = {
-                    'target_id': _target_id_for_sid(session, msg_sid),
+                _dialogs.update(session, _target_id_for_sid(session, msg_sid), {
                     'type': p.get('type'), 'message': p.get('message'),
                     'default_prompt': p.get('defaultPrompt'),
-                }
-                _bump(session, 'dialogs_seq')
+                })
             elif method == 'Page.javascriptDialogClosed':
                 # Cleared by our own _dialog_response already in the normal
                 # case; this covers a dialog dismissed some other way (e.g.
                 # the page navigated out from under it) so state never goes
                 # stale and the pane never shows an answer box for a dialog
                 # that is already gone.
-                if session.get('dialog'):
-                    session['dialog'] = None
-                    _bump(session, 'dialogs_seq')
+                _dialogs.update(session, _target_id_for_sid(session, msg_sid), None)
             elif method == 'Page.fileChooserOpened':
                 p = msg.get('params') or {}
                 session['file_chooser'] = {
@@ -2247,7 +2265,7 @@ def _run_cdp(session):
                 }
                 _bump(session, 'file_chooser_seq')
             elif method == 'Browser.downloadWillBegin':
-                _on_download_will_begin(session, msg.get('params') or {})
+                _on_download_will_begin(session, msg.get('params') or {}, send)
             elif method == 'Browser.downloadProgress':
                 _on_download_progress(session, msg.get('params') or {}, send)
     except Exception as e:
@@ -2382,7 +2400,9 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
     # confines the network with --proxy-server, mc/desk_connect/guard_proxy.py): a
     # list, or a callable given this launch's debugging port. Never fed from a
     # request: only in-process callers can pass it.
-    args.extend(extra_args(port) if callable(extra_args) else (extra_args or ()))
+    additions = extra_args(port) if callable(extra_args) else extra_args
+    if isinstance(additions, (list, tuple)):
+        args.extend(additions)
     # The default UA without "HeadlessChrome", so shared and service workers,
     # which no CDP override reaches, stop leaking it (MC-1090, x.com's Castle
     # worker): see mc/browser_default_ua.py. Config `browser_pane_default_ua:
@@ -2395,9 +2415,9 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
     try:
         # stdin too: a host with no valid stdin handle (pytest capture, a
         # service) otherwise fails the inherit with WinError 6.
-        popen_kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                        stderr=subprocess.DEVNULL,
-                        creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
+        popen_kw: dict[str, Any] = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL,
+                                      creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
         if use_pipe:
             from mc import browser_cdp_pipe
             proc, cdp = browser_cdp_pipe.spawn(args, popen_kw)
@@ -2779,6 +2799,8 @@ def _kill_browser_session(session):
 @bp.route('/api/browser/launch', methods=['POST'])
 def browser_launch():
     data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or (data.get('url') is not None and not isinstance(data['url'], str)):
+        return jsonify({'error': 'send a JSON object with a URL string'}), 400
     project_id = data.get('project_id')
     url = (data.get('url') or 'about:blank').strip()
     if url and not url.startswith(('http://', 'https://', 'about:')):
@@ -2786,6 +2808,9 @@ def browser_launch():
     if _is_clayrune_own_origin(url):
         return jsonify({'error': "the browser pane may not navigate to "
                                  "Clayrune's own origin"}), 403
+    managed = managed_launch(data, url or 'about:blank')
+    if managed is not None:
+        return managed
     profile = data.get('profile')
     reuse_result = {}
     session, err = _launch_browser(project_id, url, profile=profile or None,
@@ -2802,18 +2827,6 @@ def browser_launch():
         return jsonify({'error': err}), (400 if 'profile name' in err else 501)
     reused = (bool(reuse_result['reused']) if 'reused' in reuse_result
               else bool(session.pop('reused', False)))
-    from mc.blueprints.workflow_routes import _is_agent_caller
-    if reused and _is_agent_caller():
-        from mc import browser_agent_tabs
-        try:
-            return jsonify(browser_agent_tabs.adopt(session, url, project_id)), 200
-        except browser_agent_tabs.AdoptionError as e:
-            _log('[browser-agent-tab] failed-open tab retained for cleanup retry', flush=True)
-            return jsonify({'error': 'could not open an agent tab; stop the retained tab handle to retry cleanup',
-                            'session_id': e.handle, 'agent_tab': True}), 502
-        except Exception as e:
-            _log(f'[browser-agent-tab] adoption failed: {type(e).__name__}', flush=True)
-            return jsonify({'error': 'could not open an agent tab in the running browser'}), 502
     if reused and url and url != 'about:blank' and session.get('url') != url:
         # Adopting a signed-in session should still honour where the caller
         # asked to go, or `profile` would silently ignore the URL.
@@ -2861,17 +2874,19 @@ def _resume_screencast_for_new_viewer(session):
 
 
 @bp.route('/api/browser/stream')
+@dashboard_only('view the browser pane')
 def browser_stream():
     sid = request.args.get('session_id')
     session = browser_sessions.get(sid)
     if not session:
         return jsonify({'error': 'unknown session'}), 404
     _resume_screencast_for_new_viewer(session)
-    return Response(_stream_gen(session), mimetype='text/event-stream',
+    return Response(dashboard_stream(_stream_gen(session)), mimetype='text/event-stream',
                     headers={'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no'})
 
 
 @bp.route('/api/browser/frames')
+@dashboard_only('view the browser pane')
 def browser_frames():
     """The same events as /api/browser/stream, JPEG as raw bytes (see mc/browser_stream.py).
     `no-transform` so no proxy gzips (and so buffers) an already-compressed body."""
@@ -2880,7 +2895,7 @@ def browser_frames():
     if not session:
         return jsonify({'error': 'unknown session'}), 404
     _resume_screencast_for_new_viewer(session)
-    return Response(_bstream.bin_gen(session), mimetype=_bstream.FRAMES_MIMETYPE,
+    return Response(dashboard_stream(_bstream.bin_gen(session)), mimetype=_bstream.FRAMES_MIMETYPE,
                     headers={'Cache-Control': 'no-cache, no-transform', 'X-Accel-Buffering': 'no'})
 
 
@@ -3191,6 +3206,7 @@ def _input_commands(data, page_scale=1.0):
 
 
 @bp.route('/api/browser/input', methods=['POST'])
+@dashboard_only('send input to the browser dashboard')
 def browser_input():
     data = request.get_json(silent=True) or {}
     from mc import browser_agent_tabs
@@ -3282,6 +3298,7 @@ def browser_input():
 
 
 @bp.route('/api/browser/tab', methods=['POST'])
+@dashboard_only('switch or close browser tabs')
 def browser_tab():
     """Switch to or close one tab in the pane's tab strip. `target_id` is a
     CDP target id surfaced on the `tabs` SSE payload (see _stream_gen) — the
@@ -3306,6 +3323,7 @@ def browser_tab():
 
 
 @bp.route('/api/browser/dialog', methods=['POST'])
+@dashboard_only('answer a browser dashboard dialog')
 def browser_dialog():
     """Answer the JS dialog (alert/confirm/prompt) currently open on this
     session — see Page.javascriptDialogOpening in _run_cdp. An unanswered
@@ -3316,11 +3334,14 @@ def browser_dialog():
     session = browser_sessions.get(sid)
     if not session or session['status'] != 'running':
         return jsonify({'error': 'unknown or stopped session'}), 404
-    dlg = session.get('dialog')
-    if not dlg:
-        return jsonify({'error': 'no dialog open'}), 409
+    dlg = _dialogs.visible(session)
+    generation = data.get('dialog_generation')
+    if (not dlg or data.get('target_id') != dlg['target_id']
+            or type(generation) is not int or generation != dlg['dialog_generation']):
+        return jsonify({'error': 'dialog_changed', 'message': 'The browser dialog has changed.'}), 409
     session['cmd_queue'].put(('_dialog_response', {
         'target_id': dlg.get('target_id'),
+        'dialog': dlg,
         'accept': bool(data.get('accept')),
         'text': data.get('text') or '',
     }))
@@ -3333,6 +3354,7 @@ _FILE_CHOOSER_MAX_BYTES = 200 * 1024 * 1024
 
 
 @bp.route('/api/browser/file-chooser', methods=['POST'])
+@dashboard_only('answer the browser file chooser')
 def browser_file_chooser():
     """Answer the file chooser currently open on this session — see
     Page.fileChooserOpened in _run_cdp (armed by
@@ -3464,6 +3486,7 @@ def _cdp_evaluate(session, expression, timeout=3, recv_rounds=20):
 
 
 @bp.route('/api/browser/selection', methods=['POST'])
+@dashboard_only('copy the browser dashboard selection')
 def browser_selection():
     """Return the page's current text selection (for copy-out to the host
     clipboard). Paste-in needs no endpoint — the pane inserts host-clipboard
@@ -3485,7 +3508,7 @@ def browser_selection():
         return jsonify({'error': 'cdp_timeout', 'detail': 'Reading the visible tab selection timed out.'}), 504
     except RuntimeError as e:
         _log(f'[browser] selection failed: {type(e).__name__}', flush=True)
-        result = {'exceptionDetails': True}
+        return jsonify({'error': 'cdp_error', 'detail': 'Could not read the visible tab selection.'}), 502
     value = (result.get('result') or {}).get('value')
     if result.get('exceptionDetails') or not isinstance(value, str):
         return jsonify({'error': 'cdp_error', 'detail': 'Could not read the visible tab selection.'}), 502
@@ -3768,6 +3791,12 @@ def browser_read():
     and always records the URL read (see the [browser] log line below) — never
     ambient, never triggered by navigation alone.
     """
+    if not raw_read_allowed():
+        body, status = _read_error(
+            'unattended_raw_read', 'Raw browser text requires a dashboard or a manual chat.', 403)
+        body['guidance'] = ('Use POST /api/browser/read-digest with a human-approved profile and domain. '
+                            + _NO_DOWNGRADE_GUIDANCE)
+        return jsonify(body), status
     data = request.get_json(silent=True) or {}
     from mc import browser_agent_tabs
     answer = browser_agent_tabs.route('read', data)
@@ -3850,7 +3879,7 @@ class ProfilePageReader:
     def __init__(self, project_id, profile):
         self.project_id = project_id
         self.profile = (profile or '').strip().lower()
-        self._session = None
+        self._session: Any = None
         self._last_href = ''
 
     @staticmethod
@@ -3973,6 +4002,9 @@ class ProfilePageReader:
 @bp.route('/api/browser/stop', methods=['POST'])
 def browser_stop():
     data = request.get_json(silent=True) or {}
+    refused = refuse_stop(data)
+    if refused is not None:
+        return refused
     from mc import browser_agent_tabs
     answer = browser_agent_tabs.route('stop', data)
     if answer is not None:

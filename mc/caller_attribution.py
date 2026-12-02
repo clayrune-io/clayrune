@@ -201,6 +201,13 @@ def attribute_caller(peer_addr: str, peer_port: Any, server_port: Any,
         return Attribution(UNAVAILABLE, detail=f'lookup raised: {e!r}')
 
 
+def request_attribution(request, agent_sessions, tracked_processes) -> Attribution:
+    env = getattr(request, 'environ', None) or {}
+    return attribute_caller(
+        getattr(request, 'remote_addr', '') or '', env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
+        managed_roots(agent_sessions, tracked_processes))
+
+
 def _attribute(peer_addr, peer_port, server_port, roots, own_pid, psutil_mod):
     if not _is_loopback(peer_addr):
         # A LAN/tunnel peer is not a process on this box; nothing to attribute.

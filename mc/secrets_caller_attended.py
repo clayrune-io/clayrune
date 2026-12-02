@@ -59,14 +59,11 @@ def caller_unattended(request, agent_sessions: Dict[str, Any],
 
 
 def classify_caller(request, agent_sessions: Dict[str, Any],
-                    tracked_processes: Dict[int, Dict[str, Any]]) -> tuple[bool, str, str | None]:
+                    tracked_processes: Dict[int, Dict[str, Any]], *,
+                    attribution: caller_attribution.Attribution | None = None) -> tuple[bool, str, str | None]:
     """A verified managed session ID, when one exists, alongside attendance."""
     try:
-        env = getattr(request, 'environ', None) or {}
-        att = caller_attribution.attribute_caller(
-            getattr(request, 'remote_addr', '') or '',
-            env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-            caller_attribution.managed_roots(agent_sessions, tracked_processes))
+        att = attribution or caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
     except Exception as e:
         _log(f'[secrets] caller attribution failed: {e!r}')
         return True, 'caller attribution failed (fail-closed)', None

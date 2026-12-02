@@ -199,15 +199,19 @@ def test_screencast_navigate_read_popup_and_fit_on_the_default_pipe(pane, site):
     assert r.status_code == 200 and 'pipe-live visible text' in json.dumps(r.get_json())
 
     frames = s['frame_seq']
-    client.post('/api/browser/input', json={'session_id': sid, 'type': 'navigate', 'url': site.base + '/'})
+    dashboard = {'Origin': 'http://localhost:5199'}
+    client.post('/api/browser/input', headers=dashboard,
+                json={'session_id': sid, 'type': 'navigate', 'url': site.base + '/'})
     _wait(lambda: s.get('live_url', '').rstrip('/').endswith(f':{site.srv.server_port}') and
           _eval(s, 'document.title') == 'Sign in', what='navigation to the form page')
     _wait(lambda: s['frame_seq'] > frames, what='frames after navigation (screencast re-armed)')
 
-    client.post('/api/browser/input', json={'session_id': sid, 'type': 'viewport', 'w': 640, 'h': 480})
+    client.post('/api/browser/input', headers=dashboard,
+                json={'session_id': sid, 'type': 'viewport', 'w': 640, 'h': 480})
     _wait(lambda: _eval(s, '[innerWidth, innerHeight]') == [640, 480], what='fit to 640x480')
 
-    client.post('/api/browser/input', json={'session_id': sid, 'type': 'mouse', 'x': 50, 'y': 30})
+    client.post('/api/browser/input', headers=dashboard,
+                json={'session_id': sid, 'type': 'mouse', 'x': 50, 'y': 30})
     _wait(lambda: len(s.get('tabs') or {}) == 2, what='popup in the tab strip')
     _wait(lambda: '/popup' in site.uas, what='popup request')
     assert 'HeadlessChrome' not in site.uas['/popup'], site.uas['/popup']

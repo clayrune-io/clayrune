@@ -8,6 +8,7 @@ import os
 import pytest
 
 from mc import state
+from mc import caller_attribution as ca
 from mc.blueprints import browser_routes as br
 from mc.state import browser_sessions
 
@@ -50,7 +51,7 @@ def test_launch_reports_profile_held_by_another_browser(monkeypatch):
     monkeypatch.setattr(br, '_is_clayrune_own_origin', lambda _url: False)
     monkeypatch.setattr(br, '_launch_browser', lambda *_args, **_kwargs: (
         None, "profile 'main' is in use by another browser process"))
-    with app.test_request_context(json={'profile': 'main'}):
+    with app.test_request_context(json={'profile': 'main'}, headers={'Origin': 'http://localhost:5199'}):
         response, status = br.browser_launch()
     assert status == 409
     assert 'in use' in response.get_json()['error']
@@ -482,6 +483,7 @@ def app_client():
     app.register_blueprint(br.bp)
     browser_sessions.clear()
     with app.test_client() as c:
+        c.environ_base['HTTP_ORIGIN'] = 'http://localhost:5199'
         yield c
     browser_sessions.clear()
 
@@ -527,6 +529,48 @@ def test_read_route_success_end_to_end_with_faked_cdp(app_client, monkeypatch):
     assert body['content']['text'] == 'Real page text'
     assert body['hidden_content_flagged'] is True
     assert body['url'] == 'https://example.com'
+
+
+@pytest.mark.parametrize('sid', ['pane-1', 'agent-tab-legacy'])
+def test_raw_read_requires_attendance_with_steward_fence_off(app_client, monkeypatch, sid):
+    from mc import browser_agent_tabs
+
+    monkeypatch.setitem(state.CONFIG, 'fence_unattended_enabled', False)
+    session_id = 'managed-read-caller'
+    session = {'session_id': session_id, 'status': 'running', 'trigger_type': 'schedule'}
+    monkeypatch.setitem(state.agent_sessions, session_id, session)
+    monkeypatch.setattr(ca, 'attribute_caller',
+                        lambda *a, **kw: ca.Attribution(ca.ATTRIBUTED, session_id))
+    monkeypatch.setitem(browser_sessions, 'pane-1', {
+        'session_id': 'pane-1', 'status': 'running', 'url': 'https://example.com'})
+    result = {'content_type': 'text/html', 'runs': [_run('Visible text')]}
+    calls = []
+
+    def evaluate(*args, **kwargs):
+        calls.append('pane')
+        return True, result
+
+    def legacy_route(operation, data):
+        if data['session_id'] == 'agent-tab-legacy':
+            calls.append('agent-tab')
+            return br.jsonify({'content': {'text': 'Visible text'}})
+        return None
+
+    monkeypatch.setattr(br, '_cdp_evaluate', evaluate)
+    monkeypatch.setattr(browser_agent_tabs, 'route', legacy_route)
+    # The fixture includes dashboard Origin. Attribution must still win.
+    raw = app_client.post('/api/browser/read', json={'session_id': sid})
+    assert raw.status_code == 403
+    assert raw.get_json()['error'] == 'unattended_raw_read'
+    assert '/api/browser/read-digest' in raw.get_json()['guidance']
+    assert calls == []
+
+    session['trigger_type'] = 'manual'
+    raw = app_client.post('/api/browser/read', json={'session_id': sid},
+                          environ_overrides={'HTTP_ORIGIN': ''})
+    assert raw.status_code == 200
+    assert raw.get_json()['content']['text'] == 'Visible text'
+    assert calls == ['pane' if sid == 'pane-1' else 'agent-tab']
 
 
 # ── Clayrune-own-origin block (Wren, 2026-09-15 security review, blocker B;
@@ -1243,28 +1287,32 @@ def test_dialog_route_no_dialog_open_is_409(app_client):
 
 def test_dialog_route_queues_the_response_with_prompt_text(app_client):
     q = br.queue.Queue()
+    dialog = {'target_id': 'root', 'dialog_generation': 3, 'type': 'prompt', 'message': 'Name?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
-        'dialog': {'target_id': 'root', 'type': 'prompt', 'message': 'Name?'},
+        'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
     resp = app_client.post('/api/browser/dialog',
-                           json={'session_id': 'sid-1', 'accept': True, 'text': 'Ron'})
+                           json={'session_id': 'sid-1', 'target_id': 'root', 'dialog_generation': 3,
+                                 'accept': True, 'text': 'Ron'})
     assert resp.status_code == 200
     method, params = q.get_nowait()
     assert method == '_dialog_response'
-    assert params == {'target_id': 'root', 'accept': True, 'text': 'Ron'}
+    assert params == {'target_id': 'root', 'dialog': dialog, 'accept': True, 'text': 'Ron'}
 
 
 def test_dialog_route_dismiss_defaults_accept_false_and_empty_text(app_client):
     q = br.queue.Queue()
+    dialog = {'target_id': 'root', 'dialog_generation': 4, 'type': 'confirm', 'message': 'Leave?'}
     browser_sessions['sid-1'] = {
         'session_id': 'sid-1', 'status': 'running', 'cmd_queue': q,
-        'dialog': {'target_id': 'root', 'type': 'confirm', 'message': 'Leave?'},
+        'active_target_id': 'root', 'dialogs_by_target': {'root': dialog},
     }
-    resp = app_client.post('/api/browser/dialog', json={'session_id': 'sid-1'})
+    resp = app_client.post('/api/browser/dialog',
+                           json={'session_id': 'sid-1', 'target_id': 'root', 'dialog_generation': 4})
     assert resp.status_code == 200
     method, params = q.get_nowait()
-    assert params == {'target_id': 'root', 'accept': False, 'text': ''}
+    assert params == {'target_id': 'root', 'dialog': dialog, 'accept': False, 'text': ''}
 
 
 # ── /api/browser/file-chooser: B1, gap #4 ────────────────────────────────────
@@ -1591,7 +1639,7 @@ def test_launch_with_a_view_sizes_the_window_to_it(profiles, monkeypatch):
 
 def test_launch_route_forwards_client_dpr_and_reports_it_back(app_client, profiles, monkeypatch):
     captured = _stub_launch_deps(monkeypatch, profiles)
-    resp = app_client.post('/api/browser/launch', json={
+    resp = app_client.post('/api/browser/launch', headers={'Origin': 'http://localhost:5199'}, json={
         'project_id': 'proj', 'url': 'https://example.com', 'dpr': 2,
     })
     assert resp.status_code == 201
