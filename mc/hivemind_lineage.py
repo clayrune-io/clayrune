@@ -57,7 +57,9 @@ def record_worker(session: dict, project_generation: int) -> None:
         'trigger_type': 'hivemind_worker',
         'trigger_id': session.get('trigger_id', ''),
         'dispatched_by_session_id': creator,
-        'spawned_by_session_id': '',
+        'spawned_by_session_id': session.get('_notify_session', ''),
+        'delegation_turn': session.get('_delegation_turn', 1),
+        'delivery_generation': session.get('_delivery_generation', 1),
     }
     if session.get('character_ref'):
         # Roster identity is durable before launch even for a human-created run

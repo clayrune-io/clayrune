@@ -7878,8 +7878,14 @@ def _with_window_stack(fn):
     return run
 
 
+def _revive_requested_callback(notify_session, caller_session_id, spawner):
+    """An explicit callback wins. An implicit one belongs to the recorded spawner."""
+    return notify_session or (caller_session_id if caller_session_id == spawner else '')
+
+
 @_with_window_stack
 def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=True, role_context=None,
+                           notify_session='', caller_session_id='',
                            _window: contextlib.ExitStack = None):  # pyright: ignore[reportArgumentType]  # supplied by _with_window_stack
     """Revive a finalized/purged session by spawning a fresh process with -r <claude_session_id>.
 
@@ -7900,13 +7906,11 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     unconditionally means a human typing into a purged, already-notified
     dispatch re-arms the same callback for its spawner on this session's next
     completion — indistinguishable, from the spawner's side, from the exact
-    bug this ticket reports. Callers driven by a human typing into a chat
-    (`/agent/send`, `agent_followup`'s revive-precheck) must pass
-    `carry_notify=False` and let an explicit `notify_session` in the request
-    override afterward if the caller wants the callback anyway. Callers that
-    ARE the delegation-completion machinery reviving a dead PARENT so it can
-    receive its own callback (`_revive_parent_for_delegation`) keep the
-    default `True` -- that path is agent-to-agent, never a human keystroke.
+    bug this ticket reports. Chat follow-ups without an explicit callback pass
+    `carry_notify=False`. For `/agent/send`, an OS-attributed caller matching
+    the durable spawner can request a fresh chat callback implicitly.
+    Delegation delivery can still carry the previous callback when reviving
+    a parent to receive a child's report (`_revive_parent_for_delegation`).
 
     Returns the new session dict on success, None if not revivable (no matching
     log entry, no claude_session_id, missing project_path, or spawn failure).
@@ -7920,10 +7924,13 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     entry = next((e for e in log if e.get('session_id') == session_id), None)
     if not entry:
         return None
+    revive_spawned_by = _durable_spawner_of_record(entry)
+    requested_callback = _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by)
+    turn_owner = 'spawner' if carry_notify or requested_callback else 'human'
     if entry.get('character_ref'):
         from mc.hivemind_worker import revive_roster_worker
-        entry = {**entry, '_turn_owner': 'spawner' if carry_notify else 'human'}
-        return revive_roster_worker(entry, p, message)
+        entry = {**entry, '_turn_owner': turn_owner}
+        return revive_roster_worker(entry, p, message, notify_session=requested_callback)
     revive_project_generation = entry.get('project_generation', 1)
     _assert_runtime_project_generation(
         project_id, revive_project_generation, incognito=bool(entry.get('incognito')))
@@ -7933,7 +7940,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     revive_model = _continuation_model(entry, p)
     revive_effort = _continuation_effort(entry)
     revive_parent = (entry.get('spawned_by_session_id') or '').strip()
-    if revive_parent:
+    if revive_parent or requested_callback:
         if _delivery_store is None:
             raise RuntimeError('durable delegation store unavailable for revive')
         revive_generation = _delivery_store.project_generation(project_id)
@@ -7952,24 +7959,13 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # ~5256). `_notify_workflow` has no durable field of its own, but a
     # workflow-triggered dispatch's trigger_id IS "{run_id}:{step}"
     # (mc/workflows.py:1006) — reconstruct it the same way for parity.
-    _revive_notify_session = (entry.get('spawned_by_session_id') or '').strip() if carry_notify else ''
+    _revive_notify_session = requested_callback or (revive_parent if carry_notify else '')
     _revive_notify_workflow = None
     if carry_notify and entry.get('trigger_type') == 'workflow':
         _trig = entry.get('trigger_id') or ''
         _run_id, _sep, _step = _trig.partition(':')
         if _sep and _run_id and _step:
             _revive_notify_workflow = {'run_id': _run_id, 'step': _step}
-    # Immutable spawner-of-record (bugfix): carried UNCONDITIONALLY, unlike
-    # `_revive_notify_session` above -- this is identity (who dispatched this
-    # conversation, ever), not a re-armable callback target, so it survives a
-    # revive the same way `character`/persona already does a few lines down.
-    # `_durable_spawner_of_record` (not a bare `entry.get('dispatched_by_session_id')
-    # or entry.get('spawned_by_session_id')` fallback) is required here: the
-    # legacy field is the re-armable callback target, so trusting it blindly
-    # on a pre-fix row re-pollutes the durable row on every revive -- see that
-    # helper's docstring for the exact reported scenario (Delaney/Cutler).
-    _revive_spawned_by = _durable_spawner_of_record(entry)
-
     pp = p.get('project_path', '')
     if not pp or not Path(pp).is_dir():
         return None
@@ -8056,7 +8052,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                        source=_revive_source, job_shape=_revive_job_shape,
                                        provider=entry.get('provider') or '',
                                        model=revive_model,
-                                       trigger_type=entry.get('trigger_type', 'manual'))
+                                       trigger_type=entry.get('trigger_type') or '')
         _handoff_text, _log_line, _activity_line = _auto_fresh_handoff(
             pp, 'claude', claude_sid, project_id, session_id,
             reason=_af_reason, detail=_af_detail)
@@ -8083,7 +8079,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                            source=_revive_source, job_shape=_revive_job_shape,
                                            provider=entry.get('provider') or '',
                                            model=revive_model,
-                                           trigger_type=entry.get('trigger_type', 'manual'))
+                                           trigger_type=entry.get('trigger_type') or '')
         except Exception as e:
             _log(f"[revive] {project_id}: context rebuild failed: {e}")
 
@@ -8224,7 +8220,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             'incognito': _revive_incognito,
             'source': _revive_source,
             'job_shape': _revive_job_shape,
-            'trigger_type': entry.get('trigger_type', 'manual'),
+            'trigger_type': entry.get('trigger_type') or '',
             'trigger_id': entry.get('trigger_id', ''),
             'human_joined': bool(entry.get('human_joined')),   # display-only
             'provider': entry.get('provider') or 'claude',
@@ -8237,13 +8233,13 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             # this function — carries the completion callback across the
             # revive instead of silently dropping it.
             '_notify_session': _revive_notify_session,
-            # Immutable spawner-of-record — see `_revive_spawned_by` comment above.
-            '_spawned_by': _revive_spawned_by,
+            # Keep dispatch lineage independent of this turn's callback target.
+            '_spawned_by': revive_spawned_by,
             '_delegation_turn': revive_turn,
             '_delivery_generation': revive_generation,
             'project_generation': revive_project_generation,
             '_notify_workflow': _revive_notify_workflow,
-            '_turn_owner': 'spawner' if carry_notify else 'human',
+            '_turn_owner': turn_owner,
         }
         with mgr.lock:
             _prior_session = agent_sessions.get(session_id)
@@ -8386,7 +8382,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         'incognito': _revive_incognito,
         'source': _revive_source,
         'job_shape': _revive_job_shape,
-        'trigger_type': entry.get('trigger_type', 'manual'),
+        'trigger_type': entry.get('trigger_type') or '',
         'trigger_id': entry.get('trigger_id', ''),
         'human_joined': bool(entry.get('human_joined')),   # display-only
         'provider': entry.get('provider') or 'claude',
@@ -8396,12 +8392,12 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         'requested_effort': revive_effort,
         'model_auto_requested': bool(entry.get('model_auto_requested')),
         '_notify_session': _revive_notify_session,   # see top-of-function comment
-        '_spawned_by': _revive_spawned_by,   # see top-of-function comment
+        '_spawned_by': revive_spawned_by,
         '_delegation_turn': revive_turn,
         '_delivery_generation': revive_generation,
         'project_generation': revive_project_generation,
         '_notify_workflow': _revive_notify_workflow,
-        '_turn_owner': 'spawner' if carry_notify else 'human',
+        '_turn_owner': turn_owner,
     }
     with mgr.lock:
         delivery_attempt.stamp(session)
@@ -8524,7 +8520,8 @@ def _isolated_resume_kwargs(project_id, session_id, p, *, logged=False, who='rev
     return {'agent_cwd_override': _iso_cwd, 'isolated_override': True}
 
 
-def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, carry_notify=True, role_context=None):
+def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, carry_notify=True,
+                                     role_context=None, notify_session='', caller_session_id=''):
     """Continue (or, for a provider with no cold resume, restart) a dead
     non-Claude conversation (MC-929; cold-resume support added 2026-09-16,
     extended to gemini W4/MC-947 2026-09-18).
@@ -8553,10 +8550,13 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
         return None
     entries.sort(key=lambda e: e.get('ts', ''))
     entry = entries[-1]
+    revive_spawned_by = _durable_spawner_of_record(entry)
+    requested_callback = _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by)
+    turn_owner = 'spawner' if carry_notify or requested_callback else 'human'
     if entry.get('character_ref'):
         from mc.hivemind_worker import revive_roster_worker
-        entry = {**entry, '_turn_owner': 'spawner' if carry_notify else 'human'}
-        return revive_roster_worker(entry, p, message)['session_id']
+        entry = {**entry, '_turn_owner': turn_owner}
+        return revive_roster_worker(entry, p, message, notify_session=requested_callback)['session_id']
     if entry.get('claude_session_id'):
         return None  # the Claude -r path owns this one
     provider = (entry.get('provider') or '').lower()
@@ -8583,22 +8583,14 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     _char_name = (_character.get('name') or '').strip()
     character_ref = (f'{_char_scope}:{_char_name}'
                      if _char_name and _char_scope in ('project', 'global') else '')
-    # Same carry-across-revive as `_revive_from_agent_log` (see its top-of-
-    # function comment, including the `carry_notify=False` requirement for a
-    # human-driven caller, MC-970) — this path also builds a brand-new
-    # session dict via `_dispatch_agent_internal`, so without passing these
-    # through explicitly a revived non-Claude child with a spawner would lose
-    # the callback too.
-    _revive_notify_session = (entry.get('spawned_by_session_id') or '').strip() if carry_notify else ''
+    _revive_notify_session = requested_callback or (
+        (entry.get('spawned_by_session_id') or '').strip() if carry_notify else '')
     _revive_notify_workflow = None
     if carry_notify and entry.get('trigger_type') == 'workflow':
         _trig = entry.get('trigger_id') or ''
         _run_id, _sep, _step = _trig.partition(':')
         if _sep and _run_id and _step:
             _revive_notify_workflow = {'run_id': _run_id, 'step': _step}
-    # Immutable spawner-of-record, carried unconditionally (bugfix) -- see
-    # `_revive_spawned_by` / `_durable_spawner_of_record` in `_revive_from_agent_log`.
-    _revive_spawned_by = _durable_spawner_of_record(entry)
     _resume_id = ''
     if provider in _COLD_RESUMABLE_PROVIDERS:
         _resume_id = (entry.get('provider_session_id') or '').strip()
@@ -8617,11 +8609,13 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
                                                  or _requested_model_snapshot(entry)),
                                  character=character_ref,
                                  project_generation=revive_project_generation,
+                                 trigger_type=entry.get('trigger_type') or '',
+                                 trigger_id=entry.get('trigger_id', ''),
                                  source=entry.get('source') or '',
                                  notify_session=_revive_notify_session,
                                  notify_workflow=_revive_notify_workflow,
-                                 spawned_by=_revive_spawned_by,
-                                 session_metadata={'_turn_owner': 'spawner' if carry_notify else 'human'},
+                                 spawned_by=revive_spawned_by,
+                                 session_metadata={'_turn_owner': turn_owner},
                                  **_mail_continuation.revival_metadata(),
                                  **_iso_kw,
                                  **({'prepared_context': role_context, 'preserve_model': True}
@@ -8767,7 +8761,7 @@ def _revive_parent_for_delegation(project_id, session_id, message, p, from_sessi
                                      project_generation=project_generation,
                                      preserve_model=True,
                                      source=entry.get('source') or '',
-                                     trigger_type=entry.get('trigger_type') or 'manual',
+                                     trigger_type=entry.get('trigger_type') or '',
                                      trigger_id=entry.get('trigger_id') or '',
                                      notify_session=(entry.get('spawned_by_session_id') or '') if carry_notify else '',
                                      spawned_by=_durable_spawner_of_record(entry),
@@ -11387,7 +11381,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                           lifecycle_bridge_factory=None,
                           agent_cwd='', isolated=False, planned_session_id='',
                           engine_fallback=None, role_context=None,
-                          outgoing_task=None):
+                          outgoing_task=None, turn_owner=None):
     """Dispatch a session through the AgentRuntime abstraction (non-claude).
 
     `outgoing_task` is the text actually written to the CLI (`task` plus the
@@ -11576,6 +11570,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
             '_notify_workflow': notify_workflow,
             'project_generation': project_generation,
         }
+        if turn_owner is not None:
+            session['_turn_owner'] = turn_owner
         if session['requested_effort'] and session['effort_support'] != 'supported':
             # Only say it when it is true. Claiming an effort is "preserved"
             # while nothing consumes it reads as a working knob; for codex it
@@ -12803,7 +12799,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     see `carry_notify` on `_revive_from_agent_log`).
     """
     if (has_request_context() and request.environ.get('clayrune.human_continuation')
-            and not notify_session):
+            and not (notify_session or (session_metadata or {}).get('_notify_session'))):
         session_metadata = {**(session_metadata or {}), '_turn_owner': 'human'}
     p = load_project(project_id)
     if not p:
@@ -13131,6 +13127,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                          notify_session=notify_session,
                                          notify_workflow=notify_workflow,
                                          spawned_by=spawned_by,
+                                         turn_owner=(session_metadata or {}).get('_turn_owner'),
                                          project_generation=canonical_project_generation,
                                          agent_cwd=_rt_agent_cwd,
                                          isolated=_rt_isolated,
@@ -14266,18 +14263,20 @@ def agent_send(project_id):
         # above).
         resp = make_response(agent_followup(project_id))
     else:  # fresh_or_revive
-        # MC-970: /agent/send is the chat composer's endpoint -- a human
-        # typed this message. A revive here must not silently re-arm a
-        # completed dispatch's callback to its spawner (see `carry_notify`
-        # on `_revive_from_agent_log`); an explicit `notify_session` in the
-        # body (an agent calling this API directly, not the chat UI) is the
-        # only thing that re-arms it.
+        # MC-970: a dashboard follow-up must not re-arm a completed dispatch's
+        # callback. The recorded spawner can ask implicitly through OS attribution.
         _explicit_notify_session = (data.get('notify_session') or '').strip()
         if session_id:
+            revive_callback = {
+                'carry_notify': bool(_explicit_notify_session),
+                'notify_session': _explicit_notify_session,
+                'caller_session_id': ('' if _explicit_notify_session else
+                                      _dispatch_lineage.attributed_caller_session(
+                                          request, agent_sessions, tracked_processes)),
+            }
             try:
                 revived = _revive_from_agent_log(
-                    project_id, session_id, message, p,
-                    carry_notify=bool(_explicit_notify_session))
+                    project_id, session_id, message, p, **revive_callback)
             except _resume_cwd.ResumeCwdMissing as e:
                 return jsonify(_resume_cwd.refusal(
                     e, data, project_id, _update_agent_log, _log, now_iso())), 409
@@ -14297,8 +14296,6 @@ def agent_send(project_id):
                 revived = None
                 _log_agent_activity(project_id, f"Revive error in /send: {e}")
             if revived:
-                if _explicit_notify_session:
-                    revived['_notify_session'] = _explicit_notify_session
                 return jsonify({'ok': True, 'session_id': session_id,
                                 'revived': True, 'route': 'revive'})
             # `_revive_from_agent_log` only handles Claude rows (it needs a
@@ -14312,8 +14309,7 @@ def agent_send(project_id):
             # the route the chat composer actually uses, so it needs it too.
             try:
                 fresh_sid = _revive_non_claude_from_agent_log(
-                    project_id, session_id, message, p,
-                    carry_notify=bool(_explicit_notify_session))
+                    project_id, session_id, message, p, **revive_callback)
             except _resume_cwd.ResumeCwdMissing as e:
                 return jsonify(_resume_cwd.refusal(
                     e, data, project_id, _update_agent_log, _log, now_iso())), 409
@@ -14329,10 +14325,6 @@ def agent_send(project_id):
                 fresh_sid = None
                 _log_agent_activity(project_id, f"Non-claude revive error in /send: {e}")
             if fresh_sid:
-                if _explicit_notify_session:
-                    _fresh_sess = agent_sessions.get(fresh_sid)
-                    if _fresh_sess is not None:
-                        _fresh_sess['_notify_session'] = _explicit_notify_session
                 return jsonify({'ok': True, 'session_id': fresh_sid,
                                 'revived': False, 'fresh': True,
                                 'route': 'revive-non-claude'})
@@ -14809,10 +14801,8 @@ def agent_followup(project_id):
             session_id = _owner
             _has_session = True
     if not _has_session:
-        # MC-970: this is a human follow-up into a purged/finalized session --
-        # same rule as `/agent/send` (see `carry_notify` on
-        # `_revive_from_agent_log`). Only an explicit `notify_session` in the
-        # request re-arms the dispatch callback across the revive.
+        # MC-970: `/agent/followup` requires explicit `notify_session` to
+        # re-arm a dispatch callback across a revive.
         try:
             revived = _revive_from_agent_log(
                 project_id, session_id, message, p,
@@ -17861,13 +17851,14 @@ def _durable_spawner_of_record(entry, by_sid=None):
     entry = entry or {}
     sid = entry.get('session_id', '')
     spawner = (entry.get('dispatched_by_session_id') or '').strip()
-    if not spawner and entry.get('trigger_type') == 'dispatch':
+    if entry.get('dispatched_by_session_id') is None and entry.get('trigger_type') == 'dispatch':
         spawner = (entry.get('spawned_by_session_id') or '').strip()
         if spawner and by_sid is not None:
             parent = by_sid.get(spawner)
             if parent is not None:
                 parent_spawner = (parent.get('dispatched_by_session_id') or '').strip()
-                if not parent_spawner and parent.get('trigger_type') == 'dispatch':
+                if (parent.get('dispatched_by_session_id') is None
+                        and parent.get('trigger_type') == 'dispatch'):
                     parent_spawner = (parent.get('spawned_by_session_id') or '').strip()
                 if parent_spawner == sid:
                     spawner = ''
