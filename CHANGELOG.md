@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-02] - Preserve trigger and callback ownership on agent revival
+
+- Reviving a Claude or non-Claude chat keeps the trigger and trigger ID recorded in the agent log, so dispatched work retains its unattended classification. A legacy row without a trigger stays unclassified.
+- A `/agent/send` revival arms the completion callback when OS attribution identifies the caller as the original spawner. Dashboard follow-ups leave the callback off by default.
+
 ## [2026-12-02] - Let a manual chat operate the browser pane by IP
 
 - **Allow a chat** grants one manual chat access to specific IPv4 or IPv6 addresses on a saved browser profile after passcode confirmation. The picker shows recent chats first and marks Incognito chats.

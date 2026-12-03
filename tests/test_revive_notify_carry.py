@@ -36,6 +36,12 @@ PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from tests.test_agent_routes import _StubCodexRuntime, client  # noqa: E402,F401
+from tests.test_caller_attribution import (  # noqa: E402,F401
+    FakePsutil, PEER, PEER_PORT, SERVER_PORT, _agent_caller, _conn,
+    _isolated_process_tracker,
+)
+
 CSID = 'aaaaaaaa-1111-2222-3333-444444444444'
 
 
@@ -221,6 +227,76 @@ class TestReviveDoesNotRearm:
         assert out == 's8'
         assert captured['notify_session'] == ''
         assert captured['session_metadata']['_turn_owner'] == 'human'
+
+
+@pytest.mark.parametrize('provider', ['claude', 'codex'])
+@pytest.mark.parametrize('trigger_type,trigger_id,spawner,previous,caller,notify,expected', [
+    pytest.param('dispatch', 'dispatch-7', 'sess-1', '', 'agent', '', 'sess-1', id='recorded-spawner'),
+    pytest.param('dispatch', 'dispatch-7', 'sess-1', 'other', 'agent', '', 'sess-1', id='stale-callback'),
+    pytest.param('dispatch', 'dispatch-7', None, 'sess-1', 'agent', '', 'sess-1', id='legacy-spawner'),
+    pytest.param('dispatch', 'dispatch-7', '', 'sess-1', 'agent', '', '', id='recorded-no-spawner'),
+    pytest.param('dispatch', 'dispatch-7', 'other', 'sess-1', 'agent', '', '', id='callback-is-not-spawner'),
+    pytest.param('dispatch', 'dispatch-7', 'sess-1', 'sess-1', 'dashboard', '', '', id='dashboard'),
+    pytest.param('dispatch', 'dispatch-7', 'sess-1', 'sess-1', 'agent', 'override', 'override', id='explicit'),
+    pytest.param('manual', '', '', 'sess-1', 'agent', '', '', id='manual'),
+    pytest.param('', '', '', '', 'dashboard', '', '', id='missing-trigger'),
+    pytest.param('schedule', 'schedule-4', '', '', 'dashboard', '', '', id='schedule'),
+    pytest.param('steward', 'cycle-4', '', '', 'dashboard', '', '', id='steward'),
+    pytest.param('workflow', 'run-4:step', 'sess-1', '', 'agent', '', 'sess-1', id='workflow'),
+    pytest.param('hivemind_worker', 'ws-4', '', '', 'dashboard', '', '', id='legacy-hivemind'),
+])
+def test_send_revive_preserves_trigger_and_checks_spawner(
+        client, ar, tmp_path, monkeypatch, provider, trigger_type, trigger_id,
+        spawner, previous, caller, notify, expected):
+    from mc import caller_attribution as ca, state
+
+    project = _project(tmp_path)
+    sid = 'revive-send'
+    row = {
+        'session_id': sid, 'provider': provider,
+        'trigger_id': trigger_id, 'spawned_by_session_id': previous,
+        'status': 'completed', 'ts': '2026-12-02T00:00:00Z',
+    }
+    if trigger_type:
+        row['trigger_type'] = trigger_type
+    if spawner is not None:
+        row['dispatched_by_session_id'] = spawner
+    if provider == 'claude':
+        row['claude_session_id'] = CSID
+    else:
+        row['provider_session_id'] = CSID
+    ar._update_agent_log('p1', lambda rows: rows.append(row))
+
+    monkeypatch.setattr(ar, 'load_project', lambda pid: project)
+    monkeypatch.setattr(ar, '_allowance_refusal', lambda *a, **k: '')
+    monkeypatch.setattr(ar.get_manager('p1'), 'ensure_guardian', lambda: None)
+    monkeypatch.setitem(state.CONFIG, 'agent_revive_from_log', True)
+    monkeypatch.setitem(ar._agent_runtime._RUNTIMES, 'codex', _StubCodexRuntime())
+    if caller == 'agent':
+        _agent_caller(monkeypatch)
+    else:
+        ps = FakePsutil(conns=[_conn(PEER_PORT, SERVER_PORT, 7000)], parents={7000: [1]})
+        monkeypatch.setattr(ca, '_load_psutil', lambda: ps)
+
+    request = {'session_id': sid, 'message': 'Continue'}
+    if notify:
+        request['notify_session'] = notify
+    response = client.post('/api/project/p1/agent/send', json=request,
+                           headers={'Origin': 'http://localhost:5199'}, environ_overrides=PEER)
+    assert response.status_code == 200, response.get_json()
+    assert response.get_json()['session_id'] == sid
+    assert response.get_json()['route'] == ('revive' if provider == 'claude' else 'revive-non-claude')
+    session = state.agent_sessions[sid]
+    assert (session['trigger_type'], session['trigger_id']) == (trigger_type, trigger_id)
+    assert session['_notify_session'] == expected
+    assert session['_notify_workflow'] is None
+    assert session['_turn_owner'] == ('spawner' if expected else 'human')
+    callbacks = []
+    monkeypatch.setattr(ar, '_notify_agent_spawner', lambda pid, target, child, summary: callbacks.append(target))
+    ar._maybe_notify_spawner(session, 'Finished')
+    assert callbacks == ([expected] if expected else [])
+    if expected:
+        assert ar._delivery_store.turn == 1
 
 
 def test_rearm_clears_only_the_session_latch():

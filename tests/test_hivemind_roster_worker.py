@@ -444,6 +444,33 @@ def test_route_successful_roster_recovery_uses_original_adapter(route_rig, endpo
     assert rig.runtimes[provider].calls[-1]['system_prompt'] == original['_system_prompt']
 
 
+@pytest.mark.parametrize('is_spawner', [True, False])
+def test_send_roster_revival_arms_only_the_attributed_spawner(route_rig, monkeypatch, is_spawner):
+    from mc import caller_attribution as ca
+
+    rig = route_rig
+    sid = launch(rig)
+    state.agent_sessions.pop(sid)
+    rig.rows[0].update(status='completed', provider_session_id='native-id')
+    caller = (ca.Attribution(ca.ATTRIBUTED, rig.manifest['created_by_session_id'])
+              if is_spawner else ca.Attribution(ca.UNATTRIBUTED))
+    monkeypatch.setattr(ca, 'attribute_caller', lambda *args: caller)
+    monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(
+        project_generation=lambda pid: 7, allocate_turn=lambda sid: 2))
+
+    response = rig.client.post('/api/project/thm/agent/send',
+                               json={'session_id': sid, 'message': 'Continue'},
+                               headers={'Origin': 'http://localhost:5199'})
+    assert response.status_code == 200, response.get_json()
+    session = state.agent_sessions[sid]
+    assert (session['trigger_type'], session['trigger_id']) == ('hivemind_worker', 'ws1')
+    expected = rig.manifest['created_by_session_id'] if is_spawner else ''
+    assert session.get('_notify_session', '') == rig.rows[0]['spawned_by_session_id'] == expected
+    if is_spawner:
+        assert rig.rows[0]['delegation_turn'] == 2
+        assert rig.rows[0]['delivery_generation'] == 7
+
+
 @pytest.mark.parametrize('provider', ['claude', 'codex'])
 def test_parent_callback_roster_recovery_cannot_degrade(route_rig, provider):
     rig = route_rig
@@ -520,7 +547,8 @@ def test_real_claude_bridge_keeps_one_tree_prompt_identity_and_launch_hooks(
     hm._hm_save_workstream('hm1', 'ws1', ws)
     monkeypatch.setattr(ar, '_allowance_refusal', lambda *a, **kw: '')
     monkeypatch.setattr(ar, '_model_quota_blocked', lambda *a: '')
-    monkeypatch.setattr(ar, '_update_agent_log', lambda pid, fn: fn([]))
+    rows = []
+    monkeypatch.setattr(ar, '_update_agent_log', lambda pid, fn: fn(rows))
     builds, flags, registrations, guards = [], [], [], []
 
     def context(project, **kwargs):
@@ -551,3 +579,12 @@ def test_real_claude_bridge_keeps_one_tree_prompt_identity_and_launch_hooks(
     assert prompts[0].count('BRIDGE-PERSONA') == 1
     assert flags[0]['max_turns_override'] == 17 and flags[0]['character_skills'] == ['fixture-skill']
     assert ws['base_commit'] and session['_worktree_isolated'] is True
+
+    state.agent_sessions.pop(sid)
+    with server.app.test_request_context(environ_overrides={'clayrune.human_continuation': True}):
+        revived = worker.revive_roster_worker(dict(rows[0], status='completed'), env['project'],
+                                              'Continue', notify_session='parent')
+    assert revived['_notify_session'] == 'parent'
+    assert revived['_turn_owner'] == 'spawner'
+    assert revived['_delegation_turn'] == rows[0]['delegation_turn']
+    assert _agent_trees(env['repo']) == [sid]

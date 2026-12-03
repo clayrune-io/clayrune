@@ -160,17 +160,17 @@ def runtime_callbacks(provider: str) -> dict:
     return dict(ar._RUNTIME_CALLBACKS)
 
 
-def revive_roster_worker(entry: dict, project: dict, message: str) -> dict:
+def revive_roster_worker(entry: dict, project: dict, message: str, *, notify_session: str = '') -> dict:
     """Surface any roster recovery failure without allowing persona fallback."""
     try:
-        return _revive_roster_worker(entry, project, message)
+        return _revive_roster_worker(entry, project, message, notify_session=notify_session)
     except RosterRecoveryHeld:
         raise
     except Exception as exc:
         raise RosterRecoveryHeld(f'Roster recovery failed; no fallback attempted: {exc}') from exc
 
 
-def _revive_roster_worker(entry: dict, project: dict, message: str) -> dict:
+def _revive_roster_worker(entry: dict, project: dict, message: str, *, notify_session: str) -> dict:
     """Recover a reconciled attempt through its original runtime/cwd contract.
 
     An in-progress/unknown process remains held after restart. A terminal log
@@ -229,6 +229,13 @@ def _revive_roster_worker(entry: dict, project: dict, message: str) -> dict:
             'process_alive': False, 'started_at': now_iso(), 'log_lines': TimestampedLines(),
             'last_output_time': _time.time(), '_dispatch_time': _time.time(),
         }
+        if notify_session:
+            from mc.blueprints import agent_routes as ar
+            session['_notify_session'] = notify_session
+            ar._allocate_delegation_turn(session)
+            # The Claude bridge rebuilds the dispatch fields before applying metadata.
+            metadata.update({key: session[key] for key in (
+                '_notify_session', '_delegation_turn', '_delivery_generation')})
         max_turns = (manifest.get('config', {}).get('worker_max_turns', 0)
                      or state.CONFIG.get('agent_max_turns', 0))
         api._hm_runtime_dispatch(
