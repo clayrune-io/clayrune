@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-03] - Preserve multiline Claude messages on Windows
+
+- Claude chats launched through npm's stock Windows native launcher keep the full prompt and the output flags on initial and resumed turns. Dropping the flags had also prevented Clayrune from recording the session ID and turn count.
+- Claude's sign-in expiry advisory goes to the server log. It no longer appears as part of the agent's reply.
+
 ## [2026-12-02] - Preserve trigger and callback ownership on agent revival
 
 - Reviving a Claude or non-Claude chat keeps the trigger and trigger ID recorded in the agent log, so dispatched work retains its unattended classification. A legacy row without a trigger stays unclassified.

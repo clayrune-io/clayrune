@@ -637,6 +637,17 @@ def test_parse_event_auth_error_in_json_not_triggered():
     assert ev.type == EventType.ASSISTANT_TEXT  # not AUTH_ERROR
 
 
+def test_signin_advisory_only_filtered_on_raw_stream():
+    from mc.agent_runtime import ClaudeRuntime, EventType
+    rt = ClaudeRuntime()
+    warning = "Warning: this sign-in can end at any time from now until 2026-12-06."
+    assert rt.parse_event(warning) is None
+    event = rt.parse_event(json.dumps({
+        "type": "assistant", "message": {"content": [{"type": "text", "text": warning}]},
+    }))
+    assert event is not None and event.type == EventType.ASSISTANT_TEXT
+
+
 def test_parse_event_assistant_text():
     from mc.agent_runtime import ClaudeRuntime, EventType
     rt = ClaudeRuntime()
