@@ -327,6 +327,45 @@ def test_lookup_failure_is_logged(client, monkeypatch):
     assert any('attribution unavailable' in m for m in logged)
 
 
+def test_job_route_checks_caller_attribution_before_starting(client, monkeypatch, tmp_path):
+    from mc import state
+    from mc.blueprints import agent_routes as ar
+
+    _agent_caller(monkeypatch)
+    state.agent_sessions['sess-1']['trigger_type'] = 'dispatch'
+    state.agent_sessions['manual'] = {'project_id': 'p1', 'trigger_type': 'manual'}
+    monkeypatch.setattr(ar, 'load_project', lambda _: {'project_path': str(tmp_path)})
+    monkeypatch.setattr(ar, '_session_cwd', lambda *_: str(tmp_path))
+    monkeypatch.setattr(ar._fence_parity, 'armed', lambda *_: False)
+    monkeypatch.setattr(ar, '_register_process', lambda *_: None)
+    started = []
+
+    def start_job(**kwargs):
+        started.append(kwargs['session_id'])
+        return {'job_id': 'fixture', 'pid': 1, 'proc': None, 'shell': 'bash', 'shell_note': ''}
+
+    monkeypatch.setattr(ar._agent_jobs, 'start_job', start_job)
+
+    def post(sid, peer=PEER):
+        return client.post(f'/api/project/p1/agent/{sid}/job',
+                           json={'command': 'echo fixture'}, environ_overrides=peer,
+                           headers={'Origin': 'http://localhost:5199'})
+
+    assert post('manual').status_code == 403
+    # With a managed root present and no peer port, real attribution is unavailable.
+    refused = post('manual', {'REMOTE_PORT': ''})
+    assert refused.status_code == 403
+    assert refused.json == {'error': 'Could not verify the caller for this manual chat.'}
+    assert started == []
+    assert post('sess-1', {'REMOTE_PORT': ''}).status_code == 200
+    state.agent_sessions['sess-1']['trigger_type'] = 'manual'
+    assert post('sess-1').status_code == 200
+    dashboard = FakePsutil(conns=[_conn(PEER_PORT, SERVER_PORT, 7000)], parents={7000: [OWN_PID]})
+    monkeypatch.setattr(ca, '_load_psutil', lambda: dashboard)
+    assert post('manual').status_code == 200
+    assert started == ['sess-1', 'sess-1', 'manual']
+
+
 # ── real sockets, real processes, real psutil ───────────────────────────────
 # The fakes above pin the logic; this pins the facts it rests on: werkzeug
 # hands the handler REMOTE_PORT, psutil maps that port to the curl-equivalent

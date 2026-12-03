@@ -8,6 +8,7 @@ import ssl
 import threading
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
@@ -223,7 +224,7 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
     monkeypatch.setattr(br, '_download_dir_for', lambda _: str(tmp_path / 'downloads'))
     monkeypatch.setattr(br, '_cdp_transport_wanted', lambda *_: request.param)
     monkeypatch.setattr(policy, 'policy_path', lambda: tmp_path / 'policy.json')
-    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (True, 'dispatch', 'lease-probe'))
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (True, 'dispatch', 'lease-probe'))
     policy.set_policy('test-profile', True, ['allowed.test'])
     base, _, cert_pin = site
     # The three test sites use loopback to stand in for public HTTPS servers.
@@ -242,7 +243,12 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
         for bp in (br.bp, browser_act_routes.bp, browser_elements_routes.bp, browser_screenshot_routes.bp,
                    browser_agent_read_routes.bp, settings_routes.bp):
             app.register_blueprint(bp)
-        yield app.test_client(), session
+        # Flask's test client has no TCP peer port. Give this fixture its own
+        # empty set of attribution roots so unrelated agent fixtures cannot
+        # turn its dashboard requests into unresolved loopback callers.
+        with (patch.dict(state.agent_sessions, clear=True),
+              patch.dict(state.tracked_processes, clear=True)):
+            yield app.test_client(), session
     finally:
         br._kill_browser_session(session)
 
@@ -314,10 +320,10 @@ def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site,
     human_page.call('Runtime.evaluate', {'expression': "document.body.style.background = '#8c1'"})
     _wait(lambda: session['frame_seq'] > frame_seq, 'dashboard stopped painting during control')
 
-    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (True, 'dispatch', 'other-caller'))
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (True, 'dispatch', 'other-caller'))
     someone_else = post('elements', sid)
     assert someone_else.status_code == 404 and someone_else.json['error'] == 'unknown_session'
-    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (True, 'dispatch', 'lease-probe'))
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (True, 'dispatch', 'lease-probe'))
 
     def tab_action(action):
         return post('tab', session['session_id'], action=action, target_id=tab.target_id)
@@ -744,7 +750,7 @@ def test_attended_edit_stays_bound_when_focus_moves(pane, site, monkeypatch):
     client, session = pane
     base, _, _ = site
     browser_operate.set_enabled(False)
-    monkeypatch.setattr(controls, 'classify_caller', lambda *_: (False, 'manual', 'lease-probe'))
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (False, 'manual', 'lease-probe'))
     page = controls.PanePage(session, session['root_target_id'])
     url = base + '/attended-controls'
     page.call('Page.navigate', {'url': url})

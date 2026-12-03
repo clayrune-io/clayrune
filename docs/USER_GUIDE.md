@@ -1785,6 +1785,19 @@ the agent to **type** to insert text, or **fill** to replace a value, including
 in a number or date field. A dropdown edit reports the option it selected
 and any resulting selection change made by the page.
 
+To let a manual chat open a router or another device by IP, open
+the browser pane menu and select **Allow a chat** on the named profile's
+row. Confirm your dashboard passcode to open the picker and choose the chat by
+name. The list shows the most recently active chats first and marks Incognito
+chats. Enter one or more comma-separated IPv4 or IPv6 addresses and confirm
+with your dashboard passcode. The chat works
+in an **Agent** tab using that profile. HTTP and HTTPS are available for the
+exact addresses you enter. You can grant access between turns, and it persists
+across turns. Access ends after four hours, when the chat or profile is removed,
+or when Clayrune restarts. A replacement profile with the same name needs a new
+approval. To end access immediately, open **Allow a chat**, select **Revoke** next
+to the grant and confirm your dashboard passcode.
+
 **Unattended browser operate** starts off. Search for it in Settings to open
 **Floor defaults**. Turning it on requires your dashboard passcode and
 Chromium's default pipe connection. If you see a WebSocket message, close the

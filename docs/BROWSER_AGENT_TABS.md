@@ -4,7 +4,7 @@ Browser tab ownership lives in `mc/browser_agent_tabs.py`. Desk profile selectio
 
 ## API contract
 
-A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller. The requested HTTPS URL uses the same domain policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
+A managed caller can launch into an already-open named profile after a person enables Operate and approves that profile. A manual chat can also launch using its own approved IP addresses. `POST /api/browser/launch` opens or reuses a guarded background tab for the verified caller using the same policy as `/api/browser/act`. Omitting the URL opens a blank guarded tab or returns the caller's existing tab.
 
 ```json
 {"session_id":"agent-tab-...","target_id":"CDP-target-id","agent_tab":true,"reused":true,"url":"https://example.com/","profile":"main"}
@@ -67,9 +67,10 @@ the subsequent synthetic change event.
 the separate **Agent operate** grant. The first request to a running pane
 reserves a tab for the verified managed caller, in the same Chromium profile.
 Starting with `act` and `action:"navigate"` supplies its initial URL explicitly.
-This applies to managed navigation from a manual chat too. Other attended
-controls using a pane ID still follow the visible dashboard tab. The returned
-session ID identifies the guarded tab for later calls.
+Manual chats can use that policy for managed navigation or use **Allow a
+chat**. With neither path in use, attended controls using a pane ID still
+follow the visible dashboard tab. The returned session ID identifies the
+guarded tab for later calls.
 
 The browser-level guard waits for recursive child auto-attach, network,
 cache-bypass, service-worker-bypass and Fetch acknowledgements before resuming a
@@ -83,13 +84,34 @@ across the server process. The guard admits up to four pending documents per
 lease and sixteen per process. Excess responses are aborted.
 The human tab keeps its normal network and download behavior.
 
+### Manual chat IP grants
+
+**Allow a chat** creates an in-memory approval for a registered manual
+session and a named profile. It reuses that profile's guarded tab
+transport without using the unattended Operate switch. The same exact IPv4
+or IPv6 address must pass approval, frame and intercepted request checks.
+The checks refuse loopback, unspecified, link-local and the server's
+interface addresses and apply the Clayrune origin block. HTTP and HTTPS
+are supported. DNS names are deferred. The grant survives turn status
+changes and is available to the owning chat's CLI process tree. Viewing,
+approving and revoking grants require the dashboard passcode. A grant expires
+in four hours and ends on revocation, session removal or replacement, a change
+away from the manual trigger, profile removal or replacement, or server restart.
+Recreating the profile under the same name requires a fresh approval. The lease
+closes when it loses authority.
+
 The page reader adds the lease tab to the tab strip and routes agent commands
 to it even while the dashboard displays another tab. The lease uses the same
 profile and cookies. Closing the tab, revoking or changing its operate domains,
 turning Operate off, or leaving it idle for two minutes ends the lease. A lease
-keeps ownership of detached tabs until Chromium reports destruction. The reader
-rechecks each queued command before dispatch. Disable and file publication use
-the same lock. Commands already sent to Chromium can finish.
+keeps ownership of detached tabs until Chromium reports destruction. The agent
+control routes require a lease connection to use a leased target even when it
+is visible in the dashboard. The reader rechecks each queued command before
+dispatch and rechecks the page IP for input on chat-granted tabs. Disable and
+file publication use the same lock. Commands already sent to Chromium can finish.
+The dashboard streams and input require a resolved dashboard caller while a
+chat-granted tab is visible. An unresolved stream closes if such a tab becomes
+visible after the stream opens.
 
 Unattended actions use a selector or element reference. Native key, hover,
 coordinate-click and custom-control typing requests are refused because their

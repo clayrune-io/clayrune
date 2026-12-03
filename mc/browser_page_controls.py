@@ -14,10 +14,10 @@ from urllib.parse import urlsplit
 from flask import jsonify, request
 
 from mc import browser_agent_read as policy
-from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, browser_route_access, state
+from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, browser_route_access, browser_session_grant, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
-from mc.browser_control_lease import Lease, LeaseEnded
+from mc.browser_control_lease import ControlGrant, Lease, LeaseEnded
 from mc.secrets_caller_attended import classify_caller
 
 
@@ -33,15 +33,18 @@ class PageConnection(Protocol):
 
 class PageAccess:
     """Grant and audit context derived from the selected pane, never the body."""
-    def __init__(self, unattended: bool, operation: str, owner: str | None = None):
+    def __init__(self, unattended: bool, operation: str, owner: str | None = None,
+                 *, attended: bool = False, chat_cli: bool = False):
         self.unattended = unattended
+        self.attended = attended
+        self.chat_cli = chat_cli
         self.owner = owner
         self.action = operation
         self.sid = '-'
         self.profile = None
         self.host = '-'
         self.domains: list[str] = []
-        self.grant: browser_operate.Grant | None = None
+        self.grant: ControlGrant | None = None
         self.lease: Lease | None = None
         self.tab_session_id: str | None = None
         self.target_id: str | None = None
@@ -52,10 +55,39 @@ class PageAccess:
             raise PageError('bad_request', 'session_id must be a browser session id', 400)
         self.sid = sid
 
-    def bind(self, pane: dict[str, Any]):
+    @property
+    def session_grant(self) -> browser_session_grant.SessionGrant | None:
+        return self.grant if isinstance(self.grant, browser_session_grant.SessionGrant) else None
+
+    @property
+    def guarded(self) -> bool:
+        return self.unattended or self.session_grant is not None
+
+    def bind(self, pane: dict[str, Any], tab: browser_agent_tabs.AgentTab | None = None):
         self.profile = pane.get('profile')
+        tab_grant = tab.control.grant if tab and tab.control else None
+        if tab_grant is not None and tab is not None and tab.owner != self.owner:
+            raise PageError('unknown_session', 'unknown agent control tab', 404)
+        if isinstance(tab_grant, browser_session_grant.SessionGrant):
+            if not self.attended:
+                raise LeaseEnded('the browser chat grant ended')
+            if not self.chat_cli:
+                raise PageError('chat_cli_required', 'This grant requires the owning chat process.', 403)
+            self.grant = tab_grant
+            if not tab_grant.current():
+                raise LeaseEnded('the browser chat grant ended')
+        elif tab_grant is None and self.chat_cli and self.owner and self.profile:
+            self.grant = browser_session_grant.find(self.owner, self.profile)
+        if self.session_grant is not None:
+            if not browser_route_access.pane_uses_pipe(pane):
+                raise PageError('pipe_required', browser_route_access.SESSION_PIPE_REQUIRED, 409)
+            self.unattended = False
+            return
         if not self.unattended:
             return
+        if not browser_operate.enabled():
+            raise PageError('unattended_operate_disabled',
+                            'Unattended browser operate is switched off; a human enables it in Settings.', 403)
         if self.profile:
             self.grant = browser_operate.grant(self.profile)
             if self.grant and self.grant.current():
@@ -69,10 +101,14 @@ class PageAccess:
                         "with at least one allowed domain.", 403)
 
     def allows(self, url: str) -> bool:
+        if grant := self.session_grant:
+            return grant.allows(url)
         return policy.url_allowed(url, self.domains) and not br._is_clayrune_own_origin(url)
 
     def check(self, url: str, error: str = 'domain_not_allowed'):
-        if self.unattended and not self.allows(url):
+        if self.guarded and not self.allows(url):
+            if self.session_grant is not None:
+                raise PageError(error, 'The destination is outside this chat’s approved IP addresses.', 403)
             host = audit_host(url)
             raise PageError(error, f"The destination {host} is outside profile "
                             f"'{self.profile}'s allowed HTTPS domains.", 403)
@@ -84,15 +120,15 @@ class PageAccess:
         if expected_document_id is not None and page.get('loaderId') != expected_document_id:
             raise stale_observation()
         url = page['url'] + (page.get('urlFragment') or '')
-        if self.unattended and self.host == '-':
-            self.host = audit_host(url)
+        if self.guarded and self.host == '-':
+            self.host = audit_host(url, session_grant=self.session_grant is not None)
         if br._is_clayrune_own_origin(url):
             raise PageError('own_origin_blocked', "the pane may not inspect or operate on Clayrune's own origin", 403)
         if not (allow_blank and page['url'] == 'about:blank'):
             self.check(url)
         if self.lease and not self.lease.alive():
             self.lease.require_current()
-        if self.unattended and check_children:
+        if self.guarded and check_children:
             for child_url in _child_urls(tree):
                 self.check_embedded(child_url)
             if self.lease:
@@ -124,12 +160,16 @@ class PageAccess:
                           expected_document_id=data['document_id'] if self.has_observation else None)
 
     def audit(self, outcome: str):
-        if self.unattended:
-            br._log(f'[browser] unattended session={self.sid} profile={self.profile or "(throwaway)"} '
-                    f'host={self.host} action={self.action} outcome={outcome}', flush=True)
+        if self.guarded:
+            kind = f'attended owner={self.owner}' if self.session_grant else 'unattended'
+            suffix = ' grant=session' if self.session_grant else ''
+            br._log(f'[browser] {kind} session={self.sid} profile={self.profile or "(throwaway)"} '
+                    f'host={self.host} action={self.action} outcome={outcome}{suffix}', flush=True)
 
 
-def audit_host(url: str) -> str:
+def audit_host(url: str, *, session_grant: bool = False) -> str:
+    if session_grant:
+        return str(browser_session_grant.url_ip(url) or '-')
     try:
         return policy.normalize_domain(urlsplit(url).hostname) or '-'
     except (ValueError, TypeError, AttributeError):
@@ -150,9 +190,11 @@ def guidance(operation: str) -> str:
     return 'Do not fall back to curl, wget, or another way to read or operate the page. Report the failure.' + suffix
 
 
-def error_body(exc: PageError, operation: str) -> dict[str, Any]:
+def error_body(exc: PageError, operation: str, *, suggest_session_grant: bool = False) -> dict[str, Any]:
     advice = ('Take another screenshot or get a fresh element map before acting.'
               if exc.kind == 'stale' else guidance(operation))
+    if suggest_session_grant and exc.status == 403:
+        advice = f'{browser_session_grant.GUIDANCE}. {advice}'
     return {'ok': False, 'error': exc.kind, 'detail': exc.detail, 'guidance': advice}
 
 
@@ -165,6 +207,8 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
         return exc
     if isinstance(exc, browser_cdp_requests.DocumentChanged):
         return stale_observation()
+    if isinstance(exc, browser_cdp_requests.AddressBlocked):
+        return PageError('domain_not_allowed', str(exc), 403)
     if isinstance(exc, TargetChanged):
         return PageError('target_changed', str(exc), 409)
     if isinstance(exc, browser_agent_tabs.LeaseUnavailable):
@@ -182,26 +226,29 @@ def cdp_error(exc: Exception, operation: str) -> PageError:
 @contextmanager
 def target(access: PageAccess, data: dict[str, Any]) -> Iterator[tuple[PageConnection, dict[str, Any] | None]]:
     tab = browser_agent_tabs.get_tab(access.sid)
-    if tab is not None and not access.unattended and tab.control is None:
-        with tab.lock:
-            if not tab.running():
-                raise PageError('unknown_session', 'the requested agent tab is stopped', 404)
-            access.bind(tab.pane)
-            access.target_id = tab.target_id
-            yield tab.page, None
-            return
     pane = tab.pane if tab is not None else state.browser_sessions.get(access.sid)
     if not pane or pane.get('status') != 'running':
         raise PageError('unknown_session', 'unknown or stopped browser session', 404)
-    if access.unattended:
-        access.bind(pane)
+    access.bind(pane, tab)
+    if access.guarded:
         yield from _control_target(pane, tab, access, data)
         return
+    if tab is not None and tab.control is None:
+        with tab.lock:
+            if not tab.running():
+                raise PageError('unknown_session', 'the requested agent tab is stopped', 404)
+            access.target_id = tab.target_id
+            yield tab.page, None
+            return
     with pane.setdefault('page_controls_lock', Lock()):
         expected = tab.target_id if tab is not None else None
         if tab is not None and expected is None:
             raise PageError('target_not_ready', 'the requested agent tab is still opening', 409)
         access.target_id = visible_target(pane, expected)
+        disposition = pane.get('page_disposition', {}).get(access.target_id)
+        if (disposition in ('agent-control', 'agent-popup')
+                or pane.get('tabs', {}).get(access.target_id, {}).get('agent_control')):
+            raise PageError('control_lease_required', 'An agent control tab requires its owning chat or session.', 403)
         yield PanePage(pane, access.target_id), pane
 
 
@@ -216,7 +263,7 @@ def _control_target(pane, tab, access: PageAccess, data):
     tab = tab or browser_agent_tabs.control_tab(pane, access.owner, grant)
     with tab.lock:
         lease = tab.control
-        if lease is None or not lease.alive():
+        if lease is None or lease.grant is not grant or not lease.alive():
             raise PageError('lease_ended', 'the browser control lease ended', 409)
         access.lease = lease
         access.tab_session_id = tab.handle
@@ -260,6 +307,12 @@ def _control_target(pane, tab, access: PageAccess, data):
 
 
 def navigation_url(access: PageAccess, url: Any) -> str:
+    if access.session_grant is not None:
+        access.host = audit_host(url, session_grant=True)
+        access.check(url)
+        return url
+    if access.attended and browser_session_grant.url_ip(url) is not None:
+        raise PageError('domain_not_allowed', 'The destination requires a chat grant for its IP address.', 403)
     if not isinstance(url, str) or not policy.url_host(url) or br._is_clayrune_own_origin(url):
         raise PageError('bad_request', 'provide a valid HTTPS destination', 400)
     access.check(url)
@@ -280,17 +333,22 @@ def page_endpoint(operation: str):
     def decorate(fn):
         @wraps(fn)
         def run():
-            unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes)
+            att = browser_route_access.attribution()
+            unattended, _, owner = classify_caller(
+                request, state.agent_sessions, state.tracked_processes, attribution=att)
+            attended = not unattended and bool(owner)
             data = request.get_json(silent=True)
+            navigating = operation == 'act' and isinstance(data, dict) and data.get('action') == 'navigate'
             if owner and isinstance(data, dict):
                 sid = data.get('session_id')
                 tab = browser_agent_tabs.get_tab(sid) if isinstance(sid, str) and sid.startswith('agent-tab-') else None
-                if (operation == 'act' and data.get('action') == 'navigate') or (tab and tab.control):
+                if navigating or (tab and tab.control):
                     unattended = True
-            access = PageAccess(unattended, operation, owner)
+            access = PageAccess(unattended, operation, owner, attended=attended,
+                                chat_cli=attended and browser_route_access.chat_cli_caller(att))
             outcome = 'ok'
             try:
-                if unattended and not browser_operate.enabled():
+                if unattended and not attended and not browser_operate.enabled():
                     raise PageError('unattended_operate_disabled',
                                     'Unattended browser operate is switched off; a human enables it in Settings.', 403)
                 if not isinstance(data, dict):
@@ -323,7 +381,7 @@ def page_endpoint(operation: str):
                 outcome = error.kind
                 if not unattended and not isinstance(exc, PageError):
                     br._log(f'[browser] {operation} failed session={access.sid}: {type(exc).__name__}', flush=True)
-                return jsonify(error_body(error, operation)), error.status
+                return jsonify(error_body(error, operation, suggest_session_grant=attended and navigating)), error.status
             finally:
                 access.audit(outcome)
         return run
@@ -387,7 +445,7 @@ def check_input_target(conn: PageConnection, access: PageAccess, page: dict[str,
                        point: dict[str, float] | None):
     # CDP Input can otherwise hit or type into a cross-origin document
     # embedded inside an allowed page. Element actions already use the top DOM.
-    if not access.unattended:
+    if not access.guarded:
         return
     if point and not all(math.isfinite(value) for value in point.values()):
         raise PageError('bad_request', 'input coordinates must be finite', 400)

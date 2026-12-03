@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
 
-from mc import browser_operate
+from mc import browser_operate, browser_session_grant
 from mc.browser_control_lease import Lease
 
 class TargetChanged(RuntimeError):
@@ -17,6 +17,10 @@ class TargetChanged(RuntimeError):
 
 class DocumentChanged(RuntimeError):
     """The target committed a different main-frame document."""
+
+
+class AddressBlocked(RuntimeError):
+    """The queued command no longer has approval for the current page."""
 
 
 def visible_target(session: dict[str, Any], expected: str | None = None) -> str:
@@ -128,6 +132,10 @@ class ReaderRequests:
             with browser_operate.lock if lease else nullcontext():
                 if lease:
                     lease.require_current()
+                    if (isinstance(lease.grant, browser_session_grant.SessionGrant)
+                            and (pending.method.startswith('Input.') or pending.method == 'Runtime.evaluate')
+                            and not lease.allows(tab.get('url', ''))):
+                        raise AddressBlocked('The current page is outside this chat’s approved IP addresses.')
                 msg_id = send(pending.method, pending.params, session_id=sid)
         except Exception as exc:
             pending.reply.set_exception(exc)

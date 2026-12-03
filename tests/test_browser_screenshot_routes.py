@@ -326,13 +326,19 @@ def test_disabled_operate_refuses_before_any_tab_or_cdp(client, pane, route, tri
 
 
 @pytest.mark.parametrize('route', ROUTE_INPUTS)
-def test_manual_controls_use_the_visible_tab_with_operate_disabled(client, pane, monkeypatch, route):
+@pytest.mark.parametrize('leased', [False, True])
+def test_manual_controls_respect_visible_tab_ownership_with_operate_disabled(client, pane, route, leased):
     session = state.browser_sessions['pane']
-    session.update(last_human_target_id='human', tabs={'human': {}, 'active': {'agent_control': True}})
+    session.update(last_human_target_id='human', tabs={'human': {}, 'active': {'agent_control': leased}})
     if route == 'elements':
         pane.evaluation = {'elements': [], 'visual_scale': 0.5}
-    assert operate(client, route, **ROUTE_INPUTS[route]).status_code == 200
-    assert pane.calls
+    response = operate(client, route, **ROUTE_INPUTS[route])
+    if leased:
+        assert response.status_code == 403 and response.json['error'] == 'control_lease_required'
+        assert not pane.calls
+    else:
+        assert response.status_code == 200
+        assert pane.calls
 
 
 def test_copy_uses_visible_agent_tab_and_rejects_stale_target(client, pane, monkeypatch):

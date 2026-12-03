@@ -8,7 +8,7 @@ from threading import Event
 from time import monotonic
 from typing import Any
 
-from mc import browser_agent_read as policy, browser_operate
+from mc import browser_agent_read as policy, browser_operate, browser_session_grant
 from mc import browser_lease_network as network
 from mc.core import _log
 
@@ -21,12 +21,15 @@ class LeaseEnded(RuntimeError):
     pass
 
 
+ControlGrant = browser_operate.Grant | browser_session_grant.SessionGrant
+
+
 @dataclass(eq=False)
 class Lease:
     marker: str
     profile: str
     domains: tuple[str, ...]
-    grant: browser_operate.Grant | None = None
+    grant: ControlGrant | None = None
     ready: Event = field(default_factory=Event)
     deadline: float = field(init=False)
     root: str | None = None
@@ -54,14 +57,24 @@ class Lease:
             self.ready.set()
 
     def allows(self, url: str) -> bool:
+        if isinstance(self.grant, browser_session_grant.SessionGrant):
+            return self.grant.allows(url)
         from mc.blueprints.browser_routes import _is_clayrune_own_origin
         return policy.url_allowed(url, list(self.domains)) and not _is_clayrune_own_origin(url)
 
     def refuse(self, url: str):
         self.refused = self.refused[0] + 1, url
-        host = policy.url_host(url) or '(non-HTTPS)'
-        _log(f'[browser] lease profile={self.profile} host={host} outcome=document_blocked',
+        session_grant = isinstance(self.grant, browser_session_grant.SessionGrant)
+        host = ((browser_session_grant.url_ip(url) or '-') if session_grant
+                else (policy.url_host(url) or '(non-HTTPS)'))
+        suffix = ' grant=session' if session_grant else ''
+        _log(f'[browser] lease profile={self.profile} host={host} outcome=document_blocked{suffix}',
              flush=True)
+
+    def literal_hosts(self) -> tuple[str, ...]:
+        if isinstance(self.grant, browser_session_grant.SessionGrant):
+            return tuple(browser_session_grant.url_host(ip) for ip in self.grant.hosts)
+        return ()
 
 
 @dataclass
@@ -133,6 +146,8 @@ class DocumentGuard:
                          p.get('waitingForDebugger', False), popup=kind == 'page' and not is_root)
         self._own_frame(target, target.target_id)
         self.targets[target.sid] = self.by_id[target.target_id] = target
+        if kind == 'page' and isinstance(lease.grant, browser_session_grant.SessionGrant):
+            self.pane.setdefault('chat_grant_targets', set()).add(target.target_id)
         if is_root:
             lease.root = target.target_id
         if lease.stopped or (not is_root and not target.waiting):
@@ -315,7 +330,8 @@ class DocumentGuard:
         with browser_operate.lock:
             if not target.close_after and target.lease.alive() and target.lease.allows(url):
                 if 'responseStatusCode' in params or 'responseErrorReason' in params:
-                    self.documents.start(params, target.lease.domains, target.sid, target.lease.marker)
+                    self.documents.start(params, target.lease.domains, target.sid, target.lease.marker,
+                                         literal_hosts=target.lease.literal_hosts())
                 else:
                     self._send('Fetch.continueRequest', reply, target.sid)
                 return

@@ -13,7 +13,7 @@ import uuid
 from typing import Any
 
 from mc.browser_operate import Grant
-from mc.browser_control_lease import Lease
+from mc.browser_control_lease import ControlGrant, Lease
 from mc.core import _log
 
 _tabs: dict[str, AgentTab] = {}
@@ -186,16 +186,16 @@ class AgentTab:
                 self.pane['control_tabs'].pop(self.owner, None)
 
 
-def control_tab(pane: dict, owner: str, grant: Grant) -> AgentTab:
+def control_tab(pane: dict, owner: str, grant: ControlGrant) -> AgentTab:
     """Reserve one tab per verified caller. Its caller holds the lock to open it."""
     with _lock:
         by_owner = pane.setdefault('control_tabs', {})
         tab = by_owner.get(owner)
-        if tab is not None and tab.control is not None and tab.control.alive():
+        if tab is not None and tab.control is not None and tab.control.grant is grant and tab.control.alive():
             return tab
         tab = AgentTab(pane, pane.get('project_id'))
         tab.owner = owner
-        tab.control = Lease(tab.marker, grant.profile, grant.domains, grant)
+        tab.control = Lease(tab.marker, grant.profile, grant.domains if isinstance(grant, Grant) else (), grant)
         pane.setdefault('control_lease_markers', {})[tab.marker] = tab.control
         by_owner[owner] = tab
         _tabs[tab.handle] = tab

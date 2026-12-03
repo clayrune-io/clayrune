@@ -8,6 +8,8 @@ from mc.secrets_caller_attended import classify_caller
 
 PIPE_REQUIRED = ('Unattended browser operate requires Chromium CDP over a pipe. '
                  'Close WebSocket browser panes and reopen them with browser_cdp_pipe enabled.')
+SESSION_PIPE_REQUIRED = ('Chat grants require Chromium CDP over a pipe. '
+                         'Close this browser pane and reopen it with browser_cdp_pipe enabled.')
 
 
 def attribution() -> caller_attribution.Attribution:
@@ -17,15 +19,76 @@ def attribution() -> caller_attribution.Attribution:
     return g.browser_attribution
 
 
+def chat_cli_caller(att: caller_attribution.Attribution) -> bool:
+    """Require the chat's live CLI root for manual IP grants."""
+    if att.status != caller_attribution.ATTRIBUTED or att.pid is None:
+        return False
+    if state.tracked_processes.get(att.pid, {}).get('type') == 'agent_job':
+        return False
+    proc = state.agent_sessions.get(att.session_id, {}).get('proc')
+    if getattr(proc, 'pid', None) != att.pid:
+        return False
+    try:
+        return proc.poll() is None
+    except (OSError, ValueError):
+        return False
+
+
 def refuse_dashboard(action: str):
     status = attribution().status
     if status == caller_attribution.ATTRIBUTED:
         return jsonify({'error': 'human_only',
                         'message': f'Only a person at the Clayrune dashboard can {action}.'}), 403
     if status == caller_attribution.UNAVAILABLE and browser_operate.enabled():
-        return jsonify({'error': 'caller_unknown',
-                        'message': 'The browser dashboard could not resolve the caller.'}), 403
+        return _unknown_dashboard()
     return None
+
+
+def _unknown_dashboard():
+    return jsonify({'error': 'caller_unknown',
+                    'message': 'The browser dashboard could not resolve the caller.'}), 403
+
+
+def chat_grant_visible(pane: dict) -> bool:
+    return pane.get('active_target_id') in pane.get('chat_grant_targets', ())
+
+
+def dashboard_unresolved() -> bool:
+    return attribution().status == caller_attribution.UNAVAILABLE
+
+
+def refuse_unresolved_dashboard(pane: dict):
+    if dashboard_unresolved() and chat_grant_visible(pane):
+        return _unknown_dashboard()
+    return None
+
+
+_UNRESOLVED_INPUT = '_unresolved_dashboard_input'
+
+
+def dashboard_input_put(pane: dict):
+    put = pane['cmd_queue'].put
+    if not dashboard_unresolved():
+        return put
+
+    def enqueue(command):
+        put((_UNRESOLVED_INPUT, {'command': command}))
+
+    return enqueue
+
+
+def dashboard_view(apply_view, pane, view, mobile, put):
+    if not chat_grant_visible(pane):
+        apply_view(pane, view, mobile, put=put)
+
+
+def dashboard_command(pane: dict, method: str, params: dict):
+    if method != _UNRESOLVED_INPUT:
+        return method, params
+    # Tab activation and queued input are processed by the same CDP reader.
+    if chat_grant_visible(pane):
+        return None
+    return params['command']
 
 
 def raw_read_allowed() -> bool:
@@ -49,13 +112,13 @@ def dashboard_only(action: str):
     return decorate
 
 
-def dashboard_stream(body):
-    if attribution().status != caller_attribution.UNAVAILABLE:
-        return body
+def dashboard_stream(generator, pane):
+    if not dashboard_unresolved():
+        return generator(pane)
 
     def while_disabled():
-        for chunk in body:
-            if browser_operate.enabled():
+        for chunk in generator(pane, allow_chat_grant=False):
+            if browser_operate.enabled() or chat_grant_visible(pane):
                 return
             yield chunk
 
@@ -88,11 +151,13 @@ def managed_launch(data: dict, url: str):
         request.headers.get('Origin') or request.headers.get('Sec-Fetch-Site')
     ):
         return refuse_dashboard('launch a browser pane')
-    _, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes, attribution=att)
-    access = PageAccess(True, 'launch', owner)
+    unattended, _, owner = classify_caller(request, state.agent_sessions, state.tracked_processes, attribution=att)
+    attended = not unattended and bool(owner)
+    access = PageAccess(True, 'launch', owner, attended=attended,
+                        chat_cli=attended and chat_cli_caller(att))
     outcome = 'ok'
     try:
-        if not browser_operate.enabled():
+        if not attended and not browser_operate.enabled():
             raise PageError('unattended_operate_disabled',
                             'Unattended browser operate is switched off in Settings.', 403)
         if not owner:
@@ -116,19 +181,20 @@ def managed_launch(data: dict, url: str):
         outcome = error.kind
         if not isinstance(exc, PageError) and error.kind == 'cdp_error':
             br._log(f'[browser] managed launch failed: {type(exc).__name__}', flush=True)
-        return jsonify(error_body(error, 'launch')), error.status
+        return jsonify(error_body(error, 'launch', suggest_session_grant=attended)), error.status
     finally:
         access.audit(outcome)
 
 
 def refuse_stop(data: dict):
     """A managed caller may release only its own lease through Stop."""
-    from mc import browser_agent_tabs
+    from mc import browser_agent_tabs, browser_session_grant
 
     att = attribution()
     sid = data.get('session_id')
     if att.status == caller_attribution.ATTRIBUTED and isinstance(sid, str):
         tab = browser_agent_tabs.get_tab(sid)
         if tab is not None and tab.control and att.session_id and tab.owner == att.session_id:
-            return None
+            if not isinstance(tab.control.grant, browser_session_grant.SessionGrant) or chat_cli_caller(att):
+                return None
     return refuse_dashboard('stop the browser pane')
