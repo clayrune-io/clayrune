@@ -63,6 +63,7 @@ import tempfile
 from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
+from mc import claude_signin_advisory
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
@@ -2169,8 +2170,11 @@ class ClaudeRuntime(AgentRuntime):
         return Path('claude')  # last resort — will FileNotFoundError on spawn
 
     def resolve_binary_str(self) -> str:
-        """Return binary path as a string. Matches _resolve_claude() return type."""
+        """Return the spawn target. Keep resolve_binary() as the install locator."""
         p = self.resolve_binary()
+        if p and sys.platform == 'win32':
+            from mc.claude_npm_launcher import executable
+            p = executable(p)
         return str(p) if p else 'claude'
 
     # ── Command builder — lifted from _build_claude_flags() in server.py ──────
@@ -2294,6 +2298,8 @@ class ClaudeRuntime(AgentRuntime):
             msg = json.loads(line)
         except (json.JSONDecodeError, ValueError):
             # Non-JSON = stderr line (auth errors, install messages, etc.)
+            if claude_signin_advisory.log_if_advisory(line):
+                return None
             reason = self._scan_auth_error(line)
             if reason:
                 return AgentEvent(

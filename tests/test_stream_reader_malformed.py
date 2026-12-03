@@ -14,6 +14,9 @@ from __future__ import annotations
 
 import importlib
 import io
+import json
+
+import pytest
 
 
 class _FakeProc:
@@ -108,3 +111,26 @@ def test_mode_b_reader_survives_malformed_envelopes(tmp_data_dir):
         + repr(session['log_lines'])
     )
     assert any('hello world' in ln for ln in session['log_lines'])
+
+
+@pytest.mark.parametrize("reader", ["_read_agent_stream", "_read_agent_stream_b"])
+def test_signin_warning_before_init_is_diagnostic(reader, tmp_data_dir, monkeypatch):
+    from mc import agent_runtime, claude_signin_advisory
+    server = importlib.reload(importlib.import_module("server"))
+    diagnostics = []
+    monkeypatch.setattr(claude_signin_advisory, "_log", diagnostics.append)
+    warning = ("Warning: this sign-in can end at any time from now until 2026-12-06. "
+               "Renewing it does not move that date. Run claude auth login now, "
+               "or use claude setup-token for unattended jobs.")
+    init = json.dumps({"type": "system", "subtype": "init", "session_id": "abc"})
+    session = _new_session("p-signin-advisory")
+    # Only init carries the ID, so a later result cannot mask a skipped init.
+    result = json.dumps({"type": "result", "num_turns": 1})
+    proc = _FakeProc([warning, init, WELL_FORMED_LINES[0], result])
+    session['proc'] = proc
+    getattr(server, reader)(proc, session)
+    assert diagnostics == [f"[claude warning] {warning}"]
+    assert session['claude_session_id'] == "abc"
+    assert session['num_turns'] == 1
+    assert all(warning not in line for line in session['log_lines'])
+    assert agent_runtime._collect_trailing_reply_text(session['log_lines']) == "hello world"

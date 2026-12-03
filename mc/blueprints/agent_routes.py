@@ -210,6 +210,7 @@ from mc.blueprints.agent_router_stats_routes import (
 from mc.blueprints.push_mobile import _handle_push_signal      # re-homed 1.2 shim
 from mc.blueprints.push_mobile import _notify_push  # MC-961 loud engine-fallback swap
 from mc.blueprints.system_routes import _capture_system_init   # re-homed 1.6 shim
+from mc import claude_signin_advisory
 from mc.blueprints.terminal_routes import launch_pty_session, launch_pipe_session    # MC-928
 from mc.blueprints.secrets_routes import _require_human_passcode  # MC-994 follow-up: Fenn finding 1
 from mc.blueprints.local_auth import _local_auth_passcode_set_at  # MC-994 follow-up: Fenn finding N2(b)
@@ -6448,6 +6449,8 @@ def _read_agent_stream(proc, session):
                 # API key"). Scanning stream-json lines was a false-positive
                 # magnet: an agent's own assistant text discussing auth flows
                 # ("the user might not be logged in") triggered the banner.
+                if claude_signin_advisory.log_if_advisory(line):
+                    continue
                 _auth_reason = _scan_for_auth_error(line)
                 if _auth_reason:
                     _mark_claude_auth_error(_auth_reason, line)
@@ -6852,6 +6855,8 @@ def _read_agent_stream_b(proc, session):
             except json.JSONDecodeError:
                 # Auth-sentinel scan only on non-JSON lines (claude's raw
                 # stderr). See Mode A reader for the false-positive history.
+                if claude_signin_advisory.log_if_advisory(line):
+                    continue
                 _auth_reason = _scan_for_auth_error(line)
                 if _auth_reason:
                     _mark_claude_auth_error(_auth_reason, line)
