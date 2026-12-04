@@ -4,6 +4,7 @@ import { validateSend } from './outbound.js';
 import { displayLabel } from './display-name.js';
 import { referencesValue } from './reply-token.js';
 import { bytes } from './signing.js';
+import { renderMailHtml } from './mail-html.js';
 
 const TIMEOUT_MS = 10_000;
 const PERMANENT = new Set([
@@ -33,11 +34,13 @@ function refusal(error) {
  * resubmit uncertain intents. reg is its immutable authorized owner snapshot;
  * this adapter performs no lookup and never chooses a recipient from value.
  * clock returns Unix ms; timers supplies setTimeout/clearTimeout for tests;
- * nonce (tests only) replaces the random References nonce.
+ * nonce (tests only) replaces the random References nonce; render (tests only)
+ * replaces the HTML renderer. The html part is derived here from value.body and
+ * never accepted from the caller; a render failure sends the text part alone.
  * binding.send has no documented abort argument: the timeout bounds our wait,
  * not provider execution, and late completion cannot authorize another call.
  */
-export function cloudflareEmailSending({ binding, from, domain, clock = Date.now, timers = globalThis, nonce }) {
+export function cloudflareEmailSending({ binding, from, domain, clock = Date.now, timers = globalThis, nonce, render = renderMailHtml }) {
   if (typeof binding?.send !== 'function' || typeof clock !== 'function'
       || typeof timers?.setTimeout !== 'function' || typeof timers?.clearTimeout !== 'function'
       || !parseAddrSpec(from) || parseAddrSpec(from).domain !== domain
@@ -65,6 +68,11 @@ export function cloudflareEmailSending({ binding, from, domain, clock = Date.now
         subject: value.subject, text: value.body,
         headers: { 'Auto-Submitted': 'auto-generated', 'X-Clayrune-Agent-Mail': '1', References: references },
       };
+      // Best effort: formatting must never decide whether the mail is sent.
+      try {
+        const html = render(value.body);
+        if (typeof html === 'string' && html) message.html = html;
+      } catch { /* text-only */ }
       const started = clock();
       if (!Number.isSafeInteger(started) || started < 0 || started > Number.MAX_SAFE_INTEGER - TIMEOUT_MS) {
         throw new Error('provider_config_required');

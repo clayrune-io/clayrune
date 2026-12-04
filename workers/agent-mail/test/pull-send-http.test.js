@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
+import { renderMailHtml } from '../mail-html.js';
 import { PullSendHTTP, SEND_PATH, SEND_STATUS_PATH, projectSendResult } from '../pull-send-http.js';
 import { bytes, sha256, base64url, unbase64url } from '../signing.js';
 
@@ -109,7 +110,8 @@ test('valid send signs frozen owner-only receipt after nonce/op/accounting and p
     assert.equal(rows(f, 'pull_operations').length, 1); assert.equal(rows(f, 'pull_budgets').length, 3);
     assert.deepEqual(mail, { from: { email: 'agents@mail.example.net', name: 'Clayrune agent' }, to: 'Owner+tag@example.com',
       replyTo: { email: `${LOCAL}@mail.example.net`, name: 'Clayrune agent' },
-      subject: value().subject, text: value().body, headers: { 'Auto-Submitted': 'auto-generated', 'X-Clayrune-Agent-Mail': '1',
+      subject: value().subject, text: value().body, html: renderMailHtml(value().body),
+      headers: { 'Auto-Submitted': 'auto-generated', 'X-Clayrune-Agent-Mail': '1',
         References: `<${id(3)}.fixednonce0123456789@mail.example.net>` } });
     return { messageId: ' opaque receipt ' };
   } });
