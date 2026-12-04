@@ -8122,6 +8122,9 @@ def codex_reasoning_effort(effort: str) -> str:
 # a real error a notice is silence on a failure, which is strictly worse than
 # the cosmetic bug being fixed. Only add a pattern after seeing the line in a
 # transcript whose turn SUCCEEDED.
+# See CodexRuntime.build_command: unattended exec pins this so codex-cli
+# >=0.174 does not fall back to `on-request` and auto-reject approvals.
+_CODEX_UNATTENDED_APPROVAL = 'approval_policy="never"'
 _CODEX_HOOK_TRUST_RE = re.compile(r'`?--dangerously-bypass-hook-trust`? is enabled', re.I)
 _CODEX_NOTICE_PATTERNS = (
     _CODEX_HOOK_TRUST_RE,
@@ -8566,6 +8569,16 @@ class CodexRuntime(AgentRuntime):
         off the flag that's actually documented and tested for that branch.
         """
         prefix = self._cmd_prefix()
+        # `-c approval_policy="never"` rides with the sandbox too. codex-cli
+        # 0.174.0 (openai/codex PR #63515) made `codex exec` honor the
+        # configured approval policy instead of forcing `never`; with nothing
+        # configured that is `on-request`, and exec then auto-REJECTS every
+        # approval request and prints a four-line "WARNING: This thread is
+        # configured to ask a human for approval" block on stderr (merged
+        # into our stdout). Measured 2026-12-04 on 0.174.0 with an empty
+        # CODEX_HOME: header `approval: on-request` + the warning; with this
+        # override, `approval: never`, no warning, same sandbox. Pinning it
+        # restores the pre-0.174 behaviour on both branches.
         # `--skip-git-repo-check` rides with the sandbox: the bypass flag used to
         # skip codex's trusted-directory check implicitly, and the sandbox does
         # not. Without it every unattended run in a non-git project died at
@@ -8576,7 +8589,8 @@ class CodexRuntime(AgentRuntime):
             # See the `exec resume` note above: '-s' is not a valid resume
             # argument on 0.155.1 ('unexpected argument', exit 2) — use the
             # '-c sandbox_mode=' config-override form instead.
-            sandbox_flags = (['-c', 'sandbox_mode="workspace-write"', '--skip-git-repo-check']
+            sandbox_flags = (['-c', 'sandbox_mode="workspace-write"',
+                              '-c', _CODEX_UNATTENDED_APPROVAL, '--skip-git-repo-check']
                              if unattended_sandbox
                              else ['--dangerously-bypass-approvals-and-sandbox'])
             cmd = prefix + ['exec', 'resume']
@@ -8587,7 +8601,8 @@ class CodexRuntime(AgentRuntime):
             cmd.append('--json')
             cmd.extend(sandbox_flags)
         else:
-            sandbox_flags = (['-s', 'workspace-write', '--skip-git-repo-check'] if unattended_sandbox
+            sandbox_flags = (['-s', 'workspace-write', '-c', _CODEX_UNATTENDED_APPROVAL,
+                              '--skip-git-repo-check'] if unattended_sandbox
                              else ['--dangerously-bypass-approvals-and-sandbox'])
             cmd = prefix + ['exec', '--json'] + sandbox_flags
         if model:
@@ -8663,8 +8678,10 @@ class CodexRuntime(AgentRuntime):
             if not isinstance(msg, dict):
                 raise ValueError('not a dict')
         except (json.JSONDecodeError, ValueError):
-            if _codex_run_error.is_mcp_startup_warning(line):
-                # An MCP server needing sign-in: the run goes on without it.
+            if (_codex_run_error.is_mcp_startup_warning(line)
+                    or _codex_run_error.is_exec_approval_warning(line)):
+                # An MCP server needing sign-in, or codex>=0.174's exec
+                # approval-policy warning block: the run goes on either way.
                 return AgentEvent(
                     type=EventType.WARN, provider='codex',
                     session_id=None, mc_session_id=mc_session_id,
