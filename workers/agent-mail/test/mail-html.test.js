@@ -133,11 +133,11 @@ test('a dash/number column under a header stays in the aligned block, not a bull
   assert.ok(renderMailHtml('*       12').includes('>*       12</pre>'));
 });
 
-test('a list item is the marker, exactly one space or tab, then a non-space', () => {
-  for (const md of ['- x', '* x', '1. x', '  - x', '-\tx']) {
+test('a list item is the marker, exactly one space, then a non-space', () => {
+  for (const md of ['- x', '* x', '1. x', '  - x']) {
     assert.ok(/<li /.test(renderMailHtml(md)), JSON.stringify(md));
   }
-  for (const md of ['-  x', '1.  x', '-   x', '- ', '-']) {
+  for (const md of ['-  x', '1.  x', '-   x', '- ', '-', '-\tx', '1.\tx']) {
     assert.ok(!/<li /.test(renderMailHtml(md)), JSON.stringify(md));
   }
 });
@@ -240,4 +240,12 @@ test('a typed & < > " \' before a 2-space gap is not mistaken for sentence punct
   for (const md of ['<b>  a</b>', 'x &  y', 'a >  b', 'say "  hi', "it '  s"]) {
     assert.ok(/<pre /.test(renderMailHtml(md)), JSON.stringify(md));
   }
+});
+
+test('tab-separated report keeps its rows; a tab after a marker is not a list item', () => {
+  const html = renderMailHtml('Open\tClosed\n-\t12\n7\t30');
+  assert.ok(html.includes('>Open\tClosed\n-\t12\n7\t30</pre>'));
+  assert.ok(!html.includes('<ul') && !html.includes('<li'));
+  const num = renderMailHtml('Open\tClosed\n1.\t12');
+  assert.ok(num.includes('>Open\tClosed\n1.\t12</pre>') && !num.includes('<ol'));
 });

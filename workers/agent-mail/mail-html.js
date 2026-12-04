@@ -17,9 +17,9 @@ const EMPHASIS = /\*\*([\s\S]+?)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
 // Literal U+E000/U+E001 in the body are ordinary text and survive untouched.
 const SLOT = /\0(\d+)\0/g;
 const HEADING = /^(#{1,3})[ \t]+(.+)$/;
-// A list marker is followed by exactly ONE space/tab, then text. '-       12' (a
-// column in a fixed-width report) is therefore not an item.
-const LIST = /^[ \t]*(?:([-*])[ \t]|(\d+)\.[ \t])([^ \t].*)$/;
+// A list marker is followed by exactly ONE space, then text. '-       12' and
+// '-\t12' (a column in a fixed-width or tab-separated report) are not items.
+const LIST = /^[ \t]*(?:([-*]) |(\d+)\. )([^ \t].*)$/;
 const FENCE = /^[ \t]*(`{3,})[^`]*$/;
 const DIVIDER_CELL = /^:?-{3,}:?$/;
 const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
