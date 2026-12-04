@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readFileSync, readdirSync } from 'node:fs';
 import { Ledger } from '../ledger.js';
+import { renderMailHtml } from '../mail-html.js';
 import { OwnerChangeHTTP } from '../owner-change.js';
 import { pullOutbound } from '../outbound.js';
 import { bytes, sha256 } from '../signing.js';
@@ -85,7 +86,7 @@ test('pull send durably reserves correlation and authorizes before structured ow
     assert.equal(row(x).state, 'sending'); assert.equal(all(x, 'pull_threads').length, 1);
     assert.equal(all(x, 'pull_budgets').length, 2);
     assert.deepEqual(mail, { from: { email: 'agents@mail.example.net', name: 'Clayrune agent' }, to: 'Owner+tag@example.com',
-      replyTo: { email: `${LOCAL}@mail.example.net`, name: 'Clayrune agent' }, subject: value().subject, text: value().body,
+      replyTo: { email: `${LOCAL}@mail.example.net`, name: 'Clayrune agent' }, subject: value().subject, text: value().body, html: renderMailHtml(value().body),
       headers: { 'Auto-Submitted': 'auto-generated', 'X-Clayrune-Agent-Mail': '1',
         References: `<${id(3)}.fixednonce0123456789@mail.example.net>` } });
     return { messageId: ' opaque provider id ' };

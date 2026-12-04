@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeName, displayLabel, quotedLabel, FALLBACK_NAME } from '../display-name.js';
 import { cloudflareEmailSending } from '../email-sending.js';
+import { renderMailHtml } from '../mail-html.js';
 import { constructMail, validateSend } from '../outbound.js';
 
 const FROM = 'agents@mail.example.net', DOMAIN = 'mail.example.net';
@@ -43,7 +44,7 @@ test('structured send carries the display name on From and Reply-To, address unc
   const m = await sent('Dave');
   assert.deepEqual(m.from, { email: FROM, name: 'Dave via Clayrune' });
   assert.deepEqual(m.replyTo, { email: `${LOCAL}@${DOMAIN}`, name: 'Dave via Clayrune' });
-  assert.deepEqual(Object.keys(m).sort(), ['from', 'headers', 'replyTo', 'subject', 'text', 'to']);
+  assert.deepEqual(Object.keys(m).sort(), ['from', 'headers', 'html', 'replyTo', 'subject', 'text', 'to']);
 });
 
 test('older install without display_name still validates and sends with the fallback', async () => {

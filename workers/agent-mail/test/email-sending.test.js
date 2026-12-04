@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { cloudflareEmailSending } from '../email-sending.js';
+import { renderMailHtml } from '../mail-html.js';
 
 const NOW = 1_800_000_000_000;
 const FROM = 'agents@mail.example.net', DOMAIN = 'mail.example.net';
@@ -38,14 +39,40 @@ test('structured send has the exact owner-only field set and fixed headers; prov
   assert.deepEqual(await f.send(), outcome('accepted', 'ok', 'provider-unique-1'));
   assert.deepEqual(f.calls, [{ from: { email: FROM, name: 'Clayrune agent' }, to: OWNER,
     replyTo: { email: `${LOCAL}@${DOMAIN}`, name: 'Clayrune agent' },
-    subject: value().subject, text: value().body,
+    subject: value().subject, text: value().body, html: renderMailHtml(value().body),
     headers: { 'Auto-Submitted': 'auto-generated', 'X-Clayrune-Agent-Mail': '1',
       References: `<${TOKEN}.${NONCE}@${DOMAIN}>` } }]);
   assert.match(f.calls[0].replyTo.email, /^m[a-f0-9]{29}@mail\.example\.net$/); // plain: no +token
   assert.equal(f.calls[0].replyTo.email.split('@')[0].length, 30);
-  assert.deepEqual(Object.keys(f.calls[0]).sort(), ['from', 'headers', 'replyTo', 'subject', 'text', 'to']);
+  assert.deepEqual(Object.keys(f.calls[0]).sort(), ['from', 'headers', 'html', 'replyTo', 'subject', 'text', 'to']);
   assert.deepEqual(f.delays, [10_000]); assert.equal(f.pending.size, 0);
   f.advance(100_000); await tick(); assert.equal(f.calls.length, 1);
+});
+
+test('html part is derived from the exact text body; the text part is byte-identical to value.body', async () => {
+  const f = fixture();
+  const v = { ...value(), body: '## Digest\n\n| a | b |\n|---|---|\n| 1 | <script>x</script> |\n' };
+  assert.equal((await f.send(reg(), v)).outcome, 'accepted');
+  assert.equal(f.calls[0].text, v.body);
+  assert.match(f.calls[0].html, /<h2 [^>]*>Digest<\/h2>/);
+  assert.match(f.calls[0].html, /<table /);
+  assert.ok(!f.calls[0].html.includes('<script>'));
+});
+
+test('a render throw sends text only and still accepts; the text part is unchanged', async () => {
+  const f = fixture(undefined, { render() { throw new Error('boom'); } });
+  assert.deepEqual(await f.send(), outcome('accepted', 'ok', 'provider-unique-1'));
+  assert.equal(f.calls.length, 1);
+  assert.equal(Object.hasOwn(f.calls[0], 'html'), false);
+  assert.equal(f.calls[0].text, value().body);
+});
+
+test('a renderer returning a non-string or empty value sends text only', async () => {
+  for (const bad of [undefined, null, '', 42, {}]) {
+    const f = fixture(undefined, { render: () => bad });
+    assert.equal((await f.send()).outcome, 'accepted');
+    assert.equal(Object.hasOwn(f.calls[0], 'html'), false);
+  }
 });
 
 test('recipient is the supplied current owner snapshot, preserving local case/dots/plus exactly', async () => {
