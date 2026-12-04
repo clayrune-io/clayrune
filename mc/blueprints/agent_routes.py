@@ -8611,6 +8611,15 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     _iso_kw = _isolated_resume_kwargs(
         project_id, session_id, p, logged=bool(entry.get('worktree_isolated')),
         who='revive-non-claude', entry=entry)
+    # A mail-continuation scope binds the conversation's trigger provenance;
+    # it overrides the log entry's. Merge into ONE dict so the key can never be
+    # passed twice (`**revival_metadata()` beside an explicit `trigger_type=`
+    # raised TypeError, which the except below swallowed as a failed revive).
+    _dispatch_kw = {
+        'trigger_type': entry.get('trigger_type') or '',
+        'trigger_id': entry.get('trigger_id', ''),
+        **_mail_continuation.revival_metadata(),
+    }
     try:
         _dispatch_agent_internal(project_id, message, resume_id=_resume_id,
                                  incognito=bool(entry.get('incognito')),
@@ -8621,14 +8630,12 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
                                                  or _requested_model_snapshot(entry)),
                                  character=character_ref,
                                  project_generation=revive_project_generation,
-                                 trigger_type=entry.get('trigger_type') or '',
-                                 trigger_id=entry.get('trigger_id', ''),
                                  source=entry.get('source') or '',
                                  notify_session=_revive_notify_session,
                                  notify_workflow=_revive_notify_workflow,
                                  spawned_by=revive_spawned_by,
                                  session_metadata={'_turn_owner': turn_owner},
-                                 **_mail_continuation.revival_metadata(),
+                                 **_dispatch_kw,
                                  **_iso_kw,
                                  **({'prepared_context': role_context, 'preserve_model': True}
                                     if role_context is not None else {}))
