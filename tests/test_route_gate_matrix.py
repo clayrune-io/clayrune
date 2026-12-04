@@ -128,6 +128,9 @@ PROBE_OVERRIDES = {
     ('POST', '/api/browser/dialog'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/selection'): {'attributed_agent': True, 'error': 'human_only'},
+    # A body that passes the route's own validation, so the request reaches the gate.
+    ('POST', '/api/browser/profiles/<name>/session-grants'): {
+        'json': {'agent_session_id': 'probe', 'hosts': ['93.184.216.34']}},
     ('POST', '/api/local-auth/set'): {'json': {'passcode': 'a-new-probe-passcode'}, 'error': 'bad_current_passcode'},
 }
 
