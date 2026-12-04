@@ -311,7 +311,8 @@ def test_outbound_note_reaches_send_and_mail_send_sees_owner_only(world):
     assert message['replyTo']['email'] == f'{local}@{DOMAIN}'  # plain address; token is in References
     assert re.fullmatch(r'<[a-f0-9]{32}\.[a-f0-9]{32}@' + re.escape(DOMAIN) + '>', message['headers']['References'])
     assert not {'cc', 'bcc'} & set(message)
-    assert set(message) == {'from', 'to', 'replyTo', 'subject', 'text', 'headers'}
+    assert set(message) == {'from', 'to', 'replyTo', 'subject', 'text', 'html', 'headers'}
+    assert '<html' in message['html'] and 'Does Friday work?' in message['html']  # derived from text
     assert message['from'] == {'email': 'mail@' + DOMAIN, 'name': 'Clayrune agent'}
     assert message['replyTo']['name'] == 'Clayrune agent'
     assert 'Does Friday work?' in message['text']
