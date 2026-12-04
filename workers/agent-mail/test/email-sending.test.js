@@ -67,6 +67,14 @@ test('a render throw sends text only and still accepts; the text part is unchang
   assert.equal(f.calls[0].text, value().body);
 });
 
+test('a body whose HTML would pass the size cap sends text only with the text unchanged', async () => {
+  const f = fixture();
+  const v = { ...value(), body: '```\n'.repeat(4000) };
+  assert.equal((await f.send(reg(), v)).outcome, 'accepted');
+  assert.equal(Object.hasOwn(f.calls[0], 'html'), false);
+  assert.equal(f.calls[0].text, v.body);
+});
+
 test('a renderer returning a non-string or empty value sends text only', async () => {
   for (const bad of [undefined, null, '', 42, {}]) {
     const f = fixture(undefined, { render: () => bad });

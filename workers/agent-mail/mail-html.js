@@ -8,32 +8,52 @@
 const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
 
-const INLINE = /`([^`\n]+)`|\*\*([\s\S]+?)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
-const HEADING = /^(#{1,3})\s+(.+)$/;
-const LIST = /^\s*(?:([-*])\s+|(\d+)\.\s+)(.+)$/;
-const FENCE = /^\s*(`{3,})[^`]*$/;
+// Line regexes use [ \t], never \s: \s also matches U+2028 and friends, which `.`
+// does not, and that mismatch backtracks quadratically on padded lines.
+const CODE_SPAN = /`([^`\n]+)`/g;
+const EMPHASIS = /\*\*([\s\S]+?)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
+const SLOT = /\uE000(\d+)\uE001/g;
+const HEADING = /^(#{1,3})[ \t]+(.+)$/;
+const LIST = /^[ \t]*(?:([-*])[ \t]+|(\d+)\.[ \t]+)(.+)$/;
+const FENCE = /^[ \t]*(`{3,})[^`]*$/;
 const DIVIDER_CELL = /^:?-{3,}:?$/;
-const CELL_STYLE = 'border:1px solid #d8dee6;padding:7px 8px;vertical-align:top;';
+const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+// Fixed-width text (leading whitespace, or a run of 2+ spaces/tabs inside a line)
+// keeps its columns: it renders as a monospace block, never as reflowed prose.
+const ALIGNED = /^[ \t]|\S[ \t]{2,}\S|\t/;
+// Gmail clips a message body near 102 KB; past this the Worker sends text only.
+export const MAX_HTML_BYTES = 90_000;
+const PRE_STYLE = 'font-family:monospace;font-size:13px;background:#f1f3f5;padding:12px;'
+  + 'border:1px solid #d8dee6;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;';
 const SIZES = { 1: 24, 2: 20, 3: 16 };
 
 const br = (s) => s.replace(/\n/g, '<br>\n');
 
-// Render already-escaped text; code spans are never interpreted again.
-function inline(escaped) {
+// Emphasis over text whose code spans are already slots; plain runs get their
+// slots swapped for the finished <code> element.
+function emphasis(masked, spans) {
+  const text = (s) => br(s).replace(SLOT, (_, n) => spans[Number(n)]);
   const parts = [];
   let end = 0;
-  for (const m of escaped.matchAll(INLINE)) {
-    parts.push(br(escaped.slice(end, m.index)));
-    const [whole, code, bold, italic] = m;
-    if (code !== undefined) {
-      parts.push('<code style="font-family:monospace;background:#f1f3f5;padding:1px 4px;'
-        + `border-radius:3px;">${code}</code>`);
-    } else if (bold !== undefined) parts.push(`<strong>${inline(bold)}</strong>`);
-    else parts.push(`<em>${inline(italic)}</em>`);
-    end = m.index + whole.length;
+  for (const m of masked.matchAll(EMPHASIS)) {
+    parts.push(text(masked.slice(end, m.index)));
+    parts.push(m[1] !== undefined ? `<strong>${emphasis(m[1], spans)}</strong>` : `<em>${emphasis(m[2], spans)}</em>`);
+    end = m.index + m[0].length;
   }
-  parts.push(br(escaped.slice(end)));
+  parts.push(text(masked.slice(end)));
   return parts.join('');
+}
+
+// Render already-escaped text. Code spans are lifted out first so a * or ** inside
+// one is literal and never opens or closes emphasis; their content is not re-parsed.
+function inline(escaped) {
+  const spans = [];
+  const masked = escaped.replace(/[\uE000\uE001]/g, '').replace(CODE_SPAN, (_, code) => {
+    spans.push('<code style="font-family:monospace;background:#f1f3f5;padding:1px 4px;'
+      + `border-radius:3px;">${code}</code>`);
+    return `\uE000${spans.length - 1}\uE001`;
+  });
+  return emphasis(masked, spans);
 }
 
 function cells(line) {
@@ -71,7 +91,7 @@ const startsBlock = (lines, i) => {
  * tables. Anything else, including link syntax, stays visible text. */
 export function renderMailHtml(text) {
   if (typeof text !== 'string') throw new TypeError('mail_html_text_required');
-  const lines = escapeHtml(text).split(/\r\n|\r|\n/);
+  const lines = escapeHtml(text).split(LINE_BREAKS);
   const blocks = [];
   let i = 0;
   while (i < lines.length) {
@@ -81,14 +101,12 @@ export function renderMailHtml(text) {
     const heading = HEADING.exec(line);
     const item = LIST.exec(line);
     if (fence) {
-      const closer = new RegExp(`^\\s*\`{${fence[1].length},}\\s*$`);
+      const closer = new RegExp(`^[ \\t]*\`{${fence[1].length},}[ \\t]*$`);
       i++;
       const code = [];
       while (i < lines.length && !closer.test(lines[i])) code.push(lines[i++]);
       if (i < lines.length) i++;
-      blocks.push('<pre style="font-family:monospace;font-size:13px;background:#f1f3f5;padding:12px;'
-        + 'border:1px solid #d8dee6;border-radius:4px;white-space:pre-wrap;overflow-wrap:anywhere;">'
-        + `<code>${code.join('\n')}</code></pre>`);
+      blocks.push(`<pre style="${PRE_STYLE}"><code>${code.join('\n')}</code></pre>`);
     } else if (heading) {
       const level = heading[1].length;
       blocks.push(`<h${level} style="font-size:${SIZES[level]}px;line-height:1.3;margin:20px 0 10px;">`
@@ -99,13 +117,13 @@ export function renderMailHtml(text) {
       i++;
     } else if (tableAt(lines, i)) {
       const header = cells(line);
+      // Presentation lives on the table (attributes + one style), not on every
+      // cell: per-cell styles took a 120x10 table from 2.7 KB to 120 KB.
       const table = ['<div style="overflow-x:auto;margin:16px 0;">',
-        '<table style="border-collapse:collapse;font-family:Arial,Helvetica,sans-serif;font-size:13px;'
-        + 'line-height:1.4;text-align:left;">', '<thead><tr>'];
-      for (const c of header) {
-        table.push(`<th scope="col" style="${CELL_STYLE}background:#e9eef5;font-weight:600;`
-          + `white-space:nowrap;">${inline(c)}</th>`);
-      }
+        '<table border="1" cellpadding="7" cellspacing="0" style="border-collapse:collapse;'
+        + 'border-color:#d8dee6;font-family:Arial,Helvetica,sans-serif;font-size:13px;line-height:1.4;">',
+        '<thead><tr bgcolor="#e9eef5">'];
+      for (const c of header) table.push(`<th align="left" scope="col">${inline(c)}</th>`);
       table.push('</tr></thead><tbody>');
       i += 2;
       let row = 0;
@@ -113,9 +131,8 @@ export function renderMailHtml(text) {
         const row_cells = cells(lines[i]);
         // Malformed rows stay as text, never dropped cells.
         if (row_cells.length !== header.length || startsBlock(lines, i)) break;
-        const color = row % 2 === 0 ? '#ffffff' : '#f5f7fa';
-        table.push('<tr>');
-        for (const c of row_cells) table.push(`<td style="${CELL_STYLE}background:${color};">${inline(c)}</td>`);
+        table.push(row % 2 === 0 ? '<tr valign="top">' : '<tr valign="top" style="background:#f5f7fa;">');
+        for (const c of row_cells) table.push(`<td>${inline(c)}</td>`);
         table.push('</tr>');
         row++;
         i++;
@@ -139,12 +156,18 @@ export function renderMailHtml(text) {
       const paragraph = [line];
       i++;
       while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) paragraph.push(lines[i++]);
-      blocks.push(`<p style="margin:0 0 14px;">${inline(paragraph.join('\n'))}</p>`);
+      // Raw (escaped) lines, no inline Markdown: columns must line up as typed.
+      blocks.push(paragraph.some((l) => ALIGNED.test(l))
+        ? `<pre style="${PRE_STYLE}">${paragraph.join('\n')}</pre>`
+        : `<p style="margin:0 0 14px;">${inline(paragraph.join('\n'))}</p>`);
     }
   }
-  return '<!doctype html><html><head><meta charset="utf-8"></head>'
+  const html = '<!doctype html><html><head><meta charset="utf-8"></head>'
     + '<body style="margin:0;padding:0;background:#ffffff;color:#202124;">'
     + '<div style="font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;'
     + 'max-width:860px;margin:0 auto;padding:24px;">'
     + `${blocks.join('\n')}</div></body></html>`;
+  // Callers treat a throw as "send text only" (email-sending.js).
+  if (new TextEncoder().encode(html).length > MAX_HTML_BYTES) throw new Error('mail_html_too_large');
+  return html;
 }
