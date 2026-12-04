@@ -124,6 +124,44 @@ test('plain prose (single spaces, trailing space) is unchanged: <p> with inline 
   assert.ok(!html.includes('<pre '));
 });
 
+test('a dash/number column under a header stays in the aligned block, not a bullet', () => {
+  const html = renderMailHtml('Open    Closed\n-       12');
+  assert.ok(html.includes('>Open    Closed\n-       12</pre>'));
+  assert.ok(!html.includes('<ul') && !html.includes('<li'));
+  const num = renderMailHtml('Open    Closed\n1.      12');
+  assert.ok(num.includes('>Open    Closed\n1.      12</pre>') && !num.includes('<ol'));
+  assert.ok(renderMailHtml('*       12').includes('>*       12</pre>'));
+});
+
+test('a list item is the marker, exactly one space or tab, then a non-space', () => {
+  for (const md of ['- x', '* x', '1. x', '  - x', '-\tx']) {
+    assert.ok(/<li /.test(renderMailHtml(md)), JSON.stringify(md));
+  }
+  for (const md of ['-  x', '1.  x', '-   x', '- ', '-']) {
+    assert.ok(!/<li /.test(renderMailHtml(md)), JSON.stringify(md));
+  }
+});
+
+test('two spaces after sentence punctuation stay prose; other 2-space runs and 3+ go monospace', () => {
+  for (const end of ['.', '!', '?', ':', ';']) {
+    const html = renderMailHtml(`Daily **summary**${end}  No changes.`);
+    assert.ok(html.includes('<strong>summary</strong>') && !html.includes('<pre '), end);
+  }
+  assert.ok(!renderMailHtml('Daily **summary**.  No changes.').includes('<pre '));
+  for (const md of ['a  b', 'Name  Qty', '**x**  y', 'end.   Next', 'a.  b   c']) {
+    assert.ok(/<pre /.test(renderMailHtml(md)), JSON.stringify(md));
+  }
+});
+
+test('literal U+E000/U+E001 survive; NUL (the slot sentinel) is refused', () => {
+  const lo = String.fromCharCode(0xe000), hi = String.fromCharCode(0xe001);
+  const html = renderMailHtml(`a ${lo}0${hi} and \`code\` ${lo}1${hi}`);
+  assert.ok(html.includes(`a ${lo}0${hi} and `) && html.includes(`</code> ${lo}1${hi}`));
+  assert.equal((html.match(/<code /g) || []).length, 1);
+  assert.throws(() => renderMailHtml('a\0b'), /mail_html_nul/);
+  assert.throws(() => renderMailHtml('`x` \x000\0'), /mail_html_nul/);
+});
+
 test('a code span inside emphasis keeps its literal asterisks', () => {
   const bold = renderMailHtml('**bold `a**b` end**');
   assert.ok(bold.includes('<strong>bold <code style="font-family:monospace;background:#f1f3f5;padding:1px 4px;border-radius:3px;">a**b</code> end</strong>'));
@@ -195,5 +233,11 @@ test('16 KiB adversarial bodies render in under 50 ms each and stay escaped', ()
     const ms = Number(process.hrtime.bigint() - start) / 1e6;
     assert.ok(ms < 50, `${name}: ${ms.toFixed(1)} ms`);
     assert.ok(!html.includes('<script>'), name);
+  }
+});
+
+test('a typed & < > " \' before a 2-space gap is not mistaken for sentence punctuation', () => {
+  for (const md of ['<b>  a</b>', 'x &  y', 'a >  b', 'say "  hi', "it '  s"]) {
+    assert.ok(/<pre /.test(renderMailHtml(md)), JSON.stringify(md));
   }
 });

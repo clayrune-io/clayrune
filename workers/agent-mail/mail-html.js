@@ -12,15 +12,23 @@ const escapeHtml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace
 // does not, and that mismatch backtracks quadratically on padded lines.
 const CODE_SPAN = /`([^`\n]+)`/g;
 const EMPHASIS = /\*\*([\s\S]+?)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
-const SLOT = /\uE000(\d+)\uE001/g;
+// Code-span slot sentinel is NUL: validateSend refuses a body containing it, and
+// renderMailHtml refuses it too, so user text can never collide with a slot.
+// Literal U+E000/U+E001 in the body are ordinary text and survive untouched.
+const SLOT = /\0(\d+)\0/g;
 const HEADING = /^(#{1,3})[ \t]+(.+)$/;
-const LIST = /^[ \t]*(?:([-*])[ \t]+|(\d+)\.[ \t]+)(.+)$/;
+// A list marker is followed by exactly ONE space/tab, then text. '-       12' (a
+// column in a fixed-width report) is therefore not an item.
+const LIST = /^[ \t]*(?:([-*])[ \t]|(\d+)\.[ \t])([^ \t].*)$/;
 const FENCE = /^[ \t]*(`{3,})[^`]*$/;
 const DIVIDER_CELL = /^:?-{3,}:?$/;
 const LINE_BREAKS = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
-// Fixed-width text (leading whitespace, or a run of 2+ spaces/tabs inside a line)
-// keeps its columns: it renders as a monospace block, never as reflowed prose.
-const ALIGNED = /^[ \t]|\S[ \t]{2,}\S|\t/;
+// Fixed-width text keeps its columns as a monospace block, never reflowed prose:
+// leading whitespace, a tab, an interior run of 3+ spaces, or a 2-space run that
+// does not directly follow . ! ? : ; (two spaces after a sentence is prose).
+const ALIGNED = /^[ \t]|\t|\S {3,}\S|[^\s.!?:;] {2}\S/;
+// Escaped entities end in ';' but stand for typed characters (& < > quotes), not a sentence end.
+const isAligned = (escapedLine) => ALIGNED.test(escapedLine.replace(/&(?:amp|lt|gt|quot|#x27);/g, '#'));
 // Gmail clips a message body near 102 KB; past this the Worker sends text only.
 export const MAX_HTML_BYTES = 90_000;
 const PRE_STYLE = 'font-family:monospace;font-size:13px;background:#f1f3f5;padding:12px;'
@@ -48,10 +56,10 @@ function emphasis(masked, spans) {
 // one is literal and never opens or closes emphasis; their content is not re-parsed.
 function inline(escaped) {
   const spans = [];
-  const masked = escaped.replace(/[\uE000\uE001]/g, '').replace(CODE_SPAN, (_, code) => {
+  const masked = escaped.replace(CODE_SPAN, (_, code) => {
     spans.push('<code style="font-family:monospace;background:#f1f3f5;padding:1px 4px;'
       + `border-radius:3px;">${code}</code>`);
-    return `\uE000${spans.length - 1}\uE001`;
+    return `\0${spans.length - 1}\0`;
   });
   return emphasis(masked, spans);
 }
@@ -91,6 +99,7 @@ const startsBlock = (lines, i) => {
  * tables. Anything else, including link syntax, stays visible text. */
 export function renderMailHtml(text) {
   if (typeof text !== 'string') throw new TypeError('mail_html_text_required');
+  if (text.includes('\0')) throw new Error('mail_html_nul'); // reserved as the code-span slot sentinel
   const lines = escapeHtml(text).split(LINE_BREAKS);
   const blocks = [];
   let i = 0;
@@ -157,7 +166,7 @@ export function renderMailHtml(text) {
       i++;
       while (i < lines.length && lines[i].trim() && !startsBlock(lines, i)) paragraph.push(lines[i++]);
       // Raw (escaped) lines, no inline Markdown: columns must line up as typed.
-      blocks.push(paragraph.some((l) => ALIGNED.test(l))
+      blocks.push(paragraph.some(isAligned)
         ? `<pre style="${PRE_STYLE}">${paragraph.join('\n')}</pre>`
         : `<p style="margin:0 0 14px;">${inline(paragraph.join('\n'))}</p>`);
     }
