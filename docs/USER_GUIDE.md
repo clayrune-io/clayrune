@@ -2306,6 +2306,15 @@ uses an API key; it is separate from this channel account and cannot upload vide
 An existing read-only YouTube account stays read-only until you explicitly choose
 **Allow assisted posting** in Details and enter your passcode.
 
+**LinkedIn Company Page while LinkedIn's review is pending:** a Company Page that posts
+through LinkedIn shows **Waiting on LinkedIn** in Channels, and a campaign that places it
+cannot start. Open the page's card and choose **Post by hand until LinkedIn approves**,
+then enter your passcode. The card then shows **Posted by hand** and the campaign can
+start: each approved post becomes a task, you post it on LinkedIn yourself and press
+**I posted it**. Clayrune never posts to the page on this setting. When LinkedIn approves
+the review, choose **Post through LinkedIn again** (passcode again). A personal LinkedIn
+profile and other platforms are not offered this choice.
+
 For a YouTube version, attach **exactly one video**. Images and text-only posts
 cannot be uploaded. In **Write**, the first line is the video title (up to 100
 characters); the remaining lines are its description (up to 5000). Surrounding

@@ -277,7 +277,9 @@ def test_patch_label_voice_and_refusals(env):
     r = client.patch('/api/desk/accounts/ch-x', json={'label': 'Ron', 'voice': 'plain, first person'})
     assert r.status_code == 200 and r.get_json()['label'] == 'Ron'
     assert client.patch('/api/desk/accounts/ch-x', json={'platform': 'linkedin'}).status_code == 400
-    assert client.patch('/api/desk/accounts/ch-x', json={'capability': 'direct'}).status_code == 400
+    # every capability value is a permission change, so it is gated (403, no passcode here) before it is
+    # validated; the 400 for X is pinned with a passcode in tests/test_desk_linkedin_by_hand.py
+    assert client.patch('/api/desk/accounts/ch-x', json={'capability': 'direct'}).status_code == 403
     assert client.patch('/api/desk/accounts/ch-x', json={'label': ''}).status_code == 400
     assert client.patch('/api/desk/accounts/ch-x', json={'read_via': 'carrier-pigeon'}).status_code == 400
     assert client.patch('/api/desk/accounts/ch-x', json={'browser_profile': 'Bad Name!'}).status_code == 400

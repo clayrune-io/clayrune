@@ -46,7 +46,7 @@ const MODULES = [
   'desk-v1-connect-api-step', 'desk-v1-connect-remote-step', 'desk-v1-connect-summary-step',
   'desk-v1-connect-browser-profile', 'desk-v1-browser-service', 'desk-v1-browser-account',
   'desk-v1-connect-reading-step', 'desk-v1-connect-unknown-step', 'desk-v1-connect-options-step',
-  'desk-v1-connect-flow', 'desk-v1-assisted-post', 'desk-v1-post-permission',
+  'desk-v1-connect-flow', 'desk-v1-assisted-post', 'desk-v1-linkedin-by-hand', 'desk-v1-post-permission',
   'desk-v1-campaign-ended', 'desk-v1-reads-off', 'desk-v1-connection-status',
   'desk-v1-account-signin', 'desk-v1-status-signin', 'desk-v1-connect-saved-check',
   'desk-v1-connections', 'desk-v1-connect-integration', 'desk-v1-setup',
