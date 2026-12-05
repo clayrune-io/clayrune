@@ -798,20 +798,46 @@ def test_the_browser_launch_hook_is_not_reachable_from_a_request():
     """`extra_args` is an in-process parameter; no route passes request data into it."""
     src = (REPO / 'mc' / 'blueprints' / 'browser_routes.py').read_text(encoding='utf-8')
     tree = ast.parse(src)
-    # Inside _launch_browser the parameter is read only by args.extend and by the
-    # transport check (_cdp_transport_wanted keeps a hooked launch on the port, 6b313cb6).
+    # Inside _launch_browser the parameter is read only by the transport check
+    # (_cdp_transport_wanted keeps a hooked launch on the port, 6b313cb6) and by one
+    # assignment (`additions = extra_args(port) if callable(extra_args) else extra_args`)
+    # whose result may reach nothing but a type check and args.extend. Matched by node,
+    # not line number: 96f2c27e split the old one-line `args.extend(extra_args(...))`
+    # in two and a pinned line set went stale.
     launch = next(n for n in ast.walk(tree)
                   if isinstance(n, ast.FunctionDef) and n.name == '_launch_browser')
+
+    def _loads(node, name):
+        return [n for n in ast.walk(node) if isinstance(n, ast.Name)
+                and n.id == name and isinstance(n.ctx, ast.Load)]
+
+    def _is_extend(node):
+        return (isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'extend'
+                and getattr(node.func.value, 'id', '') == 'args')
+
     allowed = set()
+    sinks = set()
     for node in ast.walk(launch):
         if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == '_cdp_transport_wanted':
-            allowed |= {a.lineno for a in node.args}
-        if (isinstance(node, ast.Call) and getattr(node.func, 'attr', '') == 'extend'
-                and getattr(node.func.value, 'id', '') == 'args'):
-            allowed.add(node.lineno)
-    reads = {n.lineno for n in ast.walk(launch) if isinstance(n, ast.Name)
-             and n.id == 'extra_args' and isinstance(n.ctx, ast.Load)}
-    assert reads and reads <= allowed, reads - allowed
+            for arg in node.args:
+                allowed |= {id(n) for n in _loads(arg, 'extra_args')}
+        if (isinstance(node, ast.Assign) and len(node.targets) == 1
+                and isinstance(node.targets[0], ast.Name) and _loads(node.value, 'extra_args')
+                and getattr(getattr(node.value, 'func', None), 'id', '') != '_cdp_transport_wanted'):
+            allowed |= {id(n) for n in _loads(node.value, 'extra_args')}
+            sinks.add(node.targets[0].id)
+    reads = _loads(launch, 'extra_args')
+    stray = [n.lineno for n in reads if id(n) not in allowed]
+    assert reads and not stray, stray
+    # What the assignment produced reaches only a type check and args.extend.
+    assert sinks == {'additions'}, sinks
+    vetted = set()
+    for node in ast.walk(launch):
+        if isinstance(node, ast.Call) and (
+                _is_extend(node) or getattr(node.func, 'id', '') == 'isinstance'):
+            vetted |= {id(n) for n in _loads(node, 'additions')}
+    unvetted = [n.lineno for n in _loads(launch, 'additions') if id(n) not in vetted]
+    assert not unvetted, unvetted
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and getattr(node.func, 'id', '') == '_launch_browser':
             assert not any(k.arg == 'extra_args' for k in node.keywords)

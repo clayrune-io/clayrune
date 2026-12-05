@@ -22,6 +22,7 @@ session is refused, and checked by the publisher. Pinned:
     was widened since the last approval.
 """
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -68,12 +69,22 @@ def unattended(monkeypatch):
     agent_sessions.update(snapshot)
 
 
+def _in(days: int) -> str:
+    """An ISO date `days` from the real clock: the routes under test read the real
+    clock, so a literal calendar date turns into a time bomb the day it passes."""
+    return (date.today() + timedelta(days=days)).isoformat()
+
+
+PLAN_END = _in(45)        # inside the 90-day term cap, so term 1 ends on the plan end
+NARROWER_END = _in(15)    # earlier than PLAN_END: a narrowing, never a widening
+
+
 def _draft(**kw):
     body = {'id': CID, 'state': 'draft', 'projectId': 'alpha',
             'goal': {'current': 0}, 'rules': {}, 'map': {'stop': 'how', 'done': []},
             'plan': {'brief': 'Promote Alpha.', 'title': 'Alpha campaign',
                      'accounts': ['x:ron'], 'cadence': {'per_week': 3},
-                     'end': {'date': '2026-12-01', 'post_cap': 10}}}
+                     'end': {'date': PLAN_END, 'post_cap': 10}}}
     body.update(kw)
     return body
 
@@ -89,11 +100,13 @@ def _started(client):
     return r.get_json()
 
 
-# A capped term inside a longer plan: term 1 ends at the 90-day cap, 2027-01-13,
-# but the plan runs on to 2027-03-01, so Renew has a next term to open (a plan end already passed is
-# refused: test_desk_campaign_hold.py).
-LONG_END = '2027-03-01'
-CAPPED_TERM = {'index': 1, 'starts': '2026-10-15', 'ends': '2027-01-13', 'post_cap': 10}
+# A capped term inside a longer plan: term 1 ends at the 90-day cap (80 days out),
+# but the plan runs on 70 days past that, so Renew has a next term to open (a plan
+# end already passed is refused: test_desk_campaign_hold.py).
+LONG_END = _in(150)
+TERM_END = _in(80)
+AFTER_TERM = _in(81)
+CAPPED_TERM = {'index': 1, 'starts': _in(-10), 'ends': TERM_END, 'post_cap': 10}
 
 
 def _started_capped(client):
@@ -122,7 +135,7 @@ def test_start_stamps_the_snapshot_and_runs_the_campaign(client):
     assert ap['bounds']['accounts'] == ['x:ron'] and ap['bounds']['cadence'] == {'per_week': 3}
     assert ap['by'] == 'human' and ap['term'] == 1
     assert st['approvals'] == [ap]
-    assert st['term']['index'] == 1 and st['term']['ends'] == '2026-12-01'
+    assert st['term']['index'] == 1 and st['term']['ends'] == PLAN_END
     # the v1 answer carries the human snapshot as `approval`, and the verdict
     assert out['approval'] == ap and out['awaiting_approval'] is False
 
@@ -158,7 +171,7 @@ def test_patch_does_not_move_the_snapshot(client):
     before = _stored()['approved']
     _patch(client, {'plan': {'title': 'Retitled', 'accounts': ['x:ron'],
                              'cadence': {'per_week': 1},
-                             'end': {'date': '2026-12-01', 'post_cap': 10}}})
+                             'end': {'date': PLAN_END, 'post_cap': 10}}})
     st = _stored()
     assert st['approved'] == before and st['approvals'] == [before]
     assert st['plan']['cadence'] == {'per_week': 1}
@@ -196,7 +209,7 @@ def test_a_patch_pause_and_resume_keeps_the_approval(client):
 
 # -- widening voids it --------------------------------------------------------
 
-def _widen_cadence(client, per_week=10, end='2026-12-01'):
+def _widen_cadence(client, per_week=10, end=PLAN_END):
     return _patch(client, {'plan': {'title': 'Alpha campaign', 'accounts': ['x:ron'],
                                     'cadence': {'per_week': per_week},
                                     'end': {'date': end, 'post_cap': 10}}})
@@ -214,11 +227,11 @@ def test_adding_an_account_voids_it_and_narrowing_does_not(client):
     _started(client)
     out = _patch(client, {'plan': {'title': 'Alpha campaign', 'accounts': ['x:ron', 'li:co'],
                                    'cadence': {'per_week': 3},
-                                   'end': {'date': '2026-12-01', 'post_cap': 10}}})
+                                   'end': {'date': PLAN_END, 'post_cap': 10}}})
     assert out['awaiting_approval'] is True
     out = _patch(client, {'plan': {'title': 'Alpha campaign', 'accounts': ['x:ron'],
                                    'cadence': {'per_week': 1},
-                                   'end': {'date': '2026-11-01', 'post_cap': 5}}})
+                                   'end': {'date': NARROWER_END, 'post_cap': 5}}})
     assert out['awaiting_approval'] is False and _desk.publish_blockers(CID) == []
 
 
@@ -378,10 +391,10 @@ def test_unattended_is_still_refused_with_the_right_passcode(gated, unattended):
 def test_renew_opens_the_next_term_and_resnapshots(client):
     _started_capped(client)
     r = client.post(f'/api/desk/campaigns/{CID}/renew')
-    # term 1 ends 2027-01-13: not over yet at the real clock of this suite
+    # term 1 ends 80 days out: not over yet at the real clock of this suite
     assert r.status_code == 409 and 'not ended' in r.get_json()['error']
-    out = _desk.renew_campaign(CID, today='2027-01-14')
-    assert out['term']['index'] == 2 and out['term']['starts'] == '2027-01-13'
+    out = _desk.renew_campaign(CID, today=AFTER_TERM)
+    assert out['term']['index'] == 2 and out['term']['starts'] == TERM_END
     assert out['approved']['term'] == 2 and len(out['approvals']) == 2
     assert [t['index'] for t in out['terms']] == [1, 2]
 
@@ -390,7 +403,7 @@ def test_renew_refuses_when_something_else_was_widened(client):
     _started_capped(client)
     _widen_cadence(client, end=LONG_END)
     with pytest.raises(_desk.ApprovalRefused, match='other than the term'):
-        _desk.renew_campaign(CID, today='2027-01-14')
+        _desk.renew_campaign(CID, today=AFTER_TERM)
     assert len(_stored()['approvals']) == 1
 
 
