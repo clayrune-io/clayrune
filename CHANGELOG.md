@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-04] - Post a LinkedIn Company Page by hand while LinkedIn's review is pending
+
+- A Company Page waiting on LinkedIn's review can be switched to **Post by hand until LinkedIn approves** in Channels (passcode required). It then counts as ready, so a campaign that places it can start; each approved post becomes a task you post yourself. **Post through LinkedIn again** switches it back.
+- Channels and Launch now agree: a Company Page with the review pending shows **Waiting on LinkedIn** in both, instead of Channels showing **Ready**.
+- `PATCH /api/desk/accounts/<id>` accepts `capability` `direct` or `manual` for an organization-kind LinkedIn account only, through the same human-only passcode gate as the Instagram/YouTube `none`/`assisted` switch. A personal LinkedIn account, X and a blog refuse it; every capability value is gated before it is validated.
+
 ## [2026-12-03] - Preserve multiline Claude messages on Windows
 
 - Claude chats launched through npm's stock Windows native launcher keep the full prompt and the output flags on initial and resumed turns. Dropping the flags had also prevented Clayrune from recording the session ID and turn count.

@@ -42,6 +42,15 @@ a connection that is not there:
              Valid only for platforms with a route; it is the default for them on
              create, and a `none` account is moved to it by an explicit,
              passcode-gated PATCH of `capability`, never by a read.
+  manual, LinkedIn Company Page only: while the Community Management API review
+             is pending (`LINKEDIN_PENDING_REASON`) a Company Page can be moved
+             `direct` -> `manual` so a campaign that places it can start; the tick raises
+             a task, the person posts on LinkedIn themselves and presses "I posted
+             it", and nothing is ever published by the Desk. The way back is
+             `manual` -> `direct`. Only that pair, only for an organization-kind
+             LinkedIn account (a personal profile has no API route to wait for), and
+             only through the same human-only, passcode-gated PATCH of `capability`
+             (`desk_routes.update_account`); a blog stays manual and never moves.
 """
 
 from __future__ import annotations
@@ -174,6 +183,18 @@ def publish_state(acc: dict, vault: dict | None = None) -> dict:
     return {'ready': False, 'reason': f'no publisher for {plat}', 'secret': None, 'unattended_ok': None}
 
 
+def account_kind_of(acc: dict) -> str | None:
+    """The account's kind (LinkedIn: member or organization). An account built with its
+    consent policy keeps the kind only inside that policy (`permission_policy.account_kind`),
+    which `browser_setup_record.kind_of` does not read; an older account carries it on the record."""
+    kind = _setup_record.kind_of(acc)
+    if kind:
+        return kind
+    policy = acc.get('permission_policy')
+    k = policy.get('account_kind') if isinstance(policy, dict) else None
+    return k if isinstance(k, str) and k else None
+
+
 def v1_account(acc: dict, vault: dict | None = None) -> dict:
     """A stored account as the v1 surfaces read a `channel`: the record's own
     fields, `publish`, and `connected` (= `publish.ready`, which Connections,
@@ -190,7 +211,7 @@ def v1_account(acc: dict, vault: dict | None = None) -> dict:
     for k in ('read_via', 'browser_profile', 'organization_id', 'read_pages', 'signin_method', 'account_kind'):
         if acc.get(k):
             out[k] = acc[k]
-    kind = _setup_record.kind_of(acc)
+    kind = account_kind_of(acc)
     if kind:
         out['account_kind'] = kind
     if acc.get('credentials'):          # names of the account's own sign-in, never a value
@@ -336,12 +357,37 @@ def apply_read_to_store(store: dict, rec: dict, read_via: str | None, profile: s
 
 
 _PATCHABLE = ('label', 'voice', 'read_via', 'browser_profile', 'read_pages', 'project_id', 'organization_id', 'capability')
-_PATCH_CAPABILITIES = ('none', 'assisted')     # the only two an existing account can move between
+_PATCH_CAPABILITIES = ('none', 'assisted')     # an Instagram/YouTube account moves between these two
+_LINKEDIN_PATCH_CAPABILITIES = ('direct', 'manual')    # a LinkedIn Company Page moves between these two, nothing else does
+PATCHABLE_CAPABILITY_VALUES = _PATCH_CAPABILITIES + _LINKEDIN_PATCH_CAPABILITIES   # what the route gates behind a human + passcode
 _ORG_ID = re.compile(r'^\d{1,20}$')
 
 
+def _checked_capability(rec: dict, new: str) -> str:
+    """`new` if the stored account may move to it, else an AccountError. The pair a
+    platform may use is fixed by the platform: Instagram/YouTube none <-> assisted,
+    a LinkedIn Company Page direct <-> manual. Nothing else changes capability."""
+    plat, cur = rec.get('platform'), rec.get('capability') or 'manual'
+    if plat in assisted_platforms():
+        if cur not in _PATCH_CAPABILITIES or new not in _PATCH_CAPABILITIES:
+            raise AccountError(f'a {plat} account can only be moved between {" and ".join(_PATCH_CAPABILITIES)}: '
+                               f'it is {cur} and {new} was asked for')
+        return new
+    if plat == 'linkedin':
+        if account_kind_of(rec) != 'organization':
+            raise AccountError('only a LinkedIn Company Page can be posted by hand; a personal LinkedIn '
+                               'account has no capability to change')
+        if cur not in _LINKEDIN_PATCH_CAPABILITIES or new not in _LINKEDIN_PATCH_CAPABILITIES:
+            raise AccountError(f'a LinkedIn Company Page can only be moved between '
+                               f'{" and ".join(_LINKEDIN_PATCH_CAPABILITIES)}: it is {cur} and {new} was asked for')
+        return new
+    raise AccountError('only an Instagram or YouTube account (read-only or assisted) or a LinkedIn Company Page '
+                       f'(direct or manual) can change capability: {plat} is {cur}')
+
+
 def update_account(account_id: str, patch: dict) -> dict:
-    """Label, voice, capability (none <-> assisted, only where a route exists), and how the Desk reads the account. `project_id` (optional,
+    """Label, voice, capability (none <-> assisted, only where a route exists; direct <-> manual, only
+    on a LinkedIn Company Page), and how the Desk reads the account. `project_id` (optional,
     with a read setting) files the account under that project's presence, which
     is what engagement polls: a workspace account no project has bound is read
     by nobody. A read setting is mirrored onto every presence copy, so the
@@ -367,8 +413,9 @@ def update_account(account_id: str, patch: dict) -> dict:
     if project_id is not None and (not isinstance(project_id, str) or not project_id):
         raise AccountError('project_id must be a project id')
     clean = {}
-    if 'capability' in patch and patch['capability'] not in _PATCH_CAPABILITIES:
-        raise AccountError(f'capability can only be changed between {" and ".join(_PATCH_CAPABILITIES)}')
+    if 'capability' in patch and patch['capability'] not in PATCHABLE_CAPABILITY_VALUES:
+        raise AccountError('capability can only be changed between none and assisted, '
+                           'or between direct and manual on a LinkedIn Company Page')
     for k in ('label', 'voice'):
         if k in patch:
             clean[k] = _clean_text(patch[k], k, required=(k == 'label'))
@@ -386,10 +433,7 @@ def update_account(account_id: str, patch: dict) -> dict:
         if org is not None and rec.get('platform') != 'linkedin':
             raise AccountError('organization_id applies to LinkedIn accounts only')
         if 'capability' in patch:
-            if rec.get('platform') not in assisted_platforms() or rec.get('capability') not in _PATCH_CAPABILITIES:
-                raise AccountError('only an account on a platform with an assisted route (read-only or assisted) '
-                                   f"can change capability: {rec.get('platform')} is {rec.get('capability') or 'manual'}")
-            clean['capability'] = patch['capability']
+            clean['capability'] = _checked_capability(rec, patch['capability'])
         reading = read_via is not None or profile is not None or pages is not None
         if reading and (rec.get('platform') or '') in ('', *NO_READ_PLATFORMS):
             raise AccountError('a blog has nothing to read through the browser pane')

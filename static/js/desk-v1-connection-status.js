@@ -49,8 +49,12 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
     if (checked==='sign_in_required') return W.state('signin');
     if (checked==='check_failed') return W.state('broken');
     if (list.some(f=>f.key==='reauth' && !f.locked)) return W.state('signin');
+    // One account, one answer: Launch reads the server's `publish.ready` (connected), so a direct account whose
+    // review is pending is waiting here too, ahead of the browser check that can verify a READ sign-in.
+    if (ch.publish && ch.publish.ready === false && /review pending/i.test(ch.publish.reason || '')) return W.state('waiting', W.serviceName(ch.platform));
+    // A Company Page posted by hand is ready, and says how: the Desk raises the task, the person posts it.
+    if (window.DeskV1LinkedinByHand?.status(ch)?.kind==='ready') return Object.assign(W.state('ready'), {word: window.DeskV1LinkedinByHand.status(ch).word});
     if (checked==='verified' || list.some(f=>f.key==='ok') || ch.publish?.ready) return W.state('ready');
-    if (/review pending/i.test(ch.publish?.reason || '')) return W.state('waiting', W.serviceName(ch.platform));
     return W.state('unchecked');
   }
 
@@ -77,7 +81,8 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
     if(ch.publish?.reason) rows.push(`<p data-conn-publish>${esc(ch.publish.reason)}</p>`);
     const assisted=window.DeskV1AssistedPost?.accountHTML(ch);
     if(assisted) rows.push(assisted);
-    return socialHTML(ch,cov,{details:rows.join(''),status});
+    // Not in the collapsed Details: the by-hand choice (or its way back) is the one thing on the card a person may need to act on.
+    return (window.DeskV1LinkedinByHand?.accountHTML(ch)||'')+socialHTML(ch,cov,{details:rows.join(''),status});
   }
 
   // Retained for callers that need to know whether the shared wizard is enabled.
@@ -248,6 +253,7 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
 
   function bindAccount(row, ch, repaint) {
     bindSocial(row,ch,repaint);
+    window.DeskV1LinkedinByHand?.bindAccount(row,ch,repaint);
     window.DeskV1BrowserAccount?.bind(row,ch,repaint);
     row.querySelectorAll('[data-cs-facet]').forEach((r) => window.DeskV1AccountSignin?.bind(r, ch, repaint));
     row.querySelectorAll('[data-cs-facet]').forEach((r) => window.DeskV1ReadsOff?.bind(r, ch, repaint));
