@@ -17,12 +17,17 @@
 //     keeps the browser's own controls.
 //   * Failure in words. A source that cannot be loaded says so inside the box.
 //
+// Any other <video data-pv-still> (the What card's lead, the piece-media thumbs) gets
+// the same late frame and nothing else: no toggle, no failure box, no playback here.
+// Those open the library viewer on click, exactly as before.
+//
 // Clicks on the toggle are stopped before they reach the popup, whose own click opens
 // the larger view; tapping anywhere else on the popup still does that.
 (function () {
   const MEDIA = '.desk-v1-pv-media';
   const FRAME_FRACTION = 0.85;
   const isPreviewVideo = (el) => el && el.tagName === 'VIDEO' && el.matches(MEDIA + ' video');
+  const isStill = (el) => el && el.tagName === 'VIDEO' && el.hasAttribute('data-pv-still');
   const toggleFor = (v) => { const m = v.closest('.desk-v1-pv-m'); return m ? m.querySelector('[data-pv-video-toggle]') : null; };
 
   function sync(v) {
@@ -49,7 +54,7 @@
   // Media events do not bubble, so listen in the capture phase on document.
   document.addEventListener('loadedmetadata', (e) => {
     const v = e.target;
-    if (!isPreviewVideo(v) || !v.paused || v.currentTime > 0.01 || !isFinite(v.duration) || v.duration < 1) return;
+    if (!(isPreviewVideo(v) || isStill(v)) || !v.paused || v.currentTime > 0.01 || !isFinite(v.duration) || v.duration < 1) return;
     v.dataset.pvFrame = '1';
     try { v.currentTime = v.duration * FRAME_FRACTION; } catch (_) { delete v.dataset.pvFrame; }
   }, true);
