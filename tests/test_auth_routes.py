@@ -34,7 +34,9 @@ def _get_flask_client():
     """
     import server
     server.app.config['TESTING'] = True
-    return server.app.test_client(), server
+    client = server.app.test_client()
+    client.environ_base['HTTP_ORIGIN'] = 'http://localhost:5199'
+    return client, server
 
 
 @pytest.fixture()

@@ -25,7 +25,9 @@ from mc import state
 def client():
     import server
     server.app.config['TESTING'] = True
-    return server.app.test_client()
+    client = server.app.test_client()
+    client.environ_base['HTTP_ORIGIN'] = 'http://localhost:5199'
+    return client
 
 
 def _channel(monkeypatch, value):

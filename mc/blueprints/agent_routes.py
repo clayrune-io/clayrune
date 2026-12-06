@@ -2650,6 +2650,7 @@ def agent_provider_auth_status(name):
 
 
 @bp.route('/api/agent/provider/<name>/env', methods=['POST'])
+@_human_only_gate.human_only('change provider environment settings')
 def agent_provider_set_env(name):
     """Save and inject one env var for a provider. Body: {key, value}.
 
@@ -3806,6 +3807,7 @@ def _claude_terminal_signin(rt, bin_path):
 
 
 @bp.route('/api/agent/<provider>/auth-login-remote', methods=['POST'])
+@_human_only_gate.human_only('start provider sign-in')
 def agent_auth_login_remote(provider):
     """Remote-friendly login: capture the OAuth URL from a piped subprocess
     instead of opening a host terminal window. Returns remote_capable:False
@@ -3903,6 +3905,7 @@ def agent_auth_login_remote_status(provider):
 
 
 @bp.route('/api/agent/<provider>/auth-login-remote/code', methods=['POST'])
+@_human_only_gate.human_only('submit a provider sign-in code')
 def agent_auth_login_remote_code(provider):
     """Write a pasted OAuth code back into the waiting login subprocess's
     stdin. A wrong code leaves the CLI re-prompting rather than exiting
@@ -3965,6 +3968,7 @@ def agent_auth_status(provider):
 
 
 @bp.route('/api/agent/<provider>/auth-probe', methods=['POST'])
+@_human_only_gate.human_only('probe provider sign-in')
 def agent_auth_probe(provider):
     """Actively probe auth state for any provider. May spawn a subprocess.
 
