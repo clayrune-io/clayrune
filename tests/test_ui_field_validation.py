@@ -113,10 +113,16 @@ def test_unrelated_edits_preserve_legacy_values(client):
 
 @pytest.mark.parametrize('value', ["x');alert(1)//", '', None, [], 'Uppercase'])
 def test_human_project_id_body_still_requires_allowlist(client, monkeypatch, value):
+    from mc.blueprints import local_auth
+
     c, record, _, _ = client
-    monkeypatch.setattr(pr, 'require_human_routing_write', lambda *a, **kw: None)
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', record.parent / 'local-auth-test')
+    monkeypatch.setattr(local_auth, '_LOCAL_AUTH_FAILS', {})
+    passcode = 'field-validation-test-proof'
+    local_auth._local_auth_set_passcode(passcode)
     before = record.read_bytes()
-    r = c.post('/api/project/fixture', json={'id': value})
+    r = c.post('/api/project/fixture', json={'id': value, 'passcode': passcode},
+               headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 400
     assert 'id must match' in r.get_json()['error']
     assert record.read_bytes() == before

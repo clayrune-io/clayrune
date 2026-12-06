@@ -9,7 +9,7 @@ that guards it, and this file keeps that table equal to the route table.
 What is checked:
   1. the table equals the route table (a route with no row fails, a row with no route fails);
   2. every row has a known gate and non-empty evidence; UNDECIDED rows say what they change;
-  3. the only UNDECIDED row is the project edit deferred to P55;
+  3. every row has a decision;
   4. every 'passcode' and 'human_only' row is probed live (see below).
 
 Nothing here changes a gate. 'open' and 'unattended_refused' rows are NEVER
@@ -48,8 +48,6 @@ from route_gate_matrix_data import ROWS  # noqa: E402
 
 GATES = {'passcode', 'human_only', 'unattended_refused', 'open'}
 UNDECIDED = 'UNDECIDED'
-
-DEFERRED = {('POST', '/api/project/<project_id>'): 'deferred: P55 in flight'}
 
 # Rows that cannot be probed live, each with the reason. (method, rule) -> reason.
 LIVE_EXCLUDED = {
@@ -176,9 +174,9 @@ def test_every_row_has_a_known_gate_and_evidence():
             assert not changes.strip(), f'{where}: only an UNDECIDED row carries a changes note'
 
 
-def test_only_named_deferrals_can_be_undecided():
+def test_no_rows_remain_undecided():
     undecided = {(m, r): changes for m, r, _g, e, changes in ROWS if e == UNDECIDED}
-    assert undecided == DEFERRED
+    assert not undecided
 
 
 # ── live probe: passcode and human_only rows only ────────────────────────────

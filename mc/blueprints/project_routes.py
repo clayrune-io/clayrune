@@ -759,7 +759,7 @@ def update_project(project_id):
     error = validate_project_fields(project_id, data)
     if error:
         return jsonify({'error': error}), 400
-    routing_data = data.copy()  # retain request-only proof for the concurrent-create recheck
+    routing_data = data.copy()  # keep original fields and proof for the creation race
     data.pop('passcode', None)  # request proof must never become project data
 
     # ── Pick an automatic workspace path, then create it after validation.

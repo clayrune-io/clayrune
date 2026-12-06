@@ -1,31 +1,44 @@
-"""Human-only writes of project routing fields (MC-1080)."""
+"""Caller gate for project creation and protected project-record fields."""
 from __future__ import annotations
 
-from flask import Response, jsonify
+from flask import Response
 
-from mc.project_safety_settings import is_agent_caller
 from mc.blueprints.secrets_routes import _require_human_passcode
+from mc.human_only_gate import refuse_non_human
 
 
 PROJECT_ROUTING_KEYS = frozenset({'id', 'project_path'})
 
+_PROTECTED_KEYS = PROJECT_ROUTING_KEYS | {
+    # Workspace aliases and internal records that change dispatch context.
+    'workspace_path', 'workspace_dir', 'workspace_root', 'worktree_path',
+    'cwd', 'agent_cwd', '_agent_cwd', 'working_dir', 'working_directory',
+    '_is_ideas_workspace', '_is_incognito_project', '_is_onboarding_project',
+    '_is_steward_workspace',
+    # Engine, persona and tool selection.
+    'provider', 'provider_overrides', 'provider_preferences_version',
+    'agent_model', 'agent_effort', 'default_character', 'roster',
+    'agent_channels', 'agent_remote_control', 'enabled_mcp_servers',
+    'mcp_servers', 'skills', 'enabled_skills', 'disabled_skills', 'tools',
+    'enabled_tools', 'disabled_tools',
+    'steward_last_cycle_at',  # determines which newly installed skills a cycle sees
+    # Remote destinations and records that carry publishing approvals.
+    'app_address', 'app_url', 'social_queue', 'notify_push_enabled',
+    'notify_turn_complete',
+}
+_PROTECTED_PREFIXES = ('github_', 'code_sync_', 'remote_', 'distiller_',
+                       'mcp_', 'skill_', 'skills_', 'tool_', 'tools_')
 
-def require_human_routing_write(data: dict, *, is_new: bool = False) -> tuple[Response, int] | None:
-    """Refuse before side effects; presence includes null and unchanged values.
 
-    Caller attribution runs before the passcode check, so an attributed agent
-    cannot use a forged Origin or even a valid passcode to change routing.
-    Human creation skips proof; existing records still require it.
-    The route must discard the proof before persisting its body.
-    """
-    keys = sorted(PROJECT_ROUTING_KEYS.intersection(data))
-    if not keys:
+def require_human_routing_write(data: dict, *, is_new: bool) -> tuple[Response, int] | None:
+    """Refuse mixed bodies in full. Unset or unchanged keys still count as writes."""
+    keys = sorted(key for key in data if key in _PROTECTED_KEYS or key.startswith(_PROTECTED_PREFIXES))
+    if not is_new and not keys:
         return None
-    if is_agent_caller():
-        return jsonify({
-            'error': ('Project routing fields are human-only; agent callers cannot '
-                      f'write: {", ".join(keys)}. The whole write was refused. '
-                      'Use the Clayrune UI.'),
-            'protected_keys': keys,
-        }), 403
-    return None if is_new else _require_human_passcode(data)
+    action = 'create a project' if is_new else f'change protected project fields ({", ".join(keys)})'
+    refusal = refuse_non_human(action)
+    if refusal is not None:
+        return refusal
+    if not is_new and PROJECT_ROUTING_KEYS.intersection(data):
+        return _require_human_passcode(data)
+    return None
