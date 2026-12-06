@@ -124,7 +124,7 @@ const STYLES = [
   'desk-v1-how-model',
 ];
 
-const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview', 'desk-v1-post-preview-video']);
+const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the
