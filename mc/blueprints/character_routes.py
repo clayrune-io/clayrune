@@ -513,10 +513,24 @@ def create_team_route():
             records.append(rec)
         if project is not None and project_id:
             from mc.blueprints import project_routes as _pr
-            hired, already = _pr.apply_roster_hires(project, hire_refs, 'team')
-            if hired:
-                project['last_updated'] = now_iso()
-                _pr.save_project(project_id, project)
+            from mc.project_mutate import Unchanged, mutate_project
+
+            project_path = project.get('project_path')
+
+            def _hire(current):
+                if (current.get('project_path') != project_path
+                        and any(ref.startswith('project:') for ref in hire_refs)):
+                    raise RuntimeError('project workspace changed during team creation')
+                newly_hired, already_hired = _pr.apply_roster_hires(current, hire_refs, 'team')
+                if not newly_hired:
+                    return Unchanged((newly_hired, already_hired))
+                current['last_updated'] = now_iso()
+                return newly_hired, already_hired
+
+            result = mutate_project(project_id, _hire)
+            if result is None:
+                raise RuntimeError('project disappeared during team creation')
+            hired, already = result
     except Exception as e:
         for path in created:
             try:

@@ -58,7 +58,7 @@ from mc import backlog_proposals as _backlog_proposals
 from mc.ui_field_validation import validate_project_fields, validate_backlog_fields
 from mc.delegation_delivery import DeliveryStore
 from mc.atomic_json import write_json_atomic
-from mc.project_mutate import mutate_project
+from mc.project_mutate import Unchanged, mutate_project
 from mc.project_record_path import is_plain_project_id, project_record_path
 from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
@@ -762,21 +762,6 @@ def update_project(project_id):
     routing_data = data.copy()  # retain request-only proof for the concurrent-create recheck
     data.pop('passcode', None)  # request proof must never become project data
 
-    existing = {'id': project_id} if is_new else _read_record_raw(project_id)
-    if existing is None:
-        return jsonify({'error': 'project record is unreadable'}), 409
-    existing.setdefault('backlog', [])
-    if 'provider_overrides' in data:
-        try:
-            data['provider_overrides'] = provider_preferences.patch_preferences(
-                existing, data['provider_overrides'], project=True)
-        except ValueError as exc:
-            return jsonify({'error': str(exc)}), 400
-        data['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
-    if (isinstance(existing.get('provider_overrides'), dict) or 'provider_overrides' in data) and any(
-            key in data for key in ('agent_model', 'agent_effort')):
-        return jsonify({'error': 'Use provider_overrides for project engine preferences'}), 409
-
     # ── Pick an automatic workspace path, then create it after validation.
     auto_workspace = None
     if is_new:
@@ -794,139 +779,158 @@ def update_project(project_id):
             except Exception as e:
                 return jsonify({'error': f'could not create workspace folder: {e}'}), 500
 
-    # ── Refuse a workspace inside the running install's own source tree.
-    install_dir_refusal = _refuse_project_path_in_install_dir(
-        (data.get('project_path') or '').strip(), existing.get('project_path'))
-    if install_dir_refusal:
-        return install_dir_refusal
-
-    # ── Prevent two projects from sharing the same folder.
-    candidate_path = (data.get('project_path') or '').strip()
-    if candidate_path:
-        try:
-            resolved = str(Path(candidate_path).resolve()).lower() if os.name == 'nt' else str(Path(candidate_path).resolve())
-        except Exception as e:
-            _log(f"[project] resolving workspace path failed: {e}")
-            resolved = candidate_path
-        for pf in DATA_DIR.glob('*.json'):
-            if pf.stem == project_id or pf.name.endswith(EXCLUDED_SIDECAR_SUFFIXES):
-                continue
+    def _apply(existing, *, check_install_path=True):
+        if not isinstance(existing, dict):
+            return Unchanged((jsonify({'error': 'project record is unreadable'}), 409))
+        changes = data.copy()
+        existing.setdefault('backlog', [])
+        if 'provider_overrides' in changes:
             try:
-                with open(pf, encoding='utf-8') as f:
-                    other = json.load(f)
-                op = (other.get('project_path') or '').strip()
-                if not op:
-                    continue
-                other_resolved = str(Path(op).resolve()).lower() if os.name == 'nt' else str(Path(op).resolve())
-                if other_resolved == resolved:
-                    name = other.get('name') or pf.stem
-                    return jsonify({'error': f'Path already used by project "{name}". Each project needs its own folder.'}), 409
+                changes['provider_overrides'] = provider_preferences.patch_preferences(
+                    existing, changes['provider_overrides'], project=True)
+            except ValueError as exc:
+                return Unchanged((jsonify({'error': str(exc)}), 400))
+            changes['provider_preferences_version'] = provider_preferences.SCHEMA_VERSION
+        if (isinstance(existing.get('provider_overrides'), dict) or 'provider_overrides' in changes) and any(
+                key in changes for key in ('agent_model', 'agent_effort')):
+            return Unchanged((jsonify({'error': 'Use provider_overrides for project engine preferences'}), 409))
+
+        # ── Refuse a workspace inside the running install's own source tree.
+        if check_install_path:
+            install_dir_refusal = _refuse_project_path_in_install_dir(
+                (changes.get('project_path') or '').strip(), existing.get('project_path'))
+            if install_dir_refusal:
+                return Unchanged(install_dir_refusal)
+
+        # ── Prevent two projects from sharing the same folder.
+        candidate_path = (changes.get('project_path') or '').strip()
+        if candidate_path:
+            try:
+                resolved = str(Path(candidate_path).resolve()).lower() if os.name == 'nt' else str(Path(candidate_path).resolve())
             except Exception as e:
-                _log(f"[project] checking workspace record {pf.name} failed: {e}")
-                continue
-
-    # ── A hand-set backlog key must stay unique and well-formed.
-    # It is the visible half of every item handle (MC-01), so a duplicate would
-    # make one key name two items in different projects — the single property
-    # the prefix exists to provide. Validated here rather than on the backlog
-    # routes because this is the only path that can set it by hand.
-    if 'backlog_key' in data:
-        key = re.sub(r'[^A-Za-z0-9]', '', str(data.get('backlog_key') or '')).upper()
-        if not key:
-            # Blank means "give it back to the deriver" — cheaper than a
-            # separate reset action, and _ensure_backlog_numbers re-stamps.
-            data.pop('backlog_key', None)
-            existing.pop('backlog_key', None)
-        elif not key[0].isalpha() or len(key) > 8:
-            return jsonify({'error': 'Backlog key must start with a letter and '
-                                     'be at most 8 letters/digits.'}), 400
-        elif key in _taken_backlog_keys(project_id):
-            return jsonify({'error': f'Backlog key "{key}" is already used by '
-                                     f'another project.'}), 409
-        else:
-            data['backlog_key'] = key
-
-    # ── The project's default agent type (docs/AGENT_TYPES_DESIGN.md §4).
-    # Shape-checked only: whether the character still EXISTS is deliberately
-    # not verified here. A character can be deleted long after this is set, so
-    # a check at write time would prove nothing at read time — dispatch resolves
-    # it best-effort and logs a miss instead. Blank clears it.
-    if 'default_character' in data:
-        dc = str(data.get('default_character') or '').strip()
-        if not dc:
-            data.pop('default_character', None)
-            existing.pop('default_character', None)
-        else:
-            scope, _, cname = dc.partition(':')
-            if scope.strip().lower() not in ('project', 'global') or not cname.strip():
-                return jsonify({'error': 'default_character must look like '
-                                         '"project:name" or "global:name"'}), 400
-            data['default_character'] = f'{scope.strip().lower()}:{cname.strip()}'
-
-    if 'provider_overrides' in data:
-        try:
-            provider_preferences.backup_legacy_preferences(existing, identity=project_id, project=True)
-        except OSError as exc:
-            return jsonify({'error': f'Could not back up engine preferences: {exc}'}), 500
-    if 'provider' in data:
-        provider = data['provider']
-        if not isinstance(provider, str):
-            return jsonify({'error': 'Provider must be a string'}), 400
-        provider = provider.strip().lower()
-        if provider:
-            try:
-                engine_selection.resolve_provider({}, override=provider)
-            except engine_selection.EngineSelectionError as exc:
-                return jsonify({'error': str(exc)}), 400
-        data['provider'] = provider
-
-    for k, v in data.items():
-        if k not in ('log_msg', 'backlog'):
-            existing[k] = v
-
-    existing['last_updated'] = now_iso()
-
-    if 'log_msg' in data:
-        log = existing.setdefault('activity_log', [])
-        log.insert(0, {'ts': existing['last_updated'], 'msg': data['log_msg']})
-        existing['activity_log'] = log[:20]
-
-    if is_new:
-        # Reopening is committed only after all project validation and the
-        # project record save succeed. Hold the delete/recreate guard across
-        # both mutations; historical event tombstones survive.
-        with get_manager(project_id).lock:
-            # Re-read under the shared guard: a concurrent creator may have
-            # committed while this request was validating. Only the first
-            # creator performs the generation transition.
-            if filepath.exists():
-                # A creation exception must not authorize an existing-record edit.
-                refusal = require_human_routing_write(routing_data, is_new=False)
-                if refusal is not None:
-                    return refusal
-                is_new = False
-                existing = _read_record_raw(project_id)
-                if existing is None:
-                    return jsonify({'error': 'project record is unreadable'}), 409
-                if auto_workspace is not None:
-                    data.pop('project_path', None)
-                existing.setdefault('backlog', [])
-                for k, v in data.items():
-                    if k not in ('log_msg', 'backlog'):
-                        existing[k] = v
-                existing['last_updated'] = now_iso()
-            elif auto_workspace is not None:
+                _log(f"[project] resolving workspace path failed: {e}")
+                resolved = candidate_path
+            for pf in DATA_DIR.glob('*.json'):
+                if pf.stem == project_id or pf.name.endswith(EXCLUDED_SIDECAR_SUFFIXES):
+                    continue
                 try:
-                    auto_workspace.mkdir(parents=True, exist_ok=False)
-                except OSError as exc:
-                    return jsonify({'error': f'could not create workspace folder: {exc}'}), 500
-            save_project(project_id, existing)
-            if is_new:
-                DeliveryStore(Path(DATA_DIR).parent / 'delegation_delivery.sqlite3').recreate_project(project_id)
-                if _runtime_lifecycle_service is not None:
-                    _runtime_lifecycle_service.recreate_project(project_id)
-    else:
+                    with open(pf, encoding='utf-8') as f:
+                        other = json.load(f)
+                    op = (other.get('project_path') or '').strip()
+                    if not op:
+                        continue
+                    other_resolved = str(Path(op).resolve()).lower() if os.name == 'nt' else str(Path(op).resolve())
+                    if other_resolved == resolved:
+                        name = other.get('name') or pf.stem
+                        return Unchanged((jsonify({'error': f'Path already used by project "{name}". Each project needs its own folder.'}), 409))
+                except Exception as e:
+                    _log(f"[project] checking workspace record {pf.name} failed: {e}")
+                    continue
+
+        # ── A hand-set backlog key must stay unique and well-formed.
+        # It is the visible half of every item handle (MC-01), so a duplicate would
+        # make one key name two items in different projects — the single property
+        # the prefix exists to provide. Validated here rather than on the backlog
+        # routes because this is the only path that can set it by hand.
+        if 'backlog_key' in changes:
+            key = re.sub(r'[^A-Za-z0-9]', '', str(changes.get('backlog_key') or '')).upper()
+            if not key:
+                # Blank means "give it back to the deriver" — cheaper than a
+                # separate reset action, and _ensure_backlog_numbers re-stamps.
+                changes.pop('backlog_key', None)
+                existing.pop('backlog_key', None)
+            elif not key[0].isalpha() or len(key) > 8:
+                return Unchanged((jsonify({'error': 'Backlog key must start with a letter and '
+                                         'be at most 8 letters/digits.'}), 400))
+            elif key in _taken_backlog_keys(project_id):
+                return Unchanged((jsonify({'error': f'Backlog key "{key}" is already used by '
+                                                    'another project.'}), 409))
+            else:
+                changes['backlog_key'] = key
+
+        # ── The project's default agent type (docs/AGENT_TYPES_DESIGN.md §4).
+        # Shape-checked only: whether the character still EXISTS is deliberately
+        # not verified here. A character can be deleted long after this is set, so
+        # a check at write time would prove nothing at read time — dispatch resolves
+        # it best-effort and logs a miss instead. Blank clears it.
+        if 'default_character' in changes:
+            dc = str(changes.get('default_character') or '').strip()
+            if not dc:
+                changes.pop('default_character', None)
+                existing.pop('default_character', None)
+            else:
+                scope, _, cname = dc.partition(':')
+                if scope.strip().lower() not in ('project', 'global') or not cname.strip():
+                    return Unchanged((jsonify({'error': 'default_character must look like '
+                                             '"project:name" or "global:name"'}), 400))
+                changes['default_character'] = f'{scope.strip().lower()}:{cname.strip()}'
+
+        if 'provider_overrides' in changes:
+            try:
+                provider_preferences.backup_legacy_preferences(existing, identity=project_id, project=True)
+            except OSError as exc:
+                return Unchanged((jsonify({'error': f'Could not back up engine preferences: {exc}'}), 500))
+        if 'provider' in changes:
+            provider = changes['provider']
+            if not isinstance(provider, str):
+                return Unchanged((jsonify({'error': 'Provider must be a string'}), 400))
+            provider = provider.strip().lower()
+            if provider:
+                try:
+                    engine_selection.resolve_provider({}, override=provider)
+                except engine_selection.EngineSelectionError as exc:
+                    return Unchanged((jsonify({'error': str(exc)}), 400))
+            changes['provider'] = provider
+
+        for k, v in changes.items():
+            if k not in ('log_msg', 'backlog'):
+                existing[k] = v
+
+        existing['last_updated'] = now_iso()
+
+        if 'log_msg' in changes:
+            log = existing.setdefault('activity_log', [])
+            log.insert(0, {'ts': existing['last_updated'], 'msg': changes['log_msg']})
+            existing['activity_log'] = log[:20]
+
+        return True
+
+    if not is_new:
+        result = mutate_project(project_id, _apply)
+        if result is None:
+            return jsonify({'error': 'project record is unreadable'}), 409
+        return jsonify({'ok': True, 'id': project_id}) if result is True else result
+
+    existing = {'id': project_id}
+    result = _apply(existing)
+    if isinstance(result, Unchanged):
+        return result.result
+
+    # Hold the delete/recreate guard until the new record and generation land.
+    with get_manager(project_id).lock:
+        if filepath.exists():
+            # A creation exception must not authorize an existing-record edit.
+            refusal = require_human_routing_write(routing_data, is_new=False)
+            if refusal is not None:
+                return refusal
+            if auto_workspace is not None:
+                data.pop('project_path', None)
+            # The candidate already passed the install-dir guard as a new
+            # assignment, without relying on a grandfathered path.
+            result = mutate_project(project_id, lambda current: _apply(current, check_install_path=False))
+            if result is None:
+                return jsonify({'error': 'project record is unreadable'}), 409
+            return jsonify({'ok': True, 'id': project_id}) if result is True else result
+
+        if auto_workspace is not None:
+            try:
+                auto_workspace.mkdir(parents=True, exist_ok=False)
+            except OSError as exc:
+                return jsonify({'error': f'could not create workspace folder: {exc}'}), 500
         save_project(project_id, existing)
+        DeliveryStore(Path(DATA_DIR).parent / 'delegation_delivery.sqlite3').recreate_project(project_id)
+        if _runtime_lifecycle_service is not None:
+            _runtime_lifecycle_service.recreate_project(project_id)
 
     # Install the steward reversibility fence's PreToolUse hook on every NEW
     # project with a real path (2026-09-14, UNATTENDED_AGENT_PERMISSIONS_AUDIT
@@ -940,13 +944,12 @@ def update_project(project_id):
     # Idempotent, merges into (never clobbers) an existing .claude/settings.json,
     # and refuses rather than guesses on an unparseable one — install_fence_to_project's
     # own contract. Best-effort: a failure here must never fail project creation.
-    if is_new:
-        new_path = existing.get('project_path', '')
-        if new_path and Path(new_path).is_dir():
-            try:
-                _steward_core.install_fence_to_project(new_path)
-            except Exception as e:
-                _log(f"[project] fence auto-install for new project {project_id} failed: {e}")
+    new_path = existing.get('project_path', '')
+    if new_path and Path(new_path).is_dir():
+        try:
+            _steward_core.install_fence_to_project(new_path)
+        except Exception as e:
+            _log(f"[project] fence auto-install for new project {project_id} failed: {e}")
 
     return jsonify({'ok': True, 'id': project_id})
 
@@ -1411,91 +1414,92 @@ def update_backlog_item(project_id, item_id):
     if error:
         return jsonify({'error': error}), 400
 
-    p = load_project(project_id)
-    if p is None:
+    def _apply(p):
+        backlog = p.get('backlog', [])
+        item = next((i for i in backlog if i['id'] == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        refusal = _backlog_proposals.refuse_proposal_patch(item, data)
+        if refusal is not None:
+            return Unchanged(refusal)
+
+        if 'text' in data:
+            item['text'] = data['text'].strip()
+        if 'priority' in data:
+            item['priority'] = data['priority']
+        if 'status' in data:
+            now = now_iso()
+            by = str(data.get('by') or 'user')[:80]
+            status_changed = record_backlog_status_change(item, data['status'], by=by, ts=now)
+            if status_changed:
+                item['updated_at'] = now
+            item['status'] = data['status']
+            # done_at tracks CLOSURE, not the literal 'done' string — a wontdo item
+            # is closed too, and left without a timestamp it sorted as if it were
+            # still fresh. Any non-closed status (open, in_progress, blocked) clears
+            # it: an item that came back to life has no closure date.
+            if data['status'] in _BACKLOG_CLOSED:
+                if not item.get('done_at'):
+                    item['done_at'] = now_iso()
+            else:
+                item['done_at'] = None
+            # MC-944 step 7 (Condition 21, trigger 2) — an item transitioning
+            # INTO 'done' (not already done, and not 'wontdo' — a declined item
+            # is a position, not new ground truth) mints a thin topic node.
+            # trigger_type is deliberately left '' (unknown): this route has no
+            # session/trigger_type of its own — an attended human closing a card
+            # in the UI and an unattended steward closing the same item over
+            # curl hit byte-identical JSON here — so origin fails SAFE to
+            # 'unattended' per _stamp_origin's own documented default, same
+            # posture used everywhere else in mc/memory.py when provenance is
+            # unknown.
+            if status_changed and data['status'] == 'done':
+                try:
+                    from mc import memory as _mem
+                    _mem.mint_topic_node(
+                        p, trigger_kind='backlog_done', subject=item.get('text', ''),
+                        artifact_path=f'backlog:{item_id}', actor=f'backlog:{item_id}')
+                except Exception as _mint_err:
+                    _log(f"[mint] backlog_done mint failed for {project_id}/{item_id}: {_mint_err}")
+                # MC-944 step 8 (Condition 11/12) — same close point, same
+                # fail-safe-unattended origin as the mint above (this route has
+                # no session/trigger_type of its own). Scans the item's own
+                # text AND its notes — a closed item's "why we're not doing X"
+                # commonly lives in a note added right before the status flip,
+                # not in the task text itself.
+                try:
+                    from mc import memory as _mem
+                    _artifact_text = '\n'.join(
+                        [item.get('text', '')] +
+                        [str(n.get('text', '')) for n in (item.get('notes') or [])
+                         if isinstance(n, dict)])
+                    _mem.scan_for_negation_obligations(
+                        p, trigger_kind='backlog_done', artifact_text=_artifact_text,
+                        artifact_path=f'backlog:{item_id}')
+                except Exception as _neg_err:
+                    _log(f"[negation] backlog_done scan failed for {project_id}/{item_id}: {_neg_err}")
+        # Wholesale notes replacement — the only way to REMOVE a note. Added 2026-08-15
+        # for the journal migration: unattended cycles had been using notes as their
+        # running log, so items carried 8x more log than task. There is deliberately no
+        # single-note DELETE: the caller must send the list it wants to keep, which
+        # makes an accidental clear a visible act rather than a stray id in a URL.
+        # Export first (tools/backlog-journal-export.py) — this drops the rest on the
+        # floor and the project file is untracked, so there is nothing to recover from.
+        if 'notes' in data and isinstance(data['notes'], list):
+            notes = data['notes']
+            if len(notes) > 50:
+                _log(f"[backlog] note cap on {project_id}/{item_id}: evicting "
+                     f"{len(notes) - 50} oldest note(s), unrecoverable", flush=True)
+            item['notes'] = notes[-50:]
+
+        p['last_updated'] = now_iso()
+        return jsonify({'ok': True, 'item': item})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
         return jsonify({'error': 'project not found'}), 404
-
-    backlog = p.get('backlog', [])
-    item = next((i for i in backlog if i['id'] == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    refusal = _backlog_proposals.refuse_proposal_patch(item, data)
-    if refusal is not None:
-        return refusal
-
-    if 'text' in data:
-        item['text'] = data['text'].strip()
-    if 'priority' in data:
-        item['priority'] = data['priority']
-    if 'status' in data:
-        now = now_iso()
-        by = str(data.get('by') or 'user')[:80]
-        status_changed = record_backlog_status_change(item, data['status'], by=by, ts=now)
-        if status_changed:
-            item['updated_at'] = now
-        item['status'] = data['status']
-        # done_at tracks CLOSURE, not the literal 'done' string — a wontdo item
-        # is closed too, and left without a timestamp it sorted as if it were
-        # still fresh. Any non-closed status (open, in_progress, blocked) clears
-        # it: an item that came back to life has no closure date.
-        if data['status'] in _BACKLOG_CLOSED:
-            if not item.get('done_at'):
-                item['done_at'] = now_iso()
-        else:
-            item['done_at'] = None
-        # MC-944 step 7 (Condition 21, trigger 2) — an item transitioning
-        # INTO 'done' (not already done, and not 'wontdo' — a declined item
-        # is a position, not new ground truth) mints a thin topic node.
-        # trigger_type is deliberately left '' (unknown): this route has no
-        # session/trigger_type of its own — an attended human closing a card
-        # in the UI and an unattended steward closing the same item over
-        # curl hit byte-identical JSON here — so origin fails SAFE to
-        # 'unattended' per _stamp_origin's own documented default, same
-        # posture used everywhere else in mc/memory.py when provenance is
-        # unknown.
-        if status_changed and data['status'] == 'done':
-            try:
-                from mc import memory as _mem
-                _mem.mint_topic_node(
-                    p, trigger_kind='backlog_done', subject=item.get('text', ''),
-                    artifact_path=f'backlog:{item_id}', actor=f'backlog:{item_id}')
-            except Exception as _mint_err:
-                _log(f"[mint] backlog_done mint failed for {project_id}/{item_id}: {_mint_err}")
-            # MC-944 step 8 (Condition 11/12) — same close point, same
-            # fail-safe-unattended origin as the mint above (this route has
-            # no session/trigger_type of its own). Scans the item's own
-            # text AND its notes — a closed item's "why we're not doing X"
-            # commonly lives in a note added right before the status flip,
-            # not in the task text itself.
-            try:
-                from mc import memory as _mem
-                _artifact_text = '\n'.join(
-                    [item.get('text', '')] +
-                    [str(n.get('text', '')) for n in (item.get('notes') or [])
-                     if isinstance(n, dict)])
-                _mem.scan_for_negation_obligations(
-                    p, trigger_kind='backlog_done', artifact_text=_artifact_text,
-                    artifact_path=f'backlog:{item_id}')
-            except Exception as _neg_err:
-                _log(f"[negation] backlog_done scan failed for {project_id}/{item_id}: {_neg_err}")
-    # Wholesale notes replacement — the only way to REMOVE a note. Added 2026-08-15
-    # for the journal migration: unattended cycles had been using notes as their
-    # running log, so items carried 8x more log than task. There is deliberately no
-    # single-note DELETE: the caller must send the list it wants to keep, which
-    # makes an accidental clear a visible act rather than a stray id in a URL.
-    # Export first (tools/backlog-journal-export.py) — this drops the rest on the
-    # floor and the project file is untracked, so there is nothing to recover from.
-    if 'notes' in data and isinstance(data['notes'], list):
-        notes = data['notes']
-        if len(notes) > 50:
-            _log(f"[backlog] note cap on {project_id}/{item_id}: evicting "
-                 f"{len(notes) - 50} oldest note(s), unrecoverable", flush=True)
-        item['notes'] = notes[-50:]
-
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
-    return jsonify({'ok': True, 'item': item})
+    return result
 
 
 def _append_note_to_backlog_item(project_id, item_id, text, agent_code='user'):
@@ -1503,14 +1507,7 @@ def _append_note_to_backlog_item(project_id, item_id, text, agent_code='user'):
     text = (text or '').strip()
     if not text or not project_id or not item_id:
         return False
-    with _backlog_sync_lock:
-        try:
-            p = load_project(project_id)
-        except Exception as exc:
-            _log(f"[backlog] reading {project_id} for note {item_id} failed: {exc}", flush=True)
-            return False
-        if p is None:
-            return False
+    def _append(p):
         for it in p.get('backlog', []) or []:
             if it.get('id') == item_id:
                 notes = it.setdefault('notes', [])
@@ -1537,13 +1534,15 @@ def _append_note_to_backlog_item(project_id, item_id, text, agent_code='user'):
                     it['notes'] = notes[-50:]
                 it['updated_at'] = now_iso()
                 p['last_updated'] = now_iso()
-                try:
-                    save_project(project_id, p)
-                except Exception as exc:
-                    _log(f"[backlog] saving note {project_id}/{item_id} failed: {exc}", flush=True)
-                    return False
                 return True
-        return False
+        return Unchanged(False)
+
+    with _backlog_sync_lock:
+        try:
+            return bool(mutate_project(project_id, _append))
+        except Exception as exc:
+            _log(f"[backlog] saving note {project_id}/{item_id} failed: {exc}", flush=True)
+            return False
 
 
 @bp.route('/api/project/<project_id>/backlog/<item_id>/note', methods=['POST'])
@@ -1570,32 +1569,33 @@ def add_backlog_link(project_id, item_id):
     if ltype not in BACKLOG_LINK_TYPES:
         return jsonify({'error': f'unknown link type: {ltype or "(none)"}'}), 400
 
-    p = load_project(project_id)
-    if p is None:
+    def _apply(p):
+        backlog = p.get('backlog') or []
+        _ensure_backlog_numbers(p)
+
+        item = next((i for i in backlog if i.get('id') == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        target = _resolve_backlog_target(p, data.get('target'))
+        if target is None:
+            return Unchanged((jsonify({'error': f'no item in this project matching '
+                                     f'{data.get("target")!r}'}), 404))
+        if target.get('id') == item_id:
+            return Unchanged((jsonify({'error': 'an item cannot link to itself'}), 400))
+
+        links = item.setdefault('links', [])
+        if any(l.get('type') == ltype and l.get('target') == target['id'] for l in links):
+            return Unchanged(jsonify({'ok': True, 'item': item, 'duplicate': True}))
+        links.append({'type': ltype, 'target': target['id'], 'ts': now_iso()})
+        item['updated_at'] = now_iso()
+        p['last_updated'] = now_iso()
+        return jsonify({'ok': True, 'item': item})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
         return jsonify({'error': 'project not found'}), 404
-
-    backlog = p.get('backlog') or []
-    _ensure_backlog_numbers(p)
-
-    item = next((i for i in backlog if i.get('id') == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    target = _resolve_backlog_target(p, data.get('target'))
-    if target is None:
-        return jsonify({'error': f'no item in this project matching '
-                                 f'{data.get("target")!r}'}), 404
-    if target.get('id') == item_id:
-        return jsonify({'error': 'an item cannot link to itself'}), 400
-
-    links = item.setdefault('links', [])
-    if any(l.get('type') == ltype and l.get('target') == target['id'] for l in links):
-        return jsonify({'ok': True, 'item': item, 'duplicate': True})
-    links.append({'type': ltype, 'target': target['id'], 'ts': now_iso()})
-    item['updated_at'] = now_iso()
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
-    return jsonify({'ok': True, 'item': item})
+    return result
 
 
 @bp.route('/api/project/<project_id>/backlog/<item_id>/links', methods=['DELETE'])
@@ -1608,28 +1608,29 @@ def delete_backlog_link(project_id, item_id):
     if not ltype or not target:
         return jsonify({'error': 'type and target required'}), 400
 
-    p = load_project(project_id)
-    if p is None:
+    def _apply(p):
+        backlog = p.get('backlog') or []
+        item = next((i for i in backlog if i.get('id') == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        resolved = _resolve_backlog_target(p, target)
+        target_id = resolved['id'] if resolved else target.lstrip('#')
+
+        before = len(item.get('links') or [])
+        item['links'] = [l for l in (item.get('links') or [])
+                         if not (l.get('type') == ltype and l.get('target') == target_id)]
+        if len(item['links']) == before:
+            return Unchanged((jsonify({'error': 'link not found'}), 404))
+
+        item['updated_at'] = now_iso()
+        p['last_updated'] = now_iso()
+        return jsonify({'ok': True, 'item': item})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
         return jsonify({'error': 'project not found'}), 404
-
-    backlog = p.get('backlog') or []
-    item = next((i for i in backlog if i.get('id') == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    resolved = _resolve_backlog_target(p, target)
-    target_id = resolved['id'] if resolved else target.lstrip('#')
-
-    before = len(item.get('links') or [])
-    item['links'] = [l for l in (item.get('links') or [])
-                     if not (l.get('type') == ltype and l.get('target') == target_id)]
-    if len(item['links']) == before:
-        return jsonify({'error': 'link not found'}), 404
-
-    item['updated_at'] = now_iso()
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
-    return jsonify({'ok': True, 'item': item})
+    return result
 
 
 @bp.route('/api/project/<project_id>/backlog/<item_id>', methods=['DELETE'])
@@ -1725,28 +1726,30 @@ def hire_to_roster(project_id):
         return jsonify({'error': f"character {character!r} is not a valid "
                                   f"'global:<name>' or 'project:<name>' reference"}), 400
 
-    p = load_project(project_id)
-    if p is None:
-        return jsonify({'error': 'project not found'}), 404
+    def _apply(p):
+        try:
+            from mc import characters as _characters
+            rec = _characters.read_character(
+                scope, name,
+                project_path=(p.get('project_path') if scope == 'project' else None),
+                include_body=False)
+        except Exception as e:
+            _log(f"[roster] character resolve failed for {character!r}: {e}")
+            rec = None
+        if not rec:
+            return Unchanged((jsonify({'error': f"character '{character}' not found"}), 404))
 
-    try:
-        from mc import characters as _characters
-        rec = _characters.read_character(
-            scope, name,
-            project_path=(p.get('project_path') if scope == 'project' else None),
-            include_body=False)
-    except Exception as e:
-        _log(f"[roster] character resolve failed for {character!r}: {e}")
-        rec = None
-    if not rec:
-        return jsonify({'error': f"character '{character}' not found"}), 404
-
-    ref = f'{scope}:{name}'
-    hired, _ = apply_roster_hires(p, [ref], data.get('hired_by') or 'drag')
-    if hired:
+        ref = f'{scope}:{name}'
+        hired, _ = apply_roster_hires(p, [ref], data.get('hired_by') or 'drag')
+        if not hired:
+            return Unchanged(jsonify({'roster': p['roster'], 'already_hired': True}))
         p['last_updated'] = now_iso()
-        save_project(project_id, p)
-    return jsonify({'roster': p['roster'], 'already_hired': not hired})
+        return jsonify({'roster': p['roster'], 'already_hired': False})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
+        return jsonify({'error': 'project not found'}), 404
+    return result
 
 
 def apply_roster_hires(p, refs, hired_by):
@@ -1783,29 +1786,30 @@ def unhire_from_roster(project_id, character_ref):
     Refused (409) while the character has a live session on this project —
     removal must not silently evict a running agent's address mid-turn.
     """
-    p = load_project(project_id)
-    if p is None:
+    def _apply(p):
+        roster = p.get('roster', [])
+        entry = next((r for r in roster if r.get('character') == character_ref and not r.get('removed_at')), None)
+        if entry is None:
+            return Unchanged((jsonify({'error': 'not hired'}), 404))
+
+        if _character_has_live_session(project_id, character_ref):
+            _, _, name = character_ref.partition(':')
+            return Unchanged((jsonify({'error': f"{name or character_ref} is working here right now "
+                                      f"— remove after the run ends"}), 409))
+
+        entry['removed_at'] = now_iso()
+        p['last_updated'] = now_iso()
+        return jsonify({'ok': True, 'roster': roster})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
         return jsonify({'error': 'project not found'}), 404
-
-    roster = p.get('roster', [])
-    entry = next((r for r in roster if r.get('character') == character_ref and not r.get('removed_at')), None)
-    if entry is None:
-        return jsonify({'error': 'not hired'}), 404
-
-    if _character_has_live_session(project_id, character_ref):
-        _, _, name = character_ref.partition(':')
-        return jsonify({'error': f"{name or character_ref} is working here right now "
-                                  f"— remove after the run ends"}), 409
-
-    entry['removed_at'] = now_iso()
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
-    return jsonify({'ok': True, 'roster': roster})
+    return result
 
 
 # ── Social approvals queue (Phase 1 — no outbound posting) ──────────────────
 # Mirrors the backlog CRUD shape above: records live on the project dict
-# (`social_queue`), persisted through the same load_project/save_project pair.
+# (`social_queue`), updated through mutate_project.
 # Phase 1 stops at "approved" — there is deliberately no /post endpoint here;
 # nothing in this file ever calls out to Discord/LinkedIn/etc.
 
@@ -1896,11 +1900,6 @@ def add_social_queue_item(project_id):
     if bad:
         return jsonify({'error': f'media path not allowed: {bad}'}), 400
 
-    p = load_project(project_id)
-    if p is None:
-        return jsonify({'error': 'not found'}), 404
-
-    queue = p.setdefault('social_queue', [])
     item = {
         'id': str(uuid.uuid4())[:8],
         'project_id': project_id,
@@ -1941,9 +1940,14 @@ def add_social_queue_item(project_id):
         'edited_lines': 0,
         'released_unedited': False,
     }
-    queue.insert(0, item)
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
+
+    def _append(p):
+        p.setdefault('social_queue', []).insert(0, item)
+        p['last_updated'] = now_iso()
+        return True
+
+    if not mutate_project(project_id, _append):
+        return jsonify({'error': 'not found'}), 404
     return jsonify({'ok': True, 'item': item})
 
 
@@ -1953,97 +1957,102 @@ def update_social_queue_item(project_id, item_id):
     if not data:
         return jsonify({'error': 'no data'}), 400
 
-    p = load_project(project_id)
-    if p is None:
+    def _apply(p):
+        queue = p.get('social_queue', [])
+        item = next((i for i in queue if i['id'] == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        if 'body' in data:
+            # THIS IS THE LEARNING LOOP, and it is the whole differentiator — do not
+            # quietly drop it in a refactor. The 2026-09-09 field scan could not
+            # verify a closed learning loop in ANY surveyed product; Typefully, the
+            # closest, INFERS voice from post history rather than exposing it. An
+            # edit is the human saying, in their own words, what the right output
+            # was, and until now it was discarded on save.
+            #
+            # Best-effort on purpose: a voice-store failure must never cost Ron the
+            # edit he just made. The body is saved either way.
+            before, after = item.get('body') or '', data['body'].strip()
+            voice = item.get('voice')
+            if voice and before != after:
+                try:
+                    from mc import desk as _desk
+                    _desk.record_edit(voice, before, after, draft_id=item['id'])
+                except Exception as e:
+                    _log(f'[desk] could not learn from the edit to {item["id"]}: {e}')
+            # THE QUEUE'S SOFT-LOCK, tracked independently of record_edit's
+            # cosmetic-edit threshold: ANY real change to the body — even one
+            # record_edit ignores as too small to teach the voice — still counts
+            # as "you looked at this and changed it," which is what unlocks
+            # Release. before/after are compared unstripped so trailing-whitespace
+            # noise from a contenteditable blur doesn't falsely flip the lock.
+            if before.strip() != after:
+                item['edited'] = True
+                item['edit_count'] = item.get('edit_count', 0) + 1
+                item['edited_lines'] = item.get('edited_lines', 0) + _diff_line_count(before, after)
+            item['body'] = after
+        if 'platform' in data:
+            item['platform'] = data['platform']
+        if 'media' in data:
+            if not isinstance(data['media'], list):
+                return Unchanged((jsonify({'error': 'media must be a list of paths'}), 400))
+            bad = _media_violation(data['media'])
+            if bad:
+                return Unchanged((jsonify({'error': f'media path not allowed: {bad}'}), 400))
+            item['media'] = data['media']
+        if 'note' in data:
+            item['note'] = data['note']
+        if 'status' in data and data['status'] in _SOCIAL_STATUSES:
+            item['status'] = data['status']
+
+        p['last_updated'] = now_iso()
+        return jsonify({'ok': True, 'item': item})
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
         return jsonify({'error': 'project not found'}), 404
-
-    queue = p.get('social_queue', [])
-    item = next((i for i in queue if i['id'] == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    if 'body' in data:
-        # THIS IS THE LEARNING LOOP, and it is the whole differentiator — do not
-        # quietly drop it in a refactor. The 2026-09-09 field scan could not
-        # verify a closed learning loop in ANY surveyed product; Typefully, the
-        # closest, INFERS voice from post history rather than exposing it. An
-        # edit is the human saying, in their own words, what the right output
-        # was, and until now it was discarded on save.
-        #
-        # Best-effort on purpose: a voice-store failure must never cost Ron the
-        # edit he just made. The body is saved either way.
-        before, after = item.get('body') or '', data['body'].strip()
-        voice = item.get('voice')
-        if voice and before != after:
-            try:
-                from mc import desk as _desk
-                _desk.record_edit(voice, before, after, draft_id=item['id'])
-            except Exception as e:
-                _log(f'[desk] could not learn from the edit to {item["id"]}: {e}')
-        # THE QUEUE'S SOFT-LOCK, tracked independently of record_edit's
-        # cosmetic-edit threshold: ANY real change to the body — even one
-        # record_edit ignores as too small to teach the voice — still counts
-        # as "you looked at this and changed it," which is what unlocks
-        # Release. before/after are compared unstripped so trailing-whitespace
-        # noise from a contenteditable blur doesn't falsely flip the lock.
-        if before.strip() != after:
-            item['edited'] = True
-            item['edit_count'] = item.get('edit_count', 0) + 1
-            item['edited_lines'] = item.get('edited_lines', 0) + _diff_line_count(before, after)
-        item['body'] = after
-    if 'platform' in data:
-        item['platform'] = data['platform']
-    if 'media' in data:
-        if not isinstance(data['media'], list):
-            return jsonify({'error': 'media must be a list of paths'}), 400
-        bad = _media_violation(data['media'])
-        if bad:
-            return jsonify({'error': f'media path not allowed: {bad}'}), 400
-        item['media'] = data['media']
-    if 'note' in data:
-        item['note'] = data['note']
-    if 'status' in data and data['status'] in _SOCIAL_STATUSES:
-        item['status'] = data['status']
-
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
-    return jsonify({'ok': True, 'item': item})
+    return result
 
 
 @bp.route('/api/project/<project_id>/social/queue/<item_id>/approve', methods=['POST'])
 @human_only('approve a social draft: it records that a person released it')
 def approve_social_queue_item(project_id, item_id):
-    p = load_project(project_id)
-    if p is None:
-        return jsonify({'error': 'project not found'}), 404
-
-    queue = p.get('social_queue', [])
-    item = next((i for i in queue if i['id'] == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    # The attribution guard is the whole point of Phase 1 gating on a human
-    # click rather than posting straight through — refuse BEFORE the status
-    # flips, so a missing line never silently becomes an approved draft.
-    if _attribution_violation(item):
-        return jsonify({
-            'error': f"Originated posts must include the line \"{_ATTRIBUTION_LINE}\" "
-                     f"before they can be released.",
-        }), 400
-
     data = request.get_json(silent=True) or {}
-    item['status'] = 'approved'
-    item['decided_at'] = now_iso()
-    item['decided_by'] = data.get('decided_by', 'user')
-    # The Queue's soft-lock is enforced client-side (the button is dimmed and
-    # non-clickable) — this route stays permissive so a legitimate release
-    # never 409s on a stale `edited` read. What it DOES do is record the fact
-    # for the receipt: `released_unedited` is true only when the draft reaches
-    # here having never been edited, which is what the small "release unedited
-    # anyway" link on the rail confirms before calling this.
-    item['released_unedited'] = not item.get('edited')
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
+
+    def _apply(p):
+        queue = p.get('social_queue', [])
+        item = next((i for i in queue if i['id'] == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        # The attribution guard is the whole point of Phase 1 gating on a human
+        # click rather than posting straight through — refuse BEFORE the status
+        # flips, so a missing line never silently becomes an approved draft.
+        if _attribution_violation(item):
+            return Unchanged((jsonify({
+                'error': f"Originated posts must include the line \"{_ATTRIBUTION_LINE}\" "
+                         f"before they can be released.",
+            }), 400))
+
+        item['status'] = 'approved'
+        item['decided_at'] = now_iso()
+        item['decided_by'] = data.get('decided_by', 'user')
+        # The Queue's soft-lock is enforced client-side (the button is dimmed and
+        # non-clickable) — this route stays permissive so a legitimate release
+        # never 409s on a stale `edited` read. What it DOES do is record the fact
+        # for the receipt: `released_unedited` is true only when the draft reaches
+        # here having never been edited, which is what the small "release unedited
+        # anyway" link on the rail confirms before calling this.
+        item['released_unedited'] = not item.get('edited')
+        p['last_updated'] = now_iso()
+        return item
+
+    item = mutate_project(project_id, _apply)
+    if item is None:
+        return jsonify({'error': 'project not found'}), 404
+    if not isinstance(item, dict):
+        return item
     _log_agent_activity(project_id, f"Social: released a {item.get('platform') or 'draft'} post")
     return jsonify({'ok': True, 'item': item})
 
@@ -2070,95 +2079,104 @@ def mark_social_queue_item_posted(project_id, item_id):
     later — without it the ledger row exists and can never be enriched. The
     response says so explicitly rather than silently degrading.
     """
-    p = load_project(project_id)
-    if p is None:
-        return jsonify({'error': 'project not found'}), 404
-
-    item = next((i for i in p.get('social_queue', []) if i['id'] == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
-    # Idempotent: a double-click must not write a second ledger row. The link is
-    # stored on the item, so the second call returns the first row's id.
-    if item.get('status') == 'posted' and item.get('ledger_post_id'):
-        return jsonify({'ok': True, 'item': item, 'already': True,
-                        'post_id': item['ledger_post_id']})
-
-    # You cannot have posted something you never released. Refusing here keeps
-    # the approval gate meaningful instead of letting `posted` route around it.
-    if item.get('status') != 'approved':
-        return jsonify({'error': 'only an approved draft can be marked as posted',
-                        'status': item.get('status')}), 409
-
     data = request.get_json(silent=True) or {}
     url = (data.get('url') or '').strip() or None
 
-    post = None
-    try:
-        from mc import desk as _desk
-        post = _desk.record_published(
-            platform=item.get('platform') or 'unspecified',
-            voice=item.get('voice') or _desk.default_voice() or '',
-            body=item.get('body') or '',
-            signal_id=item.get('signal_id'),
-            project_id=project_id,
-            url=url,
-            published_at=data.get('published_at'))
-        # Spend the signal so it stops being offered as raw material. Harmless
-        # if the draft came from a human rather than a harvested signal.
-        if item.get('signal_id'):
-            _desk.mark_signal_consumed(item['signal_id'], post['id'])
-    except Exception as e:
-        # Best-effort, deliberately: the human DID post: refusing to record the
-        # status because the ledger write failed would leave the queue lying
-        # about the state of the world, which is worse than a missing row.
-        _log(f'[desk] could not write the ledger for {item_id}: {e}')
+    def _apply(p):
+        item = next((i for i in p.get('social_queue', []) if i['id'] == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
 
-    item['status'] = 'posted'
-    item['posted_at'] = now_iso()
-    item['url'] = url
-    if post:
-        item['ledger_post_id'] = post['id']
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
+        # Idempotent: a double-click must not write a second ledger row. The link is
+        # stored on the item, so the second call returns the first row's id.
+        if item.get('status') == 'posted' and item.get('ledger_post_id'):
+            return Unchanged(jsonify({'ok': True, 'item': item, 'already': True,
+                                      'post_id': item['ledger_post_id']}))
+
+        # You cannot have posted something you never released. Refusing here keeps
+        # the approval gate meaningful instead of letting `posted` route around it.
+        if item.get('status') != 'approved':
+            return Unchanged((jsonify({
+                'error': 'only an approved draft can be marked as posted',
+                'status': item.get('status'),
+            }), 409))
+
+        post = None
+        try:
+            from mc import desk as _desk
+            post = _desk.record_published(
+                platform=item.get('platform') or 'unspecified',
+                voice=item.get('voice') or _desk.default_voice() or '',
+                body=item.get('body') or '',
+                signal_id=item.get('signal_id'),
+                project_id=project_id,
+                url=url,
+                published_at=data.get('published_at'))
+            # Spend the signal so it stops being offered as raw material. Harmless
+            # if the draft came from a human rather than a harvested signal.
+            if item.get('signal_id'):
+                _desk.mark_signal_consumed(item['signal_id'], post['id'])
+        except Exception as e:
+            # Best-effort, deliberately: the human DID post: refusing to record the
+            # status because the ledger write failed would leave the queue lying
+            # about the state of the world, which is worse than a missing row.
+            _log(f'[desk] could not write the ledger for {item_id}: {e}')
+
+        item['status'] = 'posted'
+        item['posted_at'] = now_iso()
+        item['url'] = url
+        if post:
+            item['ledger_post_id'] = post['id']
+        p['last_updated'] = now_iso()
+        return {
+            'ok': True, 'item': item,
+            'post_id': (post or {}).get('id'),
+            'ledger_written': post is not None,
+            # The caller can explain why reactions will never appear for this row.
+            'reactions_readable': bool(url),
+        }
+
+    result = mutate_project(project_id, _apply)
+    if result is None:
+        return jsonify({'error': 'project not found'}), 404
+    if not isinstance(result, dict):
+        return result
     _log_agent_activity(project_id,
-                        f"Social: posted a {item.get('platform') or 'draft'} post")
-    return jsonify({'ok': True, 'item': item,
-                    'post_id': (post or {}).get('id'),
-                    'ledger_written': post is not None,
-                    # Named so the caller can tell the human why reactions will
-                    # never appear for this row, rather than leaving them to
-                    # wonder later.
-                    'reactions_readable': bool(url)})
+                        f"Social: posted a {result['item'].get('platform') or 'draft'} post")
+    return jsonify(result)
 
 
 @bp.route('/api/project/<project_id>/social/queue/<item_id>/reject', methods=['POST'])
 def reject_social_queue_item(project_id, item_id):
-    p = load_project(project_id)
-    if p is None:
-        return jsonify({'error': 'project not found'}), 404
-
-    queue = p.get('social_queue', [])
-    item = next((i for i in queue if i['id'] == item_id), None)
-    if item is None:
-        return jsonify({'error': 'item not found'}), 404
-
     data = request.get_json(silent=True) or {}
-    # A push-back with no instruction is worse than none: the writer learns
-    # "wrong" and not why. Measured 2026-09-10 on mission_control queue item
-    # 9b8bb91e — pushed back with note: '' because the UI read a field the
-    # user never touched. Refuse here too, not just client-side.
     note = (data.get('note') or '').strip()
-    if not note:
-        return jsonify({'error': 'A push-back needs a note telling the writer what to change.'}), 400
-    # "Push back" — sent back for changes, not killed outright. A hard kill
-    # is still reachable via PATCH {"status": "rejected"} if that's ever needed.
-    item['status'] = 'needs_changes'
-    item['note'] = note
-    item['decided_at'] = now_iso()
-    item['decided_by'] = data.get('decided_by', 'user')
-    p['last_updated'] = now_iso()
-    save_project(project_id, p)
+
+    def _apply(p):
+        queue = p.get('social_queue', [])
+        item = next((i for i in queue if i['id'] == item_id), None)
+        if item is None:
+            return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        # A push-back with no instruction is worse than none: the writer learns
+        # "wrong" and not why. Measured 2026-09-10 on mission_control queue item
+        # 9b8bb91e — pushed back with note: '' because the UI read a field the
+        # user never touched. Refuse here too, not just client-side.
+        if not note:
+            return Unchanged((jsonify({'error': 'A push-back needs a note telling the writer what to change.'}), 400))
+        # "Push back" — sent back for changes, not killed outright. A hard kill
+        # is still reachable via PATCH {"status": "rejected"} if that's ever needed.
+        item['status'] = 'needs_changes'
+        item['note'] = note
+        item['decided_at'] = now_iso()
+        item['decided_by'] = data.get('decided_by', 'user')
+        p['last_updated'] = now_iso()
+        return item
+
+    item = mutate_project(project_id, _apply)
+    if item is None:
+        return jsonify({'error': 'project not found'}), 404
+    if not isinstance(item, dict):
+        return item
 
     # Close the push-back loop (Ron, 2026-09-11): a push-back should put the
     # writer straight back on the story instead of sitting on the queue until
@@ -2171,9 +2189,19 @@ def reject_social_queue_item(project_id, item_id):
     from mc.blueprints import desk_routes as _desk_routes
     rework = _desk_routes.dispatch_rework(project_id, item, note)
     if rework['dispatched']:
-        item['rework_session_id'] = rework['session_id']
-        item['rework_dispatched_at'] = now_iso()
-        save_project(project_id, p)
+        decided_at = item['decided_at']
+
+        def _stamp_receipt(p):
+            current = next((i for i in p.get('social_queue', []) if i['id'] == item_id), None)
+            if (current is None or current.get('status') != 'needs_changes'
+                    or current.get('decided_at') != decided_at
+                    or current.get('note') != note):
+                return Unchanged(current)
+            current['rework_session_id'] = rework['session_id']
+            current['rework_dispatched_at'] = now_iso()
+            return current
+
+        item = mutate_project(project_id, _stamp_receipt) or item
 
     return jsonify({'ok': True, 'item': item,
                     'rework_dispatched': rework['dispatched'],

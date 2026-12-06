@@ -43,6 +43,7 @@ def client(tmp_path, monkeypatch):
 
     saves = []
     monkeypatch.setattr(cr, 'load_project', _load)
+    monkeypatch.setattr(pr, 'load_project', _load)
     monkeypatch.setattr(sr, 'load_project', _load)
     monkeypatch.setattr(pr, 'save_project', lambda pid, data: saves.append((pid, [dict(r) for r in data.get('roster', [])])))
 

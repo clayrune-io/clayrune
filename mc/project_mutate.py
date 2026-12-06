@@ -15,7 +15,15 @@ other writer's change can be overwritten, and the lock is reentrant, so
 `fn` must be quick: it runs under the lock, so it must not call a model, the
 network or a subprocess. Do that first, then apply the result inside `fn`.
 """
+from dataclasses import dataclass
 from typing import Any, Callable, Optional
+
+
+@dataclass(frozen=True)
+class Unchanged:
+    """Return a result without saving an invalid or idempotent mutation."""
+
+    result: Any
 
 
 def mutate_project(project_id, fn: Callable[[dict], Any]) -> Optional[Any]:
@@ -24,8 +32,9 @@ def mutate_project(project_id, fn: Callable[[dict], Any]) -> Optional[Any]:
     `fn` changes the record in place and may return a value, which this
     returns. Returns None, without calling `fn`, when the project has no
     usable record (absent, corrupt, or a refused id), so have `fn` return
-    something truthy when the caller must tell "applied" from "no record". If
-    `fn` raises, nothing is saved and the exception propagates.
+    something truthy when the caller must tell "applied" from "no record".
+    Returning `Unchanged(result)` returns that result without saving. If `fn`
+    raises, nothing is saved and the exception propagates.
     """
     # Late import: project_routes owns the lock, the load and the save, and it
     # imports this module.
@@ -36,5 +45,7 @@ def mutate_project(project_id, fn: Callable[[dict], Any]) -> Optional[Any]:
         if record is None:
             return None
         result = fn(record)
+        if isinstance(result, Unchanged):
+            return result.result
         pr.save_project(project_id, record)
         return result

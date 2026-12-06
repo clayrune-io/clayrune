@@ -1,4 +1,4 @@
-"""P55 (MC-1179 pass 07): a single-field writer must not undo another writer.
+"""P55 (MC-1179 pass 07): a project writer must not undo another writer.
 
 The lost-update guard in `save_project` restores rows another writer ADDED. A
 row it CHANGED or DELETED is invisible to it, so a stale writer's copy won: a
@@ -221,3 +221,95 @@ def test_summary_writer_holds_no_lock_across_the_model_call_and_keeps_edits(env)
     _a_changes_survived(env)
     d = _disk(env)
     assert d['summary'] == 'A short summary of the project here.' and d['emoji'] == 'X'
+
+
+@pytest.mark.parametrize('method, path, data, field, value', [
+    ('post', '', {'description': 'updated'}, 'description', 'updated'),
+    ('patch', '/backlog/three', {'text': 'updated'}, 'text', 'updated'),
+    ('post', '/backlog/three/note', {'text': 'updated'}, 'notes', True),
+    ('post', '/backlog/three/links', {'type': 'blocked_by', 'target': 'one'}, 'links', True),
+    ('delete', '/backlog/three/links?type=blocks&target=one', {}, 'links', False),
+    ('post', '/roster/hire', {'character': 'global:new'}, 'roster', 'global:new'),
+    ('delete', '/roster/global:old', {}, 'roster', True),
+    ('post', '/social/queue', {'body': 'updated'}, 'body', 'updated'),
+    ('patch', '/social/queue/draft', {'body': 'updated'}, 'body', 'updated'),
+    ('post', '/social/queue/draft/approve', {}, 'status', 'approved'),
+    ('post', '/social/queue/draft/posted', {}, 'status', 'posted'),
+    ('post', '/social/queue/draft/reject', {'note': 'updated'}, 'status', 'needs_changes'),
+], ids=['project', 'backlog-patch', 'note', 'link-add', 'link-delete',
+        'roster-hire', 'roster-unhire', 'social-add', 'social-patch',
+        'social-approve', 'social-posted', 'social-reject'])
+def test_multi_field_writers_preserve_concurrent_edits(env, method, path, data, field, value):
+    from mc import characters, desk
+    from mc.blueprints import desk_routes
+
+    record = _disk(env)
+    record['backlog'].append({'id': 'three', 'text': 'third', 'status': 'open',
+                              'links': [{'type': 'blocks', 'target': 'one'}] if method == 'delete' else []})
+    record['roster'] = [{'character': 'global:old', 'removed_at': None}]
+    record['social_queue'] = [{'id': 'draft', 'body': 'original', 'originated': False,
+                               'status': 'approved' if path.endswith('/posted') else 'pending'}]
+    env.pr.save_project('proj1', record)
+    env.monkeypatch.setattr(characters, 'read_character', lambda *args, **kwargs: {'name': 'new'})
+    env.monkeypatch.setattr(desk, 'record_published', lambda **kwargs: {'id': 'post1'})
+    env.monkeypatch.setattr(desk_routes, 'dispatch_rework', lambda *args: {
+        'dispatched': False, 'session_id': None, 'reason': 'test fixture'})
+
+    race = _race(env, _writer_a(env))
+    response = env.client.open(f'/api/project/proj1{path}', method=method.upper(), json=data,
+                               headers={'Origin': 'http://localhost:5199'})
+    assert response.status_code == 200, response.get_json()
+    assert race.join() == []
+    _a_changes_survived(env)
+
+    record = _disk(env)
+    if path.startswith('/backlog'):
+        item = next(item for item in record['backlog'] if item['id'] == 'three')
+        assert (bool(item[field]) if isinstance(value, bool) else item[field]) == value
+    elif path.startswith('/roster'):
+        if method == 'delete':
+            assert bool(record['roster'][0]['removed_at']) == value
+        else:
+            assert record['roster'][-1]['character'] == value
+    elif path.startswith('/social'):
+        assert record['social_queue'][0][field] == value
+    else:
+        assert record[field] == value
+
+
+def test_social_rework_receipt_preserves_edits_made_during_dispatch(env):
+    from mc.blueprints import desk_routes
+
+    record = _disk(env)
+    record['social_queue'] = [{'id': 'draft', 'body': 'original', 'status': 'pending'}]
+    env.pr.save_project('proj1', record)
+
+    def dispatch(*args):
+        writer = threading.Thread(target=_writer_a(env))
+        writer.start()
+        writer.join(timeout=5)
+        assert not writer.is_alive(), 'dispatch must run outside the project lock'
+        return {'dispatched': True, 'session_id': 'rework1', 'reason': None}
+
+    env.monkeypatch.setattr(desk_routes, 'dispatch_rework', dispatch)
+    response = env.client.post('/api/project/proj1/social/queue/draft/reject', json={'note': 'revise'})
+    assert response.status_code == 200, response.get_json()
+    _a_changes_survived(env)
+    assert _disk(env)['social_queue'][0]['rework_session_id'] == 'rework1'
+
+
+def test_team_hire_preserves_concurrent_edits(env):
+    from mc import characters
+    from mc.blueprints import local_auth as la
+
+    la._local_auth_set_passcode('mutate-test-proof')
+    env.monkeypatch.setattr(characters, 'read_character', lambda *a, **kw: {'name': 'new'})
+    race = _race(env, _writer_a(env))
+    response = env.client.post('/api/characters/team', json={
+        'project_id': 'proj1', 'members': [{'mode': 'reuse', 'ref': 'global:new'}],
+        'passcode': 'mutate-test-proof',
+    }, headers={'Origin': 'http://localhost:5199'})
+    assert response.status_code == 201, response.get_json()
+    assert race.join() == []
+    _a_changes_survived(env)
+    assert _disk(env)['roster'][0]['character'] == 'global:new'
