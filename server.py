@@ -1108,6 +1108,8 @@ _bp_projects.wire(
     app_dir=_APP_DIR,
     runtime_lifecycle_service=_runtime_lifecycle_service,
 )
+from mc.blueprints.project_write_gates import install_project_write_gates  # noqa: E402
+install_project_write_gates(_bp_projects.bp)
 app.register_blueprint(_bp_projects.bp)
 # Import existing Claude Code projects (dry-run scan of ~/.claude/projects). Own module.
 from mc.blueprints import claude_import_routes as _bp_claude_import  # noqa: E402

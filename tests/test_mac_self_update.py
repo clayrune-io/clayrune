@@ -248,7 +248,7 @@ class TestRoute:
         _set_passcode()
         resp = route['client'].post('/api/system/update', json={'passcode': PASSCODE})
         assert resp.status_code == 403
-        assert 'human-only' in resp.get_json()['error']
+        assert resp.get_json()['error'] == 'human_only'
         assert route['started'] == []
 
     def test_forged_origin_without_passcode_is_refused(self, route):
@@ -308,7 +308,7 @@ class TestRoute:
     @pytest.mark.parametrize('reason', [mu.TRANSLOCATED, mu.PARENT_NOT_WRITABLE, mu.NO_BUNDLE])
     def test_ineligible_install_gets_download_link_not_a_job(self, route, monkeypatch, reason):
         monkeypatch.setattr(mu, 'in_place_blocker', lambda bundle=None: reason)
-        resp = route['client'].post('/api/system/update')  # no Origin, no passcode: nothing to guard
+        resp = route['client'].post('/api/system/update', headers=UI_HEADERS)  # no passcode needed for a link
         assert resp.status_code == 200
         body = resp.get_json()
         assert body['download_required'] is True and body['ok'] is False
@@ -321,7 +321,7 @@ class TestRoute:
         def boom(req, timeout=8):
             raise OSError('offline')
         monkeypatch.setattr(sr.urllib.request, 'urlopen', boom)
-        resp = route['client'].post('/api/system/update')
+        resp = route['client'].post('/api/system/update', headers=UI_HEADERS)
         body = resp.get_json()
         assert body['download_url'] == sr._MACOS_DOWNLOAD_URL
         assert body['fallback_reason'] == mu.GITHUB_UNREACHABLE

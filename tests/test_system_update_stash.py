@@ -241,11 +241,9 @@ class TestAgentCallerRefused:
         assert (co / 'server.py').read_text().strip() == 'local edit'
         assert _run(['git', 'stash', 'list'], co) == ''
 
-    def test_agent_caller_not_refused_when_tree_is_clean(self, client, lab):
-        """The agent-caller gate only guards the STASH action. A plain update
-        on a clean tree is unaffected — this endpoint's existing behavior for
-        an agent-triggered update (if any) must not regress."""
+    def test_agent_caller_refused_when_tree_is_clean(self, client, lab):
+        """An agent cannot fast-forward even a clean checkout."""
         push_new_commit(lab)
         resp = client.post('/api/system/update', json={'stash': True})  # no Origin
-        assert resp.status_code == 200
-        assert resp.get_json()['ok'] is True
+        assert resp.status_code == 403
+        assert resp.get_json()['error'] == 'human_only'

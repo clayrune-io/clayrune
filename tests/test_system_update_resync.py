@@ -166,7 +166,7 @@ class TestNormalPath:
         _run(['git', 'commit', '-m', 'normal commit'], work)
         _run(['git', 'push', 'origin', 'master'], work)
 
-        resp = client.post('/api/system/update')
+        resp = client.post('/api/system/update', headers=UI)
         assert resp.status_code == 200, resp.get_data(as_text=True)
         body = resp.get_json()
         assert body['ok'] is True
@@ -179,7 +179,7 @@ class TestNormalPath:
         force_push_rewrite(lab)
         (lab['checkout'] / 'server.py').write_text('local edit\n')
 
-        resp = client.post('/api/system/update')
+        resp = client.post('/api/system/update', headers=UI)
         assert resp.status_code == 409
         assert 'local changes' in resp.get_json()['error']
         # Untouched.
