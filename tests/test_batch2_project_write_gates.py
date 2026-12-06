@@ -20,25 +20,27 @@ def app(monkeypatch, tmp_path):
     return server.app
 
 
-def check_callers(app, monkeypatch, method, url, body, *, passcode=False, human_status=200):
+def check_callers(app, monkeypatch, method, url, body, *, passcode=False, human_status=200,
+                  unattended_error='human_only'):
     from mc import caller_attribution, state
 
     client = app.test_client()
     proven_body = {**body, 'passcode': PASSCODE} if passcode else body
+    request_scope = {'method': method, 'base_url': ORIGIN['Origin']}
     with monkeypatch.context() as mp:
         mp.setattr(caller_attribution, 'attribute_caller', lambda *_:
                    caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'test-agent'))
-        response = client.open(url, method=method, json=proven_body, headers=ORIGIN)
+        response = client.open(url, json=proven_body, headers=ORIGIN, **request_scope)
         assert (response.status_code, response.json.get('error')) == (403, 'human_only')
     with monkeypatch.context() as mp:
         mp.setitem(state.agent_sessions, 'test-schedule',
                    {'status': 'running', 'trigger_type': 'schedule'})
-        response = client.open(url, method=method, json=proven_body)
-        assert (response.status_code, response.json.get('error')) == (403, 'human_only')
+        response = client.open(url, json=proven_body, **request_scope)
+        assert (response.status_code, response.json.get('error')) == (403, unattended_error)
     if passcode:
-        response = client.open(url, method=method, json=body, headers=ORIGIN)
+        response = client.open(url, json=body, headers=ORIGIN, **request_scope)
         assert (response.status_code, response.json['error']) == (403, 'bad_passcode')
-    response = client.open(url, method=method, json=proven_body, headers=ORIGIN)
+    response = client.open(url, json=proven_body, headers=ORIGIN, **request_scope)
     assert response.status_code == human_status, response.json
     return response.json
 

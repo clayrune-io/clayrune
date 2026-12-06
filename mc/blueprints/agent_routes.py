@@ -2709,24 +2709,7 @@ def agent_provider_login_launch(name):
     unified "Sign in" reaches only when /auth-login-remote reports
     remote_capable:False — see `verified` below.
     """
-    try:
-        rt = _agent_runtime.get_runtime(name)
-    except KeyError:
-        return jsonify({'error': f'unknown provider {name}'}), 404
-    bin_path = rt.resolve_binary()
-    if not bin_path:
-        return jsonify({'error': f'{name} CLI is not installed'}), 400
-    err = _launch_terminal_for_binary(str(bin_path))
-    if err:
-        return jsonify({'error': err}), 500
-    # `_launch_terminal_for_binary`'s Popen(shell=True) returns as soon as the
-    # shell spawns — same defect class as the provider-install bug (2026-09-22,
-    # docs/_journal/provider-install-terminal-popout.md): it cannot confirm a
-    # window actually appeared, so `ok: True` alone would let a caller claim a
-    # terminal opened when nothing did. `verified: False` says plainly this is
-    # unconfirmed; `command` gives the caller something to show instead of a
-    # false claim.
-    return jsonify({'ok': True, 'verified': False, 'command': str(bin_path)})
+    return agent_auth_login(name)
 
 
 def _install_command_required_binary(cmd: str) -> str:
@@ -3985,6 +3968,7 @@ def agent_auth_probe(provider):
 
 
 @bp.route('/api/agent/<provider>/auth-login', methods=['POST'])
+@_human_only_gate.human_only('start provider sign-in in a host terminal')
 def agent_auth_login(provider):
     """Open the provider CLI in a new OS terminal for interactive login.
 
@@ -3992,6 +3976,9 @@ def agent_auth_login(provider):
     and most provider CLIs refuse interactive auth flows without a console.
     Equivalent to the legacy /api/claude/login-launch shim.
     """
+    refusal = _require_human_passcode(request.get_json(silent=True) or {})
+    if refusal is not None:
+        return refusal
     try:
         rt = _agent_runtime.get_runtime(provider)
     except KeyError:
@@ -4002,8 +3989,7 @@ def agent_auth_login(provider):
     err = _launch_terminal_for_binary(str(bin_path))
     if err:
         return jsonify({'error': err}), 500
-    # See agent_provider_login_launch above — same unverifiable OS-window
-    # launch, same honesty fields.
+    # The shell starting does not prove that a terminal window appeared.
     return jsonify({'ok': True, 'verified': False, 'command': str(bin_path)})
 
 
@@ -4316,8 +4302,12 @@ def agent_allowance_recheck(provider):
 
 
 @bp.route('/api/agent/<provider>/auth-logout', methods=['POST'])
+@_human_only_gate.human_only('sign out a provider')
 def agent_auth_logout(provider):
     """Revoke / clear stored credentials for a provider."""
+    refusal = _require_human_passcode(request.get_json(silent=True) or {})
+    if refusal is not None:
+        return refusal
     try:
         rt = _agent_runtime.get_runtime(provider)
     except KeyError:

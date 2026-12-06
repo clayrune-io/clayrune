@@ -709,28 +709,34 @@ function _backupImportInputHTML(st) {
     </div>
     ${la.loaded && la.items.length ? `
       <div style="margin-bottom:10px">
-        <label style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Pick a local archive, or type a path below</label>
+        <label style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Pick a local archive, or enter a path below</label>
         <select onchange="_backupImportSetPath(this.value)" style="width:100%;padding:6px 10px;font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)">
           <option value="">Choose…</option>
           ${localOptions}
         </select>
       </div>` : ''}
     <div>
-      <label style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Archive path (.crbackup)</label>
-      <input type="text" value="${esc(st.path)}" placeholder="C:\\Users\\...\\clayrune-project-....crbackup"
+      <label for="backup-import-path" style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Archive path (.crbackup)</label>
+      <div style="font-size:11px;color:var(--text-faint);margin-bottom:4px">Use an archive in the Clayrune uploads or backup folder.</div>
+      <input id="backup-import-path" type="text" value="${esc(st.path)}" placeholder="C:\\Users\\...\\clayrune-project-....crbackup"
         oninput="_backupImportSetPath(this.value)"
         style="width:100%;padding:6px 10px;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:var(--mono)">
     </div>
     ${st.error ? `<div style="margin-top:8px;font-size:12px;color:var(--red-text)">${esc(st.error)}</div>` : ''}
     <div style="display:flex;justify-content:flex-end;margin-top:14px">
-      <button class="btn-add" ${(!st.path || st.busy) ? 'disabled' : ''} onclick="_backupImportDryRun()">${st.busy ? 'Checking…' : 'Check for collisions →'}</button>
+      <button class="btn-add" id="backup-import-preview" ${(!st.path.trim() || st.busy) ? 'disabled' : ''} onclick="_backupImportDryRun()">${st.busy ? 'Checking…' : 'Check for collisions →'}</button>
     </div>`;
 }
 
 function _backupImportSetPath(v) {
   const entry = openModals.get('__backup');
   if (!entry) return;
-  entry._backup.importState.path = v;
+  const st = entry._backup.importState;
+  st.path = v;
+  const field = document.getElementById('backup-import-path');
+  if (field && field.value !== v) field.value = v;
+  const preview = document.getElementById('backup-import-preview');
+  if (preview) preview.disabled = !v.trim() || st.busy;
 }
 
 async function _backupImportLoadLocal(modalId) {
@@ -764,7 +770,7 @@ async function _backupImportDryRun() {
     });
     const data = await res.json();
     if (!res.ok) {
-      st.error = data.error || `Dry run failed (HTTP ${res.status})`;
+      st.error = data.message || data.error || `Dry run failed (HTTP ${res.status})`;
     } else {
       st.dryRun = data;
       const pidCollision = (data.collisions.project_id || [])[0];
@@ -869,9 +875,7 @@ async function _backupImportApply() {
   st.busy = true; st.error = null;
   _backupRender(modalId);
   try {
-    // MC-995: the dry-run above never mutates anything and stays ungated;
-    // only this apply=true commit needs the retyped dashboard passcode
-    // (human-only-gated server-side).
+    // Applying the archive also requires the dashboard passcode.
     const result = await humanProofFetch(API_BASE + '/api/backup/import', {
       method: 'POST',
       body: JSON.stringify({
@@ -886,7 +890,7 @@ async function _backupImportApply() {
       description: 'Re-enter your dashboard passcode to apply this import.',
     });
     if (result === null) { st.busy = false; _backupRender(modalId); return; }
-    if (!result.ok) { st.error = result.body.error || `Import failed (HTTP ${result.status})`; }
+    if (!result.ok) { st.error = result.body.message || result.body.error || `Import failed (HTTP ${result.status})`; }
     else { st.result = result.body; st.stage = 'done'; }
   } catch (e) {
     st.error = 'Import failed: ' + e.message;

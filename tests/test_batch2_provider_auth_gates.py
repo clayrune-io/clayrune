@@ -12,6 +12,10 @@ from test_batch2_project_write_gates import app, check_callers  # noqa: F401
     ('/api/agent/claude/auth-probe', False, 'probe'),
     ('/api/claude/auth-probe', False, 'probe'),
     ('/api/agent/claude/auth-login-remote', False, 'remote'),
+    ('/api/agent/claude/auth-login', True, 'launch'),
+    ('/api/claude/login-launch', True, 'launch'),
+    ('/api/agent/provider/claude/login-launch', True, 'launch'),
+    ('/api/agent/claude/auth-logout', True, 'logout'),
 ])
 def test_provider_auth_gate(app, monkeypatch, url, passcode, effect):
     from mc.blueprints import agent_routes

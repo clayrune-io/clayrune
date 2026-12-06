@@ -773,12 +773,12 @@ def test_code_sync_lifecycle(client):
                                json={}).status_code == 200
     assert client.get('/api/project/tproj/code-sync/status').get_json() == {
         'state': 'in-sync', 'project': 'tproj'}
-    assert client.post('/api/project/tproj/code-sync/sync').status_code == 200
+    assert client.post('/api/project/tproj/code-sync/sync', headers=UI_ORIGIN).status_code == 200
     r = client.post('/api/project/tproj/code-sync/dismiss', json={'sha': 'abc'})
     assert r.status_code == 200 and 'abc' in r.get_json()['message']
     assert client.post('/api/project/tproj/code-sync/dismiss',
                        json={}).status_code == 400
-    assert client.post('/api/project/tproj/code-sync/disable').status_code == 200
+    assert client.post('/api/project/tproj/code-sync/disable', headers=UI_ORIGIN).status_code == 200
     assert _human_project_post(client, '/api/project/nope/code-sync/enable',
                                json={}).status_code == 404
 
@@ -786,7 +786,7 @@ def test_code_sync_lifecycle(client):
 def test_code_sync_rate_limited_429(client):
     _seed(client)
     client.fake_ps.sync_result = (False, 'rate limited (60s)')
-    assert client.post('/api/project/tproj/code-sync/sync').status_code == 429
+    assert client.post('/api/project/tproj/code-sync/sync', headers=UI_ORIGIN).status_code == 429
 
 
 # ── attachments + serve-image ────────────────────────────────────────────────
@@ -1002,7 +1002,18 @@ def test_import_malformed(client):
 
 # ── rules ────────────────────────────────────────────────────────────────────
 
-def test_rules_get_put_roundtrip(client):
+@pytest.fixture
+def rules_passcode(client, monkeypatch):
+    from mc.blueprints import local_auth
+
+    passcode = 'rules-test-passcode'
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', client.tmp / 'auth.json')
+    monkeypatch.setattr(local_auth, '_LOCAL_AUTH_FAILS', {})
+    local_auth._local_auth_set_passcode(passcode)
+    return passcode
+
+
+def test_rules_get_put_roundtrip(client, rules_passcode):
     ws = client.tmp / 'rulesws'
     ws.mkdir()
     _seed(client, project_path=str(ws))
@@ -1012,31 +1023,34 @@ def test_rules_get_put_roundtrip(client):
     assert r.status_code == 200
     assert r.get_json() == {'agent_rules': '', 'shared_rules': 'shared!'}
 
-    r = client.put('/api/project/tproj/rules',
-                   json={'agent_rules': '# my rules'})
+    r = client.put('/api/project/tproj/rules', headers=UI_ORIGIN,
+                   json={'agent_rules': '# my rules', 'passcode': rules_passcode})
     assert r.status_code == 200
     assert (ws / 'AGENT_RULES.md').read_text(encoding='utf-8') == '# my rules'
     assert client.get(
         '/api/project/tproj/rules').get_json()['agent_rules'] == '# my rules'
 
 
-def test_rules_put_invalid_path_and_malformed(client):
+def test_rules_put_invalid_path_and_malformed(client, rules_passcode):
     _seed(client, project_path='')   # no path → PUT rejected
-    assert client.put('/api/project/tproj/rules',
-                      json={'agent_rules': 'x'}).status_code == 400
+    assert client.put('/api/project/tproj/rules', headers=UI_ORIGIN,
+                      json={'agent_rules': 'x', 'passcode': rules_passcode}).status_code == 400
     ws = client.tmp / 'rules2'
     ws.mkdir()
     _seed(client, pid='t2', project_path=str(ws))
-    assert client.put('/api/project/t2/rules', json={}).status_code == 400
+    assert client.put('/api/project/t2/rules', headers=UI_ORIGIN,
+                      json={'passcode': rules_passcode}).status_code == 400
     assert client.get('/api/project/nope/rules').status_code == 404
 
 
-def test_shared_rules_get_put(client):
-    r = client.put('/api/rules/shared', json={'shared_rules': 'be kind'})
+def test_shared_rules_get_put(client, rules_passcode):
+    r = client.put('/api/rules/shared', headers=UI_ORIGIN,
+                   json={'shared_rules': 'be kind', 'passcode': rules_passcode})
     assert r.status_code == 200
     assert client.get(
         '/api/rules/shared').get_json()['shared_rules'] == 'be kind'
-    assert client.put('/api/rules/shared', json={}).status_code == 400
+    assert client.put('/api/rules/shared', headers=UI_ORIGIN,
+                      json={'passcode': rules_passcode}).status_code == 400
 
 
 # ── memory editor-CRUD trio ──────────────────────────────────────────────────
@@ -1190,7 +1204,7 @@ def test_memory_malformed_and_404(client):
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': '  '}).status_code == 400
     assert client.get('/api/project/nope/memory').status_code == 404
-    assert client.put('/api/project/nope/memory',
+    assert client.put('/api/project/nope/memory', headers=UI_ORIGIN,
                       json={'content': 'x'}).status_code == 404
     assert client.post('/api/project/nope/memory/append',
                        json={'content': 'x'}).status_code == 404

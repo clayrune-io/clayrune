@@ -227,6 +227,14 @@ class TestAgentRuntimeABC:
 
 
 class TestAuthRoutes:
+    @pytest.fixture(autouse=True)
+    def _dashboard_passcode(self, monkeypatch, tmp_path):
+        from mc.blueprints import local_auth
+
+        monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', tmp_path / 'auth.json')
+        monkeypatch.setattr(local_auth, '_LOCAL_AUTH_FAILS', {})
+        local_auth._local_auth_set_passcode('auth-route-test-passcode')
+
     """Route-level tests via Flask test client."""
 
     def _patch_claude_state(self, srv, state):
@@ -297,7 +305,7 @@ class TestAuthRoutes:
             '/api/agent/nonexistent/auth-logout',
         ]:
             method = 'GET' if path.endswith('auth-status') else 'POST'
-            resp = c.open(path, method=method)
+            resp = c.open(path, method=method, json={'passcode': 'auth-route-test-passcode'})
             assert resp.status_code == 404, f"{path} should return 404, got {resp.status_code}"
             body = json.loads(resp.data)
             assert 'error' in body
@@ -305,7 +313,7 @@ class TestAuthRoutes:
     def test_unknown_provider_auth_login_returns_404(self):
         """auth-login with unknown provider returns 404."""
         c, _ = _get_flask_client()
-        resp = c.post('/api/agent/nonexistent/auth-login')
+        resp = c.post('/api/agent/nonexistent/auth-login', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 404
         assert 'error' in json.loads(resp.data)
 
@@ -372,7 +380,7 @@ class TestAuthRoutes:
     def test_claude_auth_logout_not_supported(self):
         """POST /api/agent/claude/auth-logout returns ok=False (no programmatic logout)."""
         c, _ = _get_flask_client()
-        resp = c.post('/api/agent/claude/auth-logout')
+        resp = c.post('/api/agent/claude/auth-logout', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 200
         body = json.loads(resp.data)
         assert body['ok'] is False
@@ -381,7 +389,7 @@ class TestAuthRoutes:
     def test_gemini_auth_logout_not_supported(self):
         """POST /api/agent/gemini/auth-logout returns ok=False (ABC default)."""
         c, _ = _get_flask_client()
-        resp = c.post('/api/agent/gemini/auth-logout')
+        resp = c.post('/api/agent/gemini/auth-logout', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 200
         body = json.loads(resp.data)
         assert body['ok'] is False
@@ -405,7 +413,7 @@ class TestAuthRoutes:
         with patch.object(_bp_agent, '_launch_terminal_for_binary', return_value=None):
             with patch.object(_ar.ClaudeRuntime, 'resolve_binary',
                                return_value=Path('/fake/claude')):
-                resp = c.post('/api/claude/login-launch')
+                resp = c.post('/api/claude/login-launch', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 200
         body = json.loads(resp.data)
         assert body['ok'] is True
@@ -416,7 +424,7 @@ class TestAuthRoutes:
         """auth-login returns 400 when provider binary is not installed."""
         c, _ = _get_flask_client()
         with patch.object(_ar.GeminiRuntime, 'resolve_binary', return_value=None):
-            resp = c.post('/api/agent/gemini/auth-login')
+            resp = c.post('/api/agent/gemini/auth-login', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 400
         assert 'error' in json.loads(resp.data)
 
@@ -431,7 +439,7 @@ class TestAuthRoutes:
         with patch.object(_bp_agent, '_launch_terminal_for_binary', return_value=None):
             with patch.object(_ar.GeminiRuntime, 'resolve_binary',
                                return_value=Path('/fake/gemini')):
-                resp = c.post('/api/agent/provider/gemini/login-launch')
+                resp = c.post('/api/agent/provider/gemini/login-launch', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 200
         body = json.loads(resp.data)
         assert body['ok'] is True
@@ -440,7 +448,7 @@ class TestAuthRoutes:
 
     def test_agent_provider_login_launch_unknown_provider_404(self):
         c, _ = _get_flask_client()
-        resp = c.post('/api/agent/provider/nonexistent/login-launch')
+        resp = c.post('/api/agent/provider/nonexistent/login-launch', json={'passcode': 'auth-route-test-passcode'})
         assert resp.status_code == 404
 
 

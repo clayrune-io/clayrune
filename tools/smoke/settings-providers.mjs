@@ -120,7 +120,13 @@ await page.route('**/*', (route) => {
     return json({ ok: true, status: 'ok', last_checked: 'now' });
   }
   m = path.match(/^\/api\/agent\/provider\/([^/]+)\/login-launch$/);
-  if (m) { calls.login.push(m[1]); return json({ ok: true, verified: false, command: m[1] }); }
+  if (m || path === '/api/claude/login-launch') {
+    if (JSON.parse(req.postData() || '{}').passcode !== 'smoke-login-pass')
+      return json({ error: 'bad_passcode' }, 403);
+    const provider = m ? m[1] : 'claude';
+    calls.login.push(provider);
+    return json({ ok: true, verified: false, command: provider });
+  }
   // The unified Sign in button always tries this first; canned to mirror
   // remote_login (true = capable via URL-capture/PTY, false = the caller
   // must fall back to login-launch above — see agent_routes.py
@@ -264,11 +270,21 @@ try {
     `passcodes: ${calls.passcodes}`);
 
   await page.click('#settings-providers-section .prov-row[data-provider="gemini"] .prov-sign-in');
-  await page.waitForFunction(() => true);
-  await page.waitForTimeout(100);
+  await page.waitForSelector('input[id^="hp-passcode-"]');
+  check(calls.login.length === 0, 'Host sign-in waits for the dashboard passcode', 'Host sign-in started before approval');
+  await answerPasscode('smoke-login-pass');
+  await page.waitForSelector('input[id^="hp-passcode-"]', { state: 'detached' });
   check(calls.remoteLogin.join() === 'gemini' && calls.login.join() === 'gemini',
     'Sign in -> tries auth-login-remote first, falls back to provider/gemini/login-launch when remote_capable:false',
     `remoteLogin calls: ${calls.remoteLogin}, login calls: ${calls.login}`);
+
+  for (const entry of ['claudeAuthenticate', 'settingsClaudeLogin']) {
+    const done = page.evaluate(name => window[name](), entry);
+    await answerPasscode('smoke-login-pass');
+    await done;
+  }
+  check(calls.login.join() === 'gemini,claude,claude',
+    'Both legacy Claude actions submit the dashboard passcode', `login calls: ${calls.login}`);
 
   // THE REGRESSION THIS PINS (Ron, 2026-09-22, from his phone): when the CLI
   // DOES hand back an OAuth URL, that URL is the only way to sign in from a

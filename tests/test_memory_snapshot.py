@@ -365,7 +365,7 @@ def test_restore_import_and_rollback_routes_hold_the_mark(backup_client):
 
 def test_a_route_restore_that_fails_clears_the_mark(backup_client, monkeypatch):
     from mc.blueprints import backup_routes
-    client, _seen = backup_client
+    client, _seen, _archive = backup_client
 
     def boom(*a, **kw):
         raise backup_routes._backup.BackupError('bad archive')
