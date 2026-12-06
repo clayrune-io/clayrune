@@ -1,8 +1,9 @@
 [tool.pytest.ini_options]
 # Main-app test suite (separate from control_plane/tests which has its own
-# fixtures). Scaffolding added by IMPROVEMENT_PLAN_V2.md P1-5 — a safety net
-# for the github_sync P0 fixes and the planned server.py split, NOT full
-# coverage. See tests/README.md.
+# fixtures). Started as scaffolding (IMPROVEMENT_PLAN_V2.md P1-5); it is now
+# the project's main regression suite, over 13,000 tests (measured 2026-11).
+# A full serial run takes close to an hour, so run the files that cover what
+# you touched. See tests/README.md.
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["Test*"]

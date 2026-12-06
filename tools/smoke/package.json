@@ -2,7 +2,7 @@
   "name": "clayrune-frontend-smoke",
   "version": "1.0.0",
   "private": true,
-  "description": "Headless boot smoke test for the Mission Control dashboard SPA (static/index.html). Serves the real page against a stub API and asserts the project grid renders — catches runtime boot throws (e.g. TDZ ReferenceError) that node --check / syntax checks miss.",
+  "description": "Headless browser smokes for the Mission Control dashboard SPA (static/index.html). `npm test` chains 13 smokes (boot, image viewer, chat selection and others) and six node unit-test files against stub APIs; boot-smoke.mjs catches runtime boot throws (e.g. TDZ ReferenceError) that node --check misses. `node run-all.mjs` runs every smoke.",
   "type": "module",
   "scripts": {
     "test": "node inline-handler-scope-check.mjs && node provider-neutral-auth.mjs && node provider-neutral-rail-cache.mjs && node agent-stream-dedupe.mjs && node denied-chip.mjs && node chat-text-selection.mjs && node boot-smoke.mjs && node delivery-status-visibility.mjs && node browser-paste.mjs && node browser-session-grant.mjs && node image-viewer.mjs &&node image-viewer-resize.mjs && node file-viewer.mjs && node --test browser-input-timing.test.mjs project-test-runs.test.mjs report-waiting.test.mjs run-all.test.mjs test-run-card.test.mjs test-run-data.test.mjs",
