@@ -409,8 +409,21 @@ def test_no_drive_letter_path_or_account_name(rel):
         assert acct not in text.lower(), rel
 
 
-@pytest.mark.parametrize('path', sorted((ROOT / 'tools' / 'smoke').glob('*.mjs')),
-                         ids=lambda path: path.name)
+def _tracked_smoke_scripts():
+    """Tracked smoke scripts only: gitignored `tools/smoke/_*` scratch on a
+    developer's checkout never ships, so it must not fail the suite there."""
+    try:
+        out = subprocess.run(['git', 'ls-files', '--', 'tools/smoke/*.mjs'], cwd=ROOT,
+                             capture_output=True, text=True, check=True).stdout
+        tracked = [ROOT / line for line in out.splitlines() if line.count('/') == 2]
+        if tracked:
+            return sorted(tracked)
+    except (OSError, subprocess.CalledProcessError):
+        pass
+    return sorted((ROOT / 'tools' / 'smoke').glob('*.mjs'))
+
+
+@pytest.mark.parametrize('path', _tracked_smoke_scripts(), ids=lambda path: path.name)
 def test_smoke_scripts_have_no_operator_paths(path):
     text = path.read_text(encoding='utf-8')
     # Browser fixtures deliberately include Windows paths and stand-in users.
