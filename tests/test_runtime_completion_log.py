@@ -501,6 +501,7 @@ def test_mc_question_pauses_the_turn_and_populates_pending_questions(env):
     rows = _log_rows(env)
     assert len(rows) == 1
     assert rows[0]['status'] == 'idle'
+    assert rows[0]['waiting_for_question'] is True
 
 
 def test_mc_question_malformed_block_is_reported_not_silently_dropped(env):

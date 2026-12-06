@@ -10621,6 +10621,10 @@ def _log_agent_completion_body(session):
         'model_usage': _telemetry.get('model_usage'),
         'model_tokens': _telemetry.get('model_tokens', {}),
     }
+    if entry['status'] == 'idle' and (session.get('waiting_for_question') or session.get('pending_questions')):
+        # The workflow reconciler needs to distinguish an idle pause from a
+        # finished turn even after the in-memory session is gone.
+        entry['waiting_for_question'] = True
     # Upsert: if a pending entry was written at dispatch time (non-manual trigger),
     # replace it in place so trigger_type/trigger_id survive the rewrite. Otherwise
     # insert at the top as before. Move the row to position 0 on update so newest-
