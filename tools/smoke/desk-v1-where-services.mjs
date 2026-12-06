@@ -5,6 +5,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
@@ -13,7 +14,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
 const files = loadStaticJsCss(root);
 // Fixture screenshots: browser checks are synthetic; no real profile is opened.
-const shots = resolve(root, 'docs/desk_v1/screens');
+const shots = screensDir(root, 'docs/desk_v1/screens');
 const before = process.env.WHERE_BEFORE === '1';
 if (before) for (const name of ['desk-v1-where.js','desk-v1-where-tiles.js','desk-v1-where-services.js']) {
   const path = 'static/js/' + name;

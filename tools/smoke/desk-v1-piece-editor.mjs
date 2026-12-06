@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
@@ -125,7 +126,7 @@ try {
     const mark = page.locator(`.desk-v1-where-highlight[data-where-message][data-family-id="${FAM}"]`);
     assert.equal(await mark.count(), 1, 'the piece card is marked on Where');
     assert.equal(await mark.evaluate((el) => el === document.activeElement), true, 'and focused');
-    await page.screenshot({ path: resolve(root, `docs/desk_v1/screens/piece_editor_where_highlight_${width}.png`) });
+    await page.screenshot({ path: resolve(screensDir(root, 'docs/desk_v1/screens'), `piece_editor_where_highlight_${width}.png`) });
     await page.evaluate(() => window.deskV1Back());
     await page.waitForSelector('.desk-v1-piece-title', { state: 'attached' });
     assert.equal(await page.locator('[data-piece-put-on-channel]').count(), 1);

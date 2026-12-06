@@ -25,13 +25,14 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
-const SHOT_DIR = resolve(REPO_ROOT, 'docs', 'screenshots');
+const SHOT_DIR = screensDir(REPO_ROOT, 'docs/screenshots');
 const SHOTS = process.env.SHOTS !== '0';
 if (SHOTS) mkdirSync(SHOT_DIR, { recursive: true });
 const ORIGIN = 'http://mc.smoke.test';

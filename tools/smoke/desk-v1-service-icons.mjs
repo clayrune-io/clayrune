@@ -21,6 +21,7 @@
 import { readFileSync, mkdirSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
@@ -31,7 +32,7 @@ const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf
 const ICON_DIR = resolve(REPO_ROOT, 'static', 'desk-icons');
 const README = readFileSync(resolve(ICON_DIR, 'README.md'), 'utf8');
 const ORIGIN = 'http://mc.smoke.test';
-const SHOT_DIR = resolve(REPO_ROOT, 'docs', 'desk_v1', 'screens');
+const SHOT_DIR = screensDir(REPO_ROOT, 'docs/desk_v1/screens');
 mkdirSync(SHOT_DIR, { recursive: true });
 const STATIC = loadStaticJsCss(REPO_ROOT);
 
