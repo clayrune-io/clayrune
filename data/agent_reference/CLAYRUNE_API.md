@@ -30,7 +30,7 @@ It is curated + machine-managed; do NOT hand-edit the managed region.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/project/<project_id>/memory` | Read the full MEMORY.md as text. |
-| PUT | `/api/project/<project_id>/memory` | Replace MEMORY.md (rare; UI uses this). |
+| PUT | `/api/project/<project_id>/memory` | Replace MEMORY.md. Dashboard only. |
 | POST | `/api/project/<project_id>/memory/append` | Append a session-log entry programmatically. |
 
 Both PUT and POST refuse a write that would push MEMORY.md over the project's
@@ -57,9 +57,9 @@ prompt space in every future turn that touches its subject.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/project/<project_id>/rules` | Read AGENT_RULES.md for this project. |
-| PUT | `/api/project/<project_id>/rules` | Write AGENT_RULES.md (`{"text": "..."}`). |
+| PUT | `/api/project/<project_id>/rules` | Save AGENT_RULES.md with `agent_rules` and the dashboard passcode. Dashboard only. |
 | GET | `/api/rules/shared` | Read SHARED_RULES.md (applies to all projects). |
-| PUT | `/api/rules/shared` | Write SHARED_RULES.md. |
+| PUT | `/api/rules/shared` | Save SHARED_RULES.md with `shared_rules` and the dashboard passcode. Dashboard only. |
 
 ## Desk Connect catalogue
 
@@ -528,8 +528,8 @@ fence refusals remain in force; MCP wiring does not authorize an engine launch.
 | Verb | Path | Purpose |
 |---|---|---|
 | POST | `/api/project/<project_id>/github/setup` | Connect a GitHub repo. Human-only (passcode); agents get 403. |
-| POST | `/api/project/<project_id>/github/disconnect` | Disconnect. |
-| POST | `/api/project/<project_id>/github/sync` | Trigger a sync now. |
+| POST | `/api/project/<project_id>/github/disconnect` | Disconnect from GitHub sync. Dashboard only. |
+| POST | `/api/project/<project_id>/github/sync` | Trigger a sync now. Dashboard only. |
 | GET | `/api/project/<project_id>/github/status` | Read sync state. |
 
 ## Attachments / images
@@ -577,7 +577,7 @@ global and project engine defaults are edited in Providers.
 | POST | `/api/system/status/refresh` | Force a status refresh. |
 | GET | `/api/system/update/status` | Installed vs latest commit + dates. |
 | GET | `/api/system/update/cached` | Cached update status (no fetch). |
-| POST | `/api/system/update` | Pull + apply an update. |
+| POST | `/api/system/update` | Pull and apply an update. Dashboard only. Stash, hard resync and in-place app updates may also require the passcode. |
 | POST | `/api/system/restart` | Restart the server. **Requires user approval — never call without explicit go-ahead.** |
 | GET | `/api/system/restart/status` | Heartbeat-based restart detection. |
 | POST | `/api/cli-updates/run` | Run due CLI checks through the built-in auto-update setting and in-use guards; no arguments or force override. Returns `checked` statuses plus persisted `clis` rows (including rows not due). `skipped_in_use` retries hourly with the cached daily registry answer. The maintenance script's `--apply` uses this route. No process sweep or session interruption. |

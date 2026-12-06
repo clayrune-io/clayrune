@@ -23,6 +23,7 @@ def test_rules_write_gate(app, monkeypatch, tmp_path, shared):
 def test_passkey_finish_checks_attribution_and_passcode_before_consuming(app, monkeypatch):
     from mc.blueprints import passkey_routes
 
+    monkeypatch.setattr(passkey_routes, '_PORT', 5199)
     monkeypatch.setattr(passkey_routes, '_library_refusal', lambda: None)
     consume = Mock(side_effect=passkey_routes.ExpiredCeremony())
     monkeypatch.setattr(passkey_routes.CEREMONIES, 'consume', consume)

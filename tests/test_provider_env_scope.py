@@ -210,6 +210,8 @@ def test_every_server_relaunch_goes_through_relaunch_env():
 
 # ── real wiring: hydrate at startup + the Settings save route ─────────────
 
+UI_ORIGIN = {'Origin': 'http://localhost:5199'}
+
 @pytest.fixture()
 def ar_env(scope, tmp_path, monkeypatch):
     import server  # noqa: F401  (registers the blueprint + runs wire())
@@ -244,7 +246,7 @@ def test_hydrate_keeps_a_claude_scoped_key_for_claude(ar_env, monkeypatch):
 def test_settings_save_route_scopes_the_key(ar_env, monkeypatch, provider, reaches_claude):
     import os
     ar, server = ar_env
-    with server.app.test_request_context(json={'key': KEY, 'value': 'sk-saved'}):
+    with server.app.test_request_context(headers=UI_ORIGIN, json={'key': KEY, 'value': 'sk-saved'}):
         resp = ar.agent_provider_set_env(provider)
     assert resp.get_json() == {'ok': True, 'key': KEY}
     assert os.environ[KEY] == 'sk-saved'  # every runtime still inherits it
@@ -348,7 +350,7 @@ def test_provider_env_save_preserves_unreadable_store(ar_env, monkeypatch):
     old = '{"gemini":'
     ar.PROVIDER_ENV_PATH.write_text(old, encoding='utf-8')
     monkeypatch.delenv(KEY, raising=False)
-    with server.app.test_request_context(json={'key': KEY, 'value': 'test-value'}):
+    with server.app.test_request_context(headers=UI_ORIGIN, json={'key': KEY, 'value': 'test-value'}):
         response = server.app.make_response(ar.agent_provider_set_env('claude'))
     assert response.status_code == 500
     assert ar.PROVIDER_ENV_PATH.read_text(encoding='utf-8') == old
@@ -365,7 +367,7 @@ def test_provider_env_hydrates_valid_rows_and_refuses_to_overwrite_malformed_sto
     ar._hydrate_provider_env_into_os()
     assert os.environ[KEY] == 'fixture'
     assert KEY not in launch_marker.launch_env('manual')
-    with server.app.test_request_context(json={'key': KEY, 'value': 'new-fixture'}):
+    with server.app.test_request_context(headers=UI_ORIGIN, json={'key': KEY, 'value': 'new-fixture'}):
         response = server.app.make_response(ar.agent_provider_set_env('claude'))
     assert response.status_code == 500
     assert ar.PROVIDER_ENV_PATH.read_text(encoding='utf-8') == old

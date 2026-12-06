@@ -197,13 +197,19 @@ def test_a_human_is_not_blocked_by_an_unrelated_running_agent(env, url):
     assert r.status_code == 200
 
 
-def test_disconnect_and_disable_stay_open(env):
-    """Backing out of publishing needs no passcode, no Origin."""
+def test_disconnect_and_disable_require_a_dashboard_without_a_passcode(env):
     rec = _rec(env)
     rec.update(github_repo='o/r', github_sync_enabled=True)
     (env.data_dir / 'tproj.json').write_text(json.dumps(rec), encoding='utf-8')
     _dispatch_session(env)
-    assert env.client.post('/api/project/tproj/github/disconnect').status_code == 200
+    disconnect = '/api/project/tproj/github/disconnect'
+    disable = '/api/project/tproj/code-sync/disable'
+    for route in (disconnect, disable):
+        response = env.client.post(route)
+        assert (response.status_code, response.json['error']) == (403, 'human_only')
+    assert _rec(env)['github_repo'] == 'o/r'
+    assert env.ps_calls == []
+    assert env.client.post(disconnect, headers=HUMAN).status_code == 200
     assert _rec(env)['github_repo'] == ''
-    assert env.client.post('/api/project/tproj/code-sync/disable').status_code == 200
+    assert env.client.post(disable, headers=HUMAN).status_code == 200
     assert env.ps_calls == [('disable', 'tproj')]

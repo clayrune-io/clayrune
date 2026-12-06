@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Protect dashboard rules, sign-in and project imports
+
+- Saving shared or project rules, opening a host terminal for provider sign-in, signing a provider out and finishing passkey enrollment now require the dashboard passcode. Passkey enrollment keeps its existing host and registration checks.
+- Provider probes, remote provider sign-in, project memory replacement, manual GitHub and code sync, the folder picker and all update paths now refuse agent and unattended callers. Restart remains available under the standing approval.
+- Project import preview and apply require a dashboard caller and an archive under Clayrune's uploads or backup folder. Apply still requires the dashboard passcode.
+
 ## [2026-12-04] - Post a LinkedIn Company Page by hand while LinkedIn's review is pending
 
 - A Company Page waiting on LinkedIn's review can be switched to **Post by hand until LinkedIn approves** in Channels (passcode required). It then counts as ready, so a campaign that places it can start; each approved post becomes a task you post yourself. **Post through LinkedIn again** switches it back.
