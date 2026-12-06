@@ -404,6 +404,10 @@ async function runDragReschedule(browser) {
     chip = await page.$('[data-chip-version="v-testers-li"]');
   }
   chip ? ok('found the scheduled chip (v-testers-li) to drag') : fail('v-testers-li chip not found within 6 weeks of today');
+  // The When screen's attention bar (desk-v1-calendar-attention) sits above the grid, so on this
+  // 950px viewport the row can start below the modal's visible edge. A user would scroll it into
+  // view before dragging; a synthetic mouse cannot reach an off-screen drop target either.
+  await chip.scrollIntoViewIfNeeded();
   const chipBox = await chip.boundingBox();
   const cx = chipBox.x + chipBox.width / 2, cy = chipBox.y + chipBox.height / 2;
 

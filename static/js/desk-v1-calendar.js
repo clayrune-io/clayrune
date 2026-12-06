@@ -752,6 +752,7 @@
     if (!_placedVersions(st, campaign).length && !window.DeskV1CalendarTray.items(_familiesInScope(st, campaign)).length) {
       el.innerHTML = `
       <div class="desk-v1-calendar">
+        ${window.DeskV1CalendarAttention?.html(_familiesInScope(st, campaign)) || ''}
         ${_suggestedWhenBannerHTML(campaign)}
         <div class="desk-v1-cal-slot-refusal" data-slot-refusal></div>
         ${_fieldsHTML(campaign, project)}
@@ -764,6 +765,7 @@
       _bindFields(el, campaign);
       _bindToolbar(el, campaign);
       _bindSuggestedWhen(el, campaign);
+      window.DeskV1CalendarAttention?.bind(el);
       const toWhere = el.querySelector('[data-cal-to-where]');
       if (toWhere) toWhere.onclick = () => window.deskV1GotoCampaignPanel('what', { campaignId: campaign.id });
       return;
@@ -771,6 +773,7 @@
 
     el.innerHTML = `
       <div class="desk-v1-calendar">
+        ${window.DeskV1CalendarAttention?.html(_familiesInScope(st, campaign)) || ''}
         ${_suggestedWhenBannerHTML(campaign)}
         ${_fieldsHTML(campaign, project)}
         <div class="desk-v1-cal-slot-refusal" data-slot-refusal></div>
@@ -785,6 +788,8 @@
     _bindFields(el, campaign);
     _bindSuggestedWhen(el, campaign);
     _bind(el, campaign, days, rows, cells, project);
+    window.DeskV1CalendarAttention?.bind(el);
+    window.DeskV1CalendarChipActions?.decorate(el, () => _render(campaign));
   }
 
   function _bindToolbar(el, campaign) {
