@@ -61,6 +61,7 @@ from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing wr
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
 from mc import mid_turn_send as _mid_turn_send  # MC-1086: steer / queue / interrupt routing
+from mc import plan_record as _plan_record  # MC-1174: turn-end stall guard
 from mc import completion_scribe as _completion_scribe  # R38: Scribe model call runs after the project lock is released
 from mc import triggered_turns as _triggered_turns  # seed-line label for non-human turns
 from mc import reply_line_kind as _reply_line_kind
@@ -10319,6 +10320,11 @@ def _complete_agent_turn(session):
     if not _hold_notify_for_background(session):
         _maybe_notify_spawner(session, _last_reply_text(session))
     _agent_shim_completion.ack(session, owed=_spawner_notify_owed(session))
+    # MC-1174: stop check for a session that owns a plan record (inert otherwise).
+    _plan_record.on_turn_end(
+        session, agent_sessions, state.CONFIG,
+        lambda s, m: _mid_turn_send.deliver_via_followup(_delegation_app, agent_followup, s, m),
+        extra_in_flight=lambda s: _open_agent_job_count(s) + len(_bg_tasks.held_tasks(s)))
 
 
 def _log_agent_completion(session):

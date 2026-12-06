@@ -230,6 +230,12 @@ def _load_config():
         # the next tool_result boundary (Claude streams only). Default OFF until
         # reviewed; rolls are logged to data/midturn_rollover_log/.
         'midturn_rollover_enabled': False,
+        # Plan stall guard (mc/plan_record.py, MC-1174): at turn end, a session
+        # that wrote a plan record with units still `pending`, nothing in flight
+        # and no `waiting_ron` unit gets a "[Plan check]" follow-up turn (at
+        # most two while the plan stays unchanged). Inert for any session that
+        # never writes a plan. Read live; no restart.
+        'plan_stall_guard_enabled': True,
         # Per-agent skill scoping (mc/skill_scoping.py): an agent whose type
         # declares `skills` gets those + the project's own skills at full
         # description and every other installed skill name-only (still
@@ -2123,6 +2129,11 @@ app.register_blueprint(_bp_hivemind_synthesize.bp)
 from mc.blueprints import backlog_proposal_routes as _bp_backlog_proposals  # noqa: E402
 
 app.register_blueprint(_bp_backlog_proposals.bp)
+
+# MC-1174: a session's plan record, read by the turn-end stall guard.
+from mc.blueprints import plan_routes as _bp_plan  # noqa: E402
+
+app.register_blueprint(_bp_plan.bp)
 
 # Inbound shims: the two startup call sites under __main__ keep their bare
 # names. atexit.register(_hivemind_orchestrator_stop.set) stays verbatim

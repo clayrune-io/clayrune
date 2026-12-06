@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Stall guard for plans a chat owns (MC-1174)
+
+- A chat that owns a multi-unit plan can record it with `PUT /api/project/<id>/agent/<sid>/plan` (units in `pending`, `dispatched`, `done`, `waiting_ron` or `dropped`). If its turn ends with a `pending` unit, no `waiting_ron` unit and no child session still running, Clayrune sends one `[Plan check]` follow-up turn naming the pending units.
+- Two checks in a row that see an unchanged plan stop the re-prompting and mark the record `stalled`, readable from `GET` on the same route. Only the session itself may write its plan; the dashboard may read any.
+- New setting **Plan stall guard** (`plan_stall_guard_enabled`, on by default) under Settings > Agent. It does nothing for a chat that never writes a plan.
+
 ## [2026-12-04] - Post a LinkedIn Company Page by hand while LinkedIn's review is pending
 
 - A Company Page waiting on LinkedIn's review can be switched to **Post by hand until LinkedIn approves** in Channels (passcode required). It then counts as ready, so a campaign that places it can start; each approved post becomes a task you post yourself. **Post through LinkedIn again** switches it back.
