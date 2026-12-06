@@ -602,5 +602,5 @@ def test_gemini_followup_reports_actual_launch_outcome(app_env, monkeypatch, end
 ])
 def test_malformed_agent_fields_return_bad_request(app_env, route, body):
     app_env['sessions']['sample'] = {'project_id': 'p1'}
-    response = app_env['client'].post(route, json=body)
+    response = app_env['client'].post(route, json=body, headers={'Origin': 'http://localhost:5199'})
     assert response.status_code == 400

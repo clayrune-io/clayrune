@@ -181,7 +181,7 @@ def test_github_disconnect_does_not_undo_a_concurrent_edit(env):
     d.update(github_repo='o/r', github_sync_enabled=True)
     (env.data_dir / 'proj1.json').write_text(json.dumps(d), encoding='utf-8')
     race = _race(env, _writer_a(env))
-    r = env.client.post('/api/project/proj1/github/disconnect')
+    r = env.client.post('/api/project/proj1/github/disconnect', headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 200 and race.join() == []
     _a_changes_survived(env)
     assert _disk(env)['github_repo'] == ''

@@ -90,6 +90,7 @@ const providers = [
 ];
 const loginLaunchCalls = [];
 const externalRequests = [];
+const LOGIN_PASSCODE = 'smoke-dash-passcode';
 
 let serverProc, browser, exitCode = 1;
 try {
@@ -157,6 +158,8 @@ try {
     const loginLaunchMatch = path.match(/^\/api\/agent\/provider\/([^/]+)\/login-launch$/);
     if (loginLaunchMatch && req.method() === 'POST') {
       const name = loginLaunchMatch[1];
+      if (req.postDataJSON()?.passcode !== LOGIN_PASSCODE)
+        return route.fulfill({ status: 403, contentType: 'application/json', body: '{"error":"bad_passcode"}' });
       loginLaunchCalls.push(name);
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, verified: false, command: name }) });
     }
@@ -245,7 +248,13 @@ try {
       });
       fail(`could not click ${name}'s Sign in button: ${clickResult} — overlay state: ${dump}`);
     }
-    await page.waitForTimeout(80);
+    if (name === 'claude') {
+      await page.fill('input[id^="hp-new-"]', LOGIN_PASSCODE);
+      await page.getByRole('button', { name: 'Set passcode & continue' }).click();
+    }
+    await page.fill('input[id^="hp-passcode-"]', LOGIN_PASSCODE);
+    await page.locator('[data-modal-id^="__human-proof-"]').getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page.waitForSelector('input[id^="hp-passcode-"]', { state: 'detached' });
     providers.find((p) => p.name === name).auth_status = 'ok';
   }
   if (loginLaunchCalls.length !== 3 || new Set(loginLaunchCalls).size !== 3)

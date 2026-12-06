@@ -2634,6 +2634,7 @@ def system_update_progress():
 
 
 @bp.route('/api/system/update', methods=['POST'])
+@human_only('update Clayrune')
 def system_update():
     """Update the install dir to the remote tip. The Settings UI calls this
     after the user confirms. Returns the git output so the user sees what
@@ -2737,8 +2738,7 @@ def system_update():
             return jsonify({**r, 'stashed': stash_ref}), 409
         branch = resync['target']
 
-        # The reset is human-only, same checks as the stash branch above. The
-        # plain fast-forward pull stays open; only this fallback is gated.
+        # Like stashing, a hard reset also requires the dashboard passcode.
         if _is_agent_caller():
             return jsonify({
                 'error': ('re-syncing the checkout after an upstream force-push is '

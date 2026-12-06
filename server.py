@@ -3210,6 +3210,10 @@ def _redirect_unlabeled_cf_session():
     return _bp_remote.redirect_unlabeled_cf_session()
 
 
+from mc.blueprints.project_write_gates import install_project_write_gates  # noqa: E402
+install_project_write_gates(app, _bp_projects.bp.name)
+
+
 # ── System + restart + update endpoints ── extracted to
 # mc/blueprints/system_routes.py (1.6), including the update-check daemon
 # loop (started below at startup, unchanged position) and the status cache.

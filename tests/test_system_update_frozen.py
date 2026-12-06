@@ -137,7 +137,7 @@ class TestNewerBuildAvailable:
             _fake_urlopen_factory(_ASSETS, {MANIFEST_URL: manifest}),
         )
 
-        resp = frozen_app['client'].post('/api/system/update')
+        resp = frozen_app['client'].post('/api/system/update', headers={'Origin': 'http://localhost:5199'})
         assert resp.status_code == 200, resp.get_data(as_text=True)
         body = resp.get_json()
         assert body['ok'] is False
@@ -189,7 +189,7 @@ class TestGithubUnreachable:
             raise OSError('network unreachable')
         monkeypatch.setattr(sr.urllib.request, 'urlopen', _boom)
 
-        resp = frozen_app['client'].post('/api/system/update')
+        resp = frozen_app['client'].post('/api/system/update', headers={'Origin': 'http://localhost:5199'})
         assert resp.status_code == 200
         body = resp.get_json()
         assert body['ok'] is False

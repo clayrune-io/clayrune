@@ -147,6 +147,7 @@ await page.route('**/*', async (route) => {
       excludeCredentials: activeCreds().map((c) => ({ type: 'public-key', id: c.id })) } });
   }
   if (path === '/api/passkeys/register/finish') {
+    if (body().passcode !== 'smoke-dash-passcode') return json({ error: 'bad_passcode' }, 403);
     credentials.push({ id: 'BAUG', label: 'Second key', created_at: '2026-10-06T10:00:00+00:00',
       last_used_at: null, revoked_at: null });
     return json({ ok: true, credential: credentials.at(-1) });
@@ -208,7 +209,7 @@ try {
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof window.openSettings === 'function', { timeout: 20000 });
 
-  // ── 1. Add with an assertion: no passcode ───────────────────────────────
+  // ── 1. Approve the add with an assertion, then confirm the finish ────────
   credentials = [{ id: EXISTING_ID, label: 'First key', created_at: '2026-10-01T10:00:00+00:00',
     last_used_at: null, revoked_at: null }];
   reset();
@@ -217,6 +218,10 @@ try {
     'with a passkey present the panel says add/revoke need an existing passkey', 'no hint about approving with a passkey');
   await page.fill('#passkeys-label', 'Second key');
   await page.click('[data-pk-act="enroll"]');
+  await page.waitForSelector('[data-modal-id^="__human-proof-"]:has-text("Finish adding passkey")');
+  check(callsTo('POST', '/api/passkeys/register/finish').length === 0,
+    'finish waits for the dashboard passcode', 'register/finish happened before confirmation');
+  await answerPasscodeModal();
   await waitText(/Passkey added/, '"Passkey added."');
   const ao = callsTo('POST', '/api/passkeys/assert/options');
   check(ao.length === 1 && ao[0].body.purpose === 'add' && !('credential_id' in ao[0].body),
@@ -235,11 +240,12 @@ try {
     && proof.assertion.response.clientDataJSON === b64url(Buffer.from('{"type":"webauthn.get"}')),
     'register/options carried proof {ceremony_id, assertion} in the server\'s base64url shape',
     `proof wrong: ${JSON.stringify(ro)}`);
-  check(ro[0] && !('passcode' in ro[0].body) && ro[0].body.label === 'Second key' && await noPasscodeModal(),
-    'no passcode was sent and no passcode prompt opened', 'a passcode prompt or field appeared on the passkey path');
+  check(ro[0] && !('passcode' in ro[0].body) && ro[0].body.label === 'Second key',
+    'the existing passkey alone authorized register/options', 'register/options carried a passcode');
   check(callsTo('POST', '/api/passkeys/register/finish').length === 1
+    && callsTo('POST', '/api/passkeys/register/finish')[0].body.passcode === 'smoke-dash-passcode'
     && (await page.evaluate(() => window.__pk.creates.length)) === 1,
-    'create() and register/finish still ran after the assertion', 'enrolment did not finish');
+    'register/finish carried the dashboard passcode after the assertion and create()', 'enrollment did not finish with the passcode');
 
   // ── 2. Revoke with an assertion ─────────────────────────────────────────
   reset();

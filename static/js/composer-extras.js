@@ -582,13 +582,15 @@ async function loadRules(projectId) {
 async function saveProjectRules(projectId) {
   const el = document.getElementById(`rules-agent-${projectId}`);
   if (!el) return;
+  const text = el.value;
   try {
-    await fetch(API_BASE + `/api/project/${projectId}/rules`, {
+    const result = await humanProofFetch(API_BASE + `/api/project/${projectId}/rules`, {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ agent_rules: el.value })
-    });
-    if (rulesLoaded[projectId]) rulesLoaded[projectId].agent_rules = el.value;
+      body: JSON.stringify({ agent_rules: text })
+    }, { title: 'Save project rules' });
+    if (!result) return;
+    if (!result.ok) { alert(result.body.message || result.body.error || 'Failed to save rules'); return; }
+    if (rulesLoaded[projectId]) rulesLoaded[projectId].agent_rules = text;
     flashSaved(`rules-saved-agent-${projectId}`);
   } catch(e) { alert('Failed to save rules'); }
 }
@@ -596,13 +598,15 @@ async function saveProjectRules(projectId) {
 async function saveSharedRules(projectId) {
   const el = document.getElementById(`rules-shared-${projectId}`);
   if (!el) return;
+  const text = el.value;
   try {
-    await fetch(API_BASE + '/api/rules/shared', {
+    const result = await humanProofFetch(API_BASE + '/api/rules/shared', {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ shared_rules: el.value })
-    });
-    if (rulesLoaded[projectId]) rulesLoaded[projectId].shared_rules = el.value;
+      body: JSON.stringify({ shared_rules: text })
+    }, { title: 'Save shared rules' });
+    if (!result) return;
+    if (!result.ok) { alert(result.body.message || result.body.error || 'Failed to save shared rules'); return; }
+    if (rulesLoaded[projectId]) rulesLoaded[projectId].shared_rules = text;
     flashSaved(`rules-saved-shared-${projectId}`);
   } catch(e) { alert('Failed to save shared rules'); }
 }

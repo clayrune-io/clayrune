@@ -312,15 +312,17 @@ async function openSharedRulesEditor() {
 async function saveSharedRulesGlobal() {
   const el = document.getElementById('shared-rules-global');
   if (!el) return;
+  const text = el.value;
   try {
-    await fetch(API_BASE + '/api/rules/shared', {
+    const result = await humanProofFetch(API_BASE + '/api/rules/shared', {
       method: 'PUT',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ shared_rules: el.value })
-    });
+      body: JSON.stringify({ shared_rules: text })
+    }, { title: 'Save shared rules' });
+    if (!result) return;
+    if (!result.ok) { alert(result.body.message || result.body.error || 'Failed to save shared rules'); return; }
     // Update any cached shared rules in rulesLoaded
     for (const k of Object.keys(rulesLoaded)) {
-      rulesLoaded[k].shared_rules = el.value;
+      rulesLoaded[k].shared_rules = text;
     }
     flashSaved('shared-rules-global-saved');
   } catch(e) { alert('Failed to save shared rules'); }

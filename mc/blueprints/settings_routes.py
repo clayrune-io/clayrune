@@ -794,6 +794,11 @@ def delete_domain(domain_id):
 
 @bp.route('/api/list-directory', methods=['POST'])
 def list_directory():
+    from mc.human_only_gate import refuse_non_human
+
+    refusal = refuse_non_human('browse host directories')
+    if refusal is not None:
+        return refusal
     data = request.get_json() or {}
     path = (data.get('path') or '').strip()
     target = Path(path) if path else PROJECTS_BASE

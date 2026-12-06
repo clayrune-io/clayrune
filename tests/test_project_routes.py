@@ -31,6 +31,8 @@ from pathlib import Path
 
 import pytest
 
+UI_ORIGIN = {'Origin': 'http://localhost:5199'}
+
 PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
@@ -750,14 +752,14 @@ def test_github_setup_malformed_and_invalid(client):
 def test_github_sync_now_rate_limited_429(client):
     _seed(client)
     client.fake_gh.sync_result = (False, 'Rate limited, retry later')
-    assert client.post('/api/project/tproj/github/sync').status_code == 429
+    assert client.post('/api/project/tproj/github/sync', headers=UI_ORIGIN).status_code == 429
     client.fake_gh.sync_result = (False, 'boom')
-    assert client.post('/api/project/tproj/github/sync').status_code == 400
+    assert client.post('/api/project/tproj/github/sync', headers=UI_ORIGIN).status_code == 400
 
 
 def test_github_disconnect(client):
     _seed(client, github_repo='o/r', github_sync_enabled=True)
-    r = client.post('/api/project/tproj/github/disconnect')
+    r = client.post('/api/project/tproj/github/disconnect', headers=UI_ORIGIN)
     assert r.status_code == 200
     rec = json.loads((client.data_dir / 'tproj.json').read_text(encoding='utf-8'))
     assert rec['github_repo'] == '' and not rec['github_sync_enabled']
@@ -771,12 +773,12 @@ def test_code_sync_lifecycle(client):
                                json={}).status_code == 200
     assert client.get('/api/project/tproj/code-sync/status').get_json() == {
         'state': 'in-sync', 'project': 'tproj'}
-    assert client.post('/api/project/tproj/code-sync/sync').status_code == 200
+    assert client.post('/api/project/tproj/code-sync/sync', headers=UI_ORIGIN).status_code == 200
     r = client.post('/api/project/tproj/code-sync/dismiss', json={'sha': 'abc'})
     assert r.status_code == 200 and 'abc' in r.get_json()['message']
     assert client.post('/api/project/tproj/code-sync/dismiss',
                        json={}).status_code == 400
-    assert client.post('/api/project/tproj/code-sync/disable').status_code == 200
+    assert client.post('/api/project/tproj/code-sync/disable', headers=UI_ORIGIN).status_code == 200
     assert _human_project_post(client, '/api/project/nope/code-sync/enable',
                                json={}).status_code == 404
 
@@ -784,7 +786,7 @@ def test_code_sync_lifecycle(client):
 def test_code_sync_rate_limited_429(client):
     _seed(client)
     client.fake_ps.sync_result = (False, 'rate limited (60s)')
-    assert client.post('/api/project/tproj/code-sync/sync').status_code == 429
+    assert client.post('/api/project/tproj/code-sync/sync', headers=UI_ORIGIN).status_code == 429
 
 
 # ── attachments + serve-image ────────────────────────────────────────────────
@@ -1000,7 +1002,18 @@ def test_import_malformed(client):
 
 # ── rules ────────────────────────────────────────────────────────────────────
 
-def test_rules_get_put_roundtrip(client):
+@pytest.fixture
+def rules_passcode(client, monkeypatch):
+    from mc.blueprints import local_auth
+
+    passcode = 'rules-test-passcode'
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', client.tmp / 'auth.json')
+    monkeypatch.setattr(local_auth, '_LOCAL_AUTH_FAILS', {})
+    local_auth._local_auth_set_passcode(passcode)
+    return passcode
+
+
+def test_rules_get_put_roundtrip(client, rules_passcode):
     ws = client.tmp / 'rulesws'
     ws.mkdir()
     _seed(client, project_path=str(ws))
@@ -1010,31 +1023,34 @@ def test_rules_get_put_roundtrip(client):
     assert r.status_code == 200
     assert r.get_json() == {'agent_rules': '', 'shared_rules': 'shared!'}
 
-    r = client.put('/api/project/tproj/rules',
-                   json={'agent_rules': '# my rules'})
+    r = client.put('/api/project/tproj/rules', headers=UI_ORIGIN,
+                   json={'agent_rules': '# my rules', 'passcode': rules_passcode})
     assert r.status_code == 200
     assert (ws / 'AGENT_RULES.md').read_text(encoding='utf-8') == '# my rules'
     assert client.get(
         '/api/project/tproj/rules').get_json()['agent_rules'] == '# my rules'
 
 
-def test_rules_put_invalid_path_and_malformed(client):
+def test_rules_put_invalid_path_and_malformed(client, rules_passcode):
     _seed(client, project_path='')   # no path → PUT rejected
-    assert client.put('/api/project/tproj/rules',
-                      json={'agent_rules': 'x'}).status_code == 400
+    assert client.put('/api/project/tproj/rules', headers=UI_ORIGIN,
+                      json={'agent_rules': 'x', 'passcode': rules_passcode}).status_code == 400
     ws = client.tmp / 'rules2'
     ws.mkdir()
     _seed(client, pid='t2', project_path=str(ws))
-    assert client.put('/api/project/t2/rules', json={}).status_code == 400
+    assert client.put('/api/project/t2/rules', headers=UI_ORIGIN,
+                      json={'passcode': rules_passcode}).status_code == 400
     assert client.get('/api/project/nope/rules').status_code == 404
 
 
-def test_shared_rules_get_put(client):
-    r = client.put('/api/rules/shared', json={'shared_rules': 'be kind'})
+def test_shared_rules_get_put(client, rules_passcode):
+    r = client.put('/api/rules/shared', headers=UI_ORIGIN,
+                   json={'shared_rules': 'be kind', 'passcode': rules_passcode})
     assert r.status_code == 200
     assert client.get(
         '/api/rules/shared').get_json()['shared_rules'] == 'be kind'
-    assert client.put('/api/rules/shared', json={}).status_code == 400
+    assert client.put('/api/rules/shared', headers=UI_ORIGIN,
+                      json={'passcode': rules_passcode}).status_code == 400
 
 
 # ── memory editor-CRUD trio ──────────────────────────────────────────────────
@@ -1045,7 +1061,7 @@ def test_memory_get_put_append(client):
     assert r.status_code == 200
     assert r.get_json()['content'] == ''
 
-    assert client.put('/api/project/tproj/memory',
+    assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                       json={'content': 'line 1'}).status_code == 200
     assert (client.mem_dir / 'tproj.md').read_text(encoding='utf-8') == 'line 1'
 
@@ -1067,7 +1083,7 @@ def test_memory_put_refuses_over_index_cap(client, monkeypatch):
     mp = client.mem_dir / 'tproj.md'
     mp.write_text('unchanged', encoding='utf-8')
 
-    r = client.put('/api/project/tproj/memory',
+    r = client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                    json={'content': 'x' * 150})
     assert r.status_code == 413
     body = r.get_json()
@@ -1101,7 +1117,7 @@ def test_memory_put_append_still_work_under_cap(client, monkeypatch):
     _seed(client)
     from mc import state as mc_state
     monkeypatch.setitem(mc_state.CONFIG, 'index_byte_budget', 24 * 1024)
-    assert client.put('/api/project/tproj/memory',
+    assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                       json={'content': 'line 1'}).status_code == 200
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': 'line 2'}).status_code == 200
@@ -1116,7 +1132,7 @@ def test_memory_routes_refuse_nul_with_409(client):
     _seed(client)
     mp = client.mem_dir / 'tproj.md'
 
-    r = client.put('/api/project/tproj/memory', json={'content': 'a\x00b'})
+    r = client.put('/api/project/tproj/memory', headers=UI_ORIGIN, json={'content': 'a\x00b'})
     assert r.status_code == 409
     assert 'NUL' in r.get_json()['error']
     assert not mp.exists()
@@ -1134,7 +1150,7 @@ def test_memory_routes_refuse_nul_with_409(client):
     assert '2048' in r.get_json()['detail']
     assert mp.read_bytes() == zeroed          # not appended onto the NULs
     # PUT of clean content is the restore path and must still work.
-    assert client.put('/api/project/tproj/memory',
+    assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                       json={'content': 'restored'}).status_code == 200
     assert mp.read_text(encoding='utf-8') == 'restored'
 
@@ -1172,7 +1188,7 @@ def test_memory_routes_take_the_scribe_lock_and_write_atomically(
 
     monkeypatch.setattr(pr, '_atomic_write_text', _write)
 
-    assert client.put('/api/project/tproj/memory',
+    assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                       json={'content': 'line 1'}).status_code == 200
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': 'line 2'}).status_code == 200
@@ -1184,11 +1200,11 @@ def test_memory_routes_take_the_scribe_lock_and_write_atomically(
 
 def test_memory_malformed_and_404(client):
     _seed(client)
-    assert client.put('/api/project/tproj/memory', json={}).status_code == 400
+    assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN, json={}).status_code == 400
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': '  '}).status_code == 400
     assert client.get('/api/project/nope/memory').status_code == 404
-    assert client.put('/api/project/nope/memory',
+    assert client.put('/api/project/nope/memory', headers=UI_ORIGIN,
                       json={'content': 'x'}).status_code == 404
     assert client.post('/api/project/nope/memory/append',
                        json={'content': 'x'}).status_code == 404

@@ -227,8 +227,10 @@ async function claudeAuthenticate() {
   // pop-out — claude's OAuth flow needs a real TTY). User completes browser
   // sign-in there, then clicks "Re-check" here.
   try {
-    const res = await fetch(API_BASE + '/api/claude/login-launch', { method: 'POST' });
-    const data = await res.json().catch(() => ({}));
+    const res = await humanProofFetch(API_BASE + '/api/claude/login-launch', { method: 'POST' },
+                                      { title: 'Sign in to Claude' });
+    if (!res) return;
+    const data = res.body;
     if (!res.ok || !data.ok) {
       alert('Failed to launch claude: ' + (data.error || res.status));
       return;
@@ -277,8 +279,10 @@ async function authBannerRecheck() {
 // these are the user's escape hatch when the banner doesn't surface).
 async function settingsClaudeLogin() {
   try {
-    const res = await fetch(API_BASE + '/api/claude/login-launch', { method: 'POST' });
-    const data = await res.json().catch(() => ({}));
+    const res = await humanProofFetch(API_BASE + '/api/claude/login-launch', { method: 'POST' },
+                                      { title: 'Sign in to Claude' });
+    if (!res) return;
+    const data = res.body;
     if (!res.ok || !data.ok) {
       alert('Failed to launch claude: ' + (data.error || res.status));
       return;
@@ -362,8 +366,8 @@ async function settingsProviderTerminalLogin(provider, btnEl) {
   const prevLabel = btnEl ? btnEl.textContent : '';
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Starting...'; }
   try {
-    let data = await (await fetch(API_BASE + `/api/agent/${provider}/auth-login-remote`,
-                                   { method: 'POST' })).json();
+    const started = await fetch(API_BASE + `/api/agent/${provider}/auth-login-remote`, { method: 'POST' });
+    let data = await started.json();
 
     // MC-928: the CLI needs a real console (its login draws an interactive
     // TUI, e.g. gemini's account picker) — the server gave us a real-PTY
@@ -393,6 +397,10 @@ async function settingsProviderTerminalLogin(provider, btnEl) {
       alert(data.error || 'Sign-in is only available through a terminal on this install.');
       return;
     }
+    if (!started.ok) {
+      alert(data.message || data.error || 'Could not start sign-in.');
+      return;
+    }
 
     if (data.remote_capable !== false) {
       // claude et al: the CLI pipes its OAuth URL over plain stdout.
@@ -413,9 +421,10 @@ async function settingsProviderTerminalLogin(provider, btnEl) {
     // remote_capable === false: no real-PTY backend and this CLI can't pipe
     // its login over stdout either. Last resort — the host OS-window
     // terminal — with an honest report of whether we could confirm it opened.
-    const res = await fetch(API_BASE + `/api/agent/provider/${provider}/login-launch`,
-                            { method: 'POST' });
-    const launch = await res.json().catch(() => ({}));
+    const res = await humanProofFetch(API_BASE + `/api/agent/provider/${provider}/login-launch`,
+                                      { method: 'POST' }, { title: `Sign in to ${provider}` });
+    if (!res) return;
+    const launch = res.body;
     if (!res.ok || !launch.ok) {
       alert('Failed to launch terminal: ' + (launch.error || res.status));
       return;

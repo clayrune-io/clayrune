@@ -113,6 +113,7 @@ await page.route('**/*', async (route) => {
 
   if (path === '/api/passkeys/register/finish' && method === 'POST') {
     const body = JSON.parse(req.postData() || '{}');
+    if (body.passcode !== 'smoke-dash-passcode') return json({ error: 'bad_passcode' }, 403);
     finishBodies.push(body);
     credentials.push({ id: body.credential.id, label: optionsBodies.at(-1).label || 'Passkey 2026-10-04',
       rp_id: 'localhost', created_at: '2026-10-04T10:00:00+00:00', last_used_at: null, revoked_at: null,
@@ -174,6 +175,9 @@ try {
   await page.fill('#passkeys-label', 'Smoke laptop');
   await page.click('[data-pk-act="enroll"]');
   await answerPasscodeModal();
+  await page.waitForSelector('[data-modal-id^="__human-proof-"]:has-text("Finish adding passkey")');
+  if (finishBodies.length) fail('finish was sent before passcode confirmation');
+  await answerPasscodeModal();
   await page.waitForFunction(() => /Passkey added/.test(document.getElementById('passkeys-host')?.textContent || ''),
     { timeout: 10000 });
   ok('enroll: panel reports "Passkey added."');
@@ -184,6 +188,8 @@ try {
   const fin = finishBodies[0];
   if (!fin) fail('finish route was never called');
   else {
+    (fin.passcode === 'smoke-dash-passcode') ? ok('finish carries the retyped passcode')
+      : fail('finish did not carry the dashboard passcode');
     const cred = fin.credential;
     const client = JSON.parse(Buffer.from(cred.response.clientDataJSON, 'base64url').toString('utf8'));
     (fin.ceremony_id === pendingCeremony.id) ? ok('finish carries the ceremony id from options') : fail('ceremony id mismatch');

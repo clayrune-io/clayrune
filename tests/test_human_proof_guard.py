@@ -531,12 +531,15 @@ def test_distiller_promote_correct_passcode_succeeds(distiller_client, monkeypat
 # ── backup restore/import/rollback (3): mc/blueprints/backup_routes.py ────
 
 @pytest.fixture()
-def backup_client(monkeypatch):
+def backup_client(monkeypatch, tmp_path):
     from mc import backup as _backup
     from mc.blueprints import backup_routes
     monkeypatch.setattr(_backup, 'restore_backup', lambda path, categories=None: {'restored_categories': ['x']})
     monkeypatch.setattr(_backup, 'import_project', lambda path, **kw: {'status': 'ok'})
     monkeypatch.setattr(_backup, 'rollback', lambda pid, sid, **kw: {'restored': True})
+    monkeypatch.setattr(_backup, '_paths', lambda: {
+        'uploads_dir': tmp_path, 'backup_dir': tmp_path, 'incoming_dir': tmp_path,
+    })
     app = Flask(__name__)
     app.register_blueprint(backup_routes.bp)
     return app.test_client()
@@ -564,7 +567,9 @@ def test_backup_route_wrong_passcode_refused(backup_client, monkeypatch, method,
 
 
 @pytest.mark.parametrize('method,path,body', BACKUP_ROUTES)
-def test_backup_route_correct_passcode_succeeds(backup_client, monkeypatch, method, path, body):
+def test_backup_route_correct_passcode_succeeds(backup_client, monkeypatch, tmp_path, method, path, body):
     _set_passcode(monkeypatch)
+    if path == '/api/backup/import':
+        body = {**body, 'path': str(tmp_path / 'fake-import.zip')}
     resp = getattr(backup_client, method)(path, json={**body, 'passcode': PASSCODE}, headers=UI_HEADERS)
     assert resp.status_code == 200, resp.get_data(as_text=True)

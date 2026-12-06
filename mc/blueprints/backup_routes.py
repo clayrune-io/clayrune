@@ -106,6 +106,7 @@ Rollback is the only Phase 3a write into project state, so it follows
 restore/import's attended-only rule — except `dry_run:true`, which never
 writes and is safe for a steward cycle to request as a preview.
 """
+import os
 import threading
 import time
 import uuid
@@ -119,10 +120,11 @@ from mc import memory_snapshot as _memory_snapshot
 from mc import off_record_repair as _off_record_repair  # a restore never puts a forgotten chat back
 from mc import obs
 from mc import state as _state
+from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.core import _log
+from mc.human_only_gate import human_only
 from mc.state import agent_sessions
 from mc.unattended import is_unattended_caller
-from mc.blueprints.secrets_routes import _require_human_passcode
 
 bp = Blueprint('backup_routes', __name__)
 
@@ -625,26 +627,40 @@ def api_backup_export_project(project_id):
 
 
 @bp.route('/api/backup/import', methods=['POST'])
+@human_only('import a project archive')
 def api_backup_import():
-    if _is_unattended():
-        return jsonify({'error': 'import is attended-only — refused for this trigger type'}), 403
     data = request.get_json(silent=True) or {}
-    path = data.get('path')
-    if not path:
+    raw_path = data.get('path') if isinstance(data, dict) else None
+    if not isinstance(raw_path, str) or not raw_path.strip():
         return jsonify({'error': 'path is required'}), 400
-    try:
-        if not data.get('apply'):
-            # Preview/dry-run never mutates anything — same posture as
-            # secrets/import-authenticator's preview half. The passcode gate
-            # below only guards the path that actually applies the import.
-            report = _backup.import_dry_run(Path(path))
-            return jsonify(report)
+    apply = bool(data.get('apply'))
+    if apply:
         refusal = _require_human_passcode(data)
         if refusal is not None:
             return refusal
+    outside = {'error': 'archive_path_not_allowed',
+               'message': 'Choose an archive in the Clayrune uploads or backup folder.'}
+    try:
+        path = Path(os.path.abspath(raw_path))
+        paths = _backup._paths()
+        roots = [Path(os.path.abspath(paths[key]))
+                 for key in ('uploads_dir', 'backup_dir', 'incoming_dir')]
+        candidates = [root for root in roots if root in path.parents]
+        if not candidates:
+            return jsonify(outside), 400
+        path = path.resolve()
+        if not any(root.resolve() in path.parents for root in candidates):
+            return jsonify(outside), 400
+    except (OSError, RuntimeError, ValueError):
+        return jsonify({'error': 'invalid_archive_path',
+                        'message': 'Enter a valid archive path.'}), 400
+    try:
+        if not apply:
+            report = _backup.import_dry_run(path)
+            return jsonify(report)
         with _memory_snapshot.restoring('project import'):
             report = _backup.import_project(
-                Path(path),
+                path,
                 project_resolution=data.get('project_resolution', 'skip'),
                 schedule_resolution=data.get('schedule_resolution', 'skip'),
                 new_project_path=data.get('new_project_path'),

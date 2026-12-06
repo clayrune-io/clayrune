@@ -256,7 +256,7 @@ def test_update_returns_before_pip_finishes(lab, endpoint):
     runner._gate = gate = threading.Event()
     _publish(lab, 'requirements.txt', 'psutil>=5.9.0\n')
     try:
-        resp = client.post('/api/system/update')
+        resp = client.post('/api/system/update', headers={'Origin': 'http://localhost:5199'})
         body = resp.get_json()
         assert resp.status_code == 200 and body['ok'] is True
         assert body['requirements']['status'] == ur.RUNNING   # response came back mid-install
@@ -273,7 +273,7 @@ def test_pip_failure_keeps_the_pull_and_shows_on_the_status_route(lab, endpoint)
     runner._rc, runner._err = 1, 'ERROR: could not install'
     _publish(lab, 'requirements.txt', 'psutil>=5.9.0\n')
     tip = _sha(lab['upstream'], 'master')
-    resp = client.post('/api/system/update')
+    resp = client.post('/api/system/update', headers={'Origin': 'http://localhost:5199'})
     assert resp.status_code == 200 and resp.get_json()['ok'] is True
     ur.wait_for_sync(10)
     assert _sha(lab['checkout']) == tip                       # pull not undone

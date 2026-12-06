@@ -76,6 +76,8 @@ def browser(app, addr='127.0.0.1'):
 
 
 def call(c, method, path, body=None, headers=GOOD, base_url=HOST_URL):
+    if path == FINISH and isinstance(body, dict):
+        body = {'passcode': PASSCODE, **body}
     return getattr(c, method)(path, json=body, headers=headers, base_url=base_url)
 
 

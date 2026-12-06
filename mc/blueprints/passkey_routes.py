@@ -50,6 +50,7 @@ import secrets
 from flask import Blueprint, jsonify, request
 
 from mc.blueprints.secrets_routes import _require_human_passcode
+from mc.human_only_gate import refuse_non_human
 from mc.core import _log
 from mc.passkeys import assertion, audit, ceremony, host_check, recovery, store
 from mc.passkeys.challenges import (
@@ -251,7 +252,8 @@ def _ceremony_refusal(e: CeremonyError):
 
 @bp.route('/api/passkeys/register/finish', methods=['POST'])
 def register_finish():
-    refusal = _host_refusal() or _library_refusal()
+    refusal = (_host_refusal() or refuse_non_human('finish enrolling a passkey')
+               or _library_refusal())
     if refusal is not None:
         return refusal
     if request.content_length is not None and request.content_length > _MAX_BODY:
@@ -261,6 +263,9 @@ def register_finish():
     credential = data.get('credential')
     if not isinstance(ceremony_id, str) or not isinstance(credential, dict):
         return _err(400, 'bad_request', 'ceremony_id and credential are required')
+    refusal = _require_human_passcode(data)
+    if refusal is not None:
+        return refusal
     try:
         c = CEREMONIES.consume(ceremony_id, kind='registration',
                                session_nonce=request.cookies.get(_COOKIE, ''))

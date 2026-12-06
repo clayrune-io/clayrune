@@ -9,7 +9,7 @@ that guards it, and this file keeps that table equal to the route table.
 What is checked:
   1. the table equals the route table (a route with no row fails, a row with no route fails);
   2. every row has a known gate and non-empty evidence; UNDECIDED rows say what they change;
-  3. UNDECIDED rows are counted against UNDECIDED_CEILING;
+  3. the only UNDECIDED row is the project edit deferred to P55;
   4. every 'passcode' and 'human_only' row is probed live (see below).
 
 Nothing here changes a gate. 'open' and 'unattended_refused' rows are NEVER
@@ -49,11 +49,7 @@ from route_gate_matrix_data import ROWS  # noqa: E402
 GATES = {'passcode', 'human_only', 'unattended_refused', 'open'}
 UNDECIDED = 'UNDECIDED'
 
-# Rows whose evidence is the literal UNDECIDED, counted today. It may only go
-# DOWN: resolve a row by finding or deciding its reason and lowering this in the
-# same edit. A new route that lands as UNDECIDED fails the count until someone
-# raises it here, in plain sight of the reviewer.
-UNDECIDED_CEILING = 140
+DEFERRED = {('POST', '/api/project/<project_id>'): 'deferred: P55 in flight'}
 
 # Rows that cannot be probed live, each with the reason. (method, rule) -> reason.
 LIVE_EXCLUDED = {
@@ -61,8 +57,6 @@ LIVE_EXCLUDED = {
         'answers 404 not_found before the gate: the route is off unless the agent-mail feature flag is on, and the flag is live state',
     ('POST', '/api/backup/export-project/<project_id>'):
         'answers 400 "no registered project": the project lookup runs before the gate; a registered project would reach the export',
-    ('POST', '/api/backup/import'):
-        'answers 400/404 on the path (required, then opened) before the gate; a real path would reach the import',
     ('POST', '/api/browser/agent-read/requests/<rid>/decision'):
         'answers 400/404 on the decision value and an unknown request id before the gate; a live request id would reach the grant',
     ('PUT', '/api/browser/profiles/<name>/agent-operate'):
@@ -125,13 +119,20 @@ LIVE_EXCLUDED = {
 # 'attributed_agent' simulates a managed process match at caller attribution.
 # 'error' is the expected refusal code. Bodies carry no valid passcode or proof.
 PROBE_OVERRIDES = {
+    ('POST', '/api/backup/import'): {'json': {'path': 'probe.crbackup', 'apply': True}},
     ('POST', '/api/browser/dialog'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/file-chooser'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/selection'): {'attributed_agent': True, 'error': 'human_only'},
+    ('POST', '/api/browser/tab'): {'attributed_agent': True, 'error': 'human_only'},
     # A body that passes the route's own validation, so the request reaches the gate.
     ('POST', '/api/browser/profiles/<name>/session-grants'): {
         'json': {'agent_session_id': 'probe', 'hosts': ['93.184.216.34']}},
     ('POST', '/api/local-auth/set'): {'json': {'passcode': 'a-new-probe-passcode'}, 'error': 'bad_current_passcode'},
+    ('POST', '/api/passkeys/register/finish'): {
+        'base_url': 'http://localhost:5199',
+        'json': {'ceremony_id': 'probe', 'credential': {}},
+    },
 }
 
 PROBE_PASSCODE = 'route-gate-matrix-1234'
@@ -175,11 +176,9 @@ def test_every_row_has_a_known_gate_and_evidence():
             assert not changes.strip(), f'{where}: only an UNDECIDED row carries a changes note'
 
 
-def test_undecided_rows_stay_under_the_ceiling():
-    undecided = sorted((m, r) for m, r, _g, e, _c in ROWS if e == UNDECIDED)
-    assert len(undecided) <= UNDECIDED_CEILING, (
-        f'{len(undecided)} UNDECIDED rows, ceiling is {UNDECIDED_CEILING}. A new route '
-        f'must be classified from its view, not parked as UNDECIDED. The ceiling only goes down.')
+def test_only_named_deferrals_can_be_undecided():
+    undecided = {(m, r): changes for m, r, _g, e, changes in ROWS if e == UNDECIDED}
+    assert undecided == DEFERRED
 
 
 # ── live probe: passcode and human_only rows only ────────────────────────────
@@ -245,6 +244,10 @@ def test_gated_row_refuses_without_proof(armed, monkeypatch, method, rule, gate)
     client, acted = armed
     headers = {'Origin': BROWSER_ORIGIN} if gate == 'passcode' else {}
     ov = PROBE_OVERRIDES.get((method, rule), {})
+    if rule == '/api/passkeys/register/finish':
+        from mc.blueprints import passkey_routes
+        monkeypatch.setattr(passkey_routes, '_PORT', 5199)
+        monkeypatch.setattr(passkey_routes, '_library_refusal', lambda: None)
     if ov.get('attributed_agent'):
         from mc import caller_attribution
         match = caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'route-matrix-agent')

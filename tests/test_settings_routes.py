@@ -500,7 +500,7 @@ def test_list_directory_happy(ctx, tmp_path):
     (root / 'one').mkdir()
     (root / 'two').mkdir()
     (root / '.dot').mkdir()
-    resp = ctx.client.post('/api/list-directory', json={'path': str(root)})
+    resp = ctx.client.post('/api/list-directory', headers={'Origin': 'http://localhost:5199'}, json={'path': str(root)})
     assert resp.status_code == 200
     body = resp.get_json()
     assert set(body['dirs']) == {'one', 'two'}
@@ -510,13 +510,13 @@ def test_list_directory_happy(ctx, tmp_path):
 def test_list_directory_not_a_dir_400(ctx, tmp_path):
     f = tmp_path / 'ld_file'
     f.write_text('x', encoding='utf-8')
-    resp = ctx.client.post('/api/list-directory', json={'path': str(f)})
+    resp = ctx.client.post('/api/list-directory', headers={'Origin': 'http://localhost:5199'}, json={'path': str(f)})
     assert resp.status_code == 400
 
 
 def test_list_directory_defaults_to_projects_base(ctx):
     (ctx.projects_base / 'seeded').mkdir()
-    resp = ctx.client.post('/api/list-directory', json={})
+    resp = ctx.client.post('/api/list-directory', headers={'Origin': 'http://localhost:5199'}, json={})
     assert resp.status_code == 200
     body = resp.get_json()
     assert 'seeded' in body['dirs']

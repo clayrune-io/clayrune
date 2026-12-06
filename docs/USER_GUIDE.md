@@ -1203,6 +1203,9 @@ default provider for new work, and each provider's model and effort defaults
 inside that vendor's connection card. Each provider uses its own catalog and supported effort
 levels. A runtime that manages its own model has no inactive model picker.
 
+If **Sign in** needs to open a terminal window on the host, confirm with the
+dashboard passcode before the window opens.
+
 Vendor preferences are drafts until **Save changes**. Change several models,
 efforts, the default provider, CLI auto-update or Providers advanced toggles;
 the pinned Save/Cancel bar counts the pending fields. Saving the entire batch
@@ -1551,9 +1554,25 @@ markers Claydo emits.
 ### Set up Shared Rules
 
 1. Sidebar → **Shared Rules**.
-2. Edit `SHARED_RULES.md`. Saves on blur.
+2. Edit the rules, click **Save** and confirm with the dashboard passcode.
+
+The Rules editor in a project uses the same confirmation for both project and shared rules.
 
 > *Marker*: `[clayrune:goto view="shared-rules"]`
+
+### Import a project archive
+
+Open **Backup & Restore > Import project**. Choose a local archive or enter the
+path of an archive in Clayrune's uploads or backup folder. Click **Check for
+collisions** and review the result. Applying the import requires the dashboard
+passcode.
+
+### Add a passkey
+
+Open **Settings > Connectivity > Passkeys** from the dashboard on the host.
+Adding your first passkey starts with the dashboard passcode. For another
+passkey, approve the request with one you already have. After the browser
+creates the passkey, confirm with the dashboard passcode to save it.
 
 ### Restart the server (from any device)
 

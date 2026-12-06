@@ -331,7 +331,7 @@ def test_a_restore_that_raises_still_clears_the_mark(env):
 # mark for exactly as long as the write runs; a dry run does not take it.
 
 @pytest.fixture
-def backup_client(env, monkeypatch):
+def backup_client(env, monkeypatch, tmp_path):
     from mc.blueprints import backup_routes
     seen: list[tuple[str, bool]] = []
 
@@ -347,13 +347,16 @@ def backup_client(env, monkeypatch):
     monkeypatch.setattr(backup_routes._backup, 'rollback', stub('rollback', {}))
     app = Flask(__name__)
     app.register_blueprint(backup_routes.bp)
-    return app.test_client(), seen
+    roots = {key: tmp_path for key in ('uploads_dir', 'backup_dir', 'incoming_dir')}
+    monkeypatch.setattr(backup_routes._backup, '_paths', lambda: roots)
+    return app.test_client(), seen, tmp_path / 'x.crbackup'
 
 
 def test_restore_import_and_rollback_routes_hold_the_mark(backup_client):
-    client, seen = backup_client
+    client, seen, archive = backup_client
     assert client.post('/api/backup/restore', json={'path': 'x.crbackup'}).status_code == 200
-    assert client.post('/api/backup/import', json={'path': 'x.crbackup', 'apply': True}).status_code == 200
+    assert client.post('/api/backup/import', headers={'Origin': 'http://localhost:5199'},
+                       json={'path': str(archive), 'apply': True}).status_code == 200
     assert client.post('/api/backup/rollback/alpha/snap1', json={}).status_code == 200
     assert client.post('/api/backup/rollback/alpha/snap1', json={'dry_run': True}).status_code == 200
     assert seen == [('restore', True), ('import', True), ('rollback', True), ('rollback:dry', False)]
@@ -362,7 +365,7 @@ def test_restore_import_and_rollback_routes_hold_the_mark(backup_client):
 
 def test_a_route_restore_that_fails_clears_the_mark(backup_client, monkeypatch):
     from mc.blueprints import backup_routes
-    client, _seen = backup_client
+    client, _seen, _archive = backup_client
 
     def boom(*a, **kw):
         raise backup_routes._backup.BackupError('bad archive')

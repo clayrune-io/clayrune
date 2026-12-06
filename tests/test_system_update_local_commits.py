@@ -125,15 +125,15 @@ class TestLocalCommitsAreNeverReset:
         assert _sha(co) == tip
         assert (co / 'mine.txt').exists()
 
-    def test_refusal_is_the_same_for_an_agent_caller(self, client, lab):
-        """The safety refusal comes before the human check: an agent gets the
-        409 too, and nothing is reset."""
+    def test_agent_is_refused_before_resync_checks(self, client, lab):
+        """An agent is refused before the checkout is inspected."""
         co = lab['checkout']
         _commit(co, 'mine.txt')
         tip = _sha(co)
         push_upstream_commit(lab)
         resp = client.post('/api/system/update')  # no Origin
-        assert resp.status_code == 409
+        assert resp.status_code == 403
+        assert resp.json['error'] == 'human_only'
         assert _sha(co) == tip
 
     def test_force_push_with_local_commit_is_refused(self, client, lab):
@@ -155,7 +155,7 @@ class TestResyncIsHumanOnly:
         force_push_rewrite(lab)
         resp = client.post('/api/system/update')  # no Origin = bare HTTP call
         assert resp.status_code == 403, resp.get_data(as_text=True)
-        assert 'human-only' in resp.get_json()['error']
+        assert resp.get_json()['error'] == 'human_only'
         assert _sha(co) == tip
         assert passcode_calls == []
 
@@ -204,9 +204,9 @@ class TestResyncIsHumanOnly:
 
 
 class TestPlainPullUnchanged:
-    def test_agent_can_still_fast_forward(self, client, lab):
+    def test_dashboard_can_fast_forward_without_passcode(self, client, lab):
         push_upstream_commit(lab)
-        resp = client.post('/api/system/update')  # no Origin, no passcode
+        resp = client.post('/api/system/update', headers=UI)  # no passcode
         assert resp.status_code == 200
         assert resp.get_json()['resynced'] is False
         assert (lab['checkout'] / 'feature.md').exists()
@@ -216,7 +216,7 @@ class TestPlainPullUnchanged:
         co = lab['checkout']
         _commit(co, 'mine.txt')
         tip = _sha(co)
-        resp = client.post('/api/system/update')
+        resp = client.post('/api/system/update', headers=UI)
         assert resp.status_code == 200
         assert resp.get_json()['resynced'] is False
         assert _sha(co) == tip

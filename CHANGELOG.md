@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Protect dashboard rules, sign-in and project imports
+
+- Saving shared or project rules, opening a host terminal for provider sign-in, signing a provider out and finishing passkey enrollment now require the dashboard passcode. Passkey enrollment keeps its existing host and registration checks.
+- Provider probes, remote provider sign-in, project memory replacement, manual GitHub and code sync, the folder picker and all update paths now refuse agent and unattended callers. Restart remains available under the standing approval.
+- Project import preview and apply require a dashboard caller and an archive under Clayrune's uploads or backup folder. Apply still requires the dashboard passcode.
+
 ## [2026-12-06] - Stall guard for plans a chat owns (MC-1174)
 
 - A chat that owns a multi-unit plan can record it with `PUT /api/project/<id>/agent/<sid>/plan` (units in `pending`, `dispatched`, `done`, `waiting_ron` or `dropped`). If its turn ends with a `pending` unit, no `waiting_ron` unit and no child session still running, Clayrune sends one `[Plan check]` follow-up turn naming the pending units.

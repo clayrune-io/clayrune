@@ -46,9 +46,9 @@ function passkeysSettingsHTML() {
     <div class="settings-section" id="passkeys-section">
       <div class="settings-section-title">Passkeys</div>
       <div class="settings-hint" style="margin-bottom:10px;line-height:1.45">
-        Register a passkey from this computer's own browser. Once you have one, adding or
-        revoking a passkey asks for a passkey; every other human-only action still asks
-        for your dashboard passcode.
+        Register a passkey from this computer's own browser. Finishing enrollment requires
+        the dashboard passcode. Once you have a passkey, authorize additional enrollments
+        and revocations with an existing passkey.
       </div>
       <div id="passkeys-host"><div class="settings-hint">Loading…</div></div>
     </div>`;
@@ -172,8 +172,12 @@ async function _pkEnroll() {
       : 'The browser could not create a passkey: ' + ((e && e.message) || e);
     return;
   }
-  const fin = await _pkJson('POST', '/api/passkeys/register/finish',
-    { ceremony_id: started.body.ceremony_id, credential: W.creationJSON(cred) });
+  const fin = await window.humanProofFetch(API_BASE + '/api/passkeys/register/finish',
+    { method: 'POST', body: JSON.stringify({
+      ceremony_id: started.body.ceremony_id, credential: W.creationJSON(cred),
+    }) },
+    { title: 'Finish adding passkey', description: 'Enter your dashboard passcode to save this passkey.' });
+  if (!fin) return;
   _pkMsg = fin.ok ? 'Passkey added.' : 'The server refused the passkey: ' + _pkWhy(fin);
 }
 
