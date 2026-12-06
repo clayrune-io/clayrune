@@ -467,7 +467,12 @@
 
   // ── video body ─────────────────────────────────────────────────────────
   function _videoBodyHTML(family, version) {
-    const rendered = family.render && family.render.status === 'ready' && family.render.revision === version.revision;
+    const rendered = window.DeskV1ReviewVideo.ready(family, version);
+    const filmHTML = window.DeskV1ReviewVideo.bodyHTML(family, version, _channel(version.channelId));
+    if (filmHTML) return `<div class="desk-v1-review-video">
+      <h1 class="desk-v1-review-title">${esc(family.title)}</h1>
+      ${filmHTML}
+    </div>`;
     return `<div class="desk-v1-review-video">
       <h1 class="desk-v1-review-title">${esc(family.title)}</h1>
       ${_videoPlaceholderHTML(family.title, version.format || '16:9', family.render ? family.render.revision : version.revision, {})}
@@ -488,7 +493,7 @@
   // ── right rail ─────────────────────────────────────────────────────────
   function _railHTML(family, version, channel, detail, isVideo) {
     const hasSchedule = _hasFutureSchedule(detail);
-    const rendered = !isVideo || (family.render && family.render.status === 'ready' && family.render.revision === version.revision);
+    const rendered = !isVideo || window.DeskV1ReviewVideo.ready(family, version);
     const blockedClaim = (detail.claims || []).map((c) => _st.claims[c.id]).find((s) => s && _claimBlocks(s.status));
     const info = _primaryInfo(channel, hasSchedule, blockedClaim, detail.claims, isVideo, rendered, version, detail);
 
@@ -1163,8 +1168,8 @@
     if (existing) { existing.remove(); return; }
     const blockedClaim = (detail.claims || []).map((c) => _st.claims[c.id]).find((s) => s && _claimBlocks(s.status));
     const held = channel && channel.health === 'held';
-    const rendered = !isVideo || (family.render && family.render.status === 'ready' && family.render.revision === version.revision);
-    const manual = _byHand(channel);
+    const rendered = !isVideo || window.DeskV1ReviewVideo.ready(family, version);
+    const manual =_byHand(channel);
     const liveReason = _live() ? (!channel ? 'The account is not in the workspace'
       : (channel.publish && !channel.publish.ready ? `${channel.label || channel.identity} cannot publish: ${channel.publish.reason || 'not connected'}`
         : (version.state === 'unknown_outcome' ? 'This may already be live: check the account first' : ''))) : '';
