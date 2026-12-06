@@ -62,3 +62,19 @@ Exit `0` = grid rendered; exit `1` = boot failed (with diagnosis printed).
   leave it aborted — that's the faithful "degrades gracefully" path.
 - `fixtures/projects.json` mirrors the real project-object shape. If the
   renderer starts requiring a new field, add it here.
+
+## Screenshots: scratch by default, docs only on purpose
+
+Smokes that used to write documentation screens straight into tracked files
+(`docs/desk_v1/screens`, `docs/screenshots`) now take their directory from
+`_screens.mjs` (`screensDir(REPO_ROOT, 'docs/desk_v1/screens')`). PNG output is
+not byte-stable, so an ordinary run used to leave tracked images modified.
+
+- Default: `_scratch/smoke-screens/<path below docs/>` (gitignored).
+- `SMOKE_UPDATE_DOC_SCREENS=1`: write to the tracked `docs/` path. Use it only
+  when you are deliberately regenerating documentation screens, then commit
+  the images on purpose.
+- A smoke's own override (`CREDS_SHOT_DIR`, `SMOKE_SCREENSHOT_DIR`) still wins.
+
+A new smoke that documents a screen should call `screensDir`, not `resolve` a
+`docs/` path itself.

@@ -613,7 +613,7 @@ def pytest_sessionfinish(session, exitstatus):
         session.exitstatus = 1
         print("\nreal model CLI launch attempted after test teardown:\n  "
               + "\n  ".join(_REAL_CLI_ATTEMPTS))
-    if _live_guard.VIOLATIONS or _live_guard.READS:
+    if _live_guard.VIOLATIONS or _live_guard.READS or _live_guard.VENDOR_WRITES:
         _live_guard.dump()
         if _live_guard.VIOLATIONS and session.exitstatus == 0:
             session.exitstatus = 1

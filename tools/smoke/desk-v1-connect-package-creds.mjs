@@ -20,6 +20,7 @@
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { execFileSync } from 'node:child_process';
 import { chromium } from 'playwright';
 import { loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
@@ -29,7 +30,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
 const ORIGIN = 'http://mc.smoke.test';
-const SHOT_DIR = process.env.CREDS_SHOT_DIR || resolve(REPO_ROOT, 'docs', 'desk_v1', 'screens');
+const SHOT_DIR = screensDir(REPO_ROOT, 'docs/desk_v1/screens', process.env.CREDS_SHOT_DIR);
 mkdirSync(SHOT_DIR, { recursive: true });
 const STATIC = loadStaticJsCss(REPO_ROOT);
 

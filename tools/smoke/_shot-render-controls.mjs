@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { loadFixtures, workspaceFromFixtures, installDemoFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss } from './_static.mjs';
@@ -100,7 +101,7 @@ async function newPage(browser, { srv, viewport }) {
 }
 
 const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8000 });
-const OUT = resolve(REPO_ROOT, 'docs', 'desk_v1', 'screens');
+const OUT = screensDir(REPO_ROOT, 'docs/desk_v1/screens');
 const SIZES = [[1440, 900], [390, 844]];
 
 // The defect, measured: for each card, every pair of its visible controls/text blocks must not intersect,

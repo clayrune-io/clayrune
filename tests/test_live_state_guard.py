@@ -35,8 +35,10 @@ def _drop_expected_violations():
     `_no_live_state_writes`, which would otherwise fail every test here.
     """
     before = len(guard.VIOLATIONS)
+    vendor_before = len(guard.VENDOR_WRITES)
     yield
     del guard.VIOLATIONS[before:]
+    del guard.VENDOR_WRITES[vendor_before:]
 
 
 @enforcing
@@ -118,6 +120,54 @@ def test_no_probe_file_was_ever_created():
         assert not (LIVE_DATA / name).exists()
     assert not (LIVE_DATA / "projects" / "mc965_probe.json").exists()
     assert not (Path.home() / ".clayrune" / "mc965_probe.txt").exists()
+
+
+# ── vendor homes (MC-1179 T8-7) ──────────────────────────────────────────────
+# Probe paths sit under a directory that does not exist, so even in report mode
+# (where the write is allowed through) the real open fails with
+# FileNotFoundError and nothing is ever created in a real vendor home.
+
+def _vendor_probe(vendor_dir: str) -> Path:
+    return Path.home() / vendor_dir / "mc1179_nodir" / "probe.txt"
+
+
+@pytest.mark.skipif(guard._MODE == "off", reason="guard is off")
+@pytest.mark.skipif(guard._VENDOR_HOME_ENFORCE, reason="vendor homes are in enforce mode")
+@pytest.mark.parametrize("vendor_dir", [".claude", ".codex", ".gemini", ".qwen"])
+def test_vendor_home_write_is_recorded_not_failed_in_report_mode(vendor_dir):
+    before = len(guard.VENDOR_WRITES)
+    with pytest.raises(FileNotFoundError):       # the real open ran; the guard did not raise
+        open(_vendor_probe(vendor_dir), "w")
+    assert len(guard.VENDOR_WRITES) == before + 1
+    assert "mc1179_nodir" in guard.VENDOR_WRITES[-1]
+    assert not any("mc1179_nodir" in v for v in guard.VIOLATIONS)
+
+
+@enforcing
+@pytest.mark.parametrize("vendor_dir", [".claude", ".codex", ".gemini", ".qwen"])
+def test_vendor_home_write_fails_once_the_switch_is_flipped(monkeypatch, vendor_dir):
+    monkeypatch.setattr(guard, "_VENDOR_HOME_ENFORCE", True)
+    with pytest.raises(guard.LiveStateWriteBlocked):
+        open(_vendor_probe(vendor_dir), "w")
+    assert any("mc1179_nodir" in v for v in guard.VIOLATIONS)
+
+
+@pytest.mark.skipif(guard._MODE == "off", reason="guard is off")
+def test_vendor_home_reads_are_never_recorded():
+    before = (len(guard.VENDOR_WRITES), len(guard.VIOLATIONS))
+    with pytest.raises(FileNotFoundError):
+        open(_vendor_probe(".codex"), "r")
+    assert (len(guard.VENDOR_WRITES), len(guard.VIOLATIONS)) == before
+
+
+def test_vendor_table_covers_every_registered_runtime():
+    """A new runtime must declare its home dir (or `()` for none) here."""
+    from mc import agent_runtime
+    registered = {r.name for r in agent_runtime.available_runtimes()}
+    assert registered == set(guard.VENDOR_HOMES), (
+        "tests/live_state_guard.py VENDOR_HOMES is out of step with "
+        f"mc.agent_runtime: only in registry {sorted(registered - set(guard.VENDOR_HOMES))}, "
+        f"only in table {sorted(set(guard.VENDOR_HOMES) - registered)}")
 
 
 # ── the session must be bound to a throwaway root, not the operator's ────────

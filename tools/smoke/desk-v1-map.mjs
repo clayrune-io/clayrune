@@ -49,6 +49,7 @@
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
@@ -59,7 +60,7 @@ const REPO_ROOT = resolve(__dirname, '..', '..');
 const JS_DIR = resolve(REPO_ROOT, 'static', 'js');
 const CSS_DIR = resolve(REPO_ROOT, 'static', 'css');
 const ASSETS_DIR = resolve(REPO_ROOT, 'assets');
-const SHOT_DIR = resolve(REPO_ROOT, 'docs', 'desk_v1', 'screens');
+const SHOT_DIR = screensDir(REPO_ROOT, 'docs/desk_v1/screens');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
 let ORIGIN;
 // Run the complete flow at either requested width, not just the stepper checks.

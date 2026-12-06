@@ -24,6 +24,16 @@ MODES (env `MC_LIVE_STATE_GUARD`)
 
 `MC_LIVE_STATE_ALLOW` is a `;`-separated list of absolute paths a run may
 write anyway (the MC_LIVE_AUTH_TESTS / MC_LIVE_CLI_TESTS precedent).
+
+VENDOR HOMES (MC-1179 T8-7)
+  The model CLIs keep memory files, installed skills and settings under their
+  own home dirs (Claude, Codex, Gemini, Qwen, ...). They are guarded roots
+  too, but in REPORT mode by default: a write is recorded in `VENDOR_WRITES`
+  and printed at session end, and the test still passes. One switch flips it:
+  `MC_VENDOR_HOME_GUARD=enforce` (or `_VENDOR_HOME_ENFORCE = True`), after
+  which a vendor-home write raises and fails the test like any live root.
+  `VENDOR_HOMES` is the per-runtime table; a test pins it to
+  `mc.agent_runtime.available_runtimes()` so a new runtime cannot be missed.
 """
 from __future__ import annotations
 
@@ -36,6 +46,27 @@ _MODE = os.environ.get("MC_LIVE_STATE_GUARD", "enforce").strip().lower()
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 
+# Vendor home dirs, relative to the user's home, keyed by runtime name
+# (`mc.agent_runtime` registry). `aider` has no home dir: its transcript is
+# `.aider.chat.history.md` in the project's own working directory. goose's
+# Windows session dir under %APPDATA% is added in `_vendor_prefixes`.
+VENDOR_HOMES: dict[str, tuple[str, ...]] = {
+    "claude": (".claude", ".claude.json"),
+    "codex": (".codex",),
+    "gemini": (".gemini",),
+    "qwen": (".qwen",),
+    "opencode": (".config/opencode", ".local/share/opencode"),
+    "goose": (".config/goose",),
+    "kiro": (".kiro",),
+    "aider": (),
+}
+
+# The one switch. report (default): record + print, never fail. enforce: a
+# vendor-home write raises like any other live root. Flip after the report-mode
+# run's offenders are fixed.
+_VENDOR_HOME_ENFORCE = (
+    os.environ.get("MC_VENDOR_HOME_GUARD", "report").strip().lower() == "enforce")
+
 
 class LiveStateWriteBlocked(Exception):
     """A test tried to write to the operator's live state."""
@@ -47,6 +78,8 @@ VIOLATIONS: list[str] = []
 # "3 runs, 3 different failure sets" happens. Enumerate with
 # MC_LIVE_STATE_GUARD=report MC_LIVE_STATE_TRACE_READS=1.
 READS: list[str] = []
+# Writes under a vendor home seen in report mode (they never fail the test).
+VENDOR_WRITES: list[str] = []
 _TRACE_READS = os.environ.get("MC_LIVE_STATE_TRACE_READS") == "1"
 _lock = threading.Lock()
 
@@ -56,6 +89,29 @@ def _norm(p) -> str:
         return os.path.abspath(os.fsdecode(p)).rstrip("\\/").lower()
     except Exception:
         return ""
+
+
+def _vendor_prefixes() -> tuple[str, ...]:
+    """Roots of every runtime's home dir, plus each one's resolved target."""
+    home = Path.home()
+    seeds: list[Path] = []
+    for rels in VENDOR_HOMES.values():
+        seeds.extend(home.joinpath(*rel.split("/")) for rel in rels)
+    appdata = os.environ.get("APPDATA")
+    if appdata:
+        seeds.append(Path(appdata) / "goose")
+    out: set[str] = set()
+    for s in seeds:
+        n = _norm(s)
+        if n:
+            out.add(n)
+        try:
+            r = _norm(s.resolve())
+            if r:
+                out.add(r)
+        except OSError:
+            pass
+    return tuple(sorted(out))
 
 
 def _live_prefixes() -> tuple[str, ...]:
@@ -86,6 +142,7 @@ def _live_prefixes() -> tuple[str, ...]:
 
 
 _LIVE: tuple[str, ...] = ()
+_VENDOR: tuple[str, ...] = ()
 _ALLOW: tuple[str, ...] = ()
 
 
@@ -104,7 +161,12 @@ def _under_live(path) -> bool:
         return False
     if _ALLOW and _under(path, _ALLOW):
         return False
-    return _under(path, _LIVE)
+    return _under(path, _LIVE) or _under(path, _VENDOR)
+
+
+def _vendor_only(path) -> bool:
+    """Under a vendor home and not under a hard live root."""
+    return _under(path, _VENDOR) and not _under(path, _LIVE)
 
 
 def _record(op: str, path) -> None:
@@ -118,6 +180,17 @@ def _record(op: str, path) -> None:
         VIOLATIONS.append(msg)
 
 
+def _record_vendor(op: str, path) -> None:
+    try:
+        target = os.fsdecode(path)
+    except Exception:
+        target = repr(path)
+    msg = (f"{os.environ.get('PYTEST_CURRENT_TEST', '-')} | "
+           f"thread {threading.current_thread().name} | {op} -> {target[:200]}")
+    with _lock:
+        VENDOR_WRITES.append(msg)
+
+
 def _record_read(op: str, path) -> None:
     try:
         target = os.fsdecode(path)
@@ -128,6 +201,9 @@ def _record_read(op: str, path) -> None:
 
 
 def _refuse(op: str, path):
+    if not _VENDOR_HOME_ENFORCE and _vendor_only(path):
+        _record_vendor(op, path)
+        return
     _record(op, path)
     if _MODE != "report":
         raise LiveStateWriteBlocked(
@@ -144,10 +220,11 @@ for _flag in ("O_WRONLY", "O_RDWR", "O_CREAT", "O_TRUNC", "O_APPEND"):
 
 def install() -> None:
     """Idempotent. Call once, before any test module is imported."""
-    global _LIVE, _ALLOW
+    global _LIVE, _VENDOR, _ALLOW
     if _MODE == "off" or getattr(install, "_done", False):
         return
     _LIVE = _live_prefixes()
+    _VENDOR = _vendor_prefixes()
     _ALLOW = tuple(_norm(x) for x in
                    os.environ.get("MC_LIVE_STATE_ALLOW", "").split(";") if x.strip())
 
@@ -269,13 +346,20 @@ def dump(stream=sys.stderr) -> None:
         print("\nLIVE-STATE WRITES ATTEMPTED (%d):" % len(VIOLATIONS), file=stream)
         for v in VIOLATIONS:
             print("  " + v, file=stream)
+    if VENDOR_WRITES:
+        print("\nVENDOR-HOME WRITES SEEN, report mode, not failing (%d):"
+              % len(VENDOR_WRITES), file=stream)
+        for v in VENDOR_WRITES:
+            print("  " + v, file=stream)
     report = os.environ.get("MC_LIVE_STATE_REPORT")
     if not report:
         return
     try:
         path = Path(report)
         path.parent.mkdir(parents=True, exist_ok=True)
-        lines = ["WRITE\t" + v for v in VIOLATIONS] + ["READ\t" + r for r in READS]
+        lines = (["WRITE\t" + v for v in VIOLATIONS]
+                 + ["VENDOR\t" + v for v in VENDOR_WRITES]
+                 + ["READ\t" + r for r in READS])
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except Exception as exc:                   # best-effort, never break teardown
         print("  (report not written: %s)" % exc, file=stream)
