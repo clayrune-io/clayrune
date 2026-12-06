@@ -395,7 +395,8 @@ _TOUCHED = ['tools/memory-eval/retrieval_probe.py', 'tools/memory-eval/codex_mis
             'tools/memory-eval/pin_suite.py', 'tools/memory-eval/scorer_ab.py',
             'tools/memory-eval/fact_canary_probe.py', 'tools/memory-eval/_harness.py',
             'tools/memory-eval/_checkout.py', 'tools/memory-eval/push_review.py',
-            'tools/memory-link-check.py', 'tools/memory-eval/push_log_line_repro.py']
+            'tools/memory-link-check.py', 'tools/memory-eval/push_log_line_repro.py',
+            'tools/smoke/_capture-holistic.mjs']
 
 
 @pytest.mark.parametrize('rel', _TOUCHED)
@@ -406,3 +407,16 @@ def test_no_drive_letter_path_or_account_name(rel):
     acct = Path.home().name.lower()
     if len(acct) > 3:
         assert acct not in text.lower(), rel
+
+
+@pytest.mark.parametrize('path', sorted((ROOT / 'tools' / 'smoke').glob('*.mjs')),
+                         ids=lambda path: path.name)
+def test_smoke_scripts_have_no_operator_paths(path):
+    text = path.read_text(encoding='utf-8')
+    # Browser fixtures deliberately include Windows paths and stand-in users.
+    profiles = re.findall(r'\b[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2}([^/\\\'"\s]+)',
+                          text, re.IGNORECASE)
+    assert {name.lower() for name in profiles} <= {'smoke', 'x', 'you'}
+    assert not re.search(r'\b[A-Za-z]--Users-', text, re.IGNORECASE)
+    assert not re.search(r'\b[A-Za-z]:[/\\]{1,2}[^\'"\r\n]*[/\\]{1,2}_claude[/\\]',
+                         text, re.IGNORECASE)

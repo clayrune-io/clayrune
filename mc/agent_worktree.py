@@ -514,7 +514,7 @@ def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> b
         return False
     wts = str(wt)
     try:
-        if _mirror_dirty.dirty_ignoring_mirror(wts, _sync.git_run):
+        if dirty_outside_runtime(project, wt, linked_only=True):
             return True
         ref = target_ref or _base_ref(project)
         ok, _ = _sync.git_run(wts, ['rev-parse', '--verify', ref], timeout=10)
@@ -575,7 +575,7 @@ def _merge_back_locked(project: dict, session_id: str, target_ref: str, owner):
         return 'skipped', 'hivemind worker: lands via its hivemind integration branch'
     wts = str(wt)
     ref = target_ref or _base_ref(project)
-    if _mirror_dirty.dirty_ignoring_mirror(wts, _sync.git_run):
+    if dirty_outside_runtime(project, wt, linked_only=True):
         return 'dirty', 'uncommitted changes in agent worktree'
     ok, _ = _sync.git_run(wts, ['rev-parse', '--verify', ref], timeout=10)
     if not ok:
@@ -922,8 +922,8 @@ def _save_gc_cache(project: dict, cache: dict) -> None:
         _plog(f"[worktree] gc cache write failed for {p}: {e}")
 
 
-def _fingerprint(wt: Path) -> list | None:
-    """Cheap (2-subprocess) snapshot of a worktree's mergeability: HEAD sha +
+def _fingerprint(project: dict, wt: Path) -> list | None:
+    """Cheap snapshot of a worktree's mergeability: HEAD sha +
     dirty flag. Only a still-dirty worktree may be preserved from cache.
     A clean worktree can become mergeable as the base or main checkout changes.
     Measured
@@ -933,7 +933,7 @@ def _fingerprint(wt: Path) -> list | None:
     ok, head = _sync.git_run(wts, ['rev-parse', 'HEAD'], timeout=10)
     if not ok:
         return None
-    return [head.strip(), _mirror_dirty.dirty_ignoring_mirror(wts, _sync.git_run)]
+    return [head.strip(), dirty_outside_runtime(project, wt, linked_only=True)]
 
 
 def gc_stale(project: dict, live_session_ids, merge_first: bool = True,
@@ -982,7 +982,7 @@ def gc_stale(project: dict, live_session_ids, merge_first: bool = True,
             continue
         if use_cache and sid in cache:
             wt = worktree_path(project, sid)
-            fp = _fingerprint(wt) if wt is not None and wt.exists() else None
+            fp = _fingerprint(project, wt) if wt is not None and wt.exists() else None
             if fp is not None and fp == cache[sid]:
                 out['preserved'].append(sid)
                 continue
@@ -1012,7 +1012,7 @@ def gc_stale(project: dict, live_session_ids, merge_first: bool = True,
             _plog(f"[worktree] gc PRESERVED {sid[:12]} — {msg}")
             if use_cache and msg == 'refused: worktree has unmerged or uncommitted work':
                 wt = worktree_path(project, sid)
-                fp = _fingerprint(wt) if wt is not None and wt.exists() else None
+                fp = _fingerprint(project, wt) if wt is not None and wt.exists() else None
                 if fp is not None and fp[1] is True:
                     cache[sid] = fp
                     cache_dirty = True
@@ -1033,19 +1033,43 @@ def has_uncommitted(project: dict, session_id: str) -> bool:
     return _mirror_dirty.dirty_ignoring_mirror(wt, _sync.git_run)
 
 
-def dirty_outside_runtime(project: dict, wt: Path) -> bool:
+def dirty_outside_runtime(project: dict, wt: Path, *, linked_only: bool = False) -> bool:
     """True when the worktree has uncommitted/untracked work of its OWN.
 
     The linked runtime paths (`data/projects` is a junction into the main
     checkout) show the MAIN tree's untracked runtime files — e.g. a
     `*_skill_stats_archive.jsonl` — inside every worktree's `git status`, so a
-    plain `_sync._dirty` marks every worker dirty. Git does the filtering via
-    `:(exclude)` pathspecs over the same `_shared_runtime` list link_runtime
-    links, so a real file the worker wrote anywhere else still counts.
+    plain `_sync._dirty` marks every worker dirty. `linked_only` is for the
+    worktree gates that protect edits during landing, cleanup and sync. They
+    exclude actual links and keep tracked changes except placeholders hidden
+    by POSIX symlinks. The survey still classifies configured runtime paths.
     """
-    specs = [f':(exclude){rel}' for rel in _shared_runtime(project)]
+    runtime = _shared_runtime(project)
+    if linked_only:
+        ok, out = _sync.git_run(str(wt), _mirror_dirty.STATUS_ARGS)
+        if not ok:
+            return False
+        remaining = _mirror_dirty.remaining_dirty(wt, out).splitlines()
+        if not remaining:
+            return False
+        base = Path(project.get('project_path') or '')
+        runtime = tuple(rel for rel in runtime
+                        if _is_link(wt / rel) and (wt / rel).resolve() == (base / rel).resolve())
+        if not runtime:
+            return True
+        hidden_placeholders = {f'{rel}/{name}' for rel in runtime if (wt / rel).is_symlink()
+                               for name in _PLACEHOLDERS}
+        for line in remaining:
+            if line.startswith('? '):
+                continue
+            if line.startswith('1 .D ') and line.split(' ', 8)[-1] in hidden_placeholders:
+                continue
+            return True
+    specs = [f':(exclude,literal){rel}' for rel in runtime]
     ok, out = _sync.git_run(str(wt), [*_mirror_dirty.STATUS_ARGS, '--', '.', *specs])
-    return ok and bool(_mirror_dirty.remaining_dirty(wt, out).strip())
+    if not ok:
+        return linked_only  # if the unfiltered check found changes, keep the gate closed
+    return bool(_mirror_dirty.remaining_dirty(wt, out).strip())
 
 
 def sync_into(project: dict, session_id: str, source_ref: str = 'master'):
@@ -1066,7 +1090,7 @@ def sync_into(project: dict, session_id: str, source_ref: str = 'master'):
     if wt is None or not wt.exists():
         return 'skipped', 'no worktree'
     wts = str(wt)
-    if _mirror_dirty.dirty_ignoring_mirror(wts, _sync.git_run):
+    if dirty_outside_runtime(project, wt, linked_only=True):
         # Uncommitted work in flight — merging would fight the agent's edits.
         return 'skipped', 'worktree dirty'
     ok, _ = _sync.git_run(wts, ['rev-parse', '--verify', source_ref], timeout=10)

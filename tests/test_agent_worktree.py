@@ -358,6 +358,41 @@ def test_merge_back_returns_work_to_base_branch(project, repo):
     assert 'SHIPPED' in (repo / 'app.py').read_text(encoding='utf-8')
 
 
+def test_merge_back_ignores_untracked_shared_project_data(project, repo):
+    runtime = repo / 'data' / 'projects'
+    runtime.mkdir(parents=True)
+    (runtime / '.gitkeep').touch()
+    _git(repo, 'add', 'data/projects/.gitkeep')
+    _git(repo, 'commit', '-q', '-m', 'track runtime placeholder')
+    _, worktree = w.create(project, 'runtime-merge')
+    path = Path(worktree)
+    try:
+        _turn(path, 'one', 'SHIPPED')
+        _git(path, 'add', 'app.py')
+        _git(path, 'commit', '-q', '-m', 'work')
+        stray = runtime / 'stray-runtime-file.txt'
+        stray.write_text('shared data', encoding='utf-8')
+        assert (path / 'data' / 'projects' / stray.name).is_file()
+        status, detail = w.merge_back(project, 'runtime-merge')
+        assert status == 'clean', detail
+        assert 'SHIPPED' in (repo / 'app.py').read_text(encoding='utf-8')
+        assert stray.read_text(encoding='utf-8') == 'shared data'
+    finally:
+        w.unlink_runtime(project, path)
+
+
+def test_merge_back_still_blocks_tracked_edits_under_runtime_path(project, repo):
+    tracked = repo / 'data' / 'projects' / 'sample.txt'
+    tracked.parent.mkdir(parents=True)
+    tracked.write_text('tracked fixture', encoding='utf-8')
+    _git(repo, 'add', 'data/projects/sample.txt')
+    _git(repo, 'commit', '-q', '-m', 'track fixture')
+    _, path = w.create(project, 'tracked-runtime-edit')
+    (Path(path) / 'data' / 'projects' / tracked.name).write_text('local work', encoding='utf-8')
+    status, _ = w.merge_back(project, 'tracked-runtime-edit')
+    assert status == 'dirty'
+
+
 def test_gc_preserves_unmerged_orphans(project):
     """A crash-orphaned worktree holding work is PRESERVED, not reaped."""
     _, path = w.create(project, 'orph1')
@@ -546,7 +581,7 @@ def test_gc_rechecks_clean_tree_when_external_refusal_clears(tmp_path, monkeypat
     project = {'id': 'sample', 'project_path': str(tmp_path)}
     monkeypatch.setattr(w, 'list_worktrees', lambda project: ['finished'])
     monkeypatch.setattr(w, 'worktree_path', lambda *args: tmp_path)
-    monkeypatch.setattr(w, '_fingerprint', lambda path: ['tip', False])
+    monkeypatch.setattr(w, '_fingerprint', lambda project, path: ['tip', False])
     monkeypatch.setattr(w, 'merge_back', lambda *args: ('skipped', 'main is dirty'))
     cache = {}
     monkeypatch.setattr(w, '_load_gc_cache', lambda project: cache.copy())

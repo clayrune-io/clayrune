@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Preserve agent work and workflow pauses
+
+- Shared runtime files no longer block worktree merge-back, cleanup, or sync. Project settings, backlog edits, roster changes, and social queue writes preserve concurrent edits. Workflow steps waiting on a question stay running after a server restart. The first-run screenshot helper derives its output path from the checkout.
+
 ## [2026-12-06] - Protect dashboard rules, sign-in and project imports
 
 - Saving shared or project rules, opening a host terminal for provider sign-in, signing a provider out and finishing passkey enrollment now require the dashboard passcode. Passkey enrollment keeps its existing host and registration checks.

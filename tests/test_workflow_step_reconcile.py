@@ -129,6 +129,27 @@ def test_a_step_paused_on_a_question_stays_running_and_the_real_answer_advances_
     assert len(wf.dispatch.calls) == 2
 
 
+@pytest.mark.parametrize('boot', [False, True], ids=['tick', 'startup'])
+def test_persisted_question_keeps_the_step_running_without_a_live_session(wf, live, boot):
+    run, sid, _ = _two_step(wf)
+    assert sid not in live
+    wf.agent_logs['p1'] = [{'session_id': sid, 'status': 'idle',
+                            'summary': 'Which account?', 'waiting_for_question': True}]
+
+    if boot:
+        wf.m.adopt_on_startup()
+    assert wf.m.reconcile_running_steps() == _ZERO
+    after = wf.m.get_run(run['id'])
+    assert after['steps']['first']['status'] == 'running'
+    assert after['steps']['second']['status'] == 'pending'
+    assert len(wf.dispatch.calls) == 1
+
+    wf.agent_logs['p1'].insert(0, {'session_id': sid, 'status': 'completed',
+                                   'summary': 'Use account A'})
+    assert wf.m.reconcile_running_steps() == {'advanced': 1, 'stalled': 0}
+    assert wf.m.get_run(run['id'])['steps']['first']['output'] == 'Use account A'
+
+
 @pytest.mark.parametrize('status', ['stopped', 'interrupted'])
 def test_stopped_or_interrupted_is_never_treated_as_success(wf, live, status):
     run, sid, _ = _two_step(wf)

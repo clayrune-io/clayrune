@@ -2271,7 +2271,8 @@ def _step_session_verdict(step_state: dict, *, use_live: bool) -> tuple:
     running agent step -- the ONE place both restart adoption and the periodic
     reconciler decide whether a step's agent actually finished.
 
-    Order: a live session that is still working wins (never touch it). Then
+    Order: a live session that is still working wins (never touch it). A pause
+    recorded in the agent log also counts as in flight after a restart. Then
     the durable agent_log row, if it is past its dispatch-time 'in_progress'
     placeholder -- the same row and summary `_log_agent_completion` handed the
     hook. Then a live session that has ended but whose row is not written yet
@@ -2316,6 +2317,11 @@ def _step_session_verdict(step_state: dict, *, use_live: bool) -> tuple:
                           if e.get('session_id') == sid), None)
         except Exception as e:
             _log(f'[workflows] agent_log read failed for {pid}: {e}')
+    if entry and entry.get('status') == 'idle' and entry.get('waiting_for_question'):
+        if live is None:
+            return 'in_flight', 'idle', ''
+        # The live session has resumed past this pause. Its result is newer.
+        entry = None
     if entry and entry.get('status') and entry.get('status') != 'in_progress':
         return 'ended', entry.get('status'), entry.get('summary', '') or ''
     if live is not None:

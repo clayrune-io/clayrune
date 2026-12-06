@@ -1,7 +1,6 @@
 #!/usr/bin/env node
-// Scratch screenshot helper for the first-run holistic pass — NOT a smoke
-// test, not committed. Walks every visible setup step/state and captures it
-// at 1280x800 and 390x844, saving into the MAIN checkout's _scratch dir.
+// Screenshot helper for the first-run holistic pass. Walks visible setup steps
+// at 1280x800 and 390x844, saving into the main checkout's _scratch directory.
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -10,11 +9,12 @@ import { loadStaticJsCss } from './_static.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
+const CHECKOUT_ROOT = REPO_ROOT.replace(/[/\\]\.clayrune[/\\]agents[/\\][^/\\]+$/, '');
 const JS_DIR = resolve(REPO_ROOT, 'static', 'js');
 const CSS_DIR = resolve(REPO_ROOT, 'static', 'css');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
 const ORIGIN = 'http://mc.smoke.test';
-const OUT_DIR = 'C:\\Users\\levir\\Documents\\_claude\\mission-control\\_scratch\\first-run-holistic';
+const OUT_DIR = resolve(CHECKOUT_ROOT, '_scratch', 'first-run-holistic');
 mkdirSync(OUT_DIR, { recursive: true });
 
 const STATIC = {};
@@ -60,7 +60,7 @@ async function setupRoutes(page) {
 
 const saved = [];
 async function shot(page, viewportLabel, name) {
-  const p = `${OUT_DIR}\\${name}-${viewportLabel}.png`;
+  const p = resolve(OUT_DIR, `${name}-${viewportLabel}.png`);
   await page.screenshot({ path: p });
   saved.push(p);
 }
