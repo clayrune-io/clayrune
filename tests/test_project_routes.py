@@ -349,12 +349,18 @@ def test_create_project_with_explicit_path_also_installs_fence(client, tmp_path)
     assert (explicit / '.claude' / 'settings.json').exists()
 
 
-def test_existing_workspace_change_is_dashboard_only_without_passcode(client):
-    _seed(client, project_path=str(client.tmp / 'original'))
+def test_existing_workspace_change_requires_dashboard_passcode(client):
+    original = _seed(client, project_path=str(client.tmp / 'original'))
     body = {'project_path': str(client.tmp / 'changed')}
     assert client.post('/api/project/tproj', json=body).status_code == 403
-    assert client.post('/api/project/tproj', json=body, headers=HUMAN).status_code == 200
-    assert json.loads((client.data_dir / 'tproj.json').read_text(encoding='utf-8'))['project_path'] == body['project_path']
+    response = client.post('/api/project/tproj', json=body, headers=HUMAN)
+    assert (response.status_code, response.json['error']) == (403, 'bad_passcode')
+    record = client.data_dir / 'tproj.json'
+    assert json.loads(record.read_text(encoding='utf-8')) == original
+    assert _human_project_post(client, '/api/project/tproj', json=body).status_code == 200
+    saved = json.loads(record.read_text(encoding='utf-8'))
+    assert saved['project_path'] == body['project_path']
+    assert 'passcode' not in saved
 
 
 def test_update_project_log_msg_and_no_data(client):

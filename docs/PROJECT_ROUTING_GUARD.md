@@ -8,14 +8,16 @@ is unchanged or null. A refused request applies none of its fields.
 The route reuses `refuse_non_human` from the batch-2 write gates. It checks
 unattended caller status, browser Origin, and managed process attribution. The
 existing safety-key refusal and proof for steward-role bindings still apply.
-Without managed attribution, the same browser-Origin assumption used by the
-other batch-2 gates applies here. Ordinary routing edits previously used
-per-request passcode proof under MC-1080.
+Existing-record writes containing `id` or `project_path` also require the
+dashboard passcode under MC-1080. If a concurrent request creates the record
+before the locked save, the route checks the original fields and proof under
+the existing-record rule. Project creation itself needs no passcode.
 
 | Access | Submitted fields | Reason |
 | --- | --- | --- |
 | Dashboard | New record with any body | Registers a workspace and initializes project state |
-| Dashboard | `id`, `project_path`, `workspace_path`, `workspace_dir`, `workspace_root`, `worktree_path`, `cwd`, `agent_cwd`, `_agent_cwd`, `working_dir`, `working_directory`, `_is_ideas_workspace`, `_is_incognito_project`, `_is_onboarding_project`, `_is_steward_workspace` | Workspace routing and execution context |
+| Dashboard and passcode on existing records | `id`, `project_path` | Project identity and workspace routing |
+| Dashboard | `workspace_path`, `workspace_dir`, `workspace_root`, `worktree_path`, `cwd`, `agent_cwd`, `_agent_cwd`, `working_dir`, `working_directory`, `_is_ideas_workspace`, `_is_incognito_project`, `_is_onboarding_project`, `_is_steward_workspace` | Workspace routing and execution context |
 | Dashboard | `provider`, `provider_overrides`, `provider_preferences_version`, `agent_model`, `agent_effort`, `default_character`, `roster` | Engine and agent selection |
 | Dashboard | `enabled_mcp_servers`, `mcp_servers`, `skills`, `enabled_skills`, `disabled_skills`, `tools`, `enabled_tools`, `disabled_tools`, `agent_channels`, `agent_remote_control`, `steward_last_cycle_at`, `mcp_*`, `skill_*`, `skills_*`, `tool_*`, `tools_*` | Tool, skill and channel access. The steward timestamp determines which newly installed skills are introduced in its next cycle |
 | Dashboard | `github_*`, `code_sync_*`, `remote_*`, `app_address`, `app_url`, `social_queue`, `notify_push_enabled`, `notify_turn_complete` | External sync, browser targets, publishing approvals and push delivery |
@@ -41,7 +43,7 @@ Derived fields stripped before saving are `social_pending_count`,
 ## Dashboard callers
 
 Create Project and Claude project import post to the project endpoint directly.
-The typed workspace field and the folder picker also submit an ordinary POST.
-If the steward-role guard asks for proof, both use the shared dashboard
-passcode dialog. On cancel, the typed field restores the saved path and the
-picker stays open. A refusal from the server stays visible in the dashboard.
+The typed workspace field and the folder picker use the shared dashboard
+passcode dialog before posting. On cancel, the typed field restores the saved
+path and the picker stays open. A refusal from the server stays visible in the
+dashboard.

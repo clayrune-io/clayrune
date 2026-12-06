@@ -759,6 +759,7 @@ def update_project(project_id):
     error = validate_project_fields(project_id, data)
     if error:
         return jsonify({'error': error}), 400
+    routing_data = data.copy()  # keep original fields and proof for the creation race
     data.pop('passcode', None)  # request proof must never become project data
 
     # ── Pick an automatic workspace path, then create it after validation.
@@ -908,7 +909,10 @@ def update_project(project_id):
     # Hold the delete/recreate guard until the new record and generation land.
     with get_manager(project_id).lock:
         if filepath.exists():
-            # The caller already passed the human gate for creation and edits.
+            # A creation exception must not authorize an existing-record edit.
+            refusal = require_human_routing_write(routing_data, is_new=False)
+            if refusal is not None:
+                return refusal
             if auto_workspace is not None:
                 data.pop('project_path', None)
             # The candidate already passed the install-dir guard as a new

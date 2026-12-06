@@ -16,7 +16,7 @@ When asking a human to unlock the vault, include `http://<dashboard-host>:<port>
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/projects` | List all projects + state (live_agent, last_updated, …). |
-| POST | `/api/project/<project_id>` | Create or update a project. Creation and writes to protected fields are dashboard-only. Protected fields cover workspace routing, engine and agent setup, tool access, safety controls and external sync. A mixed update containing any protected field is refused in full. Existing-project metadata and `log_msg` remain open. The existing steward-role proof applies to fields bound to a role. See [Project routing guard](../../docs/PROJECT_ROUTING_GUARD.md). |
+| POST | `/api/project/<project_id>` | Create or update a project. Creation and protected fields are dashboard-only. On an existing record, any body containing `id` or `project_path` also requires `passcode`. Creation needs no passcode. Protected fields cover workspace routing, engine and agent setup, tool access, safety controls and external sync. A refusal applies to the entire request. Existing-project metadata and `log_msg` remain open. The existing steward-role proof applies to fields bound to a role. See [Project routing guard](../../docs/PROJECT_ROUTING_GUARD.md). |
 | DELETE | `/api/project/<project_id>` | Delete a project (records only; not the workspace). **Human-only: agent and unattended callers get 403.** |
 | POST | `/api/project/<project_id>/generate_summary` | Re-generate the project's one-line summary from recent activity. |
 | GET | `/api/project/<project_id>/scribe-stats` | Memory-Scribe telemetry: extracted/checkpoint/skipped counters. |

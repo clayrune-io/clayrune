@@ -855,7 +855,7 @@ ROWS = (
      'human_only_gate.human_only -> refuse_non_human (is_unattended_caller or is_agent_caller: browser Origin + managed-agent attribution; first decorator of the view; no passcode)',
      ''),
     ('POST', '/api/project/<project_id>', 'open',
-     'Existing project details remain writable. require_human_routing_write gates creation and protected fields via refuse_non_human; refuse_agent_safety_write and steward role proof also apply (test_batch2_project_write_gates).',
+     'Existing project details remain writable. require_human_routing_write gates creation and protected fields via refuse_non_human and requires passcode for id/project_path on existing records. Safety and steward role guards also apply.',
      ''),
     ('POST', '/api/project/<project_id>/agent/<session_id>/attend', 'passcode',
      "_require_human_passcode; but the view returns 410 'disabled' from an `if True:` before it, so no caller reaches the check",

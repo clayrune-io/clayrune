@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from flask import Response
 
+from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.human_only_gate import refuse_non_human
 
 
@@ -35,4 +36,9 @@ def require_human_routing_write(data: dict, *, is_new: bool) -> tuple[Response, 
     if not is_new and not keys:
         return None
     action = 'create a project' if is_new else f'change protected project fields ({", ".join(keys)})'
-    return refuse_non_human(action)
+    refusal = refuse_non_human(action)
+    if refusal is not None:
+        return refusal
+    if not is_new and PROJECT_ROUTING_KEYS.intersection(data):
+        return _require_human_passcode(data)
+    return None

@@ -70,21 +70,14 @@ async function setDomainColorFromMenu(e, projectId, domainId, color, bg) {
 
 async function writeProjectPath(projectId, path) {
   const url = API_BASE + `/api/project/${projectId}`;
-  const options = {
+  return humanProofFetch(url, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({ project_path: path })
-  };
-  const response = await fetch(url, options);
-  const body = await response.json();
-  // A workspace bound to a steward role still requires proof for the binding.
-  if (response.status === 403 && ['bad_passcode', 'passcode_required'].includes(body.error)) {
-    return humanProofFetch(url, options, {
-      title: 'Change workspace',
-      description: 'Re-enter your dashboard passcode to change this steward role’s workspace folder.'
-    });
-  }
-  return { ok: response.ok, body };
+  }, {
+    title: 'Change workspace',
+    description: 'Re-enter your dashboard passcode to change this project\'s workspace folder.'
+  });
 }
 
 async function saveProjectPath(projectId, inputEl) {

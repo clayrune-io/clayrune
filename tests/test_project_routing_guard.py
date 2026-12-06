@@ -60,6 +60,7 @@ def test_agent_refused_whole_write_before_side_effects(client, monkeypatch, key,
 
     monkeypatch.setattr(pr, 'save_project', unexpected)
     monkeypatch.setattr(pr, 'get_manager', unexpected)
+    monkeypatch.setattr(routing, '_require_human_passcode', unexpected)
     r = c.post('/api/project/testproj', json={
         key: value, 'name': 'Must not apply', 'log_msg': 'Must not log',
         'source': 'ui', 'client': 'mobile', 'passcode': PASSCODE,
@@ -89,6 +90,17 @@ def test_agent_create_refused_without_record_workspace_or_lifecycle(client, monk
     assert not (root / 'workspace').exists()
 
 
+@pytest.mark.parametrize('proof', [None, 'wrong', 7, []])
+@pytest.mark.parametrize('key,value', [('id', 'rewritten'), ('project_path', '')])
+def test_unattributed_browser_origin_still_needs_routing_proof(client, key, value, proof):
+    c, record, _ = client
+    before = record.read_bytes()
+    r = c.post('/api/project/testproj', json={key: value, 'passcode': proof, 'name': 'Refused'},
+               headers=BROWSER)
+    assert (r.status_code, r.json['error']) == (403, 'bad_passcode')
+    assert record.read_bytes() == before
+
+
 @pytest.mark.parametrize('configured', [True, False])
 @pytest.mark.parametrize('path_kind', ['blank', 'selected'])
 @pytest.mark.parametrize('status', [ca.UNATTRIBUTED, ca.UNAVAILABLE])
@@ -106,17 +118,18 @@ def test_human_create_needs_no_passcode(client, monkeypatch, configured, path_ki
     assert saved['project_path'] == (str(root / 'workspace' / 'newproj') if not path else path)
 
 
-def test_existing_edit_works_without_configured_passcode(client, monkeypatch):
+def test_existing_edit_requires_configured_passcode(client, monkeypatch):
     c, record, root = client
+    before = record.read_bytes()
     monkeypatch.setattr(la, 'LOCAL_AUTH_PATH', root / 'absent.json')
     r = c.post('/api/project/testproj', json={'project_path': ''}, headers=BROWSER)
-    assert r.status_code == 200
-    assert json.loads(record.read_bytes())['project_path'] == ''
+    assert (r.status_code, r.json['error']) == (403, 'passcode_required')
+    assert record.read_bytes() == before
     assert not (root / 'workspace').exists()
 
 
 @pytest.mark.parametrize('proof', [None, PASSCODE])
-def test_concurrent_dashboard_create_can_update_existing_record(client, monkeypatch, proof):
+def test_concurrent_dashboard_create_requires_existing_record_proof(client, monkeypatch, proof):
     c, record, root = client
     concurrent = record.parent / 'newproj.json'
     original = {'id': 'newproj', 'name': 'Concurrent creator', 'project_path': str(root / 'original')}
@@ -129,10 +142,23 @@ def test_concurrent_dashboard_create_can_update_existing_record(client, monkeypa
         body['passcode'] = proof
     r = c.post('/api/project/newproj', json=body, headers=BROWSER)
     saved = json.loads(concurrent.read_text(encoding='utf-8'))
-    assert r.status_code == 200
-    assert saved['project_path'] == body['project_path']
-    assert saved['name'] == original['name']
+    if proof is None:
+        assert (r.status_code, r.json['error']) == (403, 'bad_passcode')
+        assert saved == original
+    else:
+        assert r.status_code == 200
+        assert saved['project_path'] == body['project_path']
+        assert saved['name'] == original['name']
     assert 'passcode' not in saved
+
+
+def test_throttled_proof_has_no_side_effects(client, monkeypatch):
+    c, record, _ = client
+    before = record.read_bytes()
+    monkeypatch.setattr(la, '_local_auth_try_passcode', lambda *args: None)
+    r = c.post('/api/project/testproj', json={'project_path': '', 'passcode': PASSCODE}, headers=BROWSER)
+    assert (r.status_code, r.json['error']) == (429, 'too_many_attempts')
+    assert record.read_bytes() == before
 
 
 @pytest.mark.parametrize('status', [ca.UNATTRIBUTED, ca.UNAVAILABLE])
@@ -164,6 +190,7 @@ def test_ordinary_agent_write_skips_guard_and_drops_proof(client, monkeypatch):
     def unexpected(*args):
         pytest.fail('ordinary fields must not require attribution or passcode')
     monkeypatch.setattr(ca, 'attribute_caller', unexpected)
+    monkeypatch.setattr(routing, '_require_human_passcode', unexpected)
     r = c.post('/api/project/testproj', json={'name': 'Agent progress', 'passcode': 'must-not-save'})
     assert r.status_code == 200
     saved = json.loads(record.read_text(encoding='utf-8'))

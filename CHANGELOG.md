@@ -3,7 +3,7 @@
 ## [2026-12-06] - Protect project creation and settings by field (MC-1195)
 
 - The dashboard is required to create a project or change its workspace, agent setup, safety settings, or external sync. Agents can still update project details and log progress. A request with a protected field is refused in full.
-- Ordinary workspace changes save without a passcode prompt. Workspace changes on a project with a bound steward role still require the dashboard passcode.
+- Existing project ID and workspace changes retain the dashboard passcode requirement. New project creation requires a dashboard caller and needs no passcode.
 
 ## [2026-12-06] - Preserve agent work and workflow pauses
 

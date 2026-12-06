@@ -84,7 +84,7 @@ def project_record(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize('field,value', [
-    ('project_path', ''), ('workspace_path', ''), ('provider', 'codex'), ('provider_overrides', {}),
+    ('workspace_path', ''), ('provider', 'codex'), ('provider_overrides', {}),
     ('agent_model', ''), ('agent_effort', ''), ('default_character', 'global:builder'),
     ('enabled_mcp_servers', []), ('enabled_skills', []), ('enabled_tools', []),
     ('github_repo', 'owner/repo'), ('code_sync_enabled', False), ('remote_target', None),
