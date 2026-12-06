@@ -1,0 +1,13 @@
+/* Video in the shared post preview (desk-v1-post-preview-video.js). */
+/* The toggle covers the whole video: tap anywhere on it plays or pauses. */
+.desk-v1-pv-play { position: absolute; inset: 0; z-index: 1; width: 100%; padding: 0; margin: 0; border: 0; background: transparent; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.desk-v1-pv-play::after { content: "\25B6"; position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; display: flex; align-items: center; justify-content: center; padding-left: 3px; box-sizing: border-box; border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 20px; line-height: 1; box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85); }
+/* Playing: the film is the content, so the control shrinks to a corner (still 48px to tap). */
+.desk-v1-pv-play.is-playing::after { content: "\275A\275A"; left: 0; top: auto; bottom: 0; margin: 0 0 8px 8px; padding: 0; font-size: 14px; letter-spacing: -2px; opacity: 0.85; }
+.desk-v1-pv-play:focus-visible::after { box-shadow: 0 0 0 3px #4da3ff; }
+/* Short boxes (calendar preview is 130px tall): keep the button inside them. */
+.desk-v1-cal-preview .desk-v1-pv-play::after { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+.desk-v1-cal-preview .desk-v1-pv-play.is-playing::after { margin: 0 0 6px 6px; }
+/* A source that would not load: say so in the box, keep the box's size. */
+.desk-v1-pv-m.is-failed video { visibility: hidden; }
+.desk-v1-pv-vfail { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 12px; box-sizing: border-box; text-align: center; background: #1c1c1c; color: #f2f2f2; font-size: 13px; line-height: 1.35; }

@@ -16,7 +16,8 @@
 //
 // Input: a mouse hover (after a short delay) or keyboard focus shows the popup; a touch
 // long-press is the drag gesture (PointerDrag), so touch taps the eye button instead.
-// Public API stays on window; the YouTube text mapping is a shared leaf module.
+// Public API stays on window; the YouTube text mapping is a shared leaf module. What a video
+// DOES in a card (frame, play, failure text) is desk-v1-post-preview-video.js.
 import './desk-v1-youtube-post.js';
 (function () {
   const SEL = '[data-where-message], [data-where-version]';
@@ -77,7 +78,7 @@ import './desk-v1-youtube-post.js';
         if (!items.length) return o.required ? `<div class="desk-v1-pv-nomedia" style="aspect-ratio:${o.ratio || '16 / 9'}">${esc(o.required)}</div>` : '';
         const more = available.length - items.length;
         const one = (a) => (a.kind === 'video' && a.play
-          ? `<video src="${esc(a.play)}" preload="metadata" muted playsinline ${large ? 'controls' : ''}></video>${large ? '' : '<span class="desk-v1-pv-play" aria-hidden="true">▶</span>'}`
+          ? `<video src="${esc(a.play)}" preload="metadata" muted playsinline ${large ? 'controls' : ''}></video>${large ? '' : '<button type="button" class="desk-v1-pv-play" data-pv-video-toggle aria-label="Play video"></button>'}`
           : `<img src="${esc(a.src || '')}" alt="${esc(a.title)}">`);
         return `<div class="desk-v1-pv-media${o.grid && items.length > 1 ? ' is-grid' : ''}${o.plain ? ' is-plain' : ''}"${o.ratio ? ` style="aspect-ratio:${o.ratio}"` : ''}>${items.map((a) => `<span class="desk-v1-pv-m">${one(a)}</span>`).join('')}${more > 0 && !large ? `<span class="desk-v1-pv-more">+${more}</span>` : ''}</div>`;
       },
