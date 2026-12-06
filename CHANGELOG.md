@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Protect project creation and settings by field (MC-1195)
+
+- The dashboard is required to create a project or change its workspace, agent setup, safety settings, or external sync. Agents can still update project details and log progress. A request with a protected field is refused in full.
+- Ordinary workspace changes save without a passcode prompt. Workspace changes on a project with a bound steward role still require the dashboard passcode.
+
 ## [2026-12-06] - Preserve agent work and workflow pauses
 
 - Shared runtime files no longer block worktree merge-back, cleanup, or sync. Project settings, backlog edits, roster changes, and social queue writes preserve concurrent edits. Workflow steps waiting on a question stay running after a server restart. The first-run screenshot helper derives its output path from the checkout.

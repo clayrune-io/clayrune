@@ -206,7 +206,7 @@ def _seed(client, pid='tproj', **extra):
 
 
 def _human_project_post(client, url, *, json):
-    """Routing CRUD cases use the real browser/passcode gate (MC-1080)."""
+    """Dashboard request with proof for routes that require it, such as GitHub setup."""
     return client.post(url, json={**json, 'passcode': 'project-crud-test-proof'},
                        headers={'Origin': 'http://localhost:5199'})
 
@@ -216,7 +216,7 @@ def test_provider_preferences_patch_and_reset_preserve_project_data(client, monk
     monkeypatch.setattr(provider_preferences, 'BACKUP_ROOT', client.tmp / 'preference-backups')
     _seed(client, agent_model='claude-opus-5', agent_effort='high', description='Keep this')
     response = client.post('/api/project/tproj', json={
-        'provider_overrides': {'codex': {'model': 'future-codex-model', 'effort': 'low'}}})
+        'provider_overrides': {'codex': {'model': 'future-codex-model', 'effort': 'low'}}}, headers=HUMAN)
     assert response.status_code == 200
     stored = json.loads((client.data_dir / 'tproj.json').read_text())
     assert stored['provider_preferences_version'] == 1
@@ -224,17 +224,17 @@ def test_provider_preferences_patch_and_reset_preserve_project_data(client, monk
     assert stored['agent_model'] == 'claude-opus-5'
     assert stored['provider_overrides']['claude']['model'] == 'claude-opus-5'
     response = client.post('/api/project/tproj', json={
-        'provider_overrides': {'codex': {'model': None, 'effort': 'high'}}})
+        'provider_overrides': {'codex': {'model': None, 'effort': 'high'}}}, headers=HUMAN)
     assert response.status_code == 200
     stored = json.loads((client.data_dir / 'tproj.json').read_text())
     engine = engine_selection.resolve_engine({'provider_defaults': {'codex': {'model': 'global-model'}}},
                                              stored, provider_override='codex')
     assert (engine.model, engine.effort) == ('global-model', 'high')
     assert len(list((client.tmp / 'preference-backups').glob('*.json'))) == 1
-    assert client.post('/api/project/tproj', json={'agent_model': 'old-client-write'}).status_code == 409
-    assert client.post('/api/project/tproj', json={'provider': 'unknown-provider'}).status_code == 400
+    assert client.post('/api/project/tproj', json={'agent_model': 'old-client-write'}, headers=HUMAN).status_code == 409
+    assert client.post('/api/project/tproj', json={'provider': 'unknown-provider'}, headers=HUMAN).status_code == 400
     assert client.post('/api/project/tproj', json={'provider_overrides': {
-        'codex': {'model': 'claude-opus-5'}}}).status_code == 400
+        'codex': {'model': 'claude-opus-5'}}}, headers=HUMAN).status_code == 400
     assert json.loads((client.data_dir / 'tproj.json').read_text()) == stored
 
 
@@ -314,7 +314,7 @@ def test_create_project_auto_workspace(client, monkeypatch):
     recreated = []
     monkeypatch.setattr(pr, '_runtime_lifecycle_service', types.SimpleNamespace(
         recreate_project=lambda project_id: recreated.append(project_id)))
-    r = client.post('/api/project/newproj', json={'name': 'New'})
+    r = client.post('/api/project/newproj', json={'name': 'New'}, headers=HUMAN)
     assert r.status_code == 200
     rec = json.loads((client.data_dir / 'newproj.json').read_text(encoding='utf-8'))
     assert rec['name'] == 'New'
@@ -329,7 +329,7 @@ def test_create_project_auto_installs_fence_hook(client):
     # workflow steps/dispatched agents/hivemind workers — the exact gap §4
     # closed for existing projects reopens silently on the next project Ron
     # adds. Steward itself must stay OFF; only the hook is installed.
-    r = client.post('/api/project/newproj', json={'name': 'New'})
+    r = client.post('/api/project/newproj', json={'name': 'New'}, headers=HUMAN)
     assert r.status_code == 200
     rec = json.loads((client.data_dir / 'newproj.json').read_text(encoding='utf-8'))
     ws = Path(rec['project_path'])
@@ -349,13 +349,12 @@ def test_create_project_with_explicit_path_also_installs_fence(client, tmp_path)
     assert (explicit / '.claude' / 'settings.json').exists()
 
 
-def test_existing_workspace_change_still_needs_passcode(client):
-    original = _seed(client, project_path=str(client.tmp / 'original'))
-    r = client.post('/api/project/tproj', json={'project_path': str(client.tmp / 'changed')},
-                    headers={'Origin': 'http://localhost:5199'})
-    assert r.status_code == 403
-    assert r.get_json()['error'] == 'bad_passcode'
-    assert json.loads((client.data_dir / 'tproj.json').read_text(encoding='utf-8')) == original
+def test_existing_workspace_change_is_dashboard_only_without_passcode(client):
+    _seed(client, project_path=str(client.tmp / 'original'))
+    body = {'project_path': str(client.tmp / 'changed')}
+    assert client.post('/api/project/tproj', json=body).status_code == 403
+    assert client.post('/api/project/tproj', json=body, headers=HUMAN).status_code == 200
+    assert json.loads((client.data_dir / 'tproj.json').read_text(encoding='utf-8'))['project_path'] == body['project_path']
 
 
 def test_update_project_log_msg_and_no_data(client):

@@ -151,13 +151,14 @@ Plans — extends or organizes that loop.
 Creating a project or adding existing Claude Code projects needs no dashboard
 passcode. Import adds selected projects in sequence; failed additions remain
 selected with the server's reason, and successful additions leave the list.
-Changing an existing project's workspace folder asks for your **Dashboard
-passcode**. If none is set, the same prompt offers to set one first on the host.
-Cancel on a typed folder change restores the saved folder; cancel in Browse
-keeps the picker open.
-An unchanged folder needs no prompt. Workspace save refusals show their reason.
-Agents can update ordinary project details, but cannot submit the routing fields
-`id` or `project_path` through the project update API.
+Change a workspace folder in the project profile by typing the path or using
+**Browse**. If the project has a bound steward role, the dashboard asks for your
+passcode to confirm the change. Cancel a typed change to restore the saved path,
+or cancel in **Browse** to leave the picker open. Workspace save refusals show
+their reason.
+
+The dashboard is required to create projects or change workspace, agent setup,
+safety, and sync settings. Agents can still update project details and log progress.
 
 ---
 

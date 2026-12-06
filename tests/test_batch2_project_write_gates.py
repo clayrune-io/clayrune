@@ -1,4 +1,5 @@
 """MC-1195: project, filesystem and system gates on the registered app."""
+import json
 from contextlib import nullcontext
 from unittest.mock import Mock
 
@@ -60,6 +61,102 @@ def test_external_sync_gates(app, monkeypatch, suffix, service, operation):
     monkeypatch.setattr(target, operation, spy)
     check_callers(app, monkeypatch, 'POST', f'/api/project/fixture/{suffix}', {})
     spy.assert_called_once()
+
+
+@pytest.fixture
+def project_record(monkeypatch, tmp_path):
+    from threading import RLock
+    from types import SimpleNamespace
+
+    from mc import state
+    from mc.blueprints import project_routes
+
+    projects = tmp_path / 'projects'
+    projects.mkdir()
+    monkeypatch.setattr(project_routes, 'DATA_DIR', projects)
+    monkeypatch.setattr(project_routes, 'get_manager', lambda _: SimpleNamespace(lock=RLock()))
+    monkeypatch.setattr(project_routes, '_runtime_lifecycle_service', None)
+    monkeypatch.setattr(project_routes._role_writes, '_schedules', lambda: [])
+    monkeypatch.setitem(state.CONFIG, 'auto_workspace_base', str(tmp_path / 'workspace'))
+    record = projects / 'fixture.json'
+    record.write_text('{"id":"fixture","name":"Original","backlog":[]}', encoding='utf-8')
+    return record
+
+
+@pytest.mark.parametrize('field,value', [
+    ('project_path', ''), ('workspace_path', ''), ('provider', 'codex'), ('provider_overrides', {}),
+    ('agent_model', ''), ('agent_effort', ''), ('default_character', 'global:builder'),
+    ('enabled_mcp_servers', []), ('enabled_skills', []), ('enabled_tools', []),
+    ('github_repo', 'owner/repo'), ('code_sync_enabled', False), ('remote_target', None),
+    ('app_url', ''), ('roster', []), ('social_queue', []), ('distiller_mode', 'off'),
+])
+def test_project_edit_gates_fields_before_saving(app, monkeypatch, project_record, field, value):
+    from mc import caller_attribution, provider_preferences
+
+    monkeypatch.setattr(provider_preferences, 'BACKUP_ROOT', project_record.parent.parent / 'backups')
+    client = app.test_client()
+    url = '/api/project/fixture'
+    body = {field: value, 'name': 'Dashboard edit'}
+    before = project_record.read_bytes()
+    with monkeypatch.context() as mp:
+        mp.setattr(caller_attribution, 'attribute_caller', lambda *_:
+                   caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'test-agent'))
+        response = client.post(url, json=body, headers=ORIGIN)
+        assert (response.status_code, response.json['error']) == (403, 'human_only')
+        assert project_record.read_bytes() == before
+    response = client.post(url, json=body, headers=ORIGIN)
+    assert response.status_code == 200, response.json
+    saved = json.loads(project_record.read_bytes())
+    assert saved['name'] == 'Dashboard edit'
+    assert saved[field] == value
+
+
+def test_project_edit_keeps_metadata_open(app, monkeypatch, project_record):
+    from mc import caller_attribution, state
+
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', lambda *_:
+                        caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'test-agent'))
+    monkeypatch.setitem(state.agent_sessions, 'test-schedule',
+                        {'status': 'running', 'trigger_type': 'schedule'})
+    response = app.test_client().post('/api/project/fixture', json={
+        'name': 'Agent progress', 'description': 'Project details', 'log_msg': 'Checkpoint',
+    })
+    assert response.status_code == 200, response.json
+    saved = json.loads(project_record.read_bytes())
+    assert (saved['name'], saved['description']) == ('Agent progress', 'Project details')
+    assert saved['activity_log'][0]['msg'] == 'Checkpoint'
+
+
+def test_project_creation_with_metadata_only_is_human(app, monkeypatch, project_record):
+    from mc import caller_attribution, state
+    from mc.blueprints import project_routes
+
+    install_fence = Mock()
+    monkeypatch.setattr(project_routes._steward_core, 'install_fence_to_project', install_fence)
+    client = app.test_client()
+    url = '/api/project/new_fixture'
+    body = {'name': 'New project'}
+    record = project_record.with_name('new_fixture.json')
+    workspace = project_record.parent.parent / 'workspace' / 'new_fixture'
+    with monkeypatch.context() as mp:
+        mp.setattr(caller_attribution, 'attribute_caller', lambda *_:
+                   caller_attribution.Attribution(caller_attribution.ATTRIBUTED, 'test-agent'))
+        response = client.post(url, json=body, headers=ORIGIN)
+        assert (response.status_code, response.json['error']) == (403, 'human_only')
+    with monkeypatch.context() as mp:
+        mp.setitem(state.agent_sessions, 'test-schedule',
+                   {'status': 'running', 'trigger_type': 'schedule'})
+        for path, payload in [(url, body), ('/api/project/fixture', {'provider': 'codex'})]:
+            response = client.post(path, json=payload)
+            assert (response.status_code, response.json['error']) == (403, 'human_only')
+    assert not record.exists()
+    assert not workspace.exists()
+    install_fence.assert_not_called()
+    response = client.post(url, json=body, headers=ORIGIN)
+    assert response.status_code == 200, response.json
+    assert record.is_file()
+    assert workspace.is_dir()
+    install_fence.assert_called_once_with(str(workspace))
 
 
 def test_project_memory_gate(app, monkeypatch, tmp_path):

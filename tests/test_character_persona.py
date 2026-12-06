@@ -208,20 +208,24 @@ class TestProjectDefaultValidation:
         return _json.loads((api._dir / 'dc.json').read_text(encoding='utf-8'))
 
     def test_accepts_and_normalises(self, api):
-        r = api.post('/api/project/dc', json={'default_character': ' Project: Reviewer '})
+        r = api.post('/api/project/dc', json={'default_character': ' Project: Reviewer '},
+                     headers={'Origin': 'http://localhost:5199'})
         assert r.status_code == 200
         assert self._rec(api)['default_character'] == 'project:Reviewer'
 
     def test_rejects_a_bad_shape(self, api):
-        r = api.post('/api/project/dc', json={'default_character': 'reviewer'})
+        r = api.post('/api/project/dc', json={'default_character': 'reviewer'},
+                     headers={'Origin': 'http://localhost:5199'})
         assert r.status_code == 400
-        r = api.post('/api/project/dc', json={'default_character': 'archive:x'})
+        r = api.post('/api/project/dc', json={'default_character': 'archive:x'},
+                     headers={'Origin': 'http://localhost:5199'})
         assert r.status_code == 400
 
     def test_blank_clears_it(self, api):
-        api.post('/api/project/dc', json={'default_character': 'global:x'})
+        origin = {'Origin': 'http://localhost:5199'}
+        api.post('/api/project/dc', json={'default_character': 'global:x'}, headers=origin)
         assert api.post('/api/project/dc',
-                        json={'default_character': ''}).status_code == 200
+                        json={'default_character': ''}, headers=origin).status_code == 200
         assert 'default_character' not in self._rec(api)
 
 

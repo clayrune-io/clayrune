@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** MC-1080: real Create/Import/workspace handlers and human-proof modal.
+/** MC-1195: real Create/Import/workspace handlers and steward-role proof.
  * Hermetic desktop/phone wire smoke: no server, real settings or credentials.
  * Run: node tools/smoke/project-routing-guard.mjs
  */
@@ -24,7 +24,7 @@ async function scenario(width) {
   page.setDefaultTimeout(6000);
   const errors = [], alerts = [], calls = [], accepted = [];
   const projects = [{ ...BASE, project_path: '/smoke/original' }];
-  let refusePath = '', configured = true;
+  let refusePath = '', roleBound = false, configured = false;
   page.on('pageerror', e => errors.push(e.message));
   page.on('dialog', async d => { alerts.push(d.message()); await d.dismiss(); });
   await page.addInitScript(() => localStorage.setItem('walkthrough_done', '1'));
@@ -56,8 +56,10 @@ async function scenario(width) {
       const body = JSON.parse(req.postData()), id = decodeURIComponent(m[1]);
       calls.push({ id, body });
       let p = projects.find(p => p.id === id);
-      if (p && body.passcode !== PROOF) return json({ error: 'bad_passcode' }, 403);
-      if (!p) assert.equal('passcode' in body, false, 'creation sends no proof');
+      if (p && roleBound && body.passcode !== PROOF) {
+        return json({ error: configured ? 'bad_passcode' : 'passcode_required' }, 403);
+      }
+      if (!p || !roleBound) assert.equal('passcode' in body, false, 'ordinary writes send no proof');
       if (body.project_path === refusePath && refusePath) return json({ error: 'Workspace test refusal' }, 409);
       accepted.push({ id, body });
       if (!p) { p = { ...BASE, id }; projects.push(p); }
@@ -108,8 +110,6 @@ async function scenario(width) {
     assert.equal(accepted[0].body.status, 'active');
     console.log(`PASS Create without passcode, original body preserved @${width}`);
 
-    // Creation works on a fresh install without triggering passcode setup.
-    configured = false;
     await startCreate('human_auto', '');
     assert.equal(accepted.at(-1).body.project_path, '');
     console.log(`PASS Create blank workspace without configured passcode @${width}`);
@@ -118,7 +118,14 @@ async function scenario(width) {
     const input = page.locator('#pfd-path');
     await input.fill('/smoke/typed');
     await input.press('Enter');
-    // Existing workspace changes retain the first-use setup and proof gates.
+    await page.waitForFunction(() => allProjects.find(p => p.id === 'smoke_alpha')?.project_path === '/smoke/typed');
+    assert.deepEqual(accepted.at(-1).body, { project_path: '/smoke/typed' });
+    assert.equal(await page.locator('[data-modal-id^="__human-proof-"]').count(), 0);
+    console.log(`PASS typed workspace Edit without passcode setup @${width}`);
+
+    roleBound = true;
+    await input.fill('/smoke/role-bound');
+    await input.press('Enter');
     const setup = await prompt();
     await setup.locator('[id^="hp-new-"]').fill(PROOF);
     await setup.locator('.btn-add').click();
@@ -126,8 +133,8 @@ async function scenario(width) {
     const beforeEdit = calls.length;
     await cancel();
     assert.equal(calls.length, beforeEdit, 'cancel typed edit sends no write');
-    assert.equal(await input.inputValue(), '/smoke/original', 'cancel typed edit restores saved folder');
-    await input.fill('/smoke/typed');
+    assert.equal(await input.inputValue(), '/smoke/typed', 'cancel typed edit restores saved folder');
+    await input.fill('/smoke/role-bound');
     await input.press('Enter');
     const beforeWrong = accepted.length;
     await approve('wrong-proof');
@@ -136,29 +143,23 @@ async function scenario(width) {
     assert.match(await wrongPrompt.textContent(), /passcode|correct/i);
     assert.equal(await wrongPrompt.locator('[id^="hp-passcode-"]').inputValue(), '', 'wrong proof cleared');
     await approve();
-    await page.waitForFunction(() => allProjects.find(p => p.id === 'smoke_alpha')?.project_path === '/smoke/typed');
-    assert.deepEqual(accepted.at(-1).body, { project_path: '/smoke/typed', passcode: PROOF });
-    console.log(`PASS typed workspace Edit setup/cancel/wrong/correct @${width}`);
+    await page.waitForFunction(() => allProjects.find(p => p.id === 'smoke_alpha')?.project_path === '/smoke/role-bound');
+    assert.deepEqual(accepted.at(-1).body, { project_path: '/smoke/role-bound', passcode: PROOF });
+    console.log(`PASS role-bound workspace Edit setup/cancel/wrong/correct @${width}`);
 
+    roleBound = false;
     await page.evaluate(() => window.openFolderPicker('smoke_alpha', { startPath: '/smoke/picked' }));
     await page.waitForFunction(() => document.getElementById('fp-path-input')?.value === '/smoke/picked');
-    await page.locator('#fp-select').click();
-    const beforePicker = calls.length;
-    await cancel();
-    assert.equal(calls.length, beforePicker, 'cancel picker sends no write');
-    assert.equal(await page.locator('#fp-path-input').inputValue(), '/smoke/picked', 'picker stays open on cancel');
     refusePath = '/smoke/picked';
     await page.locator('#fp-select').click();
-    await approve();
     await page.waitForFunction(() => document.body.textContent.includes('Workspace test refusal'));
     assert.equal(await page.locator('#fp-overlay').count(), 1, 'rejected picker stays open');
     refusePath = '';
     await page.locator('#fp-select').click();
-    await approve();
     await page.waitForFunction(() => !document.getElementById('fp-overlay'));
-    assert.deepEqual(accepted.at(-1).body, { project_path: '/smoke/picked', passcode: PROOF });
+    assert.deepEqual(accepted.at(-1).body, { project_path: '/smoke/picked' });
     await page.evaluate(() => window.closeProfileDialog());
-    console.log(`PASS folder-picker Edit cancel/refusal/correct with real prompt clicks @${width}`);
+    console.log(`PASS folder-picker Edit refusal and save without a passcode @${width}`);
 
     await page.evaluate(() => window.openClaudeImport());
     await page.waitForSelector('[data-modal-id="__claude_import"] .ci-row');
@@ -180,4 +181,4 @@ async function scenario(width) {
 
 try { for (const width of [1440, 390]) await scenario(width); }
 finally { await browser.close(); }
-console.log('PASS MC-1080 routing human UI smoke');
+console.log('PASS MC-1195 routing human UI smoke');

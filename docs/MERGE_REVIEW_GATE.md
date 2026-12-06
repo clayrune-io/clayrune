@@ -72,9 +72,9 @@ it is the kill switch and only reduces autonomy. It still turns steward mode
 off, removes the standing schedule and steward fence, and keeps the charter.
 This applies to ordinary projects and standalone steward pseudo-projects.
 
-The safety-key guard excludes `id` and `project_path` routing, which has a
-separate caller-and-passcode guard in MC-1080 / f0d66b8e (see
-`docs/PROJECT_ROUTING_GUARD.md`). It also excludes update endpoints beyond
+The safety-key guard excludes `id` and `project_path` routing, which uses the
+project edit caller gate in MC-1195. See `docs/PROJECT_ROUTING_GUARD.md`.
+It also excludes update endpoints beyond
 these three guarded routes, and direct disk edits.
 Defaults are unchanged. Tests:
 `tests/test_project_safety_settings.py`, plus the existing project CRUD and

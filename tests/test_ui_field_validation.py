@@ -112,11 +112,10 @@ def test_unrelated_edits_preserve_legacy_values(client):
 
 
 @pytest.mark.parametrize('value', ["x');alert(1)//", '', None, [], 'Uppercase'])
-def test_human_project_id_body_still_requires_allowlist(client, monkeypatch, value):
+def test_human_project_id_body_still_requires_allowlist(client, value):
     c, record, _, _ = client
-    monkeypatch.setattr(pr, 'require_human_routing_write', lambda *a, **kw: None)
     before = record.read_bytes()
-    r = c.post('/api/project/fixture', json={'id': value})
+    r = c.post('/api/project/fixture', json={'id': value}, headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 400
     assert 'id must match' in r.get_json()['error']
     assert record.read_bytes() == before

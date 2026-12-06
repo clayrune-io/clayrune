@@ -68,18 +68,33 @@ async function setDomainColorFromMenu(e, projectId, domainId, color, bg) {
   } catch(err) {}
 }
 
+async function writeProjectPath(projectId, path) {
+  const url = API_BASE + `/api/project/${projectId}`;
+  const options = {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ project_path: path })
+  };
+  const response = await fetch(url, options);
+  const body = await response.json();
+  // A workspace bound to a steward role still requires proof for the binding.
+  if (response.status === 403 && ['bad_passcode', 'passcode_required'].includes(body.error)) {
+    return humanProofFetch(url, options, {
+      title: 'Change workspace',
+      description: 'Re-enter your dashboard passcode to change this steward role’s workspace folder.'
+    });
+  }
+  return { ok: response.ok, body };
+}
+
 async function saveProjectPath(projectId, inputEl) {
   const val = inputEl.value.trim();
   const p = allProjects.find(x => x.id === projectId);
   if (p && p.project_path === val) return; // no change
   try {
-    const result = await humanProofFetch(API_BASE + `/api/project/${projectId}`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ project_path: val })
-    }, { title: 'Change workspace', description: 'Re-enter your dashboard passcode to change this project\'s workspace folder.' });
+    const result = await writeProjectPath(projectId, val);
     if (result === null) { if (p) inputEl.value = p.project_path || ''; return; }
-    if (!result.ok) { showToast(result.body.error || 'Workspace change failed', 6000); return; }
+    if (!result.ok) { showToast(result.body.message || result.body.error || 'Workspace change failed', 6000); return; }
     await refreshSilent();
   } catch(e) { showToast('Workspace change failed: ' + e.message, 6000); }
 }
@@ -229,13 +244,9 @@ async function fpSelectCurrent() {
   }
   if (!projectId || !chosen) { closeFolderPicker(); return; }
   try {
-    const result = await humanProofFetch(API_BASE + `/api/project/${projectId}`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ project_path: chosen })
-    }, { title: 'Change workspace', description: 'Re-enter your dashboard passcode to change this project\'s workspace folder.' });
+    const result = await writeProjectPath(projectId, chosen);
     if (result === null) return;
-    if (!result.ok) { showToast(result.body.error || 'Workspace change failed', 6000); return; }
+    if (!result.ok) { showToast(result.body.message || result.body.error || 'Workspace change failed', 6000); return; }
     await refreshSilent();
     refreshModalById(projectId);
   } catch (e) { showToast('Workspace change failed: ' + e.message, 6000); return; }
