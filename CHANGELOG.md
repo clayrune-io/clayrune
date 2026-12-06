@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Preserve agent work and workflow pauses
+
+- Shared runtime files no longer block worktree merge-back, cleanup, or sync. Project settings, backlog edits, roster changes, and social queue writes preserve concurrent edits. Workflow steps waiting on a question stay running after a server restart. The first-run screenshot helper derives its output path from the checkout.
+
 ## [2026-12-04] - Post a LinkedIn Company Page by hand while LinkedIn's review is pending
 
 - A Company Page waiting on LinkedIn's review can be switched to **Post by hand until LinkedIn approves** in Channels (passcode required). It then counts as ready, so a campaign that places it can start; each approved post becomes a task you post yourself. **Post through LinkedIn again** switches it back.
