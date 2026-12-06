@@ -58,7 +58,7 @@ const MODULES = [
   'desk-v1-calendar-detail', 'desk-v1-calendar-tray', 'desk-v1-calendar',
   'desk-v1-how-model', 'desk-v1-how', 'desk-v1-suggestion-pieces', 'desk-v1-piece-lifecycle',
   'desk-v1-article-media', 'desk-v1-where-tiles', 'desk-v1-where-services',
-  'desk-v1-where-highlight', 'desk-v1-post-preview-skins', 'desk-v1-post-preview',
+  'desk-v1-where-highlight', 'desk-v1-post-preview-skins', 'desk-v1-post-preview', 'desk-v1-post-preview-video',
   'desk-v1-where', 'desk-v1-what-cards', 'desk-v1-text-import',
   'desk-v1-what-article-import', 'desk-v1-what-post-reuse', 'desk-v1-what-add-modal',
   'desk-v1-piece-names', 'desk-v1-what', 'desk-v1-composer-channels',
@@ -101,7 +101,7 @@ const STYLES = [
   'desk-v1-mobile-b2', 'desk-v1-what-cards',
   'desk-v1-connections', 'desk-v1-connections-tiles',
   'desk-v1-service-icons', 'desk-v1-where-tiles',
-  'desk-v1-post-preview', 'desk-v1-connect-flow',
+  'desk-v1-post-preview', 'desk-v1-post-preview-video', 'desk-v1-connect-flow',
   'desk-v1-connect-discover', 'desk-v1-connect-adapter',
   'desk-v1-connect-saved-fields', 'desk-v1-connect-install',
   'desk-v1-connect-purpose', 'desk-v1-connect-custom',
@@ -123,7 +123,7 @@ const STYLES = [
   'desk-v1-how-model',
 ];
 
-const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
+const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview', 'desk-v1-post-preview-video']);
 
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the

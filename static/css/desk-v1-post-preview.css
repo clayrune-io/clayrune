@@ -66,7 +66,6 @@
 .desk-v1-pv-media[style*="aspect-ratio"] .desk-v1-pv-m, .desk-v1-pv-media[style*="aspect-ratio"] img, .desk-v1-pv-media[style*="aspect-ratio"] video { height: 100%; max-height: none; }
 .desk-v1-pv-card.is-large .desk-v1-pv-media video { max-height: 70vh; object-fit: contain; background: #000; }
 .desk-v1-pv-media:not([style*="aspect-ratio"]) .desk-v1-pv-m:only-child img, .desk-v1-pv-media:not([style*="aspect-ratio"]) .desk-v1-pv-m:only-child video { height: auto; }
-.desk-v1-pv-play { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 26px; text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7); pointer-events: none; }
 .desk-v1-pv-more { position: absolute; right: 6px; bottom: 6px; padding: 1px 8px; border-radius: 999px; background: rgba(0, 0, 0, 0.7); color: #fff; font-size: 12px; }
 .desk-v1-pv-nomedia { display: flex; align-items: center; justify-content: center; padding: 12px; text-align: center; background: #efefef; color: #737373; font-size: 12.5px; border-radius: 8px; }
 .desk-v1-pv-actions { display: flex; gap: 22px; color: #536471; padding-top: 2px; }
