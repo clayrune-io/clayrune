@@ -6,6 +6,15 @@
 - Two checks in a row that see an unchanged plan stop the re-prompting and mark the record `stalled`, readable from `GET` on the same route. Only the session itself may write its plan; the dashboard may read any.
 - New setting **Plan stall guard** (`plan_stall_guard_enabled`, on by default) under Settings > Agent. It does nothing for a chat that never writes a plan.
 
+## [2026-12-06] - Test and smoke suite housekeeping (MC-1179 pass 08, medium and low findings)
+
+- T8-6: the test suite's real-CLI spawn guard now blocks opencode, goose, aider and kiro as well as claude, codex, gemini and qwen, and a new test fails when a runtime is registered that the guard does not name.
+- T8-8: `docs/LANDING_GATE.md` no longer shows the full test suite as the example verify command (about 3,400 s measured, against a 1200 s limit that fails the landing); it shows a covering test file plus the boot smoke and states the cost.
+- T8-11: `npm test` in `tools/smoke` now also runs the six `*.test.mjs` node unit-test files (56 tests, about 9 s).
+- T8-16: the CI smoke chain runs `image-viewer.mjs` directly instead of its one-line alias.
+- T8-18: the pytest config comment and the smoke `package.json` description now describe the suites as they are.
+- Left for a decision, not changed: T8-4, T8-5 (workflow files), T8-7, T8-9, T8-13 and the workflow and pytest-config halves of T8-11 and T8-18.
+
 ## [2026-12-04] - Post a LinkedIn Company Page by hand while LinkedIn's review is pending
 
 - A Company Page waiting on LinkedIn's review can be switched to **Post by hand until LinkedIn approves** in Channels (passcode required). It then counts as ready, so a campaign that places it can start; each approved post becomes a task you post yourself. **Post through LinkedIn again** switches it back.

@@ -19,10 +19,18 @@ For example, a project record can contain:
 
 ```json
 {
-  "verify_command": ["python -m pytest tests", "node tools/smoke/boot-smoke.mjs"],
+  "verify_command": ["python -m pytest tests/test_landing_gate.py -q", "node tools/smoke/boot-smoke.mjs"],
   "verify_timeout_seconds": 1200
 }
 ```
+
+Size each command to fit inside the timeout: a timeout is a failed check and
+blocks the landing. The full Python suite (`python -m pytest tests`) was
+measured at about 3,400 seconds serially on Windows (MC-1179 pass 08, T8-8), so
+it does not fit the 1200 second default; do not configure it unchanged. Pick
+the test files that cover what your branches touch, plus a short smoke chain
+(the 12 CI smokes in `tools/smoke/package.json` ran in 106 seconds), or raise
+`verify_timeout_seconds` to what a measured run of your own command needs.
 
 Commands use the platform shell (`cmd.exe` on Windows, `/bin/sh` on POSIX),
 the agent worktree as cwd and the existing environment. Commands are not split

@@ -363,7 +363,10 @@ def stub_codex_models_cache(monkeypatch, tmp_path, models=_LIVE_CODEX_CACHE_MODE
 # swallow the raise; the autouse fixture below turns every record into a test
 # failure and `pytest_sessionfinish` catches the ones that land after teardown.
 # MC_LIVE_CLI_TESTS=1 opts a run back in (the MC_LIVE_AUTH_TESTS precedent).
-_REAL_CLI_NAMES = frozenset({"claude", "codex", "gemini", "qwen"})
+# One entry per runtime in mc.agent_runtime's registry (kiro's binary is
+# `kiro-cli`, or `kiro`); tests/test_no_real_cli_guard.py pins the set to it.
+_REAL_CLI_NAMES = frozenset({"claude", "codex", "gemini", "qwen",
+                             "opencode", "goose", "aider", "kiro", "kiro-cli"})
 _REAL_CLI_ATTEMPTS: list[str] = []
 
 
