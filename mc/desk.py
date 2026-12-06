@@ -2254,13 +2254,24 @@ def v1_workspace(projects: Iterable[dict]) -> dict:
     family shape (`mc.desk_pieces.v1_piece`), oldest first."""
     with _store_lock:
         store = _read_store()
-    from mc.desk_product_context import presence_materials
+    from mc.desk_presence_projection import presence_projections
     presences = store['presences']
+    kept = [p for p in projects if p.get('id')]
+    items = []
+    for p in kept:
+        pres = presences.get(p['id']) or {}
+        items.append((p, {
+            'replies': pres.get('replies') or 'drafts',
+            'desk_agent': pres.get('desk_agent'),
+            'state': pres.get('state') or 'active',
+            'product_docs': pres.get('product_docs'),
+        }))
+    # One batch: memoised and threaded (mc/desk_presence_projection.py). Same
+    # output as presence_materials() per project; the read guard is untouched.
+    projected = presence_projections(items)
     rows = []
-    for p in projects:
-        pid = p.get('id')
-        if not pid:
-            continue
+    for p, presence in zip(kept, projected):
+        pid = p['id']
         pres = presences.get(pid) or {}
         rows.append({
             'id': pid,
@@ -2268,12 +2279,7 @@ def v1_workspace(projects: Iterable[dict]) -> dict:
             'state': pres.get('state') or 'active',
             'roster': [r.get('character') for r in (p.get('roster') or [])
                        if isinstance(r, dict) and r.get('character') and not r.get('removed_at')],
-            'presence': presence_materials(p, {
-                'replies': pres.get('replies') or 'drafts',
-                'desk_agent': pres.get('desk_agent'),
-                'state': pres.get('state') or 'active',
-                'product_docs': pres.get('product_docs'),
-            }),
+            'presence': presence,
         })
     camps = sorted(store['campaigns'].values(), key=lambda r: r.get('created_at') or '', reverse=True)
     return {
