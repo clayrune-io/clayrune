@@ -29,9 +29,13 @@
     const lead = assets[0];
     if (lead) {
       const isVideo = lead.kind === 'video' || (fam.kind === 'video' && !lead.src);
+      // A film has `play`, not `src`: draw one of its frames (the late-frame seek is
+      // desk-v1-post-preview-video.js, keyed on data-pv-still) instead of an empty box.
       const media = lead.src
         ? `<img class="desk-v1-wc-img" data-asset-id="${esc(lead.id)}" src="${esc(lead.src)}" alt="${esc(lead.title || fam.title || 'Piece media')}">`
-        : `<span class="desk-v1-wc-nosrc" aria-hidden="true">${esc(isVideo ? '' : '▣')}</span>`;
+        : isVideo && lead.play
+          ? `<video class="desk-v1-wc-img desk-v1-wc-vid" data-asset-id="${esc(lead.id)}" src="${esc(lead.play)}" data-pv-still preload="metadata" muted playsinline aria-hidden="true"></video>`
+          : `<span class="desk-v1-wc-nosrc" aria-hidden="true">${esc(isVideo ? '' : '▣')}</span>`;
       // The preview opens the lead tile on the strip below (desk-v1-what.js forwards
       // the click), so the big ▶ plays the video in the same player. It is not a
       // [data-pmed-open] itself: the strip stays the one list of the piece's media.

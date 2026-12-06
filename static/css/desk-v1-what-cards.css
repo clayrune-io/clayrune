@@ -26,6 +26,7 @@
   background: var(--surface2); border-bottom: 1px solid var(--border2); border-radius: 11px 11px 0 0;
 }
 .desk-v1-wc-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.desk-v1-wc-vid { pointer-events: none; background: #1c1a17; }
 .desk-v1-wc-nosrc { font-size: 28px; color: var(--text-faint); }
 [data-preview="video"] .desk-v1-wc-preview { background: #1c1a17; }
 .desk-v1-wc-play {

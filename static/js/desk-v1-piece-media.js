@@ -24,7 +24,7 @@
   function _visual(a) {
     const attrs = `data-asset-id="${esc(a.id)}" title="${esc(a.title || '')}"`;
     if (a.kind === 'video' && a.play) {
-      return `<video class="desk-v1-what-thumb desk-v1-pmed-video" ${attrs} src="${esc(a.play)}#t=0.1" preload="metadata" muted playsinline aria-hidden="true"></video>`;
+      return `<video class="desk-v1-what-thumb desk-v1-pmed-video" ${attrs} src="${esc(a.play)}" data-pv-still preload="metadata" muted playsinline aria-hidden="true"></video>`;
     }
     if (a.src) return `<img class="desk-v1-what-thumb" ${attrs} src="${esc(a.src)}" alt="">`;
     return `<span class="desk-v1-what-thumb desk-v1-what-thumb-blank" ${attrs}>${a.kind === 'video' ? '' : '▣'}</span>`;
