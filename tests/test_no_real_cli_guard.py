@@ -26,11 +26,25 @@ def expect_blocked():
     ['/usr/local/bin/codex', 'exec'],
     ['gemini.cmd', '--yolo', '-p', 'hi'],
     ['qwen'],
+    ['opencode', 'run', 'hi'],
+    ['goose', 'run'],
+    ['aider', '--yes'],
+    ['kiro-cli', 'chat'],
+    ['/usr/local/bin/kiro', 'chat'],
 ])
 def test_real_cli_argv_is_blocked_and_recorded(expect_blocked, argv):
     with pytest.raises(conftest.RealCliSpawnBlocked):
         subprocess.Popen(argv)
     assert len(conftest._REAL_CLI_ATTEMPTS) >= 1
+
+
+def test_every_registered_runtime_cli_is_named_by_the_guard():
+    """The guard's name set is a literal (conftest cannot import mc before it
+    isolates the data dir), so pin it to the runtime registry here: a ninth
+    runtime must be added to `_REAL_CLI_NAMES` or this fails (MC-1179 T8-6)."""
+    from mc.agent_runtime import available_runtimes
+    missing = {r.name for r in available_runtimes()} - conftest._REAL_CLI_NAMES
+    assert not missing, f"runtimes whose CLI the spawn guard does not name: {sorted(missing)}"
 
 
 def test_shell_string_and_run_are_blocked_too(expect_blocked):
