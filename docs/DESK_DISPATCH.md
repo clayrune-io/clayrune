@@ -52,9 +52,10 @@ them before retrying. Child sessions have their normal tools and human gates.
   (`desk_dispatch_owner.ENDPOINTS`: campaign chat, campaign-backed Desk bar chat,
   `/api/desk/storyboard/chat`,
   article chat) and that the request itself names the owner the turn was opened for,
-  rejects OS-attributed managed-agent callers and uses the existing unattended
-  signal. No body field can choose an origin. Internal calls, reply ingest,
-  listening, scheduled work, storyboard generation, scene revise, ingest, article
+  requires a definite unattributed caller and uses the existing unattended
+  signal. If attribution is unavailable, the launch tool stays closed. The
+  Desk bar also refuses the POST and asks the sender to try again. Internal
+  calls, reply ingest, listening, scheduled work, storyboard generation, scene revise, ingest, article
   save and every other path have no dispatch tool. This retains the localhost-trust limitations documented in
   `mc/caller_attribution.py`; it is not proof of human identity against deliberately
   detached local processes.
@@ -75,24 +76,26 @@ them before retrying. Child sessions have their normal tools and human gates.
   picks before the route reserves an attempt. The tool posts over loopback to
   the existing route
   `POST /api/project/<pid>/agent/dispatch`, including normal routing, strict
-  character resolution, dispatch trigger and durable launch bookkeeping. It
-  never launches a process itself. Tasks start with
+  character resolution, dispatch trigger and durable launch bookkeeping.
+  A one-use server ticket authorizes the exact loopback request. The resulting
+  launch row records the authorized project and callback in a server-generated
+  dispatch trigger ID. Tasks start with
   `Origin: Desk campaign <id>, agent <planner name>` (storyboard:
   `Origin: Desk storyboard studio:<id>` / `piece:<id>`; article:
   `Origin: Desk article <id>`).
 - `notify_session=desk-campaign:<id>` (storyboard `desk-piece:storyboard:<studio|piece>:<id>`,
   article `desk-piece:article:<id>`, Desk bar `desk-piece:agent:<encoded origin>`)
-  uses the existing durable completion and
-  question outbox/inbox. Three wiring lines in `agent_routes._process_inbox`,
-  after claim-fence and shutdown checks, select the campaign sink before parent
-  revival. There is no second delivery channel, synthetic parent session or
-  automatic planner continuation. Normal session notifications are unchanged.
+  uses the existing durable completion and question outbox/inbox. Desk
+  notifications must match their committed outbox event at inbox acceptance and
+  processing. The handler selects the Desk sink after the claim-fence and
+  shutdown checks. Delivery appends a result without calling the planner.
 
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
 If launch succeeded before its card was saved, delivery reconstructs the card
-from the notify-bearing live session or durable launch row, including the launch
-settings when available. It checks the owner origin and callback target.
+from the live session or durable launch row after verifying its server-issued
+dispatch trigger and callback target. The recovered card includes the recorded
+launch settings when available. Existing saved cards identify their child.
 A missing or moved campaign blocks delivery to a campaign-owned thread. Desk
 bar results use the project and agent recorded at launch. An unavailable launch
 row defers delivery and the existing inbox retries it.
@@ -150,8 +153,10 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   Send the last observed `agent_ref` to catch a picker change before sending.
   A missing pick, removed hire, or mismatched reference returns 409. An unknown
   project, deleted character, or out-of-project campaign or piece returns 404.
-  Dashboard reads and human-typed sends use the existing caller attribution
-  checks. Refusals return 403. Unreadable Desk data returns 503.
+  Dashboard reads and human-typed sends use caller attribution. Refusals return
+  403. An overlapping send to the same project and agent returns 409 immediately.
+  The user can send again once the current answer finishes. Unreadable Desk data
+  returns 503.
 - `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,
   `campaign`, `composer`, `piece`, `studio`, `storyboard`, `article`,
   `connections`, and `library`. Campaign IDs apply to Calendar and the
@@ -163,11 +168,13 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   successive places to draw a divider. The latest 100 turns live in
   `data/desk.json` under `agent_threads[project_id][agent_ref]`. Campaign panel
   histories stay at `GET /api/desk/campaigns/<id>/chat`.
-- Campaign context enables the existing suggestion validation and bounded
-  dispatch. Outside a campaign, the model answers with project context and can
-  point to records. A dispatch result returns to its original agent thread
-  and place, including after the picker changes. The launch notification carries
-  that origin for recovery if the card write was interrupted.
+- A human-typed turn with a campaign belonging to the project can save
+  suggestions and use bounded dispatch from Calendar, Campaign, Composer, Piece,
+  Studio, Storyboard, or Article. Home, Connections, and Library answer with
+  project context. A campaign from another project is refused. A dispatch
+  result returns to its original agent thread and place, including after the
+  picker changes. The launch notification carries that origin for recovery if
+  the card write was interrupted.
 
 ## Validation and handoff
 

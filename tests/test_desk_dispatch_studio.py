@@ -11,10 +11,11 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 
-from mc import desk, desk_dispatch as dispatch, desk_dispatch_owner as owners, desk_research as research
+from mc import caller_attribution as ca, desk, desk_dispatch as dispatch, desk_dispatch_owner as owners, desk_research as research
 from mc import desk_story, desk_story_chat, state
 from mc.blueprints import agent_routes as ar, desk_article_chat_routes, desk_routes, desk_studio_articles_routes
 from mc.delegation_delivery import DeliveryBlocked, DeliveryDeferred, DeliveryStore, callback_payload, drain_once
+from tests.test_desk_dispatch import install_dispatch_loopback
 
 ART = 'artd-one'
 ART_URL = f'/api/desk/studio/articles/{ART}'
@@ -41,12 +42,8 @@ def rig(tmp_path, monkeypatch):
         app.register_blueprint(bp)
     client = app.test_client()
 
-    def post_dispatch(pid, body):
-        response = client.post(f'/api/project/{pid}/agent/dispatch', json=body)
-        if response.status_code != 200:
-            raise RuntimeError(response.json['error'])
-        return response.json
-    monkeypatch.setattr(dispatch, '_post_dispatch', post_dispatch)
+    install_dispatch_loopback(monkeypatch, client, [])
+    monkeypatch.setattr(ar, 'tracked_processes', {})
     monkeypatch.setattr(ar._caller_attribution, 'resolve_dispatch', lambda req, trigger, source, *a: (trigger, source))
     monkeypatch.setattr(ar._dispatch_lineage, 'attributed_caller_session', lambda *a: None)
     monkeypatch.setattr(ar._engine_pace_dispatch, 'prepare', lambda pid, character, **kw: (character, {}))
@@ -155,9 +152,10 @@ def test_studio_chat_post_admits_its_own_owner_only(rig, monkeypatch, owner, url
     with dispatch.typed_turn(owner, rig.project, 'Posy') as turn:
         with app.test_request_context(url, method='POST', json=body):
             assert dispatch.admission('claude', rig.project, True) == (turn, '')
-            monkeypatch.setattr(ar._dispatch_lineage, 'attributed_caller_session', lambda *a: 'scheduled-agent')
-            assert dispatch.admission('claude', rig.project, True)[0] is None   # an attributed agent POST
-        monkeypatch.setattr(ar._dispatch_lineage, 'attributed_caller_session', lambda *a: None)
+        with monkeypatch.context() as patch:
+            patch.setattr(ca, 'request_attribution', lambda *a: ca.Attribution(ca.ATTRIBUTED, 'scheduled-agent'))
+            with app.test_request_context(url, method='POST', json=body):
+                assert dispatch.admission('claude', rig.project, True)[0] is None
         # the other typed chats and every non-typed path serve no tool for this owner
         for other, method in [('/api/desk/campaigns/camp-c/chat', 'POST'), ('/api/desk/storyboard/generate', 'POST'),
                               ('/api/desk/storyboard/chat/status', 'POST'), (url, 'GET'),
@@ -343,14 +341,17 @@ def test_question_then_completion_both_return_with_distinct_receipts(rig):
 
 
 def test_missing_launch_card_is_recovered_from_the_launch_record(rig, monkeypatch):
+    monkeypatch.setattr(dispatch, '_append_dispatch', lambda *_: None)
+    tool_dispatch(rig, STORYBOARD)
+    launch = rig.launched[0]
     monkeypatch.setattr(ar, 'agent_sessions', {})
     monkeypatch.setattr(ar, '_load_agent_log', lambda pid, **_kw: [{
-        'session_id': 'child-9', 'spawned_by_session_id': STORYBOARD.sink,
-        'task': 'Origin: Desk storyboard studio:draft1, agent Posy\n\nBuild',
+        'session_id': 'child-1', 'spawned_by_session_id': STORYBOARD.sink,
+        'task': launch['task'], 'trigger_type': launch['trigger_type'], 'trigger_id': launch['trigger_id'],
         'pinned_model': 'claude-sonnet-5-5', 'requested_effort': 'medium',
         'character': {'scope': 'global', 'name': 'dave'}}])
-    row = {'parent_session_id': STORYBOARD.sink, 'project_id': 'alpha', 'event_id': 'child-9:turn:1'}
-    assert dispatch.deliver(row, {'child_session_id': 'child-9', 'who': 'Dave', 'status': 'completed', 'summary': 'ok'})
+    row = {'parent_session_id': STORYBOARD.sink, 'project_id': 'alpha', 'event_id': 'child-1:turn:1'}
+    assert dispatch.deliver(row, {'child_session_id': 'child-1', 'who': 'Dave', 'status': 'completed', 'summary': 'ok'})
     thread = board_thread(rig)
     assert [t['role'] for t in thread] == ['dispatch', 'dispatch_result']
     assert thread[0]['dispatch']['model'] == 'claude-sonnet-5-5'
@@ -415,10 +416,16 @@ def test_notify_inbox_routes_a_studio_sink_to_the_desk_sink(rig, tmp_path, monke
     monkeypatch.setattr(ar, '_delivery_store', store)
     monkeypatch.setattr(ar, 'get_manager', lambda pid: SimpleNamespace(lock=threading.RLock()))
     monkeypatch.setattr(ar, '_delivery_shutdown_requested', threading.Event())
+    inbox_url = '/api/project/alpha/agent/delegation/inbox'
+    pending = {'event_id': event, 'parent_session_id': ARTICLE.sink}
+    before = article_thread(rig)
+    response = rig.client.post(inbox_url, json={**pending, 'payload': {**payload, 'summary': 'Different result'}})
+    assert response.status_code == 403
+    assert article_thread(rig) == before
 
     def transport(row):
         envelope = json.loads(row['payload'])
-        response = rig.client.post('/api/project/alpha/agent/delegation/inbox', json={
+        response = rig.client.post(inbox_url, json={
             'event_id': event, 'parent_session_id': row['parent_session_id'], 'payload': envelope['payload']})
         assert response.status_code == 202
     assert drain_once(store, send_outbox=transport, process_inbox=ar._process_inbox) == 2

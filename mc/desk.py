@@ -1408,6 +1408,8 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
             raise ValueError('each slot needs its own id (text, at most 80 characters)')
         seen.add(sid)
         at = s.get('at')
+        if not isinstance(at, str):
+            raise ValueError(f'slot {sid!r} needs an ISO 8601 time in `at`')
         try:
             _parse_dt(at)
         except (ValueError, AttributeError, TypeError):
@@ -1556,6 +1558,7 @@ def set_suggestions(campaign_id: str, body: dict) -> dict | None:
     """M10. Merge the keys present in `body` into the campaign's suggestions
     (an absent key is left as it was; an empty list clears it). Returns the v1
     campaign, or None when it does not exist. Raises ValueError (400)."""
+    _validate_suggestions_shape(body)
     with _store_lock:
         store = _read_store()
         result = _set_suggestions_in_store(store, campaign_id, body)
@@ -1564,8 +1567,7 @@ def set_suggestions(campaign_id: str, body: dict) -> dict | None:
         return result
 
 
-def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict | None:
-    """Apply suggestions to the caller's store transaction."""
+def _validate_suggestions_shape(body: dict) -> None:
     if not isinstance(body, dict):
         raise ValueError('body must be a JSON object')
     unknown = sorted(k for k in body if k not in SUGGESTION_KEYS)
@@ -1574,6 +1576,10 @@ def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict
     for k in ('what', 'when', 'where'):
         if k in body and (not isinstance(body[k], list) or len(body[k]) > MAX_SUGGESTED):
             raise ValueError(f'{k} must be a list of at most {MAX_SUGGESTED}')
+
+
+def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict | None:
+    """Apply a shape-validated body inside the caller's store transaction."""
     camp = store['campaigns'].get(campaign_id)
     if not camp:
         return None
@@ -1602,11 +1608,14 @@ def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict
         for i, it in enumerate(body['when']):
             if not isinstance(it, dict):
                 raise ValueError('each when entry must be an object')
+            at = it.get('at')
+            if not isinstance(at, str):
+                raise ValueError(f'when[{i}] needs an ISO 8601 time in `at`')
             try:
-                _parse_dt(it.get('at'))
+                _parse_dt(at)
             except (ValueError, AttributeError, TypeError):
                 raise ValueError(f'when[{i}] needs an ISO 8601 time in `at`')
-            slots.append({'id': _new_id('slot'), 'at': it['at'], 'origin': 'agent', 'state': 'suggested',
+            slots.append({'id': _new_id('slot'), 'at': at, 'origin': 'agent', 'state': 'suggested',
                           'because': _sugg_because(it.get('because'), f'when[{i}]'),
                           'label': _sugg_text(it.get('label'), f'when[{i}].label', 120, required=False)})
         sugg['when'] = ({'label': slots[0]['label'] or f"{len(slots)} suggested time{'s' if len(slots) != 1 else ''}",

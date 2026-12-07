@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk conversation review fixes (B1F)
+
+- Desk callbacks require a launch authorized by the Desk dispatch tool. A question or result can recover the card if Desk stopped before saving it.
+- The Desk conversation asks you to retry if it cannot confirm the sender or the selected agent is still answering. Campaign suggestions remain available from any campaign-backed Desk surface.
+- Suggestion requests with an invalid body shape return before opening the Desk store.
+
 ## [2026-12-07] - Desk conversations by project and agent (B1)
 
 - Added the server conversation for the Desk agent bar. Each hired agent keeps a thread per project, with the surface, campaign, and piece recorded on each turn. Campaign-backed turns use the existing suggestions and dispatch rules.
