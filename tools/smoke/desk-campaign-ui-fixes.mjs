@@ -228,7 +228,7 @@ async function run(browser, width, height) {
   check(await page.$eval('[data-how-agent]', (b) => b.tagName === 'BUTTON') && (await page.$$('select[data-how-agent]')).length === 0,
     `${tag} 4 the Agent control is a button + listbox, not a native <select>`, `${tag} 4 Agent control is still a <select>`);
   const hint = await page.$eval('[data-how-agent-hint]', (h) => h.textContent);
-  check(/hired on Engulfing scanner/i.test(hint) || /No agents are hired on Engulfing scanner/i.test(hint), `${tag} 4 hint explains the list and how to add: "${hint}"`, `${tag} 4 hint wrong: ${hint}`);
+  check(/whole Desk for Engulfing scanner, including every campaign/i.test(hint), `${tag} 4 hint explains the project-wide choice: "${hint}"`, `${tag} 4 hint wrong: ${hint}`);
   await openPicker(page);
   const rows0 = await pickerRows(page);
   const ids0 = rows0.map((r) => r.id);
@@ -269,7 +269,7 @@ async function run(browser, width, height) {
   check(hires.length === 1 && hires[0].project === 'engulfing_scanner' && hires[0].character === 'global:dave' && hires[0].hired_by === 'desk',
     `${tag} 4 one click hired Dave via the roster/hire route: ${JSON.stringify(hires[0])}`, `${tag} 4 hire call wrong: ${JSON.stringify(hires)}`);
   const after = await page.evaluate(() => ({
-    stored: window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-3').how.agent,
+    stored: window.DeskV1Fixtures.projects.find((p) => p.id === 'engulfing_scanner').presence.desk_agent,
     boxName: document.querySelector('.desk-v1-camp-posy .desk-thread-name').textContent.trim(),
     boxTag: document.querySelector('.desk-v1-camp-posy .desk-thread-name').tagName,
     boxFigure: !!document.querySelector('.desk-v1-camp-posy .desk-thread-head img.av-fig'),
@@ -301,7 +301,7 @@ async function run(browser, width, height) {
   });
   check(ov.visible && !ov.overlap, `${tag} 2 a toast raised with the picker open is fully on screen and clear of the list`, `${tag} 2 toast overlaps the picker: ${JSON.stringify(ov)}`);
   await page.screenshot({ path: resolve(SHOTS, `${width}-2-picker-open.png`) });
-  // Keyboard: arrow to another agent, Enter picks it (writes how.agent), Undo is the store's.
+  // Keyboard: arrow to another agent, with selection and Undo through the store.
   await page.keyboard.press('ArrowDown');
   const focused = await page.evaluate(() => document.activeElement && document.activeElement.dataset.agentId);
   check(focused && focused !== 'global:dave', `${tag} 2 ArrowDown moves the highlight (now ${focused})`, `${tag} 2 ArrowDown did nothing`);
@@ -320,7 +320,7 @@ async function run(browser, width, height) {
   await page.click('.desk-v1-agentlist [role="option"]');
   await page.waitForFunction(() => (document.querySelector('[data-how-agent]') || {}).dataset.value === 'global:not-hired', null, { timeout: 4000 });
   check(hires.length === before + 1 && hires[before].character === 'global:not-hired' && hires[before].project === 'clayrune',
-    `${tag} 4 select path hired and selected the agent for the campaign`, `${tag} 4 select path wrong: ${JSON.stringify(hires)}`);
+    `${tag} 4 select path hired and selected the Desk agent`, `${tag} 4 select path wrong: ${JSON.stringify(hires)}`);
 
   // ── 3. Blank state: a chosen agent the roster does not list yet still shows ──
   // (the hire's roster row can land after the pick; the old select went blank).
@@ -328,18 +328,18 @@ async function run(browser, width, height) {
     const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-1');
     const p = window.DeskV1Fixtures.projects.find((x) => x.id === c.projectId);
     p.roster = p.roster.filter((r) => r !== 'global:not-hired');
-    c.how.agent = 'global:not-hired';
+    p.presence.desk_agent = 'global:not-hired';
     window.deskV1Render();
   });
   await page.waitForFunction(() => { const s = document.querySelector('[data-how-agent]'); return s && !s.disabled; }, null, { timeout: 4000 });
   const blank = await page.$eval('[data-how-agent]', (b) => ({ v: b.dataset.value, t: b.textContent.replace(/\s+/g, ' ').trim(), fig: !!b.querySelector('img.av-fig') }));
   check(blank.v === 'global:not-hired' && /^Tilda Test/.test(blank.t) && blank.fig,
-    `${tag} 3 a campaign agent missing from the roster still shows on the picker ("${blank.t}"), never blank`, `${tag} 3 picker blank/wrong: ${JSON.stringify(blank)}`);
+    `${tag} 3 a Desk agent missing from the roster still shows on the picker ("${blank.t}")`, `${tag} 3 picker blank/wrong: ${JSON.stringify(blank)}`);
   await openPicker(page);
   const rowsB = await pickerRows(page);
   check(rowsB.some((r) => r.id === 'global:not-hired' && r.sel && r.figure && r.loaded), `${tag} 3 ...and it is listed, marked, and holds its figure in the open picker`, `${tag} 3 current agent missing from the list: ${JSON.stringify(rowsB)}`);
   await page.keyboard.press('Escape');
-  await page.evaluate(() => { window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-1').how.agent = null; });
+  await page.evaluate(() => { window.DeskV1Fixtures.projects.find((p) => p.id === 'clayrune').presence.desk_agent = 'global:claydo'; });
 
   // ── 5. One joined status control ────────────────────────────────────────
   await openCampaign(page, 'camp-1');

@@ -3,12 +3,12 @@
 //
 // Minimal IA1 build: header (name + state), campaign cards scoped to this
 // project (subject-glyph per §1's wireframe), and a project-scoped Needs-you
-// list. The header's agent button is the project's default planner (the one
+// list. The header's agent button sets the project's Desk agent (the one
 // project-level setting left; the Presence screen it used to live on is
 // retired, MC-977 2026-10-01).
 // R1-W S1: writes go through DeskV1Store (static/js/desk-v1-store.js). With
 // `desk_v1_live` on they call the Desk routes (finding decisions, project
-// pause/resume and its cascade, the default planner) and roll back on a
+// pause/resume and its cascade, the Desk agent) and roll back on a
 // refusal; flag off is demo mode, local only. Live, the Playbook reads
 // GET /api/desk/findings (M1 does not carry findings).
 // IA2 (§4 T3 row, §1 wireframe "Posy box scoped About: <project>"): the
@@ -603,10 +603,7 @@
     });
   }
 
-  // ── Default planner: who plans and drafts for this project when a campaign
-  // names none of its own (`presence.desk_agent`; live, PATCHed through and
-  // rolled back if the server refuses it; demo, local only). The roster is
-  // every installed agent. ──────────
+  // The Desk agent plans and drafts for the project and all its campaigns.
   // Figure + name (never the avatar ref as text); the unresolved prompt is plain text.
   function _agentLabelHTML(p) {
     const r = DeskV1Kit.resolveDeskAgent(DeskV1Kit.deskAgentRef({ project: p }));
@@ -638,7 +635,7 @@
       }
       const resolved = DeskV1Kit.resolveDeskAgent(DeskV1Kit.deskAgentRef({ project: p }));
       name.innerHTML = resolved.name ? esc(resolved.name)
-        : '<button type="button" class="desk-v1-project-agent-btn" data-project-agent aria-haspopup="listbox">Set this project\'s default planner &#8250;</button>';
+        : '<button type="button" class="desk-v1-project-agent-btn" data-project-agent aria-haspopup="listbox">Choose this project\'s Desk agent &#8250;</button>';
     };
     paintLabels();
     _fetchAgentList((list) => {
@@ -648,18 +645,9 @@
           trigger.setAttribute('aria-haspopup', 'listbox');
           trigger.onclick = () => DeskV1Kit.agentListPopover(trigger, list.map((a) => ({ id: a.ref, name: a.name, avatar: a.avatar, role: a.role })), (ref) => {
             const picked = list.find((a) => a.ref === ref);
-            p.presence = p.presence || {};
-            const prevRef = p.presence.desk_agent;
             const rerender = () => deskV1RenderProject(el, { projectId: p.id });
-            window.DeskV1Store.write({
-              label: `${picked ? picked.name : ref} now plans for ${p.name}.`,
-              apply: () => { p.presence.desk_agent = ref; rerender(); },
-              unapply: () => { p.presence.desk_agent = prevRef; },
-              repaint: rerender,
-              request: () => window.DeskV1Store.api('PATCH', `/api/desk/presence/${encodeURIComponent(p.id)}`, { desk_agent: ref }),
-              undoRequest: () => window.DeskV1Store.api('PATCH', `/api/desk/presence/${encodeURIComponent(p.id)}`, { desk_agent: prevRef }),
-            });
-          }, { selectedId: DeskV1Kit.deskAgentRef({ project: p }), label: 'Default planner', title: `Who plans for ${p.name}` });
+            window.DeskV1Store.setDeskAgent(p, ref, picked?.name, rerender);
+          }, { selectedId: DeskV1Kit.deskAgentRef({ project: p }), label: 'Desk agent', title: `Who plans for ${p.name}` });
         });
       };
       bind();

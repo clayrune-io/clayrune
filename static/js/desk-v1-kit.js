@@ -6,8 +6,8 @@
 (function () {
   // ── Agent of choice (R2-5, MC-977 IA revision 2 §5.3). The chat box below
   // used to hardcode "Posy" (`social-media-strategist`) for every project;
-  // it now draws whoever the campaign picked (`how.agent`, R2-18) or, failing
-  // that, the project's `presence.desk_agent` — resolved against the real roster via GET /api/characters. Fetched
+  // it draws the project's Desk agent, with a stored campaign agent as a
+  // fallback, resolved against the real roster via GET /api/characters. Fetched
   // ONCE and cached by "scope:name" ref (same one-shot-fetch-then-repaint
   // shape the old avatar lookup used, replaced here since it only ever
   // resolved Posy's face, never her name). A ref this fetch doesn't
@@ -58,14 +58,12 @@
   const UNRESOLVED_CAMPAIGN_AGENT_HERE_LABEL = 'No agent yet, pick one in the Agent field';
   const _campaignAgentLabel = (pickerHere) => (pickerHere ? UNRESOLVED_CAMPAIGN_AGENT_HERE_LABEL : UNRESOLVED_CAMPAIGN_AGENT_LABEL);
 
-  // opts: {project, campaign}. R2-18 (Ron 2026-09-30, reversing the same-day
-  // "agents per project only" ruling): the agent belongs to the CAMPAIGN —
-  // picked on its Brief stop into `how.agent` — so that wins; the project's
-  // standing `presence.desk_agent` is the default when the campaign has none.
+  // opts: {project, campaign}. The Brief picker sets `presence.desk_agent` for the whole project.
+  // A stored `how.agent` fills in when the project has no Desk pick.
   function deskAgentRef(opts) {
     opts = opts || {};
     const presence = (opts.project && opts.project.presence) || {};
-    return (opts.campaign && opts.campaign.how && opts.campaign.how.agent) || presence.desk_agent || null;
+    return presence.desk_agent || (opts.campaign && opts.campaign.how && opts.campaign.how.agent) || null;
   }
 
   // The voice an account speaks in on THIS campaign. The campaign owns it
@@ -78,9 +76,7 @@
     return own || channel.voice || '';
   }
 
-  // R2-18: the agents a campaign's Brief picker offers — those hired on the
-  // project's floor (its live `roster` rows: `character` ref, not `removed_at`)
-  // plus the project's own desk agent, so the default is always selectable.
+  // The Brief picker offers the project's Floor roster plus its current Desk pick.
   // A project record may carry its own `roster` array of refs (the Desk's
   // fixture projects are not Clayrune project ids, so the real roster can't
   // be looked up for them); otherwise GET /api/projects is read by id. Both

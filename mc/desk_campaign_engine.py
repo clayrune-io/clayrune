@@ -1,6 +1,6 @@
 """A campaign's own engine pick: the provider, model and effort its agent runs on.
 
-Stored beside the campaign's agent as `how.engine = {provider?, model?, effort?}`.
+Stored on the campaign as `how.engine = {provider?, model?, effort?}`.
 Every field is optional and an absent one means "the agent's default", so a
 campaign with no `how.engine` resolves exactly as it did before this module
 existed. This file only decides what a pick means; the surfaces that use it
@@ -170,14 +170,17 @@ def check_save(body, campaign_id: Optional[str], load_project: Optional[Callable
 
 
 def _agent_provider_for_save(body: dict, how: dict, stored: Optional[dict], load_project: Optional[Callable]) -> str:
-    """The provider the campaign's agent runs on (what an effort-only pick is checked
+    """The provider the resolved Desk agent runs on (what an effort-only pick is checked
     against), or '' when no agent or project can be resolved."""
-    from mc import desk as _desk, desk_story
-    pid = body.get('project_id') or (stored or {}).get('project_id')
+    from mc import desk_story
+    from mc.desk_agent_choice import desk_agent_ref
+    pid = body.get('project_id', (stored or {}).get('project_id'))
     project = load_project(pid) if (load_project and pid) else None
-    ref = how.get('agent') or ((stored or {}).get('how') or {}).get('agent') \
-        or ((_desk.get_presence(pid or '') or {}).get('desk_agent') if pid else None)
-    if not ref or project is None:
+    if project is None:
+        return ''
+    # The save replaces `how`, so use the incoming fallback if one is supplied.
+    ref = desk_agent_ref(project, {'how': how})
+    if not ref:
         return ''
     try:
         rec = desk_story._agent(ref, project)

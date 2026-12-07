@@ -128,7 +128,7 @@
     const noAgent = !opts.agentRef;
     ask.disabled = noAgent || !!st.pending;
     sendBtn.disabled = ask.disabled;
-    if (noAgent) ask.placeholder = 'Pick an agent for this campaign first.';
+    if (noAgent) ask.placeholder = 'Choose a Desk agent on Brief first.';
     ask.value = st.draft;
     const fit = () => { ask.style.height = 'auto'; if (ask.scrollHeight > 0) ask.style.height = Math.min(ask.scrollHeight + 2, 190) + 'px'; };
     ask.addEventListener('input', (e) => {

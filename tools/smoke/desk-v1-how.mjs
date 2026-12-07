@@ -4,7 +4,7 @@
  * (docs/THE_DESK_V1_IA_REVISION_2.md §11 amended row R2-6, §11.3 item 4).
  *
  * Drives camp-1 (Active, `approval.bounds` snapshot already recorded) through:
- *   How stop renders (angle/strategy/never claim/budget), no agent picker and
+ *   Brief renders (angle/strategy/never claim/budget), the Desk agent picker and
  *   no /api/characters request from this panel -> Never claim survives a stop
  *   switch -> a $60 own budget reads as the campaign's cap, no project pool
  *   (Presence retired) -> Suggest What/When/Where -> Working ->
@@ -166,7 +166,7 @@ async function run(browser) {
   const { ctx, page, pageErrors, charRequests } = await newBootedPage(browser);
   await navToCampaign(page);
 
-  // ── ② How stop renders angle/strategy/never-claim/budget, no agent picker ─
+  // Brief renders the Desk agent picker and the campaign strategy and budget.
   const charReqsBeforeHow = charRequests.length;
   await gotoStop(page, 'how');
   await page.waitForSelector('.desk-v1-how', { timeout: 8000 });
@@ -179,18 +179,16 @@ async function run(browser) {
     ? ok(`How stop: Never claim reads the fixture: "${neverClaimVal.trim()}"`)
     : fail(`How stop: Never claim wrong: ${JSON.stringify(neverClaimVal)}`);
 
-  // R2-18: the agent belongs to the CAMPAIGN — the Brief offers the agents hired
-  // on the project's floor (roster), never the whole /api/characters list, plus
-  // "+ Create new agent" last; it defaults to the project's desk agent.
+  // The Brief offers the project's roster and preserves the human create flow.
   await page.waitForFunction(() => { const s = document.querySelector('[data-how-agent]'); return s && !s.disabled; }, null, { timeout: 4000 }).catch(() => {});
   await openAgentPicker(page);
   const agentOpts = (await pickerRows(page)).map((o) => ({ v: o.id, t: o.t, sel: o.sel, fig: o.fig }));
   agentOpts.length === 4 && agentOpts[0].v === 'global:claydo' && agentOpts[1].v === 'global:dave' && agentOpts[2].v === '__hire__' && agentOpts[3].v === '__create__'
     ? ok(`Brief: agent picker lists the project's hired agents, "+ Hire an agent onto…", then "+ Create new agent": ${JSON.stringify(agentOpts.map((o) => o.t))}`)
     : fail(`Brief: agent picker options wrong: ${JSON.stringify(agentOpts)}`);
-  agentOpts.some((o) => o.sel && o.v === 'global:claydo') && /project default/.test((agentOpts[0] || {}).t || '')
-    ? ok('Brief: agent picker defaults to the project desk agent, labelled "(project default)"')
-    : fail(`Brief: default not the desk agent: ${JSON.stringify(agentOpts)}`);
+  agentOpts.some((o) => o.sel && o.v === 'global:claydo')
+    ? ok('Brief: the project Desk agent is selected')
+    : fail(`Brief: wrong selected Desk agent: ${JSON.stringify(agentOpts)}`);
   agentOpts.slice(0, 2).every((o) => o.fig)
     ? ok('Brief: every agent row renders a figure (.av), not an avatar ref as text')
     : fail(`Brief: an agent row has no figure: ${JSON.stringify(agentOpts)}`);
@@ -199,17 +197,16 @@ async function run(browser) {
     ? ok(`Brief: agent roster is fetched live from /api/characters (${charReqsAfterHow_} request(s))`)
     : fail('Brief: no /api/characters request when painting the agent picker');
 
-  // Picking Dave writes the campaign's own `how.agent`; the resolver now
-  // prefers it over the project's presence.desk_agent; Undo restores it.
+  // Picking Dave updates the Desk selection and leaves the campaign field alone.
   await page.click('.desk-v1-agentlist [data-agent-id="global:dave"]');
   const resolvedDave = await page.evaluate(() => {
     const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-1');
     const p = window.DeskV1Fixtures.projects.find((x) => x.id === c.projectId);
     return { stored: c.how.agent, ref: window.DeskV1Kit.deskAgentRef({ project: p, campaign: c }), presence: p.presence.desk_agent };
   });
-  resolvedDave.stored === 'global:dave' && resolvedDave.ref === 'global:dave' && resolvedDave.presence === 'global:claydo'
-    ? ok('Brief: picking Dave stores how.agent and deskAgentRef resolves it BEFORE presence.desk_agent')
-    : fail(`Brief: agent pick not campaign-scoped: ${JSON.stringify(resolvedDave)}`);
+  !resolvedDave.stored && resolvedDave.ref === 'global:dave' && resolvedDave.presence === 'global:dave'
+    ? ok('Brief: picking Dave sets the project Desk agent')
+    : fail(`Brief: wrong project Desk agent: ${JSON.stringify(resolvedDave)}`);
 
   const budgetNonePressed = await page.getAttribute('[data-how-budget-btn="none"]', 'aria-pressed').catch(() => '');
   budgetNonePressed === 'true'

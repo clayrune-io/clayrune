@@ -1891,14 +1891,16 @@ Choose **Close** or press Escape to return to the page. Opening the large view
 again restores its default position and size. On screens 960px wide or less,
 the large view stays inset from the screen edges and does not move.
 
-### Project and campaign planners
+### Desk agent
 
-Each campaign can choose its own agent on **Brief**. A project's default
-planner fills in for campaigns that have not chosen one. To set that default,
-open the project from Home and use the agent button in its header or
-**Set this project's default planner ›** above its chat input. Both open the
-same picker. Choosing a default leaves existing campaign choices in place;
-**Undo** reverses the default change.
+On a campaign's **Brief**, open **Desk agent** and choose who will plan, draft
+and answer for the project. This choice applies to every campaign on that
+project's Desk. You can also set it with the agent button on the project's
+Desk page. **Undo** restores the previous choice.
+
+Older campaigns can still use their saved agent while the project has no
+Desk agent. If a campaign's saved effort is unavailable with the new agent,
+open **Model** on Brief and choose a supported effort or **Agent default**.
 
 **Product materials**, beneath the planner controls on the project page or a
 campaign's **Brief**, chooses the documents its agents read about the product.
@@ -1916,7 +1918,7 @@ including storyboard and article calls with a selected project.
 With **Settings → Providers → Advanced → Desk research** on (the default),
 supported Claude agents can also search/fetch web pages and read their project's
 folder. This covers campaign chat, storyboard generation/chat and article chat.
-The **Reads:** line also shows the selected campaign agent's research capabilities.
+The **Reads:** line also shows the resolved Desk agent's research capabilities.
 Other providers remain toolless with an explicit notice, or show a refusal if
 their adapter cannot enforce even a toolless call. No provider is silently changed.
 Turning the setting off retains the starting excerpts and disables research tools.
@@ -1945,11 +1947,9 @@ generation. Child agents use their normal tools and existing human approval
 gates. If a turn fails after starting a child, check its card and the Floor before
 retrying; an error does not undo an already-started agent.
 
-Home shows **[name] plans & writes** for the project default, or for the shared
-agent when all its live campaigns have chosen the same one. When those
-campaigns use different agents, it says **Each campaign has its own agent**.
-The pick warning appears when there is no resolvable project default and at
-least one live campaign has no resolvable agent. Ended campaigns do not count.
+Home shows **[name] plans & writes** for the Desk agent. Without a project
+pick, Home summarizes the saved agents of live campaigns. It shows a pick
+warning when at least one of those campaigns has no resolvable agent.
 
 ### Campaign end dates and terms
 
@@ -2273,8 +2273,8 @@ retries a failed list load. Generation and storage services stay in Connections.
 
 In **Studio → New article**, start a draft to open its agent conversation beside
 the writer (below it on a small screen). **About** shows this draft's title.
-The project's default planner answers; set that planner on the project page
-first if none is chosen. With **No project**, Studio uses its default engine.
+The project's Desk agent answers. You can choose one on the project's Desk
+page. With **No project**, Studio uses its default engine.
 Messages include the current Draft tab's complete text, including unsaved edits.
 The conversation belongs to this draft and returns when you reopen it.
 

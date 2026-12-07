@@ -136,6 +136,23 @@ def test_an_effort_alone_is_checked_against_the_agents_provider():
 
 # -- the save path ----------------------------------------------------------------------
 
+def test_effort_save_checks_the_resolved_desk_agent(env, monkeypatch):
+    client, *_ = env
+    marlow = {'name': 'marlow', 'agent_name': 'Marlow', 'body': 'Plan clearly.',
+              'engine': {'provider': 'codex'}}
+    monkeypatch.setattr(desk_story._chars, 'read_character',
+                        lambda _scope, name, **_kw: {'dave': DAVE, 'marlow': marlow}.get(name))
+    r = _patch(client, {'agent': 'global:marlow', 'engine': {'effort': 'medium'}})
+    assert r.status_code == 200, r.get_json()  # Claude offers medium, Codex does not in this catalog.
+    assert r.get_json()['how']['agent'] == 'global:marlow'
+
+    _desk.upsert_presence('alpha', {'desk_agent': None})
+    r = _patch(client, {'agent': 'global:marlow', 'engine': {'effort': 'high'}})
+    assert r.status_code == 200, r.get_json()
+    r = _patch(client, {'agent': 'global:marlow', 'engine': {'effort': 'medium'}})
+    assert r.status_code == 400 and 'does not offer effort' in r.get_json()['error']
+
+
 def test_a_valid_pick_is_saved_and_read_back(env):
     client, *_ = env
     pick = {'provider': 'codex', 'model': 'gpt-6.2-sol', 'effort': 'high'}

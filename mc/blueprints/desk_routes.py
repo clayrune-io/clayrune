@@ -58,6 +58,7 @@ from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
 from mc import desk_campaign_engine as _campaign_engine
+from mc.desk_agent_choice import desk_agent_ref as _desk_agent_ref
 from mc import desk_storyboard as _storyboard
 from mc import desk_tick as _tick
 from mc import desk_voice_seed as _seed
@@ -117,20 +118,8 @@ def _int_arg(name: str, default: int, *, lo: int = 1, hi: int = 1000) -> int:
 
 # ── Agent of choice (R1-A, MC-977 IA revision 2 §5.3) ────────────────────────
 #
-# Every dispatch below used to hardcode the same character — social-media
-# -strategist, always — a silent default no project ever chose. Resolve the
-# project's own pick
-# instead: `presence.desk_agent` first, a campaign's own `how.agent` second
-# (multi-project campaigns, or a caller with no project presence at hand) —
-# same precedence as the frontend's `deskAgentRef` (static/js/desk-v1-kit.js).
-# A project that never picked anyone gets a 409 naming the project, not a
-# silent default — the same substitution the agent rules forbid.
-
-def _desk_agent_ref(project: dict, campaign: Optional[dict] = None) -> Optional[str]:
-    presence = _desk.get_presence(project.get('id') or '') or {}
-    return presence.get('desk_agent') or ((campaign or {}).get('how') or {}).get('agent') or None
-
-
+# When neither the project's Desk pick nor a legacy campaign pick exists,
+# dispatch returns a 409 naming the project.
 def _pick_agent_error(project: dict):
     name = project.get('name') or project.get('id')
     return jsonify({'error': f'no agent picked for {name} yet — pick who plans for this project',
@@ -1728,8 +1717,7 @@ def draft():
     """Turn a signal into a PENDING draft, by dispatching the roster's writer.
 
     `{signal_id, voice?, campaign_id?}` -> a real agent session for whoever the
-    project picked to plan/write for it (R1-A: `presence.desk_agent`, or a
-    campaign's own `how.agent` — see `_desk_agent_ref`), briefed by
+    project picked for the Desk, with the stored campaign agent as fallback, briefed by
     `mc.desk_brief`, which POSTs its draft onto the project's existing social
     queue.
 

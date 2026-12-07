@@ -17,8 +17,8 @@ reload. `update_campaign` has an allowlist that does not name it, so a client
 PATCH can never overwrite it, and `v1_campaign` leaves it out of every campaign
 the client reads (the thread can be long; it has its own GET).
 
-THE AGENT is the campaign's own pick (`how.agent`), else the project's
-`presence.desk_agent`: the same precedence the box shows (`deskAgentRef` in
+THE AGENT is the project's `presence.desk_agent`, with a stored campaign pick
+(`how.agent`) as fallback: the same precedence the box shows (`deskAgentRef` in
 `static/js/desk-v1-kit.js`). No project, or no agent anywhere, is a 409 and the
 model is not called.
 
@@ -57,6 +57,7 @@ from mc import desk_story as _story
 from mc import desk_product_context as _product
 from mc import desk_dispatch as _dispatch
 from mc import desk_campaign_engine as _campaign_engine
+from mc.desk_agent_choice import desk_agent_ref as _agent_ref
 from mc.core import _log, now_iso
 
 PieceError = _pieces.PieceError
@@ -122,16 +123,6 @@ def _append(campaign_id: str, turns: list[dict]) -> None:
         thread = [t for t in (camp.get('chat') or []) if isinstance(t, dict)] + turns
         camp['chat'] = thread[-MAX_TURNS_KEPT:]
         _desk._write_store(store)
-
-
-# -- who answers -----------------------------------------------------------------------
-
-def _agent_ref(project: dict, camp: dict) -> Optional[str]:
-    """The campaign's own pick, else the project's desk agent (the box's precedence)."""
-    own = (camp.get('how') or {}).get('agent')
-    if own:
-        return own
-    return (_desk.get_presence(project.get('id') or '') or {}).get('desk_agent') or None
 
 
 # -- what the agent is sent ------------------------------------------------------------

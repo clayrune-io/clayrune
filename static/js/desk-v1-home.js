@@ -479,7 +479,7 @@
   function _blockHeaderAgentHTML(project, camps) {
     let resolved = DeskV1Kit.resolveDeskAgent(DeskV1Kit.deskAgentRef({ project }));
     let label = resolved.name ? `${resolved.name} plans & writes` : null;
-    // A project default is optional when every live campaign has its own agent.
+    // With no Desk pick, summarize the legacy picks for the live campaigns.
     if (!label && camps.length) {
       const agents = camps.map((campaign) => DeskV1Kit.resolveDeskAgent(DeskV1Kit.deskAgentRef({ project, campaign })));
       if (agents.every((a) => a.name)) {

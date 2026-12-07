@@ -29,8 +29,7 @@
   function _campaign(id) { return (_fx().campaigns || []).find((c) => c.id === id) || null; }
   function _project(id) { return (_fx().projects || []).find((p) => p.id === id) || null; }
   function _channel(id) { return (_fx().channels || []).find((c) => c.id === id) || null; }
-  // R2-5: whoever the project actually picked (or the campaign's own
-  // how.agent) — fallback stays 'your agent', never the old hardcoded name.
+  // Use the Desk agent, with a stored campaign fallback and 'your agent' when unresolved.
   function _agentName(campaign) {
     return window.DeskV1Kit ? DeskV1Kit.deskAgentName({ project: _project(campaign && campaign.projectId), campaign }) : 'your agent';
   }
