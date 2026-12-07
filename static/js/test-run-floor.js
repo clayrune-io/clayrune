@@ -1,7 +1,9 @@
 // Floor-only display of the P11 projection. Never fetches or mutates a run.
 // A launcher suite arrives rolled up (summary.flows, mc/test_run_flows.py); the
-// wording is shared with the chat card and project panel.
-import { duration, partsText, progressText, runningText } from './test-run-flow-row.js';
+// wording and the thin/expanded choice are shared with the chat card and project
+// panel.
+import { duration, isExpanded, partsText, progressText, runningText, setExpanded, thinParts }
+  from './test-run-flow-row.js';
 
 const MAX_FLOWS_SHOWN = 3;
 const flowList = summary => (summary.available !== false && Array.isArray(summary.flows) ? summary.flows : []);
@@ -49,9 +51,27 @@ function countsHTML(counts) {
   }).join(' ');
 }
 
-function flowRows(flow) {
+// The figure card opens its chat on click and drags on pointer-down: the toggle
+// keeps both to itself. The board is rewritten each poll, so the choice is read
+// from the shared store on every render.
+function toggleFloorFlow(button) {
+  const on = !isExpanded(button.dataset.flowKey);
+  setExpanded(button.dataset.flowKey, on);
+  button.setAttribute('aria-expanded', on ? 'true' : 'false');
+  button.nextElementSibling.hidden = !on;
+}
+if (typeof window !== 'undefined') window.toggleFloorTestFlow = toggleFloorFlow;
+
+function flowRows(flow, place) {
+  const key = `${place}|${flow.flow_id}`, open = isExpanded(key);
+  const thin = thinParts(flow);
+  const bad = thin.mark.startsWith('\u2715') ? ' fl-test-alert' : '';
+  const bar = number(flow.total)
+    ? `<progress max="${flow.total}" value="${number(flow.done) || 0}" aria-label="${escape(progressText(flow))}"></progress>` : '';
+  const head = `<button type="button" class="fl-flow-toggle" data-flow-key="${escape(key)}" aria-expanded="${open}"
+      onpointerdown="event.stopPropagation()" onclick="event.stopPropagation();toggleFloorTestFlow(this)"
+    ><span>${escape(thin.count)}</span>${bar}<span>${escape(thin.percent)}</span><span class="fl-flow-mark${bad}">${escape(thin.mark)}</span></button>`;
   const rows = [`<span class="fl-flow-line">${escape([progressText(flow), partsText(flow)].filter(Boolean).join(' · '))}</span>`];
-  if (number(flow.total)) rows.push(`<progress max="${flow.total}" value="${number(flow.done) || 0}" aria-label="${escape(progressText(flow))}"></progress>`);
   const alert = flow.failed > 0 ? ' fl-test-alert' : '';
   rows.push(`<span class="fl-test-counts"><span>${number(flow.passed) || 0} passed</span> <span class="fl-test-fail${alert}">${number(flow.failed) || 0} failed</span></span>`);
   if (flow.running?.length) rows.push(`<span class="fl-flow-now">Running: ${escape(flow.running.map(runningText).join(', '))}</span>`);
@@ -59,11 +79,11 @@ function flowRows(flow) {
   if (number(flow.eta_seconds) !== null) time.push(`about ${duration(flow.eta_seconds)} left`);
   rows.push(`<span>${escape(time.join(' · '))}</span>`);
   if (flow.capture_complete === false) rows.push('<span>partial capture</span>');
-  return `<div class="fl-flow">${rows.join('')}</div>`;
+  return `<div class="fl-flow">${head}<div class="fl-flow-body"${open ? '' : ' hidden'}>${rows.join('')}</div></div>`;
 }
 
-function flowsHTML(summary, flows) {
-  const rows = flows.slice(0, MAX_FLOWS_SHOWN).map(flowRows);
+function flowsHTML(summary, flows, place) {
+  const rows = flows.slice(0, MAX_FLOWS_SHOWN).map(flow => flowRows(flow, place));
   if (flows.length > MAX_FLOWS_SHOWN) rows.push(`<span>+${flows.length - MAX_FLOWS_SHOWN} more suites</span>`);
   const other = number(summary.other_count);
   if (other) rows.push(`<span>+${other} other ${other === 1 ? 'run' : 'runs'}</span>`);
@@ -75,10 +95,11 @@ export function testRunFloorHTML(summary, { room = false, secondary = false } = 
   const line = testRunFloorLine(summary);
   const measured = measurement(summary);
   const rows = [];
-  if (room || secondary || summary.available === false) rows.push(`<strong>${escape(line)}</strong>`);
+  const flows = flowList(summary);
+  // A flow's thin line already says this, so the room does not spend a line on it.
+  if (!flows.length && (room || secondary || summary.available === false)) rows.push(`<strong>${escape(line)}</strong>`);
   if (summary.available !== false) {
-    const flows = flowList(summary);
-    if (flows.length) rows.push(...flowsHTML(summary, flows));
+    if (flows.length) rows.push(...flowsHTML(summary, flows, room ? 'floor-room' : 'floor'));
     else if (measured) {
       const unit = summary.unit === 'script' ? 'scripts' : summary.unit === 'test' ? 'tests' : 'units';
       rows.push(`<span>${measured.done}/${measured.total} ${unit} done</span>`);

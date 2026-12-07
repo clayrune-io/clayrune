@@ -26,6 +26,12 @@ are none) and the Floor projection adds `flows` / `other_count` to its
 summaries. `static/js/test-run-flow-row.js` draws a flow in the chat card and
 project panel and supplies the Floor's wording.
 
+- A row is thin until tapped: count, bar, percent, mark (`thinParts`). The head
+  line is the toggle. Expanded keys (`place|flow_id`) live in `sessionStorage`
+  under `mc.testFlowExpanded`; place is the chat session id, `panel`, `floor` or
+  `floor-room`. Finished flows stay thin too. Touch and phone widths get a 44px
+  target. Nothing pins the row: it is an ordinary line of its chat.
+
 - Children post no chat anchor (`mc/test_run_anchor.py`).
 - A run belonging to a flow renders the flow row. A chat view shows each flow
   once: later markers of the same flow keep an empty, hidden mount.

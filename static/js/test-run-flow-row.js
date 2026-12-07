@@ -4,13 +4,38 @@
 // panel; the Floor reuses the wording helpers. It updates in place, so an open
 // group and keyboard focus survive the 1s poll. Every dynamic string enters the
 // DOM through textContent / setAttribute.
+//
+// A row is one thin line (count, bar, percent, failed mark) until it is tapped.
+// The choice is kept per place and flow for the browser-tab session, so a poll,
+// a rebuild or a reload never re-expands or re-collapses it.
 
 const VERDICTS = {
   running: 'Running', passed: 'Passed', failed: 'Failed', error: 'Error',
   timeout: 'Timed out', cancelled: 'Cancelled', no_tests: 'No tests ran',
   lost: 'Lost: no exit record',
 };
+const MARKS = { failed: 'Failed', error: 'Error', timeout: 'Timed out', lost: 'Lost',
+                cancelled: 'Cancelled', no_tests: 'No tests ran' };
+const BAD = ['failed', 'error', 'timeout', 'lost'];
 const _open = new Map();   // "place|flow|group" -> the user's open/closed choice
+const STORE = 'mc.testFlowExpanded';
+const MAX_REMEMBERED = 100;
+
+// Storage can be absent or refuse (private mode, sandboxed frame): the choice
+// then lives for this page only.
+function _stored() {
+  try { return JSON.parse(globalThis.sessionStorage?.getItem(STORE) || '[]'); } catch (e) { return []; }
+}
+const _expanded = new Set(_stored());
+
+export const isExpanded = (key) => _expanded.has(key);
+
+export function setExpanded(key, on) {
+  if (on) _expanded.add(key); else _expanded.delete(key);
+  try {
+    globalThis.sessionStorage?.setItem(STORE, JSON.stringify([..._expanded].slice(-MAX_REMEMBERED)));
+  } catch (e) { console.warn('[test-run-flow-row] could not remember the row state', e); }
+}
 
 const _int = (v) => Number.isSafeInteger(v) && v >= 0;
 const _scripts = (n) => (n === 1 ? 'script' : 'scripts');
@@ -37,6 +62,19 @@ export function progressText(flow) {
   if (!_int(total)) return `${done} ${_scripts(done)} done, total not announced`;
   if (_int(percent)) return `${percent}% · ${done} of ${total} ${_scripts(total)}`;
   return `${done} of ${total} ${_scripts(total)} (not a verified percentage)`;
+}
+
+/** What the thin line says. `status` is the poller's state, when there is one. */
+export function thinParts(flow, status) {
+  const { total, done, percent } = flow;
+  const count = _int(total) ? `${done}/${total} ${_scripts(total)}` : `${done} ${_scripts(done)}`;
+  let mark = '';
+  if (flow.failed > 0) mark = `✕ ${flow.failed} failed`;
+  else if (flow.running?.some((u) => u.failed > 0)) mark = '✕ failing';
+  else if (BAD.includes(flow.state)) mark = `✕ ${MARKS[flow.state]}`;
+  else if (status === 'stale' || status === 'error') mark = 'delayed';
+  else if (!flow.active) mark = flow.state === 'passed' ? '✓ Passed' : (MARKS[flow.state] || 'Status unknown');
+  return { count, percent: _int(percent) ? `${percent}%` : '', mark };
 }
 
 export function runningText(unit) {
@@ -82,11 +120,28 @@ function _remember(details, key) {
   details.addEventListener('toggle', () => _open.set(key, details.open));
 }
 
+function _applyView(dom) {
+  const full = isExpanded(dom.key);
+  dom.root.dataset.view = full ? 'full' : 'thin';
+  dom.body.hidden = !full;
+  dom.toggle.setAttribute('aria-expanded', full ? 'true' : 'false');
+  dom.chevron.textContent = full ? '\u25be' : '\u25b8';
+}
+
 function _build(root, flowId) {
-  const head = _el('div', 'trf-head');
+  // The head line is the toggle in both views.
+  const toggle = _el('button', 'trf-toggle');
+  toggle.type = 'button';
   const title = _el('span', 'trf-title');
   const verdict = _el('span', 'trf-verdict');
-  head.append(_el('span', 'trf-kicker', 'Test run'), title, verdict);
+  const short = _el('span', 'trf-short');
+  const mini = _el('span', 'trf-mini');
+  const pct = _el('span', 'trf-pct');
+  const mark = _el('span', 'trf-mark');
+  const chevron = _el('span', 'trf-chevron');
+  mini.setAttribute('aria-hidden', 'true');
+  chevron.setAttribute('aria-hidden', 'true');
+  toggle.append(_el('span', 'trf-kicker', 'Test run'), title, short, mini, pct, mark, verdict, chevron);
   const bar = _el('div', 'trf-bar');
   bar.setAttribute('role', 'progressbar');
   bar.setAttribute('aria-valuemin', '0');
@@ -113,16 +168,25 @@ function _build(root, flowId) {
   const live = _el('div', 'trf-live');
   live.setAttribute('role', 'status');
   live.setAttribute('aria-live', 'polite');
-  root.replaceChildren(head, bar, line, counts, now, meta, note, units, live);
-  return { title, verdict, bar, line, passed, failed, now, meta, note, units, bad, running,
-           waiting, notRun, good, live, segSig: null, wasActive: null };
+  const body = _el('div', 'trf-body');
+  body.append(bar, line, counts, now, meta, note, units);
+  root.replaceChildren(toggle, body, live);
+  const dom = { root, key, toggle, body, chevron, title, verdict, short, mini, pct, mark,
+                bar, line, passed, failed, now, meta, note, units, bad, running,
+                waiting, notRun, good, live, wasActive: null };
+  toggle.addEventListener('click', () => {
+    setExpanded(key, !isExpanded(key));
+    _applyView(dom);
+    // The row is often the last line of a chat: keep what was just opened in view.
+    root.scrollIntoView?.({ block: 'nearest' });
+  });
+  return dom;
 }
 
-function _paintBar(dom, flow) {
-  const bar = dom.bar;
+function _paintSegments(bar, flow) {
   const sig = flow.parts.map((p) => p.run_id).join(',');
-  if (sig !== dom.segSig) {
-    dom.segSig = sig;
+  if (sig !== bar._sig) {
+    bar._sig = sig;
     bar.replaceChildren(...flow.parts.map(() => {
       const seg = _el('span', 'trf-seg');
       seg.append(_el('i', 'trf-seg-done'), _el('i', 'trf-seg-failed'));
@@ -138,6 +202,10 @@ function _paintBar(dom, flow) {
     seg.children[1].style.width = share(part.failed);
     seg.title = `Part ${i + 1}: ${part.done} of ${total || '?'}`;
   });
+}
+
+function _paintBar(bar, flow) {
+  _paintSegments(bar, flow);
   if (_int(flow.percent)) bar.setAttribute('aria-valuenow', String(flow.percent));
   else bar.removeAttribute('aria-valuenow');
   bar.setAttribute('aria-valuemax', '100');
@@ -150,14 +218,23 @@ function _paint(root, flow, status) {
   const sofar = flow.job_running && flow.state === 'passed';
   const verdict = sofar ? 'Passed so far' : (VERDICTS[flow.state] || 'Status unknown');
   const failing = flow.failed > 0 || flow.running.some((u) => u.failed > 0)
-    || ['failed', 'error', 'timeout', 'lost'].includes(flow.state);
+    || BAD.includes(flow.state);
   root.dataset.flowId = flow.flow_id;
   root.dataset.state = flow.state;
   root.dataset.tone = failing ? 'bad' : flow.state === 'running' || sofar ? 'run'
     : flow.state === 'passed' ? 'ok' : 'warn';
   d.title.textContent = flow.label;
   d.verdict.textContent = verdict;
-  _paintBar(d, flow);
+  _paintBar(d.bar, flow);
+  _paintSegments(d.mini, flow);
+  const thin = thinParts(flow, status);
+  d.short.textContent = thin.count;
+  d.pct.textContent = thin.percent;
+  d.mark.textContent = thin.mark;
+  // The thin line's drawn parts are not read out by a button, so name it.
+  d.toggle.setAttribute('aria-label',
+    [`Test run ${flow.label}: ${verdict}`, thin.count, thin.percent, thin.mark].filter(Boolean).join(', '));
+  _applyView(d);
   d.line.textContent = [progressText(flow), partsText(flow)].filter(Boolean).join(' · ');
   d.passed.textContent = `${flow.passed} passed`;
   d.failed.textContent = `${flow.failed} failed`;

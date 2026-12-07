@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // A 163-script suite (two launcher parts) is ONE row with ONE bar in the chat,
-// the project panel and the Floor. Real SPA + real server rollup/projection
+// the project panel and the Floor: a thin line until tapped. Real SPA + real server rollup/projection
 // (_test_run_flow_fixture.py); every API is a hermetic fixture.
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync } from 'node:fs';
@@ -67,6 +67,36 @@ try {
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
 
     const check = async (name, fn) => { await fn(); console.log(`PASS ${width}px ${name}`); };
+    const waitPolls = async () => {
+      const seen = tick;
+      while (tick < seen + 2) await page.waitForTimeout(200);
+      await page.waitForTimeout(200);
+    };
+    const phone = width === 390;
+    const noOverflow = el => el.scrollWidth <= el.clientWidth + 1;
+    const thinRow = async (row, where) => {
+      assert.equal(await row.getAttribute('data-view'), 'thin', `${where}: thin by default`);
+      assert.equal(await row.locator('.trf-toggle').getAttribute('aria-expanded'), 'false', where);
+      const text = (await row.innerText()).replace(/\s+/g, ' ');
+      assert.match(text, /102\/163 scripts .*62% ✕ 1 failed/, where);
+      assert.doesNotMatch(text, /Running:|passed|elapsed|Show scripts/, where);
+      assert.match(await row.locator('.trf-toggle').getAttribute('aria-label'), /62%, ✕ 1 failed/, where);
+      const tap = (await row.locator('.trf-toggle').boundingBox()).height;
+      const tall = (await row.boundingBox()).height;
+      if (phone) assert.ok(tap >= 44 && tall <= 48, `${where}: tap ${tap}, row ${tall}`);
+      else assert.ok(tall <= 30, `${where}: thin row is ${tall}px`);
+      assert.equal(await row.evaluate(noOverflow), true, `${where} overflows`);
+    };
+    // Tap to expand, tap to collapse; each choice holds across polls and `rebuild`.
+    const toggles = async (row, where, rebuild) => {
+      for (const view of ['full', 'thin', 'full']) {
+        await row.locator('.trf-toggle').click();
+        assert.equal(await row.getAttribute('data-view'), view, `${where}: tap`);
+        await waitPolls();
+        if (rebuild) await rebuild();
+        assert.equal(await row.getAttribute('data-view'), view, `${where}: ${view} survives a poll and a rebuild`);
+      }
+    };
     const closedRow = async (row, where) => {
       const text = await row.innerText();
       assert.match(text, /62% · 102 of 163 scripts · part 2 of 2/, where);
@@ -77,7 +107,7 @@ try {
       assert.equal(await row.locator('.trf-name:visible').count(), 0, `${where}: units are closed by default`);
       assert.equal(await row.locator('[role="progressbar"]').count(), 1, where);
       assert.equal(await row.locator('[role="progressbar"]').getAttribute('aria-valuenow'), '62', where);
-      assert.equal(await row.locator('.trf-seg').count(), 2, where);
+      assert.equal(await row.locator('.trf-bar .trf-seg').count(), 2, where);
       assert.equal(await row.getAttribute('data-tone'), 'bad', where);
       assert.equal(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true, `${where} overflows`);
     };
@@ -88,9 +118,7 @@ try {
       const heads = await row.locator('.trf-units .trf-group-head:visible').allInnerTexts();
       assert.deepEqual(heads, ['Failed (1)', 'Running (1)', 'Waiting (60)', 'Passed (101)']);
       assert.equal(await row.locator('.trf-passed .trf-name:visible').count(), 0);
-      const seen = tick;
-      while (tick < seen + 2) await page.waitForTimeout(200);
-      await page.waitForTimeout(200);
+      await waitPolls();
       assert.equal(await row.locator('.trf-units').evaluate(el => el.open), true, 'open state survives polls');
       assert.equal(await page.evaluate(() => document.activeElement?.className), 'trf-units-head', 'focus survives polls');
       assert.equal(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
@@ -116,12 +144,30 @@ try {
       await page.waitForTimeout(300);
       assert.equal(await modal.locator('.test-run-card').count(), 1);
       assert.equal(await modal.locator('.test-run-card-gone').count(), 0);
-      await closedRow(card, 'chat');
+      await thinRow(card, 'chat');
       await page.evaluate(pid => { refreshModalById(pid); refreshModalById(pid); }, PID);
       await page.waitForTimeout(300);
       assert.equal(await modal.locator('.test-run-card').count(), 1, 'one card after rebuilds');
     });
     await card.scrollIntoViewIfNeeded();
+    await modal.screenshot({ path: resolve(shots, `chat-thin-${width}.png`) });
+    const rebuild = async () => {
+      await page.evaluate(pid => refreshModalById(pid), PID);
+      await page.waitForTimeout(300);
+    };
+    await check('chat: expand, collapse, and the choice survives polls and rebuilds', async () => {
+      await toggles(card, 'chat', rebuild);
+      await closedRow(card, 'chat');
+      // The expanded card must not sit over the composer's Send.
+      await modal.locator(`#agent-followup-${SID}`).fill('hello');   // a phone shows Send once there is text
+      await card.scrollIntoViewIfNeeded();
+      const send = modal.locator('button[onclick^="sendFollowup"]:visible');
+      assert.equal(await send.count(), 1);
+      assert.equal(await send.evaluate(b => {
+        const r = b.getBoundingClientRect();
+        return b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      }), true, 'Send is not covered');
+    });
     await card.screenshot({ path: resolve(shots, `chat-closed-${width}.png`) });
     await check('chat: opening lists the failed script by name', () => openRow(card, `chat-open-${width}.png`));
 
@@ -134,7 +180,13 @@ try {
     await check('panel: one row, no per-script rows', async () => {
       assert.equal(await panel.locator('.ptr-run').count(), 1);
       assert.equal(await row.count(), 1);
-      await row.locator('.trf-line').filter({ hasText: '62%' }).waitFor();
+      await row.locator('.trf-pct').filter({ hasText: '62%' }).waitFor();
+      // Opened in chat a moment ago; the panel keeps its own choice.
+      await thinRow(row, 'panel');
+    });
+    await panel.screenshot({ path: resolve(shots, `panel-thin-${width}.png`) });
+    await check('panel: expand, collapse, and the choice survives polls', async () => {
+      await toggles(row, 'panel');
       await closedRow(row, 'panel');
     });
     await panel.screenshot({ path: resolve(shots, `panel-closed-${width}.png`) });
@@ -144,15 +196,36 @@ try {
     await page.evaluate(pid => { closeModalById(pid); window.openFloor(); }, PID);
     const figure = page.locator('.fl-fig');
     await figure.locator('.fl-test').waitFor();
-    await check('Floor: same numbers, one bar per figure', async () => {
+    const toggle = figure.locator('.fl-flow-toggle');
+    await check('Floor: thin by default, one bar per figure', async () => {
       assert.equal(await figure.locator('.fl-act').innerText(), 'testing 62%');
+      assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+      const text = (await figure.locator('.fl-test').innerText()).replace(/\s+/g, ' ');
+      assert.match(text, /102\/163 scripts .*62% ✕ 1 failed/);
+      assert.doesNotMatch(text, /Running:|passed|elapsed/);
+      const tall = (await figure.locator('.fl-test').boundingBox()).height;
+      if (phone) assert.ok(tall >= 44 && tall <= 48, `thin Floor line is ${tall}px`);
+      else assert.ok(tall <= 30, `thin Floor line is ${tall}px`);
+      assert.equal(await figure.locator('progress').count(), 1);
+      assert.equal(await figure.locator('.fl-test').evaluate(noOverflow), true);
+    });
+    await page.locator(`[data-fl-room="${PID}"]`).screenshot({ path: resolve(shots, `floor-thin-${width}.png`) });
+    await check('Floor: expand and collapse survive a repaint and do not open the chat', async () => {
+      for (const open of ['true', 'false', 'true']) {
+        await toggle.click();
+        assert.equal(await toggle.getAttribute('aria-expanded'), open);
+        await page.evaluate(() => window.refreshFloor());
+        assert.equal(await toggle.getAttribute('aria-expanded'), open, 'survives a repaint');
+        assert.equal(await figure.locator('.fl-flow-body').isVisible(), open === 'true');
+      }
+      assert.equal(await page.locator(`.modal-window[data-modal-id="${PID}"]`).count(), 0, 'no chat opened');
+      assert.equal(await page.locator('.fl-room > .fl-test .fl-flow-toggle').getAttribute('aria-expanded'), 'false');
       const text = await figure.locator('.fl-test').innerText();
       assert.match(text, /62% · 102 of 163 scripts · part 2 of 2/);
       assert.match(text, /101 passed/);
       assert.match(text, /1 failed/);
       assert.match(text, /Running: desk-smoke-103\.mjs/);
-      assert.equal(await figure.locator('progress').count(), 1);
-      assert.equal(await figure.locator('.fl-test').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+      assert.equal(await figure.locator('.fl-test').evaluate(noOverflow), true);
     });
     await page.locator(`[data-fl-room="${PID}"]`).screenshot({ path: resolve(shots, `floor-${width}.png`) });
     assert.deepEqual(errors.filter(m => !/cdn\.jsdelivr\.net/.test(m)), []);
@@ -172,6 +245,9 @@ try {
     }, all.flows[0]);
     const row = page.locator('test-run-flow');
     assert.equal(await row.count(), 1);
+    assert.equal(await row.getAttribute('data-view'), 'thin');
+    assert.match((await row.innerText()).replace(/\s+/g, ' '), /163\/163 scripts .*100% ✕ 1 failed/);
+    await row.locator('.trf-toggle').click();     // no storage on this page: still works
     assert.equal(await row.locator('[role="progressbar"]').count(), 1);
     assert.match(await row.innerText(), /100% · 163 of 163 scripts · 2 parts/);
     assert.match(await row.innerText(), /162 passed/);
