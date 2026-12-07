@@ -31,8 +31,9 @@ def get_agent_chat(project_id: str):
 
 @bp.post('/api/desk/projects/<project_id>/chat')
 def post_agent_chat(project_id: str):
-    if not desk_dispatch.is_human_chat_caller():
-        return jsonify({'error': 'Send this message from the Desk. Only a human-typed Desk message can start a turn.'}), 403
+    refusal = desk_dispatch.chat_caller_refusal()
+    if refusal is not None:
+        return jsonify({'error': refusal}), 403
     try:
         return jsonify(desk_agent_chat.chat(project_id, request.get_json(silent=True), desk_routes.load_project))
     except PieceError as exc:

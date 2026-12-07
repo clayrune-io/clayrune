@@ -181,6 +181,7 @@ import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic backgro
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
 import mc.session_mcp_config as _session_mcp_config  # BUILTINS-7a: first-party `clayrune` MCP server
 import mc.caller_attribution as _caller_attribution  # backlog 40260b57: who is really calling dispatch
+import mc.desk_dispatch_launch as _desk_dispatch_launch
 import mc.dispatch_lineage as _dispatch_lineage  # MC-1082: attributed caller recorded as the spawner
 import mc.memory_push as _memory_push      # MC-944 mid-task memory push observer, report mode
 import mc.artifact_coverage as _artifact_coverage  # substitution check: did the turn run what was asked
@@ -9879,6 +9880,9 @@ def _process_inbox_locked(row):
         if _delivery_shutdown_requested.is_set():
             raise DeliveryDeferred('delivery shutdown admission is closed')
         from mc import desk_dispatch
+        if not _desk_dispatch_launch.committed_callback(
+                store, row['event_id'], row['project_id'], row['parent_session_id'], payload):
+            raise DeliveryBlocked('Desk notification is missing its matching outbox event')
         if desk_dispatch.deliver(row, payload):
             return {'desk_campaign': True}
         parent = agent_sessions.get(row['parent_session_id'])
@@ -13874,10 +13878,12 @@ def agent_dispatch(project_id):
     # client tag → treat as 'agent' so it auto-routes to the side flow without
     # the caller having to remember. Real UI requests always carry an Origin.
     # MC-946: an agent dispatching another agent can name its OWN session
-    # here to be woken when the child finishes. Optional and unvalidated
-    # on purpose -- a stale or wrong id costs one undelivered note, and
-    # failing the dispatch over a callback would be far worse.
+    # here to be woken when the child finishes. Ordinary session IDs remain
+    # optional. The Desk dispatch tool owns its reserved callback addresses.
     notify_session = (data.get('notify_session') or '').strip()
+    desk_launch = _desk_dispatch_launch.authorize(request, project_id, data, notify_session)
+    if desk_launch is None:
+        return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
     source = (data.get('source') or '').strip().lower()
     if not source and not request.headers.get('Origin') and not data.get('client'):
         source = 'agent'
@@ -13921,6 +13927,7 @@ def agent_dispatch(project_id):
                                               display_task=display_task, character=character,
                                               source=source,
                                               trigger_type=trigger_type,
+                                              trigger_id=desk_launch,
                                               model_override=model_override,
                                               effort_override=effort_override,
                                               # A fresh, explicit ask this turn
@@ -14079,6 +14086,8 @@ def agent_send(project_id):
     data = request.get_json() or {}
     message = (data.get('message') or '').strip()
     session_id = (data.get('session_id') or '').strip()
+    if _desk_dispatch_launch.is_desk_sink((data.get('notify_session') or '').strip()):
+        return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
     incognito = (
         bool(data.get('incognito'))
         or bool(p.get('_is_incognito_project'))
@@ -14428,6 +14437,8 @@ def delegation_inbox(project_id):
     payload = data.get('payload')
     if not event_id or not parent_sid or not isinstance(payload, dict):
         return jsonify({'error': 'event_id, parent_session_id and payload required'}), 400
+    if not _desk_dispatch_launch.committed_callback(_delivery_store, event_id, project_id, parent_sid, payload):
+        return jsonify({'error': 'Desk notification is missing its matching outbox event'}), 403
     try:
         created = _delivery_store.accept(event_id, project_id, parent_sid, payload)
     except DeliveryBlocked as exc:
@@ -14736,6 +14747,9 @@ def agent_followup(project_id):
         return jsonify({'error': 'message required'}), 400
     if not session_id:
         return jsonify({'error': 'session_id required'}), 400
+    _explicit_notify_session = (data.get('notify_session') or '').strip()
+    if _desk_dispatch_launch.is_desk_sink(_explicit_notify_session):
+        return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
     if not request.environ.get('clayrune.api_credits_retry'):
         _mark_human_joined(project_id, session_id)   # marks human ownership; no-op for agent callers
     _observe_habit_cue(project_id, session_id, message)
@@ -14747,7 +14761,6 @@ def agent_followup(project_id):
     # the request body, the same field `/agent/dispatch` uses to arm it the
     # first time. Absent that, every turn here advances turn state without
     # touching the latch. See `_rearm_notify_for_new_turn` / MC-970 journal.
-    _explicit_notify_session = (data.get('notify_session') or '').strip()
 
     _turn_launch = None
 
@@ -15945,6 +15958,8 @@ def agent_interrupt(project_id, *, _internal=None):
     # not re-fire a completed dispatch's callback. Only an explicit
     # `notify_session` in the request body re-arms it.
     _explicit_notify_session = (data.get('notify_session') or '').strip()
+    if _desk_dispatch_launch.is_desk_sink(_explicit_notify_session):
+        return _ret({'error': 'Only the Desk dispatch tool can use a Desk callback.'}, 403)
 
     _turn_launch = None
 

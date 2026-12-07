@@ -2,13 +2,21 @@
 from __future__ import annotations
 
 import json
+import runpy
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from types import SimpleNamespace
 
 from flask import Flask
 import pytest
 
-from mc import caller_attribution, desk, desk_dispatch, desk_dispatch_owner, desk_story, state
-from mc.blueprints import desk_agent_chat_routes, desk_routes, desk_store_unreadable_routes
+from mc import caller_attribution, desk, desk_agent_chat, desk_dispatch, desk_dispatch_owner, desk_story, state
+from mc.blueprints import agent_routes, desk_agent_chat_routes, desk_routes, desk_store_unreadable_routes
+from tests.test_caller_attribution import (
+    CHAIN, CURL_PID, OWN_PID, PEER, PEER_PORT, SERVER_PORT, SESSION_PID, FakePsutil, _conn,
+)
 from tests.test_desk_campaign_chat import CID, DAVE, URL as CAMPAIGN_URL, _piece, _reply, env  # noqa: F401
+from tests.test_desk_dispatch import install_dispatch_loopback
 
 URL = '/api/desk/projects/alpha/chat'
 BETA_URL = '/api/desk/projects/beta/chat'
@@ -20,7 +28,7 @@ HOME = {'surface': 'home', 'campaign_id': None, 'piece_id': None}
 def _app():
     app = Flask(__name__)
     app.config['TESTING'] = True
-    for routes in (desk_routes, desk_agent_chat_routes, desk_store_unreadable_routes):
+    for routes in (desk_routes, desk_agent_chat_routes, desk_store_unreadable_routes, agent_routes):
         app.register_blueprint(routes.bp)
     return app
 
@@ -35,6 +43,9 @@ def rig(env, monkeypatch):
     monkeypatch.setattr(desk_story._chars, 'read_character', lambda _scope, name, **_k: chars.get(name))
     monkeypatch.setattr(desk_routes, 'load_project', projects.get)
     monkeypatch.setattr(state, 'CONFIG', {})
+    monkeypatch.setattr(agent_routes, 'agent_sessions', {})
+    monkeypatch.setattr(agent_routes, 'tracked_processes', {})
+    monkeypatch.setattr('mc.unattended.agent_sessions', {})
     desk.upsert_presence('beta', {'desk_agent': 'global:dave'})
     return _app().test_client(), calls, answer, projects
 
@@ -108,6 +119,24 @@ def test_non_campaign_surfaces_answer_without_suggestions_or_dispatch(rig, monke
     assert not desk.list_campaigns()[0].get('suggestions')
 
 
+@pytest.mark.parametrize('surface', ['calendar', 'campaign', 'composer', 'piece', 'studio', 'storyboard', 'article'])
+def test_same_project_campaign_enables_suggestions_and_dispatch_on_each_surface(rig, monkeypatch, surface):
+    client, _, _, _ = rig
+
+    def model(_provider, **kwargs):
+        turn, reason = desk_dispatch.admission('claude', kwargs['project'], True)
+        assert turn is not None, reason
+        assert turn['owner'].place['surface'] == surface
+        return _reply('Try one post.', {'what': [{'title': 'One post', 'channel_id': 'ch-x'}]})
+
+    monkeypatch.setattr(desk_story, '_call_model', model)
+    place = {'surface': surface, 'campaign_id': CID}
+    assert _send(client, url=BETA_URL, place=place).status_code == 404
+    response = _send(client, place=place)
+    assert response.status_code == 200
+    assert response.get_json()['campaign']['how']['suggested']['what'][0]['title'] == 'One post'
+
+
 def test_campaign_suggestions_and_thread_are_saved_together(rig, monkeypatch):
     client, _, answer, _ = rig
     answer['text'] = _reply('Try one post.', {'what': [{'title': 'One post', 'channel_id': 'ch-x'}]})
@@ -164,6 +193,119 @@ def test_unattended_send_is_refused_and_dashboard_get_works_without_origin(rig, 
     assert not calls
 
 
+@pytest.mark.parametrize('caller,expected,status', [
+    ('dashboard', 'unattributed', 200),
+    ('tunnel', 'unattributed', 200),
+    ('managed shell', 'attributed', 403),
+    ('lookup failure', 'unavailable', 403),
+])
+def test_desk_send_caller_attribution(rig, monkeypatch, caller, expected, status):
+    client, calls, _, _ = rig
+    # The Cloudflare origin hop connects over loopback from the server's proxy.
+    # A manual managed process is present in all cases.
+    browser_pid, tunnel_pid = 7000, 7001
+    pid, parents = {
+        'dashboard': (browser_pid, {browser_pid: [1]}),
+        'tunnel': (tunnel_pid, {tunnel_pid: [OWN_PID, SESSION_PID, 1]}),
+        'managed shell': (CURL_PID, CHAIN),
+        'lookup failure': (7002, {}),
+    }[caller]
+    psutil = FakePsutil(conns=[_conn(PEER_PORT, SERVER_PORT, pid)], parents=parents)
+    lookup = caller_attribution.attribute_caller
+    observed = []
+
+    def measure(*args):
+        result = lookup(*args, own_pid=OWN_PID, psutil_mod=psutil)
+        observed.append(result.status)
+        return result
+
+    monkeypatch.setattr(caller_attribution, 'attribute_caller', measure)
+    agent_routes.agent_sessions['manual'] = {
+        'proc': SimpleNamespace(pid=SESSION_PID, poll=lambda: None),
+        'status': 'running', 'trigger_type': 'manual',
+    }
+    headers = {'Origin': 'https://example.test' if caller == 'tunnel' else DASHBOARD_POST['Origin']}
+    response = client.post(URL, json={'message': 'Review', 'place': HOME}, headers=headers, environ_overrides=PEER)
+    assert observed == [expected]
+    assert response.status_code == status, response.get_json()
+    assert bool(calls) == (status == 200)
+    if expected == 'unavailable':
+        assert response.get_json()['error'] == 'The Desk could not confirm who sent this message. Try again.'
+
+
+def test_lookup_exception_cannot_open_a_turn(rig, monkeypatch):
+    client, calls, _, _ = rig
+
+    def fail(*_args):
+        raise OSError('lookup failed')
+
+    monkeypatch.setattr(caller_attribution, 'request_attribution', fail)
+    response = _send(client, place={'surface': 'campaign', 'campaign_id': CID})
+    assert response.status_code == 403 and 'could not confirm' in response.get_json()['error']
+    assert not calls
+
+
+@pytest.mark.parametrize('owner', [
+    desk_dispatch_owner.Owner('campaign', CID),
+    desk_dispatch_owner.storyboard('studio', 'draft1'),
+    desk_dispatch_owner.Owner('article', 'artd-one'),
+    desk_dispatch_owner.Owner('agent', 'global:dave', 'alpha',
+                              {'surface': 'campaign', 'campaign_id': CID, 'piece_id': None}),
+], ids=['campaign', 'storyboard', 'article', 'agent'])
+def test_public_dispatch_cannot_use_a_reserved_desk_callback(rig, monkeypatch, owner):
+    client, _, _, _ = rig
+    launches = []
+    monkeypatch.setattr(agent_routes, '_dispatch_agent_internal', lambda *a, **kw: launches.append(kw))
+    before = desk.STORE_PATH.read_bytes()
+    response = client.post('/api/project/alpha/agent/dispatch',
+                           json={'task': 'Review the brief', 'notify_session': owner.sink})
+    assert response.status_code == 403
+    assert not launches and desk.STORE_PATH.read_bytes() == before
+
+
+def test_same_project_agent_refuses_overlap_and_reopens_after_reply(rig, monkeypatch):
+    client, _, _, _ = rig
+    entered, release = Event(), Event()
+    seen = []
+
+    def model(_provider, **kwargs):
+        payload = json.loads(kwargs['stdin_text'])
+        seen.append(payload['message'])
+        if payload['message'] == 'First':
+            entered.set()
+            assert release.wait(10)
+        return _reply('Answer')
+
+    monkeypatch.setattr(desk_story, '_call_model', model)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        first = workers.submit(_send, _app().test_client(), 'First')
+        try:
+            assert entered.wait(10)
+            refused = _send(client, 'Overlapping')
+            assert refused.status_code == 409 and 'still answering' in refused.get_json()['error']
+            assert _send(client, 'Other project', url=BETA_URL).status_code == 200
+            desk.upsert_presence('alpha', {'desk_agent': 'global:posy'})
+            assert _send(client, 'Other agent').status_code == 200
+            desk.upsert_presence('alpha', {'desk_agent': 'global:dave'})
+            # A fresh server loads the same store with a fresh in-memory guard.
+            restarted = runpy.run_path(desk_agent_chat.__file__)
+            assert restarted['_answering'] == set()
+            assert ('alpha', 'global:dave') in desk_agent_chat._answering
+        finally:
+            release.set()
+        assert first.result(timeout=10).status_code == 200
+    assert _send(client, 'Next').status_code == 200
+    assert seen == ['First', 'Other project', 'Other agent', 'Next']
+    assert [turn['text'] for turn in _thread(client)] == ['First', 'Answer', 'Next', 'Answer']
+
+
+def test_refused_turn_releases_the_agent(rig):
+    client, calls, _, _ = rig
+    assert _send(client, place={'surface': 'invalid'}).status_code == 400
+    assert not calls
+    assert _send(client).status_code == 200
+
+
 @pytest.mark.parametrize('damage', ['bytes', 'thread'])
 def test_unreadable_store_is_reported_and_preserved(rig, damage):
     client, calls, _, _ = rig
@@ -184,21 +326,19 @@ def test_unreadable_store_is_reported_and_preserved(rig, damage):
 
 
 @pytest.mark.parametrize('delivery', ['normal', 'recover', 'fast'])
-def test_campaign_dispatch_result_returns_to_the_origin_agent_and_place(rig, monkeypatch, delivery):
+def test_campaign_dispatch_result_returns_to_the_origin_agent_and_place(rig, monkeypatch, tmp_path, delivery):
     client, _, _, _ = rig
     launches = []
     place = {'surface': 'campaign', 'campaign_id': CID, 'piece_id': None}
 
-    def launch(project_id, body):
-        launches.append(body)
+    def launch(project_id, task, _resume_id, **options):
         assert project_id == 'alpha'
-        return {'session_id': 'child-1'}
-
-    def launch_entry(project_id, child):
-        assert project_id == 'alpha' and child == 'child-1'
-        body = launches[0]
-        return {'_notify_session': body['notify_session'], 'task': body['task'],
-                'character': {'scope': 'global', 'name': 'posy'}}
+        agent_routes._log_agent_dispatch_pending({
+            'project_id': project_id, 'session_id': 'child-1', 'task': task,
+            '_notify_session': options['notify_session'], 'trigger_type': options['trigger_type'],
+            'trigger_id': options['trigger_id'], 'character': {'scope': 'global', 'name': 'posy'},
+        }, strict=True, record_usage=False)
+        return 'child-1'
 
     def model(_provider, **kwargs):
         turn, _ = desk_dispatch.admission('claude', kwargs['project'], True)
@@ -224,8 +364,10 @@ def test_campaign_dispatch_result_returns_to_the_origin_agent_and_place(rig, mon
         append_card(turn, card)
 
     monkeypatch.setattr(desk_story, '_call_model', model)
-    monkeypatch.setattr(desk_dispatch, '_post_dispatch', launch)
-    monkeypatch.setattr(desk_dispatch.desk_dispatch_model, 'launch_entry', launch_entry)
+    install_dispatch_loopback(monkeypatch, client, launches)
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', tmp_path)
+    monkeypatch.setattr(agent_routes, '_dispatch_agent_internal', launch)
+    monkeypatch.setattr(agent_routes._engine_pace_dispatch, 'prepare', lambda pid, ref, **kw: (ref, {}))
     if delivery == 'recover':
         monkeypatch.setattr(desk_dispatch, '_append_dispatch', lost_card)
     elif delivery == 'fast':

@@ -7,10 +7,10 @@ import pytest
 from flask import Flask
 
 from mc import agent_runtime, desk, desk_campaign_chat as chat, desk_dispatch as dispatch
-from mc import desk_dispatch_model
+from mc import caller_attribution as ca, desk_dispatch_launch, desk_dispatch_model
 from mc import desk_dispatch_mcp as mcp, desk_research as research, desk_story, state
 from mc.blueprints import agent_routes as ar, desk_routes
-from mc.delegation_delivery import DeliveryStore, callback_payload, drain_once
+from mc.delegation_delivery import DeliveryBlocked, DeliveryStore, callback_payload, drain_once
 from tests.test_desk_campaign_chat import env, CID, URL  # noqa: F401 (shared isolated Desk fixture)
 
 
@@ -29,13 +29,8 @@ def rig(env, monkeypatch):
     app.register_blueprint(ar.bp)
     client = app.test_client()
     posted = []
-    def post_dispatch(pid, body):
-        posted.append(body)
-        response = client.post(f'/api/project/{pid}/agent/dispatch', json=body)
-        if response.status_code != 200:
-            raise RuntimeError(response.json['error'])
-        return response.json
-    monkeypatch.setattr(dispatch, '_post_dispatch', post_dispatch)
+    install_dispatch_loopback(monkeypatch, client, posted)
+    monkeypatch.setattr(ar, 'tracked_processes', {})
     monkeypatch.setattr(ar._caller_attribution, 'resolve_dispatch', lambda req, trigger, source, *a: (trigger, source))
     monkeypatch.setattr(ar._dispatch_lineage, 'attributed_caller_session', lambda *a: None)
     monkeypatch.setattr(ar._engine_pace_dispatch, 'prepare', lambda pid, character, **kw: (character, {}))
@@ -52,6 +47,23 @@ def rig(env, monkeypatch):
     monkeypatch.setattr(ar, '_dispatch_agent_internal', launch)
     monkeypatch.setattr(desk_story, '_resolve_engine', lambda *a: SimpleNamespace(provider='claude', model='pinned'))
     return SimpleNamespace(client=client, project=project, answer=answer, launched=launched, posted=posted)
+
+
+def install_dispatch_loopback(monkeypatch, client, posted):
+    """Use the real Flask dispatch handler with an in-process HTTP transport."""
+    from urllib.error import HTTPError
+    from urllib.parse import urlsplit
+
+    def open_dispatch(req, timeout):
+        path = urlsplit(req.full_url).path
+        posted.append(json.loads(req.data))
+        response = client.post(path, data=req.data, headers=req.header_items())
+        stream = io.BytesIO(response.data)
+        if response.status_code != 200:
+            raise HTTPError(req.full_url, response.status_code, response.status, {}, stream)
+        return stream
+
+    monkeypatch.setattr(dispatch, 'urlopen', open_dispatch)
 
 
 def send_tool(rig, token, **body):
@@ -86,7 +98,8 @@ def test_adapter_refuses_nonchat_requests_and_attributed_agents_even_with_origin
             assert dispatch.admission('claude', rig.project, True)[0] is None
         with rig.client.application.test_request_context(URL, method='POST', headers={'Origin': 'http://localhost:5199'}):
             assert dispatch.admission('claude', rig.project, True)[0] is not None
-            monkeypatch.setattr(ar._dispatch_lineage, 'attributed_caller_session', lambda *a: 'scheduled-agent')
+        monkeypatch.setattr(ca, 'request_attribution', lambda *a: ca.Attribution(ca.ATTRIBUTED, 'scheduled-agent'))
+        with rig.client.application.test_request_context(URL, method='POST', headers={'Origin': 'http://localhost:5199'}):
             assert dispatch.admission('claude', rig.project, True)[0] is None
 
 
@@ -111,6 +124,9 @@ def test_existing_dispatch_route_origin_notify_and_turn_expiry(rig):
         saved = rig.client.get(URL).json['thread']
         assert saved[0]['dispatch'] == card
         assert saved[0]['role'] == 'dispatch'
+        assert rig.client.post('/api/project/alpha/agent/dispatch', json=rig.posted[0]).status_code == 403
+        assert len(rig.launched) == 1
+        assert rig.client.get(URL).json['thread'] == saved
     assert send_tool(rig, token).status_code == 403
     assert send_tool(rig, 'guessed').status_code == 403
 
@@ -343,13 +359,22 @@ def test_guard_and_frozen_mcp_entry(monkeypatch, capsys):
 
 def test_return_survives_thread_trim_question_pause_and_missing_card_after_launch(rig, monkeypatch):
     sink = dispatch.SINK_PREFIX + CID
+    with dispatch.campaign_turn(CID, rig.project, 'Posy') as turn, dispatch.tool_session(turn) as token:
+        monkeypatch.setattr(dispatch, '_append_dispatch', lambda *_: None)
+        assert send_tool(rig, token, task='Review').status_code == 200
+    launch = rig.launched[0]
     monkeypatch.setattr(ar, 'agent_sessions', {})
-    monkeypatch.setattr(ar, '_load_agent_log', lambda pid, **_kw: [{
+    entry = {
         'session_id': 'child-1', 'spawned_by_session_id': sink,
-        'task': f'Origin: Desk campaign {CID}, agent Posy\n\nReview',
-        'character': {'scope': 'global', 'name': 'dave'}}])
+        'task': launch['task'], 'trigger_type': launch['trigger_type'],
+        'character': {'scope': 'global', 'name': 'dave'}}
+    monkeypatch.setattr(ar, '_load_agent_log', lambda *_a, **_kw: [entry])
     row = {'parent_session_id': sink, 'project_id': 'alpha', 'event_id': 'child-1:turn:1:question:q'}
     payload = {'child_session_id': 'child-1', 'who': 'Dave', 'status': 'waiting_for_answer', 'summary': 'Which audience?'}
+    with pytest.raises(DeliveryBlocked, match='authorized launch'):
+        dispatch.deliver(row, payload)
+    assert rig.client.get(URL).json['thread'] == []
+    entry['trigger_id'] = launch['trigger_id']
     assert dispatch.deliver(row, payload)
     saved = rig.client.get(URL).json['thread']
     assert [t['role'] for t in saved] == ['dispatch', 'dispatch_result']
@@ -366,7 +391,7 @@ def test_return_survives_thread_trim_question_pause_and_missing_card_after_launc
     payload.update(status='completed', summary='The audience is now clear.')
     assert dispatch.deliver(row, payload)
     assert rig.client.get(URL).json['thread'][0]['text'] == payload['summary']
-    assert not rig.launched
+    assert len(rig.launched) == 1
 
 
 def test_mcp_protocol_and_unknown_outcome(monkeypatch):
@@ -409,3 +434,4 @@ def test_loopback_dispatch_transport_posts_once_and_reports_errors(monkeypatch, 
     assert len(seen) == 1
     assert seen[0].full_url == 'http://127.0.0.1:43210/api/project/p/agent/dispatch'
     assert json.loads(seen[0].data) == {'task': 'test'}
+    assert seen[0].get_header(desk_dispatch_launch.HEADER.capitalize())

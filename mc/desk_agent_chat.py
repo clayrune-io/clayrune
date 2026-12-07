@@ -17,6 +17,7 @@ SURFACES = frozenset(('home', 'calendar', 'campaign', 'composer', 'piece', 'stud
 PIECE_SURFACES = frozenset(('campaign', 'composer', 'piece', 'studio', 'storyboard', 'article'))
 CAMPAIGN_SURFACES = PIECE_SURFACES | {'calendar'}
 RECORD_ID = re.compile(r'[A-Za-z0-9_-]{1,80}')
+_answering: set[tuple[str, str]] = set()  # Guarded by desk._store_lock; process-local.
 
 
 def _project(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
@@ -115,6 +116,7 @@ def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
             camp = _campaign(store, project_id, campaign_id)
             validated = reply._suggest_body(body, (camp.get('plan') or {}).get('accounts') or [],
                                             datetime.now(timezone.utc))
+            desk._validate_suggestions_shape(validated)
             return desk._set_suggestions_in_store(store, campaign_id, validated)
 
         yield partial(threads.append_turns, thread), save_suggestions
@@ -128,7 +130,20 @@ def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> d
     project = _project(project_id, load_project)
     with desk._store_lock:
         store = desk._read_store(strict=True)
-    ref, rec = _agent(store, project, body.get('agent_ref'))
+        ref, rec = _agent(store, project, body.get('agent_ref'))
+        key = (project_id, ref)
+        if key in _answering:
+            raise PieceError('The Desk agent is still answering. Try again when the reply arrives.', 409)
+        _answering.add(key)
+    try:
+        return _answer(project, ref, rec, store, body, message)
+    finally:
+        with desk._store_lock:
+            _answering.remove(key)
+
+
+def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message: str) -> dict:
+    project_id = project['id']
     history = _turns(store, project_id, ref)
     place, camp, piece = _context_place(store, project_id, body.get('place'))
     scope = body.get('scope')

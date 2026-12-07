@@ -74,3 +74,13 @@ def test_a_set_aside_that_works_still_behaves_as_before(store):
     assert not store.STORE_PATH.exists() and guard._unmoved == set()
     with pytest.raises(store.StoreUnreadable):
         store.create_campaign('t2', 'thesis2')
+
+
+@pytest.mark.parametrize('body', [[], {'unknown': True}, {'what': 'bad shape'}])
+def test_invalid_suggestion_body_leaves_an_unreadable_store_in_place(store, body):
+    broken = '{truncated'
+    store.STORE_PATH.write_text(broken, encoding='utf-8')
+    with pytest.raises(ValueError):
+        store.set_suggestions('campaign', body)
+    assert store.STORE_PATH.read_text(encoding='utf-8') == broken
+    assert not list(store.STORE_PATH.parent.glob('desk.json.unreadable-*'))

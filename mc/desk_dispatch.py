@@ -20,8 +20,9 @@ from urllib.request import Request, urlopen
 
 from flask import has_request_context, jsonify, request
 
-from mc import desk_dispatch_model, desk_dispatch_owner as owners, state
-from mc.core import now_iso
+from mc import caller_attribution, desk_dispatch_launch, desk_dispatch_model
+from mc import desk_dispatch_owner as owners, state
+from mc.core import _log, now_iso
 
 CONFIG_KEY = 'desk_dispatch_enabled'
 MAX_DISPATCHES = 2  # One builder and one specialist without an unbounded fan-out.
@@ -72,18 +73,31 @@ def _typed_chat_request() -> bool:
     owner = (turn or {}).get('owner')
     if not owner or owners.ENDPOINTS[request.endpoint] != owner.kind or not owners.request_names(owner, request):
         return False
-    return is_human_chat_caller()
+    return chat_caller_refusal() is None
 
 
-def is_human_chat_caller() -> bool:
-    """Use the same caller attribution for a Desk message and its dispatch turn."""
-    if not has_request_context():
-        return False
-    from mc import dispatch_lineage
+def chat_caller_refusal() -> str | None:
+    """Evaluate the caller once for both the POST and dispatch admission."""
+    key = 'clayrune.desk_chat_caller_refusal'
+    if key not in request.environ:
+        request.environ[key] = _chat_caller_refusal()
+    return request.environ[key]
+
+
+def _chat_caller_refusal() -> str | None:
     from mc.blueprints import agent_routes
     from mc.unattended import is_unattended_caller
-    return not (dispatch_lineage.attributed_caller_session(
-        request, agent_routes.agent_sessions, agent_routes.tracked_processes) or is_unattended_caller())
+    try:
+        att = caller_attribution.request_attribution(
+            request, agent_routes.agent_sessions, agent_routes.tracked_processes)
+    except Exception as exc:
+        att = caller_attribution.Attribution(caller_attribution.UNAVAILABLE, detail=repr(exc))
+    if att.status == caller_attribution.UNAVAILABLE:
+        _log(f'[desk] chat caller attribution unavailable: {att.detail}')
+        return 'The Desk could not confirm who sent this message. Try again.'
+    if att.status != caller_attribution.UNATTRIBUTED or is_unattended_caller():
+        return 'Send this message from the Desk. Only a human-typed Desk message can start a turn.'
+    return None
 
 
 @contextmanager
@@ -121,9 +135,9 @@ def _append_dispatch(turn: dict, card: dict) -> None:
             from mc.desk_pieces import PieceError
             raise PieceError(str(exc), 404) from exc
         sessions = rec.setdefault('dispatch_sessions', {})
-        if owner.kind == 'agent' and card['session_id'] in sessions:
+        if card['session_id'] in sessions:
             return  # The inbox has already recovered this card from the launch row.
-        sessions[card['session_id']] = dict(card)
+        sessions[card['session_id']] = dict(card, sink=owner.sink)
         owners.append_turns(rec, owner, turns)
         desk._write_store(store)
     turn['user_saved'] = True
@@ -133,11 +147,14 @@ def _post_dispatch(project_id: str, body: dict) -> dict:
     """One ordinary loopback POST, never replayed on an ambiguous outcome."""
     from urllib.parse import quote
     port = int(os.environ.get('MC_PORT') or state.CONFIG.get('port') or 5199)
-    req = Request(f'http://127.0.0.1:{port}/api/project/{quote(project_id, safe="")}/agent/dispatch',
-                  method='POST', data=json.dumps(body).encode(), headers={'Content-Type': 'application/json'})
     try:
-        with urlopen(req, timeout=90) as response:
-            return json.loads(response.read())
+        with desk_dispatch_launch.ticket(project_id, body) as token:
+            req = Request(f'http://127.0.0.1:{port}/api/project/{quote(project_id, safe="")}/agent/dispatch',
+                          method='POST', data=json.dumps(body).encode(),
+                          headers={'Content-Type': 'application/json'})
+            req.add_unredirected_header(desk_dispatch_launch.HEADER, token)
+            with urlopen(req, timeout=90) as response:
+                return json.loads(response.read())
     except HTTPError as exc:
         try:
             detail = json.loads(exc.read()).get('error') or f'HTTP {exc.code}'
@@ -249,33 +266,39 @@ def deliver(row: dict, payload: dict) -> bool:
         except owners.OwnerMissing as exc:
             raise DeliveryBlocked(f'{exc}') from exc
         sessions = rec.get('dispatch_sessions') or {}
-        stored = sessions.get(payload.get('child_session_id') or event_id.rsplit(':turn:', 1)[0])
+        child = event_id.split(':turn:', 1)[0]
+        if payload.get('child_session_id', child) != child:
+            raise DeliveryBlocked('Desk notification child does not match the event')
+        stored = sessions.get(child)
         # A storyboard record names no project, so its saved card is the project it launched under.
         known = rec.get('project_id') if owner.project_bound else (stored or {}).get('project_id', row['project_id'])
-        if known != row['project_id']:
+        if (known != row['project_id'] or
+                (stored and (stored.get('project_id') != row['project_id'] or stored.get('sink', sink) != sink))):
             raise DeliveryBlocked(f'Desk {owner.kind} is missing or its project changed')
         receipts = rec.setdefault('dispatch_receipts', [])
         if event_id in receipts:
             return True
         new_turns = []
-        child = payload.get('child_session_id') or event_id.rsplit(':turn:', 1)[0]
         if child not in sessions:
             # The existing route commits its notify-bearing launch row before
             # Popen. Recover the card if we crashed after launch, before saving it.
             entry = desk_dispatch_model.launch_entry(row['project_id'], child)
-            origin = f'Origin: {owner.origin_label}, agent '
-            if not entry or (entry.get('_notify_session') or entry.get('spawned_by_session_id')) != sink or not entry.get('task', '').startswith(origin):
+            if not entry:
                 from mc.delegation_delivery import DeliveryDeferred
                 raise DeliveryDeferred('Desk dispatch launch record is not available yet')
+            if not desk_dispatch_launch.owns(entry, row['project_id'], sink):
+                raise DeliveryBlocked('Desk notification has no authorized launch record')
+            origin = f'Origin: {owner.origin_label}, agent '
+            label, _, task = entry['task'].partition('\n\n')
             character = entry.get('character') or {}
             target = (f"{character.get('scope', 'global')}:{character.get('name', '')}"
                       if isinstance(character, dict) else str(character))
             card = {'session_id': child, 'project_id': row['project_id'], 'agent': target,
-                    'task': entry['task'].partition('\n\n')[2], 'status': 'dispatched',
+                    'task': task, 'status': 'dispatched',
                     **desk_dispatch_model.launch_settings(entry)}
-            rec.setdefault('dispatch_sessions', {})[child] = card
+            rec.setdefault('dispatch_sessions', {})[child] = dict(card, sink=sink)
             new_turns.append({'id': 'dispatch-' + child, 'role': 'dispatch', 'text': card['task'],
-                              'agent': entry['task'].split('\n', 1)[0][len(origin):], 'at': now_iso(), 'dispatch': card})
+                              'agent': label.removeprefix(origin), 'at': now_iso(), 'dispatch': card})
         new_turns.append({'id': tid, 'role': 'dispatch_result', 'at': now_iso(),
                           'agent': payload.get('who') or child, 'text': str(payload.get('summary') or ''),
                           'dispatch': {'session_id': child, 'project_id': row['project_id'],
