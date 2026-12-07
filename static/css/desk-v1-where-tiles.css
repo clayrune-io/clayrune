@@ -1,5 +1,4 @@
-/* Where source tiles keep equal heights. Names can wrap and the action
-   stays at the bottom of the tile. */
+/* Desk v1 — Where SOURCES tiles + the column-header mark (desk-v1-where-tiles.js). ONE grid of equal cards: mark + name, a status chip, the reason (clamped), the action pinned to the bottom edge so Connect sits on one baseline across tiles. Nothing may run out of its card: name and platform are ellipsised, the reason clamps to two lines, and the full text is on title. Load order is in static/index.html. */
 .desk-v1-where-sources-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(172px, 1fr)); grid-auto-rows: 1fr; gap: 10px; }
 .desk-v1-where-source {
   min-width: 0; padding: 10px 12px; display: flex; flex-direction: column; align-items: stretch; gap: 8px;
@@ -10,15 +9,15 @@
 .desk-v1-where-source[data-where-service] { cursor: pointer; }
 .desk-v1-where-tile-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .desk-v1-where-tile-id { flex: 1 1 auto; min-width: 0; }
-.desk-v1-where-handle, .desk-v1-where-plat {
+.desk-v1-where-source-handle, .desk-v1-where-handle, .desk-v1-where-source-plat, .desk-v1-where-plat {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
 }
-.desk-v1-where-source-handle { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 700; color: var(--text); overflow-wrap: anywhere; }
-.desk-v1-where-source-plat { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); color: var(--text-faint); overflow-wrap: anywhere; }
+.desk-v1-where-source-handle { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 700; color: var(--text); }
+.desk-v1-where-source-plat { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); color: var(--text-faint); }
 .desk-v1-where-tile-status { display: flex; flex-wrap: wrap; gap: 4px; min-height: 20px; }
 .desk-v1-where-chip {
   display: inline-block; max-width: 100%; box-sizing: border-box; padding: 1px 8px; border-radius: 999px;
-  font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); font-weight: 600; line-height: 1.45; overflow-wrap: anywhere;
+  font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); font-weight: 600; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   background: var(--surface2); color: var(--text-dim);
 }
 .desk-v1-where-chip[data-tone="ok"] { background: var(--green-dim); color: var(--green-text); }

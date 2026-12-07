@@ -10,6 +10,7 @@
     content.style.setProperty('--desk-zoom-font', size + 'px');
     content.style.setProperty('--desk-text-scale', size / 13);
     if (isDesk) {
+      content.toggleAttribute('data-desk-zoom-enlarged', size > 13);
       // Only Desk menu roots read these. Menus in the Desk inherit its scope.
       document.body.style.setProperty('--desk-menu-zoom-font', size + 'px');
       document.body.style.setProperty('--desk-menu-text-scale', size / 13);

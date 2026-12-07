@@ -29,6 +29,11 @@ const project = `[data-modal-id="${workspaceProject}"]`;
 const home = '.desk-v1-home';
 const campaign = { campaignId: 'camp-1' };
 const projectSizes = [13, 16, 24];
+const longNames = {
+  campaign: 'Windows beta testers and the extended launch campaign for contributors across every release channel',
+  agent: 'Alexandra Montgomery, community outreach and product adoption coordinator for all release channels',
+  account: '@clayrune_release_updates_and_community_support_for_windows_beta_testers',
+};
 
 const nav = (page, route, params = {}) => page.evaluate(([r, p]) => window.deskV1Nav(r, p), [route, params]);
 const click = (page, selector) => page.locator(selector).first().click();
@@ -62,7 +67,7 @@ const screens = [
   }],
 ];
 
-async function boot(browser, width) {
+async function boot(browser, width, names) {
   const context = await browser.newContext({
     viewport: { width, height: width === 390 ? 844 : 950 },
     hasTouch: width === 390,
@@ -86,7 +91,9 @@ async function boot(browser, width) {
     if (assets[path]) return route.fulfill({ contentType: assets[path][0], body: assets[path][1] });
     if (path === '/api/config') return route.fulfill({ json: { desk_v1_live: false } });
     if (path === '/api/projects') return route.fulfill({ json: fixtures.projects.map(p => ({ ...p, status: 'active', roster: [] })) });
-    if (path === '/api/characters') return route.fulfill({ json: [] });
+    if (path === '/api/characters') return route.fulfill({
+      json: names ? [{ scope: 'global', name: 'claydo', agent_name: names.agent }] : [],
+    });
     if (path === '/api/local-auth/status') return route.fulfill({ json: { configured: true } });
     if (path === '/api/desk/connect/services') return route.fulfill({ json: { services: [] } });
     if (path.startsWith('/assets/')) {
@@ -157,9 +164,14 @@ async function clippedControls(page, scope, label) {
         const range = document.createRange();
         for (let node = text.nextNode(); node; node = text.nextNode()) {
           if (!node.textContent.trim()) continue;
+          let ellipsised = false;
+          for (let span = node.parentElement; el.contains(span); span = span.parentElement) {
+            if (getComputedStyle(span).textOverflow === 'ellipsis') { ellipsised = true; break; }
+          }
           range.selectNodeContents(node);
           for (const ink of range.getClientRects()) {
-            if (ink.left < box.left - 2 || ink.right > box.right + 2 || ink.top < box.top - 2 || ink.bottom > box.bottom + 2) {
+            const outX = ink.left < box.left - 2 || ink.right > box.right + 2;
+            if ((!ellipsised && outX) || ink.top < box.top - 2 || ink.bottom > box.bottom + 2) {
               return [`${name} has text outside its ${Math.round(box.width)}×${Math.round(box.height)} box`];
             }
           }
@@ -182,6 +194,19 @@ async function clippedControls(page, scope, label) {
         xScrollable ||= scrolling(overflowX);
         yScrollable ||= scrolling(overflowY);
       }
+      for (const [x, y] of [[0.15, 0.15], [0.85, 0.15], [0.5, 0.5], [0.15, 0.85], [0.85, 0.85]]) {
+        const clientX = box.left + box.width * x;
+        const clientY = box.top + box.height * y;
+        const hits = document.elementsFromPoint(clientX, clientY);
+        const covering = hits[0]?.closest(rule);
+        if (!hits.includes(el) || !covering || el.contains(covering) || covering.contains(el) || !root.contains(covering)) continue;
+        const tray = covering.closest('.desk-v1-what-tray');
+        // The sticky tray deliberately scrolls over the cards. Check overlaps within it.
+        if (tray && !tray.contains(el) && getComputedStyle(tray).position === 'sticky') continue;
+        const bounds = covering.getBoundingClientRect();
+        if (clientX <= bounds.left || clientX >= bounds.right || clientY <= bounds.top || clientY >= bounds.bottom) continue;
+        return [`${name} is overlapped by ${covering.classList[0] || covering.localName}`];
+      }
       return [];
     });
   });
@@ -191,6 +216,34 @@ async function clippedControls(page, scope, label) {
 async function openDesk(page) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.locator(`${desk} ${home}`).waitFor();
+}
+
+async function measureLongNames(browser, width) {
+  const { page, context, errors } = await boot(browser, width, longNames);
+  try {
+    await page.evaluate(names => {
+      const { campaigns, channels } = window.DeskV1Store.state();
+      campaigns.find(c => c.id === 'camp-1').plan.title = names.campaign;
+      channels.find(ch => ch.id === 'ch-x-ron').identity = names.account;
+    }, longNames);
+    const boxFor = async (selector, value) => {
+      const element = page.locator(selector).filter({ hasText: value }).first();
+      await element.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      const { x, y, width, height } = await element.boundingBox();
+      return [x, y, width, height];
+    };
+    await openDesk(page);
+    const agent = await boxFor('.desk-v1-home-block-agent', longNames.agent);
+    await nav(page, 'campaign', { ...campaign, panel: 'where' });
+    const account = await boxFor('.desk-v1-where-source-handle', longNames.account);
+    await nav(page, 'composer', { ...campaign, familyId: 'fam-30-testers' });
+    const breadcrumb = await boxFor('.desk-v1-back', longNames.campaign);
+    assert.deepEqual(errors, [], 'uncaught page errors with long names');
+    return [agent, account, breadcrumb];
+  } finally {
+    await context.close();
+  }
 }
 
 async function setZoom(page, modal, target) {
@@ -322,6 +375,16 @@ try {
     } finally {
       await context.close();
     }
+    const boxes = await measureLongNames(browser, width);
+    const fixtures = baseline.viewports[width];
+    if (capturing) fixtures['long-names'] = boxes;
+    else {
+      for (const [index, name] of ['agent chip', 'account handle', 'campaign breadcrumb'].entries()) {
+        assert(boxes[index].every((value, axis) => Math.abs(value - fixtures['long-names'][index][axis]) <= 0.5),
+          `${width} ${name} box ${boxes[index]} differs from ${master}: ${fixtures['long-names'][index]}`);
+      }
+    }
+    console.log(`PASS ${width} default zoom long-name boxes for agent, account and campaign`);
   }
   if (capturing) writeBaseline();
   else {

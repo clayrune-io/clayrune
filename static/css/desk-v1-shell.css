@@ -59,7 +59,10 @@
   background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px;
   color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); font-weight: 600; cursor: pointer;
   padding: 5px 10px; transition: background 0.15s, color 0.15s;
-  min-width: 0; max-width: 200px; overflow-wrap: anywhere;
+  /* Never wrap to a multi-line button (long campaign names) — flex items
+     default to a content-based min-width, but overflow:hidden switches that
+     to 0 (spec), so max-width can actually bite and the label ellipsizes. */
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px;
 }
 .desk-v1-back:hover { background: var(--surface3); color: var(--text); }
 .desk-v1-crumb-title { font-size: calc(var(--desk-zoom-font, 13px) * 15 / 13); font-weight: 700; color: var(--text); }

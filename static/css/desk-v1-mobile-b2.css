@@ -17,11 +17,14 @@
   body:has(#toast-container .toast-action) .modal-window[data-modal-id="__desk"] .desk-v1-shell { margin-bottom: 58px; }
 }
 
-/* Share the row at default zoom. Scroll horizontally when the labels need
-   more than the available width. */
+/* M-1 stepper: six stops of 58px = 348px overflowed a 314px stepper, so Launch
+   was cut ("Lau"). On phone the stops share the row equally (52px each at 344),
+   no sideways scroll, nothing clipped. */
 @media (max-width: 640px) {
-  .desk-v1-map-stops { overflow-x: auto; }
-  .desk-v1-map-stop { flex: 1 1 0; min-width: min-content; padding-left: 0; padding-right: 0; }
+  .desk-v1-map-stops { overflow: visible; }
+  .desk-v1-map-stop { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; }
+  [data-desk-zoom-enlarged] .desk-v1-map-stops { overflow-x: auto; }
+  [data-desk-zoom-enlarged] .desk-v1-map-stop { min-width: min-content; }
   .desk-v1-map-stop-word { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); letter-spacing: -0.01em; }
 }
 

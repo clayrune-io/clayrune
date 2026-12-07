@@ -14,10 +14,10 @@
 .desk-v1-cal-attn-next {
   flex: 0 1 auto; max-width: 100%; min-height: 32px; padding: 6px 12px; cursor: pointer; font: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600;
   color: var(--text); background: var(--surface); border: 1px solid var(--border2); border-radius: 8px;
-  display: inline-flex; align-items: center; gap: 4px; text-align: start;
+  display: inline-flex; align-items: center; gap: 4px; white-space: nowrap;
 }
 .desk-v1-cal-attn-next:hover { background: var(--surface3); }
-.desk-v1-cal-attn-next-title { min-width: 0; max-width: 24ch; overflow-wrap: anywhere; }
+.desk-v1-cal-attn-next-title { min-width: 0; max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 
 /* ── per-chip controls ── */
 .desk-v1-cal-entry-attn { flex-wrap: wrap; }

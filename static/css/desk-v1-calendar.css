@@ -54,8 +54,11 @@
    Posy input. 116px rowhead + 7 x 84px day floor = 704px fits the tabbody
    once the When stop's Posy column narrows to 260px (rule below); the
    wrapper's own overflow-x stays as the fallback for a hand-shrunk window. */
-.desk-v1-cal-grid { display: flex; flex-direction: column; min-width: calc(116px + var(--desk-v1-cal-cols, 7) * 84px); }
-.desk-v1-cal-row { display: grid; grid-template-columns: 116px repeat(var(--desk-v1-cal-cols, 7), minmax(84px, 1fr)); border-bottom: 1px solid var(--border); }
+.desk-v1-cal-grid {
+  --desk-cal-rowhead-width: max(116px, calc(116px * var(--desk-text-scale, 1)));
+  display: flex; flex-direction: column; min-width: calc(var(--desk-cal-rowhead-width) + var(--desk-v1-cal-cols, 7) * 84px);
+}
+.desk-v1-cal-row { display: grid; grid-template-columns: var(--desk-cal-rowhead-width) repeat(var(--desk-v1-cal-cols, 7), minmax(84px, 1fr)); border-bottom: 1px solid var(--border); }
 .desk-v1-cal-row:last-child { border-bottom: none; }
 .desk-v1-cal-row-header { position: sticky; top: 0; z-index: 1; background: var(--surface2); border-bottom: 1px solid var(--border2); }
 
@@ -263,11 +266,11 @@
 
 /* Your-slots band — its own row inside the grid (`_slotRowHTML`), so it
    shares the grid's column template with the header and channel rows. */
-.desk-v1-cal-rowhead-slots { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 6px; }
+.desk-v1-cal-rowhead-slots { flex-direction: row; align-items: center; justify-content: space-between; gap: 4px; padding: 8px 6px; }
 .desk-v1-cal-slot-rowlabel { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.02em; }
 .desk-v1-cal-slot-handle {
   background: var(--green-dim); border: 1px dashed var(--green-text); color: var(--green-text);
-  border-radius: 6px; padding: 4px 6px; font-size: calc(var(--desk-zoom-font, 13px) * 10.5 / 13); font-weight: 600; cursor: grab; max-width: 100%; overflow-wrap: anywhere;
+  border-radius: 6px; padding: 4px 6px; font-size: calc(var(--desk-zoom-font, 13px) * 10.5 / 13); font-weight: 600; cursor: grab; white-space: nowrap;
 }
 .desk-v1-cal-slot-handle:active, .desk-v1-cal-slot-handle-dragging { cursor: grabbing; }
 /* Per-cell add affix (Dave review pass 1, point 2): "the user drags ON THE
