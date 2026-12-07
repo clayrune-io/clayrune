@@ -90,6 +90,7 @@ export function openImageViewer(src, options = {}) {
         <select data-iv="zoom" aria-label="Zoom percentage"><option value="fit">Fit</option>${[10,25,50,75,100,125,150,200,400,800,1600].map(n => `<option value="${n}">${n}%</option>`).join('')}<option value="current" hidden></option></select>
         ${button('minus', 'Zoom out')}<input type="range" data-iv="slider" aria-label="Zoom" min="1" max="1600" value="100">${button('plus', 'Zoom in')}</div></footer>`;
   overlay.append(viewer); document.body.append(overlay);
+  options.attachWindow?.(viewer);
   const $ = name => viewer.querySelector(`[data-iv="${name}"]`);
   const stage = viewer.querySelector('.iv-stage'), image = viewer.querySelector('.iv-image');
   const info = viewer.querySelector('.iv-info'), strip = viewer.querySelector('.iv-filmstrip');
@@ -117,7 +118,7 @@ export function openImageViewer(src, options = {}) {
     $('actual').setAttribute('aria-pressed', String(Math.abs(state.scale - 1) < .001 && !state.fitted));
     viewer.dataset.rotation = state.angle;
     viewer.dataset.zoom = state.scale;
-  }, delta => go(index + delta));
+  }, delta => go(index + delta), { windowZoom: !!options.attachWindow });
   const metadata = (key, value) => {
     viewer.querySelector(`[data-info="${key}"]`).textContent = value;
     const summary = viewer.querySelector(`[data-summary="${key}"]`);
@@ -279,20 +280,22 @@ export function openImageViewer(src, options = {}) {
   };
   // Pointer capture keeps dragging inside this window; no persistent document
   // handlers are needed. The app behind a desktop picture stays usable.
-  const bar = viewer.querySelector('.iv-titlebar'); let drag = null;
-  bar.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || e.target.closest('button') || matchMedia('(max-width:960px)').matches || viewer.classList.contains('is-maximized')) return;
-    const r = viewer.getBoundingClientRect(); drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top };
-    viewer.style.position = 'fixed'; viewer.style.left = `${r.left}px`; viewer.style.top = `${r.top}px`;
-    bar.setPointerCapture(e.pointerId);
-  });
-  bar.addEventListener('pointermove', e => {
-    if (!drag) return;
-    viewer.style.left = `${Math.max(40 - viewer.offsetWidth, Math.min(innerWidth - 40, drag.left + e.clientX - drag.x))}px`;
-    viewer.style.top = `${Math.max(0, Math.min(innerHeight - 40, drag.top + e.clientY - drag.y))}px`;
-  });
-  bar.addEventListener('pointerup', () => { drag = null; });
-  bar.addEventListener('pointercancel', () => { drag = null; });
+  if (!options.attachWindow) {
+    const bar = viewer.querySelector('.iv-titlebar'); let drag = null;
+    bar.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || e.target.closest('button') || matchMedia('(max-width:960px)').matches || viewer.classList.contains('is-maximized')) return;
+      const r = viewer.getBoundingClientRect(); drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top };
+      viewer.style.position = 'fixed'; viewer.style.left = `${r.left}px`; viewer.style.top = `${r.top}px`;
+      bar.setPointerCapture(e.pointerId);
+    });
+    bar.addEventListener('pointermove', e => {
+      if (!drag) return;
+      viewer.style.left = `${Math.max(40 - viewer.offsetWidth, Math.min(innerWidth - 40, drag.left + e.clientX - drag.x))}px`;
+      viewer.style.top = `${Math.max(0, Math.min(innerHeight - 40, drag.top + e.clientY - drag.y))}px`;
+    });
+    bar.addEventListener('pointerup', () => { drag = null; });
+    bar.addEventListener('pointercancel', () => { drag = null; });
+  }
   const listRequest = new AbortController();
   const close = () => {
     closed = true; request?.abort(); listRequest.abort(); gestures.destroy(); untrack(); chip?.remove();

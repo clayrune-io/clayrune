@@ -9,14 +9,14 @@
 
 /* Video player */
 .desk-v1-lv-overlay { position: fixed; inset: 0; z-index: 10000; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; padding: 24px; }
-.desk-v1-lv-box { display: flex; flex-direction: column; width: min(960px, 100%); max-height: 100%; background: #0e0e10; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
+.desk-v1-lv-box { display: flex; flex-direction: column; width: min(960px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); background: #0e0e10; border-radius: 10px; overflow: hidden; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5); }
 .desk-v1-lv-bar { display: flex; align-items: center; gap: 12px; padding: 8px 10px 8px 14px; color: #f2f2f2; }
 .desk-v1-lv-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-v1-lv-count { font-size: 12px; color: #b9b9bd; }
 .desk-v1-lv-btn { background: none; border: none; color: #f2f2f2; font-size: 16px; line-height: 1; min-width: 36px; min-height: 36px; border-radius: 6px; cursor: pointer; }
 .desk-v1-lv-btn:hover, .desk-v1-lv-nav:hover { background: rgba(255, 255, 255, 0.14); }
-.desk-v1-lv-stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 160px; }
-.desk-v1-lv-video { display: block; width: 100%; max-height: 78vh; background: #000; }
+.desk-v1-lv-stage { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; }
+.desk-v1-lv-video { display: block; width: 100%; max-height: min(78vh, 100%); object-fit: contain; background: #000; }
 .desk-v1-lv-nofile { padding: 48px 16px; color: #b9b9bd; font-size: 13px; text-align: center; }
 .desk-v1-lv-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 56px; border: none; border-radius: 8px; background: rgba(0, 0, 0, 0.45); color: #fff; font-size: 28px; line-height: 1; cursor: pointer; }
 .desk-v1-lv-prev { left: 8px; }
@@ -24,7 +24,7 @@
 
 /* The chooser (below the viewers: a tile's View opens one above it) */
 .desk-v1-lp-overlay { position: fixed; inset: 0; z-index: 9000; background: rgba(0, 0, 0, 0.55); display: flex; align-items: center; justify-content: center; padding: 24px; }
-.desk-v1-lp { display: flex; flex-direction: column; gap: 10px; width: min(760px, 100%); max-height: min(86vh, 100%); background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 12px; padding: 14px 16px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); box-sizing: border-box; }
+.desk-v1-lp { display: flex; flex-direction: column; gap: 10px; width: min(760px, calc(100vw - 48px)); max-height: min(86vh, calc(100dvh - 48px)); background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 12px; padding: 14px 16px 16px; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); box-sizing: border-box; }
 .desk-v1-lp-head { display: flex; align-items: center; gap: 10px; }
 .desk-v1-lp-title { flex: 1; margin: 0; font-size: 15px; font-weight: 700; }
 .desk-v1-lp-close { background: none; border: none; color: var(--text-dim); font-size: 16px; min-width: 36px; min-height: 36px; border-radius: 6px; cursor: pointer; }

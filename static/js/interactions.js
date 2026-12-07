@@ -628,13 +628,15 @@ try {
 } catch (e) {}
 
 let modalDrag = null;
+const modalDragHeader = '.modal-header, [data-modal-drag-handle]';
 
 function modalDragStart(x, y, target) {
-  const header = target.closest('.modal-header');
+  const header = target.closest(modalDragHeader);
   if (!header) return false;
-  if (target.closest('input, button, select, textarea, [contenteditable]')) return false;
+  if (target.closest('input, button, select, textarea, a, label, summary, [role="button"], [contenteditable]')) return false;
   const win = target.closest('.modal-window');
   if (!win) return false;
+  if (win.__mcPinPosition && (_isMobileDevice || window.innerWidth <= 960 || win.querySelector(':scope > .is-maximized, :scope > :fullscreen'))) return false;
   // Docked "Pages" surfaces are pinned to the main area — no dragging. Matches
   // the CSS dock allow-list: project chats (non-__) + the primary surfaces.
   if (document.body.classList.contains('surface-pages')) {
@@ -646,6 +648,7 @@ function modalDragStart(x, y, target) {
     if (_dockable) return false;
   }
   const rect = win.getBoundingClientRect();
+  const origin = win.__mcPinPosition?.(rect) || { left: 0, top: 0 };
   // Find the modal entry so we can read/clear snap state during the drag.
   let entryRef = null, modalIdRef = null;
   for (const [mid, ent] of openModals) {
@@ -653,6 +656,7 @@ function modalDragStart(x, y, target) {
   }
   modalDrag = {
     element: win,
+    header, origin,
     entry: entryRef,
     modalId: modalIdRef,
     startX: x, startY: y,
@@ -707,11 +711,11 @@ function modalDragMove(x, y) {
     return;
   }
 
-  modalDrag.element.style.left = Math.max(0, Math.min(window.innerWidth - 100, modalDrag.origLeft + dx)) + 'px';
-  modalDrag.element.style.top = Math.max(0, Math.min(window.innerHeight - 50, modalDrag.origTop + dy)) + 'px';
+  modalDrag.element.style.left = (Math.max(0, Math.min(window.innerWidth - 100, modalDrag.origLeft + dx)) - modalDrag.origin.left) + 'px';
+  modalDrag.element.style.top = (Math.max(0, Math.min(window.innerHeight - 50, modalDrag.origTop + dy)) - modalDrag.origin.top) + 'px';
 
   // Update snap-zone preview based on cursor position
-  if (_snapEnabled()) {
+  if (!modalDrag.element.__mcPinPosition && _snapEnabled()) {
     const zone = _zoneFromPointer(x, y);
     if (zone !== modalDrag.activeZone) {
       modalDrag.activeZone = zone;
@@ -722,7 +726,7 @@ function modalDragMove(x, y) {
 
 function modalDragEnd() {
   if (!modalDrag) return;
-  modalDrag.element.querySelector('.modal-header.dragging')?.classList.remove('dragging');
+  modalDrag.header.classList.remove('dragging');
   const zone = modalDrag.activeZone;
   const modalId = modalDrag.modalId;
   _clearSnapPreview();
@@ -734,22 +738,26 @@ function modalDragEnd() {
   }
 }
 
-document.getElementById('modal-layer').addEventListener('mousedown', (e) => {
-  if (modalDragStart(e.clientX, e.clientY, e.target)) e.preventDefault();
-});
+function modalMouseDragStart(e) {
+  if (e.button === 0 && modalDragStart(e.clientX, e.clientY, e.target)) e.preventDefault();
+}
+document.getElementById('modal-layer').addEventListener('mousedown', modalMouseDragStart);
 document.addEventListener('mousemove', (e) => modalDragMove(e.clientX, e.clientY));
 document.addEventListener('mouseup', modalDragEnd);
 
-document.getElementById('modal-layer').addEventListener('touchstart', (e) => {
+function modalTouchDragStart(e) {
+  if (e.touches.length !== 1) return;
   const t = e.touches[0];
   if (modalDragStart(t.clientX, t.clientY, e.target)) e.preventDefault();
-}, { passive: false });
+}
+document.getElementById('modal-layer').addEventListener('touchstart', modalTouchDragStart, { passive: false });
 document.addEventListener('touchmove', (e) => {
   if (!modalDrag) return;
   e.preventDefault();
   modalDragMove(e.touches[0].clientX, e.touches[0].clientY);
 }, { passive: false });
 document.addEventListener('touchend', modalDragEnd);
+document.addEventListener('touchcancel', modalDragEnd);
 
 // ── Agent chat separator drag (resize input area) ───────────────────────────
 
@@ -829,8 +837,8 @@ let modalTouchResize = null;
 const RESIZE_ZONE = 40; // px from bottom-right corner
 
 // Corner drag resize (single finger)
-document.getElementById('modal-layer').addEventListener('touchstart', (e) => {
-  if (modalDrag || chatResize) return;
+function modalTouchResizeStart(e) {
+  if (e.defaultPrevented || modalDrag || chatResize || e.touches.length !== 1) return;
   // Two defects lived here (4th "split screen" recurrence, 2026-10-02, Z Fold):
   //  1. On the phone layout the sheet is full-viewport and its height belongs to
   //     --mc-app-vh (app.css: .modal-content height). The grip is invisible there
@@ -846,14 +854,16 @@ document.getElementById('modal-layer').addEventListener('touchstart', (e) => {
   // the finger always wins over the zone.
   if (window.innerWidth <= 960) return;
   if (e.target.closest('input, textarea, select, button, a, label, [role="button"], [contenteditable]')) return;
-  const content = e.target.closest('.modal-content');
+  const modal = e.target.closest('.modal-window');
+  const content = modal?.__mcPinPosition ? modal.__mcSizeEl : e.target.closest('.modal-content');
   if (!content) return;
   const t = e.touches[0];
   const rect = content.getBoundingClientRect();
   if (t.clientX < rect.right - RESIZE_ZONE || t.clientY < rect.bottom - RESIZE_ZONE) return;
   e.preventDefault();
   modalTouchResize = { content, startX: t.clientX, startY: t.clientY, origW: content.offsetWidth, origH: content.offsetHeight };
-}, { passive: false });
+}
+document.getElementById('modal-layer').addEventListener('touchstart', modalTouchResizeStart, { passive: false });
 
 // Pinch-to-resize (two fingers anywhere on modal)
 let modalPinch = null;
@@ -863,15 +873,16 @@ function pinchDist(e) {
   return Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY);
 }
 
-document.getElementById('modal-layer').addEventListener('touchstart', (e) => {
-  if (e.touches.length === 2) {
+function modalPinchStart(e) {
+  if (!e.defaultPrevented && e.touches.length === 2) {
     const modal = e.target.closest('.modal-window');
-    const content = e.target.closest('.modal-content');
+    const content = modal?.__mcPinPosition ? modal.__mcSizeEl : e.target.closest('.modal-content');
     if (!content || !modal) return;
     e.preventDefault();
+    if (modal.__mcPinPosition && modalDrag?.element === modal) modalDragEnd();
     if (_isMobileDevice || window.innerWidth <= 960) {
       // On mobile: pinch = text zoom
-      const modalId = modal.dataset.modalId;
+      const modalId = modalPreferenceKey(modal);
       if (!modalZoomLevels[modalId]) modalZoomLevels[modalId] = 13;
       modalPinch = { modal, modalId, startDist: pinchDist(e), startZoom: modalZoomLevels[modalId], isZoom: true };
     } else {
@@ -879,7 +890,8 @@ document.getElementById('modal-layer').addEventListener('touchstart', (e) => {
       modalPinch = { content, startDist: pinchDist(e), origW: content.offsetWidth, origH: content.offsetHeight, isZoom: false };
     }
   }
-}, { passive: false });
+}
+document.getElementById('modal-layer').addEventListener('touchstart', modalPinchStart, { passive: false });
 
 document.addEventListener('touchmove', (e) => {
   // Corner drag
@@ -911,7 +923,13 @@ document.addEventListener('touchmove', (e) => {
   }
 }, { passive: false });
 
-document.addEventListener('touchend', (e) => {
+function modalTouchResizeEnd(e) {
+  if (modalTouchResize) {
+    const { content, origW, origH } = modalTouchResize;
+    if (content.offsetWidth !== origW || content.offsetHeight !== origH) {
+      saveAttachedModalSize(content.closest('.modal-window'), content);
+    }
+  }
   modalTouchResize = null;
   // #3: persist a pinch-zoom text-size change so it survives a modal reopen.
   // (Button/keyboard zoom already saves via _setModalPref at applyZoom; the
@@ -923,9 +941,14 @@ document.addEventListener('touchend', (e) => {
     // write too so existing desktop prefs stay consistent.
     if (typeof _setModalZoom === 'function') _setModalZoom(modalPinch.modalId, modalZoomLevels[modalPinch.modalId]);
     if (typeof _setModalPref === 'function') _setModalPref(modalPinch.modalId, { zoom: modalZoomLevels[modalPinch.modalId] });
+  } else if (modalPinch && e.touches.length < 2 &&
+      (modalPinch.content.offsetWidth !== modalPinch.origW || modalPinch.content.offsetHeight !== modalPinch.origH)) {
+    saveAttachedModalSize(modalPinch.content.closest('.modal-window'), modalPinch.content);
   }
   if (e.touches.length < 2) modalPinch = null;
-});
+}
+document.addEventListener('touchend', modalTouchResizeEnd);
+document.addEventListener('touchcancel', modalTouchResizeEnd);
 
 // ── Multi-directional modal resize (mouse) ──────────────────────────────────
 // Replaces the CSS `resize: both` (bottom-right corner only) with 8 drag
@@ -1006,8 +1029,9 @@ function modalResizeStart(x, y, target) {
 
   const cs = getComputedStyle(sizeEl);
   const mr = moveEl.getBoundingClientRect();
+  const origin = win?.__mcPinPosition?.(mr) || { left: 0, top: 0 };
   modalResize = {
-    sizeEl, moveEl, win, dir,
+    sizeEl, moveEl, win, dir, origin,
     startX: x, startY: y,
     startW: sizeEl.offsetWidth, startH: sizeEl.offsetHeight,
     startLeft: mr.left, startTop: mr.top,
@@ -1039,8 +1063,8 @@ function modalResizeMove(x, y) {
   if (north) top = Math.max(0, s.startTop + (s.startH - h));
   s.sizeEl.style.width = w + 'px';
   s.sizeEl.style.height = h + 'px';
-  if (west) s.moveEl.style.left = left + 'px';
-  if (north) s.moveEl.style.top = top + 'px';
+  if (west) s.moveEl.style.left = (left - s.origin.left) + 'px';
+  if (north) s.moveEl.style.top = (top - s.origin.top) + 'px';
 }
 
 function modalResizeEnd() {
@@ -1049,6 +1073,9 @@ function modalResizeEnd() {
   document.body.style.userSelect = '';
   document.body.style.cursor = '';
   modalResize = null;
+  if (s.sizeEl.offsetWidth !== s.startW || s.sizeEl.offsetHeight !== s.startH) {
+    saveAttachedModalSize(s.win, s.sizeEl);
+  }
   // Managed project windows persist geometry. width/height is saved live by the
   // ResizeObserver in openProjectModal; here we persist the left/top that N/W
   // drags moved. Synthetic (__) and overlay surfaces aren't persisted.
@@ -1098,7 +1125,7 @@ if (document.readyState === 'loading') {
 
 function applyModalZoom(modal, size) {
   // Set on modal-content for elements that inherit
-  const content = modal.querySelector('.modal-content');
+  const content = modal.__mcPinPosition ? modal.__mcSizeEl : modal.querySelector('.modal-content');
   if (content) {
     content.style.fontSize = size + 'px';
     // Drive the zoomable agent-chat text via a CSS var too. Streamed/appended
@@ -1109,6 +1136,7 @@ function applyModalZoom(modal, size) {
     // new bubbles match without a per-append hook. See app.css var(--mc-zoom-font).
     content.style.setProperty('--mc-zoom-font', size + 'px');
   }
+  if (modal.__mcPinPosition) return;
   // Also set directly on elements with explicit font-size in CSS (overrides inheritance)
   modal.querySelectorAll(
     '.agent-output, .ac-session-output, .plan-viewer-body, ' +
@@ -1119,19 +1147,50 @@ function applyModalZoom(modal, size) {
   ).forEach(el => { el.style.fontSize = size + 'px'; });
 }
 
-document.getElementById('modal-layer').addEventListener('wheel', (e) => {
+function modalPreferenceKey(modal) {
+  return modal.dataset.modalPrefKey || modal.dataset.modalId;
+}
+
+function saveAttachedModalSize(modal, content) {
+  if (modal?.dataset.modalPrefKey && content.offsetWidth && content.offsetHeight) {
+    _setModalPref(modalPreferenceKey(modal), { width: content.offsetWidth, height: content.offsetHeight });
+  }
+}
+
+function modalWheelZoom(e) {
   if (!e.ctrlKey) return;
   const modal = e.target.closest('.modal-window');
   if (!modal) return;
   e.preventDefault();
-  const modalId = modal.dataset.modalId;
+  const modalId = modalPreferenceKey(modal);
   if (!modalZoomLevels[modalId]) modalZoomLevels[modalId] = 13;
   const delta = e.deltaY > 0 ? -1 : 1;
   modalZoomLevels[modalId] = Math.max(8, Math.min(24, modalZoomLevels[modalId] + delta));
   applyModalZoom(modal, modalZoomLevels[modalId]);
   if (typeof _setModalZoom === 'function') _setModalZoom(modalId, modalZoomLevels[modalId]);
   _setModalPref(modalId, { zoom: modalZoomLevels[modalId] });
-}, { passive: false });
+}
+document.getElementById('modal-layer').addEventListener('wheel', modalWheelZoom, { passive: false });
+
+// A window can keep its own overlay or native dialog lifecycle while using
+// the same gesture handlers as the modal layer.
+window.attachModalInteractions = (modal, content, pinPosition) => {
+  modal.__mcPinPosition = pinPosition;
+  makeResizable(content, modal);
+  if (!modal.closest('#modal-layer')) {
+    modal.addEventListener('mousedown', modalMouseDragStart);
+    modal.addEventListener('touchstart', modalTouchDragStart, { passive: false });
+    modal.addEventListener('touchstart', modalTouchResizeStart, { passive: false });
+    modal.addEventListener('touchstart', modalPinchStart, { passive: false });
+    modal.addEventListener('wheel', modalWheelZoom, { passive: false });
+  }
+  const key = modalPreferenceKey(modal);
+  const zoom = _getModalZoom(key);
+  if (zoom) {
+    modalZoomLevels[key] = zoom;
+    applyModalZoom(modal, zoom);
+  }
+};
 
 // ── interop: window re-exposure for inline/generated/cross-module callers ──
 window.trimTrailingNulls = trimTrailingNulls;

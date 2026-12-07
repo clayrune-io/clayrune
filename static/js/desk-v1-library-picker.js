@@ -79,7 +79,7 @@
     el.className = 'desk-v1-lp-overlay';
     el.setAttribute('data-lp', '');
     el.innerHTML = `<div class="desk-v1-lp" role="dialog" aria-modal="true" aria-labelledby="desk-v1-lp-title">
-      <div class="desk-v1-lp-head">
+      <div class="desk-v1-lp-head" data-modal-drag-handle>
         <h2 class="desk-v1-lp-title" id="desk-v1-lp-title">${LABEL}</h2>
         <button type="button" class="desk-v1-lp-close" data-lp-close aria-label="Close" title="Close (Esc)">✕</button>
       </div>
@@ -145,6 +145,7 @@
     };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(el);
+    window.DeskV1Window.attach('library-picker', dialog);
     _open = { el, onKey, returnFocus };
     paint();
     search.focus({ preventScroll: true });

@@ -35,7 +35,7 @@
     el.className = 'desk-fe-overlay';
     el.setAttribute('data-file-explorer', '');
     el.innerHTML = `<section class="desk-fe" role="dialog" aria-modal="true" aria-label="Add files to ${esc(folder.title)}">
-      <header class="desk-fe-head" data-studio-folderview="${esc(folder.id)}">
+      <header class="desk-fe-head" data-modal-drag-handle data-studio-folderview="${esc(folder.id)}">
         <div><button class="desk-fe-back" data-studio-lib-back>‹ Material library</button><h2>${esc(folder.title)}</h2>
         <span class="desk-v1-studio-folderbar-name">${esc(folder.title)} · ${folder.files} files</span></div>
         <button data-fe-close aria-label="Close file explorer">✕</button>
@@ -163,6 +163,7 @@
       else if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
     };
     document.body.appendChild(el); document.addEventListener('keydown', st.keys, true);
+    window.DeskV1Window.attach('file-explorer', el.querySelector('.desk-fe'));
     el.querySelector('[data-fe-close]').focus(); saved(); load();
   }
   window.DeskV1FileExplorer = { open, close };

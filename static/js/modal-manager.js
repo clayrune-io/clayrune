@@ -14,7 +14,7 @@ function _saveModalPrefs(prefs) {
   try { localStorage.setItem('mc_modal_prefs', JSON.stringify(prefs)); } catch {}
 }
 function _getModalPref(projectId) {
-  const all = _loadModalPrefs();
+  const all = _modalPrefPending || _loadModalPrefs();
   return all[projectId] || null;
 }
 // Text zoom is persisted SEPARATELY from geometry so it survives on mobile too.
@@ -1245,6 +1245,7 @@ async function bootPopoutChat() {
 window._flushModalPrefs = _flushModalPrefs;
 window._getModalZoom = _getModalZoom;
 window._setModalZoom = _setModalZoom;
+window._getModalPref = _getModalPref;
 window._setModalPref = _setModalPref;
 window._saveOpenModalsSnapshot = _saveOpenModalsSnapshot;
 window._loadOpenModalsSnapshot = _loadOpenModalsSnapshot;

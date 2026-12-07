@@ -329,7 +329,7 @@
     wrap.innerHTML = `
       <div class="desk-v1-rules-scrim" data-overlay-scrim></div>
       <div class="desk-v1-rules-sheet" role="dialog" aria-modal="true" aria-label="Start campaign">
-        <div class="desk-v1-rules-sheet-title">Start “${esc(camp.plan.title)}”</div>
+        <div class="desk-v1-rules-sheet-title" data-modal-drag-handle>Start “${esc(camp.plan.title)}”</div>
         <div class="desk-v1-rules-sheet-body">
           ${rows.map(([label, val]) => `<div class="desk-v1-rules-authrow"><span class="desk-v1-rules-authrow-label">${esc(label)}</span><span class="desk-v1-rules-authrow-val">${esc(val)}</span></div>`).join('')}
         </div>
@@ -340,6 +340,7 @@
         </div>
       </div>`;
     shell.appendChild(wrap);
+    window.DeskV1Window.attach('start-campaign', wrap.querySelector('.desk-v1-rules-sheet'));
 
     // Capture phase, not bubble: index.html's own boot-time Escape handler
     // (`focusedModalId` -> closeModalById) is a bubble-phase listener on
@@ -419,7 +420,7 @@
     wrap.innerHTML = `
       <div class="desk-v1-rules-scrim" data-confirm-scrim></div>
       <div class="desk-v1-rules-sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
-        <div class="desk-v1-rules-sheet-title">${esc(title)}</div>
+        <div class="desk-v1-rules-sheet-title" data-modal-drag-handle>${esc(title)}</div>
         <div class="desk-v1-rules-sheet-body"><p class="desk-v1-rules-confirmtext">${esc(body)}</p></div>
         <div class="desk-v1-rules-sheet-note">${esc(note)}</div>
         <div class="desk-v1-rules-sheet-actions">
@@ -433,6 +434,7 @@
     // matter how high, can never out-rank the Start sheet's overlay, which
     // is itself appended straight to body (deskV1OpenStartSheet, above).
     document.body.appendChild(wrap);
+    window.DeskV1Window.attach('widening-confirm', wrap.querySelector('.desk-v1-rules-sheet'));
 
     // Capture phase, same reason (and same risk) as the Start sheet's own
     // Escape handler above.

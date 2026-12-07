@@ -32,9 +32,17 @@
       close.dataset.storyClose = '';
       close.textContent = 'Close';
       close.addEventListener('click', () => dialog.close());
-      dialog.append(close, panel);
+      const header = panel.querySelector('.desk-v1-story-head');
+      header.dataset.modalDragHandle = '';
+      header.append(close);
+      const content = document.createElement('div');
+      content.append(panel);
+      dialog.append(content);
       shell.append(dialog);
+      window.DeskV1Window.attach('story', content, dialog);
       dialog.addEventListener('close', () => {
+        delete header.dataset.modalDragHandle;
+        close.remove();
         if (anchor.isConnected) anchor.replaceWith(panel);
         dialog.remove();
         if (button.isConnected) button.focus({ preventScroll: true });

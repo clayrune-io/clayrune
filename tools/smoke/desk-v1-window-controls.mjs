@@ -1,0 +1,252 @@
+#!/usr/bin/env node
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { loadFixtures, seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
+
+const root = fileURLToPath(new URL('../../', import.meta.url));
+const origin = 'http://mc.smoke.test';
+const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
+const assets = loadStaticJsCss(root);
+const fixturePictures = new Map([
+  ['/assets/desk-thumb-campaign.png', 'image/png'],
+  ['/assets/desk-thumb-calendar.png', 'image/png'],
+  ['/assets/claydo-idle.webp', 'image/webp'],
+]);
+const shots = resolve(root, '_scratch', 'mc-1234-a2');
+mkdirSync(shots, { recursive: true });
+
+const campaign = (page, panel, campaignId = 'camp-1') =>
+  page.evaluate(({ campaignId, panel }) => window.deskV1Nav('campaign', { campaignId, panel }), { campaignId, panel });
+const click = (page, selector) => page.locator(selector).first().click();
+const sizes = (box) => [Math.round(box.width), Math.round(box.height)];
+const position = (box) => [Math.round(box.x), Math.round(box.y)];
+const cases = [
+  ['story', '.desk-v1-story-title', '[data-story-close]', async (page) => {
+    await page.evaluate(() => window.deskV1Nav('storyboard', { campaignId: 'camp-1', familyId: 'fam-install-video' }));
+    await click(page, '[data-story-expand]');
+  }],
+  ['add-piece', 'h2', '[data-what-modal-close]', async (page) => {
+    await campaign(page, 'what');
+    await click(page, '[data-what-type="video"]');
+  }],
+  ['composer-media', 'h2', '[data-cm-close]', async (page) => {
+    await page.evaluate(() => window.deskV1Nav('composer', { campaignId: 'camp-1' }));
+    await click(page, '[data-composer-add-media]');
+  }],
+  ['start-campaign', '.desk-v1-rules-sheet-title', '[data-sheet-cancel]', async (page) => {
+    await campaign(page, 'launch', 'camp-2');
+    await page.evaluate(() => window.deskV1OpenStartSheet('camp-2'));
+  }],
+  ['widening-confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
+    await campaign(page, 'brief');
+    await page.evaluate(() => {
+      const camp = window.DeskV1Fixtures.campaigns.find(({ id }) => id === 'camp-1');
+      window.deskV1HandlePosyInstruction(camp, 'Turn on paid promotion for this', document.createElement('div'));
+    });
+  }],
+  ['confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
+    await campaign(page, 'brief');
+    await page.evaluate(() => window.DeskV1Kit.openConfirmSheet({ title: 'Archive campaign?', body: 'Archive this campaign.' }));
+  }],
+  ['file-explorer', 'h2', '[data-fe-close]', (page) => page.evaluate(() => {
+    window.DeskV1FileExplorer.open({ id: 'window-smoke', title: 'Desk screenshots', files: 0, items: [] });
+  })],
+  ['library-picker', 'h2', '[data-lp-close]', (page) => page.evaluate(() =>
+    window.DeskV1LibraryPicker.open({ kinds: ['image', 'video'] }))],
+  ['library-video', '[data-lv-title]', '[data-lv-close]', (page) => page.evaluate(() =>
+    window.DeskV1LibraryViewer.open([{ kind: 'video', title: 'Sample video', play: '/smoke.mp4' }], 0))],
+  ['library-image', '.iv-title', '[data-iv="close"]', (page) => page.evaluate(() =>
+    window.DeskV1LibraryViewer.open([{ kind: 'image', title: 'Sample image', src: '/smoke.svg' }], 0))],
+  ['post-preview', '.desk-v1-pv-bar-title', '[data-pv-close]', async (page) => {
+    await campaign(page, 'where');
+    await click(page, '[data-where-message][data-family-id="fam-30-testers"] [data-post-preview]');
+    await click(page, '[data-post-preview-pop]');
+  }],
+];
+const approvals = new Set(['start-campaign', 'widening-confirm', 'confirm']);
+
+async function boot(browser, width, live) {
+  const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 950 }, hasTouch: width === 390 });
+  const page = await context.newPage();
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/*', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    const path = url.pathname;
+    if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
+    if (assets[path]) return route.fulfill({ contentType: assets[path][0], body: assets[path][1] });
+    if (fixturePictures.has(path)) return route.fulfill({ contentType: fixturePictures.get(path), path: resolve(root, path.slice(1)) });
+    if (path === '/smoke.mp4') return route.fulfill({ contentType: 'video/mp4', path: resolve(root, 'tests/fixtures/desk_stitch/clip_a.mp4') });
+    if (path === '/smoke.svg') return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="420"><rect width="640" height="420" fill="#a66c52"/></svg>' });
+    if (path === '/api/config') return route.fulfill({ json: { desk_v1_live: live } });
+    if (path === '/api/projects') return route.fulfill({ json: loadFixtures().projects.map(p => ({ ...p, status: 'active', roster: [] })) });
+    if (path === '/api/characters') return route.fulfill({ json: [] });
+    if (path === '/api/desk/explorer') {
+      return route.fulfill({ json: {
+        shortcuts: [{ title: 'Home', root: 'home', path: '' }, { title: 'Pictures', root: 'home', path: 'Pictures' }],
+        breadcrumbs: [{ title: 'Home', path: '' }],
+        items: [
+          { title: 'Pictures', path: 'Pictures', directory: true },
+          { title: 'Campaign.png', path: 'Campaign.png', selectable: true, src: '/assets/desk-thumb-campaign.png' },
+          { title: 'Calendar.png', path: 'Calendar.png', selectable: true, src: '/assets/desk-thumb-calendar.png' },
+        ],
+      } });
+    }
+    if (path === '/api/desk/pieces/fam-install-video/storyboard') {
+      return route.fulfill({ json: { rev: 0, story: 'A builder opens the dashboard.', scenes: [], pending_edits: [] } });
+    }
+    return route.abort();
+  });
+  await seedDeskV1Fixtures(page);
+  await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
+  await deskLoaded(page);
+  await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('[data-modal-id="__desk"] .desk-v1-shell').waitFor();
+  return { page, context, errors };
+}
+
+async function pointerDrag(page, x, y, dx, dy, check) {
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  try {
+    await page.mouse.move(x + dx, y + dy, { steps: 5 });
+    if (check) await check();
+  } finally {
+    await page.mouse.up();
+  }
+}
+
+async function checkDesktop(page, kind, modal, panel, header, title, close, open) {
+  const box = () => panel.boundingBox();
+  const textSize = () => title.evaluate((el) => parseFloat(getComputedStyle(el).fontSize));
+  assert.equal(await modal.locator('.mc-resize-handle').count(), 8, 'all eight handles');
+  const before = await box();
+  const edge = await modal.locator('.mc-resize-e').boundingBox();
+  await pointerDrag(page, edge.x + edge.width / 2, edge.y + edge.height / 2, -36, 0);
+  const edged = await box();
+  assert.equal(Math.round(edged.width - before.width), -36, 'edge changes width');
+  const corner = await modal.locator('.mc-resize-nw').boundingBox();
+  await pointerDrag(page, corner.x + corner.width / 2, corner.y + corner.height / 2, 24, -32);
+  const resized = await box();
+  assert.deepEqual(sizes(resized), [Math.round(edged.width - 24), Math.round(edged.height + 32)], 'corner changes both dimensions');
+
+  const button = await close.boundingBox();
+  await pointerDrag(page, button.x + button.width / 2, button.y + button.height / 2, 0, button.height + 8, async () => {
+    assert.deepEqual(position(await box()), position(resized), 'pressing a button does not drag');
+  });
+  const h = await header.boundingBox();
+  await pointerDrag(page, h.x + h.width / 2, h.y + h.height / 2, 35, 28);
+  const moved = await box();
+  assert.deepEqual(position(moved), [Math.round(resized.x + 35), Math.round(resized.y + 28)], 'title drag moves the panel');
+
+  const base = await textSize();
+  const zoom = async (delta, direction, count = 1) => {
+    await title.hover();
+    await page.keyboard.down('Control');
+    try { for (let i = 0; i < count; i++) await page.mouse.wheel(0, delta); }
+    finally { await page.keyboard.up('Control'); }
+    await title.evaluate((el, { base, direction }) => new Promise((resolve, reject) => {
+      const timeout = performance.now() + 1000;
+      const tick = () => {
+        const size = parseFloat(getComputedStyle(el).fontSize);
+        if (direction === 'up' ? size > base : Math.abs(size - base) < 0.01) resolve();
+        else if (performance.now() > timeout) reject(new Error(`Zoom ${direction}: ${size} from ${base}`));
+        else requestAnimationFrame(tick);
+      };
+      tick();
+    }), { base, direction });
+  };
+  await zoom(-120, 'up');
+  await zoom(120, 'back');
+  await zoom(-120, 'up', 3);
+  const zoomed = await textSize();
+  if (['story', 'file-explorer', 'post-preview'].includes(kind)) {
+    await page.screenshot({ path: resolve(shots, `${kind}-1440.png`) });
+  }
+  await page.waitForFunction(({ key, width, height }) => {
+    const saved = JSON.parse(localStorage.getItem('mc_modal_prefs') || '{}')[key];
+    return saved?.width === width && saved?.height === height;
+  }, { key: 'desk-window:' + kind, width: Math.round(moved.width), height: Math.round(moved.height) });
+  await close.click();
+  await modal.waitFor({ state: 'hidden' });
+  await open(page);
+  await modal.waitFor();
+  assert.deepEqual(sizes(await box()), sizes(moved), 'reopened size');
+  assert.equal(await textSize(), zoomed, 'reopened text zoom');
+}
+
+async function checkPhone(page, kind, modal, panel, header, title) {
+  const before = await panel.boundingBox();
+  assert.equal(Math.round(before.x), 0);
+  assert.equal(Math.round(before.width), 390);
+  if (approvals.has(kind)) {
+    assert(before.height < 844 && before.y > 0, 'compact bottom sheet');
+  } else {
+    assert.equal(Math.round(before.y), 0);
+    assert.equal(Math.round(before.height), 844);
+  }
+  assert.equal(await modal.locator('.mc-resize-handle:visible').count(), 0, 'no visible handles');
+  const h = await header.boundingBox();
+  await pointerDrag(page, h.x + h.width / 2, h.y + h.height / 2, 30, -24);
+  assert.deepEqual(await panel.boundingBox(), before, 'title drag does not move on a phone');
+  if (kind === 'library-image') {
+    const zoom = () => title.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+    const initial = await zoom();
+    const cdp = await page.context().newCDPSession(page);
+    const x = h.x + h.width / 2, y = h.y + h.height / 2;
+    const touch = (type, distance) => cdp.send('Input.dispatchTouchEvent', {
+      type, touchPoints: distance ? [{ x: x - distance, y, id: 1 }, { x: x + distance, y, id: 2 }] : [],
+    });
+    await touch('touchStart', 30);
+    await touch('touchMove', 60);
+    await touch('touchEnd', 0);
+    assert(await zoom() > initial, 'pinching the title increases window text size');
+    assert(+await page.evaluate(() => JSON.parse(localStorage.getItem('mc_modal_zoom'))['desk-window:library-image']) > 13, 'phone zoom saved');
+    await cdp.detach();
+  }
+  if (['add-piece', 'start-campaign'].includes(kind)) {
+    await page.screenshot({ path: resolve(shots, `${kind}-390.png`) });
+  }
+}
+
+const browser = await chromium.launch();
+try {
+  for (const width of [1440, 390]) {
+    for (const live of [true, false]) {
+      const { page, context, errors } = await boot(browser, width, live);
+      try {
+        for (const [kind, titleSelector, closeSelector, open] of cases.filter(([kind]) => (kind === 'story') === live)) {
+          try {
+            await open(page);
+            const modal = page.locator(`[data-modal-pref-key="desk-window:${kind}"]:visible`);
+            const panel = modal.locator(':scope > .desk-v1-popup-content');
+            const header = panel.locator('[data-modal-drag-handle]');
+            const title = header.locator(titleSelector).or(header.and(page.locator(titleSelector)));
+            const close = panel.locator(closeSelector);
+            await modal.waitFor();
+            if (kind === 'library-video') await page.waitForFunction(() => document.querySelector('[data-lv-video]')?.readyState >= 1);
+            if (width === 1440) await checkDesktop(page, kind, modal, panel, header, title, close, open);
+            else await checkPhone(page, kind, modal, panel, header, title);
+            await close.click();
+            await modal.waitFor({ state: 'hidden' });
+            console.log(`PASS ${width} ${kind}`);
+          } catch (error) {
+            throw new Error(`${width} ${kind}: ${error.message}`, { cause: error });
+          }
+        }
+        assert.deepEqual(errors, [], 'uncaught page errors');
+      } finally {
+        await context.close();
+      }
+    }
+  }
+  console.log('PASS 11 Desk windows at 1440 and 390');
+} finally {
+  await browser.close();
+}

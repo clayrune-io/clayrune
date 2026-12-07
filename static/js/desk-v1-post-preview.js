@@ -190,13 +190,15 @@ import './desk-v1-youtube-post.js';
     el.className = 'desk-v1-pv-overlay';
     el.setAttribute('role', 'dialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-label', `Preview of ${info.fam.title}`);
     el.setAttribute('data-post-preview-modal', '');
+    const box = document.createElement('div');
+    box.className = 'desk-v1-pv-box';
+    el.appendChild(box);
     const paint = () => {
       const tab = tabs.find((t) => t.id === cur) || tabs[0];
-      el.innerHTML = `<div class="desk-v1-pv-box">
-        <div class="desk-v1-pv-bar"><span class="desk-v1-pv-bar-title">${esc(info.fam.title)}</span>
+      box.innerHTML = `<div class="desk-v1-pv-bar" data-modal-drag-handle><span class="desk-v1-pv-bar-title">${esc(info.fam.title)}</span>
           <button type="button" class="desk-v1-pv-close" data-pv-close aria-label="Close preview" title="Close (Esc)">✕</button></div>
         ${tabs.length > 1 ? `<div class="desk-v1-pv-tabs" role="tablist">${tabs.map((t) => `<button type="button" role="tab" class="desk-v1-pv-tab" data-pv-tab="${esc(t.id)}" aria-selected="${t.id === tab.id}">${esc(t.label)}</button>`).join('')}</div>` : ''}
-        <div class="desk-v1-pv-stage">${cardHTML(tab.m, true)}</div></div>`;
+        <div class="desk-v1-pv-stage">${cardHTML(tab.m, true)}</div>`;
       el.querySelector('[data-pv-close]').onclick = closeModal;
       el.querySelectorAll('[data-pv-tab]').forEach((b) => { b.onclick = () => { cur = b.dataset.pvTab; paint(); el.querySelector(`[data-pv-tab="${CSS.escape(cur)}"]`).focus({ preventScroll: true }); }; });
     };
@@ -207,6 +209,7 @@ import './desk-v1-youtube-post.js';
     const onKey = (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeModal(); } };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(el);
+    window.DeskV1Window?.attach('post-preview', box);
     modal = { el, onKey, returnFocus: node || document.activeElement };
     el.querySelector('[data-pv-close]').focus({ preventScroll: true });
   }

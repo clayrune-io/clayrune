@@ -30,7 +30,7 @@
 // both halves of that.
 
 const MODULES = [
-  'desk-v1-store', 'desk-v1-store-unreadable', 'desk-v1-kit',
+  'desk-v1-store', 'desk-v1-store-unreadable', 'desk-v1-window', 'desk-v1-kit',
   'desk-v1-product-materials', 'desk-v1-shell', 'desk-v1-home',
   'desk-v1-project', 'desk-v1-vault-gate', 'desk-v1-guides',
   'desk-v1-engines', 'desk-v1-service-icons', 'desk-v1-connections-tiles',
@@ -121,7 +121,7 @@ const STYLES = [
   'desk-v1-calendar-interactions', 'desk-v1-calendar-attention', 'desk-v1-campaign-content',
   'desk-v1-where-highlight', 'desk-v1-composer',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
-  'desk-v1-how-model',
+  'desk-v1-how-model', 'desk-v1-window',
 ];
 
 const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);

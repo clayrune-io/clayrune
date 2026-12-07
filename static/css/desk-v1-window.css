@@ -1,0 +1,69 @@
+.modal-window.desk-v1-popup-window {
+  position: relative;
+  width: max-content;
+  height: max-content;
+  max-width: 100vw;
+  max-height: var(--mc-app-vh, 100dvh);
+  filter: none;
+}
+.desk-v1-popup-window.is-positioned { position: absolute; }
+dialog.modal-window.desk-v1-popup-window {
+  position: fixed;
+  inset: 0;
+  padding: 0;
+  margin: auto;
+  border: 0;
+  background: transparent;
+  overflow: visible;
+}
+dialog.desk-v1-popup-window.is-positioned { right: auto; bottom: auto; margin: 0; }
+dialog.desk-v1-popup-window > :is(.mc-resize-n, .mc-resize-ne, .mc-resize-nw) { top: 0; }
+dialog.desk-v1-popup-window > :is(.mc-resize-s, .mc-resize-se, .mc-resize-sw) { bottom: 0; }
+dialog.desk-v1-popup-window > :is(.mc-resize-w, .mc-resize-nw, .mc-resize-sw) { left: 0; }
+dialog.desk-v1-popup-window > :is(.mc-resize-e, .mc-resize-ne, .mc-resize-se) { right: 0; }
+.desk-v1-popup-window > .desk-v1-popup-content {
+  box-sizing: border-box;
+  min-width: 280px;
+  min-height: 120px;
+  max-height: var(--mc-app-vh, 100dvh);
+}
+.desk-v1-popup-window [data-modal-drag-handle] { cursor: grab; user-select: none; }
+.desk-v1-popup-window [data-modal-drag-handle].dragging { cursor: grabbing; }
+.desk-v1-popup-window:has(> .is-maximized, > :fullscreen) > .mc-resize-handle { display: none; }
+.desk-v1-popup-window > .image-viewer { min-width: 380px; min-height: 280px; resize: none; }
+
+/* Titles respond to the shared modal zoom now. Body typography is handled
+   separately as part of the Desk-wide move to relative font sizes. */
+.desk-v1-popup-window :is(.desk-v1-story-title, .desk-v1-lv-title, .desk-v1-pv-bar-title) { font-size: var(--mc-zoom-font, 13px); }
+.desk-v1-popup-window .desk-v1-what-add-heading h2 { font-size: calc(var(--mc-zoom-font, 13px) * 27 / 13); }
+.desk-v1-popup-window .desk-v1-cm-heading h2 { font-size: calc(var(--mc-zoom-font, 13px) * 16 / 13); }
+.desk-v1-popup-window .desk-v1-rules-sheet-title { font-size: calc(var(--mc-zoom-font, 13px) * 17 / 13); }
+.desk-v1-popup-window .desk-fe-head h2 { font-size: calc(var(--mc-zoom-font, 13px) * 21 / 13); }
+.desk-v1-popup-window .desk-v1-lp-title { font-size: calc(var(--mc-zoom-font, 13px) * 15 / 13); }
+.desk-v1-popup-window .iv-title { font-size: calc(var(--mc-zoom-font, 13px) * 12 / 13); }
+
+@media (max-width: 960px) {
+  .modal-window.desk-v1-popup-window {
+    position: relative;
+    inset: auto !important;
+    width: 100vw;
+    max-height: var(--mc-app-vh, 100dvh);
+  }
+  dialog.modal-window.desk-v1-popup-window { position: fixed; inset: 0 !important; }
+  .desk-v1-popup-window > .desk-v1-popup-content {
+    width: 100vw !important;
+    height: var(--mc-app-vh, 100dvh) !important;
+    min-width: 0;
+    min-height: 0;
+    max-width: none;
+    max-height: var(--mc-app-vh, 100dvh);
+    border-radius: 0;
+  }
+  .desk-v1-popup-window > .desk-v1-rules-sheet {
+    height: auto !important;
+    max-height: 80vh;
+    border-radius: 14px 14px 0 0;
+  }
+  .desk-v1-popup-window [data-modal-drag-handle] { cursor: auto; }
+  .desk-v1-popup-window > .mc-resize-handle { display: none; }
+}

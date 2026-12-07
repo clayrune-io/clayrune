@@ -32,7 +32,7 @@
     const body = it.play
       ? `<video class="desk-v1-lv-video" data-lv-video src="${esc(it.play)}" controls autoplay playsinline preload="metadata"></video>`
       : '<div class="desk-v1-lv-nofile" data-lv-nofile>This video has no file to play here.</div>';
-    return `<div class="desk-v1-lv-bar">
+    return `<div class="desk-v1-lv-bar" data-modal-drag-handle>
         <span class="desk-v1-lv-title" data-lv-title>${esc(it.title)}</span>
         <span class="desk-v1-lv-count" data-lv-count>${n > 1 ? `${i + 1} / ${n}` : ''}</span>
         <button type="button" class="desk-v1-lv-btn" data-lv-close aria-label="Close the player" title="Close (Esc)">✕</button>
@@ -81,6 +81,7 @@
     };
     document.addEventListener('keydown', onKey, true);
     document.body.appendChild(el);
+    window.DeskV1Window.attach('library-video', el.querySelector('.desk-v1-lv-box'));
     _player = { el, onKey, returnFocus };
     wire();
   }
@@ -91,7 +92,13 @@
     if (!it) return;
     if (it.kind === 'video') { _openVideo(list, index); return; }
     if (typeof window._openImageViewer === 'function' && it.src) {
-      window._openImageViewer(it.src, { images: list.filter(f => f.kind !== 'video' && f.src).map(f => ({ src: f.src, name: f.title })) });
+      window._openImageViewer(it.src, {
+        images: list.filter(f => f.kind !== 'video' && f.src).map(f => ({ src: f.src, name: f.title })),
+        attachWindow: window.DeskV1Window && ((viewer) => {
+          viewer.querySelector('.iv-titlebar').dataset.modalDragHandle = '';
+          window.DeskV1Window.attach('library-image', viewer);
+        }),
+      });
       return;
     }
     window.DeskV1Kit && window.DeskV1Kit.toast(it.src ? 'The picture viewer is not available.' : 'This picture has no file to show.');

@@ -16,14 +16,16 @@
       <p class="desk-v1-composer-hint">Drop or paste pictures and videos anywhere on this post.</p>
       <div class="desk-v1-cm-assets" data-composer-media-assets></div><p role="status" aria-live="polite" data-composer-media-status></p>
       <dialog class="desk-v1-cm-picker" data-composer-media-picker aria-labelledby="desk-v1-cm-title">
-        <div class="desk-v1-cm-heading"><h2 id="desk-v1-cm-title">Add media</h2><button type="button" class="btn-secondary" data-cm-close aria-label="Close media picker">Close</button></div>
+        <div><div class="desk-v1-cm-heading" data-modal-drag-handle><h2 id="desk-v1-cm-title">Add media</h2><button type="button" class="btn-secondary" data-cm-close aria-label="Close media picker">Close</button></div>
         <div class="desk-v1-cm-tabs" role="tablist" aria-label="Media source"><button type="button" role="tab" id="cm-upload-tab" aria-controls="cm-upload-panel" aria-selected="true" data-cm-tab="upload">Upload</button><button type="button" role="tab" id="cm-library-tab" aria-controls="cm-library-panel" aria-selected="false" tabindex="-1" data-cm-tab="library">Library</button></div>
         <div role="tabpanel" id="cm-upload-panel" aria-labelledby="cm-upload-tab" data-cm-panel="upload"><p>Choose pictures or videos from this device, or drop or paste them here.</p><label class="desk-v1-cm-file">Choose files<input type="file" multiple data-cm-files aria-label="Upload pictures or videos" accept="image/png,image/jpeg,image/gif,image/webp,${esc(window.DeskV1MediaFormats.videoAccept)}"></label><p class="desk-v1-composer-hint">Images up to 25 MB. Videos up to 500 MB; playback depends on this browser.</p></div>
         <div role="tabpanel" id="cm-library-panel" aria-labelledby="cm-library-tab" data-cm-panel="library" hidden><label>Search the library<input type="search" data-cm-search></label><div class="desk-v1-cm-library" data-cm-library></div></div>
+        </div>
       </dialog>`;
     root.querySelector('.desk-v1-composer-sheet').appendChild(host);
     const add = host.querySelector('[data-composer-add-media]');
     const dialog = host.querySelector('dialog');
+    window.DeskV1Window.attach('composer-media', dialog.firstElementChild, dialog);
     const status = host.querySelector('[data-composer-media-status]');
     const library = host.querySelector('[data-cm-library]');
     const search = host.querySelector('[data-cm-search]');
