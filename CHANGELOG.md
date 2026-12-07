@@ -4,11 +4,13 @@
 
 - Text zoom now applies to the whole Desk and the body of each Desk pop-up. The Desk remembers its zoom after closing or reloading. Its menus use the same zoom, and each pop-up saves its own.
 - Social post preview cards keep the network's text sizes and line breaks. The controls around them follow the window zoom.
+- Long labels keep their single-line layout and ellipses. At larger zooms, the Calendar can widen its first column, phone Home actions can take more room, and the phone campaign stepper can scroll sideways.
 
 ## [2026-12-07] - Desk pop-up window controls (MC-1234)
 
 - Drag Desk story, content, media, and confirmation windows by their title bars, resize them from any edge or corner, and use Ctrl+scroll to change text size. Clayrune remembers the size and text zoom for each window type.
 - On screens up to 960px wide, these windows fill the screen and confirmation sheets stay docked to the bottom. Pinch the title bar to change text size.
+- Studio shows the insertion marker while you drag a library picture or clip onto the timeline.
 
 ## [2026-12-07] - One Desk agent per project (MC-1235)
 

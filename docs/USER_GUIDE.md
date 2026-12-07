@@ -1889,6 +1889,9 @@ menus follow that zoom. Each pop-up saves its own size and text zoom.
 Title bars, controls and body text all follow the window's zoom. Social post
 preview cards keep the network's text sizes and line breaks, and the controls
 around the cards follow the window zoom.
+Long labels that use an ellipsis stay on one line. Enlarged text can widen the
+Calendar's first column. On phones, Home buttons can flow to another row and
+you can swipe sideways through the campaign steps when the labels need more room.
 
 This applies to the expanded story editor, Add a piece, the composer's Add
 media picker, the file explorer, the library picker and its video and image
