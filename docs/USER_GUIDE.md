@@ -1100,6 +1100,9 @@ The categories are **Providers**, **Memory**, **Appearance**, **Connectivity**,
 timezone**. The old Agent category is retired; searching its former labels
 links to their current homes.
 
+On desktop, Settings moves up when an expanded section would extend below the
+window edge. Scroll inside the panel to reach the rest of the section.
+
 ### DRAFT: agent mail (disabled candidate)
 
 **DRAFT ONLY. This feature is a disabled implementation candidate; this section

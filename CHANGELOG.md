@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-06] - Keep expanded Settings controls on screen (MC-1179)
+
+- On desktop, Settings shifts up if an expanded section would extend below the viewport. Save and the other controls stay reachable by scrolling inside the panel.
+
 ## [2026-12-06] - Protect project creation and settings by field (MC-1195)
 
 - The dashboard is required to create a project or change its workspace, agent setup, safety settings, or external sync. Agents can still update project details and log progress. A request with a protected field is refused in full.
