@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded } from './_static.mjs';
+import { serveStaticFromDisk } from './_static-from-disk.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 async function register(pid, command) {
   const r = await fetch('http://localhost:5199/api/processes/register', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -29,6 +30,7 @@ try {
     const page = await browser.newPage({ viewport: { width, height: 950 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    await serveStaticFromDisk(page);
     await page.goto(origin);
     await deskLoaded(page);
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
