@@ -6,7 +6,7 @@
  * ③ What rows and the piece page's Media section.
  *
  * Live (desk_v1_live ON) against a fake server, so the requests are asserted too:
- *   1. Tiles    -> a video is a real <video #t=0.1> frame with the ▶ overlay, every tile has
+ *   1. Tiles    -> a video is a <video data-pv-still> with the ▶ overlay, every tile has
  *                  an open button and a ✕ with an aria-label; both surfaces draw the same.
  *   2. Open     -> a video opens the library player on its `play` URL and steps through the
  *                  post's videos; a picture opens the app image viewer; Esc closes and
@@ -146,9 +146,9 @@ async function exerciseSurface(page, srv, surface, tag) {
 
   // 1. tiles
   const v = await page.$eval(`${strip} [data-pmed-open="a-vid1"]`, (b) => ({
-    video: !!b.querySelector('video.desk-v1-what-thumb'), src: (b.querySelector('video') || {}).src || '',
+    src: b.querySelector('video.desk-v1-what-thumb[data-pv-still]')?.src,
     tri: !!b.querySelector('.desk-v1-pmed-play'), label: b.getAttribute('aria-label') }));
-  check(v.video && /#t=0\.1$/.test(v.src) && /serve-file/.test(v.src), `${tag} a video tile is a real <video> frame (#t=0.1)`, `${tag} video tile: ${JSON.stringify(v)}`);
+  check(v.src === new URL(play('intro.mp4'), ORIGIN).href, `${tag} video tile uses a generated still from its play URL`, `${tag} video tile: ${JSON.stringify(v)}`);
   check(v.tri && v.label === 'Play intro.mp4', `${tag} the ▶ overlay stays and the tile is labelled "Play intro.mp4"`, `${tag} overlay/label: ${JSON.stringify(v)}`);
   const xs = await page.$$eval(`${surface} [data-pmed-remove]`, (els) => els.map((e) => e.getAttribute('aria-label')));
   check(xs.length === 4 && xs.every((l) => /^Remove .+ from this post$/.test(l)), `${tag} every tile has a ✕ with an aria-label`, `${tag} ✕ labels: ${JSON.stringify(xs)}`);
