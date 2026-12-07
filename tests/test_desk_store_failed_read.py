@@ -38,7 +38,7 @@ def _seeded(store):
 
 
 @contextmanager
-def _failing(method, error, times=1):
+def _failing(method, error, times: int | None = 1):
     """Make `Path.<method>` raise for the store only, `times` times (None = always)."""
     real = getattr(Path, method)
     left = [times]

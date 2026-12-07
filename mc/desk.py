@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 import difflib
 import hashlib
 import json
@@ -300,8 +300,10 @@ def _migrate_store(data: dict) -> dict:
 def _read_store(*, strict: bool = False) -> dict:
     if strict:
         _guard.check_writable(STORE_PATH)
+    if STORE_PATH is None:
+        return _empty_store()
     try:
-        if STORE_PATH is None or not _guard.is_present(STORE_PATH):
+        if not _guard.is_present(STORE_PATH):
             return _empty_store()
         data = json.loads(STORE_PATH.read_text(encoding='utf-8'))
     except ValueError as e:
@@ -548,7 +550,7 @@ def compute_bounds_hash(bounds: dict | None) -> str:
     return format(h, 'x').rjust(8, '0')
 
 
-def _parse_dt(s: str) -> datetime:
+def _parse_dt(s: Any) -> datetime:      # untrusted: callers catch a non-string
     return datetime.fromisoformat(s.replace('Z', '+00:00'))
 
 
