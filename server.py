@@ -2502,6 +2502,8 @@ from mc.blueprints import desk_studio_articles_routes as _bp_desk_studio_article
 app.register_blueprint(_bp_desk_studio_articles.bp)
 from mc.blueprints import desk_article_chat_routes as _bp_desk_article_chat  # noqa: E402
 app.register_blueprint(_bp_desk_article_chat.bp)
+from mc.blueprints import desk_agent_chat_routes as _bp_desk_agent_chat  # noqa: E402
+app.register_blueprint(_bp_desk_agent_chat.bp)
 
 from mc.blueprints import desk_capture_routes as _bp_desk_capture  # noqa: E402
 app.register_blueprint(_bp_desk_capture.bp)

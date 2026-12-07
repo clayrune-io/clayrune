@@ -1,11 +1,9 @@
-# Desk chat agent dispatch (campaign, storyboard and article chats)
+# Desk chat agent dispatch
 
-Branch implementation; integration and a real child-agent run are not yet verified.
 Ron chose direct dispatch on 2026-11-03, accepting the prompt-injection risk, and
 on 2026-11-19 extended it from campaign chat to the two Studio chats (storyboard
-chat and article chat), rather than giving the Studio chats tools of their own.
-The Studio section at the end says what differs; everything else below applies to
-all three owners ("campaign" read as "the chat's owner").
+chat and article chat). The Desk bar conversation uses the same dispatch
+mechanism when the turn has campaign context.
 
 ## User behavior
 
@@ -48,10 +46,11 @@ them before retrying. Child sessions have their normal tools and human gates.
 - `mc/desk_dispatch.py` owns admission, capability lifetime, current roster
   checks, the attempt budget, saved cards and the campaign notification sink.
   Its single `admission()` guard is called by `mc/desk_research.py`.
-- Only the model call in `desk_campaign_chat.chat`, `desk_story_chat.chat` and
-  `desk_article_chat.chat` enters the server-owned ContextVar (`typed_turn`).
+- Only the campaign, storyboard, article, and campaign-backed Desk bar model
+  calls enter the server-owned ContextVar (`typed_turn`).
   Admission also requires the actual POST endpoint of that owner's chat
-  (`desk_dispatch_owner.ENDPOINTS`: campaign chat, `/api/desk/storyboard/chat`,
+  (`desk_dispatch_owner.ENDPOINTS`: campaign chat, campaign-backed Desk bar chat,
+  `/api/desk/storyboard/chat`,
   article chat) and that the request itself names the owner the turn was opened for,
   rejects OS-attributed managed-agent callers and uses the existing unattended
   signal. No body field can choose an origin. Internal calls, reply ingest,
@@ -82,7 +81,8 @@ them before retrying. Child sessions have their normal tools and human gates.
   `Origin: Desk storyboard studio:<id>` / `piece:<id>`; article:
   `Origin: Desk article <id>`).
 - `notify_session=desk-campaign:<id>` (storyboard `desk-piece:storyboard:<studio|piece>:<id>`,
-  article `desk-piece:article:<id>`; see Studio chats below) uses the existing durable completion and
+  article `desk-piece:article:<id>`, Desk bar `desk-piece:agent:<encoded origin>`)
+  uses the existing durable completion and
   question outbox/inbox. Three wiring lines in `agent_routes._process_inbox`,
   after claim-fence and shutdown checks, select the campaign sink before parent
   revival. There is no second delivery channel, synthetic parent session or
@@ -93,8 +93,9 @@ chat history; `dispatch_receipts` deduplicates events even after result trimming
 If launch succeeded before its card was saved, delivery reconstructs the card
 from the notify-bearing live session or durable launch row, including the launch
 settings when available. It checks the owner origin and callback target.
-A missing/moved campaign blocks delivery; an unavailable
-launch row defers it. Neither case re-dispatches the child.
+A missing or moved campaign blocks delivery to a campaign-owned thread. Desk
+bar results use the project and agent recorded at launch. An unavailable launch
+row defers delivery and the existing inbox retries it.
 
 `static/js/desk-v1-dispatch.js` and its CSS own cards and thread refresh. They use
 the existing project/session deep link. Refresh fetches saved chat while the
@@ -138,7 +139,42 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
 - **Failure after dispatch.** The chat returns 502 saying to check the conversation for
   dispatched sessions before retrying; the saved user turn and cards stay.
 
+## Desk bar conversation API (B1)
+
+| Method | Route | Contract |
+| --- | --- | --- |
+| GET | `/api/desk/projects/<project_id>/chat` | `{agent: {ref, name}, thread}` for the current Desk agent. A first conversation has an empty thread. |
+| POST | `/api/desk/projects/<project_id>/chat` | Takes `{message, place, agent_ref?, scope?}` and returns `{agent, provider, model, turns}` plus `thread` after dispatch and `campaign` when suggestions were saved. |
+
+- Both routes resolve the project's active Desk hire through `presence.desk_agent`.
+  Send the last observed `agent_ref` to catch a picker change before sending.
+  A missing pick, removed hire, or mismatched reference returns 409. An unknown
+  project, deleted character, or out-of-project campaign or piece returns 404.
+  Dashboard reads and human-typed sends use the existing caller attribution
+  checks. Refusals return 403. Unreadable Desk data returns 503.
+- `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,
+  `campaign`, `composer`, `piece`, `studio`, `storyboard`, `article`,
+  `connections`, and `library`. Campaign IDs apply to Calendar and the
+  campaign or content surfaces. Piece IDs apply to the campaign and content
+  surfaces. The server fills in a piece's stored campaign ID and checks project
+  ownership. Campaign requires an ID. Optional `scope` uses the existing chat
+  selection shape `{kind: "card", id, label}`.
+- Each returned turn carries `place` with nullable IDs. The client can compare
+  successive places to draw a divider. The latest 100 turns live in
+  `data/desk.json` under `agent_threads[project_id][agent_ref]`. Campaign panel
+  histories stay at `GET /api/desk/campaigns/<id>/chat`.
+- Campaign context enables the existing suggestion validation and bounded
+  dispatch. Outside a campaign, the model answers with project context and can
+  point to records. A dispatch result returns to its original agent thread
+  and place, including after the picker changes. The launch notification carries
+  that origin for recovery if the card write was interrupted.
+
 ## Validation and handoff
+
+B1's Flask tests use an isolated Desk file and stub model and launch calls.
+They cover picker round trips, place metadata, caller refusals, atomic
+suggestion saves, and dispatch-result delivery after a picker change or an
+interrupted card write.
 
 Model and effort tests cover the original two-field payload, separate and combined
 picks, hire-specific catalogs, refusals that leave the attempt budget intact,

@@ -1,6 +1,6 @@
 """Typed Desk chat dispatch admission and durable notification sink.
 
-A turn belongs to one owner (campaign, storyboard or article; see
+A turn belongs to one chat owner (see
 `mc/desk_dispatch_owner.py`). The research adapter is the only caller that issues
 a turn capability. Outside results are appended as data; this module never
 invokes a planner for them.
@@ -64,13 +64,20 @@ def admission(provider: str, project: dict | None, guard_supported: bool) -> tup
 
 def _typed_chat_request() -> bool:
     """Internal/scheduled entry points and attributed agent POSTs cannot opt in.
-    Only the three typed chat POSTs qualify, and only for the owner the turn was
+    Only the approved typed chat POSTs qualify, and only for the owner the turn was
     opened for (the request's own path/body names it, never the model)."""
     if not has_request_context() or request.method != 'POST' or request.endpoint not in owners.ENDPOINTS:
         return False
     turn = _current.get()
     owner = (turn or {}).get('owner')
     if not owner or owners.ENDPOINTS[request.endpoint] != owner.kind or not owners.request_names(owner, request):
+        return False
+    return is_human_chat_caller()
+
+
+def is_human_chat_caller() -> bool:
+    """Use the same caller attribution for a Desk message and its dispatch turn."""
+    if not has_request_context():
         return False
     from mc import dispatch_lineage
     from mc.blueprints import agent_routes
@@ -107,13 +114,16 @@ def _append_dispatch(turn: dict, card: dict) -> None:
         'id': 'dispatch-' + card['session_id'], 'role': 'dispatch', 'text': card['task'],
         'at': now_iso(), 'agent': turn['agent'], 'dispatch': card})
     with desk._store_lock:
-        store = desk._read_store()
+        store = desk._read_store(strict=owner.kind == 'agent')
         try:
             rec = owners.record(store, owner)
         except owners.OwnerMissing as exc:
             from mc.desk_pieces import PieceError
             raise PieceError(str(exc), 404) from exc
-        rec.setdefault('dispatch_sessions', {})[card['session_id']] = dict(card)
+        sessions = rec.setdefault('dispatch_sessions', {})
+        if owner.kind == 'agent' and card['session_id'] in sessions:
+            return  # The inbox has already recovered this card from the launch row.
+        sessions[card['session_id']] = dict(card)
         owners.append_turns(rec, owner, turns)
         desk._write_store(store)
     turn['user_saved'] = True
@@ -158,13 +168,14 @@ def register(bp, load_project: Callable) -> None:
             if not project:
                 return jsonify({'error': 'Project is unavailable.'}), 404
             from mc import desk
-            with desk._store_lock:
-                try:
-                    rec = owners.record(desk._read_store(), owner)
-                except owners.OwnerMissing:
-                    return jsonify({'error': f'The Desk {owner.kind} is unavailable; send a new message.'}), 404
-                if owner.project_bound and rec.get('project_id') != project['id']:
-                    return jsonify({'error': f'The {owner.kind} project changed; send a new message.'}), 409
+            if owner.kind != 'agent':
+                with desk._store_lock:
+                    try:
+                        rec = owners.record(desk._read_store(), owner)
+                    except owners.OwnerMissing:
+                        return jsonify({'error': f'The Desk {owner.kind} is unavailable; send a new message.'}), 404
+                    if owner.project_bound and rec.get('project_id') != project['id']:
+                        return jsonify({'error': f'The {owner.kind} project changed; send a new message.'}), 409
             body = request.get_json(silent=True) or {}
             if not isinstance(body, dict):
                 return jsonify({'error': 'Dispatch input must be an object.'}), 400
@@ -185,6 +196,20 @@ def register(bp, load_project: Callable) -> None:
                 return jsonify({'error': str(exc)}), 400
             if turn['attempts'] >= MAX_DISPATCHES:
                 return jsonify({'error': f'At most {MAX_DISPATCHES} dispatch attempts per chat turn.'}), 429
+            if owner.kind == 'agent':
+                with desk._store_lock:
+                    store = desk._read_store(strict=True)
+                    place = owner.place or {}
+                    campaign = store['campaigns'].get(place.get('campaign_id')) or {}
+                    if owner.project_id != project['id'] or campaign.get('project_id') != project['id']:
+                        return jsonify({'error': 'The campaign project changed; send a new message.'}), 409
+                    rec = owners.record(store, owner, create=True)
+                    if not turn.get('user_saved'):
+                        # Save the origin before launching. The inbox can recover
+                        # the card if the child finishes before the card write.
+                        owners.append_turns(rec, owner, [turn['user_turn']])
+                        desk._write_store(store)
+                        turn['user_saved'] = True
             # Reserve before launch. An ambiguous launch is never retried by this tool.
             turn['attempts'] += 1
             task = f"Origin: {owner.origin_label}, agent {turn['agent']}\n\n{task.strip()}"
@@ -218,7 +243,7 @@ def deliver(row: dict, payload: dict) -> bool:
     event_id = row['event_id']
     tid = 'result-' + hashlib.sha256(event_id.encode()).hexdigest()[:24]
     with desk._store_lock:
-        store = desk._read_store()
+        store = desk._read_store(strict=owner.kind == 'agent')
         try:
             rec = owners.record(store, owner)
         except owners.OwnerMissing as exc:

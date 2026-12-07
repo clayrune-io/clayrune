@@ -5,6 +5,12 @@
 labels and work. A saved `how.agent` fills in when the project has no pick.
 This supersedes the R2-18 agent assignment described in the original design below.
 
+**Desk bar server (B1, 2026-12-07).** The project conversation uses the active
+hire chosen in `presence.desk_agent`. It follows that agent across the Desk.
+The existing campaign panels still read their campaign conversation. See the
+[Desk conversation API](DESK_DISPATCH.md#desk-bar-conversation-api-b1) for the
+request, turn metadata, and campaign dispatch rules.
+
 **Status:** DRAFT design revision, 2026-09-29. MC-977 / backlog 8f64d565. Docs only, no code changed. Becomes
 binding when Ron answers §9 (three questions, each with a recommendation the tickets already assume). §9 answered
 2026-09-29. **§10 (outcome learning loop, Ron's item 9) added 2026-09-29**: tickets R2-14 to R2-17 + R1-L, two open
