@@ -252,11 +252,22 @@ async function openSettings() {
 
   const z = nextModalZ++;
   win.style.zIndex = z;
-  openModals.set(modalId, { projectId: null, element: win, minimized: false, zIndex: z });
+  const entry = { projectId: null, element: win, minimized: false, zIndex: z };
+  openModals.set(modalId, entry);
   // Open the panel right next to the sidebar "Settings" item it was launched
   // from, instead of floating in the middle of the screen.
   _positionSettingsModal(win);
   focusModal(modalId);
+
+  // A provider or settings section can grow after the initial placement.
+  entry._sizeObserver = new ResizeObserver(() => {
+    if (entry.minimized || entry.snap || _isMobileDevice || window.innerWidth <= 960) return;
+    const { top, bottom } = win.getBoundingClientRect();
+    const margin = 12;
+    const overflow = bottom - (window.innerHeight - margin);
+    if (overflow > 0) win.style.top = `${Math.max(margin, top - overflow)}px`;
+  });
+  entry._sizeObserver.observe(content);
 
   // Mobile hardware-back support: this sentinel makes back close the settings
   // modal once you're at the master list. drillSettings pushes a second one so

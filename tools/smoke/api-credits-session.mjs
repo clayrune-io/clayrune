@@ -59,13 +59,15 @@ try {
     });
     await page.goto('http://mc.smoke.test/', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-    await page.evaluate(() => { window.openSettings(); window.drillSettings('providers'); });
-    await page.waitForSelector('#settings-providers-section');
+    await page.evaluate(() => window.openSettings());
+    await page.waitForSelector('#settings-providers-section', { state: 'attached' });
     await page.evaluate(() => {
+      window.drillSettings('providers');
       const pane = document.querySelector('#settings-detail .settings-detail-pane[data-cat="providers"]');
       const i = [...pane.children].filter(el => el.classList.contains('settings-section')).findIndex(s => s.id === 'settings-providers-section');
       window.drillSettingsSub(i);
     });
+    await page.locator('#prov-card-toggle-claude[aria-expanded="false"]').click();
     await page.waitForSelector('#apc-reserve');
     check(await page.inputValue('#apc-reserve') === '3', `${width}: reserve defaults to $3`);
     const split = await page.locator('#apc-spend-split').innerText();
