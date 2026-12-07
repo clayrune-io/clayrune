@@ -209,6 +209,21 @@
     return { ok: true, result: null };
   }
 
+  function setDeskAgent(project, ref, name, repaint) {
+    const prevRef = project.presence?.desk_agent || null;
+    if (ref === prevRef) return;
+    project.presence = project.presence || {};
+    const path = `/api/desk/presence/${encodeURIComponent(project.id)}`;
+    return write({
+      label: `${name || ref} now plans for ${project.name}.`,
+      apply: () => { project.presence.desk_agent = ref; repaint(); },
+      unapply: () => { project.presence.desk_agent = prevRef; },
+      repaint,
+      request: () => api('PATCH', path, { desk_agent: ref }),
+      undoRequest: () => api('PATCH', path, { desk_agent: prevRef }),
+    });
+  }
+
   // ── Storyboards (R1-W S9a = MC-1020) ──────────────────────────────────────
   // A storyboard is persisted per OWNER, `{kind:'piece'|'studio', id}`: a video
   // piece (shared by its versions) or a standalone Studio item. The server keeps
@@ -305,6 +320,6 @@
     return { ok: true };
   }
 
-  window.DeskV1Store = { state, gate, load, run, write, api, live, demo,
+  window.DeskV1Store = { state, gate, load, run, write, api, live, demo, setDeskAgent,
     storyboard: { load: sbLoad, save: sbSave, uploadPicture: sbUploadPicture, command: sbCommand } };
 })();

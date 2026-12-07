@@ -63,7 +63,7 @@
   function _campaignTarget(camp, project) {
     return {
       projectId: project && project.id, noun: 'campaign', needsAgent: true,
-      agentRef: (project && ((camp.how && camp.how.agent) || (project.presence || {}).desk_agent)) || null,
+      agentRef: project ? window.DeskV1Kit.deskAgentRef({ project, campaign: camp }) : null,
       get: () => (camp.how && camp.how.engine) || null,
       set: (next, label) => {
         const prev = camp.how.engine ? Object.assign({}, camp.how.engine) : null;

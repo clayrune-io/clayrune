@@ -38,7 +38,7 @@
       presence: {
         replies: 'drafts',
         // IA revision 2 §5.3: who plans and writes for this project by default
-        // (a campaign's own `how.agent` wins). `global:claydo` is a shipped
+        // (a campaign's stored `how.agent` is the fallback). `global:claydo` is a shipped
         // default character, never the hardcoded, user-hired-only
         // `social-media-strategist` §5.3 flags as unsafe on a fresh install.
         desk_agent: 'global:claydo',

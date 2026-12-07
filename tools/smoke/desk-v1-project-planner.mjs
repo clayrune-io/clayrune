@@ -110,13 +110,13 @@ async function run(browser, width) {
   await setBoard(page, ['global:dave']);
   await page.click('.desk-v1-home-block-name');
   const prompt = page.locator('#desk-v1-project-posy button[data-project-agent]');
-  await prompt.filter({ hasText: "Set this project's default planner" }).waitFor();
+  await prompt.filter({ hasText: "Choose this project's Desk agent" }).waitFor();
   check(await prompt.getAttribute('aria-haspopup') === 'listbox', 'Project chat prompt is a native picker button');
   await prompt.scrollIntoViewIfNeeded();
   await page.screenshot({ path: resolve(SHOTS, `project_${width}.png`) });
   await prompt.focus();
   await page.keyboard.press('Enter');
-  const picker = page.getByRole('listbox', { name: 'Default planner' });
+  const picker = page.getByRole('listbox', { name: 'Desk agent' });
   await picker.waitFor();
   const choices = await picker.locator('[role=option]').allTextContents();
   check(choices.some((s) => s.includes('Dave')) && choices.some((s) => s.includes('Fenn')), 'Keyboard opens existing default-planner picker from project chat');
@@ -150,9 +150,9 @@ try {
   await prompt.waitFor();
   releaseRoster();
   await page.waitForFunction(() => window.DeskV1Kit.resolveDeskAgent('global:dave').name === 'Dave');
-  await prompt.filter({ hasText: "Set this project's default planner" }).waitFor();
+  await prompt.filter({ hasText: "Choose this project's Desk agent" }).waitFor();
   await prompt.click();
-  await page.getByRole('listbox', { name: 'Default planner' }).waitFor();
+  await page.getByRole('listbox', { name: 'Desk agent' }).waitFor();
   check(errors.length === 0, 'Project chat prompt survives late roster hydration and opens its picker');
   await ctx.close();
   const hydrated = await boot(browser, 1440, { delayedRoster: true, projectFirst: true, initialDefault: 'global:fenn' });

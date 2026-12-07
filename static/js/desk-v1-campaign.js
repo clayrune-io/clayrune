@@ -1289,17 +1289,11 @@
     const scopeLabel = st.selection.scope === 'card' ? st.selection.label : camp.plan.title;
     const project = _project(camp.projectId);
     const agentRef = DeskV1Kit.deskAgentRef({ project, campaign: camp });
-    // R2-18 (Ron 2026-09-30): the agent belongs to the CAMPAIGN, picked on the
-    // Brief stop (`how.agent`), and needs a project first — its choices are the
-    // agents hired on that project's floor. A project-less draft has nothing
-    // to plan with yet, so this column is a neutral note pointing at Brief (no
-    // box) and the user fills the stops by hand. A campaign with a project but
-    // no agent anywhere keeps the box and its "Pick who plans" label; nothing
-    // blocks on it.
+    // The Brief picker needs a project before it can offer the project's Floor roster.
     if (!project) {
       el.innerHTML = `<div class="desk-v1-camp-posy desk-v1-camp-noagent" data-no-agent>
         <div class="desk-thread-head"><span class="desk-thread-name">No agent yet</span></div>
-        <div class="desk-v1-rules-hint">Pick a project on Brief, then an agent for this campaign. Until then, fill in the stops by hand.</div>
+        <div class="desk-v1-rules-hint">Pick a project on Brief, then choose its Desk agent. You can fill in the stops by hand in the meantime.</div>
       </div>`;
       return;
     }

@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - One Desk agent per project (MC-1235)
+
+- Choose the Desk agent on a campaign's Brief. The choice applies across the project's campaigns, so the agent named in the Desk is the one who answers and runs campaign tasks. Older campaign picks fill in while the project has no Desk agent.
+
 ## [2026-12-06] - Keep expanded Settings controls on screen (MC-1179)
 
 - On desktop, Settings shifts up if an expanded section would extend below the viewport. Save and the other controls stay reachable by scrolling inside the panel.

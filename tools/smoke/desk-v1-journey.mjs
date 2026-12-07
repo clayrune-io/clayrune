@@ -235,9 +235,13 @@ async function run(browser) {
   await page.click('.desk-v1-agentlist [data-agent-id="global:dave"]');
   await page.waitForTimeout(80);
   const agentName = await text(page, '.desk-v1-posy-box .desk-thread-name');
-  const storedAgent = await campOf(page, campA, (c) => c.how.agent);
+  const storedAgent = await page.evaluate((id) => {
+    const fx = window.DeskV1Fixtures;
+    const projectId = fx.campaigns.find((c) => c.id === id).projectId;
+    return fx.projects.find((p) => p.id === projectId).presence.desk_agent;
+  }, campA);
   storedAgent === 'global:dave' && /Dave/.test(agentName)
-    ? ok(`Brief: picking Dave stores how.agent and the agent box reads "${agentName}"`)
+    ? ok(`Brief: picking Dave sets the Desk agent and the agent box reads "${agentName}"`)
     : fail(`Brief: agent pick wrong: stored=${storedAgent} box=${JSON.stringify(agentName)}`);
   await page.fill('[data-how-strategy]', 'Show the scanner catching real engulfing setups, with the misses.');
   await page.press('[data-how-strategy]', 'Tab');

@@ -9,13 +9,8 @@
 // dedicated stop renderer (results/calendar) already follows.
 //
 // Strategy/angle/never_claim/budget live on `camp.how` (== `camp.plan.how`,
-// the SAME object — desk-v1-fixtures.js's `_CAMP1_HOW` comment: "so every
-// reader... sees the same data instead of drifting"). R2-18 (Ron 2026-09-30,
-// reversing the same-day "agents per project only" ruling): this panel writes
-// `how.agent` again — the agent belongs to the CAMPAIGN. The right-column
-// agent box (desk-v1-campaign.js `deskV1FillCampaignRightColumn`) resolves it
-// via `DeskV1Kit.deskAgentRef({project, campaign})`: `how.agent` first, then
-// the project's `presence.desk_agent`.
+// the same object). The Brief sets the project's Desk agent through presence.
+// The picker and right-column agent box both use `deskAgentRef`.
 //
 // §4.2 item 2: "`Suggest Posts / When / Channels` runs one agent task (IA4's
 // plan task lifecycle, UX_PASS §5, unchanged: Working, Ready, Failed +
@@ -98,8 +93,8 @@
             <div data-how-project-host></div>
             ${projectEditable ? '' : `<div class="desk-v1-rules-hint" data-how-project-ro>Project: ${esc(project ? project.name : 'none')}</div>`}
             <div class="desk-v1-rules-group" data-how-agent-group>
-              <div class="desk-v1-rules-group-title">Agent</div>
-              <button type="button" class="desk-v1-agentpick-btn" data-how-agent data-value="" aria-haspopup="listbox" aria-expanded="false" aria-label="Agent" disabled></button>
+              <div class="desk-v1-rules-group-title">Desk agent</div>
+              <button type="button" class="desk-v1-agentpick-btn" data-how-agent data-value="" aria-haspopup="listbox" aria-expanded="false" aria-label="Desk agent" disabled></button>
               <div class="desk-v1-rules-hint" data-how-agent-hint></div>
               <div data-product-materials-host></div>
             </div>
@@ -147,21 +142,9 @@
   // "Loading agents…" while the roster is fetched again.
   const _choicesCache = {};
 
-  // R2-18 Agent picker, the ONE place a campaign's agent is chosen (Ron
-  // 2026-10-02; the right-hand agent box only shows the result). Choices = the
-  // agents hired on the selected project's floor (`DeskV1Kit.projectAgentChoices`,
-  // never a hardcoded list); current = the campaign's own `how.agent`, else the
-  // project's desk agent (tagged "(project default)"). The current agent is
-  // ALWAYS in the list and on the button, even when the roster fetch has not
-  // caught up with a hire — the old <select> went blank in that window. Each row
-  // is figure + name + one-line role; the last two rows are `+ Hire an agent
-  // onto <project>…` and `+ Create new agent` (which hands off to Claydo's
-  // existing "Create an agent character" flow — nothing here creates one).
-  // Disabled, with a hint, until a project is picked.
   function _currentAgent(camp, project) {
-    const def = (project.presence || {}).desk_agent || null;
-    const ref = (camp.how && camp.how.agent) || def;
-    return { ref, def, rec: ref ? DeskV1Kit.resolveDeskAgent(ref) : null };
+    const ref = DeskV1Kit.deskAgentRef({ project, campaign: camp });
+    return { ref, rec: DeskV1Kit.resolveDeskAgent(ref) };
   }
 
   const _CARET = '<span class="desk-v1-agentpick-caret" aria-hidden="true">&#9662;</span>';
@@ -170,7 +153,7 @@
   }
   function _pickerButtonHTML(cur) {
     if (!cur.rec || !cur.rec.name) return _pickerLabel('Pick an agent');
-    return `${DeskV1Kit.agentFaceHTML(cur.rec.avatar, 28)}<span class="desk-v1-agentpick-text"><span class="desk-v1-agentpick-name">${esc(cur.rec.name)}${cur.ref === cur.def ? ' (project default)' : ''}</span>${cur.rec.role ? `<span class="desk-v1-agentpick-role">${esc(cur.rec.role)}</span>` : ''}</span>${_CARET}`;
+    return `${DeskV1Kit.agentFaceHTML(cur.rec.avatar, 28)}<span class="desk-v1-agentpick-text"><span class="desk-v1-agentpick-name">${esc(cur.rec.name)}</span>${cur.rec.role ? `<span class="desk-v1-agentpick-role">${esc(cur.rec.role)}</span>` : ''}</span>${_CARET}`;
   }
 
   function _paintAgent(el, camp, project) {
@@ -191,9 +174,9 @@
       if (!btn.isConnected) return;
       show(_currentAgent(camp, project));
       btn.disabled = false;
-      hint.textContent = choices.length
-        ? `These are the agents hired on ${project.name}. To add another, choose “Hire an agent onto ${project.name}…”. Plans and drafts for this campaign only.`
-        : `No agents are hired on ${project.name} yet. Choose “Hire an agent onto ${project.name}…”, or create a new one.`;
+      const scope = `Your choice applies to the whole Desk for ${project.name}, including every campaign.`;
+      hint.textContent = choices.length ? scope
+        : `${scope} Choose “Hire an agent onto ${project.name}…”, or create a new one.`;
     };
     if (_choicesCache[project.id]) fill(_choicesCache[project.id]);
     else {
@@ -209,53 +192,25 @@
       const list = (_choicesCache[project.id] || []).slice();
       // A hire's roster row can land after the pick: the chosen agent still shows.
       if (cur.rec && cur.rec.name && !list.some((c) => c.ref === cur.ref)) list.unshift({ ref: cur.ref, name: cur.rec.name, avatar: cur.rec.avatar, role: cur.rec.role });
-      const items = list.map((c) => ({ id: c.ref, name: c.name, avatar: c.avatar, role: c.role, tag: c.ref === cur.def ? '(project default)' : '' }))
+      const items = list.map((c) => ({ id: c.ref, name: c.name, avatar: c.avatar, role: c.role }))
         .concat([
           { id: '__hire__', name: `Hire an agent onto ${project.name}…`, action: true },
           { id: '__create__', name: 'Create new agent', action: true },
         ]);
       DeskV1Kit.agentListPopover(btn, items, (id) => {
         if (id === '__create__') { _createAgent(); return; }
-        if (id === '__hire__') { _hireMenu(camp, project, btn); return; }
-        _setCampaignAgent(camp, id, list.find((c) => c.ref === id));
-      }, { selectedId: cur.ref, label: 'Agent', title: 'Choose the agent for this campaign' });
+        if (id === '__hire__') { _hireMenu(project, btn); return; }
+        window.DeskV1Store.setDeskAgent(project, id, list.find((c) => c.ref === id)?.name, window.deskV1Render);
+      }, { selectedId: cur.ref, label: 'Desk agent', title: 'Choose the Desk agent' });
     };
-  }
-
-  // The one write for the campaign's agent (the Agent picker above, and a hire
-  // through "+ Hire an agent…"): sets the campaign's own `how.agent`, saved
-  // through the Store write / PATCH, with Undo.
-  function _setCampaignAgent(camp, nextRef, picked) {
-    const prevRef = (camp.how && camp.how.agent) || null;
-    if (nextRef === prevRef) return;
-    const render = () => { if (typeof window.deskV1Render === 'function') window.deskV1Render(); };
-    const prevEngine = camp.how.engine ? Object.assign({}, camp.how.engine) : null;
-    // An effort-only model pick is checked against the agent's provider: drop an
-    // effort the new agent's provider does not offer in the SAME save (and say so),
-    // instead of letting the agent change come back as a 400.
-    const reconciled = window.DeskV1HowModel && camp.how.engine
-      ? window.DeskV1HowModel.reconcile(prevEngine, camp.projectId, nextRef) : Promise.resolve({ pick: prevEngine, note: '' });
-    reconciled.then(({ pick, note }) => {
-      const put = (v) => { if (v && Object.keys(v).length) camp.how.engine = v; else delete camp.how.engine; };
-      window.DeskV1Store.write({
-        label: `Set campaign agent to ${picked ? picked.name : nextRef}`,
-        apply: () => { camp.how.agent = nextRef; put(pick); render(); },
-        unapply: () => { camp.how.agent = prevRef; put(prevEngine); },
-        repaint: render,
-        request: () => window.deskV1PatchCampaign(camp, ['plan', 'how']),
-        undoRequest: () => window.deskV1PatchCampaign(camp, ['plan', 'how']),
-      });
-      if (note && window.DeskV1Kit) window.DeskV1Kit.toast(note);
-    });
   }
 
   // "+ Hire an agent onto <project>…": the installed agents NOT hired on this
   // project (GET /api/characters?project_id=, minus the project's roster), as the
   // same figure list the Agent picker uses, under `anchor`. Picking one is the
   // user's own click; it hires through floor.js's roster/hire route (the one
-  // drag-to-hire uses), refreshes the choices and selects the agent for THIS
-  // campaign. Nothing here hires on its own.
-  async function _hireMenu(camp, project, anchor) {
+  // drag-to-hire uses), refreshes the choices and sets the project's Desk agent.
+  async function _hireMenu(project, anchor) {
     let hired = [], installed = [];
     try {
       hired = await DeskV1Kit.projectAgentChoices(project);
@@ -276,7 +231,7 @@
       const data = await window.floorHireQuiet(c.scope, c.name, project.id, c.label);
       if (!data) return;
       delete _choicesCache[project.id];
-      _setCampaignAgent(camp, c.ref, { name: c.label });
+      window.DeskV1Store.setDeskAgent(project, c.ref, c.label, window.deskV1Render);
     }, { label: 'Hire an agent', title: `Hire an agent onto ${project.name}` });
   }
 

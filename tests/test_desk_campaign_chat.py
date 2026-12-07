@@ -6,7 +6,7 @@ Pinned:
     campaign record and read back; the thread is bounded;
   * the thread never rides in the campaign the client reads (`v1_campaign`) and a
     client PATCH cannot overwrite it;
-  * the agent is the campaign's own pick, else the project's; no project or no
+  * the agent is the project's Desk pick, with the campaign pick as fallback; no project or no
     agent is a 409 and an agent that no longer resolves is a 404, and in all three
     the model is not called;
   * what the agent is sent includes each piece's failure AND the engine job's own
@@ -196,15 +196,72 @@ def test_an_agent_that_no_longer_resolves_is_a_404_not_a_fallback(env):
     assert _thread(client) == []
 
 
-def test_the_campaigns_own_pick_wins_over_the_projects_agent(env, monkeypatch):
+@pytest.mark.parametrize('project_pick, campaign_pick, expected', [
+    ('global:dave', 'global:marlow', 'global:dave'),
+    (None, 'global:marlow', 'global:marlow'),
+    (None, None, None),
+])
+def test_chat_and_dispatches_share_the_desk_agent(env, monkeypatch, project_pick, campaign_pick, expected):
     client, calls, answer = env
     marlow = {'name': 'marlow', 'agent_name': 'Marlow', 'body': 'You think in hooks.', 'engine': {}}
-    monkeypatch.setattr(desk_story._chars, 'read_character', lambda _scope, name, **_k: {'dave': DAVE, 'marlow': marlow}.get(name))
-    assert client.patch(f'/api/desk/campaigns/{CID}?shape=v1', json={'how': {'agent': 'global:marlow'}}).status_code == 200
+    characters = {'dave': DAVE, 'marlow': marlow}
+    monkeypatch.setattr(desk_story._chars, 'read_character', lambda _scope, name, **_k: characters.get(name))
+    dispatched = []
+
+    def dispatch(_project_id, _brief, _resume, *, character, **kwargs):
+        dispatched.append(character)
+        return kwargs.get('reuse_session_id') or 'desk-test-session'
+
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', dispatch)
+    _desk.upsert_presence('alpha', {'desk_agent': project_pick})
+    # Seed a running campaign, as read by triage and proposal creation.
+    camp = _desk.update_campaign(CID, {'how': {'agent': campaign_pick}, 'state': 'running'})
+    assert camp is not None
+    project = {'id': 'alpha', 'name': 'Alpha'}
+    signal = client.post('/api/desk/signals', json={
+        'project_id': 'alpha', 'kind': 'release', 'summary': 'Restore points shipped',
+    }).get_json()
+    piece = _piece()
+    version = {'id': 'v1', 'state': 'needs_review', 'text': 'Restore points shipped'}
+    monkeypatch.setattr(_pieces, 'get_stored_piece', lambda _id: {
+        **piece, 'project_id': 'alpha', 'campaign_id': CID, 'versions': [version],
+    })
+    monkeypatch.setattr(_desk, 'get_engagement_item', lambda _id: {
+        'project_id': 'alpha', 'campaign_id': CID, 'platform': 'x', 'body': 'How do I restore?',
+    })
+
     answer['text'] = _reply('hooks first')
-    out = _say(client).get_json()
-    assert out['agent'] == {'ref': 'global:marlow', 'name': 'Marlow'} and out['turns'][1]['agent'] == 'Marlow'
-    assert 'You are Marlow' in calls[0]['system_prompt'] and 'capabilities explicitly supplied' in calls[0]['system_prompt']
+    chat = _say(client)
+    responses = [
+        client.post(f'/api/desk/campaigns/{CID}/suggest'),
+        client.post(f'/api/desk/pieces/{piece["id"]}/versions/v1/revise', json={'style': 'shorter'}),
+        client.post('/api/desk/engagement/eng-1/suggest-reply'),
+        client.post('/api/desk/triage', json={'project_id': 'alpha'}),
+        client.post('/api/desk/draft', json={'signal_id': signal['id'], 'voice': 'personal', 'campaign_id': CID}),
+    ]
+    proposal = client.post('/api/desk/proposals', json={
+        'signal_id': signal['id'], 'voice': 'personal', 'why': 'Worth announcing',
+    })
+    assert proposal.status_code == 201, proposal.get_json()
+    responses.append(client.post(f'/api/desk/proposals/{proposal.get_json()["id"]}/accept',
+                                 headers={'Origin': 'http://localhost:5199'}))
+    assert desk_routes._desk_agent_ref(project, camp) == chat_mod._agent_ref(project, camp) == expected
+
+    if expected:
+        name = characters[expected.split(':')[1]]['agent_name']
+        assert chat.status_code == 200, chat.get_json()
+        assert chat.get_json()['agent'] == {'ref': expected, 'name': name}
+        assert chat.get_json()['turns'][1]['agent'] == name
+        assert f'You are {name}' in calls[0]['system_prompt']
+        for response in responses:
+            assert response.status_code == 202, (response.request.path, response.get_json())
+        assert dispatched == [expected] * len(responses)
+    else:
+        assert chat.status_code == 409 and 'Alpha' in chat.get_json()['error']
+        for response in responses:
+            assert response.status_code == 409, response.get_json()
+            assert response.get_json()['pick_agent'] is True and 'Alpha' in response.get_json()['error']
+        assert calls == dispatched == []
 
 
 # -- what the agent is sent --------------------------------------------------------------
