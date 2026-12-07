@@ -402,3 +402,15 @@ def test_active_work_in_another_room_is_not_rewritten_on_terminal_cleanup(env):
     result = board(env)
     assert [r['id'] for r in result['rooms']] == ['b']
     assert result['rooms'][0]['figures'][0]['state'] == 'working'
+
+
+def test_launcher_suite_reaches_the_floor_as_one_flow(env):
+    owner(env)
+    top = run(env, runner='launcher', unit='script', total=3, completed=1)
+    run(env, runner='node-script', unit='script', total=1, completed=0, parent=top['run_id'], at=5)
+    summary = room(env)['test_runs']
+    [flow] = summary['flows']
+    assert (flow['done'], flow['total'], flow['percent']) == (1, 3, 33)
+    assert summary['other_count'] == 0 and len(flow['running']) == 1
+    assert 'passed_units' not in flow and 'run_ids' not in flow
+

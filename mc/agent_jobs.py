@@ -313,6 +313,19 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     return job
 
 
+def job_for_process(pid: int, session_id: str) -> Optional[str]:
+    """The id of this session's running job whose root process is ``pid``."""
+    with _lock:
+        return next((j['job_id'] for j in _jobs.values()
+                     if j['status'] == 'running' and j['pid'] == pid
+                     and j['session_id'] == session_id), None)
+
+
+def is_running(job_id: str) -> bool:
+    with _lock:
+        return _jobs.get(job_id, {}).get('status') == 'running'
+
+
 def get_job(job_id: str) -> Optional[Dict[str, Any]]:
     with _lock:
         job = _jobs.get(job_id)

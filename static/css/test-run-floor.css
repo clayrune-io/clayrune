@@ -22,6 +22,28 @@
 }
 .fl-test-counts { display: flex; flex-wrap: wrap; gap: 2px 7px; }
 .fl-test-run { flex-basis: 100%; }
+.fl-flow { flex-basis: 100%; min-width: 0; }
+.fl-flow-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 22px;
+  margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; white-space: nowrap;
+}
+.fl-flow-toggle:focus-visible { outline: 2px solid var(--accent, #c47c48); outline-offset: 2px; }
+/* The native bar loses its fill at this height, so both halves are drawn here. */
+.fl-test .fl-flow-toggle progress {
+  appearance: none; -webkit-appearance: none; flex: 1; width: auto; min-width: 24px; height: 4px;
+  border: 0; border-radius: 2px; overflow: hidden; background: var(--border);
+}
+.fl-flow-toggle progress::-webkit-progress-bar { background: var(--border); }
+.fl-flow-toggle progress::-webkit-progress-value { background: var(--accent, #c47c48); }
+.fl-flow-toggle progress::-moz-progress-bar { background: var(--accent, #c47c48); }
+.fl-flow-toggle > span:empty { display: none; }
+.fl-flow-toggle::after { content: '\25B8'; margin-left: auto; color: var(--accent, #c47c48); }
+.fl-flow-toggle[aria-expanded="true"]::after { content: '\25BE'; }
+.fl-flow-body { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; min-width: 0; }
+.fl-flow-body[hidden] { display: none; }
+@media (pointer: coarse), (max-width: 960px) { .fl-flow-toggle { min-height: 44px; } }
+.fl-flow-line, .fl-flow-now { flex-basis: 100%; }
 .fl-test-alert { font-weight: 700; color: var(--danger, #b74235); }
 .fl-test-secondary { border-left-color: var(--border); }
 .fl-test-room { margin: 0 0 9px; }

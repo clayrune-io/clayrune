@@ -16,6 +16,8 @@ there is no new output transport, timer or event type.
 The caller supplies no session, label, command or marker text. Ownerless,
 unavailable, mismatched, incognito and sandboxed sessions emit nothing.
 Flag-off returns before storage or session access and changes no behavior.
+A run with a `parent_run_id` (one script of a launcher suite) emits no line:
+the parent's card stands for the suite. It still updates `last_output_time`.
 `post` returns true only when it appended a new line. Exceptions are logged
 through `_log` and return false, preserving enrollment receipts, process
 launch, job completion and passive detection outcomes.

@@ -19,7 +19,7 @@ Prefix: `/api/project/<project_id>/test-runs`.
 
 | Method/suffix | Response |
 | --- | --- |
-| `GET` (prefix only) | `{runs:[snapshot,...]}`, newest first; `limit=1..100` (default 100), `offset>=0` (default 0). |
+| `GET` (prefix only) | `{runs:[snapshot,...]}`, newest first; `limit=1..100` (default 100), `offset>=0` (default 0). The first page also carries `flows` when there are launcher suites, rolled up over every run in scope (`mc/test_run_flows.py`). |
 | `GET /<run_id>` | One snapshot, including optional Phase-4b `process_evidence`. |
 | `GET /<run_id>/events` | `{events:[event,...],next_cursor,has_more,seq}`; `limit=1..100` (default 100), optional `cursor`. |
 

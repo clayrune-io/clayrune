@@ -811,6 +811,13 @@ class TestRunStore:
         for folder in folders:
             yield from folder.glob('*.json')
 
+    def versions(self, project_id: str) -> Generator[tuple[str, Fingerprint]]:
+        """(run id, stored version) of every run in a project, without reading any."""
+        for path in self._path(project_id, '0' * 32).parent.glob('*.json'):
+            version = self._peek(path)
+            if version is not None:
+                yield path.stem, version
+
     def list_runs(self, project_id: str, *, owner_session_id: str | None = None,
                   limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
         _integer(limit, 'limit', 1)

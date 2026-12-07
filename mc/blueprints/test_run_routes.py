@@ -10,8 +10,8 @@ from typing import Any, Callable
 
 from flask import Blueprint, abort, jsonify, request
 
-from mc import caller_attribution, state
-from mc import test_run_detection
+from mc import agent_jobs, caller_attribution, state
+from mc import test_run_detection, test_run_flows
 from mc.core import _log
 from mc.test_run_ingest import IngestRefused, OwnerBinding, TestRunIngest, MAX_BATCH_BYTES
 from mc.test_run_finalize import TestRunFinalize, FinalizeConflict, peer_process_identity
@@ -114,6 +114,8 @@ def resolve_owner(project_id: str, caller: Any) -> OwnerBinding | None:
         bool(session.get('incognito') or project.get('_is_incognito_project')),
         bool(session.get('_codex_unattended_sandbox')),
         cwd=_session_cwd(session, project.get('project_path', '')),
+        # Parents enrolled by one background job are shown as one flow.
+        job_id=agent_jobs.job_for_process(caller.pid, caller.session_id),
         process_identity=identity, source='wrapper')
 
 
@@ -266,10 +268,15 @@ def _unavailable(exc):
 @bp.get('/api/project/<project_id>/test-runs')
 def list_runs(project_id: str):
     _, session_id = _scope(project_id)
+    offset = _number('offset', 0, 2**53 - 1)
     result = _storage().list_runs(project_id, owner_session_id=session_id,
-                                 limit=_number('limit', 100, 100),
-                                 offset=_number('offset', 0, 2**53 - 1))
-    return jsonify({'runs': result})
+                                 limit=_number('limit', 100, 100), offset=offset)
+    body: dict[str, Any] = {'runs': result}
+    # Rolled up over every run, not just this page; absent when there is none.
+    rolled = [] if offset else test_run_flows.read(_storage(), project_id, owner_session_id=session_id)
+    if rolled:
+        body['flows'] = rolled
+    return jsonify(body)
 
 
 @bp.get('/api/project/<project_id>/test-runs/<run_id>')
