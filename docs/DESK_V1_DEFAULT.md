@@ -6,6 +6,9 @@
 > `_load_config()` and `_CONFIG_EDITABLE_KEYS` so old config files load and a stale
 > tab's save is accepted. The text below is the 2026-10-16 rollout record.
 
+The current real-server smoke checks that Desk opens the live workspace and
+that Settings omits the retired Desk v1 toggle at 1440 and 390 px.
+
 Desk v1 defaults on as of 2026-10-16. `desk_v1_live` already defaults on, so
 opening The Desk uses the live workspace. Turning Desk v1 off restored the
 legacy Desk. While on, legacy write handlers retained their read-only guards.
