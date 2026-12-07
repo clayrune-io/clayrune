@@ -109,7 +109,9 @@ try {
       // the visible tile after that scroll, rather than dropping at its old Y.
       const target = await tiles.nth(1).boundingBox();
       await page.mouse.move(target.x + 2, target.y + 20, { steps: 15 });
-      assert.equal(await page.locator('[data-insert-marker]').isVisible(), true);
+      // Enter the target, then move within it so Chromium delivers dragover.
+      await page.mouse.move(target.x + 5, target.y + 20);
+      await page.locator('[data-insert-marker]').waitFor({ state: 'visible' });
       assert.equal(await page.locator('[data-insert-marker]').getAttribute('data-index'), '1');
       await page.mouse.up();
       await page.waitForFunction(() => !document.querySelector('[data-lp]'));
@@ -162,6 +164,8 @@ try {
       // OS files: both ends plus a batch in the middle. Exercise actual
       // multipart upload and saved PUT through the existing storyboard bridge.
       await page.evaluate(() => { window.DeskV1Store.live = () => true; });
+      const storyboardSave = () => page.waitForResponse(response =>
+        response.request().method() === 'PUT' && response.url().includes('/storyboard') && response.ok());
       for (const index of [0, 1, original.length]) {
         const count = index === 1 ? 2 : 1;
         const os = await page.evaluateHandle(count => {
@@ -171,14 +175,15 @@ try {
         }, count);
         await gaps.nth(index).dispatchEvent('dragover', { dataTransfer: os });
         assert.equal(await page.locator('[data-insert-marker]').getAttribute('data-index'), String(index));
+        const savedDrop = storyboardSave();
         await gaps.nth(index).dispatchEvent('drop', { dataTransfer: os });
         await page.waitForFunction(n => document.querySelectorAll('[data-sb-timeline] .desk-v1-video-scene').length === n, original.length + count);
-        assert.equal(writes.at(-1).scenes.length, original.length + count);
-        for (let i = index; i < index + count; i++) assert.equal(writes.at(-1).scenes[i].picture.path, 'desk/library/image/Storyboards/drop.png');
-        const savedUndo = page.waitForRequest(req => req.method() === 'PUT' && req.url().includes('/storyboard'));
+        const savedScenes = (await savedDrop).request().postDataJSON().scenes;
+        assert.equal(savedScenes.length, original.length + count);
+        for (let i = index; i < index + count; i++) assert.equal(savedScenes[i].picture.path, 'desk/library/image/Storyboards/drop.png');
+        const savedUndo = storyboardSave();
         await undo();
-        await savedUndo;
-        assert.equal(writes.at(-1).scenes.length, original.length);
+        assert.equal((await savedUndo).request().postDataJSON().scenes.length, original.length);
       }
       await page.evaluate(() => { window.DeskV1Store.live = () => false; });
       await page.click('[data-timebar-zoom="fit"]');
