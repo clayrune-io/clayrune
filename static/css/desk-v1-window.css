@@ -7,6 +7,8 @@
   filter: none;
 }
 .desk-v1-popup-window.is-positioned { position: absolute; }
+/* Studio drags keep the chooser mounted while passing pointer hits through it. */
+.desk-v1-lp-overlay > .desk-v1-popup-window { pointer-events: inherit; }
 dialog.modal-window.desk-v1-popup-window {
   position: fixed;
   inset: 0;
