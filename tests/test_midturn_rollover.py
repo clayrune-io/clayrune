@@ -123,12 +123,17 @@ def _over(tokens, source):
 @pytest.fixture()
 def env(tmp_path, monkeypatch, survive_restart_off):
     import server  # noqa: F401  (registers the blueprint)
+    from mc import memory as mc_memory
     from mc import state as mc_state
     from mc import midturn_rollover
     from mc.blueprints import agent_routes as ar
     from mc.delegation_delivery import DeliveryStore
 
     monkeypatch.setattr(ar._agent_runtime, '_find_claude_transcript', lambda *_: None)
+    # The roll's memory write derives <claude home>/projects/<encoded tmp path>/
+    # memory from the project path; unpatched, every run leaves a dir and a
+    # SESSION_LOG.md in the operator's real vendor home (MC-1179 T8-7).
+    monkeypatch.setattr(mc_memory, 'CLAUDE_HOME', tmp_path / 'vendor_home' / 'projects')
     project_path = tmp_path / 'proj'
     project_path.mkdir()
     for args in (['init', '-q'], ['config', 'user.email', 't@example.invalid'],
@@ -1506,3 +1511,29 @@ def test_first_turn_prompt_is_not_called_historical_after_a_steer(monkeypatch):
 def test_shell_writes_to_a_journal_are_carried(command, path):
     from mc import midturn_rollover as mt
     assert mt._journal_path({'command': command}) == path
+
+
+def test_memory_writes_land_under_tmp_not_the_vendor_home(env):
+    """MC-1179 T8-7: a reader run writes the project's memory files. They must
+    go to the fixture's throwaway claude home, never the operator's real one
+    (4,000+ stray dirs accumulated before this was pinned)."""
+    from mc import memory as mc_memory
+    root = env['tmp'] / 'vendor_home' / 'projects'
+    assert Path(mc_memory.CLAUDE_HOME) == root
+
+    env['CONFIG']['midturn_rollover_enabled'] = False
+
+    def lines():
+        yield _assistant('tool1', 250_000, 'm1')
+        yield _tool_result('tool1')
+        yield _assistant('tool2', 300_000, 'm2')
+        yield _tool_result('tool2')
+
+    proc = _Proc()
+    session = _session(proc)
+    del session['_mt_fresh_floor']
+    _run_reader(env, lines, session=session, proc=proc)
+    time.sleep(0.2)
+    written = list(root.rglob('SESSION_LOG.md'))
+    assert written, 'the reader run wrote no memory file; the redirect pins nothing'
+    assert all(Path(w).is_relative_to(env['tmp']) for w in written)

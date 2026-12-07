@@ -68,6 +68,14 @@ def _worker(args):
     """Runs in a SEPARATE PROCESS — the actual failure mode."""
     claims, sched_id, slot = args
     import sys as _s
+    # The losing claims log a line with an em dash. A Windows child's stdout is
+    # cp1252, so that went into pytest's capture file as the lone byte 0x97 and
+    # every later test in the process died decoding it (MC-1179 T8-7).
+    for _stream in (_s.stdout, _s.stderr):
+        try:
+            _stream.reconfigure(encoding='utf-8', errors='replace')
+        except (AttributeError, ValueError, OSError):
+            pass
     _s.path.insert(0, str(Path(__file__).resolve().parent.parent))
     from mc.blueprints import scheduler_routes as _sr
     _sr.CLAIMS_DIR = Path(claims)
@@ -75,11 +83,15 @@ def _worker(args):
 
 
 @pytest.mark.skipif(sys.platform == 'darwin', reason='spawn start-method cost')
-def test_two_processes_racing_one_slot_yield_exactly_one_dispatch(tmp_path):
+def test_two_processes_racing_one_slot_yield_exactly_one_dispatch(tmp_path, monkeypatch):
     """Two live instances, one slot. O_CREAT|O_EXCL is a single atomic syscall,
     so this holds across processes — which a lock in one process would not."""
     claims = str(tmp_path / '.schedule_claims')
     args = [(claims, '99f1ae73', '2026-08-30T11:00:00Z')] * 8
+    # Children inherit the capture fd: make everything they print UTF-8 from
+    # interpreter start, not just after _worker runs.
+    monkeypatch.setenv('PYTHONUTF8', '1')
+    monkeypatch.setenv('PYTHONIOENCODING', 'utf-8:replace')
     with multiprocessing.Pool(4) as pool:
         results = pool.map(_worker, args)
     assert sum(bool(r) for r in results) == 1, results

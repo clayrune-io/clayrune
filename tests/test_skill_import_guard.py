@@ -19,6 +19,14 @@ from mc import skills  # noqa: E402
 FIXTURES = PROJECT_ROOT / 'tests' / 'fixtures' / 'malicious_skills'
 
 
+@pytest.fixture(autouse=True)
+def _private_quarantine_dir(tmp_path, monkeypatch):
+    """Any scan that blocks quarantines the skill. The default root is the
+    operator's real vendor home, so a test that forgot to redirect it left a
+    verdict.json there (MC-1179 T8-7). Tests that set their own still win."""
+    monkeypatch.setattr(guard, 'QUARANTINE_DIR', tmp_path / 'default_quarantine')
+
+
 def _categories(findings):
     return {f.category for f in findings}
 
