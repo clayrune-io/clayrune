@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Permanent Desk agent bar (B2)
+
+- Message your Desk agent from the bottom of any Desk screen. The bar shows the latest reply and opens the conversation in place when you select the agent or reply. It follows Desk text zoom and stays within reach on a phone with the keyboard open.
+- **Change** picks a hired agent for the project and loads their conversation. The bar records where you were for each message and shows a divider when the place changes.
+
 ## [2026-12-07] - Desk conversations by project and agent (B1)
 
 - Added the server conversation for the Desk agent bar. Each hired agent keeps a thread per project, with the surface, campaign, and piece recorded on each turn. Campaign-backed turns use the existing suggestions and dispatch rules.

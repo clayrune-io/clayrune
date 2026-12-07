@@ -175,6 +175,7 @@
 
   function _paintSetup(el) {
     const st = _cur.setup;
+    window.deskV1PatchParams?.({ projectId: st.projectId, campaignId: st.campaignId });
     el.innerHTML = _setupHTML(st);
     const topic = el.querySelector('[data-sa-topic]');
     const start = el.querySelector('[data-sa-start]');
@@ -354,6 +355,7 @@
       if (_cur !== mine || !el.isConnected) return;
       mine.a = find(o.id) || _fromServer(o);
       if (!find(o.id)) _list.unshift(mine.a);
+      window.deskV1PatchParams?.({ projectId: mine.a.projectId, campaignId: mine.a.campaignId });
       _paintWriter(el);
     }).catch((e) => {
       if (_cur !== mine || !el.isConnected) return;

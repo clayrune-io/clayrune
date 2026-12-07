@@ -31,7 +31,7 @@
       place: {
         surface,
         campaign_id: ['home', 'connections', 'library'].includes(surface) ? null : campaign?.id || null,
-        piece_id: ['home', 'calendar', 'connections', 'library'].includes(surface) ? null : piece?.id || null,
+        piece_id: ['home', 'calendar', 'connections', 'library'].includes(surface) || piece?.suggestion ? null : piece?.id || null,
       },
     };
   }
@@ -58,7 +58,7 @@
           <button type="button" data-bar-change aria-label="Change Desk agent" aria-haspopup="listbox" aria-expanded="false" hidden>Change</button>
         </div>
         <div class="desk-v1-agent-bar-preview">
-          <button type="button" data-bar-latest aria-controls="desk-agent-history" aria-expanded="false"></button>
+          <button type="button" data-bar-latest aria-controls="desk-agent-history" aria-expanded="false" aria-live="polite"></button>
           <button type="button" data-bar-read hidden>Retry</button>
         </div>
         <form class="desk-v1-agent-bar-form" hidden>
@@ -110,7 +110,7 @@
     }
 
     function paint() {
-      const agent = kit().resolveDeskAgent(ref);
+      const agent = state?.character || kit().resolveDeskAgent(ref);
       const demo = store().demo();
       const usable = !!(ref && project && !demo);
       el('name').textContent = agent.name || state?.name || 'Desk agent';
@@ -120,7 +120,8 @@
         face.innerHTML = kit().agentFaceHTML(agent.avatar, 32);
       }
       const latest = state?.turns.findLast((turn) => turn.role === 'agent')?.text;
-      const line = !project ? 'Choose a project to talk to its Desk agent.'
+      const line = !project ? (store().gate()?.kind === 'loading' ? 'Loading your workspace…'
+        : store().state().projects.length ? 'Choose a project to talk to its Desk agent.' : 'Your Desk agent will appear here when a project is available.')
         : !ref ? 'Choose who you want to talk to.'
         : demo ? 'Open your workspace to message this agent.'
         : state.loading || picking ? 'Loading conversation…'
@@ -172,8 +173,7 @@
     function sync(entries) {
       stack = entries;
       const projects = store().state().projects;
-      const scope = placeFor(entries).projectId || [...entries].reverse()
-        .map((entry) => placeFor([entry]).projectId).find(Boolean);
+      const scope = placeFor(entries).projectId;
       if (scope) projectChoice = scope;
       project = projects.find((row) => row.id === (scope || projectChoice)) || (projects.length === 1 ? projects[0] : null);
       const projectOptions = [{ id: '', name: 'Choose a project' }, ...projects];
@@ -195,6 +195,13 @@
         state = next;
         input.value = state?.draft || '';
         if (!picking) read(state, { force: true });
+        if (state && !state.character && ref.startsWith('project:')) {
+          const st = state;
+          kit().projectAgentChoices(project, { hiredOnly: true }).then((choices) => {
+            st.character = choices.find((choice) => choice.ref === st.ref);
+            if (active(st)) paint();
+          });
+        }
         if (!state) expand(false);
       }
       paint();
@@ -205,7 +212,7 @@
       const target = project;
       picking = true;
       paint();
-      const choices = await kit().projectAgentChoices(target);
+      const choices = await kit().projectAgentChoices(target, { hiredOnly: true });
       picking = false;
       if (closed || project?.id !== target.id) { if (!closed) paint(); return; }
       paint();
@@ -220,8 +227,13 @@
         await store().setDeskAgent(target, id, choices.find((choice) => choice.ref === id)?.name, window.deskV1Render);
         picking = false;
         if (!closed) { sync(stack); read(state, { force: true }); }
-      }, { selectedId: ref, label: 'Desk agent', title: 'Choose the Desk agent' });
-      picker.classList.add('desk-v1-agent-bar-picker');
+      }, {
+        selectedId: ref, label: 'Desk agent', title: 'Choose the Desk agent',
+        place(layer, list) {
+          layer.classList.add('desk-v1-agent-bar-picker');
+          list.style.setProperty('--desk-picker-left', `${trigger.getBoundingClientRect().left}px`);
+        },
+      });
     }
 
     async function send(event) {
@@ -229,15 +241,34 @@
       if (!state?.loaded || picking || state.sending || !input.value.trim()) return;
       const st = state;
       const message = input.value.trim();
-      const place = st.retry?.place || (document.querySelector(library)
+      const retry = st.retry;
+      const place = retry?.place || (document.querySelector(library)
         ? { surface: 'library', campaign_id: null, piece_id: null }
         : placeFor(stack).place);
+      const known = new Set(st.turns.map((turn) => turn.id));
       st.sending = true;
       st.notice = 'Sending…';
       paint();
       try {
+        if (retry) {
+          const saved = await store().api('GET', st.url);
+          if (saved.agent?.ref !== st.ref) {
+            st.retry = null;
+            st.notice = 'Message refused. The Desk agent changed. Choose an agent before sending.';
+            return;
+          }
+          st.turns = saved.thread;
+          if (saved.thread.some((turn) => turn.role === 'user' && turn.text === message && !retry.known.has(turn.id)
+            && turn.place?.surface === place.surface && turn.place.campaign_id === place.campaign_id
+            && turn.place.piece_id === place.piece_id)) {
+            st.draft = '';
+            st.retry = null;
+            st.notice = 'Your message was saved. Open the conversation to see it.';
+            if (active(st)) input.value = '';
+            return;
+          }
+        }
         const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place });
-        const known = new Set(st.turns.map((turn) => turn.id));
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         st.draft = '';
         st.retry = null;
@@ -246,7 +277,7 @@
       } catch (error) {
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
-        st.retry = refused ? null : { place };
+        st.retry = refused ? null : { place, known: retry?.known || known };
       } finally {
         st.sending = false;
         if (active(st)) paint();
@@ -271,11 +302,20 @@
       const rect = bar.getBoundingClientRect();
       const edge = Math.round(rect.top);
       const body = document.body.style;
-      if (!rect.height) {
+      if (!rect.height || modal.classList.contains('minimized')) {
         body.removeProperty('--desk-bar-edge');
         return;
       }
-      body.setProperty('--desk-bar-edge', `${edge}px`);
+      if (body.getPropertyValue('--desk-bar-edge') !== `${edge}px`) body.setProperty('--desk-bar-edge', `${edge}px`);
+      // A positioned window can outlive a bar resize (history, send status,
+      // or the keyboard). Keep its existing horizontal position and size.
+      document.querySelectorAll('.desk-v1-popup-window.is-positioned, .desk-v1-chat.is-popped').forEach((popup) => {
+        const top = parseFloat(popup.style.top);
+        if (!Number.isFinite(top)) return;
+        const rect = popup.getBoundingClientRect();
+        const lift = Math.min(rect.top, rect.bottom - edge);
+        if (lift > 0) popup.style.top = `${top - lift}px`;
+      });
     }
     const resize = new ResizeObserver(measure);
     resize.observe(bar);
@@ -298,5 +338,10 @@
     } };
   }
 
-  window.DeskV1AgentBar = { mount, sync: (stack) => current?.sync(stack) };
+  function popupBottom() {
+    const rect = document.querySelector('.desk-v1-agent-bar')?.getBoundingClientRect();
+    return rect?.height ? rect.top : undefined;
+  }
+
+  window.DeskV1AgentBar = { mount, popupBottom, sync: (stack) => current?.sync(stack) };
 })();

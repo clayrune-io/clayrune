@@ -1506,6 +1506,7 @@
     const prod = el.querySelector('[data-sc-product]');
     if (prod) prod.onchange = () => {
       _sc.productId = prod.value;
+      window.deskV1PatchParams?.({ projectId: prod.value });
       _sc.card.ui = {};
       if (prod.value) { try { localStorage.setItem(PRODUCT_KEY, prod.value); } catch (e) { /* storage blocked: not remembered */ } }
       _paintCreate();
@@ -1623,6 +1624,7 @@
     const item = params.itemId ? _itemById(params.itemId) : null;
     const kind = item ? item.kind : (params.kind === 'video' ? 'video' : 'image');
     _sc = { el, kind, item, productId: _defaultProduct(), source: null, card: { id: 'studio-create', ui: {} }, needsLoad: !!item && kind === 'video' };
+    if (_sc.productId !== params.projectId) window.deskV1PatchParams?.({ projectId: _sc.productId });
     // A new video starts as an unregistered draft so its storyboard has an owner;
     // it joins Recent only once it is changed (see _registerItem).
     if (!item && kind === 'video') _sc.item = { id: 'studio-' + _uid(), kind: 'video', title: 'New video', status: 'draft', render: null };

@@ -712,7 +712,9 @@ function modalDragMove(x, y) {
   }
 
   modalDrag.element.style.left = (Math.max(0, Math.min(window.innerWidth - 100, modalDrag.origLeft + dx)) - modalDrag.origin.left) + 'px';
-  modalDrag.element.style.top = (Math.max(0, Math.min(window.innerHeight - 50, modalDrag.origTop + dy)) - modalDrag.origin.top) + 'px';
+  const bottom = modalDrag.element.__mcBottomLimit?.();
+  const topLimit = bottom == null ? window.innerHeight - 50 : bottom - modalDrag.element.offsetHeight;
+  modalDrag.element.style.top = (Math.max(0, Math.min(topLimit, modalDrag.origTop + dy)) - modalDrag.origin.top) + 'px';
 
   // Update snap-zone preview based on cursor position
   if (!modalDrag.element.__mcPinPosition && _snapEnabled()) {
@@ -1056,7 +1058,9 @@ function modalResizeMove(x, y) {
   if (south) h = s.startH + dy;
   if (north) h = s.startH - dy;
   w = Math.max(s.minW, Math.min(s.maxW, w));
-  h = Math.max(s.minH, Math.min(s.maxH, h));
+  const bottom = s.moveEl.__mcBottomLimit?.();
+  const maxHeight = bottom == null ? s.maxH : Math.min(s.maxH, north ? s.startTop + s.startH : bottom - s.startTop);
+  h = Math.max(s.minH, Math.min(maxHeight, h));
   // Anchor the opposite edge: shift the origin by the ACTUAL applied delta
   // (respecting min/max clamping), clamped on-screen.
   if (west) left = Math.max(0, s.startLeft + (s.startW - w));

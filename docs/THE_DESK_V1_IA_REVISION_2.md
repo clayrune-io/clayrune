@@ -64,6 +64,21 @@ approval per campaign; auto-replies out of v1).
 
 ## 2. Hierarchy and navigation (replaces IA 1 §1)
 
+### Desk agent bar
+
+The shell mounts the agent bar once below its scrolling work area. Navigation
+updates the current place without remounting the input. Opening history grows
+the bar upward and reduces the work area's height. Desk popups stop above the
+bar. On narrow screens the focused Desk fills the app viewport, with the bar
+above the keyboard.
+
+The bar uses `presence.desk_agent` and the existing project picker write.
+Its project chat uses `GET` and `POST /api/desk/projects/<project_id>/chat`.
+Each send carries the route's surface and applicable stored campaign and piece
+IDs. A fresh composer draft gets campaign context until the piece is saved.
+On shared surfaces, the project selector sets the active conversation for the
+open Desk. Campaign and piece screens use their project's conversation.
+
 ```
 Desk header (every Desk screen):  Project: [All projects ▾]   💬 Engagement · n   ⚙
                                    └ picks a project → its project page; "All projects" → Home

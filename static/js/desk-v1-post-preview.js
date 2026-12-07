@@ -127,7 +127,11 @@ import './desk-v1-youtube-post.js';
 
   function place(el, node) {
     const r = node.getBoundingClientRect();
-    const w = el.offsetWidth, h = el.offsetHeight, vw = window.innerWidth, vh = window.innerHeight, gap = 8;
+    const gap = 8;
+    const boundary = node.closest('#desk-v1-body') && window.DeskV1AgentBar?.popupBottom();
+    const vh = boundary || window.innerHeight;
+    if (boundary) el.style.maxHeight = `min(70vh, 460px, ${Math.max(0, vh - 2 * gap)}px)`;
+    const w = el.offsetWidth, h = el.offsetHeight, vw = window.innerWidth;
     let left, top;
     if (vw <= 699) { left = Math.max(gap, (vw - w) / 2); top = r.bottom + gap + h <= vh ? r.bottom + gap : r.top - gap - h; }
     else {

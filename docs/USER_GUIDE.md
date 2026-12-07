@@ -1914,6 +1914,17 @@ the large view stays inset from the screen edges and does not move.
 
 ### Desk agent
 
+Type in the bar at the bottom of the Desk and choose **Send**. On screens shared
+by several projects, use the project selector to choose which conversation to
+open. The latest reply stays in the bar. Select the agent's face, name, or reply
+to expand the conversation, then select it again to collapse it. **Now on**
+dividers show where you were in the Desk when you sent each message.
+
+Use **Change** to pick a hired agent and open that agent's conversation. If the
+project has no Desk agent yet, use **Choose an agent**. A failed send keeps your
+message and offers **Retry**. If the Desk refuses it, the bar shows the reason.
+The bar follows the Desk's text zoom and stays above the phone keyboard.
+
 On a campaign's **Brief**, open **Desk agent** and choose who will plan, draft
 and answer for the project. This choice applies to every campaign on that
 project's Desk. You can also set it with the agent button on the project's

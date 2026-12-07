@@ -122,6 +122,7 @@ async function measure(page, scope) {
       return {
         id: el.localName + (classNames ? '.' + classNames.replaceAll(' ', '.') : ''),
         px: parseFloat(fontSize),
+        agentBar: !!el.closest('.desk-v1-agent-bar'),
         text: onScreen && (nativeField || hasText),
         fixed: !!el.closest('.desk-v1-pv-card, [data-pv-cut], .desk-v1-svc-icon[data-icon-kind="monogram"]'),
       };
@@ -365,7 +366,9 @@ try {
           fixtures[name] = sizes(rows);
           await closeMenu(page, scope);
         } else {
-          compareDefault(rows, fixtures[name], `${width} ${name}`);
+          // The historical fixture pins elements present before the agent bar.
+          // The new row also runs through the scaling and clipping checks below.
+          compareDefault(rows.filter((row) => !row.agentBar), fixtures[name], `${width} ${name}`);
           failures.push(...await checkZoom(page, { width, name, scope, show, normal: rows }));
         }
         console.log(`PASS ${width} ${name}: ${rows.length} elements at default zoom`);
