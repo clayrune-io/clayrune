@@ -108,10 +108,16 @@ try {
     await page.locator('[data-where-service-open="svc-instagram"]').click();
     await page.waitForSelector('[data-site-attach]');
     // Where and Connections consume the same saved read evidence.
-    setCoverage([{platform:'linkedin',account_id:'ch-li-page',via:'pane',state:'ok'}]);
+    // Coverage alone decides a pane-read account with no saved check: the blog account gets a profile and an unready publish, no coverage yet.
+    await page.evaluate(()=>{Object.assign(window.DeskV1Store.state().channels.find(c=>c.id==='ch-blog'),{browser_profile:'blog-profile',publish:{ready:false,reason:'Not set up'}});});
+    await where();
+    assert.doesNotMatch(await page.locator('[data-channel-id="ch-blog"][data-where-source]').innerText(), /Ready/, 'no saved read yet, so not Ready');
+    setCoverage([{platform:'blog',account_id:'ch-blog',via:'pane',state:'ok'},{platform:'linkedin',account_id:'ch-li-page',via:'pane',state:'ok'}]);
     await page.evaluate(()=>window.DeskV1ConnectionStatus.invalidate());
     await where();
-    await page.waitForFunction(()=>document.querySelector('[data-where-source][data-channel-id="ch-li-page"]')?.innerText.includes('Ready'));
+    await page.waitForFunction(()=>document.querySelector('[data-where-source][data-channel-id="ch-blog"]')?.innerText.includes('Ready'));
+    // The LinkedIn Company Page stays Waiting on the same evidence: a pending review outranks a browser read check (c622022f), as in Launch.
+    assert.match(await page.locator('[data-channel-id="ch-li-page"][data-where-source]').innerText(), /Waiting on LinkedIn/, 'a pending LinkedIn review is not cleared by a browser read check');
     setCoverage([]);
     await page.evaluate(()=>window.DeskV1ConnectionStatus.invalidate());
     failNextSaved();
