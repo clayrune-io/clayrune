@@ -171,11 +171,16 @@ try {
         }, count);
         await gaps.nth(index).dispatchEvent('dragover', { dataTransfer: os });
         assert.equal(await page.locator('[data-insert-marker]').getAttribute('data-index'), String(index));
+        // The timeline repaints before the PUT is sent, so wait for the saved
+        // list itself: `writes` is filled when the route answers it.
+        const saved = length => page.waitForResponse(res => res.request().method() === 'PUT' && res.url().includes('/storyboard') && res.request().postDataJSON().scenes.length === length);
+        const savedDrop = saved(original.length + count);
         await gaps.nth(index).dispatchEvent('drop', { dataTransfer: os });
+        await savedDrop;
         await page.waitForFunction(n => document.querySelectorAll('[data-sb-timeline] .desk-v1-video-scene').length === n, original.length + count);
         assert.equal(writes.at(-1).scenes.length, original.length + count);
         for (let i = index; i < index + count; i++) assert.equal(writes.at(-1).scenes[i].picture.path, 'desk/library/image/Storyboards/drop.png');
-        const savedUndo = page.waitForRequest(req => req.method() === 'PUT' && req.url().includes('/storyboard'));
+        const savedUndo = saved(original.length);
         await undo();
         await savedUndo;
         assert.equal(writes.at(-1).scenes.length, original.length);
