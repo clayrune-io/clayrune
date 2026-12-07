@@ -181,6 +181,7 @@
     if (top && top.route === 'campaign' && top.params.campaignId === campaignId) {
       top.params = nextParams;
       _renderCampaignPanel(nextParams);
+      window.DeskV1AgentBar?.sync(_stack);
       return;
     }
     _stack.push({ route: 'campaign', params: nextParams });
@@ -264,6 +265,7 @@
     if (!_stack.length) return;
     Object.assign(_stack[_stack.length - 1].params, patch || {});
     _renderCrumb(_stack[_stack.length - 1]);
+    window.DeskV1AgentBar?.sync(_stack);
   }
 
   // Pops the stack until the top entry's route is `route` (or only the root
@@ -303,6 +305,7 @@
     const entry = _stack[_stack.length - 1];
     const body = document.getElementById('desk-v1-body');
     if (!_renderCrumb(entry) || !body) return;
+    window.DeskV1AgentBar?.sync(_stack);
 
     const routeDef = ROUTES[entry.route];
     const renderFn = routeDef && routeDef.render();
@@ -550,6 +553,7 @@
     win.appendChild(content);
     window.DeskV1Window.restoreDesk(win);
     document.getElementById('modal-layer').appendChild(win);
+    window.DeskV1AgentBar?.mount(win.querySelector('.desk-v1-shell'));
 
     const z = nextModalZ++;
     win.style.zIndex = z;

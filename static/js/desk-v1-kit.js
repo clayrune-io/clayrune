@@ -616,6 +616,7 @@
     if (!window.matchMedia('(max-width: 640px)').matches) placePopover(list, trigger, { align: 'start' });
     const start = rows.find((r) => r.getAttribute('aria-selected') === 'true') || rows[0];
     if (start) start.focus();
+    return layer;
   }
 
   // ── ⓘ popover (§9: "Explanations go behind ⓘ. Keep only what the current
