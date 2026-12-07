@@ -28,10 +28,13 @@ write anyway (the MC_LIVE_AUTH_TESTS / MC_LIVE_CLI_TESTS precedent).
 VENDOR HOMES (MC-1179 T8-7)
   The model CLIs keep memory files, installed skills and settings under their
   own home dirs (Claude, Codex, Gemini, Qwen, ...). They are guarded roots
-  too, but in REPORT mode by default: a write is recorded in `VENDOR_WRITES`
-  and printed at session end, and the test still passes. One switch flips it:
-  `MC_VENDOR_HOME_GUARD=enforce` (or `_VENDOR_HOME_ENFORCE = True`), after
-  which a vendor-home write raises and fails the test like any live root.
+  too, and ENFORCED by default since 2026-12-06: a vendor-home write raises
+  and fails the test like any live root. Report mode ran first (one full suite,
+  2026-12-06) and the offenders it found were fixed.
+  Opt out per run with `MC_VENDOR_HOME_GUARD=report`: a write is then recorded
+  in `VENDOR_WRITES` and printed at session end, and the test still passes -
+  use it to enumerate offenders after adding a runtime or a new test area. Any
+  value other than `report` enforces, so a typo cannot silently relax the guard.
   `VENDOR_HOMES` is the per-runtime table; a test pins it to
   `mc.agent_runtime.available_runtimes()` so a new runtime cannot be missed.
 """
@@ -61,11 +64,14 @@ VENDOR_HOMES: dict[str, tuple[str, ...]] = {
     "aider": (),
 }
 
-# The one switch. report (default): record + print, never fail. enforce: a
-# vendor-home write raises like any other live root. Flip after the report-mode
-# run's offenders are fixed.
-_VENDOR_HOME_ENFORCE = (
-    os.environ.get("MC_VENDOR_HOME_GUARD", "report").strip().lower() == "enforce")
+def _vendor_home_enforce(value: str | None) -> bool:
+    """enforce (default) unless MC_VENDOR_HOME_GUARD is exactly `report`."""
+    return (value or "").strip().lower() != "report"
+
+
+# The one switch. enforce (default): a vendor-home write raises like any other
+# live root. MC_VENDOR_HOME_GUARD=report: record + print, never fail.
+_VENDOR_HOME_ENFORCE = _vendor_home_enforce(os.environ.get("MC_VENDOR_HOME_GUARD"))
 
 
 class LiveStateWriteBlocked(Exception):

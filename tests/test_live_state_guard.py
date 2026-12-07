@@ -132,15 +132,24 @@ def _vendor_probe(vendor_dir: str) -> Path:
 
 
 @pytest.mark.skipif(guard._MODE == "off", reason="guard is off")
-@pytest.mark.skipif(guard._VENDOR_HOME_ENFORCE, reason="vendor homes are in enforce mode")
 @pytest.mark.parametrize("vendor_dir", [".claude", ".codex", ".gemini", ".qwen"])
-def test_vendor_home_write_is_recorded_not_failed_in_report_mode(vendor_dir):
+def test_vendor_home_write_is_recorded_not_failed_in_report_mode(monkeypatch, vendor_dir):
+    monkeypatch.setattr(guard, "_VENDOR_HOME_ENFORCE", False)   # MC_VENDOR_HOME_GUARD=report
     before = len(guard.VENDOR_WRITES)
     with pytest.raises(FileNotFoundError):       # the real open ran; the guard did not raise
         open(_vendor_probe(vendor_dir), "w")
     assert len(guard.VENDOR_WRITES) == before + 1
     assert "mc1179_nodir" in guard.VENDOR_WRITES[-1]
     assert not any("mc1179_nodir" in v for v in guard.VIOLATIONS)
+
+
+@pytest.mark.parametrize("value, enforced", [
+    (None, True), ("", True), ("enforce", True), ("ENFORCE", True),
+    ("reprot", True),                       # a typo must not relax the guard
+    ("report", False), (" Report ", False),
+])
+def test_vendor_home_switch_defaults_to_enforce(value, enforced):
+    assert guard._vendor_home_enforce(value) is enforced
 
 
 @enforcing
