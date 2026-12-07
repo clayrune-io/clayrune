@@ -1,6 +1,7 @@
 """Review-only temporary-repository probes. No live provider processes."""
 import sys
 import threading
+import traceback
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -132,8 +133,61 @@ def test_rewritten_race_probe_detects_missing_exclusion(routes, project, monkeyp
         fn(routes, project, monkeypatch)
 
 
+class WaitGraph:
+    """Who owns and who awaits each tracked lock. A thread about to block walks
+    owner -> awaited lock -> owner; arriving back at itself is a deadlock. A slow
+    holder that awaits nothing ends the walk, however long it keeps the lock."""
+
+    def __init__(self):
+        self.mutex = threading.Lock()
+        self.waiting = {}
+        self.cycles = []
+
+    def lock(self, name):
+        return TrackedLock(self, name)
+
+
+class TrackedLock:
+    """An RLock that reports to a WaitGraph."""
+
+    def __init__(self, graph, name):
+        self.graph, self.name = graph, name
+        self.lock = threading.RLock()
+        self.owner, self.depth = None, 0
+
+    def __enter__(self):
+        me = threading.get_ident()
+        if not self.lock.acquire(blocking=False):
+            with self.graph.mutex:
+                wanted = self
+                while wanted is not None and wanted.owner is not None:
+                    if wanted.owner == me:
+                        self.graph.cycles.append(''.join(
+                            [f'{threading.current_thread().name} wants {self.name}', chr(10),
+                             *traceback.format_stack()]))
+                        raise RuntimeError('test detected project/lifecycle lock cycle')
+                    wanted = self.graph.waiting.get(wanted.owner)
+                self.graph.waiting[me] = self
+            # Not the detector: only keeps a deadlock the graph cannot see
+            # (an Event, an untracked lock) from hanging the test run.
+            got = self.lock.acquire(timeout=60)
+            with self.graph.mutex:
+                del self.graph.waiting[me]
+            if not got:
+                self.graph.cycles.append(f'backstop: {self.name} not released in 60s')
+                raise RuntimeError(self.graph.cycles[-1])
+        self.owner = me
+        self.depth += 1
+        return self
+
+    def __exit__(self, *a):
+        self.depth -= 1
+        if not self.depth:
+            self.owner = None
+        self.lock.release()
+
+
 def test_context_refresh_does_not_invert_project_and_lifecycle_locks(routes, project, monkeypatch, tmp_path):
-    import traceback
     from mc import state
     from mc.blueprints import coordination_routes as coord
     sid = 'context-lock'
@@ -160,34 +214,51 @@ def test_context_refresh_does_not_invert_project_and_lifecycle_locks(routes, pro
     monkeypatch.setattr(coord, 'get_manager', routes.get_manager)
     monkeypatch.setattr(coord, '_read_events', lambda *a, **k: [])
     context_ready, callback_owns_project = threading.Event(), threading.Event()
-    timeouts = []
-    # Same mutual exclusion as RLock, but bounded on a contended acquisition
-    # so a demonstrated production deadlock cannot hang this test process.
-    class BoundedProjectLock:
-        def __init__(self):
-            self.lock = threading.RLock()
+    graph = WaitGraph()
+
+    class ProjectLock(TrackedLock):
         def __enter__(self):
-            if not self.lock.acquire(timeout=1.5):
-                timeouts.append(''.join(traceback.format_stack()))
-                raise RuntimeError('test detected project/lifecycle lock cycle')
+            super().__enter__()
             if threading.current_thread().name == 'review-callback':
                 callback_owns_project.set()
             return self
-        def __exit__(self, *a):
-            self.lock.release()
-    monkeypatch.setattr(manager, 'lock', BoundedProjectLock())
+
+    session_lock = graph.lock('lifecycle lock')
+    monkeypatch.setattr(manager, 'lock', ProjectLock(graph, 'project lock'))
+    monkeypatch.setattr(lifecycle, '_lock_for', lambda _sid: session_lock)
     def pause_context(*a):
         context_ready.set()
         assert callback_owns_project.wait(10)
     monkeypatch.setattr(coord, 'reconcile_commits', pause_context)
     guardian = threading.Thread(target=routes._auto_dispatch_followup,
-                                args=(session, 'retry'), name='review-guardian')
+                                args=(session, 'retry'), name='review-guardian', daemon=True)
     guardian.start()
     assert context_ready.wait(10), session.get('log_lines')
     callback = threading.Thread(target=routes._worktree_cold_review_done,
-                                args=(session, 0, 100.0), name='review-callback')
+                                args=(session, 0, 100.0), name='review-callback', daemon=True)
     callback.start()
-    guardian.join(15)
-    callback.join(15)
+    # The callback holds both locks across a real git merge and removal, seconds on
+    # a loaded Windows box; these joins only bound a hang.
+    guardian.join(90)
+    callback.join(90)
+    assert not graph.cycles, 'project/lifecycle lock inversion:\n' + '\n'.join(graph.cycles)
     assert not guardian.is_alive() and not callback.is_alive()
-    assert not timeouts, 'project/lifecycle lock inversion:\n' + '\n'.join(timeouts)
+
+
+def test_context_refresh_probe_detects_the_round3_inversion(routes, project, monkeypatch, tmp_path):
+    """Control: the pre-round-4 shape (lifecycle lock alone, prompt built inside
+    it) must be reported as a cycle by the probe above."""
+    @contextmanager
+    def lifecycle_only(project_lock, sid):
+        with lifecycle._lock_for(sid):
+            yield
+    monkeypatch.setattr(lifecycle, 'resuming', lifecycle_only)
+    real = routes._auto_dispatch_followup
+
+    def built_inside_window(session, message):
+        with lifecycle.resuming(None, session['session_id']):
+            real(session, message)
+    monkeypatch.setattr(routes, '_auto_dispatch_followup', built_inside_window)
+    with pytest.raises(AssertionError, match='lock inversion'):
+        test_context_refresh_does_not_invert_project_and_lifecycle_locks(
+            routes, project, monkeypatch, tmp_path)
