@@ -1,5 +1,6 @@
 // MC-1148 P13: project history/discovery. TestRunData owns every request/timer.
 import TestRunData from './test-run-data.js';
+import './test-run-flow-row.js';
 
 const TERMINAL = new Set(['passed', 'failed', 'error', 'cancelled', 'timeout', 'no_tests', 'lost']);
 const OUTCOMES = ['pass', 'fail', 'skip', 'error', 'xfail', 'xpass'];
@@ -47,17 +48,40 @@ export function runHTML(run) {
   </article>`;
 }
 
+const ownerText = id => (id == null ? 'Ownerless' : `Conversation ${id}`);
+
+// An empty host: <test-run-flow> paints itself from the shared reader.
+function flowHTML(pid, flow) {
+  return `<article class="ptr-run ptr-flow" data-run-id="${esc(flow.flow_id)}">
+    <div class="ptr-meta">${esc(ownerText(flow.owner_session_id))}</div>
+    <test-run-flow data-scope="panel" data-project="${esc(pid)}" data-flow-id="${esc(flow.flow_id)}"></test-run-flow>
+  </article>`;
+}
+
+// Runs a flow row already stands for are not listed again.
+function singleRuns(view, rows) {
+  if (!view.flows) return rows;
+  const covered = new Set(view.flows.flatMap(f => f.run_ids));
+  const parents = new Set(rows.filter(r => r.runner === 'launcher').map(r => r.run_id));
+  return rows.filter(r => !covered.has(r.run_id)
+    && !(r.parent_run_id ? parents.has(r.parent_run_id) : r.runner === 'launcher'));
+}
+
 export function contentHTML(view) {
-  const rows = projectRuns(view), active = rows.filter(r => !TERMINAL.has(r.state));
-  const recent = rows.filter(r => TERMINAL.has(r.state));
+  const rows = projectRuns(view), flows = view.flows || [];
+  const singles = singleRuns(view, rows);
+  const entries = [
+    ...flows.map(f => ({ live: f.active, at: Number(f.started_at || 0), html: () => flowHTML(view.projectId, f) })),
+    ...singles.map(r => ({ live: !TERMINAL.has(r.state), at: Number(r.created_at || 0), html: () => runHTML(r) })),
+  ].sort((a, b) => b.at - a.at);
   const status = view.status?.state;
   const warning = status === 'stale' || status === 'error'
     ? '<p class="ptr-notice" role="status">Test-run data unavailable; showing the last received snapshots. Updates will retry.</p>' : '';
-  const group = (title, runs) => runs.length ? `<section><h3>${title} (${runs.length})</h3>${runs.map(runHTML).join('')}</section>` : '';
+  const group = (title, items) => items.length ? `<section><h3>${title} (${items.length})</h3>${items.map(e => e.html()).join('')}</section>` : '';
   return `<div class="ptr-heading"><h2>Test runs</h2><button type="button" class="ptr-refresh">Refresh</button></div>
     <p class="ptr-meta">Recent project runs, including work without a conversation. Older history may be unavailable.</p>
-    ${warning}${group('Active', active)}${group('Recent', recent)}
-    ${rows.length ? '' : '<p>No test runs recorded for this project.</p>'}`;
+    ${warning}${group('Active', entries.filter(e => e.live))}${group('Recent', entries.filter(e => !e.live))}
+    ${rows.length || flows.length ? '' : '<p>No test runs recorded for this project.</p>'}`;
 }
 
 export function createProjectTestRuns({ data, refreshModal, root, style } = {}) {
@@ -70,9 +94,22 @@ export function createProjectTestRuns({ data, refreshModal, root, style } = {}) 
   function paint(pid) {
     const host = root(pid)?.querySelector('[data-project-test-runs]');
     if (host) {
-      const focused = host.contains?.(host.ownerDocument?.activeElement);
-      host.innerHTML = contentHTML(projects.get(pid).view);
-      if (focused) host.querySelector('.ptr-refresh')?.focus({ preventScroll: true });
+      const view = projects.get(pid).view;
+      const active = host.ownerDocument?.activeElement;
+      const focused = host.contains?.(active);
+      // Flow rows are carried across the rewrite: their open groups live in them.
+      const kept = new Map([...(host.querySelectorAll?.('test-run-flow') || [])].map(e => [e.dataset.flowId, e]));
+      host.innerHTML = contentHTML(view);
+      for (const fresh of host.querySelectorAll?.('test-run-flow') || []) {
+        const old = kept.get(fresh.dataset.flowId);
+        const flow = (view.flows || []).find(f => f.flow_id === fresh.dataset.flowId);
+        if (old) fresh.replaceWith(old);
+        if (flow) (old || fresh).show?.(flow, view.status?.state);
+      }
+      if (focused) {
+        const target = host.contains(active) ? active : host.querySelector('.ptr-refresh');
+        target?.focus({ preventScroll: true });
+      }
     }
   }
   function syncNavigation(pid) {

@@ -9,6 +9,7 @@ from collections.abc import Iterable, Mapping
 from typing import Any
 
 from mc import state
+from mc import test_run_flows as flows
 from mc import test_run_lost_sweep as lost_sweep
 from mc.core import _log
 from mc.test_run_store import OUTCOMES, TERMINAL_STATES, TestRunStore
@@ -65,8 +66,20 @@ def summarize(runs: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _with_flows(summary: dict[str, Any], rolled: Iterable[Mapping[str, Any]],
+                roots: Iterable[Mapping[str, Any]]) -> dict[str, Any]:
+    """Attach the rollup (mc/test_run_flows.py) of the flows these roots are in."""
+    ids = {r['run_id'] for r in roots}
+    mine = [flows.compact(f) for f in rolled if any(p['run_id'] in ids for p in f['parts'])]
+    if not mine:
+        return summary
+    covered = sum(p['run_id'] in ids for f in mine for p in f['parts'])
+    return {**summary, 'flows': mine, 'other_count': len(ids) - covered}
+
+
 def project(project_id: str, snapshots: Iterable[Mapping[str, Any]],
-            sessions: Mapping[str, Mapping[str, Any]]) -> dict[str, Any]:
+            sessions: Mapping[str, Mapping[str, Any]],
+            rolled: Iterable[Mapping[str, Any]] = ()) -> dict[str, Any]:
     """Keep active owners linked, without transferring absent owners' runs.
 
     A manifest and its child describe the same work at different unit levels.
@@ -95,9 +108,10 @@ def project(project_id: str, snapshots: Iterable[Mapping[str, Any]],
         else:
             counted.append(run)
             owners.setdefault(sid, []).append(run)
-    return {'summary': {**summarize(counted), 'ownerless_count': ownerless,
-                        'unavailable_owner_count': unavailable},
-            'owners': {sid: summarize(runs) for sid, runs in owners.items()}}
+    return {'summary': {**_with_flows(summarize(counted), rolled, counted),
+                        'ownerless_count': ownerless, 'unavailable_owner_count': unavailable},
+            'owners': {sid: _with_flows(summarize(runs), rolled, runs)
+                       for sid, runs in owners.items()}}
 
 
 def _all_runs(store: TestRunStore, project_id: str) -> Iterable[dict[str, Any]]:
@@ -128,7 +142,11 @@ def read_projects(projects: Iterable[Mapping[str, Any]],
         try:
             store = _storage()
             snapshots = lost_sweep.maybe_sweep(store, pid, _all_runs(store, pid), owners)
-            result[pid] = project(pid, snapshots, owners)
+            # Finished units are not in ``snapshots``; read them only while a
+            # launcher suite is live.
+            live = any(s.get('runner') == flows.PARENT_RUNNER for s in snapshots)
+            result[pid] = project(pid, snapshots, owners,
+                                  flows.read(store, pid) if live else ())
         except Exception as exc:
             _log(f'[test-run-floor] project read failed ({pid}): {exc}', flush=True)
             result[pid] = {'summary': {**summarize([]), 'available': False,

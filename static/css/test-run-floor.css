@@ -22,6 +22,8 @@
 }
 .fl-test-counts { display: flex; flex-wrap: wrap; gap: 2px 7px; }
 .fl-test-run { flex-basis: 100%; }
+.fl-flow { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 3px 10px; min-width: 0; }
+.fl-flow-line, .fl-flow-now { flex-basis: 100%; }
 .fl-test-alert { font-weight: 700; color: var(--danger, #b74235); }
 .fl-test-secondary { border-left-color: var(--border); }
 .fl-test-room { margin: 0 0 9px; }

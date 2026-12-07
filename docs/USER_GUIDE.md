@@ -1334,6 +1334,25 @@ If a chat anchor was trimmed or lost during a crash, use the project's
 **Test runs** panel to find the recorded run. With the feature disabled,
 new runs add no chat card.
 
+### One row for a whole suite
+
+A suite started through the test launcher appears as one row in the chat, in
+the **Test runs** panel and on the Floor. The row shows the percent finished,
+scripts done out of the total, passed and failed counts, the script running
+now and the elapsed time. Time left appears after three scripts have finished
+and only while the total is known and capture is complete.
+
+When one background job starts several manifests (a manifest holds at most 128
+commands), they share one bar with a segment for each, labelled **part 1 of
+2** and so on. The total covers the parts that have started: a later manifest
+adds to it when it begins, so the percent can move backwards at that point.
+Manifests started outside a background job stay separate rows.
+
+Choose **Show scripts** on a chat or panel row for **Failed** (by name),
+**Running**, **Waiting** (a count) and **Passed** (expandable). A failure
+colours the closed row and is counted on it. **Passed so far** means every
+part has passed and the job is still running.
+
 ### Project test-run history
 
 When live test-run progress is enabled, open a project's three-dot menu and

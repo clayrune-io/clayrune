@@ -17,6 +17,21 @@ runs emit nothing. Contract, crash boundary and branch verification:
 `TEST_RUN_ANCHOR.md`. The card smoke now also renders the actual output from
 an isolated Python enrollment, alongside the original synthetic cases.
 
+## Launcher flows
+
+A launcher parent and its per-command children are one **flow**; parents with
+the same `job_id` and owner share it. `mc/test_run_flows.py` is the only place
+a flow's numbers are computed. The list route adds `flows` (absent when there
+are none) and the Floor projection adds `flows` / `other_count` to its
+summaries. `static/js/test-run-flow-row.js` draws a flow in the chat card and
+project panel and supplies the Floor's wording.
+
+- Children post no chat anchor (`mc/test_run_anchor.py`).
+- A run belonging to a flow renders the flow row. A chat view shows each flow
+  once: later markers of the same flow keep an empty, hidden mount.
+- `job_id` is set at enrollment when the launcher is the root process of the
+  session's running background job (`agent_jobs.job_for_process`).
+
 ## Contract
 
 - **Marker.** `^\s*\[test-run:<32 lowercase hex>\]\s*$`, on a line by itself.

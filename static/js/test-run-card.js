@@ -30,6 +30,12 @@
 // (refreshModalById). Duplicates are removed by looking at the DOM
 // (`data-test-run-id`), not at a JS set that outlives a rebuild.
 // ES module -> shared via window.* . Contract: docs/TEST_RUN_CARD.md.
+//
+// A run that belongs to a launcher flow is drawn as that flow's one row
+// (test-run-flow-row.js); a chat view shows each flow once, however many of
+// its markers the transcript holds.
+
+import { flowForRun } from './test-run-flow-row.js';
 
 const TERMINAL = new Set(['passed', 'failed', 'error', 'cancelled', 'timeout', 'no_tests', 'lost']);
 const KNOWN_STATES = new Set(['running', ...TERMINAL]);
@@ -266,6 +272,31 @@ function _paint(card, run, status) {
   return m.terminal;
 }
 
+// ── flow ───────────────────────────────────────────────────────────────────
+// Which mount shows a flow is decided by the DOM, like the per-run dedup above.
+function _paintFlow(card, flow, status) {
+  const view = card.mount.closest('.agent-output') || card.mount.parentElement || document;
+  const shown = view.querySelector(`.test-run-card-mount[data-trc-flow="${flow.flow_id}"]`);
+  if (shown && shown !== card.mount) {
+    // The mount stays (empty, so hidden) so the same marker is not added again.
+    card.mount.replaceChildren();
+    return true;
+  }
+  card.mount.dataset.trcFlow = flow.flow_id;
+  if (!card.row) {
+    card.row = document.createElement('test-run-flow');
+    card.row.className = 'test-run-card';
+    card.row.dataset.testRunId = card.id;
+    card.row.dataset.scope = card.sessionId;
+    card.dom = null;
+    card.mount.replaceChildren(card.row);
+  }
+  card.row.setAttribute('aria-label', `Test run ${flow.label}`);
+  card.row.setAttribute('aria-busy', flow.active ? 'true' : 'false');
+  card.row.show(flow, status);
+  return !flow.active;
+}
+
 function _plainLine(card) {
   const line = _el('div', 'agent-line', `[test-run:${card.id}]`);
   line.setAttribute('dir', 'auto');
@@ -305,6 +336,11 @@ function _apply(card, view) {
     // Same as today: a marker the feature cannot back is just a line of text.
     _plainLine(card); card.settled = true; return;
   }
+  const flow = flowForRun(view.flows, card.id);
+  if (flow) {
+    if (_paintFlow(card, flow, st)) card.settled = true;
+    return;
+  }
   const run = view.runs.find((r) => r.run_id === card.id);
   if (run) {
     card.gone = false;
@@ -318,7 +354,10 @@ function _apply(card, view) {
     TRD.refresh(card.projectId).then(() => {
       if (card.settled || !card.mount.isConnected) return;
       const again = TRD.list(card.projectId, card.sessionId).find((r) => r.run_id === card.id);
-      if (again) _apply(card, { status: TRD.status(card.projectId) || { state: 'ok' }, runs: [again] });
+      const flows = TRD.flows?.(card.projectId, card.sessionId);
+      if (again || flowForRun(flows, card.id)) {
+        _apply(card, { status: TRD.status(card.projectId) || { state: 'ok' }, runs: again ? [again] : [], flows });
+      }
       else { _notice(card, 'This test run is no longer available.'); card.settled = true; }
     });
   } else if (st === 'error' && !card.dom) {
@@ -361,13 +400,18 @@ function _scopeOf(mount) {
 
 function _attach(mount, id) {
   const { projectId, sessionId } = _scopeOf(mount);
-  const card = { id, mount, projectId, sessionId, dom: null, settled: false, checking: false,
+  const card = { id, mount, projectId, sessionId, dom: null, row: null, settled: false, checking: false,
                  wasTerminal: null, failSig: null, prefKey: `${projectId}|${id}` };
   const TRD = window.TestRunData;
   if (!TRD || !projectId || !sessionId) { _plainLine(card); return; }
   // Paint what the data layer already holds, then let the subscription refresh it.
-  const cached = TRD.list(projectId, sessionId).find((r) => r.run_id === id);
-  if (cached && _paint(card, cached, 'ok')) return;      // terminal runs never change again
+  const flow = flowForRun(TRD.flows?.(projectId, sessionId), id);
+  if (flow) {
+    if (_paintFlow(card, flow, 'ok')) return;
+  } else {
+    const cached = TRD.list(projectId, sessionId).find((r) => r.run_id === id);
+    if (cached && _paint(card, cached, 'ok')) return;      // terminal runs never change again
+  }
   const reg = _ensureSub(projectId, sessionId);
   reg.cards.add(card);
 }

@@ -99,7 +99,7 @@ export function createTestRunData(env = {}) {
   function proj(id) {
     let p = projects.get(id);
     if (!p) {
-      p = { id, runs: new Map(), subs: new Map(), inflight: null, refetch: false,
+      p = { id, runs: new Map(), flows: null, subs: new Map(), inflight: null, refetch: false,
             failures: 0, quietStep: 0, dueAt: 0, lastOkAt: null, lastError: null,
             restricted: false, missing: false, waiters: [] };
       projects.set(id, p);
@@ -125,13 +125,17 @@ export function createTestRunData(env = {}) {
     const runs = [];
     for (const r of p.runs.values()) if (matches(sub, r)) runs.push(r);
     runs.sort(_byNewest);
-    return { projectId: p.id, sessionId: sub.sessionId, runs, status: statusOf(p) };
+    return { projectId: p.id, sessionId: sub.sessionId, runs, flows: flowsFor(p, sub), status: statusOf(p) };
   }
+
+  // The server's rollup (mc/test_run_flows.py); null when it sends none.
+  const flowsFor = (p, sub) => (p.flows ? p.flows.filter((f) => matches(sub, f)) : null);
 
   function signature(view) {
     const s = view.status;
     return view.runs.map((r) => `${r.run_id}:${r.seq}:${r.state}`).join('|')
-      + `#${s.state}:${s.failures}`;
+      + `#${s.state}:${s.failures}#`
+      + (view.flows || []).map((f) => `${f.flow_id}:${f.updated_at}:${f.done}:${f.state}:${f.elapsed_seconds}`).join('|');
   }
 
   function notify(p, force) {
@@ -147,6 +151,8 @@ export function createTestRunData(env = {}) {
   function hasActive(p) {
     for (const sub of p.subs.values()) {
       for (const r of p.runs.values()) if (matches(sub, r) && runActive(r)) return true;
+      // Between two parts of a flow no run is open, but its job still is.
+      if (flowsFor(p, sub)?.some((f) => f.active)) return true;
     }
     return false;
   }
@@ -196,7 +202,7 @@ export function createTestRunData(env = {}) {
       let body;
       try { body = await resp.json(); } catch (e) { return { kind: 'fail', error: 'bad JSON' }; }
       if (!body || !Array.isArray(body.runs)) return { kind: 'bad', error: 'unexpected response shape' };
-      return { kind: 'ok', rows: body.runs };
+      return { kind: 'ok', rows: body.runs, flows: Array.isArray(body.flows) ? body.flows : null };
     } catch (e) {
       return { kind: 'fail', error: (e && e.name === 'AbortError') ? 'timeout' : 'network' };
     } finally {
@@ -213,6 +219,9 @@ export function createTestRunData(env = {}) {
       const page = await fetchPage(`${base}?limit=${cfg.pageLimit}`);
       if (page.kind === 'ok') {
         changed = merge(p, page.rows);
+        // A flow record is a whole rollup, not a per-run row: replace, never merge.
+        const flows = page.flows ? _deepFreeze(page.flows) : null;
+        if (JSON.stringify(flows) !== JSON.stringify(p.flows)) { p.flows = flows; changed = true; }
         // A full page can hide an older run owned by a subscribed session:
         // ask for that session's own page instead of assuming it is absent.
         if (page.rows.length >= cfg.pageLimit) {
@@ -386,10 +395,12 @@ export function createTestRunData(env = {}) {
     if (!p) return [];
     return viewFor(p, { sessionId: sessionId || null }).runs;
   }
+  const flows = (projectId, sessionId) =>
+    (projects.has(projectId) ? flowsFor(projects.get(projectId), { sessionId: sessionId || null }) : null) || [];
   const get = (projectId, runId) => (projects.get(projectId) || { runs: new Map() }).runs.get(runId) || null;
 
   return {
-    subscribe, refresh, hint, list, get,
+    subscribe, refresh, hint, list, flows, get,
     status: (projectId) => (projects.has(projectId) ? statusOf(projects.get(projectId)) : null),
     isDisabled: () => disabled,
     stats: () => ({ ...stats, projects: projects.size, timerArmed: timer != null }),

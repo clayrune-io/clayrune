@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - One progress bar per test suite
+
+- A suite run through the test launcher is now one row in the chat, the project's **Test runs** panel and the Floor, instead of one card per script. The row shows the percent, scripts done out of the total, passed and failed counts, the script running now, elapsed time and, once three scripts have finished, time left.
+- Suites split into several manifests by one background job share one bar, with a segment per part. Open the row for failed scripts by name, running, waiting and passed.
+- Chats that already hold a card per script collapse to one card per part, because runs recorded before this change carry no job to join them by.
+
 ## [2026-12-07] - Desk pop-up window controls (MC-1234)
 
 - Drag Desk story, content, media, and confirmation windows by their title bars, resize them from any edge or corner, and use Ctrl+scroll to change text size. Clayrune remembers the size and text zoom for each window type.

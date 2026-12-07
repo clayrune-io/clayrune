@@ -39,6 +39,11 @@ def post(store: TestRunStore, project_id: str, run_id: str) -> bool:
                     or session.get('session_id', owner) != owner
                     or session.get('incognito') or session.get('_codex_unattended_sandbox')):
                 return False
+            if run.enrollment['parent_run_id']:
+                # One card per flow: a suite's units are shown inside their
+                # parent's, not as one chat line each. Still counts as activity.
+                session['last_output_time'] = time.time()
+                return False
             if run.claimed(_CLAIM):
                 return False
             line = f'[test-run:{run_id}]'
