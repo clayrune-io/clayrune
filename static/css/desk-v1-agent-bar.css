@@ -1,8 +1,10 @@
 .desk-v1-shell:has(> .desk-v1-agent-bar) { padding-bottom: 0; }
+.desk-v1-shell:has(> .desk-v1-agent-bar) > .desk-v1-body { position: relative; isolation: isolate; }
 
 .desk-v1-agent-bar {
   --bar-accent: #7254a8;
   --bar-height: max(36px, 2.55em);
+  position: relative;
   flex: 0 0 auto;
   min-width: 0;
   border-top: 1px solid color-mix(in srgb, var(--bar-accent) 65%, var(--border2));
@@ -59,6 +61,7 @@
   white-space: nowrap;
 }
 .desk-v1-agent-bar [data-bar-latest] { flex: 1 1 auto; color: var(--text-dim); }
+.desk-v1-agent-bar [data-bar-change] { flex: none; white-space: nowrap; }
 .desk-v1-agent-bar :is([data-bar-change], [data-bar-pick], [data-bar-read], [data-bar-send], [data-bar-project], [data-bar-message]) {
   border: 1px solid var(--border2);
   border-radius: 8px;
@@ -103,7 +106,8 @@ body { --desk-popup-bottom: max(0px, calc(100dvh - var(--desk-bar-edge, 100dvh))
   overflow: auto;
 }
 body:has(.desk-v1-agent-bar) :is(.desk-v1-rules-overlay, .desk-v1-rules-confirm-overlay, .desk-fe-overlay,
-  .desk-v1-lp-overlay, .desk-v1-lv-overlay, .desk-v1-pv-overlay, .desk-v1-rules-pop-overlay) { bottom: var(--desk-popup-bottom); }
+  .desk-v1-lp-overlay, .desk-v1-lv-overlay, .desk-v1-pv-overlay, .desk-v1-rules-pop-overlay,
+  .image-viewer-overlay:has(> .desk-v1-popup-window)) { bottom: var(--desk-popup-bottom); }
 .desk-fe-overlay, .desk-v1-lp-overlay, .desk-v1-lv-overlay { --desk-overlay-padding: 48px; }
 .desk-v1-pv-overlay { --desk-overlay-padding: 40px; }
 body:has(.desk-v1-agent-bar) .desk-v1-popup-window > .desk-v1-popup-content {
@@ -118,7 +122,7 @@ body:has(.desk-v1-agent-bar) dialog.desk-v1-popup-window::backdrop {
   clip-path: inset(0 0 var(--desk-popup-bottom) 0);
 }
 body:has(.desk-v1-agent-bar) .desk-v1-chat.is-popped {
-  bottom: max(8px, var(--desk-popup-bottom));
+  bottom: calc(var(--desk-popup-bottom) + max(8px, 4vh));
   max-height: max(0px, calc(var(--desk-bar-edge, 100dvh) - 8px));
   min-height: min(240px, max(0px, calc(var(--desk-bar-edge, 100dvh) - 8px)));
 }
@@ -142,9 +146,10 @@ body:has(.desk-v1-agent-bar) .desk-v1-rules-pop {
   .desk-v1-agent-bar-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: .15em; }
   .desk-v1-agent-bar-identity { grid-column: 1; grid-row: 1; }
   .desk-v1-agent-bar-preview, .desk-v1-agent-bar-form { grid-column: 1 / -1; }
-  .desk-v1-agent-bar [data-bar-project] { grid-row: 1; grid-column: 2; }
+  .desk-v1-agent-bar [data-bar-project] { grid-row: 1; grid-column: 2; max-width: min(12em, 41vw); }
   .desk-v1-agent-bar [data-bar-pick] { grid-column: 1 / -1; justify-self: start; }
   .desk-v1-agent-bar [data-bar-message] { font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }
+  body:has(.desk-v1-agent-bar) .desk-v1-chat.is-popped { bottom: calc(var(--desk-popup-bottom) + 8px); }
   .desk-v1-shell .desk-v1-agent-bar [data-bar-latest] { min-height: max(30px, 1.7em); }
   .desk-v1-agent-bar-picker .desk-v1-agentlist {
     left: 8px;
@@ -152,6 +157,10 @@ body:has(.desk-v1-agent-bar) .desk-v1-rules-pop {
     max-height: min(55dvh, calc(var(--desk-bar-edge, 100dvh) - 16px));
   }
   body:has(.desk-v1-agent-bar) dialog.modal-window.desk-v1-popup-window { inset: 0 0 var(--desk-popup-bottom) !important; }
+  body:has(.desk-v1-agent-bar) :is(.desk-fe-overlay, .desk-v1-lp-overlay, .desk-v1-lv-overlay, .desk-v1-pv-overlay) {
+    --desk-overlay-padding: 0px;
+    padding: 0;
+  }
   body:has(.desk-v1-agent-bar) .desk-v1-rules-pop { bottom: var(--desk-popup-bottom); max-height: var(--desk-bar-edge, 100dvh); }
   body:has(.desk-v1-agent-bar) .desk-v1-popup-window > .desk-v1-popup-content:not(.desk-v1-rules-sheet) {
     height: min(var(--mc-app-vh, 100dvh), var(--desk-bar-edge, 100dvh)) !important;
@@ -166,10 +175,4 @@ body:has(.desk-v1-agent-bar) .desk-v1-rules-pop {
     bottom: var(--desk-popup-bottom) !important;
     max-height: min(78dvh, var(--desk-bar-edge, 100dvh)) !important;
   }
-}
-@media (max-width: 699px) {
-  .desk-v1-lp-overlay, .desk-v1-lv-overlay, .desk-v1-pv-overlay { --desk-overlay-padding: 16px; }
-}
-@media (max-width: 600px) {
-  .desk-fe-overlay { --desk-overlay-padding: 0px; }
 }

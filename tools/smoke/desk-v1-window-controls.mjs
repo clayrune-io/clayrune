@@ -137,9 +137,11 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   const edged = await box();
   assert.equal(Math.round(edged.width - before.width), -36, 'edge changes width');
   const corner = await modal.locator('.mc-resize-nw').boundingBox();
+  const maxHeight = await panel.evaluate((el) => parseFloat(getComputedStyle(el).maxHeight));
   await pointerDrag(page, corner.x + corner.width / 2, corner.y + corner.height / 2, 24, -32);
   const resized = await box();
-  assert.deepEqual(sizes(resized), [Math.round(edged.width - 24), Math.round(edged.height + 32)], 'corner changes both dimensions');
+  const expectedHeight = Math.min(edged.height + 32, maxHeight, edged.y + edged.height);
+  assert.deepEqual(sizes(resized), [Math.round(edged.width - 24), Math.round(expectedHeight)], 'corner changes both dimensions within the work area');
 
   const button = await close.boundingBox();
   await pointerDrag(page, button.x + button.width / 2, button.y + button.height / 2, 0, button.height + 8, async () => {
@@ -148,7 +150,10 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   const h = await header.boundingBox();
   await pointerDrag(page, h.x + h.width / 2, h.y + h.height / 2, 35, 28);
   const moved = await box();
-  assert.deepEqual(position(moved), [Math.round(resized.x + 35), Math.round(resized.y + 28)], 'title drag moves the panel');
+  const bar = await page.locator('.desk-v1-agent-bar').boundingBox();
+  const expectedTop = Math.max(0, Math.min(resized.y + 28, bar.y - resized.height));
+  assert.deepEqual(position(moved), [Math.round(resized.x + 35), Math.round(expectedTop)], 'title drag moves the panel within the work area');
+  assert.ok(moved.y + moved.height <= bar.y + 1);
 
   const base = await textSize();
   const body = bodyText[kind] && panel.locator(bodyText[kind]).first();
@@ -195,14 +200,16 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
 
 async function checkPhone(page, kind, modal, panel, header, title) {
   const before = await panel.boundingBox();
+  const bar = await page.locator('.desk-v1-agent-bar').boundingBox();
   assert.equal(Math.round(before.x), 0);
   assert.equal(Math.round(before.width), 390);
   if (approvals.has(kind)) {
-    assert(before.height < 844 && before.y > 0, 'compact bottom sheet');
+    assert(before.height < bar.y && before.y > 0, 'compact bottom sheet');
   } else {
     assert.equal(Math.round(before.y), 0);
-    assert.equal(Math.round(before.height), 844);
+    assert.equal(Math.round(before.height), Math.round(bar.y));
   }
+  assert.ok(before.y + before.height <= bar.y + 1, 'popup ends above the agent bar');
   assert.equal(await modal.locator('.mc-resize-handle:visible').count(), 0, 'no visible handles');
   const h = await header.boundingBox();
   await pointerDrag(page, h.x + h.width / 2, h.y + h.height / 2, 30, -24);
