@@ -11,15 +11,20 @@ is the one project's folder, and <workdir>/roster.json persists the project's
 roster between calls.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO))
 
-work = Path(sys.argv[1])
+work = Path(sys.argv[1]).resolve()
 out = Path(sys.argv[2])
 body = json.loads(sys.stdin.read() or '{}')
+
+# The app binds its state directories at import time.
+os.environ['MC_DATA_DIR'] = str(work)
+os.environ['CLAYRUNE_HOME'] = str(work / '.clayrune')
 
 import server  # noqa: E402
 from mc import characters as ch  # noqa: E402
@@ -48,6 +53,8 @@ def _save(pid, data):
 
 cr.load_project = _load
 sr.load_project = _load
+# The roster mutation re-reads the project under the write lock.
+pr.load_project = _load
 pr.save_project = _save
 
 server.app.config['TESTING'] = True
