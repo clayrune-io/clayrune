@@ -1,6 +1,6 @@
 // Image coordinates stay in natural pixels. One transform handles every zoom
 // path, including rotation; the screen point under the cursor stays stationary.
-export function imageGestures(stage, image, onChange, navigate) {
+export function imageGestures(stage, image, onChange, navigate, { windowZoom = false } = {}) {
   let width = 0, height = 0, scale = 1, angle = 0, x = 0, y = 0, fitted = true, lastFit = 0;
   let touch = null, mouse = null, lastTap = null;
   const bounds = () => stage.getBoundingClientRect();
@@ -32,6 +32,7 @@ export function imageGestures(stage, image, onChange, navigate) {
   };
   const toggle = (cx, cy) => fitted ? zoom(1, cx, cy) : fit();
   stage.addEventListener('wheel', e => {
+    if (windowZoom && e.ctrlKey) return;
     e.preventDefault();
     zoom(scale * Math.exp(-e.deltaY * (e.deltaMode === 1 ? .035 : .0022)), e.clientX, e.clientY, true);
   }, { passive: false });

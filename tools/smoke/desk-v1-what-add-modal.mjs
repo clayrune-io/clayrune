@@ -86,8 +86,9 @@ try {
       await page.mouse.move(target.x + 24, target.y + 30, { steps: 12 }); await page.mouse.up();
       await page.waitForSelector('dialog[open] [data-what-source="record"]');
       await page.waitForFunction(async (n) => Object.keys((await (await fetch('/__state')).json()).pieces).length === n + 1, n);
-      await page.mouse.click(2, 2);
-      assert.equal(await dialog.count(), 0, 'backdrop closes');
+      if (width > 960) await page.mouse.click(2, 2);
+      else await dialog.locator('[data-what-modal-close]').click();
+      assert.equal(await dialog.count(), 0, width > 960 ? 'backdrop closes' : 'full-screen close button works');
       await page.waitForTimeout(320); // existing drag-end click suppression
       // Keyboard path and all type registries.
       await page.focus('[data-what-type="image"]'); await page.keyboard.press('Enter');

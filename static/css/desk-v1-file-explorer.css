@@ -17,7 +17,7 @@
 .desk-lf-confirm p { width: 100%; font-size: 13px; line-height: 1.5; }
 .desk-lf [role=alert] { color: var(--red-text); width: 100%; }
 .desk-fe-overlay { position: fixed; inset: 0; z-index: 9100; background: rgba(0,0,0,.5); display: grid; place-items: center; padding: 24px; }
-.desk-fe { width: min(1060px, 100%); height: min(850px, 88dvh); min-height: 0; display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 14px; overflow: hidden; box-shadow: 0 20px 80px #0004; font-size: 13px; }
+.desk-fe { width: min(1060px, calc(100vw - 48px)); height: min(850px, 88dvh); display: flex; flex-direction: column; background: var(--surface); color: var(--text); border: 1px solid var(--border2); border-radius: 14px; overflow: hidden; box-shadow: 0 20px 80px #0004; font-size: 13px; }
 .desk-fe-head { display: flex; justify-content: space-between; align-items: start; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--border2); }
 .desk-fe-head h2 { font-size: 21px; margin: 8px 0 0; overflow-wrap: anywhere; }
 .desk-fe-head .desk-fe-back { border: 0; padding: 0; color: var(--text-faint); font-size: 12px; background: transparent; }

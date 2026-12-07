@@ -34,7 +34,7 @@
 
 /* Modal (large) */
 .desk-v1-pv-overlay { position: fixed; inset: 0; z-index: 10000; background: rgba(0, 0, 0, 0.72); display: flex; align-items: center; justify-content: center; padding: 20px; }
-.desk-v1-pv-box { display: flex; flex-direction: column; width: min(560px, 100%); max-height: 100%; background: var(--surface, #fff); color: var(--text); border-radius: 12px; overflow: hidden; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.5); }
+.desk-v1-pv-box { display: flex; flex-direction: column; width: min(560px, calc(100vw - 48px)); max-height: calc(100dvh - 48px); background: var(--surface, #fff); color: var(--text); border-radius: 12px; overflow: hidden; box-shadow: 0 14px 44px rgba(0, 0, 0, 0.5); }
 .desk-v1-pv-bar { display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); }
 .desk-v1-pv-bar-title { flex: 1; min-width: 0; font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .desk-v1-pv-close { min-width: 40px; min-height: 40px; border: none; border-radius: 8px; background: none; color: inherit; font-size: 16px; cursor: pointer; }

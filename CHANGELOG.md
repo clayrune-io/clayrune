@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk pop-up window controls (MC-1234)
+
+- Drag Desk story, content, media, and confirmation windows by their title bars, resize them from any edge or corner, and use Ctrl+scroll to change text size. Clayrune remembers the size and text zoom for each window type.
+- On screens up to 960px wide, these windows fill the screen and confirmation sheets stay docked to the bottom. Pinch the title bar to change text size.
+
 ## [2026-12-07] - One Desk agent per project (MC-1235)
 
 - Choose the Desk agent on a campaign's Brief. The choice applies across the project's campaigns, so the agent named in the Desk is the one who answers and runs campaign tasks. Older campaign picks fill in while the project has no Desk agent.

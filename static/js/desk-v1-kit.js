@@ -679,7 +679,7 @@
     wrap.innerHTML = `
       <div class="desk-v1-rules-scrim" data-confirm-scrim></div>
       <div class="desk-v1-rules-sheet" role="dialog" aria-modal="true" aria-label="${esc(opts.title || '')}">
-        <div class="desk-v1-rules-sheet-title">${esc(opts.title || '')}</div>
+        <div class="desk-v1-rules-sheet-title" data-modal-drag-handle>${esc(opts.title || '')}</div>
         <div class="desk-v1-rules-sheet-body"><p class="desk-v1-rules-confirmtext">${esc(opts.body || '')}</p></div>
         ${opts.note ? `<div class="desk-v1-rules-sheet-note">${esc(opts.note)}</div>` : ''}
         <div class="desk-v1-rules-sheet-actions">
@@ -688,6 +688,7 @@
         </div>
       </div>`;
     document.body.appendChild(wrap);
+    window.DeskV1Window.attach('confirm', wrap.querySelector('.desk-v1-rules-sheet'));
     const onKey = (e) => { if (e.key === 'Escape') { e.stopPropagation(); decline(); } };
     function cleanup() { wrap.remove(); document.removeEventListener('keydown', onKey, true); }
     function decline() { cleanup(); if (opts.onDecline) opts.onDecline(); }

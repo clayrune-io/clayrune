@@ -1880,6 +1880,21 @@ The Desk is the live workspace for campaigns, content and publishing. It is the
 only Desk: the old screen and the **Desk v1** switch in Settings were removed, and
 an old saved `desk_v1: false` is ignored.
 
+### Desk pop-up windows
+
+Drag the title bar to move a window. Drag any edge or corner with a mouse to
+resize it. Hold **Ctrl** and scroll inside the window to change its text zoom.
+Clayrune remembers the window size and text zoom by window type. Titles respond
+to zoom, and some Desk body text keeps a fixed size.
+
+This applies to the expanded story editor, Add a piece, the composer's Add
+media picker, the file explorer, the library picker and its video and image
+viewers, the large post preview, and campaign approval and confirmation
+sheets. On screens up to 960px wide, the windows fill the screen and approval
+and confirmation sheets dock to the bottom. Pinch the title bar to change text
+zoom. The library image viewer also has separate controls for zooming the
+picture.
+
 ### Conversation large view
 
 Desk conversations have **A−** / **A+** text-size buttons and a **large-view**

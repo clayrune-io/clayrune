@@ -63,7 +63,10 @@
       dialog.dataset.whatAddModal = '';
       dialog.setAttribute('aria-labelledby', 'what-add-heading');
       dialog.setAttribute('aria-modal', 'true');
-      document.body.appendChild(dialog);
+      const content = document.createElement('div');
+      dialog.append(content);
+      document.getElementById('modal-layer').appendChild(dialog);
+      window.DeskV1Window.attach('add-piece', content, dialog);
       observer = new MutationObserver(() => { if (!ownerContent?.isConnected) hide(); });
       observer.observe(document.body, { childList: true, subtree: true });
       dialog.addEventListener('cancel', (e) => { e.preventDefault(); dismiss(); });
@@ -93,7 +96,7 @@
     const wasOpen = dialog.open;
     const wasBusy = dialog.dataset.busy === 'true';
     currentKind = kind; closeHandler = onClose; ownerContent = owner.querySelector('[data-what]');
-    dialog.innerHTML = `<header class="desk-v1-what-add-heading"><div><span>Add a piece</span>
+    dialog.firstElementChild.innerHTML = `<header class="desk-v1-what-add-heading" data-modal-drag-handle><div><span>Add a piece</span>
       <h2 id="what-add-heading">${esc(kind[0].toUpperCase() + kind.slice(1))}</h2></div>
       <button type="button" data-what-modal-close aria-label="Close add piece">✕</button></header>${body}`;
     dialog.querySelector('[data-what-modal-close]').onclick = dismiss;

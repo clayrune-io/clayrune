@@ -1,5 +1,5 @@
 /* Native top-layer dialog: campaign source choices remain visible on phones. */
-.desk-v1-what-add-modal {
+.desk-v1-what-add-modal > .desk-v1-popup-content {
   box-sizing: border-box; width: min(660px, calc(100vw - 32px)); max-height: calc(100dvh - 40px);
   margin: auto; padding: 26px; overflow: auto; border: 1px solid var(--border2); border-radius: 18px;
   background: var(--surface); color: var(--text); font-family: inherit; box-shadow: 0 24px 90px #0006;
@@ -28,7 +28,7 @@
 .desk-v1-what-add-modal :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .desk-v1-what-add-modal [disabled] { cursor: wait; opacity: .65; }
 @media (max-width: 600px) {
-  .desk-v1-what-add-modal { padding: 20px; width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }
+  .desk-v1-what-add-modal > .desk-v1-popup-content { padding: 20px; }
   .desk-v1-what-add-modal .desk-v1-what-source { padding: 14px; min-height: 140px; }
   .desk-v1-what-add-modal .desk-v1-what-source-name { font-size: 14px; }
 }
