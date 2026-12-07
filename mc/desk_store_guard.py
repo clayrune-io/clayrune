@@ -22,17 +22,30 @@ Two rules, both here so `desk.py` does not grow another concern:
 
 Reads keep working as empty meanwhile: a corrupt store degrades to "learned
 nothing yet", and nothing is written until a person decides.
+
+* The same holds for ANY failed read, including a passing I/O error that moves
+  nothing (locked file, permissions, the file vanishing mid-read). The empty store
+  such a read hands back is an `UnreadStore`, which can never be written; and while
+  a thread's latest read has failed, it can write no store at all. The next good
+  read clears that. `desk.json` is "not there yet" only when `stat` says exactly
+  that: `Path.exists()` answers False for every OSError on Python 3.14.
 """
 from __future__ import annotations
 
+import functools
 import json
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable, ParamSpec
 
 from mc.core import _log
 
+_P = ParamSpec('_P')
+
 ASIDE_MARKER = '.unreadable-'
 _unmoved: set[Path] = set()     # stores that were unreadable and could not be moved aside
+_last_read = threading.local()  # `.failed`: this thread's latest store read did not succeed
 
 
 class StoreUnreadable(RuntimeError):
@@ -44,6 +57,43 @@ class StoreUnreadable(RuntimeError):
     def __init__(self, message: str, file_name: str = ''):
         super().__init__(message)
         self.file_name = file_name
+
+
+class UnreadStore(dict):
+    """The stand-in a failed read returns: fine to read from, never to write."""
+
+
+def tracks_reads(read: Callable[_P, dict]) -> Callable[_P, dict]:
+    """Wraps the store read so a write after a failed one can be refused. The read
+    counts as failed until it returns something other than an `UnreadStore`, so a
+    raise on any path leaves it failed."""
+    @functools.wraps(read)
+    def tracked(*args: _P.args, **kwargs: _P.kwargs) -> dict:
+        _last_read.failed = True
+        store = read(*args, **kwargs)
+        _last_read.failed = isinstance(store, UnreadStore)
+        return store
+    return tracked
+
+
+def is_present(path: Path) -> bool:
+    """False only when there is no file. Any other `stat` failure raises."""
+    try:
+        path.stat()
+    except FileNotFoundError:
+        return False
+    return True
+
+
+def check_write(path: Path, store: dict) -> None:
+    """Every refusal a writer of `store` can get, the most specific first."""
+    check_writable(path)
+    if isinstance(store, UnreadStore) or getattr(_last_read, 'failed', False):
+        _log(f'[desk] write refused: the last read of {path.name} failed. '
+             f'The file was not touched.', flush=True)
+        raise StoreUnreadable(
+            f'{path.name} could not be read, so nothing was saved; it has not '
+            f'been touched. Try again.', path.name)
 
 
 def _aside_files(path: Path) -> list[Path]:
