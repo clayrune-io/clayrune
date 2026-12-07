@@ -55,21 +55,11 @@ try {
       check(live.ok(), `[${width}] default Desk reads the live workspace`);
       const shell = await page.locator('.desk-v1-shell').innerText();
       check(!shell.includes('Demo data - not your workspace'), `[${width}] default Desk has no demo banner`);
-      await page.evaluate(async () => {
-        await window.openSettings();
-        window.drillSettings('system');
-        const sections = Array.from(document.querySelectorAll('[data-cat="system"] > .settings-section'));
-        const titles = sections.map(s => s.querySelector('.settings-section-title')?.textContent);
-        const index = titles.findIndex(t => t?.trim() === 'Runtime and availability');
-        if (index < 0) throw new Error('Settings has no Runtime and availability section');
-        window.drillSettingsSub(index);
-      });
-      const row = page.locator('[data-cat="system"] .settings-row')
-        .filter({ has: page.getByText('Desk v1', { exact: true }) });
-      await row.waitFor();
-      check(await row.locator('.settings-hint').innerText()
-        === 'Manage campaigns, content and publishing in the live Desk workspace. The legacy Desk stays read-only while this is on.',
-      `[${width}] Settings describes the live workspace and legacy read-only behavior`);
+      await page.evaluate(() => window.openSettings());
+      const settings = page.locator('#settings-body');
+      await settings.locator('.settings-list-row').first().waitFor();
+      const legacyToggle = settings.locator(`.settings-toggle[onclick*="'desk_v1'"]`);
+      check(await legacyToggle.count() === 0, `[${width}] Settings has no legacy Desk toggle`);
       await page.screenshot({ path: fileURLToPath(new URL(`settings-${width}.png`, shots)), animations: 'disabled' });
       check(errors.length === 0, `[${width}] real page opens without uncaught errors: ${errors.join('; ')}`);
     } finally {

@@ -1,6 +1,6 @@
 .desk-v1-composer-media { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--border, #e2d9ce); }
 .desk-v1-cm-heading { display: flex; gap: 12px; align-items: center; justify-content: space-between; }
-.desk-v1-cm-heading h2 { margin: 0; font-size: 16px; }
+.desk-v1-cm-heading h2 { margin: 0; font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }
 .desk-v1-cm-assets { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 16px; }
 .desk-v1-cm-assets .desk-v1-what-thumb { width: 110px; height: 90px; object-fit: cover; }
 .desk-v1-cm-dragging { outline: 3px dashed var(--accent, #c4663c); outline-offset: -4px; }

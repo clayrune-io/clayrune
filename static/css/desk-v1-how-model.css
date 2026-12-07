@@ -6,8 +6,8 @@
 .desk-v1-how-model-select:disabled { opacity: 0.6; }
 .desk-v1-how-model-effort-title { margin-top: 10px; }
 .desk-v1-sb-model { margin: 8px 0; min-width: 0; }
-.desk-v1-how-model-readonly { font-size: 13px; overflow-wrap: anywhere; }
+.desk-v1-how-model-readonly { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); overflow-wrap: anywhere; }
 .desk-thread-engine { color: var(--text-dim); font-weight: 400; }
 @media (max-width: 960px) {
-  .desk-v1-how-model-select { min-height: 44px; font-size: 16px; }   /* 16px: iOS does not zoom the page on focus */
+  .desk-v1-how-model-select { min-height: 44px; font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }   /* 16px: iOS does not zoom the page on focus */
 }

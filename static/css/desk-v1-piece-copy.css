@@ -1,9 +1,9 @@
 .desk-v1-piece-copy { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
-.desk-v1-piece-copy-label { font-size: 12px; font-weight: 600; color: var(--text-dim); }
+.desk-v1-piece-copy-label { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); font-weight: 600; color: var(--text-dim); }
 .desk-v1-piece-copy textarea {
   box-sizing: border-box; width: 100%; min-height: 168px; resize: vertical;
   padding: 12px; border: 1px solid var(--border2); border-radius: 8px;
-  background: var(--surface2); color: var(--text); font: inherit; font-size: 14px; line-height: 1.6;
+  background: var(--surface2); color: var(--text); font: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); line-height: 1.6;
 }
 /* Inside the border: the Desk body scrolls, which clips an outer ring at its left/right edge. */
 .desk-v1-piece-copy textarea:focus { outline: 2px solid var(--accent); outline-offset: -3px; }
@@ -11,7 +11,7 @@
 .desk-v1-piece-copy-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .desk-v1-piece-copy-actions button { flex: 0 0 auto; }
 .desk-v1-piece-copy-actions button:disabled { opacity: 0.5; cursor: default; }
-.desk-v1-piece-copy-help, [data-piece-copy-status] { font-size: 12px; line-height: 1.5; color: var(--text-faint); }
+.desk-v1-piece-copy-help, [data-piece-copy-status] { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); line-height: 1.5; color: var(--text-faint); }
 [data-piece-copy-status] { overflow-wrap: anywhere; }
 [data-piece-copy-status][data-failed] { color: var(--red, #e55b5b); }
 @media (max-width: 960px) {

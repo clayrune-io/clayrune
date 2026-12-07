@@ -1127,6 +1127,7 @@ function applyModalZoom(modal, size) {
   // Set on modal-content for elements that inherit
   const content = modal.__mcPinPosition ? modal.__mcSizeEl : modal.querySelector('.modal-content');
   if (content) {
+    if (window.DeskV1Window?.applyTextZoom(modal, content, size)) return;
     content.style.fontSize = size + 'px';
     // Drive the zoomable agent-chat text via a CSS var too. Streamed/appended
     // agent lines never pass back through this function, and on mobile the
@@ -1148,7 +1149,7 @@ function applyModalZoom(modal, size) {
 }
 
 function modalPreferenceKey(modal) {
-  return modal.dataset.modalPrefKey || modal.dataset.modalId;
+  return modal.dataset.modalZoomKey || modal.dataset.modalPrefKey || modal.dataset.modalId;
 }
 
 function saveAttachedModalSize(modal, content) {

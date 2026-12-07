@@ -10,7 +10,7 @@
   box-sizing: border-box; max-width: 100%; min-height: 44px; padding: 20px 20px; margin: 0;
   background: var(--text); background: color-mix(in srgb, var(--text) 90%, var(--bg));
   color: var(--bg); border: 1px solid var(--border2); border-radius: 6px;
-  font: inherit; font-size: 14px; font-weight: 700; line-height: 18px; text-align: left; white-space: normal;
+  font: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); font-weight: 700; line-height: 18px; text-align: left; white-space: normal;
   cursor: pointer; transition: transform 0.12s ease, box-shadow 0.12s ease;
 }
 /* the plus: drawn from two 2px bars on a 16px box (even size, even stroke: the bars land on whole pixels at 1x, 2x

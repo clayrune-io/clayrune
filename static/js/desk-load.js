@@ -72,7 +72,7 @@
     const max = (typeof window._maxBtnInner === 'function') ? window._maxBtnInner(false) : '&#9633;';
     content.innerHTML = `
       <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:16px 24px 12px 28px">
-        <span style="font-size:16px;font-weight:700;color:var(--text)">The Desk</span>
+        <span style="font-size:calc(var(--desk-zoom-font, 13px) * 16 / 13);font-weight:700;color:var(--text)">The Desk</span>
         <div class="modal-window-controls" style="position:static;display:flex;gap:4px">
           <button class="modal-minimize" onclick="minimizeModal('${MODAL_ID}')" title="Minimize">&#x2015;</button>
           <button class="modal-maximize" onclick="toggleModalMaximize('${MODAL_ID}')" title="Maximize" aria-label="Maximize">${max}</button>

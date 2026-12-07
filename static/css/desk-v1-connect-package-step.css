@@ -7,8 +7,8 @@
 .desk-v1-cfk-cred-col { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .desk-v1-cfk-cred-col .desk-v1-conn-add-field { min-width: 0; }
 .desk-v1-cfk-cred input, .desk-v1-cfk-cred select { width: 100%; box-sizing: border-box; min-width: 0; }
-.desk-v1-cfk-cred-fixed { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.8rem; min-width: 0; overflow-wrap: anywhere; }
-.desk-v1-cfk-cred-fixed strong { font-size: 0.9rem; }
+.desk-v1-cfk-cred-fixed { display: flex; flex-direction: column; gap: 0.25rem; font-size: calc(0.8rem * var(--desk-text-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
+.desk-v1-cfk-cred-fixed strong { font-size: calc(0.9rem * var(--desk-text-scale, 1)); }
 .desk-v1-cfk-cred-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.5rem; }
 [data-pk-creds] .desk-v1-conn-btn { margin-left: 0; }                 /* the shared button pushes itself right; these sit together at the start of the line */
 .desk-v1-cfk-origin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.5rem; min-width: 0; overflow-wrap: anywhere; margin-bottom: 0.5rem; }

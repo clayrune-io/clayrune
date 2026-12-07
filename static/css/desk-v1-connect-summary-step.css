@@ -1,7 +1,7 @@
 /* Desk v1 — Connections: the Connect wizard's Review and Result screens (desk-v1-connect-summary-step.js; MC-1062 ticket 13a). rem sizes so 200% text scales every control; nothing has a fixed height. The frame's own look is desk-v1-connect-wizard.css; the fact rows are .desk-v1-cf-facts in desk-v1-connect-flow.css. */
 .desk-v1-cfw-body [data-sum-facts] { margin: 0 0 0.5rem; min-width: 0; }
 .desk-v1-cfw-body [data-sum-facts] dd { overflow-wrap: anywhere; min-width: 0; }
-.desk-v1-cfsum-risks, .desk-v1-cfsum-steps { margin: 0.5rem 0; padding-left: 1.25rem; font-size: 0.85rem; line-height: 1.5; }
+.desk-v1-cfsum-risks, .desk-v1-cfsum-steps { margin: 0.5rem 0; padding-left: 1.25rem; font-size: calc(0.85rem * var(--desk-text-scale, 1)); line-height: 1.5; }
 .desk-v1-cfsum-risks li, .desk-v1-cfsum-steps li { margin: 0.15rem 0; overflow-wrap: anywhere; }
 .desk-v1-cfsum-banner { margin-bottom: 0.5rem; }
 .desk-v1-cfsum-banner > div { overflow-wrap: anywhere; }

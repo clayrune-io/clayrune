@@ -2,7 +2,7 @@
 .desk-v1-readpages { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin: 8px 0 4px; width: min(420px, 100%); }
 .desk-v1-readpages[hidden] { display: none; }
 .desk-v1-readpages-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; width: 100%; }
-.desk-v1-readpages-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--text); overflow-wrap: anywhere; }
+.desk-v1-readpages-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text); overflow-wrap: anywhere; }
 .desk-v1-readpages-list li button { flex: none; white-space: nowrap; }
 .desk-v1-readpages-add { display: flex; gap: 6px; width: 100%; }
 .desk-v1-readpages-add input { flex: 1; min-width: 0; }

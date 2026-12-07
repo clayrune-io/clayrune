@@ -23,7 +23,9 @@
 @media (max-width: 640px) {
   .desk-v1-map-stops { overflow: visible; }
   .desk-v1-map-stop { flex: 1 1 0; min-width: 0; padding-left: 0; padding-right: 0; }
-  .desk-v1-map-stop-word { font-size: 11px; letter-spacing: -0.01em; }
+  [data-desk-zoom-enlarged] .desk-v1-map-stops { overflow-x: auto; }
+  [data-desk-zoom-enlarged] .desk-v1-map-stop { min-width: min-content; }
+  .desk-v1-map-stop-word { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); letter-spacing: -0.01em; }
 }
 
 /* WT-7 filter chips: one row, never two. A segmented control whose visible pill
@@ -73,7 +75,7 @@
   .desk-v1-cal-fields { grid-template-columns: minmax(0, 1fr); }
   .desk-v1-cal-field-value > span { white-space: normal; overflow: visible; text-overflow: clip; }
   .desk-v1-cal-agenda-item { flex-wrap: wrap; row-gap: 2px; }
-  .desk-v1-cal-agenda-title { flex: 1 1 100%; order: 5; white-space: normal; overflow: visible; text-overflow: clip; font-size: 13px; }
+  .desk-v1-cal-agenda-title { flex: 1 1 100%; order: 5; white-space: normal; overflow: visible; text-overflow: clip; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); }
 }
 
 /* RV-1/2/3 Review on phone: the sticky action bar's -14px side margin was sized
@@ -101,7 +103,7 @@
   .desk-v1-project-engagement-open, .desk-v1-what-filter { min-width: 44px; }
   .desk-v1-shell .btn-secondary, .desk-v1-rules-addbtn { white-space: nowrap; flex: 0 0 auto; min-width: 44px; }
   /* font floors: the 10-10.5px glyph badges / chips the sweep still listed */
-  .desk-v1-camp-tab-badge, .desk-v1-claim-chip, .desk-v1-what-kind { font-size: 11px; }
+  .desk-v1-camp-tab-badge, .desk-v1-claim-chip, .desk-v1-what-kind { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); }
   /* ST-2: the video scene strip's "insert a scene here" gap was revealed only on :hover
      (never on touch) and 22px wide -- always visible, a 44px square on touch screens. */
   .desk-v1-video-insertgap { opacity: 1; width: 44px; margin: 0 -22px; }
@@ -115,7 +117,7 @@
 /* 884 Fold inner: the Where board keeps its desktop two-column shape from 700px,
    but the 10px / 10.5px desktop labels are below the 11px floor on a touch device. */
 @media (max-width: 960px) {
-  .desk-v1-where-msg-kind, .desk-v1-where-pill, .desk-v1-where-plat { font-size: 11px; }
+  .desk-v1-where-msg-kind, .desk-v1-where-pill, .desk-v1-where-plat { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); }
 }
 
 /* Draft delete discoverability (batch 2, Ron from phone): a ⋯ on Draft project
@@ -123,10 +125,10 @@
    state chip. */
 .desk-v1-project-camp-card { position: relative; }
 .desk-v1-project-camp-more { position: absolute; top: 6px; right: 6px; }
-.desk-v1-project-camp-more .desk-v1-camp-card-morebtn { font-size: 20px; padding: 4px 10px; border: 1px solid var(--border2); border-radius: 7px; background: var(--surface); }
+.desk-v1-project-camp-more .desk-v1-camp-card-morebtn { font-size: calc(var(--desk-zoom-font, 13px) * 20 / 13); padding: 4px 10px; border: 1px solid var(--border2); border-radius: 7px; background: var(--surface); }
 .desk-v1-project-camp-card:has(.desk-v1-project-camp-more) .desk-v1-project-camp-top { padding-right: 52px; }
 .desk-v1-map-discard {
-  background: none; border: none; padding: 0 4px; font: inherit; font-size: 12.5px; font-weight: 600;
+  background: none; border: none; padding: 0 4px; font: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600;
   color: var(--text-muted, var(--text-faint)); text-decoration: underline; cursor: pointer; flex: 0 0 auto;
 }
 .desk-v1-map-discard:hover, .desk-v1-map-discard:focus-visible { color: var(--red-text, #c0392b); }
@@ -158,7 +160,7 @@
    above were. */
 .desk-v1-shell .btn-secondary {
   background: var(--surface); border: 1px solid var(--border2); border-radius: 8px;
-  color: var(--text); font-family: inherit; font-size: 13px; font-weight: 600;
+  color: var(--text); font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 600;
   padding: 7px 14px; cursor: pointer;
 }
 .desk-v1-shell .btn-secondary:hover, .desk-v1-shell .btn-secondary:focus-visible { background: var(--surface2); }

@@ -10,19 +10,19 @@
 .desk-v1-conn-tile[aria-pressed="true"] { background: var(--surface2); border-color: var(--text); box-shadow: 0 0 0 1px var(--text); }
 /* Needs a human (re-auth / not connected): visible from the grid without opening anything. */
 .desk-v1-conn-tile[data-conn-state="reauth"], .desk-v1-conn-tile[data-conn-state="readsoff"], .desk-v1-conn-tile[data-conn-state="locked"], .desk-v1-conn-tile[data-conn-state="off"] { border-color: var(--amber-text); border-left-width: 4px; }
-.desk-v1-conn-tile-kind { font-size: 11px; color: var(--text-dim); line-height: 1.2; }
+.desk-v1-conn-tile-kind { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); color: var(--text-dim); line-height: 1.2; }
 /* Add service reads as "add" from its + mark and muted fill, never a dashed border (Ron 2026-10-03: a dotted edge looked broken). The border stays solid in every state; hover/selected come from the rules above. */
 .desk-v1-conn-tile-add { justify-content: center; background: var(--surface2); color: var(--text-dim); }
-.desk-v1-conn-tile-add .desk-v1-conn-tile-mark { background: var(--surface); color: var(--text); border: 1px solid var(--border2); font-size: 16px; }
+.desk-v1-conn-tile-add .desk-v1-conn-tile-mark { background: var(--surface); color: var(--text); border: 1px solid var(--border2); font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }
 .desk-v1-conn-tile-add:hover, .desk-v1-conn-tile-add[aria-pressed="true"] { color: var(--text); }
 .desk-v1-conn-tile-top { display: flex; align-items: center; gap: 8px; min-width: 0; width: 100%; }
 .desk-v1-conn-tile-mark {
   flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 7px;
-  background: var(--text); color: var(--surface); font-size: 13px; font-weight: 700; line-height: 1;
+  background: var(--text); color: var(--surface); font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 700; line-height: 1;
 }
 /* A connection's own mark is .desk-v1-svc-icon (desk-v1-service-icons.css); this box is the Add service tile's + only. */
-.desk-v1-conn-tile-name { min-width: 0; font-size: 13px; font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
-.desk-v1-conn-pill { display: inline-block; max-width: 100%; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; line-height: 1.4; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border2); }
+.desk-v1-conn-tile-name { min-width: 0; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 600; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.desk-v1-conn-pill { display: inline-block; max-width: 100%; padding: 2px 9px; border-radius: 999px; font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); font-weight: 600; line-height: 1.4; background: var(--surface2); color: var(--text-dim); border: 1px solid var(--border2); }
 .desk-v1-conn-pill[data-state="ok"] { background: var(--green-dim, var(--surface2)); color: var(--green-text, var(--text-dim)); border-color: transparent; }
 .desk-v1-conn-pill[data-state="reauth"], .desk-v1-conn-pill[data-state="readsoff"], .desk-v1-conn-pill[data-state="locked"], .desk-v1-conn-pill[data-state="off"] { background: var(--amber-dim, var(--surface2)); color: var(--amber-text); border-color: transparent; }
 
@@ -31,11 +31,11 @@
 .desk-v1-conn-detail .desk-v1-conn-row { border-bottom: none; padding-right: 36px; }
 .desk-v1-conn-detail-close {
   position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; padding: 0; border-radius: 8px; cursor: pointer;
-  background: var(--surface2); border: 1px solid var(--border2); color: var(--text); font-size: 13px; font-family: inherit;
+  background: var(--surface2); border: 1px solid var(--border2); color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-family: inherit;
 }
 .desk-v1-conn-add { margin-top: 16px; }
 /* One field of an Add service form: its label over a full-width input (the pair used to sit inline as a short box, the search field clipping its own placeholder). Shared by the Add service flow, the connect-by-name flow and the provider Details fields. */
-.desk-v1-conn-add-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--text-dim); min-width: 0; }
+.desk-v1-conn-add-field { display: flex; flex-direction: column; gap: 4px; font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); color: var(--text-dim); min-width: 0; }
 .desk-v1-conn-add-field input[type="text"], .desk-v1-conn-add-field input[type="password"], .desk-v1-conn-add-field input:not([type]), .desk-v1-conn-add-field select { width: 100%; box-sizing: border-box; }
 
 /* Add service: one searchable list, then the chosen form. */
@@ -46,10 +46,10 @@
   color: var(--text); background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; cursor: pointer;
 }
 .desk-v1-add-item:hover, .desk-v1-add-item:focus-visible { border-color: var(--text); outline: none; }
-.desk-v1-add-item-name { font-size: 13px; font-weight: 600; }
-.desk-v1-add-item-kind { font-size: 11.5px; color: var(--text-dim); }
+.desk-v1-add-item-name { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 600; }
+.desk-v1-add-item-kind { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-dim); }
 .desk-v1-add-item-other { border-style: dashed; }
-.desk-v1-svc-line { margin-top: 8px; font-size: 12.5px; overflow-wrap: anywhere; }
+.desk-v1-svc-line { margin-top: 8px; font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); overflow-wrap: anywhere; }
 .desk-v1-svc-edit { margin-top: 10px; }
 
 @media (max-width: 640px) {

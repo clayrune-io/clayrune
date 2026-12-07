@@ -68,6 +68,11 @@ const cases = [
   }],
 ];
 const approvals = new Set(['start-campaign', 'widening-confirm', 'confirm']);
+const bodyText = {
+  'add-piece': '.desk-v1-what-source-hint',
+  'composer-media': '[data-cm-tab]',
+  'confirm': '.desk-v1-rules-confirmtext',
+};
 
 async function boot(browser, width, live) {
   const context = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 950 }, hasTouch: width === 390 });
@@ -146,6 +151,11 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   assert.deepEqual(position(moved), [Math.round(resized.x + 35), Math.round(resized.y + 28)], 'title drag moves the panel');
 
   const base = await textSize();
+  const body = bodyText[kind] && panel.locator(bodyText[kind]).first();
+  const sizeOf = locator => locator.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  const bodyBase = body && await sizeOf(body);
+  const preview = kind === 'post-preview' && panel.locator('.desk-v1-pv-card').first();
+  const previewBase = preview && await sizeOf(preview);
   const zoom = async (delta, direction, count = 1) => {
     await title.hover();
     await page.keyboard.down('Control');
@@ -166,6 +176,8 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   await zoom(120, 'back');
   await zoom(-120, 'up', 3);
   const zoomed = await textSize();
+  if (body) assert(Math.abs(await sizeOf(body) - bodyBase * zoomed / base) < 0.05, 'body text follows the popup zoom');
+  if (preview) assert.equal(await sizeOf(preview), previewBase, 'network preview keeps its font size');
   if (['story', 'file-explorer', 'post-preview'].includes(kind)) {
     await page.screenshot({ path: resolve(shots, `${kind}-1440.png`) });
   }

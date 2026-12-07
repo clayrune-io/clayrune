@@ -1884,8 +1884,14 @@ an old saved `desk_v1: false` is ignored.
 
 Drag the title bar to move a window. Drag any edge or corner with a mouse to
 resize it. Hold **Ctrl** and scroll inside the window to change its text zoom.
-Clayrune remembers the window size and text zoom by window type. Titles respond
-to zoom, and some Desk body text keeps a fixed size.
+Clayrune remembers the Desk's text zoom when you close it or reload. The Desk's
+menus follow that zoom. Each pop-up saves its own size and text zoom.
+Title bars, controls and body text all follow the window's zoom. Social post
+preview cards keep the network's text sizes and line breaks, and the controls
+around the cards follow the window zoom.
+Long labels that use an ellipsis stay on one line. Enlarged text can widen the
+Calendar's first column. On phones, Home buttons can flow to another row and
+you can swipe sideways through the campaign steps when the labels need more room.
 
 This applies to the expanded story editor, Add a piece, the composer's Add
 media picker, the file explorer, the library picker and its video and image

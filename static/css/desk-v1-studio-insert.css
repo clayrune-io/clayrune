@@ -1,10 +1,14 @@
 /* A separate boundary lane keeps + targets clear of trim/reorder gestures. */
 .desk-v1-sb-timeline { position: relative; overflow: visible; }
-.desk-v1-insert-lane { position: relative; min-height: 46px; border-top: 1px solid var(--border2); }
+.desk-v1-insert-lane {
+  --insert-target-height: max(44px, calc(var(--desk-zoom-font, 13px) * 29 / 13));
+  --insert-row-height: calc(var(--insert-target-height) + 2px);
+  position: relative; min-height: var(--insert-row-height); border-top: 1px solid var(--border2);
+}
 .desk-v1-insert-gap {
-  position: absolute; box-sizing: border-box; width: 44px; height: 44px; padding: 0;
+  position: absolute; box-sizing: border-box; width: 44px; height: var(--insert-target-height); padding: 0;
   display: grid; place-items: center; border: 0; border-radius: 6px;
-  color: var(--text-dim); background: transparent; font: inherit; font-size: 24px; cursor: pointer;
+  color: var(--text-dim); background: transparent; font: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 24 / 13); line-height: 1; cursor: pointer;
 }
 .desk-v1-insert-gap::before { content: ''; position: absolute; top: 0; height: 5px; border-left: 1px solid var(--border2); }
 .desk-v1-insert-gap:hover, .desk-v1-insert-gap:focus-visible, .desk-v1-insert-active {

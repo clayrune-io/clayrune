@@ -1,9 +1,9 @@
 [data-scene-render-controls] { padding: 6px 0; flex-wrap: wrap; }
 [data-scene-render-controls] label { display: inline-flex; gap: 5px; align-items: center; min-height: 32px; }
 [data-scene-render-toolbar] { padding: 8px 0; }
-[data-scene-render-note] { font-size: 12px; padding-top: 4px; }
+[data-scene-render-note] { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); padding-top: 4px; }
 .desk-v1-video-scene [data-scene-render-controls] { flex-direction: column; align-items: stretch; padding: 2px; }
-.desk-v1-video-scene [data-scene-render-controls] button { font-size: 11px; padding: 4px; white-space: normal; min-width: 0; }
+.desk-v1-video-scene [data-scene-render-controls] button { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); padding: 4px; white-space: normal; min-width: 0; }
 /* Studio scene row (.desk-v1-sb-scene): the render controls take their OWN full-width row at the bottom of the
    card, under the title and the Edit / picture buttons, so nothing is squeezed against them (Ron 2026-10-29: the
    Render button ran out of the card under the undo/bin column and the title wrapped a word per line).

@@ -129,7 +129,7 @@ const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the
 // rest of the page running.
-const CORE = ['desk-v1-store', 'desk-v1-kit', 'desk-v1-shell', 'desk-v1-home'];
+const CORE = ['desk-v1-store', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-shell', 'desk-v1-home'];
 
 function _param(key) {
   try { return new URL(import.meta.url).searchParams.get(key) || ''; } catch (_) { return ''; }
