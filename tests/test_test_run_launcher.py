@@ -35,6 +35,14 @@ class Quiet(WSGIRequestHandler):
         pass
 
 
+def exited(proc):
+    """A registered command is over. It may vanish between the two psutil calls."""
+    try:
+        return not proc.is_running() or proc.status() == psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return True
+
+
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     routes.close()
@@ -53,6 +61,7 @@ def api(tmp_path, monkeypatch):
     app = Flask(__name__)
     app.register_blueprint(routes.bp)
     seen, registered, waits = [], [], []
+    units, labels = [], {}  # one registration per unit, in order; run_id -> label
     controls = dict(config=True, refuse_submit=False, refuse_finalize=False, stall=0,
                     incognito=False, sandboxed=False)
 
@@ -64,14 +73,24 @@ def api(tmp_path, monkeypatch):
             # recording this fixture request must leave that stream intact.
             request.stream = io.BytesIO(request.get_data())
             if request.path.endswith('/finalize'):
-                # Every spawned command PID is already gone or exited by this
-                # point. Use create_time-bound observations, not PID text in logs.
-                waits.append(all(not p.is_running() or p.status() == psutil.STATUS_ZOMBIE
-                                 for p in registered))
+                # The commands THIS run covers are over: its own unit's, or all of
+                # them for the parent. Telemetry is queued, so a later unit may
+                # already be running when an earlier unit's finalize arrives.
+                # Use create_time-bound observations, not PID text in logs.
+                label = labels[request.path.split('/')[-2]]
+                last = label.rsplit(' ', 1)[-1]
+                covered = units[int(last) - 1:int(last)] if last.isdigit() else units
+                waits.append(all(p is None or exited(p) for p in covered))
         if request.path.endswith('/submit') and controls['refuse_submit']:
             return jsonify(error='do not echo me'), 500
         if request.path.endswith('/finalize') and controls['refuse_finalize']:
             return jsonify(error='do not echo me'), 503
+
+    @app.after_request
+    def remember_label(response):
+        if request.path.endswith('/enroll') and response.status_code == 201:
+            labels[response.get_json()['run']['run_id']] = request.get_json()['metadata']['display_label']
+        return response
 
     @app.get('/api/config')
     def config():
@@ -83,8 +102,9 @@ def api(tmp_path, monkeypatch):
         pid = request.get_json()['pid']
         try:
             registered.append(psutil.Process(pid))
+            units.append(registered[-1])
         except psutil.NoSuchProcess:
-            pass  # A fast fixture may finish before registration, as in production.
+            units.append(None)  # A fast fixture may finish before registration, as in production.
         return jsonify(ok=True)
 
     server = make_server('127.0.0.1', 0, app, threaded=True, request_handler=Quiet)
@@ -196,6 +216,23 @@ def test_manifest_order_fail_fast_or_continue_first_nonzero(api, stop, expected_
               for e in body['events'] if e['type'] == 'run_finished'][-1]
     assert finish['payload']['not_run'] == 4 - expected_units
     assert all(c['completed'] == 1 for c in children)
+
+
+def test_late_finalize_of_an_earlier_unit_while_the_next_one_runs(api):
+    api.controls['stall'] = 1.0  # holds the telemetry worker while the units run on
+    path = api.tmp / 'late.json'
+    path.write_text(json.dumps({'schema': 1, 'stop_on_failure': True, 'units': [
+        {'argv': [sys.executable, '-c', 'pass']},
+        {'argv': [sys.executable, '-c', 'import time; time.sleep(3)']}]}), encoding='utf-8')
+    done = invoke(api, '--manifest', str(path))
+    assert done.returncode == 0 and done.stderr == b'', done.stderr.decode()
+    family(api, 2)
+
+
+def test_process_gone_between_liveness_and_status_counts_as_exited():
+    def vanished():
+        raise psutil.NoSuchProcess(1)
+    assert exited(SimpleNamespace(is_running=lambda: True, status=vanished))
 
 
 def test_manifest_scoped_environment_removal_and_cwd(api, monkeypatch):
