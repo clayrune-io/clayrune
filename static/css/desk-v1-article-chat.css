@@ -2,10 +2,10 @@
 .desk-v1-sa-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
 .desk-v1-sa-workspace > div, .desk-v1-sa-agent { min-width: 0; }
 .desk-v1-sa-workspace .desk-v1-writer { grid-template-columns: minmax(0, 1fr); }
-.desk-v1-article-default-name { font-size: 13px; font-weight: 600; }
+.desk-v1-article-default-name { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 600; }
 .desk-v1-sa-agent .desk-thread-head { flex-wrap: wrap; }
 .desk-v1-sa-agent .desk-v1-posy-scope { white-space: normal; overflow-wrap: anywhere; text-align: left; cursor: default; opacity: 1; }
-.desk-v1-article-chat-status { font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; }
+.desk-v1-article-chat-status { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); overflow-wrap: anywhere; }
 .desk-v1-article-proposal { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border2); }
 .desk-v1-article-proposal details { margin: 8px 0; }
 .desk-v1-article-proposal summary { cursor: pointer; }

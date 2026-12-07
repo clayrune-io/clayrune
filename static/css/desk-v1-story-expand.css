@@ -1,4 +1,4 @@
-.desk-v1-story-expand { margin-left: auto; font-size: 12px; }
+.desk-v1-story-expand { margin-left: auto; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
 .desk-v1-story-dialog > .desk-v1-popup-content {
   width: min(1100px, calc(100vw - 48px)); height: calc(100dvh - 64px);
   max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px);

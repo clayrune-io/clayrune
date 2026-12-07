@@ -4,8 +4,8 @@
 
 /* Glyph + word together (A15: status must read in greyscale — color is a
    second signal here, never the only one). */
-.desk-v1-state-label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-dim); }
-.desk-v1-state-glyph { font-size: 12px; line-height: 1; }
+.desk-v1-state-label { display: inline-flex; align-items: center; gap: 4px; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); }
+.desk-v1-state-glyph { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); line-height: 1; }
 .desk-v1-state-word { font-weight: 600; }
 .desk-v1-state-label[data-state="blocked"] .desk-v1-state-glyph,
 .desk-v1-state-label[data-state="failed"] .desk-v1-state-glyph { color: var(--red-text); }
@@ -19,7 +19,7 @@
    desk-v1-kit.js's channelBadge() comment on why the default stays quiet. */
 .desk-v1-channel-badge {
   display: inline-flex; align-items: center; gap: 4px;
-  padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+  padding: 3px 9px; border-radius: 999px; font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); font-weight: 600;
   background: var(--surface3); border: 1px solid var(--border2); color: var(--text);
 }
 .desk-v1-channel-badge[data-health="held"] { border-color: var(--amber-text); color: var(--amber-text); }
@@ -38,7 +38,7 @@
 .desk-v1-addto-wrap-right > .desk-v1-addto-menu { left: auto; right: 0; }
 .desk-v1-addto-menu button {
   display: block; width: 100%; text-align: left; background: none; border: none;
-  color: var(--text); font-size: 12px; padding: 7px 9px; border-radius: 5px; cursor: pointer;
+  color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); padding: 7px 9px; border-radius: 5px; cursor: pointer;
   font-family: inherit;
 }
 .desk-v1-addto-menu button:hover,
@@ -66,11 +66,11 @@
   flex: 0 0 32px; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
 }
 .desk-v1-agentlist-face .av { width: 32px; height: 32px; object-fit: contain; }
-.desk-v1-agentlist-plus { font-size: 20px; font-weight: 600; color: var(--accent); }
+.desk-v1-agentlist-plus { font-size: calc(var(--desk-zoom-font, 13px) * 20 / 13); font-weight: 600; color: var(--accent); }
 .desk-v1-agentlist-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.desk-v1-agentlist-name { font-size: 13.5px; font-weight: 600; }
-.desk-v1-agentlist-tag { font-size: 11.5px; font-weight: 500; color: var(--text-dim); }
-.desk-v1-agentlist-role { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-v1-agentlist-name { font-size: calc(var(--desk-zoom-font, 13px) * 13.5 / 13); font-weight: 600; }
+.desk-v1-agentlist-tag { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); font-weight: 500; color: var(--text-dim); }
+.desk-v1-agentlist-role { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desk-v1-agentlist-check { flex: 0 0 auto; color: var(--accent); font-weight: 700; }
 .desk-v1-agentlist-action { border-top: 1px solid var(--border2); border-radius: 0 0 7px 7px; }
 .desk-v1-agentlist-action ~ .desk-v1-agentlist-action { border-top: none; border-radius: 7px; }
@@ -82,7 +82,7 @@
     width: auto !important; max-width: none !important; max-height: 78vh !important; min-width: 0;
     border-radius: 16px 16px 0 0; padding: 6px 8px calc(10px + env(safe-area-inset-bottom, 0px));
   }
-  .desk-v1-agentlist-title { display: block; font-size: 13px; font-weight: 700; color: var(--text); padding: 10px 10px 6px; }
+  .desk-v1-agentlist-title { display: block; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 700; color: var(--text); padding: 10px 10px 6px; }
   .desk-v1-agentlist-row { min-height: 54px; }
   /* The Desk parks its toast at the BOTTOM on a phone (MC-977, above the tab
      bar), which is exactly where this sheet sits, and the toast's z-index
@@ -99,27 +99,27 @@
 .desk-v1-agentpick-btn {
   display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; box-sizing: border-box;
   background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px;
-  color: var(--text); font-family: inherit; font-size: 13.5px; text-align: left; padding: 6px 10px; cursor: pointer;
+  color: var(--text); font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 13.5 / 13); text-align: left; padding: 6px 10px; cursor: pointer;
 }
 .desk-v1-agentpick-btn:hover:not(:disabled), .desk-v1-agentpick-btn:focus-visible { border-color: var(--accent); outline: none; }
 .desk-v1-agentpick-btn:disabled { opacity: 0.6; cursor: default; }
 .desk-v1-agentpick-btn .av { flex: 0 0 auto; width: 28px; height: 28px; object-fit: contain; }
 .desk-v1-agentpick-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
 .desk-v1-agentpick-name { font-weight: 600; }
-.desk-v1-agentpick-role { font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.desk-v1-agentpick-role { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .desk-v1-agentpick-empty { color: var(--text-dim); }
-.desk-v1-agentpick-caret { flex: 0 0 auto; color: var(--text-dim); font-size: 11px; }
+.desk-v1-agentpick-caret { flex: 0 0 auto; color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); }
 
 /* ⓘ popover (§9: explanations behind ⓘ, nothing else on screen for it). */
 .desk-v1-info-btn {
   background: none; border: none; color: var(--text-faint); cursor: pointer;
-  font-size: 14px; line-height: 1; padding: 0 2px; vertical-align: middle;
+  font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); line-height: 1; padding: 0 2px; vertical-align: middle;
 }
 .desk-v1-info-btn:hover { color: var(--accent); }
 .desk-v1-info-popover {
   position: absolute; top: calc(100% + 6px); left: 0; z-index: 20; max-width: 260px;
   background: var(--surface3); border: 1px solid var(--border); border-radius: 8px;
-  padding: 10px 12px; font-size: 12px; color: var(--text-dim); line-height: 1.4;
+  padding: 10px 12px; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); line-height: 1.4;
   box-shadow: 0 6px 20px rgba(0,0,0,0.25);
 }
 
@@ -131,7 +131,7 @@
 }
 .desk-v1-posy-scope {
   margin-left: auto; background: none; border: none; color: var(--text-dim);
-  font-size: 11.5px; cursor: pointer; font-family: inherit; padding: 2px 4px;
+  font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); cursor: pointer; font-family: inherit; padding: 2px 4px;
 }
 .desk-v1-posy-scope:hover { color: var(--accent); }
 .desk-v1-posy-output { min-height: 0; padding: 0; background: transparent; }
@@ -144,8 +144,9 @@
   box-sizing: border-box; min-width: 0; min-height: 62px; max-height: 192px;
   padding: 9px 12px; line-height: 1.5; overflow-y: auto;
 }
+.desk-v1-shell .agent-task-input.desk-v1-posy-input:not(:where(.desk-v1-camp-chat *)) { font-size: var(--desk-zoom-font, 13px); }
 .desk-v1-posy-pickagent {
-  background: none; border: none; padding: 0; font-family: inherit; text-align: left;
+  background: none; border: none; padding: 0; font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); text-align: left;
   cursor: pointer; color: var(--text); text-decoration: underline; text-decoration-color: var(--border2);
   text-underline-offset: 3px;
 }
@@ -160,7 +161,7 @@
 .desk-v1-posy-send-arrow {
   flex: 0 0 auto; width: 30px; height: 30px; border-radius: 50%;
   background: var(--green); color: var(--bg); border: none; cursor: pointer;
-  font-size: 13px; line-height: 1; display: flex; align-items: center; justify-content: center;
+  font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); line-height: 1; display: flex; align-items: center; justify-content: center;
 }
 .desk-v1-posy-send-arrow:hover { background: var(--green-text); }
 

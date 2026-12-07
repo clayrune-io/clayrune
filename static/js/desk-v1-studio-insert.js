@@ -62,9 +62,9 @@
         if (row < 0) row = ends.length;
         ends[row] = left + 44;
         button.style.left = `${left}px`;
-        button.style.top = `${row * 46}px`;
+        button.style.top = `calc(var(--insert-row-height) * ${row})`;
       });
-      lane.style.height = `${ends.length * 46}px`;
+      lane.style.height = `calc(var(--insert-row-height) * ${ends.length})`;
       if (!marker.hidden) marker.style.left = `${boundaries[Number(marker.dataset.index)]}px`;
     }
     layout();

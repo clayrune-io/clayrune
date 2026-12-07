@@ -4,7 +4,7 @@
 .desk-v1-sa-field .desk-v1-sb-edit-input,
 .desk-v1-sa-field .desk-v1-cap-select { width: 100%; box-sizing: border-box; min-height: 36px; }
 .desk-v1-sa-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.desk-v1-sa-status { font-size: 12px; color: var(--text-faint); align-self: center; }
+.desk-v1-sa-status { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-faint); align-self: center; }
 .desk-v1-sa .desk-v1-writer-actions { flex-wrap: wrap; align-items: center; }
 @media (max-width: 600px) {
   .desk-v1-sa-form { max-width: none; }

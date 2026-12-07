@@ -534,7 +534,7 @@
     _clampModalSize(content, 1080);
     content.innerHTML = `
       <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:16px 24px 12px 28px">
-        <span style="font-size:16px;font-weight:700;color:var(--text)">The Desk</span>
+        <span style="font-size:calc(var(--desk-zoom-font, 13px) * 16 / 13);font-weight:700;color:var(--text)">The Desk</span>
         <div class="modal-window-controls" style="position:static;display:flex;gap:4px">
           <button class="desk-v1-undo-btn" id="desk-v1-undo" type="button" data-desk-undo disabled aria-label="Undo" title="Nothing to undo"><span aria-hidden="true">&#8630;</span><span class="desk-v1-undo-text">Undo</span></button>
           <button class="modal-minimize" onclick="minimizeModal('${MODAL_ID}')" title="Minimize">&#x2015;</button>
@@ -548,6 +548,7 @@
         <div class="desk-v1-body" id="desk-v1-body"></div>
       </div>`;
     win.appendChild(content);
+    window.DeskV1Window.restoreDesk(win);
     document.getElementById('modal-layer').appendChild(win);
 
     const z = nextModalZ++;

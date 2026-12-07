@@ -32,15 +32,41 @@ dialog.desk-v1-popup-window > :is(.mc-resize-e, .mc-resize-ne, .mc-resize-se) { 
 .desk-v1-popup-window:has(> .is-maximized, > :fullscreen) > .mc-resize-handle { display: none; }
 .desk-v1-popup-window > .image-viewer { min-width: 380px; min-height: 280px; resize: none; }
 
-/* Titles respond to the shared modal zoom now. Body typography is handled
-   separately as part of the Desk-wide move to relative font sizes. */
-.desk-v1-popup-window :is(.desk-v1-story-title, .desk-v1-lv-title, .desk-v1-pv-bar-title) { font-size: var(--mc-zoom-font, 13px); }
-.desk-v1-popup-window .desk-v1-what-add-heading h2 { font-size: calc(var(--mc-zoom-font, 13px) * 27 / 13); }
-.desk-v1-popup-window .desk-v1-cm-heading h2 { font-size: calc(var(--mc-zoom-font, 13px) * 16 / 13); }
-.desk-v1-popup-window .desk-v1-rules-sheet-title { font-size: calc(var(--mc-zoom-font, 13px) * 17 / 13); }
-.desk-v1-popup-window .desk-fe-head h2 { font-size: calc(var(--mc-zoom-font, 13px) * 21 / 13); }
-.desk-v1-popup-window .desk-v1-lp-title { font-size: calc(var(--mc-zoom-font, 13px) * 15 / 13); }
-.desk-v1-popup-window .iv-title { font-size: calc(var(--mc-zoom-font, 13px) * 12 / 13); }
+/* Each window has its own modal zoom. Menus mounted on body get the Desk's
+   value without changing typography elsewhere in the dashboard. */
+:where([data-modal-id="__desk"] > .modal-content, .desk-v1-popup-content) {
+  font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13);
+}
+body > :where(.desk-v1-agentlist-layer, .desk-v1-pv-pop) {
+  --desk-zoom-font: var(--desk-menu-zoom-font, 13px);
+  --desk-text-scale: var(--desk-menu-text-scale, 1);
+  font-size: calc(var(--desk-zoom-font) * 14 / 13);
+}
+[data-modal-id="__desk"] > .modal-content > .modal-header :is(.modal-close, .modal-maximize, .modal-minimize) {
+  font-size: calc(var(--desk-zoom-font, 13px) * 18 / 13);
+  min-width: max(32px, 1.2em);
+  min-height: max(32px, 1.2em);
+  line-height: 1;
+  transition-property: background-color, color, border-color;
+}
+
+/* Shared dashboard buttons also appear in Desk views and popups. */
+.desk-v1-shell .btn-dispatch, .desk-v1-shell .btn-add,
+:where(.desk-v1-popup-content) :is(.btn-add, .btn-secondary) {
+  font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13);
+}
+
+.desk-v1-popup-window :is(.desk-v1-story-title, .desk-v1-lv-title, .desk-v1-pv-bar-title) { font-size: var(--desk-zoom-font, 13px); }
+.desk-v1-popup-window .desk-v1-what-add-heading h2 { font-size: calc(var(--desk-zoom-font, 13px) * 27 / 13); }
+.desk-v1-popup-window .desk-v1-cm-heading h2 { font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }
+.desk-v1-popup-window .desk-v1-rules-sheet-title { font-size: calc(var(--desk-zoom-font, 13px) * 17 / 13); }
+.desk-v1-popup-window .desk-fe-head h2 { font-size: calc(var(--desk-zoom-font, 13px) * 21 / 13); }
+.desk-v1-popup-window .desk-v1-lp-title { font-size: calc(var(--desk-zoom-font, 13px) * 15 / 13); }
+.desk-v1-popup-window .iv-title { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
+.desk-v1-popup-content.image-viewer { font-size: var(--desk-zoom-font, 13px); }
+.desk-v1-popup-content .iv-info h3 { font-size: calc(var(--desk-zoom-font, 13px) * 15 / 13); }
+.desk-v1-popup-content :is(.iv-statusbar, .iv-info dt) { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); }
+.desk-v1-popup-content .iv-notice { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
 
 @media (max-width: 960px) {
   .modal-window.desk-v1-popup-window {

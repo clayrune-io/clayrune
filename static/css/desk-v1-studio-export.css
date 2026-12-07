@@ -1,4 +1,4 @@
-.desk-v1-sb-export { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); overflow-wrap: anywhere; min-width: 0; }
+.desk-v1-sb-export { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); overflow-wrap: anywhere; min-width: 0; }
 .desk-v1-sb-export:has([data-export-status]:empty) { display: none; }
 .desk-v1-sb-export progress { width: 100px; max-width: 100%; accent-color: var(--accent); }
 .desk-v1-sb-export a { color: var(--accent); padding: 6px 0; }

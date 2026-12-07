@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk text zoom (MC-1234)
+
+- Text zoom now applies to the whole Desk and the body of each Desk pop-up. The Desk remembers its zoom after closing or reloading. Its menus use the same zoom, and each pop-up saves its own.
+- Social post preview cards keep the network's text sizes and line breaks. The controls around them follow the window zoom.
+
 ## [2026-12-07] - Desk pop-up window controls (MC-1234)
 
 - Drag Desk story, content, media, and confirmation windows by their title bars, resize them from any edge or corner, and use Ctrl+scroll to change text size. Clayrune remembers the size and text zoom for each window type.

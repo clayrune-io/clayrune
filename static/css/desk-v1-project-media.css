@@ -2,7 +2,7 @@
 .desk-v1-pm-controls { display: flex; flex-wrap: wrap; gap: 8px; }
 .desk-v1-pm-controls input { flex: 1; min-width: 130px; }
 .desk-v1-pm-controls select { max-width: 100%; }
-.desk-v1-pm-status { font-size: 12px; color: var(--text-dim); min-height: 1em; }
+.desk-v1-pm-status { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); min-height: 1em; }
 .desk-v1-pm-project, .desk-v1-pm-folder { margin: 8px 0; }
 .desk-v1-pm-project > summary, .desk-v1-pm-folder > summary { cursor: pointer; padding: 8px 0; overflow-wrap: anywhere; }
 .desk-v1-pm-folder { margin-left: 12px; }
