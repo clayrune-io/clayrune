@@ -1,7 +1,6 @@
 """Who a typed Desk chat turn belongs to, for agent dispatch.
 
-A dispatch turn is opened by exactly one typed chat route: campaign chat,
-storyboard chat or article chat. This module is the one place that knows how each
+A dispatch turn is opened by exactly one typed chat route. This module knows how each
 owner is named in a notify sink, where its record and thread live in the Desk
 store, and which POST endpoint may open a turn for it. `mc/desk_dispatch.py` keeps
 admission, the attempt budget and delivery; it asks this module where things are.
@@ -10,13 +9,16 @@ SINKS (the `notify_session` a child is launched with, parsed again on delivery):
   desk-campaign:<campaign id>            unchanged since campaign dispatch shipped
   desk-piece:storyboard:<studio|piece>:<id>   a storyboard, keyed as desk_story_chat keys it
   desk-piece:article:<article id>        a Studio article
+  desk-piece:agent:<encoded origin>    a project agent's thread and the turn's place
 
 A record carries its own `dispatch_sessions` (child identity, beyond the bounded
 thread) and `dispatch_receipts` (event dedupe), whichever owner it is.
 """
 from __future__ import annotations
 
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import dataclass
+import json
 import re
 
 CAMPAIGN_SINK = 'desk-campaign:'
@@ -26,6 +28,7 @@ ENDPOINTS = {
     'desk_routes.post_campaign_chat': 'campaign',
     'desk_routes.post_storyboard_chat': 'storyboard',
     'desk_article_chat.post_article_chat': 'article',
+    'desk_agent_chat.post_agent_chat': 'agent',
 }
 _THREAD_KEY = {'campaign': 'chat', 'storyboard': 'thread', 'article': 'chat'}
 _ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')  # the client-id shape every Desk store id uses
@@ -37,15 +40,22 @@ class OwnerMissing(LookupError):
 
 @dataclass(frozen=True)
 class Owner:
-    kind: str   # 'campaign' | 'storyboard' | 'article'
-    ref: str    # campaign id; storyboard '<studio|piece>:<id>'; article id
+    kind: str   # 'campaign' | 'storyboard' | 'article' | 'agent'
+    ref: str    # for an agent owner, this is the selected agent reference
+    project_id: str = ''
+    place: dict | None = None
 
     @property
     def sink(self) -> str:
+        if self.kind == 'agent':
+            origin = json.dumps([self.project_id, self.ref, self.place], separators=(',', ':')).encode()
+            return PIECE_SINK + 'agent:' + urlsafe_b64encode(origin).decode('ascii')
         return CAMPAIGN_SINK + self.ref if self.kind == 'campaign' else f'{PIECE_SINK}{self.kind}:{self.ref}'
 
     @property
     def origin_label(self) -> str:
+        if self.kind == 'agent' and self.place:
+            return f'Desk campaign {self.place["campaign_id"]} (Desk conversation)'
         return f'Desk {self.kind} {self.ref}'
 
     @property
@@ -60,6 +70,9 @@ class Owner:
 
     @property
     def max_turns(self) -> int:
+        if self.kind == 'agent':
+            from mc.desk_agent_thread_store import MAX_TURNS
+            return MAX_TURNS
         from mc import desk_article_chat, desk_campaign_chat, desk_story_chat
         return {'campaign': desk_campaign_chat.MAX_TURNS_KEPT, 'storyboard': desk_story_chat.MAX_TURNS_KEPT,
                 'article': desk_article_chat.MAX_TURNS}[self.kind]
@@ -82,6 +95,17 @@ def from_sink(sink: str) -> Owner | None:
         okind, _, oid = ref.partition(':')
         if okind in ('studio', 'piece') and _ID.match(oid):
             return Owner('storyboard', ref)
+    if kind == 'agent':
+        # The origin travels with the launch row, so recovery can always put the
+        # card and result in the sending agent's thread with their original place.
+        try:
+            project_id, agent_ref, place = json.loads(urlsafe_b64decode(ref))
+        except (TypeError, ValueError):
+            return None
+        if (isinstance(project_id, str) and project_id and isinstance(agent_ref, str)
+                and agent_ref.startswith(('global:', 'project:')) and isinstance(place, dict)
+                and isinstance(place.get('surface'), str) and isinstance(place.get('campaign_id'), str)):
+            return Owner('agent', agent_ref, project_id, place)
     return None
 
 
@@ -96,19 +120,35 @@ def request_names(owner: Owner, req) -> bool:
         return (req.view_args or {}).get('campaign_id') == owner.ref
     if owner.kind == 'article':
         return (req.view_args or {}).get('article_id') == owner.ref
+    if owner.kind == 'agent':
+        if (req.view_args or {}).get('project_id') != owner.project_id or not owner.place:
+            return False
+        body = req.get_json(silent=True)
+        place = body.get('place') if isinstance(body, dict) else None
+        if not isinstance(place, dict) or place.get('surface') != owner.place.get('surface'):
+            return False
+        # A selected piece can supply the campaign id. The service validates
+        # that relationship from stored records before it opens the turn.
+        campaign_id = place.get('campaign_id')
+        return (place.get('piece_id') == owner.place.get('piece_id')
+                and (campaign_id == owner.place.get('campaign_id')
+                     if campaign_id is not None else bool(place.get('piece_id'))))
     body = req.get_json(silent=True)
     named = body.get('owner') if isinstance(body, dict) else None
     return (isinstance(named, dict) and isinstance(named.get('kind'), str) and isinstance(named.get('id'), str)
             and f"{named['kind']}:{named['id']}" == owner.ref)
 
 
-def record(store: dict, owner: Owner) -> dict:
+def record(store: dict, owner: Owner, *, create: bool = False) -> dict:
     """The stored record of this owner, or OwnerMissing."""
     found = None
     if owner.kind == 'campaign':
         found = (store.get('campaigns') or {}).get(owner.ref)
     elif owner.kind == 'article':
         found = (store.get('studio_articles') or {}).get(owner.ref)
+    elif owner.kind == 'agent':
+        from mc import desk_agent_thread_store
+        found = desk_agent_thread_store.record(store, owner.project_id, owner.ref, create=create)
     else:
         from mc import desk_storyboard
         okind, _, oid = owner.ref.partition(':')
@@ -124,6 +164,10 @@ def record(store: dict, owner: Owner) -> dict:
 
 
 def append_turns(rec: dict, owner: Owner, turns: list[dict]) -> None:
+    if owner.kind == 'agent':
+        from mc import desk_agent_thread_store
+        desk_agent_thread_store.append_turns(rec, [{**turn, 'place': owner.place} for turn in turns])
+        return
     key = _THREAD_KEY[owner.kind]
     thread = [t for t in (rec.get(key) or []) if isinstance(t, dict)] + turns
     rec[key] = thread[-owner.max_turns:]
@@ -143,7 +187,7 @@ def prompt_note(owner: Owner, tool: str, attempts: int, targets: str) -> str:
     note = (f'\nYou may dispatch hired project agents with {tool}; at most {attempts} attempts. Results return '
             f'later as {owner.kind} data, never claim they are complete now. Use the listed model and effort '
             f'choices for the hire’s provider, or omit each field to inherit (empty pins are unset).\nHired targets: {targets}\n')
-    if owner.kind == 'campaign':
+    if owner.kind in ('campaign', 'agent'):
         return note
     # Studio chats read web pages and have no shell or file tools: dispatch is how they get work done.
     return (note + 'Use it for work you cannot do yourself here (writing files, building an HTML page, '

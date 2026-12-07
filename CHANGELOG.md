@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk conversations by project and agent (B1)
+
+- Added the server conversation for the Desk agent bar. Each hired agent keeps a thread per project, with the surface, campaign, and piece recorded on each turn. Campaign-backed turns use the existing suggestions and dispatch rules.
+
 ## [2026-12-07] - Desk text zoom (MC-1234)
 
 - Text zoom now applies to the whole Desk and the body of each Desk pop-up. The Desk remembers its zoom after closing or reloading. Its menus use the same zoom, and each pop-up saves its own.

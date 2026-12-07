@@ -296,24 +296,29 @@ def _migrate_store(data: dict) -> dict:
     return data
 
 
-def _read_store() -> dict:
+def _read_store(*, strict: bool = False) -> dict:
+    if strict:
+        _guard.check_writable(STORE_PATH)
     if STORE_PATH is None or not STORE_PATH.exists():
         return _empty_store()
     try:
         data = json.loads(STORE_PATH.read_text(encoding='utf-8'))
     except ValueError as e:
-        # MC-1187 DK7: reads degrade to empty, but the file is MOVED aside and
-        # writers refuse (mc/desk_store_guard.py). It used to stay in place and the
-        # next write replaced it with this empty store.
+        # MC-1187 DK7: keep the bytes and refuse writes until recovery.
         _guard.set_aside(STORE_PATH, f'{type(e).__name__}: {e}')
+        if strict:
+            _guard.check_writable(STORE_PATH)
         return _empty_store()
     except Exception as e:
-        # An I/O error (locked, permissions) is not proof the bytes are bad: read
-        # as empty, leave the file alone.
-        _log(f'[desk] store unreadable, treating as empty: {e}')
+        # An I/O error is not proof the bytes are bad. Leave the file alone.
+        _log(f'[desk] store unreadable: {e}')
+        if strict:
+            raise StoreUnreadable(f'could not read {STORE_PATH.name}', STORE_PATH.name) from e
         return _empty_store()
     if not isinstance(data, dict):
         _guard.set_aside(STORE_PATH, 'not a JSON object')
+        if strict:
+            _guard.check_writable(STORE_PATH)
         return _empty_store()
     data.setdefault('version', STORE_VERSION)
     data.setdefault('voices', {})
@@ -328,7 +333,13 @@ def _read_store() -> dict:
     data.setdefault('engagement', {'items': {}, 'reads': [], 'coverage': {}})
     data.setdefault('pieces', {})
     data.setdefault('accounts', {})
-    return _migrate_store(data)
+    if not strict:
+        return _migrate_store(data)
+    try:
+        return _migrate_store(data)
+    except (AttributeError, KeyError, TypeError, ValueError) as e:
+        _log(f'[desk] store records could not be read: {e}', flush=True)
+        raise StoreUnreadable(f'could not read records in {STORE_PATH.name}', STORE_PATH.name) from e
 
 
 def _write_store(store: dict) -> None:
@@ -1545,6 +1556,16 @@ def set_suggestions(campaign_id: str, body: dict) -> dict | None:
     """M10. Merge the keys present in `body` into the campaign's suggestions
     (an absent key is left as it was; an empty list clears it). Returns the v1
     campaign, or None when it does not exist. Raises ValueError (400)."""
+    with _store_lock:
+        store = _read_store()
+        result = _set_suggestions_in_store(store, campaign_id, body)
+        if result is not None:
+            _write_store(store)
+        return result
+
+
+def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict | None:
+    """Apply suggestions to the caller's store transaction."""
     if not isinstance(body, dict):
         raise ValueError('body must be a JSON object')
     unknown = sorted(k for k in body if k not in SUGGESTION_KEYS)
@@ -1553,89 +1574,86 @@ def set_suggestions(campaign_id: str, body: dict) -> dict | None:
     for k in ('what', 'when', 'where'):
         if k in body and (not isinstance(body[k], list) or len(body[k]) > MAX_SUGGESTED):
             raise ValueError(f'{k} must be a list of at most {MAX_SUGGESTED}')
-    with _store_lock:
-        store = _read_store()
-        camp = store['campaigns'].get(campaign_id)
-        if not camp:
+    camp = store['campaigns'].get(campaign_id)
+    if not camp:
+        return None
+    accounts = store.get('accounts') or {}
+    sugg = dict(camp.get('suggestions') or {})
+
+    def channel(raw, label):
+        if raw is None:
             return None
-        accounts = store.get('accounts') or {}
-        sugg = dict(camp.get('suggestions') or {})
+        if raw not in accounts:
+            raise ValueError(f'{label} names an account that is not in the workspace: {raw!r}')
+        return raw
 
-        def channel(raw, label):
-            if raw is None:
-                return None
-            if raw not in accounts:
-                raise ValueError(f'{label} names an account that is not in the workspace: {raw!r}')
-            return raw
-
-        if 'what' in body:
-            what = []
-            for i, it in enumerate(body['what']):
-                if not isinstance(it, dict):
-                    raise ValueError('each what entry must be an object')
-                what.append({'title': _sugg_text(it.get('title'), f'what[{i}].title', 200),
-                             'channelId': channel(it.get('channel_id', it.get('channelId')), f'what[{i}]'),
-                             'because': _sugg_because(it.get('because'), f'what[{i}]')})
-            sugg['what'] = what
-        slots = None
-        if 'when' in body:
-            slots = []
-            for i, it in enumerate(body['when']):
-                if not isinstance(it, dict):
-                    raise ValueError('each when entry must be an object')
-                try:
-                    _parse_dt(it.get('at'))
-                except (ValueError, AttributeError, TypeError):
-                    raise ValueError(f'when[{i}] needs an ISO 8601 time in `at`')
-                slots.append({'id': _new_id('slot'), 'at': it['at'], 'origin': 'agent', 'state': 'suggested',
-                              'because': _sugg_because(it.get('because'), f'when[{i}]'),
-                              'label': _sugg_text(it.get('label'), f'when[{i}].label', 120, required=False)})
-            sugg['when'] = ({'label': slots[0]['label'] or f"{len(slots)} suggested time{'s' if len(slots) != 1 else ''}",
-                             'slotId': slots[0]['id'], 'because': slots[0]['because']} if slots else None)
-        if 'where' in body:
-            where = []
-            for i, it in enumerate(body['where']):
-                if not isinstance(it, dict):
-                    raise ValueError('each where entry must be an object')
-                cid = channel(it.get('channel_id', it.get('channelId')), f'where[{i}]')
-                if cid is None:
-                    raise ValueError(f'where[{i}] needs a channel_id')
-                where.append({'channelId': cid, 'label': accounts[cid].get('label') or accounts[cid].get('identity'),
-                              'because': _sugg_because(it.get('because'), f'where[{i}]')})
-            sugg['where'] = where[0] if where else None
-        if 'because' in body:
-            sugg['because'] = _sugg_because(body['because'], 'suggestion') or []
-        if 'blocker' in body:
-            b = body['blocker']
-            if b is None:
-                sugg['blocker'] = None
-            else:
-                if not isinstance(b, dict):
-                    raise ValueError('blocker must be an object {id, question, answers[]}')
-                answers = b.get('answers')
-                if not isinstance(answers, list) or not 2 <= len(answers) <= 6:
-                    raise ValueError('a blocker needs 2 to 6 answers to choose from')
-                bid = b.get('id')
-                if not isinstance(bid, str) or not re.match(r'^[A-Za-z0-9_-]{1,80}$', bid):
-                    raise ValueError('a blocker needs an id of 1-80 letters, digits, - or _')
-                clean_answers = []
-                for j, a in enumerate(answers):
-                    if not isinstance(a, dict) or not isinstance(a.get('id'), str):
-                        raise ValueError(f'blocker answer {j} needs an id and a label')
-                    clean_answers.append({'id': a['id'], 'label': _sugg_text(a.get('label'), f'blocker answer {j}', 120)})
-                sugg['blocker'] = {'id': bid, 'question': _sugg_text(b.get('question'), 'blocker question', 400),
-                                   'answers': clean_answers}
-        if slots is not None:
-            # Re-running Suggest replaces the still-suggested agent slots;
-            # the user's own and the accepted ones stay.
-            when = camp.get('when') if isinstance(camp.get('when'), dict) else {}
-            kept = [s for s in (when.get('slots') or []) if not (s.get('origin') == 'agent' and s.get('state') == 'suggested')]
-            camp['when'] = {'slots': kept + [{k: v for k, v in s.items() if k != 'label' and v is not None} for s in slots]}
-        sugg['updated_at'] = now_iso()
-        camp['suggestions'] = sugg
-        camp['updated_at'] = now_iso()
-        _write_store(store)
-        return v1_campaign(camp)
+    if 'what' in body:
+        what = []
+        for i, it in enumerate(body['what']):
+            if not isinstance(it, dict):
+                raise ValueError('each what entry must be an object')
+            what.append({'title': _sugg_text(it.get('title'), f'what[{i}].title', 200),
+                         'channelId': channel(it.get('channel_id', it.get('channelId')), f'what[{i}]'),
+                         'because': _sugg_because(it.get('because'), f'what[{i}]')})
+        sugg['what'] = what
+    slots = None
+    if 'when' in body:
+        slots = []
+        for i, it in enumerate(body['when']):
+            if not isinstance(it, dict):
+                raise ValueError('each when entry must be an object')
+            try:
+                _parse_dt(it.get('at'))
+            except (ValueError, AttributeError, TypeError):
+                raise ValueError(f'when[{i}] needs an ISO 8601 time in `at`')
+            slots.append({'id': _new_id('slot'), 'at': it['at'], 'origin': 'agent', 'state': 'suggested',
+                          'because': _sugg_because(it.get('because'), f'when[{i}]'),
+                          'label': _sugg_text(it.get('label'), f'when[{i}].label', 120, required=False)})
+        sugg['when'] = ({'label': slots[0]['label'] or f"{len(slots)} suggested time{'s' if len(slots) != 1 else ''}",
+                         'slotId': slots[0]['id'], 'because': slots[0]['because']} if slots else None)
+    if 'where' in body:
+        where = []
+        for i, it in enumerate(body['where']):
+            if not isinstance(it, dict):
+                raise ValueError('each where entry must be an object')
+            cid = channel(it.get('channel_id', it.get('channelId')), f'where[{i}]')
+            if cid is None:
+                raise ValueError(f'where[{i}] needs a channel_id')
+            where.append({'channelId': cid, 'label': accounts[cid].get('label') or accounts[cid].get('identity'),
+                          'because': _sugg_because(it.get('because'), f'where[{i}]')})
+        sugg['where'] = where[0] if where else None
+    if 'because' in body:
+        sugg['because'] = _sugg_because(body['because'], 'suggestion') or []
+    if 'blocker' in body:
+        b = body['blocker']
+        if b is None:
+            sugg['blocker'] = None
+        else:
+            if not isinstance(b, dict):
+                raise ValueError('blocker must be an object {id, question, answers[]}')
+            answers = b.get('answers')
+            if not isinstance(answers, list) or not 2 <= len(answers) <= 6:
+                raise ValueError('a blocker needs 2 to 6 answers to choose from')
+            bid = b.get('id')
+            if not isinstance(bid, str) or not re.match(r'^[A-Za-z0-9_-]{1,80}$', bid):
+                raise ValueError('a blocker needs an id of 1-80 letters, digits, - or _')
+            clean_answers = []
+            for j, a in enumerate(answers):
+                if not isinstance(a, dict) or not isinstance(a.get('id'), str):
+                    raise ValueError(f'blocker answer {j} needs an id and a label')
+                clean_answers.append({'id': a['id'], 'label': _sugg_text(a.get('label'), f'blocker answer {j}', 120)})
+            sugg['blocker'] = {'id': bid, 'question': _sugg_text(b.get('question'), 'blocker question', 400),
+                               'answers': clean_answers}
+    if slots is not None:
+        # Re-running Suggest replaces the still-suggested agent slots;
+        # the user's own and the accepted ones stay.
+        when = camp.get('when') if isinstance(camp.get('when'), dict) else {}
+        kept = [s for s in (when.get('slots') or []) if not (s.get('origin') == 'agent' and s.get('state') == 'suggested')]
+        camp['when'] = {'slots': kept + [{k: v for k, v in s.items() if k != 'label' and v is not None} for s in slots]}
+    sugg['updated_at'] = now_iso()
+    camp['suggestions'] = sugg
+    camp['updated_at'] = now_iso()
+    return v1_campaign(camp)
 
 
 # -- human approval snapshot (R1-W S2) -----------------------------------------

@@ -1,0 +1,158 @@
+"""One continuous Desk conversation for the selected, hired project agent."""
+from __future__ import annotations
+
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from functools import partial
+import re
+from typing import Callable, Iterator
+
+from mc import desk, desk_agent_thread_store as threads, desk_chat_reply as reply
+from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story
+from mc.desk_agent_choice import desk_agent_ref
+from mc.desk_pieces import PieceError
+
+SURFACES = frozenset(('home', 'calendar', 'campaign', 'composer', 'piece', 'studio',
+                      'storyboard', 'article', 'connections', 'library'))
+PIECE_SURFACES = frozenset(('campaign', 'composer', 'piece', 'studio', 'storyboard', 'article'))
+CAMPAIGN_SURFACES = PIECE_SURFACES | {'calendar'}
+RECORD_ID = re.compile(r'[A-Za-z0-9_-]{1,80}')
+
+
+def _project(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
+    project = load_project(project_id)
+    if not project:
+        raise PieceError('project not found', 404)
+    return project
+
+
+def _agent(store: dict, project: dict, requested=None) -> tuple[str, dict]:
+    presence = store['presences'].get(project['id']) or {}
+    ref = desk_agent_ref(project, presence=presence)
+    if not ref:
+        raise PieceError(f'no Desk agent picked for {project.get("name") or project["id"]} yet', 409)
+    if requested is not None and requested != ref:
+        raise PieceError('the Desk agent changed; reload the conversation before sending', 409)
+    rec = desk_story._agent(ref, project)
+    if rec is None or ref not in desk_dispatch.roster(project):
+        raise PieceError('the selected Desk agent is no longer hired on this project', 409)
+    return ref, rec
+
+
+def _record_id(raw, key: str) -> str | None:
+    value = raw.get(key)
+    if value is not None and (not isinstance(value, str) or not RECORD_ID.fullmatch(value)):
+        raise PieceError(f'{key} must be a Desk record id', 400)
+    return value
+
+
+def _campaign(store: dict, project_id: str, campaign_id: str) -> dict:
+    camp = store['campaigns'].get(campaign_id)
+    if not camp or camp.get('project_id') != project_id:
+        raise PieceError('campaign not found on this project', 404)
+    return camp
+
+
+def _context_place(store: dict, project_id: str, raw) -> tuple[dict, dict | None, dict | None]:
+    if not isinstance(raw, dict):
+        raise PieceError('place must be an object with a Desk surface', 400)
+    surface = raw.get('surface')
+    if not isinstance(surface, str) or surface not in SURFACES:
+        raise PieceError('place.surface must be a known Desk surface', 400)
+    campaign_id = _record_id(raw, 'campaign_id')
+    piece_id = _record_id(raw, 'piece_id')
+    if campaign_id and surface not in CAMPAIGN_SURFACES:
+        raise PieceError('this surface does not take a campaign_id', 400)
+    if piece_id and surface not in PIECE_SURFACES:
+        raise PieceError('this surface does not take a piece_id', 400)
+    piece = None
+    if piece_id:
+        piece = desk_pieces._find(store, piece_id)
+        parent = piece.get('campaign_id')
+        if campaign_id and parent != campaign_id:
+            raise PieceError('piece not found in this campaign', 404)
+        campaign_id = parent
+        if not parent and piece.get('project_id') != project_id:
+            raise PieceError('piece not found on this project', 404)
+    if surface == 'campaign' and not campaign_id:
+        raise PieceError('campaign_id is required on the campaign surface', 400)
+    camp = _campaign(store, project_id, campaign_id) if campaign_id else None
+    return {'surface': surface, 'campaign_id': campaign_id, 'piece_id': piece_id}, camp, piece
+
+
+def _turns(store: dict, project_id: str, ref: str) -> list[dict]:
+    rec = threads.record(store, project_id, ref)
+    return [reply._turn_out(t) for t in rec['chat']] if rec else []
+
+
+def _read_thread(project_id: str, ref: str) -> list[dict]:
+    with desk._store_lock:
+        return _turns(desk._read_store(strict=True), project_id, ref)
+
+
+def read(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
+    project = _project(project_id, load_project)
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+    ref, rec = _agent(store, project)
+    return {'agent': {'ref': ref, 'name': reply.agent_name(rec)}, 'thread': _turns(store, project_id, ref)}
+
+
+@contextmanager
+def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
+    tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]
+]:
+    # Suggestions and the turn that describes them are one atomically replaced
+    # Desk write. A refusal or a failed save leaves the previous store intact.
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        thread = threads.record(store, project_id, ref, create=True)
+        assert thread is not None
+
+        def save_suggestions(body: dict) -> dict | None:
+            if campaign_id is None:
+                raise PieceError('suggestions require a campaign', 409)
+            camp = _campaign(store, project_id, campaign_id)
+            validated = reply._suggest_body(body, (camp.get('plan') or {}).get('accounts') or [],
+                                            datetime.now(timezone.utc))
+            return desk._set_suggestions_in_store(store, campaign_id, validated)
+
+        yield partial(threads.append_turns, thread), save_suggestions
+        desk._write_store(store)
+
+
+def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> dict:
+    message = reply.message_from(body)
+    if set(body) - {'message', 'place', 'scope', 'agent_ref'}:
+        raise PieceError('send only message, place, scope, and agent_ref', 400)
+    project = _project(project_id, load_project)
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+    ref, rec = _agent(store, project, body.get('agent_ref'))
+    history = _turns(store, project_id, ref)
+    place, camp, piece = _context_place(store, project_id, body.get('place'))
+    scope = body.get('scope')
+    if piece is not None and scope is None:
+        scope = {'kind': 'card', 'id': piece['id'], 'label': reply._clip(piece.get('title'), reply.MAX_SCOPE_LABEL)}
+    owner = None
+    if camp is not None:
+        rows = [p for p in store['pieces'].values() if p.get('campaign_id') == camp['id']]
+        rows.sort(key=lambda p: (p.get('created_at') or '', p['id']))
+        pieces = [desk_pieces.v1_piece(p) for p in rows]
+        scope = reply._scope(scope, {p['id'] for p in pieces})
+        payload = reply.campaign_context(camp, project, pieces, history, message, scope)
+        owner = desk_dispatch_owner.Owner('agent', ref, project_id, place)
+    else:
+        scope = reply._scope(scope, {piece['id']} if piece else set())
+        campaigns = [c for c in store['campaigns'].values() if c.get('project_id') == project_id]
+        campaigns.sort(key=lambda c: c.get('created_at') or '', reverse=True)
+        payload = {
+            'project': project.get('name') or project_id,
+            'campaigns': [{k: c.get(k) for k in ('id', 'title', 'state')} for c in campaigns[:40]],
+            'pieces': reply._piece_rows([desk_pieces.v1_piece(piece)], piece['id']) if piece else [],
+            'conversation': reply.conversation(history), 'message': message,
+        }
+    payload['place'] = place
+    return reply.run_reply(ref, rec, project, camp, payload, scope, owner,
+                           _edit(project_id, ref, place['campaign_id']),
+                           partial(_read_thread, project_id, ref), place=place)
