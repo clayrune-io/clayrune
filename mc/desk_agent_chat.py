@@ -17,7 +17,7 @@ SURFACES = frozenset(('home', 'calendar', 'campaign', 'composer', 'piece', 'stud
 PIECE_SURFACES = frozenset(('campaign', 'composer', 'piece', 'studio', 'storyboard', 'article'))
 CAMPAIGN_SURFACES = PIECE_SURFACES | {'calendar'}
 RECORD_ID = re.compile(r'[A-Za-z0-9_-]{1,80}')
-_answering: set[tuple[str, str]] = set()  # Guarded by desk._store_lock; process-local.
+_answering: set[str] = set()  # Guarded by desk._store_lock; process-local.
 
 
 def _project(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
@@ -131,15 +131,14 @@ def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> d
     with desk._store_lock:
         store = desk._read_store(strict=True)
         ref, rec = _agent(store, project, body.get('agent_ref'))
-        key = (project_id, ref)
-        if key in _answering:
+        if project_id in _answering:
             raise PieceError('The Desk agent is still answering. Try again when the reply arrives.', 409)
-        _answering.add(key)
+        _answering.add(project_id)
     try:
         return _answer(project, ref, rec, store, body, message)
     finally:
         with desk._store_lock:
-            _answering.remove(key)
+            _answering.remove(project_id)
 
 
 def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message: str) -> dict:

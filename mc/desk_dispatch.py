@@ -77,7 +77,7 @@ def _typed_chat_request() -> bool:
 
 
 def chat_caller_refusal() -> str | None:
-    """Evaluate the caller once for both the POST and dispatch admission."""
+    """Share one caller decision between the POST and dispatch admission."""
     key = 'clayrune.desk_chat_caller_refusal'
     if key not in request.environ:
         request.environ[key] = _chat_caller_refusal()
@@ -85,19 +85,26 @@ def chat_caller_refusal() -> str | None:
 
 
 def _chat_caller_refusal() -> str | None:
-    from mc.blueprints import agent_routes
     from mc.unattended import is_unattended_caller
-    try:
-        att = caller_attribution.request_attribution(
-            request, agent_routes.agent_sessions, agent_routes.tracked_processes)
-    except Exception as exc:
-        att = caller_attribution.Attribution(caller_attribution.UNAVAILABLE, detail=repr(exc))
+    att = _lookup_chat_caller()
     if att.status == caller_attribution.UNAVAILABLE:
-        _log(f'[desk] chat caller attribution unavailable: {att.detail}')
-        return 'The Desk could not confirm who sent this message. Try again.'
+        _log(f'[desk] chat caller attribution unavailable on first lookup: {att.detail}')
+        att = _lookup_chat_caller()
+        if att.status == caller_attribution.UNAVAILABLE:
+            _log(f'[desk] chat caller attribution unavailable on retry: {att.detail}')
+            return 'The Desk could not confirm who sent this message. Try again.'
     if att.status != caller_attribution.UNATTRIBUTED or is_unattended_caller():
         return 'Send this message from the Desk. Only a human-typed Desk message can start a turn.'
     return None
+
+
+def _lookup_chat_caller() -> caller_attribution.Attribution:
+    from mc.blueprints import agent_routes
+    try:
+        return caller_attribution.request_attribution(
+            request, agent_routes.agent_sessions, agent_routes.tracked_processes)
+    except Exception as exc:
+        return caller_attribution.Attribution(caller_attribution.UNAVAILABLE, detail=repr(exc))
 
 
 @contextmanager
