@@ -82,7 +82,7 @@ async function boot(browser, width, failCatalog = false) {
   };
   const piece = async () => {
     await page.evaluate(() => window.deskV1Nav('piece', { familyId: 'p-empty', campaignId: 'camp-1' }));
-    await page.waitForSelector('[data-piece-put-on-channel], [data-piece-choose-campaign]');
+    await page.waitForSelector('[data-piece-put-on-channel], [data-piece-back-calendar]');
   };
   return { ctx, page, errors, calls, where, piece, failNextTypes: () => { failTypes = true; }, setSaved: rows => { saved = rows; }, failNextSaved: () => { failSaved=true; }, setCoverage: rows => { coverage=rows; } };
 }
@@ -149,9 +149,9 @@ try {
     }
     await page.evaluate(() => { const p = window.DeskV1Store.state().families.find(f => f.id === 'p-empty'); p.campaignId = null; p.kind = 'post'; });
     await piece();
-    assert.match(await page.locator('[data-piece-section="versions"]').innerText(), /not in a campaign yet/);
+    assert.match(await page.locator('[data-piece-section="versions"]').innerText(), /No destinations yet\s+Back to calendar/);
     await page.screenshot({ path: resolve(root, `_scratch/copy-no-campaign-${width}.png`) });
-    await page.locator('[data-piece-choose-campaign]').click();
+    await page.locator('[data-piece-back-calendar]').click();
     await page.waitForSelector('.desk-v1-calendar-home');
     assert.deepEqual(errors.filter(e => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e)), []);
     await ctx.close();

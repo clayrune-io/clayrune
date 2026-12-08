@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Write your first Desk post from the calendar
+
+- An empty calendar offers **+ Connect**. Finish connecting an account and choose **Done** to return to the calendar with the account selected. **+ New post** then opens today's composer with the campaign field optional.
+- The calendar and Desk agent show the next step until you have a post or a held time.
+
 ## [2026-12-08] - Plan posts from the Desk calendar
 
 - Suggested posts appear on their day or in **Unscheduled**. Accept one into a draft, dismiss it, or accept all suggestions in view. Ask for posts, times or account advice from the calendar rail.

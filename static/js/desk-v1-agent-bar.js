@@ -59,6 +59,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
           <button type="button" data-bar-change aria-label="Change Desk agent" aria-haspopup="listbox" aria-expanded="false" hidden>Change</button>
         </div>
         <div class="desk-v1-agent-bar-preview">
+          <p data-bar-first-guidance aria-live="polite" hidden></p>
           <button type="button" data-bar-latest aria-haspopup="dialog" aria-expanded="false" aria-live="polite"></button>
           <button type="button" data-bar-read hidden>Retry</button>
         </div>
@@ -197,6 +198,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
 
     function sync(entries) {
       stack = entries;
+      if (entries.at(-1).route !== 'home' || store().gate()) firstRun();
       window.DeskV1PostTextEdit.enter(entries.at(-1));
       const projects = store().state().projects;
       const scope = placeFor(entries).projectId;
@@ -447,7 +449,14 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       node.hidden = !node.textContent;
     }
 
-    current = { sync, open, request, guidance, agentFor, projectId: () => project?.id, dispose() {
+    function firstRun(line) {
+      const node = el('first-guidance');
+      if (node.textContent !== (line || '')) node.textContent = line || '';
+      node.hidden = !line;
+      el('latest').hidden = !!line;
+    }
+
+    current = { sync, open, request, guidance, firstRun, agentFor, projectId: () => project?.id, dispose() {
       closed = true;
       window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
@@ -467,6 +476,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
   }
 
   window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack),
+    firstRun: (line) => current?.firstRun(line),
     guidance: (id, line) => current?.guidance(id, line), agentName: (projectId) => current?.agentFor(projectId)?.name,
     request: (...args) => current?.request(...args),
     openDraft: (button, context) => current?.open(button, context),

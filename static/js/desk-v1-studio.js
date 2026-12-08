@@ -1534,7 +1534,7 @@
       const use = el.querySelector('[data-sc-use]');
       use.onclick = () => {
         const camps = _campaignsToUse();
-        if (!camps.length) { DeskV1Kit.toast('Start a campaign first, then use this in one.'); return; }
+        if (!camps.length) { DeskV1Kit.toast('Open a post from the calendar and choose this file from its Media library.'); return; }
         DeskV1Kit.addToMenu(use, camps.map((c) => ({ id: c.id, label: _campTitle(c) })), async (campId) => {
           if (typeof window.deskV1WhatUseLibraryItem !== 'function') return;
           if (await window.deskV1WhatUseLibraryItem(campId, it)) window.deskV1GotoCampaignPanel('what', { campaignId: campId });

@@ -432,7 +432,7 @@
     const camps = _campaigns().filter((c) => c.projectId === projectId && c.state !== 'archived');
     host.innerHTML = camps.length
       ? camps.map(_campCardHTML).join('')
-      : '<div class="desk-v1-home-empty">No campaigns yet in this project — use ＋ New campaign to start one.</div>';
+      : '<div class="desk-v1-home-empty">No campaign labels in this project.</div>';
     host.querySelectorAll('.desk-v1-project-camp-card').forEach((cardEl) => {
       const campaignId = cardEl.dataset.campaignId;
       const go = () => deskV1Nav('campaign', { campaignId, projectId });
