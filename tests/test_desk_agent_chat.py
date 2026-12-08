@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from flask import Flask
 import pytest
 
-from mc import caller_attribution, desk, desk_agent_chat, desk_dispatch, desk_dispatch_owner, desk_story, state
+from mc import caller_attribution, desk, desk_agent_chat, desk_dispatch, desk_dispatch_owner, desk_story, desk_turn_guard, state
 from mc.blueprints import agent_routes, desk_agent_chat_routes, desk_routes, desk_store_unreadable_routes
 from tests.test_caller_attribution import (
     CHAIN, CURL_PID, OWN_PID, PEER, PEER_PORT, SERVER_PORT, SESSION_PID, FakePsutil, _conn,
@@ -314,15 +314,60 @@ def test_same_project_refuses_overlap_after_agent_switch_and_reopens_after_reply
             assert stale.status_code == 409 and stale.get_json() == refused.get_json()
             desk.upsert_presence('alpha', {'desk_agent': 'global:dave'})
             # A fresh server loads the same store with a fresh in-memory guard.
-            restarted = runpy.run_path(desk_agent_chat.__file__)
+            restarted = runpy.run_path(desk_turn_guard.__file__)
             assert restarted['_answering'] == set()
-            assert 'alpha' in desk_agent_chat._answering
+            assert 'alpha' in desk_turn_guard._answering
         finally:
             release.set()
         assert first.result(timeout=10).status_code == 200
     assert _send(client, 'Next').status_code == 200
     assert seen == ['First', 'Other project', 'Next']
     assert [turn['text'] for turn in _thread(client)] == ['First', 'Answer', 'Next', 'Answer']
+
+
+@pytest.mark.parametrize('first_url', [URL, CAMPAIGN_URL], ids=['desk-first', 'campaign-first'])
+def test_campaign_chat_and_desk_conversation_share_the_project_turn(rig, monkeypatch, first_url):
+    """Both replace a campaign's suggestion list, so they cannot run at once."""
+    client = rig[0]
+    entered, release = Event(), Event()
+    seen = []
+
+    def model(_provider, **kwargs):
+        message = json.loads(kwargs['stdin_text'])['message']
+        seen.append(message)
+        if message == 'First':
+            entered.set()
+            assert release.wait(10)
+        return _reply('Answer')
+
+    def say(sender, url, message):
+        if url == CAMPAIGN_URL:
+            return sender.post(url, json={'message': message}, headers=DASHBOARD_POST)
+        return _send(sender, message, url=url)
+
+    monkeypatch.setattr(desk_story, '_call_model', model)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        first = workers.submit(say, _app().test_client(), first_url, 'First')
+        try:
+            assert entered.wait(10)
+            for url in (URL, CAMPAIGN_URL):
+                refused = say(client, url, 'Overlapping')
+                assert refused.status_code == 409
+                assert refused.get_json() == {'error': desk_turn_guard.BUSY}
+        finally:
+            release.set()
+        assert first.result(timeout=10).status_code == 200
+    for url in (URL, CAMPAIGN_URL):
+        assert say(client, url, 'Next').status_code == 200
+    assert seen == ['First', 'Next', 'Next']
+
+
+def test_a_failed_campaign_turn_releases_the_project(rig):
+    client, _, answer, _ = rig
+    answer['text'] = RuntimeError('engine down')
+    assert client.post(CAMPAIGN_URL, json={'message': 'Hello'}, headers=DASHBOARD_POST).status_code == 502
+    answer['text'] = _reply('Back')
+    assert client.post(CAMPAIGN_URL, json={'message': 'Again'}, headers=DASHBOARD_POST).status_code == 200
 
 
 def test_refused_turn_releases_the_agent(rig):

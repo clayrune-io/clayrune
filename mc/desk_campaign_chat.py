@@ -56,6 +56,7 @@ from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_pieces as _pieces
 from mc import desk_story as _story
+from mc import desk_turn_guard as _guard
 from mc.desk_agent_choice import desk_agent_ref as _agent_ref
 
 PieceError = _pieces.PieceError
@@ -92,15 +93,25 @@ def _append(campaign_id: str, turns: list[dict]) -> None:
 
 def chat(campaign_id: str, body, load_project: Callable[[str], Optional[dict]]) -> dict:
     """Run one turn. Raises PieceError (400 bad request, 404 unknown campaign or
-    agent, 409 no project / no agent picked, 502 the model failed or answered
-    something unusable)."""
+    agent, 409 no project / no agent picked / a turn already running on the
+    project, 502 the model failed or answered something unusable)."""
     message = _reply.message_from(body)
     with _desk._store_lock:   # fail before the model is paid for
-        camp = json.loads(json.dumps(_campaign(_desk._read_store(), campaign_id)))
-    pid = camp.get('project_id')
+        pid = _campaign(_desk._read_store(), campaign_id).get('project_id')
     project = load_project(pid) if isinstance(pid, str) and pid else None
-    if project is None:
+    if project is None or not isinstance(pid, str):
         raise PieceError('pick a project for this campaign first: the agent works inside one', 409)
+    with _guard.project_turn(pid):
+        return _answer(campaign_id, body, message, project)
+
+
+def _answer(campaign_id: str, body, message: str, project: dict) -> dict:
+    # Read inside the turn guard: the suggestions the agent sees are the ones
+    # its reply will replace.
+    with _desk._store_lock:
+        camp = json.loads(json.dumps(_campaign(_desk._read_store(), campaign_id)))
+    if camp.get('project_id') != project['id']:
+        raise PieceError('the campaign project changed; send a new message', 409)
     ref = _agent_ref(project, camp)
     if not ref:
         raise PieceError(f'no agent picked for {project.get("name") or project.get("id")} yet: pick who plans for this campaign', 409)
