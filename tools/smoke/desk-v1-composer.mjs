@@ -149,20 +149,32 @@ try {
     await page.click(`[data-composer-time-save="${v.id}"]`);
     await page.waitForFunction(() => document.querySelector('[data-composer-time-status]').textContent.includes('injected refusal'));
     assert.equal(v.publishAt, firstTime, 'schedule refusal rolls back the calendar field');
-    await page.evaluate((vid) => {
+    // An approved post moved to another day keeps its approval: no prompt, and
+    // only the time is sent. Both times are ahead of now, as the server requires.
+    const ahead = (days) => new Date(Date.now() + days * 86400000).toISOString().slice(0, 10) + 'T10:15';
+    const setTime = async (value) => {
+      await page.fill(`[data-composer-time="${v.id}"]`, value);
+      await page.evaluate(() => { document.querySelector('[data-composer-time-status]').textContent = ''; });
+      await page.click(`[data-composer-time-save="${v.id}"]`);
+      await page.waitForFunction(() => document.querySelector('[data-composer-time-status]').textContent === 'Time saved');
+    };
+    await setTime(ahead(20));
+    const approve = ([vid, state, approved]) => {
       const fam = window.DeskV1Store.state().families.find((f) => f.versions.some((v) => v.id === vid));
-      const v = fam.versions.find((v) => v.id === vid);
-      v.state = 'scheduled'; v.approved = { at: v.publishAt }; // exercise the existing calendar confirmation
-    }, v.id);
-    page.once('dialog', (dialog) => dialog.dismiss());
-    await page.fill(`[data-composer-time="${v.id}"]`, '2026-11-03T10:15');
-    await page.click(`[data-composer-time-save="${v.id}"]`);
-    await page.waitForFunction(() => document.querySelector('[data-composer-time-status]').textContent === 'Time unchanged');
-    page.once('dialog', (dialog) => dialog.accept());
-    await page.fill(`[data-composer-time="${v.id}"]`, '2026-11-03T10:15');
-    await page.click(`[data-composer-time-save="${v.id}"]`);
-    await page.waitForFunction(() => document.querySelector('[data-composer-time-status]').textContent === 'Time saved');
-    assert.equal(v.state, 'needs_review', 'outside approved day withdraws approval');
+      Object.assign(fam.versions.find((v) => v.id === vid), { state, approved });
+    };
+    Object.assign(v, { state: 'scheduled', approved: { by: 'human' } });
+    await page.evaluate(approve, [v.id, v.state, v.approved]);
+    const noPrompt = (dialog) => { s.errors.push('unexpected dialog: ' + dialog.message()); dialog.dismiss(); };
+    page.on('dialog', noPrompt);
+    await setTime(ahead(21));
+    page.off('dialog', noPrompt);
+    await page.locator('#toast-container .toast', { hasText: 'Still approved' }).waitFor();
+    assert.equal(v.state, 'scheduled', 'another day keeps the approval');
+    assert.deepEqual(Object.keys(s.writes.findLast((w) => w.body.scheduled_at).body), ['scheduled_at']);
+    // Back to a draft so the Review hand-off below covers both versions.
+    Object.assign(v, { state: 'drafting', approved: null });
+    await page.evaluate(approve, [v.id, v.state, v.approved]);
     await page.click('[data-composer-when]');
     await page.screenshot({ path: resolve(shots, `composer-${width}.png`), fullPage: true });
     const overflow = await page.locator('[data-composer]').evaluate((e) => e.scrollWidth > e.clientWidth);

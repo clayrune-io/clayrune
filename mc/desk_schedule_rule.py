@@ -2,23 +2,26 @@
 
 A human approved this text for this account at the time it carried. The publish
 tick sends whatever is `scheduled` and due, so a writable `scheduled_at` is a
-second way to arm or fire an approved post. The one thing the person is allowed
-to do without a fresh approval is nudge the time within the day they approved
-(tests/test_desk_pieces.py: "an approved version keeps its approval through a
-time change"; "moving it to another day goes back through review").
+second way to arm or fire an approved post. A PERSON at the dashboard may move it
+to any future time, on any day, without a fresh approval: the stamp's time follows
+(`desk_withdrawal.time_moved`). Nobody else may move it to another day.
 
 For a version in an approved state (`approved`, `scheduled`), a new `scheduled_at`
 that is not part of the same PATCH as `needs_review` (which drops the approval) is
 accepted only if ALL hold:
 
-  * the caller is a human (the route passes `human=not is_unattended_caller()`;
-    the library default is False, so nothing that forgets to say so can move it);
+  * the caller is not unattended (the route passes `human=not
+    is_unattended_caller()`; the library default is False, so nothing that forgets
+    to say so can move it);
   * it is a time, not null (null leaves a `scheduled` version never due and never
     held, desk_tick.py);
-  * it is on the same calendar day as the current slot, in the install's
-    timezone (`user_timezone` in config, empty = this machine's; the same rule the
-    Desk calendar uses to place a chip, static/js/desk-v1-calendar.js `_dayKey`);
-  * it is not in the past (the tick would send it at once).
+  * it is not in the past (the tick would send it at once);
+  * the caller is a person (the route's `person`: not unattended AND not an
+    agent), OR it is on the same calendar day as the current slot, in the
+    install's timezone (`user_timezone` in config, empty = this machine's; the
+    same rule the Desk calendar uses to place a chip,
+    static/js/desk-v1-calendar.js `_dayKey`). A same-day move by anyone but a
+    person still goes back to review (`desk_withdrawal.time_moved`).
 
 Restating the time it already has is not a change and is always accepted.
 """
@@ -59,7 +62,7 @@ def _aware(value) -> datetime | None:
         return None
 
 
-def check_time_change(current, new, *, human: bool, error):
+def check_time_change(current, new, *, human: bool, person: bool = False, error):
     """Raise `error(message, status)` unless the move is allowed. `error` is
     `desk_pieces.PieceError`, passed in because desk_pieces imports this module."""
     cur_dt, new_dt = _aware(current), _aware(new)
@@ -74,6 +77,8 @@ def check_time_change(current, new, *, human: bool, error):
     if new_dt < _now():
         raise error('that time has already passed: send the version back to review '
                     'to change it', 409)
+    if person:
+        return
     zone = _zone()
     if cur_dt is None or cur_dt.astimezone(zone).date() != new_dt.astimezone(zone).date():
         raise error('an approved version can only move within the day it was approved '

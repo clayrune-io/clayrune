@@ -8,11 +8,11 @@
  * tests/test_desk_when.py):
  *   1. Tray drop   -> a version with no time gets `{scheduled_at}` through M18 and NOTHING
  *                     else (no `state`: setting a time is not approval); Undo PATCHes null.
- *   2. Same-day    -> a scheduled version moved within its approved day sends only
+ *   2. Same-day    -> a scheduled version moved within its day sends only
  *                     `{scheduled_at}` and stays scheduled, approval intact.
- *   3. Other day   -> a scheduled version moved to another day sends `needs_review` with the
- *                     time, the server withdraws the approval, and the toast has NO Undo
- *                     (nothing can restore an approval but a human).
+ *   3. Other day   -> a scheduled version moved to another day sends only `{scheduled_at}`,
+ *                     stays scheduled and approved (the stamp's time follows), asks nothing,
+ *                     says "Still approved" and its Undo puts the old time back.
  *   4. Refused     -> a 409 rolls the chip back and shows the server's reason.
  *   5. Sent        -> a version already handed to a platform is refused up front, 0 requests.
  *   6. Slots       -> a new own slot, accepting a suggested slot and a Suggest fill each PATCH
@@ -60,7 +60,7 @@ function makeServer({ agentSlot = false } = {}) {
   const pieces = [
     { id: 'p-a', campaignId: 'camp-1', kind: 'post', title: 'Piece A', assets: [], versions: [
       v('v-unsched', 'ch-x-ron', 'planned'),
-      v('v-sched', 'ch-blog', 'scheduled', { publishAt: '2026-09-30T15:00:00-07:00', approved: { at: '2026-09-29T10:00:00Z', by: 'ron' } }),
+      v('v-sched', 'ch-blog', 'scheduled', { publishAt: '2026-09-30T15:00:00-07:00', approved: { at: '2026-09-29T10:00:00Z', by: 'ron', shown: { time: '2026-09-30T15:00:00-07:00' } } }),
     ] },
     { id: 'p-b', campaignId: 'camp-1', kind: 'post', title: 'Piece B', assets: [], versions: [
       v('v-sent', 'ch-x-ron', 'verified_published', { publishedAt: '2026-09-22T09:00:00-07:00', receipt: { post_id: '1', posted_at: '2026-09-22T09:00:00-07:00' } }),
@@ -123,6 +123,8 @@ async function newPage(browser, { live, srv }) {
       if (!ver) return J({ error: 'version not found' }, 404);
       if ('state' in body && !WRITABLE.includes(body.state)) return J({ error: 'state can only be set to ' + WRITABLE.join(', ') + ' here; approval is its own human action' }, 400);
       if (SENT.includes(ver.state)) return J({ error: `this version is ${ver.state}; it cannot be changed` }, 409);
+      // desk_release_stamp.carry_time: a person's move takes the stamp's time with it
+      if (body.scheduled_at && !body.state && ver.approved?.shown) ver.approved.shown.time = body.scheduled_at;
       if ('scheduled_at' in body) { if (body.scheduled_at) ver.publishAt = body.scheduled_at; else delete ver.publishAt; }
       if (body.state) {
         if (body.state !== ver.state && ['approved', 'scheduled'].includes(ver.state)) ver.approved = null;
@@ -238,24 +240,27 @@ async function moves(browser) {
   const asked = await page.evaluate(() => window.__confirms);
   asked === 0 ? ok('a same-day shift asks nothing') : fail('same-day shift prompted for approval');
 
-  // 3: another day -> needs_review + approval withdrawn, no Undo offered
+  // 3: another day -> the approval stays, the stamp's time follows, nothing is asked
   srv.log.length = 0;
+  const shifted = s1.publishAt;
+  const local = () => page.evaluate(() => { const v = window.DeskV1Store.state().families[0].versions[1]; return { state: v.state, time: v.approved?.shown?.time }; });
   await dragTo(page, '[data-chip-version="v-sched"]', '[data-home-day="2026-10-02"]', '.desk-v1-cal-chip-dragging');
-  await settle(page, () => window.DeskV1Store.state().families[0].versions[1].state === 'needs_review');
-  await page.waitForTimeout(100);
+  await page.locator('.toast', { hasText: 'Still approved' }).waitFor({ timeout: 8000 });
   p = calls(srv, 'PATCH', /\/versions\/v-sched$/);
   const s2 = sv(srv, 'p-a', 'v-sched');
-  (p.length === 1 && p[0].body.state === 'needs_review' && !!p[0].body.scheduled_at && !('approved' in p[0].body)
-    && s2.state === 'needs_review' && s2.approved === null)
-    ? ok('a move to another day sends {scheduled_at, state:needs_review}; the server withdrew the approval') : fail('other-day: ' + JSON.stringify({ p: p.map((r) => r.body), s2 }));
-  (await page.evaluate(() => window.__confirms)) === 1 ? ok('the move asked for approval again first (window.confirm)') : fail('no approval prompt on an out-of-window move');
-  await page.waitForFunction(() => /approval was withdrawn/.test(document.body.innerText), null, { timeout: 8000 });
-  const t3 = await toastText(page);
-  const undoBtns = await page.locator('.toast .toast-btn', { hasText: 'Undo' }).count();
-  (/approval was withdrawn/.test(t3) && undoBtns === 0)
-    ? ok('the toast says the approval was withdrawn and offers NO Undo (only a human can re-approve)') : fail(`toast: ${t3} / undo buttons: ${undoBtns}`);
-  const local = await page.evaluate(() => { const v = window.DeskV1Store.state().families[0].versions[1]; return { state: v.state, approved: v.approved }; });
-  (local.state === 'needs_review' && local.approved === null) ? ok('the page agrees: needs_review, no approval stamp') : fail('local: ' + JSON.stringify(local));
+  const moved = s2.publishAt;
+  (p.length === 1 && JSON.stringify(Object.keys(p[0].body)) === '["scheduled_at"]' && moved.startsWith('2026-10-03T00:30')
+    && s2.state === 'scheduled' && s2.approved?.shown.time === moved)
+    ? ok('a move to another day sends {scheduled_at} only; the server keeps `scheduled` and the approval') : fail('other-day: ' + JSON.stringify({ p: p.map((r) => r.body), s2 }));
+  (await page.evaluate(() => window.__confirms)) === 0 ? ok('a move to another day asks nothing') : fail('other-day move prompted');
+  const l3 = await local();
+  (l3.state === 'scheduled' && l3.time === moved) ? ok('the page agrees: scheduled, and the stamp time followed') : fail('local: ' + JSON.stringify(l3));
+  await page.locator('.toast', { hasText: 'Still approved' }).locator('.toast-btn', { hasText: 'Undo' }).click();
+  await until(() => calls(srv, 'PATCH', /\/versions\/v-sched$/).length === 2);
+  await page.waitForTimeout(100);
+  const l4 = await local();
+  (sv(srv, 'p-a', 'v-sched').publishAt === shifted && l4.state === 'scheduled' && l4.time === shifted)
+    ? ok('Undo puts the old time back and the approval goes with it') : fail('other-day undo: ' + JSON.stringify({ l4, shifted }));
 
   // 4: refused -> rolled back + reason
   srv.log.length = 0;

@@ -1967,10 +1967,11 @@ pictures and video. It also covers where the account posts: its handle, its
 browser profile or the saved key it uses. This holds for every **Approve** button. If any of those
 changed after you saw the post, nothing is approved and you are told to look
 again. If one changes after approval, including a file swapped on disk, the post
-goes back to **To review** and its card says what changed. Moving an approved
-post to another time on the same day keeps your approval; the same move by an
-agent does not. A post with pictures or video approved before this rule needs
-approving again.
+goes back to **To review** and its card says what changed. When you move an
+approved post to another future time, on any day, your approval moves with it.
+An agent cannot move it to another day, and a time it changes on the same day
+sends the post back to **To review**. A post with pictures or video approved
+before this rule needs approving again.
 
 The review screen, including video review, has an **Exact text you are
 approving** box. It shows the post character for character, with every link, tag
@@ -1994,8 +1995,21 @@ confirmation and lets you cancel.
 
 On a dated card, **More actions → Date and time** opens the time editor.
 On desktop, drag a dated card to another day to retain its time of day, or
-drop it in **Unscheduled** to clear its time. Moving a scheduled version
-outside its approved day asks before withdrawing the approval.
+drop it in **Unscheduled** to clear its time.
+
+An approved post keeps its approval when you move it, and the confirmation says
+**Still approved**. This works by dragging in Week or Month, with **Move it** on
+a **Time passed** card, and with **Date and time**. **Undo** puts the old time
+back if that time is still ahead. If you drop the card where its time has
+already passed, the time editor opens on that day so you can pick a later time.
+An approved post cannot be left without a time.
+
+A published post stays where it is. Drag it to another day, or open **More
+actions → Date and time** and choose **Copy to this day**, to make a copy of
+that account's text and media. The copy needs approval. It goes to **To
+review** when nothing is missing, and stays a draft otherwise. It keeps the
+original's time of day; if that time has already passed on the new day, the copy
+has the day and no time. **Undo** removes the copy while it is still unapproved.
 
 Dashed placeholders mark open and proposed slots in Week, Month and List.
 They follow the campaign and account ticks. Open a slot to fill the date,
@@ -2393,9 +2407,9 @@ URL weighting is not included). On a narrow screen, use **Show preview** or
 
 **When** opens one date/time control per destination. Choose a date and time
 in this device's time zone and press **Set time**. The campaign's **When**
-calendar reads the same saved value. Moving an approved version to another
-day asks for confirmation and sends it back for approval. Sent versions
-cannot be rescheduled. **Submit for review** saves the text and destinations.
+calendar reads the same saved value. Your approval stays with an approved
+version when you give it another future time. Sent versions cannot be
+rescheduled. **Submit for review** saves the text and destinations.
 From the campaign composer, this opens the existing Review screen. Approval and publishing still require
 their existing human actions. Saving a change to approved or scheduled text
 returns it to **To review**. Sent posts cannot be edited, and archived pieces
@@ -2418,9 +2432,8 @@ Click a dated chip (or press Enter/Space on it) to open its **When details**.
 Edit the date/time and choose **Set time**, choose **Edit post** for the composer,
 or **Open review** when that version needs review. **Unschedule**, or dragging
 its chip back into the Unscheduled tray, clears only its time. The post stays
-in the campaign; **Undo** restores that time. A previously approved scheduled
-version is not sent while its time is empty. Giving it a new time after clearing
-asks to send it back for approval; only Undo restores the original time directly.
+in the campaign; **Undo** restores that time. An approved version needs a send
+time, so clearing it is refused.
 
 **Media:** drop or paste pictures/videos anywhere on the composer, including
 the Write box, or choose **Add media**. The picker starts on **Upload** and
