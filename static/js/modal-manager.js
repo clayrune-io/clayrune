@@ -416,7 +416,7 @@ function closeModalById(modalId) {
       .some(id => String(id).startsWith('__') && id !== '__settings');
     if (!anotherSurfaceOpen) {
       _mcSurfaceOpen = false;
-      _mcUnwindHistory(1);
+      _mcUnwindHistory(1 + (window.DeskV1PhoneBack?.drain() || 0));
     }
   }
   // Closed via UI (X / Esc / Home), not via hardware back: unwind every MC
@@ -437,7 +437,8 @@ function closeModalById(modalId) {
     const _dropSurface = (typeof _mcSurfaceOpen !== 'undefined') && _mcSurfaceOpen;
     const n = (_mcConvHistoryActive ? 1 : 0) + (_mcModalHistoryActive ? 1 : 0)
             + _mcSettingsNavDepth + (_mcSettingsHistoryActive ? 1 : 0)
-            + (_dropInbox ? 1 : 0) + (_dropSurface ? 1 : 0);
+            + (_dropInbox ? 1 : 0) + (_dropSurface ? 1 : 0)
+            + (window.DeskV1PhoneBack?.drain() || 0);   // the Desk's page entries
     _mcConvHistoryActive = false;
     _mcModalHistoryActive = false;
     _mcSettingsNavDepth = 0;

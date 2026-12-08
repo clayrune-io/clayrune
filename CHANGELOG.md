@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Phone Back stays in the Desk
+
+- The phone's Back button or gesture now goes back one Desk page. It closes the Desk only from its first page. The PC view is unchanged.
+
 ## [2026-12-07] - Create Desk posts directly from Calendar Home (C11)
 
 - **New post** opens the composer over the calendar. Starting on a day fills its date. Pick connected accounts per post and use **Campaign** as an optional label.
