@@ -93,7 +93,7 @@ try {
     {
       await check('tile: says it is a background job and shows one thin line', async () => {
         await tile.locator('.bg-line').waitFor();
-        assert.match(await tile.innerText(), /Running a background job/);
+        assert.equal((await tile.innerText()).match(/Running a background job/g)?.length, 1, 'said once');
         const toggle = tile.locator('.fl-flow-toggle');
         assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
         assert.match((await tile.locator('.bg-line').innerText()).replace(/\s+/g, ' '),

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Background work always shows (MC-1236)
+
+- A command running as a Clayrune background job now shows above its chat's message box, on the agent's Floor figure and on the project tile, as a thin line you can tap for the command, times, state and log. The agent reads as working on a background job.
+- The line above the message box stays put while the job or a test suite runs. Afterwards it stays in the chat as Finished, Failed with the exit code, or Timed out.
+
 ## [2026-12-07] - One progress bar per test suite
 
 - A suite run through the test launcher is now one row in the chat, the project's **Test runs** panel and the Floor, instead of one card per script. The row is a thin line (scripts done, bar, percent, failed mark); tap it for passed and failed counts, the script running now, elapsed time and, once three scripts have finished, time left. The choice is remembered for the browser tab.

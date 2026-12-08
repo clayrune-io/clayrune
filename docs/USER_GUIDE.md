@@ -1355,6 +1355,22 @@ Choose **Show scripts** on an expanded chat or panel row for **Failed** (by name
 colours the thin line and is counted on it. **Passed so far** means every
 part has passed and the job is still running.
 
+### Background jobs
+
+When an agent hands a long command to Clayrune, it shows for as long as it
+runs, even though no agent is answering: above the chat's message box, on the
+agent's Floor figure and on the project tile, which read **Running a
+background job**. It is the same thin line as a test suite. Tap or click it for
+the full command, start time, elapsed time, state and where the log is.
+
+The line above the message box does not scroll away. When the job ends it
+leaves that spot and stays in the chat as **Finished**, **Failed** with the
+exit code, or **Timed out**. On a phone, several running things fold into one
+line with a count; tap it to see them. The Floor and tile keep the outcome for
+10 minutes. A running test suite docks in the same place and is shown once, as
+the suite row. After a server restart no earlier job shows as running. There is
+no cancel button here.
+
 ### Project test-run history
 
 When live test-run progress is enabled, open a project's three-dot menu and

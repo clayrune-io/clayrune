@@ -403,7 +403,7 @@ function tileHTML(p, slotIndex) {
   const summaryText = esc(friendlySummary(p));
   const techLine = p.blocked
     ? `<div class="tile-task blocked-text">${esc(p.blocked_reason||'Blocked')}</div>`
-    : (live.currentTask && live.currentTask !== 'Idle'
+    : (live.currentTask && live.currentTask !== 'Idle' && `${esc(live.currentTask)}.` !== summaryText
         ? `<div class="tile-task ${live.currentTaskClass}">${esc(live.currentTask)}</div>`
         : '');
 
