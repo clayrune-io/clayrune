@@ -1929,14 +1929,34 @@ Use the campaign ticks in the left rail to show or hide posts. The ticks match
 the colours on the post cards, with a neutral colour for **No campaign**.
 Paused campaigns have a **Paused** tag. Hover over a campaign row for its dates,
 or select the arrow beside its name to open the campaign. Account ticks filter
-by destination. **To review** and **Time passed** count matching posts across
-all dates in the selected campaigns and accounts.
-Select either count to open its oldest-first list. Undated reviews follow the
-dated posts. Choose **Calendar** to return to the previous date range.
+by destination. **To review** counts the account versions waiting on you, and
+**Time passed** counts posts, both across all dates in the selected campaigns
+and accounts. Select either count to open its oldest-first list. Undated
+reviews follow the dated ones. Choose **Calendar** to return to the previous
+date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
 Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
 On a phone, the same button is under **Filters**.
+
+**To review** is one queue for every campaign and for **No campaign**. A post
+going to two accounts has two cards, because each is approved on its own. A
+card shows the account, the time, the campaign and the start of the text.
+**Review** opens the review screen. **Approve** asks for your dashboard
+passcode and approves that card only.
+
+**Approve all** first lists every version it will approve, with its account,
+time and first line, and asks for the passcode once. It takes up to 50 at a
+time and follows the campaign and account ticks. Cards that cannot be approved
+yet are listed apart with the reason. A version with no time posts as soon as
+you approve it, and the list says how many there are. If a post's text, account
+or time changed after the list was shown, it is not approved and the result
+says so.
+
+A post with no campaign needs only your approval. It can then be scheduled,
+published, posted by hand or filled in the browser. It has no campaign limits
+and no posting cadence. The account still has to be connected, and a scheduled
+send still needs an account whose vault entry allows unattended use.
 
 Open **More actions** on a calendar or Unscheduled card to **Duplicate**,
 **Skip**, **Archive**, or **Delete post**. Choose **Duplicate to campaign…**
@@ -1973,7 +1993,7 @@ an unsaved post. Changing its project clears an incompatible campaign.
 
 **Campaign** starts at **No campaign** on Calendar Home. Use **Save draft** to
 keep the post or **Submit for review** to mark its selected account versions for
-review. Add a campaign before scheduling for release or publishing. For a saved
+review. A campaign is a label and is not required to publish. For a saved
 post, the campaign choices come from its project. Use **Save draft** to apply a
 campaign change and withdraw any approvals. **New campaign** in the rail opens campaign
 setup. The rail also links to **Studio**, **Connections**, **Engagement**, and
@@ -2040,8 +2060,9 @@ Review**, or the piece editor's **Save**; the status line says so. Leaving
 the post or closing the Desk first asks you to **Keep editing** or
 **Discard**, and your browser asks before a reload. **Discard** goes back to
 the last saved text. Opening the same post again shows **Written by** and
-**Undo** until you save or discard. Approved and scheduled posts must return
-to review before you can change their text.
+**Undo** until you save or discard. The agent cannot change the text of an
+approved or scheduled post. You can: saving your change returns it to
+**To review**.
 
 Use **Change** in the bar or the window to pick a hired agent and open their
 conversation. If the project has no Desk agent yet, use **Ask the Desk agent**
@@ -2266,8 +2287,9 @@ calendar reads the same saved value. Moving an approved version to another
 day asks for confirmation and sends it back for approval. Sent versions
 cannot be rescheduled. **Submit for review** saves the text and destinations.
 From the campaign composer, this opens the existing Review screen. Approval and publishing still require
-their existing human actions. Approved copy must return to review before
-editing; archived pieces must be restored first.
+their existing human actions. Saving a change to approved or scheduled text
+returns it to **To review**. Sent posts cannot be edited, and archived pieces
+must be restored first.
 
 In the campaign **When** calendar, hover a chip or Unscheduled card to see
 its name, first 140 characters, media thumbnail, channels, time and state.

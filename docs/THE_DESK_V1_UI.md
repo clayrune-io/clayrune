@@ -57,10 +57,10 @@ paused campaigns.
 
 A post has one card per calendar day with the accounts posting that day. When
 the versions differ, the card uses the one that needs attention first. Dates
-use the configured Desk time zone. **To review** and **Time passed** count
-matching posts after applying the campaign and account ticks, across all dates.
-Both open List, ordered by the earliest matching date for each post, with
-undated reviews at the end. Campaign colours are assigned across the full
+use the configured Desk time zone. **To review** counts account versions and
+**Time passed** counts posts, both after applying the campaign and account
+ticks, across all dates. Both open a list ordered by date, with undated reviews
+at the end. Campaign colours are assigned across the full
 workspace and shared by the rail tick, card stripe and tray group.
 
 **More actions** on each calendar or tray card uses the same whole-post actions
@@ -113,8 +113,17 @@ Selecting a campaign on an unsaved post changes its project. Changing project
 clears an incompatible campaign. After saving, the project is fixed.
 
 **No campaign** in the rail filters standalone posts across days, attention and
-Unscheduled. A standalone draft can be dated and submitted for review. The
-composer explains that scheduling for release and publishing require a campaign.
+Unscheduled. A standalone post is released by its own approval, with the
+account checks and no campaign limits or cadence.
+
+**To review** (`desk-v1-review-queue.js`) is one card per version in
+`needs_review`: account, time, campaign or **No campaign**, three lines of
+text, **Review** and **Approve**. **Approve** uses the per-version approve
+route. **Approve all** opens a confirm sheet that lists every version (account,
+time, first line), takes one passcode and calls
+`/api/desk/review/approve-all` with what it listed (at most 50). Each row then
+reports approved, changed since you looked, or refused with the reason. Cards
+the review screen would not approve are disabled with the reason.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in
@@ -254,7 +263,8 @@ field and its **Written by** and **Undo** controls into view. The raised chat
 leaves room for the text and save controls. The chat keeps a one-line record,
 and **Open the post to see it** applies a calendar card's proposal when the
 editor opens. Only the editor's existing Save action persists the text.
-Approved and scheduled posts still require an explicit return to review.
+The agent cannot change an approved or scheduled post. The person can edit it,
+and saving a changed text or account removes the approval.
 
 A tab on every campaign, also reachable from Desk Home → Needs you, and from a `Workspace ▾` scope for all campaigns.
 - **Source switch at the top of the list** (a segmented control, always visible): `On our posts · n` · `Mentions · n` · `Discussions · n` (CON-01). Each has its own permissions.

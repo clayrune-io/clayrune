@@ -12,7 +12,7 @@ await eachViewport(async ({ width, page, home, editor, pieces, writes, headerNew
   assert.equal(await home.locator('..').getAttribute('inert'), '');
   const fields = await editor.locator('.desk-v1-composer-sheet').innerText();
   assert.match(fields, /1\. Accounts[\s\S]+2\. Text[\s\S]+3\. Media[\s\S]+4\. Campaign[\s\S]+When/);
-  assert.match(await editor.locator('[data-composer-guidance]').textContent(), /Add a campaign before scheduling or publishing/);
+  assert.doesNotMatch(await editor.innerText(), /campaign before scheduling or publishing/i);
   await editor.locator('[data-composer-channel="a0"]').click();
   await editor.locator('[data-composer-text]').fill('A post from the calendar.');
   assert.equal(writes.length, 0, 'typing does not fix ownership before the first save');

@@ -40,6 +40,7 @@ from urllib.parse import quote
 from mc import desk as _desk
 from mc import desk_piece_names as _names
 from mc import desk_schedule_rule as _schedule_rule
+from mc import desk_withdrawal
 from mc.core import _log, now_iso
 from mc.desk_media_formats import MEDIA_FORMAT_ERROR, VIDEO_EXTS
 
@@ -284,6 +285,7 @@ def v1_piece(piece: dict) -> dict:
             'revision': v.get('revision') or 0, 'body': v.get('body') or '',
             'claimsState': dict(v.get('claims_state') or {}),
             'approved': v.get('approved'), 'failure': v.get('failure'),
+            'bodySha': _body_sha(_effective_body(piece, v)),     # what an approval of this text would cover
         }
         if v.get('format'):
             ver['format'] = v['format']
@@ -416,7 +418,7 @@ _PIECE_PATCHABLE = ('title', 'body', 'word_count', 'source', 'claims', 'draft_st
 _DRAFT_STATUSES = ('drafting', 'in_review')
 
 
-def update_piece(piece_id: str, patch: dict) -> dict:
+def update_piece(piece_id: str, patch: dict, *, person: bool = False) -> dict:
     if not isinstance(patch, dict):
         raise PieceError('body must be a JSON object')
     unknown = sorted(k for k in patch if k not in _PIECE_PATCHABLE)
@@ -444,11 +446,16 @@ def update_piece(piece_id: str, patch: dict) -> dict:
         if 'campaign_id' in patch:
             from mc import desk_piece_campaign
             desk_piece_campaign.move(store, piece, patch['campaign_id'])
+        # A person's new shared text is saved and withdraws the approvals it changes.
+        locking = SENT_STATES if person and 'claims' not in clean else APPROVED_STATES + SENT_STATES
         if ('body' in clean or 'claims' in clean) and any(
-                v.get('state') in APPROVED_STATES + SENT_STATES for v in piece.get('versions') or []):
+                v.get('state') in locking for v in piece.get('versions') or []):
             raise PieceError('a version of this piece is already approved or sent; '
                              'send it back to review before changing the piece text', 409)
         piece.update(clean)
+        if 'body' in clean:
+            for ver in piece.get('versions') or []:
+                desk_withdrawal.withdraw_changed(piece, ver)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -548,7 +555,7 @@ def _clean_claims_state(value, piece: dict) -> dict:
     return out
 
 
-def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool = False) -> dict:
+def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool = False, person: bool = False) -> dict:
     if not isinstance(patch, dict):
         raise PieceError('body must be a JSON object')
     unknown = sorted(k for k in patch if k not in _VERSION_PATCHABLE)
@@ -588,12 +595,12 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
             clean['claims_state'] = _clean_claims_state(patch['claims_state'], piece)
         if cur in APPROVED_STATES and state != 'needs_review' and state not in ('skipped', 'archived'):
             locked = [k for k in ('body', 'claims_state', 'account_id', 'format') if k in patch]
+            if person:      # their new text or account is saved and withdraws the approval below
+                locked = [k for k in locked if k not in ('body', 'account_id')]
             if locked:
                 raise PieceError(f'this version is {cur}: send it back to review before changing '
                                  f'its {", ".join(locked)}', 409)
             if 'scheduled_at' in patch:                 # MC-1187 DK2: mc/desk_schedule_rule.py
-                from mc.desk_piece_campaign import require_release_campaign
-                require_release_campaign(piece)
                 _schedule_rule.check_time_change(ver.get('scheduled_at'), clean['scheduled_at'],
                                                  human=human, error=PieceError)
         if 'account_id' in patch:
@@ -606,6 +613,8 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         ver.update(clean)
         if state is not None:
             _set_version_state(ver, state)
+        if 'body' in clean or 'account_id' in clean:
+            desk_withdrawal.withdraw_changed(piece, ver)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -646,6 +655,7 @@ def _body_sha(text: str) -> str:
 # since the human approved them: the Review screen turns it into a link to Launch,
 # the one place those limits are approved again.
 CODE_CAMPAIGN_AWAITING_APPROVAL = 'campaign_awaiting_approval'
+CODE_CHANGED_SINCE_SHOWN = 'changed_since_shown'
 
 
 def _campaign_awaiting(store: dict, piece: dict) -> dict | None:
@@ -663,7 +673,9 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
     from mc import desk_accounts  # lazy: desk_accounts imports this module's store
     problems: list[str] = []
     camp = (store.get('campaigns') or {}).get(piece.get('campaign_id'))
-    if camp is None:
+    if not piece.get('campaign_id'):
+        pass                          # no campaign: only the account, text and claim checks
+    elif camp is None:
         problems.append('the campaign this piece belongs to no longer exists')
     elif camp.get('state') != 'running':
         problems.append(f"the campaign is not active (it is {_desk._V1_STATE_OUT.get(camp.get('state'), camp.get('state'))}): start it first")
@@ -697,7 +709,7 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
 
 
 def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                    now: datetime | None = None) -> dict:
+                    now: datetime | None = None, shown: dict | None = None) -> dict:
     """The approval gate (plan M19). The caller (a human-only passcode route) has
     already established that a person asked. Sets `approved` (no schedule: the
     caller sends it now) or `scheduled` (a future time: the tick sends it), and
@@ -707,7 +719,10 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
 
     `scheduled_at` left unset uses the version's own scheduled time; an explicit
     None means "now". A time already in the past is refused rather than quietly
-    becoming "post immediately"."""
+    becoming "post immediately".
+
+    `shown` is what the person was looking at (Approve all): nothing is stamped
+    unless the text, account and time are still those."""
     now = now or datetime.now(timezone.utc)
     when = None
     if scheduled_at is not ...:
@@ -716,8 +731,12 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
-        from mc.desk_piece_campaign import require_release_campaign
-        require_release_campaign(piece)
+        if shown is not None:
+            current = {'body_sha': _body_sha(_effective_body(piece, ver)),
+                       'account_id': ver.get('account_id'), 'scheduled_at': ver.get('scheduled_at') or None}
+            if any(current[k] != v for k, v in shown.items()):
+                raise PieceError('this post changed since you looked: review it again', 409,
+                                 code=CODE_CHANGED_SINCE_SHOWN)
         cur = ver.get('state')
         if cur not in APPROVABLE_FROM:
             raise PieceError(f'this version is {cur}: only a version that needs review, is held, or failed '
@@ -770,9 +789,11 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
         ver = _find_version(piece, version_id)
         if ver.get('state') not in legal:
             return None
-        if to in ('sending', 'approved'):
-            from mc.desk_piece_campaign import require_release_campaign
-            require_release_campaign(piece)
+        if to in ('sending', 'approved') and not piece.get('campaign_id'):
+            from mc.desk_release_stamp import stamp_refusal
+            unstamped = stamp_refusal(piece, ver)
+            if unstamped:
+                raise PieceError(unstamped, 409)
         ver['state'] = to
         ver.update(fields)
         if to == 'held':

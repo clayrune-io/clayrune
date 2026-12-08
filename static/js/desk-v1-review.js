@@ -50,7 +50,7 @@
   function _needsReviewList(campaignId) {
     const out = [];
     for (const fam of (_fx().families || [])) {
-      if (fam.campaignId !== campaignId) continue;
+      if ((fam.campaignId ?? null) !== (campaignId ?? null)) continue;
       for (const v of (fam.versions || [])) {
         if (_inList(v)) out.push({ family: fam, version: v });
       }
@@ -210,7 +210,9 @@
       paintBody: null, editSeq: 0, editDirty: false,
       conflictShown: false,
       commentDraft: {}, // paragraphId -> composer open
-      result: null,     // live: what Approve did, shown until the person continues
+      // live: what Approve did, shown until the person continues. The To review
+      // queue passes resultVersionId to open that answer for a post it approved.
+      result: params.resultVersionId ? { versionId: params.resultVersionId } : null,
       approving: false,
     };
     // Seed claim runtime state from the fixture baseline, once per mount.
@@ -267,7 +269,7 @@
       el.innerHTML = `
         <div class="desk-v1-review-empty">
           <div class="desk-v1-review-empty-title">Nothing needs review</div>
-          <div class="desk-v1-review-empty-body">Every piece in this campaign is scheduled, published, skipped or archived.</div>
+          <div class="desk-v1-review-empty-body">Every ${_st.campaignId ? 'piece in this campaign' : 'post with no campaign'} is scheduled, published, skipped or archived.</div>
         </div>`;
       _clearCrumbTools();
       return;
@@ -955,7 +957,8 @@
     const tick = async () => {
       if (_st !== st || n++ > 90) return;
       try {
-        const list = await _S().api('GET', '/api/desk/pieces?campaign_id=' + encodeURIComponent(family.campaignId));
+        const scope = family.campaignId ? '?campaign_id=' + encodeURIComponent(family.campaignId) : '';
+        const list = await _S().api('GET', '/api/desk/pieces' + scope);
         if (_st !== st) return;
         const arr = _fx().families;
         (list || []).forEach((p) => { const i = arr.findIndex((f) => f.id === p.id); if (i >= 0) arr[i] = p; else arr.push(p); });

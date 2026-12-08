@@ -12,16 +12,18 @@ if TYPE_CHECKING:
     from mc.desk_spend_guard import Reservation
 
 
-def fields(piece: dict, version: dict, campaign: dict, account: dict) -> dict:
-    term = campaign.get('term') or {}
+def fields(piece: dict, version: dict, campaign: dict | None, account: dict) -> dict:
+    """The ledger row's context. A post with no campaign has no campaign id and no
+    term, and takes its project from the post."""
+    term = (campaign or {}).get('term') or {}
     return {
         'voice': account.get('voice') or '',
-        'campaign_id': campaign['id'],
-        'project_id': campaign.get('project_id'),
+        'campaign_id': campaign['id'] if campaign else None,
+        'project_id': (campaign if campaign is not None else piece).get('project_id'),
         'piece_id': piece['id'],
         'format': version.get('format') or piece.get('kind'),
         'account': account['id'],
-        'term': str(term.get('index') or 1) if isinstance(term, dict) else '1',
+        'term': None if campaign is None else str(term.get('index') or 1) if isinstance(term, dict) else '1',
     }
 
 

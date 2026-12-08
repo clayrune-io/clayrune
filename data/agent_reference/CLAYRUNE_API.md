@@ -72,6 +72,11 @@ prompt space in every future turn that touches its subject.
 | POST | `/api/desk/proposals/<proposal_id>/accept` | **Human-only.** Claims a proposed item before starting the writer and returns 202 with `{ok, session_id, platform}`. Concurrent requests share the dispatch result. After an interrupted claim, a retry returns the reserved session ID. A refused dispatch returns the proposal to `proposed` and records the dispatch error. |
 | POST | `/api/desk/proposals/<proposal_id>/dismiss` | Dismisses a proposal in `proposed` state. A proposal already claimed, accepted, or dismissed returns 409. |
 
+## Desk review and approval
+
+- `POST /api/desk/review/approve-all` with `{passcode, items: [{piece_id, version_id, body_sha, account_id, scheduled_at?}]}` (1 to 50) approves the posts a person was shown. **Human-only and passcode, refused before any lookup.** Each item is stamped only if the version's current text hash (`bodySha` on the v1 version), account and, when sent, time still match. Answers 200 `{results:[{piece_id, version_id, result:"approved"|"changed"|"refused", reason?, state?}]}`; 400 for an empty, malformed or over-long list, with nothing approved. Each approval runs the same checks and send path as `.../versions/<version_id>/approve`.
+- A post with no campaign is released by that human stamp (same account, same text) plus the account checks; it has no campaign limits or cadence. A dashboard save that changes an approved or scheduled version's text or account returns it to `needs_review`; the same save from an agent or unattended caller answers 409.
+
 ## Desk saved connection Edit
 
 - `POST /api/desk/connect/custom/saved-draft` with `{scope, project_id?, server_name}` reads the saved MCP setup draft (credential names only). Human-only like the custom-connection list; no network, install or approval.

@@ -203,7 +203,8 @@ async function run(browser, width, tone) {
     await filter(filterKey);
     const card = datedCard(id);
     await card.locator('[data-post-actions]').waitFor();
-    await activate(card.locator('[data-chip-version]'));
+    // A To review card opens its post from its text; a Time passed chip is the calendar chip.
+    await activate(card.locator(filterKey === 'review' ? '[data-home-open-piece]' : '[data-chip-version]'));
     await page.locator('.desk-v1-piece').waitFor();
     await back();
   }

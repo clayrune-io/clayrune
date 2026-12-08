@@ -1,6 +1,5 @@
 const esc = (value) => window.esc(String(value ?? ''));
 const store = () => window.DeskV1Store;
-export const releaseNote = 'Add a campaign before scheduling or publishing. You can save this post or submit it for review without one.';
 
 export function mountCampaign(host, draft, change) {
   host.innerHTML = `<h2>4. Campaign <small>optional · a label</small></h2>

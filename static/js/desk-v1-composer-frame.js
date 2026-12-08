@@ -27,7 +27,8 @@ export function mountFrame(body, params, draft, campaign) {
         <h2>1. Accounts</h2><div data-composer-channels></div>
         <label for="desk-v1-composer-text">2. Text</label>
         <textarea id="desk-v1-composer-text" data-composer-text maxlength="100000" rows="5" placeholder="What would you like to share?" aria-describedby="desk-v1-composer-count" ${draft.locked ? 'readonly' : ''}>${esc(draft.text)}</textarea>
-        ${draft.locked ? '<p data-composer-text-lock class="desk-v1-composer-hint">Approved posts must return to review before editing. Sent posts and archived pieces cannot be edited here.</p>' : ''}
+        ${draft.locked ? '<p data-composer-text-lock class="desk-v1-composer-hint">Sent posts and archived pieces cannot be edited here.</p>' : ''}
+        <p data-composer-text-approved class="desk-v1-composer-hint" hidden>This post is approved. If you save a change to the text, it goes back to To review.</p>
         <div id="desk-v1-composer-count" data-composer-count class="desk-v1-composer-hint"></div>
         <div data-composer-media-section></div>
         <div data-composer-campaign-section></div>

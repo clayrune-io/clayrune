@@ -37,6 +37,18 @@ def withdraw_version(version: dict) -> bool:
     return False
 
 
+def withdraw_changed(piece: dict, version: dict) -> bool:
+    """After a save: an approved or scheduled version whose text or account no
+    longer matches its stamp goes back to review, with any hand-posting task (it
+    carries the old text). A save that changes neither leaves the approval."""
+    from mc import desk_pieces as pieces
+    from mc.desk_release_stamp import stamp_refusal
+    if version.get('state') not in pieces.APPROVED_STATES or stamp_refusal(piece, version) is None:
+        return False
+    version['manual'] = None
+    return withdraw_version(version)
+
+
 def withdraw_piece(piece: dict) -> int:
     """`withdraw_version` for every live version and every version held in the
     piece's archive snapshot (so a later unarchive cannot re-arm it either)."""

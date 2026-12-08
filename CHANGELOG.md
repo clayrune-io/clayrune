@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - One To review queue, Approve all, and posts with no campaign can go out
+
+- **To review** now shows one card per account version waiting on you, from every campaign and from **No campaign**, with **Review** and **Approve** on each.
+- **Approve all** lists what it will approve (account, time, first line) and takes one passcode, up to 50 at a time. A post that changed after the list was shown is not approved.
+- A post with no campaign can be scheduled, published, posted by hand or filled in the browser once you approve it. It has no campaign limits and no posting cadence. The account checks still apply.
+- You can edit an approved or scheduled post and save it. A changed text or account removes the approval and puts the post back in **To review**. Agents are still refused.
+- Restart the server and reload the page after updating.
+
 ## [2026-12-07] - Conversation memory dialog opens in the phone app
 
 - The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.

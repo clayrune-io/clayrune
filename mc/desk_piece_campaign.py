@@ -1,4 +1,4 @@
-"""Project ownership, campaign assignment and the C10 release boundary."""
+"""Project ownership and campaign assignment for posts."""
 from __future__ import annotations
 
 from typing import Callable
@@ -6,8 +6,7 @@ from typing import Callable
 from mc import desk_withdrawal
 
 
-NO_CAMPAIGN_RELEASE = ('This post has no campaign yet; publishing posts without a campaign '
-                       'arrives with the review queue')
+NO_CAMPAIGN_HANDOFF = 'This post has no campaign yet; add it to one before handing work to another agent.'
 
 
 def project_for_create(
@@ -53,15 +52,24 @@ def move(store: dict, piece: dict, campaign_id: str | None) -> None:
     piece['campaign_id'] = campaign_id
 
 
-def require_release_campaign(piece: dict) -> None:
+def require_handoff_campaign(piece: dict) -> None:
+    """Agent hand-offs are bounded by a campaign. Publishing is not: see
+    `desk_release_stamp`."""
     if not piece.get('campaign_id'):
         from mc.desk_pieces import PieceError
-        raise PieceError(NO_CAMPAIGN_RELEASE, 409, [NO_CAMPAIGN_RELEASE])
+        raise PieceError(NO_CAMPAIGN_HANDOFF, 409, [NO_CAMPAIGN_HANDOFF])
 
 
 def check_ledger_piece(store: dict, piece_id: str | None) -> None:
+    """A ledger row for a stored post with no campaign needs a human approval on
+    one of its versions: the row says the post went out."""
     # Free-form legacy ledger rows may name an external piece or omit the id.
-    if isinstance(piece_id, str):
-        piece = store['pieces'].get(piece_id)
-        if piece is not None:
-            require_release_campaign(piece)
+    if not isinstance(piece_id, str):
+        return
+    piece = store['pieces'].get(piece_id)
+    if piece is None or piece.get('campaign_id'):
+        return
+    if not any((v.get('approved') or {}).get('by') == 'human' for v in piece.get('versions') or []):
+        from mc.desk_pieces import PieceError
+        from mc.desk_release_stamp import NOT_APPROVED
+        raise PieceError(NOT_APPROVED, 409, [NOT_APPROVED])

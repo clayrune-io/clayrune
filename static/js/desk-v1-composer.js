@@ -3,7 +3,7 @@ import './desk-v1-composer-media.js';
 import './desk-v1-youtube-post.js';
 import './desk-v1-composer-preview.js';
 import { accounts, connected, mountAccounts } from './desk-v1-composer-accounts.js';
-import { mountCampaign, releaseNote } from './desk-v1-composer-campaign.js';
+import { mountCampaign } from './desk-v1-composer-campaign.js';
 import { mountDate } from './desk-v1-composer-date.js';
 import { mountFrame } from './desk-v1-composer-frame.js';
 import { defaultProject, mountProject } from './desk-v1-composer-project.js';
@@ -46,9 +46,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
     return d;
   }
   function current(d) { return mounted?.d === d && mounted.root.isConnected ? mounted.root : null; }
+  // An approved or scheduled post stays editable: saving a change returns it to review.
+  const released = (d) => channels().versions(d.fam).some((v) => ['approved', 'scheduled'].includes(v.state));
   function locked(d) {
-    return !!d.fam?.archivedAt || channels().versions(d.fam).some((v) =>
-      ['approved', 'scheduled'].includes(v.state) || channels().sent(v));
+    return !!d.fam?.archivedAt || channels().versions(d.fam).some((v) => channels().sent(v));
   }
   function nameField(root, d) {
     const host = root.querySelector('[data-composer-name]');
@@ -79,7 +80,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     status.textContent = d.busy ? d.status : window.DeskV1PostTextEdit.statusLine(d, d.status);
     status.toggleAttribute('data-failed', !!d.failed);
     const blocked = requirement(d);
-    root.querySelector('[data-composer-guidance]').textContent = [blocked, !d.campaignId && releaseNote].filter(Boolean).join(' ');
+    root.querySelector('[data-composer-guidance]').textContent = blocked;
     const notice = root.querySelector('[data-composer-campaign-note]');
     if (notice.textContent !== (d.campaignNotice || '')) notice.textContent = d.campaignNotice || '';
     const saveBtn = root.querySelector('[data-composer-save]');
@@ -92,6 +93,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     root.querySelector('[data-composer-text]').readOnly = d.locked || !!d.reviewing;
     const lockedNote = root.querySelector('[data-composer-text-lock]');
     if (lockedNote) lockedNote.hidden = !d.locked;
+    root.querySelector('[data-composer-text-approved]').hidden = d.locked || !released(d);
     const versions = channels().versions(d.fam);
     const reviewable = [...d.selected].some((id) => !versions.some((v) => v.channelId === id && channels().sent(v)));
     root.querySelector('[data-composer-review]').disabled = inactive || !reviewable || (!d.text.trim() && !d.fam?.assets?.length);
@@ -117,7 +119,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
         await persist(d, review || clicked);
         if (review && d.fam) return submit(d);
       });
-      d.status = version ? 'Submitted for review' : d.text !== d.saved ? 'Unsaved changes' : store().live() ? 'Saved' : 'Saved in demo only';
+      d.status = version ? 'Submitted for review' : d.text !== d.saved ? 'Unsaved changes'
+        : d.returned ? 'Saved. It is back in To review.' : store().live() ? 'Saved' : 'Saved in demo only';
       if (version && d.campaignId && !d.fromCalendar) {
         window.deskV1Nav('review', { campaignId: d.campaignId, projectId: d.projectId, versionId: version.id });
       }
@@ -185,7 +188,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     update(d);
     window.DeskV1ComposerPreview.mount(root, d, () => accounts(d));
     window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) });
-    window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked);
+    window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked && !released(d));
     if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });
     else if (!d.fam) input.focus({ preventScroll: true });
   }

@@ -250,7 +250,8 @@ async function run(viewport) {
     assert.equal(await post('messenger').locator('[data-home-status]').textContent(), 'Scheduled');
     assert.equal(await calendar.locator('[data-home-filter="review"] .dc-count').textContent(), '1');
     await calendar.locator('[data-home-account="ch-x-ron"]').check();
-    for (const [filter, ids] of [['review', ['messenger', 'future-review', 'undated-review']], ['passed', ['old-late', 'missed']]]) {
+    // To review is one card for each version waiting, so a post for two accounts is there twice.
+    for (const [filter, ids] of [['review', ['messenger', 'future-review', 'future-review', 'undated-review']], ['passed', ['old-late', 'missed']]]) {
       const button = calendar.locator(`[data-home-filter="${filter}"]`);
       assert.equal(await button.locator('.dc-count').textContent(), String(ids.length));
       await button.click();

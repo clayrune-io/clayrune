@@ -54,6 +54,7 @@ from mc import desk_publish as _publish
 from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
+from mc import desk_review_queue as _review_queue
 from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
@@ -749,9 +750,20 @@ def create_piece():
                        source=d.get('source'), claims=d.get('claims'), status=201)
 
 
+def _persons_save(data: object, *fields: str) -> bool:
+    """May this save change an approved post's text or account (withdrawing the
+    approval)? Only the dashboard's own: not an unattended or an agent caller.
+    Asked only when the save names one of `fields`."""
+    if not isinstance(data, dict) or not any(f in data for f in fields):
+        return False
+    from mc.project_safety_settings import is_agent_caller
+    return not (is_unattended_caller() or is_agent_caller())
+
+
 @bp.route('/api/desk/pieces/<piece_id>', methods=['PATCH'])
 def update_piece(piece_id):
-    return _piece_call(_pieces.update_piece, piece_id, request.get_json(silent=True) or {})
+    d = request.get_json(silent=True) or {}
+    return _piece_call(_pieces.update_piece, piece_id, d, person=_persons_save(d, 'body'))
 
 
 @bp.route('/api/desk/pieces/<piece_id>', methods=['DELETE'])
@@ -774,8 +786,9 @@ def add_piece_version(piece_id):
 
 @bp.route('/api/desk/pieces/<piece_id>/versions/<version_id>', methods=['PATCH'])
 def update_piece_version(piece_id, version_id):
-    return _piece_call(_pieces.update_version, piece_id, version_id, request.get_json(silent=True) or {},
-                       human=not is_unattended_caller())
+    d = request.get_json(silent=True) or {}
+    return _piece_call(_pieces.update_version, piece_id, version_id, d,
+                       human=not is_unattended_caller(), person=_persons_save(d, 'body', 'account_id'))
 
 
 # M19. The approval gate, and the one route that can make a version go out. Human
@@ -993,6 +1006,7 @@ _story.register(bp, lambda pid: load_project(pid) if load_project else None)
 _story_chat.register(bp, lambda pid: load_project(pid) if load_project else None)
 _campaign_chat.register(bp, lambda pid: load_project(pid) if load_project else None)
 _research.register(bp, lambda pid: load_project(pid) if load_project else None)
+_review_queue.register(bp, _human_only)
 
 
 # ── Workspace accounts (R1-W S5; plan M2-M5, §2.C) ────────────────────────────
