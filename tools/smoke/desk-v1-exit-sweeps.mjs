@@ -32,6 +32,7 @@
  * Exit 0 = every sweep holds; 1 = something regressed. Also writes
  * docs/desk_v1/screens/exit_greyscale_<route>.png (default tone).
  */
+import { openAskSuggestions } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -173,8 +174,9 @@ const SURFACES = [
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'how' })) },
   { key: 'map-goal', label: 'Goal (camp-1)', wait: '.desk-v1-results',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'goal' })) },
-  { key: 'map-what', label: 'Plan suggestions (camp-1)', wait: '[data-what-list]',
-    nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'suggestions' })) },
+  { key: 'suggestions', label: 'Ask for suggestions (camp-1)', wait: '[data-calendar-sheet="ask-suggestions"]',
+    nav: async (page) => { await openAskSuggestions(page, 'camp-1'); },
+    teardown: async (page) => { await page.locator('[data-calendar-sheet] [data-sheet-close]').click(); } },
   { key: 'map-where', label: 'Campaign accounts (camp-1)', wait: '.desk-v1-where[data-where]',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'where' })) },
   { key: 'campaign-limits', label: 'Limits (camp-1)', wait: '[data-campaign-editor="limits"] [data-how-limit]',
@@ -187,8 +189,9 @@ const SURFACES = [
     nav: async (page) => page.evaluate(() => window.deskV1Nav('studio', {})) },
   { key: 'playbook', label: 'Project Playbook (clayrune)', wait: '.desk-v1-playbook-camplink',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('project', { projectId: 'clayrune' })) },
-  { key: 'campaign-proposed', label: 'Campaign (camp-2, Proposed)', wait: '.desk-v1-rules-proposed',
-    nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-2' })) },
+  { key: 'campaign-proposed', label: 'Proposed campaign notes (camp-2)', wait: '.desk-v1-rules-proposed',
+    nav: async (page) => { await openAskSuggestions(page, 'camp-2'); },
+    teardown: async (page) => { await page.locator('[data-calendar-sheet] [data-sheet-close]').click(); } },
   { key: 'start-sheet', label: 'Start sheet (camp-2)', wait: '.desk-v1-rules-sheet',
     nav: async (page) => page.evaluate(() => window.deskV1OpenStartSheet('camp-2')),
     teardown: async (page) => { await page.keyboard.press('Escape'); } },

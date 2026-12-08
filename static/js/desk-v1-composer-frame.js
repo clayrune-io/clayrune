@@ -29,6 +29,7 @@ export function mountFrame(body, params, draft, campaign) {
         <textarea id="desk-v1-composer-text" data-composer-text maxlength="100000" rows="5" placeholder="What would you like to share?" aria-describedby="desk-v1-composer-count" ${draft.locked ? 'readonly' : ''}>${esc(draft.text)}</textarea>
         ${draft.locked ? '<p data-composer-text-lock class="desk-v1-composer-hint">Approved posts must return to review before editing. Sent posts and archived pieces cannot be edited here.</p>' : ''}
         <div id="desk-v1-composer-count" data-composer-count class="desk-v1-composer-hint"></div>
+        <button type="button" class="btn-secondary" data-composer-reuse>Start from an existing post</button>
         <div data-composer-media-section></div>
         <div data-composer-campaign-section></div>
         <div data-composer-date></div>

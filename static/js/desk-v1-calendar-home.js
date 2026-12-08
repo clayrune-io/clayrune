@@ -8,6 +8,7 @@
   const actions = window.DeskV1PostActions;
   const { html: postChip, bindChips } = window.DeskV1CalendarCard;
   const slotChips = window.DeskV1CalendarSlotChip;
+  const suggestions = window.DeskV1CalendarSuggestions;
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
   const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const fullDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -30,6 +31,7 @@
   }
   function card(item, colors) {
     const { campaign, family, accounts, status } = item;
+    if (!item.version) return window.DeskV1CalendarPlannedDraft.html(item, colors);
     const names = accounts.map(accountName).join(', ');
     const extra = accounts.length > 2 ? `<span class="dc-account-overflow" aria-hidden="true">+${accounts.length - 1}</span>` : '';
     return postChip(item, item.channel, {
@@ -83,6 +85,7 @@
         <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
         ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
         <nav class="dc-rail-links" aria-label="Desk">
+          <button type="button" data-home-ask-suggestions data-suggestion-agent-project="${esc(window.DeskV1CalendarSheet.selectedCampaign(workspace, state)?.projectId)}">${esc(window.DeskV1AskSuggestions.label(workspace, state))}</button>
           ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${label}</button>`).join('')}
         </nav>
       </div>
@@ -94,8 +97,8 @@
     const label = fullDay.format(day.date);
     return `<section class="dc-day" data-home-day="${key}" data-day-key="${key}" ${key === today ? 'data-today' : ''} aria-label="${esc(label)}">
       <strong class="dc-day-heading"><span class="dc-full-day">${esc(label)}</span><span class="dc-compact-day">${day.date.getDate()}</span>${key === today ? ' <span class="dc-today-word">· today</span>' : ''}</strong>
-      <div class="dc-day-posts">${entries.map((entry) => entry.slot ? slotChips.html(entry, colors) : card(entry, colors)).join('')}</div>
-      <button type="button" data-home-new-post="${key}" aria-label="New post for ${esc(label)}">+<span> New post</span></button></section>`;
+      <div class="dc-day-posts">${entries.map((entry) => entry.slot ? slotChips.html(entry, colors) : entry.suggestion ? suggestions.html(entry, colors) : card(entry, colors)).join('')}</div>
+      <button type="button" data-home-new-post="${key}" aria-haspopup="dialog" aria-label="Add to ${esc(label)}">+<span> Add</span></button></section>`;
   }
 
   function grid(days, model, state, today, colors) {
@@ -107,14 +110,14 @@
       if (!day) return '<span></span>';
       const key = dayKey(day.date);
       return `<button type="button" data-home-day-pick="${key}" data-day-key="${key}" aria-label="${esc(fullDay.format(day.date))}" aria-pressed="${key === state.selectedDay}" ${key === today ? 'aria-current="date"' : ''}>
-        <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) || model.slots.has(key) ? '<i aria-hidden="true"></i>' : ''}
+        <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) || model.slots.has(key) || model.suggestions.has(key) ? '<i aria-hidden="true"></i>' : ''}
       </button>`;
     }).join('')}</div>`;
     return `${monthHeader}${strip}
       <div class="dc-days">${cells.map((day) => {
         if (!day) return '<div class="dc-empty-day"></div>';
         const key = dayKey(day.date);
-        const entries = [...(model.posts.get(key) || []), ...(model.slots.get(key) || [])];
+        const entries = [...(model.posts.get(key) || []), ...(model.slots.get(key) || []), ...(model.suggestions.get(key) || [])];
         return daySection(day, entries.sort((a, b) => a.when - b.when), today, colors);
       }).join('')}</div>`;
   }
@@ -182,6 +185,7 @@
       btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });
     el.querySelector('[data-home-new-campaign]').onclick = () => window.deskV1NewCampaignInProject(null);
+    el.querySelector('[data-home-ask-suggestions]').onclick = (event) => window.DeskV1AskSuggestions.open(event.currentTarget, store(), state, repaint);
     el.querySelectorAll('[data-home-shift]').forEach((btn) => btn.onclick = () => {
       const step = Number(btn.dataset.homeShift);
       if (!step) state.anchor = civilDate(todayKey());
@@ -209,7 +213,7 @@
       else window.DeskV1Composer.open(campaign, null, options);
     };
     el.querySelectorAll('[data-home-new-post]').forEach((btn) => {
-      btn.onclick = () => openPost(null, btn.dataset.homeNewPost);
+      btn.onclick = () => window.DeskV1NewPostMenu.open(btn, store(), state, repaint);
     });
     el.querySelectorAll('[data-home-open-piece]').forEach((btn) => {
       btn.onclick = () => {
@@ -220,6 +224,7 @@
     bindChips(el, repaint, openPost);
     slotChips.bind(el, store(), state, repaint);
     const root = el.querySelector('.desk-v1-calendar-home');
+    suggestions.bind(root, store(), repaint);
     window.DeskV1CalendarAttention.bind(root);
     window.DeskV1CalendarHomeDrag.bind(root, repaint);
     window.DeskV1CalendarPreview.bind(root);
@@ -257,7 +262,9 @@
       const colors = campaignColors(workspace.campaigns);
       const model = select(workspace, dayKey(first), dayKey(last), state);
       model.slots = slotChips.byDay(workspace, state);
+      model.suggestions = suggestions.select(workspace, state);
       const attention = state.filter !== 'all';
+      const hasSuggestions = !attention && [...model.suggestions.keys()].some((day) => !day || day >= dayKey(first) && day <= dayKey(last));
       const view = attention ? 'list' : state.view;
       const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
         : attention ? attentionList(model.attentionPosts[state.filter], colors) : grid(days, model, state, todayKey(), colors);
@@ -269,13 +276,14 @@
             <h2 data-home-range aria-live="polite">${esc(state.filter === 'archived' ? 'Archived' : attention ? words[state.filter] : range)}</h2>
             <div class="dc-views" aria-label="Calendar layout">${[['week', 'Week'], ['month', 'Month'], ['list', 'List']].map(([key, label]) =>
               `<button type="button" data-home-view="${key}" aria-pressed="${key === view}">${label}</button>`).join('')}</div>
-            <button type="button" class="dc-new-post" data-home-new-post="">+ New post</button>
+            <button type="button" class="dc-new-post" data-home-new-post="" aria-haspopup="dialog">+ New post</button>
+            ${hasSuggestions ? '<button type="button" data-suggestion-accept-all>Accept all suggestions</button>' : ''}
           </header>
           ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.attentionPosts.review.length) : ''}
           <div class="dc-board">${board}</div>
           <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
         </main>
-        ${tray.html(workspace, state, colors)}
+        ${tray.html(workspace, state, colors, attention ? [] : model.suggestions.get(''))}
       </div>`;
       const active = el.querySelector(`[data-home-day="${state.selectedDay}"]`);
       if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';

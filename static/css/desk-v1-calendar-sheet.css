@@ -1,0 +1,32 @@
+.dc-calendar-sheet {
+  width: max-content;
+  color: var(--text);
+}
+.dc-calendar-sheet > .desk-v1-popup-content {
+  width: min(25rem, calc(100vw - 1.5rem));
+  padding: 1em;
+  box-sizing: border-box;
+  background: var(--surface);
+  border: 1px solid var(--border2);
+  border-radius: .7em;
+  font-size: var(--desk-zoom-font, 13px);
+  overflow: auto;
+}
+.dc-calendar-sheet header, .dc-kind-options { display: flex; gap: .5em; flex-wrap: wrap; }
+.dc-calendar-sheet header { justify-content: space-between; align-items: center; }
+.dc-calendar-sheet-actions { display: flex; align-items: center; gap: .35em; margin-left: auto; }
+.dc-calendar-sheet h2 { font-size: 1.25em; margin: 0; }
+.dc-calendar-sheet form { display: grid; gap: .75em; }
+.dc-calendar-sheet label, .dc-calendar-sheet p { margin: 0; }
+.dc-calendar-sheet label:not(:has([type="checkbox"])) { display: grid; gap: .25em; }
+.dc-calendar-sheet :is(button, input, select):not(.desk-v1-agent-button) {
+  font: inherit;
+  color: inherit;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: .35em;
+  padding: .4em .6em;
+}
+.dc-calendar-sheet fieldset { display: grid; gap: .4em; padding: .6em 1em; border: 1px solid var(--border2); }
+.dc-calendar-sheet [data-existing-posts] { display: grid; gap: .35em; }
+.dc-calendar-sheet button[type="submit"] { justify-self: start; }

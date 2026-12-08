@@ -28,6 +28,7 @@
  *   cd tools/smoke && node desk-v1-how.mjs
  * Exit 0 = every case holds; 1 = a case regressed / harness error.
  */
+import { openAskSuggestions } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -216,17 +217,17 @@ async function run(browser) {
   neverClaim === 'Never claim: guaranteed uptime' ? ok('Brief edits survive section changes') : fail('Brief edit was lost');
 
   const before = await familyCountFor(page, 'camp-1');
-  const toast = await nextToastText(page, () => page.click('[data-how-suggest]'), 8000);
-  /suggested 3 pieces/.test(toast) && (await familyCountFor(page, 'camp-1')) === before
-    ? ok('Plan suggestions adds three proposals with no saved drafts') : fail('Suggest: ' + toast);
-  /Show the beta working end to end/.test(await page.inputValue('[data-how-strategy]'))
-    ? ok('Suggestion reply leaves the open Brief intact') : fail('Suggestion repainted the Brief');
-  const provenance = await page.locator('[data-suggested-item] [data-because-finding]').count();
+  const ask = await openAskSuggestions(page, 'camp-1');
+  await ask.locator('[type="submit"]').click();
+  const cards = page.locator('[data-home-suggestion]');
+  await cards.first().waitFor();
+  (await cards.count()) === 3 && (await page.evaluate(() => window.DeskV1Store.state().families.filter(
+    (item) => item.campaignId === 'camp-1' && !item.suggestion).length)) === before
+    ? ok('Calendar displays three proposals before any drafts are saved') : fail('Suggestion cards are missing');
+  const provenance = await cards.locator('[data-because-finding]').count();
   provenance > 0 ? ok('Proposals show confirmed findings') : fail('Proposal provenance missing');
-  await page.click('[data-suggested-accept-all]');
-  await page.waitForFunction((count) => window.DeskV1Store.state().families.filter((item) => item.campaignId === 'camp-1').length === count, before + 3);
-  await page.click('[data-campaign-only]');
-  await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
+  await page.click('[data-suggestion-accept-all]');
+  await cards.first().waitFor({ state: 'detached' });
   (await page.locator('[data-home-tray-post]').count()) >= 3
     ? ok('Accepted suggestions are in Calendar Home Unscheduled') : fail('Accepted suggestions missing');
   await page.locator('[data-home-open-campaign="camp-1"]').click();

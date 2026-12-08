@@ -56,7 +56,7 @@ from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_pieces as _pieces
 from mc import desk_story as _story
-from mc import desk_turn_guard as _guard
+from mc import desk_turn_guard as _guard, desk_suggestion_pieces as _suggestion_pieces
 from mc.desk_agent_choice import desk_agent_ref as _agent_ref
 
 PieceError = _pieces.PieceError
@@ -102,7 +102,10 @@ def _edit(campaign_id: str, project_id: str) -> Iterator[
 
         def save_suggestions(body: dict) -> Optional[dict]:
             _desk._validate_suggestions_shape(body)
-            return _desk._set_suggestions_in_store(store, campaign_id, body)
+            saved = _desk._set_suggestions_in_store(store, campaign_id, body)
+            if saved is not None:
+                saved['suggestionCards'] = _suggestion_pieces.projected(store, campaign_id)
+            return saved
 
         yield append, save_suggestions
         _desk._write_store(store)

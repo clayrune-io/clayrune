@@ -1,4 +1,5 @@
 // Every New video entry must use VideoOpen -> storyboard -> VideoEditor.
+import { openCalendarKind } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -63,11 +64,9 @@ try {
   assert.equal(await page.textContent('[data-piece-title-edit]'), 'Standalone draft');
   await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'video' }));
   await editor('legacy standalone video deep link', true);
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'what' }));
-  await page.locator('[data-what-tray] summary').click();
-  await page.click('[data-what-type="video"]');
+  await openCalendarKind(page, 'video');
   await page.click('[data-what-source="create"]');
-  await editor('campaign What New video / Create new', false);
+  await editor('calendar New post / Video / Create new', false);
   assert.equal(await page.evaluate(() => window.__opens.at(-1)), 'open');
   await page.click('.desk-v1-back');
   await openCalendarPiece(page, 'fam-install-video');

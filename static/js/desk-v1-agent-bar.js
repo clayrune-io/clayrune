@@ -23,6 +23,7 @@
     let surface = route;
     if (route === 'campaign' && ['when', 'calendar'].includes(params.panel)) surface = 'calendar';
     if (route === 'studio-create') surface = articleScreen ? 'article' : 'studio';
+    if (route === 'intake') surface = params.kind === 'article' ? 'article' : 'studio';
     if (route === 'video') surface = 'storyboard';
     if (route === 'review' || (route === 'engagement' && campaign)) surface = 'campaign';
     if (!labels[surface]) surface = 'home';
@@ -169,13 +170,14 @@
     }
 
     async function read(st, { force = false } = {}) {
-      if (!st || st.sending || st.loading || (st.loaded && !force) || store().demo()) return;
+      if (!st || st.sending || (st.loaded && !force) || store().demo()) return;
+      if (st.loading) return st.loading;
       st.loaded = false;
-      st.loading = true;
+      const loading = st.loading = readThread(st);
       st.readError = '';
       if (active(st)) paint();
       try {
-        const answer = await readThread(st);
+        const answer = await loading;
         if (answer.agent?.ref !== st.ref) throw new Error('The Desk agent changed. Choose an agent or reopen the Desk.');
         st.name = answer.agent.name;
         st.turns = answer.thread;
@@ -329,6 +331,11 @@
         }
         const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place });
         if (!closed) window.DeskV1PostTextEdit.receive(st, response, place, active(st));
+        if (response.campaign && place.campaign_id) {
+          const campaign = store().state().campaigns.find((item) => item.id === place.campaign_id);
+          window.DeskV1AskSuggestions.adopt(campaign, response.campaign);
+          if (stack.at(-1)?.route === 'home') window.deskV1Render();
+        }
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         st.draft = '';
         st.retry = null;
@@ -342,6 +349,28 @@
         st.sending = false;
         if (active(st)) paint();
       }
+    }
+
+    async function request(trigger, context, message) {
+      const prior = about;
+      open(trigger, context);
+      const st = state;
+      const scoped = about;
+      if (!st || !chat.isOpen()) return;
+      try {
+        await read(st);
+      } catch {
+        return; // The original read paints its retry state.
+      }
+      if (!active(st) || !st.loaded || about !== scoped) return;
+      if (st.sending || st.draft.trim()) {
+        about = prior;
+        sync(stack);
+        kit().toast('Finish your current message before asking for suggestions.');
+        return;
+      }
+      draft(message);
+      await send({ preventDefault() {} });
     }
 
     el('identity').onclick = el('latest').onclick = (event) => open(event.currentTarget);
@@ -397,7 +426,7 @@
     const removal = new MutationObserver(() => { if (!modal.isConnected) current?.dispose(); });
     removal.observe(modal.parentNode, { childList: true });
 
-    current = { sync, projectId: () => project?.id, dispose() {
+    current = { sync, request, projectId: () => project?.id, dispose() {
       closed = true;
       window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
@@ -416,5 +445,6 @@
     return rect?.height ? rect.top : undefined;
   }
 
-  window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack) };
+  window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(),
+    sync: (stack) => current?.sync(stack), request: (...args) => current?.request(...args) };
 })();

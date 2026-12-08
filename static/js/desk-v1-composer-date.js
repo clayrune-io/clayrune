@@ -20,18 +20,25 @@ export function mountDate(host, draft, update) {
 // Draft times are carried by versions. This runs in the existing piece queue,
 // after destination creation, so a refused write can retry the remaining versions.
 export async function persistDate(draft) {
-  if (!draft.newDate || !draft.day) return;
+  if (!draft.newDate) return;
+  const store = window.DeskV1Store;
+  const path = '/api/desk/pieces/' + encodeURIComponent(draft.id);
+  if (!draft.day) {
+    if (draft.fam.plannedAt && store.live()) await store.api('PATCH', path, { planned_at: null });
+    delete draft.fam.plannedAt;
+    return;
+  }
   const when = draft.slot?.at ? new Date(draft.slot.at).toISOString()
     : window.DeskV1CalendarDates.timeOn(draft.day, draft.hour).toISOString();
-  const store = window.DeskV1Store;
   const versions = window.DeskV1ComposerChannels.versions(draft.fam);
   for (const version of versions) {
     if (!draft.selected.has(version.channelId) || version.publishAt === when) continue;
     if (!['drafting', 'needs_review'].includes(version.state)) continue;
     if (store.live()) {
-      const path = '/api/desk/pieces/' + encodeURIComponent(draft.id) + '/versions/' + encodeURIComponent(version.id);
-      await store.api('PATCH', path, { scheduled_at: when });
+      await store.api('PATCH', path + '/versions/' + encodeURIComponent(version.id), { scheduled_at: when });
     }
     version.publishAt = when;
   }
+  if (draft.fam.plannedAt && store.live()) await store.api('PATCH', path, { planned_at: null });
+  delete draft.fam.plannedAt;
 }

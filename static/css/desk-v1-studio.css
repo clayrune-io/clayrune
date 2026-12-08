@@ -330,10 +330,6 @@ body.desk-v1-sb-drag-active .desk-v1-sb-bin { border-color: var(--text-faint); c
 
 /* ── R2-17: `Based on F3 ›` / `Trying: untested` chips on Suggest results
    (§10.3), same pill shape as the Playbook's own chip. */
-.desk-v1-suggested-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
-.desk-v1-suggested-item { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text); }
-.desk-v1-suggested-slot { margin-bottom: 10px; }
-.desk-v1-suggested-done { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); color: var(--text-dim); }
 .desk-v1-because-chip {
   font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-dim); background: none; border: 1px solid var(--border2);
   border-radius: 999px; padding: 1px 8px; font-family: inherit; white-space: nowrap;

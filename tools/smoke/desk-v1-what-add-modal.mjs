@@ -1,5 +1,5 @@
 // Real SPA + temporary real Flask/filesystem store. Never touches the live Desk.
-import { calendarHome, openIntake } from './_desk-campaign-actions.mjs';
+import { calendarHome, openCalendarKind } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -22,11 +22,9 @@ async function boot(page) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.desk-v1-shell');
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-test', panel: 'what' }));
-  await openIntake(page);
 }
 async function add(page, kind, name) {
-  await openIntake(page);
-  await page.click(`[data-what-type="${kind}"]`);
+  await openCalendarKind(page, kind, 'camp-test');
   await page.waitForSelector('[data-what-create]');
   const id = await page.locator('[data-what-create]').getAttribute('data-family-id');
   if (name) { await page.fill('[data-what-title]', name); await page.press('[data-what-title]', 'Tab'); }
@@ -90,21 +88,19 @@ try {
       assert.equal(await dialog.count(), 0, 'Escape closes');
       await page.waitForFunction(async ({ id, title }) => (await (await fetch('/__state')).json()).pieces[id].title === title,
         { id: firstVideo, title: `Kept video draft ${width}` });
-      assert(await page.locator('[data-what-type="video"]').evaluate((e) => e === document.activeElement), 'focus restored');
-      // Real pointer drop: exactly one new piece, visible immediately in a modal.
+      assert(await page.locator('[data-intake-back]').evaluate((e) => e === document.activeElement), 'focus restored');
+      // Calendar's kind menu creates exactly one piece.
       const n = Object.keys((await state(page)).pieces).length;
-      const tile = await page.locator('[data-what-type="video"]').boundingBox();
-      const target = await page.locator('[data-what-list]').boundingBox();
-      await page.mouse.move(tile.x + tile.width / 2, tile.y + tile.height / 2); await page.mouse.down();
-      await page.mouse.move(target.x + 24, target.y + 30, { steps: 12 }); await page.mouse.up();
+      await openCalendarKind(page, 'video', 'camp-test');
       await page.waitForSelector('dialog[open] [data-what-source="record"]');
       await page.waitForFunction(async (n) => Object.keys((await (await fetch('/__state')).json()).pieces).length === n + 1, n);
       if (width > 960) await page.mouse.click(2, 2);
       else await dialog.locator('[data-what-modal-close]').click();
       assert.equal(await dialog.count(), 0, width > 960 ? 'backdrop closes' : 'full-screen close button works');
-      await page.waitForTimeout(320); // existing drag-end click suppression
       // Keyboard path and all type registries.
-      await page.focus('[data-what-type="image"]'); await page.keyboard.press('Enter');
+      await (await calendarHome(page)).locator('.dc-new-post').press('Enter');
+      await page.locator('[data-calendar-sheet="new-post"] [name="campaign"]').selectOption('camp-test');
+      await page.locator('[data-new-kind="image"]').press('Enter');
       assert.deepEqual(await page.locator('[data-what-source]').evaluateAll((els) => els.map((e) => e.dataset.whatSource)), ['upload', 'library', 'generate']);
       await page.click('[data-what-source="library"]');
       await page.waitForSelector('[data-what-libfile]');
@@ -157,6 +153,7 @@ try {
       const count = Object.keys((await state(page)).pieces).length;
       await calendarHome(page);
       await page.locator('.dc-new-post').press('Space');
+      await page.locator('[data-new-kind="post"]').press('Enter');
       await page.waitForSelector('[data-composer-text]');
       assert.equal(await page.locator('[data-what-add-modal]').count(), 0);
       assert.equal(Object.keys((await state(page)).pieces).length, count);
@@ -176,6 +173,19 @@ try {
       await page.locator('[data-home-tray-edit="' + post.id + '"]').click();
       await page.waitForSelector('[data-composer-text]');
       assert.equal(await page.inputValue('[data-composer-text]'), body + ' updated');
+      const beforeReuse = (await state(page)).pieces;
+      await page.click('[data-composer-reuse]');
+      await page.click('[data-existing-post="post-library"]');
+      await page.waitForFunction(async (id) => (await (await fetch('/__state')).json()).pieces[id].assets.length === 2, post.id);
+      assert.equal(await page.inputValue('[data-composer-text]'), beforeReuse['post-library'].body);
+      await page.locator('[data-composer-save]').click();
+      await saved(page, post.id, beforeReuse['post-library'].body);
+      const afterReuse = (await state(page)).pieces;
+      assert.equal(afterReuse[post.id].body, beforeReuse['post-library'].body);
+      assert.deepEqual(afterReuse[post.id].versions, post.versions);
+      assert.deepEqual(afterReuse['post-library'], beforeReuse['post-library']);
+      assert.equal(Object.keys(afterReuse).length, Object.keys(beforeReuse).length);
+      assert(afterReuse[post.id].assets.every((asset) => beforeReuse['post-library'].assets.every((source) => source.path !== asset.path)));
       await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-test', panel: 'what' }));
       await add(page, 'image');
       await page.evaluate(() => window.deskV1Nav('home', {}));

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Demo Calendar Home layouts and campaign reservation rules. Mocked live
 // persistence and version writes remain covered by desk-v1-live-calendar.mjs.
+import { openHoldTime } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -131,26 +132,26 @@ async function run(browser, tone, width) {
     await drawer.locator('[data-stop="limits"]').click();
     assert.equal(await drawer.locator('[data-how-limit="per_week"]').inputValue(), '2');
     assert.equal(await drawer.locator('[data-how-limit="min_gap_h"]').inputValue(), '12');
+    await drawer.locator('[data-campaign-close]').click();
     const reserve = async (day, hour) => {
-      const add = drawer.locator('[data-campaign-slot-new]');
-      if (await add.getAttribute('aria-expanded') === 'false') await add.click();
-      await drawer.locator('[name="day"]').fill(day);
-      await drawer.locator('[name="hour"]').fill(hour);
-      await drawer.locator('[data-campaign-slot-form] button[type="submit"]').click();
+      const sheet = await openHoldTime(page, day);
+      await sheet.locator('[name="hour"]').fill(hour);
+      await sheet.getByRole('button', { name: 'Hold time' }).click();
     };
     await reserve('2026-09-28', '14:00');
-    assert.equal(await drawer.locator('[data-campaign-slot]').count(), 2);
+    assert.equal(await home.locator('[data-home-slot]').count(), 2);
     await reserve('2026-09-28', '16:00');
-    assert.match(await page.locator('.toast').last().textContent(), /at least 12 hours/);
-    assert.equal(await drawer.locator('[data-campaign-slot]').count(), 2);
+    assert.match(await page.locator('[data-calendar-sheet] [role=status]').textContent(), /at least 12 hours/);
+    await page.locator('[data-calendar-sheet] [data-sheet-close]').click();
+    assert.equal(await home.locator('[data-home-slot]').count(), 2);
     await reserve('2026-09-29', '14:00');
-    assert.equal(await drawer.locator('[data-campaign-slot]').count(), 3);
+    assert.equal(await home.locator('[data-home-slot]').count(), 3);
     await reserve('2026-10-02', '14:00');
-    assert.match(await page.locator('.toast').last().textContent(), /2 reserved slots/);
-    assert.equal(await drawer.locator('[data-campaign-slot]').count(), 3);
+    assert.match(await page.locator('[data-calendar-sheet] [role=status]').textContent(), /2 reserved slots/);
+    await page.locator('[data-calendar-sheet] [data-sheet-close]').click();
+    assert.equal(await home.locator('[data-home-slot]').count(), 3);
     await page.locator('#desk-v1-undo').click();
-    assert.equal(await drawer.locator('[data-campaign-slot]').count(), 2);
-    await drawer.locator('[data-campaign-close]').click();
+    assert.equal(await home.locator('[data-home-slot]').count(), 2);
     await home.waitFor();
     assert.equal(await home.locator('[data-home-slot]').count(), 2);
     const old = await proposal.getAttribute('data-home-slot');

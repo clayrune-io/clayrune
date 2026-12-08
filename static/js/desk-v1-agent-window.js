@@ -288,6 +288,7 @@
       previousLine = line;
       const fragment = document.createDocumentFragment();
       let lastPlace;
+      let askedForAccounts = false;
       for (const turn of state?.turns || []) {
         const place = JSON.stringify(turn.place);
         if (turn.place && place !== lastPlace) {
@@ -302,6 +303,8 @@
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
         window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
+        if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
+        else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
         fragment.append(message);
       }
       history.replaceChildren(fragment.childNodes.length ? fragment : line);

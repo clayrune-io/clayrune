@@ -2140,7 +2140,7 @@ next term, update it in **Goal** before renewing. Changing the end date never
 grants approval by itself. A post already **Held** still needs review and
 approval again after its cause is fixed.
 
-### Campaign settings and plan suggestions
+### Campaign settings
 
 Select the arrow beside a campaign name on Calendar Home. The campaign opens
 over the calendar on desktop and fills the Desk on a phone. Back returns to
@@ -2156,13 +2156,27 @@ end date, post cap and budget. **Approval** shows the current bounds and
 links to any fields that need attention. Use the state controls to pause or
 resume, and the campaign menu to archive or delete when available.
 
-Under **Plan suggestions**, request or accept suggestions and use **+ Add**
-for article, video, image and post reuse intake. Accepted drafts appear in
-**Unscheduled**. Use **+ New slot** to reserve a date, time and optional
-account. The list shows open, proposed and filled slots with **Accept** and
-**Remove** where applicable.
+### Suggestions, held times and post types
 
-**Studio → New video**, a campaign's **Plan suggestions → + Add → Video → Create new**, video
+On Calendar Home, select **Ask [agent] for suggestions** in the rail (under
+**Filters** on a phone). Choose the campaign and ask for posts, times or
+accounts. Without a campaign, the reply stays in chat. Account advice in chat
+includes **Connect an account**. Suggested posts are dashed cards on their
+proposed day or in **Unscheduled**. Select **Accept** to make a draft on that
+day, or **Dismiss** to remove the suggestion. Campaign ticks show or hide
+suggestions along with posts.
+
+Select a day's **+** and **Hold a time** to reserve a time for a campaign.
+Choose an account or leave it open to any account. Click an open slot to
+compose into it. Use **Remove** to release an open slot, or **Remove hold**
+on a filled slot. Accept or dismiss a proposed slot on its card.
+
+Select **+ New post** or a day's **+** to choose Post, Article, Video or Image.
+The day and selected campaign carry into the draft. Use **Start from an
+existing post** in the composer to bring its text and media into the current
+draft. Use **Duplicate** on a card when you want a separate copy.
+
+**Studio → New video**, **+ New post → Video → Create new**, video
 cards, and the Campaign table's video links all open the same Studio storyboard
 editor. Studio's draft has no campaign; its optional Product and title controls stay
 available. Back returns to the page from which you opened the editor.

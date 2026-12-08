@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Plan posts from the Desk calendar
+
+- Suggested posts appear on their day or in **Unscheduled**. Accept one into a draft, dismiss it, or accept all suggestions in view. Ask for posts, times or account advice from the calendar rail.
+- A day's **+** menu can hold a time for a campaign. Open, proposed and filled holds have their controls on the calendar.
+- **+ New post** opens Post, Article, Video or Image. In the composer, **Start from an existing post** brings text and media into the draft you are editing.
+
 ## [2026-12-08] - Review another post from the Desk calendar
 
 - **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.

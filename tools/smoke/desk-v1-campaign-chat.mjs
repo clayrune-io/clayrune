@@ -125,7 +125,7 @@ async function newPage(browser, { live = true, srv, viewport = { width: 1400, he
 
 const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8000 });
 const posts = (srv, id) => srv.log.filter((r) => r.method === 'POST' && r.path === `/api/desk/campaigns/${id}/chat`);
-const openCampaign = async (page, id, panel = 'what') => {
+const openCampaign = async (page, id, panel = 'how') => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate(([cid, p]) => window.deskV1GotoCampaignPanel(p, { campaignId: cid }), [id, panel]);
@@ -337,11 +337,11 @@ async function suggestButton(browser) {
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   srv.reply = (b) => ({ reply: 'Here is what I would do.' });
   await openCampaign(page, 'camp-1', 'how');
-  await settle(page, () => !!document.querySelector('[data-how-suggest]'));
-  await page.click('[data-how-suggest]');
+  await page.fill('#desk-v1-camp-posy-input', 'Suggest Posts / When / Channels');
+  await page.press('#desk-v1-camp-posy-input', 'Enter');
   await settle(page, () => document.querySelectorAll('[data-chat-turn="agent"]:not([data-chat-thinking])').length === 1);
   const p = posts(srv, 'camp-1');
-  (p.length === 1 && p[0].body.message === 'Suggest Posts / When / Channels') ? ok('the Suggest button sends its line to the agent as a message') : fail('suggest POST: ' + JSON.stringify(p.map((r) => r.body)));
+  (p.length === 1 && p[0].body.message === 'Suggest Posts / When / Channels') ? ok('the saved campaign conversation still accepts a typed suggestion request') : fail('suggest POST: ' + JSON.stringify(p.map((r) => r.body)));
   (await page.evaluate(() => /not connected/i.test(document.body.innerText))) ? fail('"not connected" is on screen after Suggest') : ok('nothing says "not connected" after Suggest');
   await ctx.close();
 }

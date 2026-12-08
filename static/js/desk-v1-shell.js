@@ -36,6 +36,7 @@
     // hooks, it never owns the skeleton itself.
     piece:         { parent: 'campaign', label: _pieceLabel,   render: () => _renderPieceSkeleton },
     composer:      { parent: 'campaign', label: 'Post', render: () => window.deskV1RenderComposer },
+    intake:        { parent: 'home', label: 'New draft', render: () => window.DeskV1CalendarIntake.render },
     // The one place anything external is connected (MC-977 2026-10-01); the
     // Presence screen it replaces on the project page is retired.
     connections:   { parent: 'home',    label: 'Connections',  render: () => window.deskV1RenderConnections },
@@ -64,7 +65,7 @@
     'studio-create': { parent: 'studio', label: (params) => (window.deskV1StudioCreateLabel ? window.deskV1StudioCreateLabel(params) : 'New'), render: () => window.deskV1RenderStudioCreate },
   };
 
-  const PANEL_ALIASES = { results: 'goal', content: 'suggestions' };
+  const PANEL_ALIASES = { results: 'goal' };
 
   function _campaignLabel(params) {
     const camps = window.DeskV1Store.state().campaigns || [];
@@ -162,6 +163,7 @@
   function deskV1GotoCampaignPanel(panel, params) { _gotoCampaignPanel(panel, params || {}); }
 
   function _gotoCampaignPanel(panel, params) {
+    if (['what', 'when', 'suggestions'].includes(panel)) { deskV1Nav('calendar', params); return; }
     // R2-3b: a direct caller naming the retired panel gets the Engagement
     // route, same as the `conversations` alias in deskV1Nav.
     if (panel === 'conversations') { deskV1Nav('engagement', params); return; }

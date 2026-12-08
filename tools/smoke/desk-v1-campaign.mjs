@@ -22,6 +22,7 @@
  * docs/desk_v1/screens/t2a_campaign_{desktop_1440,phone_390}.png (default
  * tone only).
  */
+import { calendarHome, openCalendarKind } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -131,12 +132,14 @@ async function runToneRenderChecks(browser, tone) {
   if (controls.join(',') !== 'how,goal,where,limits,launch') fail('Campaign controls: ' + controls.join(','));
   const postControls = await drawer.locator('[data-what-row], [data-what-filter], .desk-v1-calendar, [data-home-new-post], [data-cal-review-version]').count();
   if (postControls) fail('Post controls rendered in the campaign drawer');
-  await drawer.locator('[data-what-tray] summary').click();
-  const kinds = await drawer.locator('[data-what-type]').evaluateAll((items) => items.map((el) => el.dataset.whatType));
-  if (kinds.join(',') !== 'post,article,video,image') fail('Planning intake: ' + kinds.join(','));
   const scope = await drawer.locator('.desk-v1-posy-scope').textContent();
   if (!scope.includes('Windows beta testers')) fail('Campaign conversation scope: ' + scope);
-  ok('Campaign-only sections, campaign conversation and planning intake render');
+  if (await drawer.getByText('Plan suggestions', { exact: true }).count()) fail('Old Plan suggestions section remains');
+  ok('Campaign-only sections and campaign conversation render');
+  const home = await calendarHome(page);
+  await home.locator('.dc-new-post').click();
+  const kinds = await page.locator('[data-new-kind]').evaluateAll((items) => items.map((el) => el.dataset.newKind));
+  if (kinds.join(',') !== 'post,article,video,image') fail('Calendar intake: ' + kinds.join(','));
   reportUncaught(pageErrors, tone.name);
   await ctx.close();
 }
@@ -144,28 +147,12 @@ async function runToneRenderChecks(browser, tone) {
 async function runWhatTray(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   await navToCampaign(page);
-  await page.click('[data-what-tray] summary');
   const famCount = () => page.evaluate(() => window.DeskV1Fixtures.families.filter((f) => f.campaignId === 'camp-1').length);
   const n0 = await famCount();
 
-  // Real pointer drag: Video tile -> the list panel.
-  const tile = await page.$('[data-what-type="video"]');
-  const list = await page.$('[data-what-list]');
-  await tile.scrollIntoViewIfNeeded();
-  const t = await tile.boundingBox();
-  const l = await list.boundingBox();
-  const body = await page.locator('.dc-campaign-scroll').boundingBox();
-  await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(t.x + t.width / 2 + 14, t.y + t.height / 2 - 14, { steps: 4 });
-  await page.mouse.move(l.x + l.width / 2, Math.max(l.y, body ? body.y : l.y) + 30, { steps: 8 });
-  await page.waitForTimeout(50);
-  const hovering = await page.$eval('[data-what-list]', (el) => el.classList.contains('pd-drop-hover'));
-  hovering ? ok('dragging a content type over the list shows the drop ring') : fail('no drop ring while a type is dragged over the list');
-  await page.mouse.up();
+  await openCalendarKind(page, 'video');
   await page.waitForSelector('[data-what-create][data-kind="video"]', { timeout: 2000 });
-  ok('dropping Video opens the centered source dialog');
-  (await famCount()) === n0 + 1 ? ok('the drop created ONE new piece') : fail('drop did not create exactly one piece');
+  (await famCount()) === n0 + 1 ? ok('Calendar Video opens the source dialog and creates one piece') : fail('Calendar Video did not create exactly one piece');
 
   // Source-first: four tiles, none preselected, no file input yet.
   const sources = await page.$$eval('[data-what-create] [data-what-source]', (els) => els.map((e) => e.querySelector('.desk-v1-what-source-name').textContent.trim()));
@@ -207,8 +194,7 @@ async function runWhatTray(browser) {
   // One modal at a time; several Images remain distinct campaign pieces.
   const imageIds = [];
   for (let i = 0; i < 2; i++) {
-    await page.focus('[data-what-type="image"]');
-    await page.keyboard.press('Enter');
+    await openCalendarKind(page, 'image');
     await page.waitForSelector('[data-what-create][data-kind="image"]');
     imageIds.push(await page.getAttribute('[data-what-create]', 'data-family-id'));
     const sources = await page.$$eval('[data-what-source] .desk-v1-what-source-name', (els) => els.map((e) => e.textContent.trim()));
@@ -225,8 +211,7 @@ async function runWhatTray(browser) {
   (await famCount()) === n0 ? ok('Undo removes both image drafts') : fail('image Undo left pieces');
 
   // Article: Browse existing / Write new.
-  await page.focus('[data-what-type="article"]');
-  await page.keyboard.press('Enter');
+  await openCalendarKind(page, 'article');
   await page.waitForSelector('[data-what-create][data-kind="article"]', { timeout: 2000 });
   const artSources = await page.$$eval('[data-what-create] [data-what-source] .desk-v1-what-source-name', (els) => els.map((e) => e.textContent.trim()));
   JSON.stringify(artSources) === JSON.stringify(['Browse existing', 'Write new', 'Import from file'])
@@ -238,7 +223,8 @@ async function runWhatTray(browser) {
   ok('Browse existing -> picking an article finishes the card');
 
   // No YouTube tile (Ron 2026-10-29): YouTube is a Where destination, not a type.
-  (await page.$('[data-what-type="youtube"]'))
+  await (await calendarHome(page)).locator('.dc-new-post').click();
+  (await page.$('[data-new-kind="youtube"]'))
     ? fail('YouTube tile still in the content-type tray')
     : ok('no YouTube tile in the content-type tray (it is a Where destination)');
 
@@ -529,9 +515,10 @@ async function runPhoneLayout(browser) {
   const r = await drawer.boundingBox();
   if (!r || r.width > 390 || r.width < 350 || r.x + r.width > 390) fail('Phone campaign page does not fit the viewport');
   if (await page.locator('.dc-campaign-backdrop').isVisible()) fail('Calendar backdrop is visible on phone');
-  await drawer.locator('[data-what-tray] summary').click();
-  if (!await drawer.locator('[data-what-type="video"]').isVisible()) fail('Phone intake is not reachable');
-  await drawer.locator('[data-campaign-close]').click();
+  await openCalendarKind(page, 'video');
+  if (!await page.locator('[data-what-create][data-kind="video"]').isVisible()) fail('Phone intake is not reachable');
+  await page.locator('[data-what-modal-close]').click();
+  await page.locator('[data-intake-back]').click();
   await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
   reportUncaught(pageErrors, 'phone drawer');
   await ctx.close();

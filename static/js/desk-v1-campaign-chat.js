@@ -79,6 +79,14 @@
       rows.push(`<div class="desk-v1-chat-turn desk-v1-chat-agent desk-v1-chat-thinking" data-chat-thinking><div class="desk-v1-chat-meta">${esc(name)}</div><div class="desk-v1-chat-text">Thinking… Research calls can take up to 8 minutes.</div></div>`);
     }
     host.innerHTML = rows.length ? rows.join('') : `<p class="desk-v1-chat-empty" data-chat-empty>${esc(_EMPTY)}</p>`;
+    const advice = opts.campaign.how?.suggested?.where;
+    if (advice?.label) {
+      const placement = document.createElement('p');
+      placement.className = 'desk-v1-chat-text';
+      placement.textContent = `Suggested account: ${advice.label}.`;
+      window.DeskV1AskSuggestions.connectLink(placement);
+      host.append(placement);
+    }
     host.scrollTop = host.scrollHeight;
   }
 
@@ -99,13 +107,6 @@
   // The adopted answer: the server has already saved the suggestions; the page's own
   // copy of the campaign takes what the server returned so the What, When and Where
   // stops show them without a reload.
-  function _adopt(camp, server) {
-    camp.how = camp.how || {};
-    camp.how.suggested = server.how && server.how.suggested ? server.how.suggested : {};
-    camp.when = Object.assign({}, camp.when, { slots: (server.when && server.when.slots) || [] });
-    camp.suggestBlocker = server.suggestBlocker || null;
-  }
-
   // ── Mount ──────────────────────────────────────────────────────────────────
   function mount(box, opts) {
     if (!box || !opts || !opts.campaign || !window.DeskV1Store || !window.DeskV1Store.live()) return false;
@@ -190,7 +191,7 @@
         st.loaded = true;
         const last = res.turns[res.turns.length - 1];
         if (res.campaign) {
-          _adopt(camp, res.campaign);
+          window.DeskV1AskSuggestions.adopt(camp, res.campaign);
           if (typeof opts.onSuggested === 'function') opts.onSuggested();
         }
         // The line says what the server's answer says happened, nothing more.

@@ -66,6 +66,7 @@
     const reviewVersions = [];
 
     for (const family of workspace.families) {
+      if (family.suggestion) continue;
       const campaign = campaigns.get(family.campaignId);
       if ((family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
       const versions = family.versions || [];
@@ -100,6 +101,14 @@
         entries.sort(oldestFirst);
         const accounts = [...new Set(entries.map((item) => item.channel).filter(Boolean))];
         attentionPosts[filter].push({ ...entries[0], accounts });
+      }
+      const planned = window.DeskV1CalendarPlannedDraft.when(family);
+      if (planned && !versions.some(dates.versionWhen)) {
+        const day = dates.dayKey(planned);
+        if (day >= first && day <= last) {
+          if (!posts.has(day)) posts.set(day, []);
+          posts.get(day).push({ family, campaign, when: planned, status: 'draft', accounts: [] });
+        }
       }
       for (const [day, versions] of byDay) {
         const item = versions.sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status) || a.when - b.when)[0];

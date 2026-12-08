@@ -5,8 +5,7 @@
   function _fx() { return window.DeskV1Store.state(); }
   function _campaign(id) { return (_fx().campaigns || []).find((c) => c.id === id) || null; }
   function _channel(id) { return (_fx().channels || []).find((c) => c.id === id) || null; }
-  function _familiesFor(campaignId) { return (_fx().families || []).filter((f) => f.campaignId === campaignId); }
-  const openPiece = (family, campaign) => window.DeskV1PostActions.openPiece(family, campaign);
+  function _family(id) { return _fx().families.find((family) => family.id === id); }
 
   // ── R1-W S4: the live routes ─────────────────────────────────────────────
   function _isLive() { return window.DeskV1Store.live(); }
@@ -42,7 +41,7 @@
     _mats.for = campaignId;
     _mats.into = _fx();
     _mats.error = null;
-    _mats.promise = _api('GET', '/api/desk/materials?campaign_id=' + encodeURIComponent(campaignId)).then((m) => {
+    _mats.promise = _api('GET', '/api/desk/materials' + (campaignId ? '?campaign_id=' + encodeURIComponent(campaignId) : '')).then((m) => {
       const st = _fx();
       st.materialLibrary = (m && m.library) || { video: [], image: [] };
       st.projectMedia = (m && m.projects) || [];
@@ -55,13 +54,10 @@
   function _uid() { return Date.now().toString(36) + (++_seq).toString(36); }
 
   // ── vocabulary ───────────────────────────────────────────────────────────
-  // The tray. No YouTube tile (Ron 2026-10-29): YouTube is a destination, not a
-  // content type. Make a Video here, then add YouTube as a channel on Where.
   const TYPES = [
-    { id: 'post', kind: 'post', label: 'Reuse an existing post', glyph: '💬' },
-    { id: 'article', kind: 'article', label: 'Article', glyph: '📄' },
-    { id: 'video', kind: 'video', label: 'Video', glyph: '🎬' },
-    { id: 'image', kind: 'image', label: 'Image', glyph: '🖼' },
+    { id: 'article', kind: 'article', label: 'Article' },
+    { id: 'video', kind: 'video', label: 'Video' },
+    { id: 'image', kind: 'image', label: 'Image' },
   ];
 
   const SOURCES = window.DeskV1WhatAddModal.sources;
@@ -75,15 +71,11 @@
   };
 
   // ── state — one What mount per campaign; survives its own repaints ───────
-  const _states = {};
-  function _state(campaignId) {
-    if (!_states[campaignId]) _states[campaignId] = { campaignId, creates: [], writer: null, el: null };
-    return _states[campaignId];
-  }
+  const _states = new WeakMap();
+  const _state = (campaign) => _states.get(campaign.intakeParams);
   let _cur = null; // the state of the mount currently on screen
-  let _lastDragEnd = 0; // swallow the click a mouse-up fires right after a drag (where.js precedent)
 
-  function _camp() { return _cur ? _campaign(_cur.campaignId) : null; }
+  function _camp() { return _cur?.campaign; }
   function _isMounted() { return !!(_cur && _cur.el && _cur.el.isConnected && (!_cur.el.dataset.panel || _cur.el.dataset.panel === 'what')); }
 
   // ── commands ─────────────────────────────────────────────────────────────
@@ -91,16 +83,17 @@
   // Live, the create-card starts blank ("Naming…") and takes the server's name from
   // the POST response; demo mode has no server, so it applies the same rule locally.
   function _serialTitle(camp, kind) {
-    return window.DeskV1PieceNames.next(_fx().families, camp.id, kind);
+    return window.DeskV1PieceNames.next(_fx().families, camp.id, kind, camp.projectId);
   }
 
-  function _addCreate(camp, type) {
-    const st = _state(camp.id);
+  function _addCreate(camp, type, plannedAt) {
+    const st = _state(camp);
     const fam = {
-      id: 'fam-new-' + _uid(), campaignId: camp.id, kind: type.kind, title: '', assets: [], versions: [],
+      id: 'fam-new-' + _uid(), campaignId: camp.id, projectId: camp.projectId, plannedAt,
+      kind: type.kind, title: '', assets: [], versions: [],
     };
     if (!_isLive()) fam.title = fam.defaultTitle = _serialTitle(camp, type.kind);
-    const card = { id: 'create-' + _uid(), familyId: fam.id, typeId: type.id, source: type.kind === 'post' ? 'reuse' : null, existingPick: null };
+    const card = { id: 'create-' + _uid(), familyId: fam.id, source: null };
     DeskV1Store.write({
       label: `Added ${/^[aeiou]/i.test(type.label) ? 'an' : 'a'} ${type.label.toLowerCase()} piece`,
       apply: () => { _fx().families.push(fam); st.creates.unshift(card); _repaint(`[data-what-create="${card.id}"] [data-what-title]`); },
@@ -110,7 +103,8 @@
       },
       repaint: () => _repaint(),
       request: () => _queue(fam.id, async () => {
-        const saved = await _api('POST', '/api/desk/pieces', { id: fam.id, campaign_id: camp.id, kind: fam.kind });
+        const saved = await _api('POST', '/api/desk/pieces', { id: fam.id, campaign_id: camp.id,
+          project_id: camp.projectId, planned_at: plannedAt, kind: fam.kind });
         _takeServerName(card, fam, saved);
         return saved;
       }),
@@ -130,8 +124,8 @@
   }
 
   function _removeCreate(camp, card) {
-    const st = _state(camp.id);
-    const fam = _familiesFor(camp.id).find((f) => f.id === card.familyId);
+    const st = _state(camp);
+    const fam = _family(card.familyId);
     const famIdx = _fx().families.indexOf(fam);
     const cardIdx = st.creates.indexOf(card);
     DeskV1Store.write({
@@ -149,7 +143,8 @@
       repaint: () => _repaint(),
       request: () => (fam ? _queue(fam.id, () => _api('DELETE', _pieceUrl(fam.id))) : Promise.resolve(null)),
       undoRequest: () => (fam ? _queue(fam.id, () => _api('POST', '/api/desk/pieces',
-        { id: fam.id, campaign_id: camp.id, kind: fam.kind, title: fam.title })) : Promise.resolve(null)),
+        { id: fam.id, campaign_id: camp.id, project_id: camp.projectId, planned_at: fam.plannedAt,
+          kind: fam.kind, title: fam.title })) : Promise.resolve(null)),
     });
   }
 
@@ -175,7 +170,7 @@
 
   // The card finishes into an ordinary list row once the piece has content.
   function _closeCreate(camp, card) {
-    const st = _state(camp.id);
+    const st = _state(camp);
     const j = st.creates.indexOf(card);
     if (j >= 0) st.creates.splice(j, 1);
   }
@@ -214,7 +209,7 @@
   }
 
   function _attachAsset(camp, fam, asset, card, upload) {
-    const st = _state(camp.id);
+    const st = _state(camp);
     const cardIdx = card ? st.creates.indexOf(card) : -1;
     DeskV1Store.write({
       label: `Added “${asset.title}” to “${fam.title}”`,
@@ -234,7 +229,7 @@
   }
 
   function _pickExistingArticle(camp, fam, art, card) {
-    const st = _state(camp.id);
+    const st = _state(camp);
     const cardIdx = st.creates.indexOf(card);
     const prev = { title: fam.title, wordCount: fam.wordCount, source: fam.source || null };
     const patch = (title, words, source) => () => _queue(fam.id, () => _api('PATCH', _pieceUrl(fam.id),
@@ -258,18 +253,10 @@
   // The piece leaves its create-card for the list the moment its storyboard
   // opens, so coming back shows it as a row (with its render status).
   function _openStoryboard(camp, fam) {
-    const card = _state(camp.id).creates.find((c) => c.familyId === fam.id);
+    const card = _state(camp).creates.find((c) => c.familyId === fam.id);
     if (card) _closeCreate(camp, card);
     window.DeskV1WhatAddModal.hide();
     window.DeskV1VideoOpen.open(fam, camp);
-  }
-
-  // Studio's New video / image / article tile: queue an empty create-card on
-  // the campaign's What before navigating there.
-  function deskV1WhatStartCreate(campaignId, typeId) {
-    const camp = _campaign(campaignId);
-    const type = TYPES.find((t) => t.id === typeId);
-    if (camp && type) _addCreate(camp, type);
   }
 
   // ── repaint ──────────────────────────────────────────────────────────────
@@ -328,7 +315,6 @@
   }
 
   function _createHTML(card, fam, camp) {
-    const type = TYPES.find((t) => t.id === card.typeId) || TYPES[0];
     const kind = fam.kind;
     const srcList = SOURCES[kind];
     let bodyHTML = '';
@@ -336,50 +322,42 @@
       bodyHTML = window.DeskV1WhatAddModal.choicesHTML(kind);
     } else if (srcList) {
       const src = srcList.find((s) => s.id === card.source);
-      const changeSource = kind === 'post' ? '' : '<button type="button" class="desk-v1-what-change" data-what-change-source>Change source</button>';
+      const changeSource = '<button type="button" class="desk-v1-what-change" data-what-change-source>Change source</button>';
       const chip = `<div class="desk-v1-what-chiprow"><span class="desk-v1-what-chip" data-what-chip>${esc(src ? src.label : card.source)}</span>${changeSource}</div>`;
       let inner;
       if (card.source === 'upload' || card.source === 'library') inner = _uploadBodyHTML(kind);
       else if (card.source === 'import') inner = window.DeskV1WhatArticleImport.html();
-      else if (card.source === 'reuse') inner = window.DeskV1WhatPostReuse.html();
       else if (card.source === 'browse') inner = _browseBodyHTML();
       else {
         const studioBody = window.DeskV1Studio ? window.DeskV1Studio.sourceBodyHTML(card.source, { card, fam, camp }) : null;
         inner = studioBody || `<div class="desk-v1-what-later" data-what-later>${esc(R2_8_NOTE[card.source] || 'Opens in Studio (R2-8).')}</div>`;
       }
       bodyHTML = chip + inner;
-    } else {
-      bodyHTML = `<div class="desk-v1-what-later" data-what-later>Write the post on its piece page.</div>
-        <div class="desk-v1-what-createactions"><button type="button" class="btn-secondary" data-what-open>Open piece</button></div>`;
     }
     return `<div class="desk-v1-what-create" data-what-create="${esc(card.id)}" data-family-id="${esc(fam.id)}" data-kind="${esc(kind)}" data-source="${esc(card.source || '')}">
       <div class="desk-v1-what-create-head">
         <label class="desk-v1-what-kind" for="what-name-${esc(card.id)}">Name</label>
         <input id="what-name-${esc(card.id)}" maxlength="200" type="text" class="desk-v1-what-create-title" data-what-title value="${esc(fam.title)}" placeholder="Naming…" aria-label="Title of the new ${esc(kind)}">
-        ${type.preview ? '<span class="desk-v1-where-preview" data-preview>Preview · not connected</span>' : ''}
       </div>
       ${bodyHTML}
       <button type="button" class="desk-v1-what-create-x" data-what-remove>Discard this draft</button>
     </div>`;
   }
 
-  function _trayHTML() {
-    return `<details class="desk-v1-what-tray" data-what-tray>
-      <summary>+ Add</summary>
-      <div class="desk-v1-what-tray-row">${TYPES.map((t) => `
-        <div class="desk-v1-what-type" role="button" tabindex="0" data-what-type="${esc(t.id)}">
-          <span class="desk-v1-what-type-glyph" aria-hidden="true">${esc(t.glyph)}</span>
-          <span class="desk-v1-what-type-name">${esc(t.label)}</span>
-        </div>`).join('')}</div>
-    </details>`;
+  function contextHTML(camp, plannedAt) {
+    const day = plannedAt && window.DeskV1CalendarDates.dayKey(new Date(plannedAt));
+    return `<p data-intake-context>${esc(camp.plan?.title || (camp.id ? 'Campaign' : 'No campaign'))}
+      ${day ? ` · <time datetime="${esc(day)}">${esc(day)}</time>` : ''}</p>`;
   }
 
   // The article writer (frame 12) takes the list's place inside the campaign
   // frame; Save / Back return to the list.
   function _paintWriter(el, camp, st) {
-    const fam = _familiesFor(camp.id).find((f) => f.id === st.writer.familyId);
+    const fam = _family(st.writer.familyId);
     if (!fam || !window.DeskV1Studio) { st.writer = null; return false; }
-    el.innerHTML = `<div class="desk-v1-what" data-what>${window.DeskV1Studio.writerHTML(fam, camp, st.writer.tab)}</div>`;
+    el.innerHTML = `<div class="desk-v1-what" data-what>${contextHTML(camp, st.plannedAt)}
+      ${window.DeskV1Studio.writerHTML(fam, camp, st.writer.tab, { backLabel: 'Back to draft',
+        provenance: camp.id ? undefined : '' })}</div>`;
     window.DeskV1Studio.wireWriter(el.querySelector('[data-writer]'), fam, camp, st.writer.tab, {
       onTab: (i) => { st.writer.tab = i; _repaint(`[data-writer-tab="${i}"]`); },
       onBack: () => { st.writer = null; _repaint(); },
@@ -402,16 +380,16 @@
   }
 
   function _paint(el, camp) {
-    const st = _state(camp.id);
+    const st = _state(camp);
     if (st.writer && _paintWriter(el, camp, st)) { window.DeskV1WhatAddModal.hide(); return; }
-    const all = _familiesFor(camp.id);
-    const active = st.creates.map((c) => ({ c, f: all.find((f) => f.id === c.familyId) })).find((x) => x.f);
-    const open = el.querySelector('[data-what-tray]')?.open;
-    el.innerHTML = `<div class="desk-v1-what" data-what data-what-list>${_trayHTML()}</div>`;
-    el.querySelector('[data-what-tray]').open = !!open;
-    _wire(el, camp);
+    const active = st.creates.map((c) => ({ c, f: _family(c.familyId) })).find((x) => x.f);
+    el.innerHTML = `<div class="desk-v1-what" data-what>${contextHTML(camp, st.plannedAt)}
+      <button type="button" class="btn-secondary" data-intake-back>Back</button></div>`;
+    el.querySelector('[data-intake-back]').onclick = window.deskV1Back;
     if (active) {
-      const modal = window.DeskV1WhatAddModal.render(active.f.kind, _createHTML(active.c, active.f, camp), () => { _closeCreate(camp, active.c); _repaint(); }, el);
+      const modal = window.DeskV1WhatAddModal.render(active.f.kind,
+        contextHTML(camp, st.plannedAt) + _createHTML(active.c, active.f, camp),
+        () => { _closeCreate(camp, active.c); _repaint(); }, el);
       _wireCreates(modal, camp, st);
     } else window.DeskV1WhatAddModal.hide(true);
   }
@@ -425,26 +403,11 @@
     _attachAsset(camp, fam, { id: 'asset-' + _uid(), kind: kind === 'video' ? 'video' : 'image', title: file.name || 'Upload', src }, card, file);
   }
 
-  function _wire(el, camp) {
-    // tray
-    el.querySelectorAll('[data-what-type]').forEach((node) => {
-      const type = TYPES.find((t) => t.id === node.dataset.whatType);
-      node.addEventListener('click', (e) => {
-        if (Date.now() - _lastDragEnd < 300) { e.stopImmediatePropagation(); e.preventDefault(); return; }
-        _addCreate(camp, type);
-      });
-      node.addEventListener('pointerdown', (e) => _beginDrag(node, e, type));
-      node.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _addCreate(camp, type); }
-      });
-    });
-  }
-
   function _wireCreates(el, camp, st) {
     // create-cards
     el.querySelectorAll('[data-what-create]').forEach((cardEl) => {
       const card = st.creates.find((c) => c.id === cardEl.dataset.whatCreate);
-      const fam = _familiesFor(camp.id).find((f) => f.id === cardEl.dataset.familyId);
+      const fam = _family(cardEl.dataset.familyId);
       if (!card || !fam) return;
       const title = cardEl.querySelector('[data-what-title]');
       title.onchange = () => _renameCreate(fam, title);
@@ -453,7 +416,6 @@
         card.source = b.dataset.whatSource;
         // Write new opens the article writer, Create new the storyboard: each
         // is a page of its own, not a body inside the card.
-        if (card.source === 'write' && fam.kind === 'post') { _closeCreate(camp, card); _repaint(); openPiece(fam, camp); return; }
         if (card.source === 'write' && window.DeskV1Studio) { _closeCreate(camp, card); st.writer = { familyId: fam.id, tab: 0 }; _repaint(); return; }
         if (card.source === 'create' && typeof window.deskV1Nav === 'function') { _openStoryboard(camp, fam); return; }
         if (_isLive() && ['upload', 'library', 'browse'].includes(card.source)) {
@@ -465,10 +427,8 @@
       const done = () => {
         _closeCreate(camp, card);
         _repaint();
-        if (card.source === 'reuse') openPiece(fam, camp);
       };
       if (card.source === 'import') window.DeskV1WhatArticleImport.wire(cardEl, { fam, camp }, done);
-      if (card.source === 'reuse') window.DeskV1WhatPostReuse.wire(cardEl, { fam, camp }, done);
       if (window.DeskV1Studio) {
         window.DeskV1Studio.wireSourceBody(cardEl, { card, fam, camp }, {
           attach: (asset) => _attachAsset(camp, fam, asset, card),
@@ -476,10 +436,8 @@
           openStoryboard: () => _openStoryboard(camp, fam),
         });
       }
-      const change = fam.kind === 'post' ? null : cardEl.querySelector('[data-what-change-source]');
+      const change = cardEl.querySelector('[data-what-change-source]');
       if (change) change.onclick = () => { card.source = null; _repaint(`[data-what-create="${card.id}"] [data-what-source]`); };
-      const open = cardEl.querySelector('[data-what-open]');
-      if (open) open.onclick = () => { _closeCreate(camp, card); _repaint(); openPiece(fam, camp); };
 
       // Upload body
       const file = cardEl.querySelector('[data-what-file]');
@@ -517,39 +475,6 @@
       });
     });
 
-  }
-
-  // ── drag: a content type onto the list panel ─────────────────────────────
-  let _drag = null;
-  function _hoverList(x, y) {
-    const hit = _listHit(x, y);
-    const list = _cur && _cur.el && _cur.el.querySelector('[data-what-list]');
-    if (list) list.classList.toggle('pd-drop-hover', hit);
-  }
-  function _listHit(x, y) {
-    const el = document.elementFromPoint(x, y);
-    return !!(el && el.closest && el.closest('[data-what-list]'));
-  }
-  function _beginDrag(node, e, type) {
-    if (!window.PointerDrag) return;
-    window.PointerDrag.begin(node, e, {
-      isDragActive: () => !!_drag,
-      getDragState: () => _drag,
-      setDragState: (s) => { _drag = s; },
-      data: { kind: 'content-type', typeId: type.id, label: type.label },
-      draggingClass: 'desk-v1-what-dragging',
-      activeBodyClass: 'desk-v1-what-drag-active',
-      ghostClass: 'pd-ghost desk-v1-home-drag-ghost',
-      ghostHTML: () => `<span class="desk-v1-home-drag-ghost-inner">${esc(type.label)}</span>`,
-      ghostRotationDeg: -3,
-      ghostOffsetX: 18, ghostOffsetY: 18,
-      onActivate: () => { const l = _cur && _cur.el && _cur.el.querySelector('[data-what-list]'); if (l) l.classList.add('pd-drop-target'); },
-      onMove: (s, x, y) => _hoverList(x, y),
-      onDrop: (s, x, y) => (_listHit(x, y) ? { type: 'list' } : null),
-      afterDrop: (s, target) => { if (target) { const camp = _camp(); if (camp) _addCreate(camp, type); } },
-      onTeardown: () => { const l = _cur && _cur.el && _cur.el.querySelector('[data-what-list]'); if (l) l.classList.remove('pd-drop-target', 'pd-drop-hover'); },
-      onEnd: (s, wasDrag) => { if (wasDrag) _lastDragEnd = Date.now(); },
-    });
   }
 
   // The two source rows always head the ＋ Add media menu (Ron 2026-10-31),
@@ -643,23 +568,27 @@
   function invalidateMaterials() { _mats.promise = null; }
 
   // ── entry ────────────────────────────────────────────────────────────────
-  function deskV1FillWhat(el, params, camp) {
-    const st = _state(camp.id);
+  function mount(el, params, scope, plannedAt, family) {
+    let st = _states.get(params);
+    const fresh = !st;
+    if (fresh) {
+      st = { campaign: { ...scope, intakeParams: params }, plannedAt, creates: [],
+        writer: family ? { familyId: family.id, tab: 0 } : null };
+      _states.set(params, st);
+    }
     st.el = el;
     _cur = st;
-    _paint(el, camp);
+    const type = TYPES.find((item) => item.kind === params.kind);
+    if (fresh && !family && type) _addCreate(st.campaign, type, plannedAt);
+    else _paint(el, st.campaign);
   }
-  // Repaint the planning intake after an editor or media change.
-  function deskV1RepaintWhat() { _repaint(); }
 
   window.deskV1WhatEditArticle = (fam) => {
-    _state(fam.campaignId).writer = { familyId: fam.id, tab: 0 };
-    window.deskV1GotoCampaignPanel('what', { campaignId: fam.campaignId });
+    window.deskV1Nav('intake', { campaignId: fam.campaignId, projectId: fam.projectId, familyId: fam.id, kind: 'article' });
   };
-  window.deskV1FillWhat = deskV1FillWhat;
-  window.deskV1RepaintWhat = deskV1RepaintWhat;
+  window.DeskV1WhatIntake = { mount };
+  window.deskV1RepaintWhat = _repaint;
   window.deskV1WhatAddMedia = openAddMedia;
   window.deskV1WhatUseLibraryItem = useLibraryItem;
   window.deskV1WhatInvalidateMaterials = invalidateMaterials;
-  window.deskV1WhatStartCreate = deskV1WhatStartCreate;
 })();

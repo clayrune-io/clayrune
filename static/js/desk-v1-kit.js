@@ -201,7 +201,7 @@
   // When owns time only, for existing destination versions — so When never
   // has to handle a channel the campaign has not picked yet.
   const MAP_STOPS = ['how', 'goal', 'where', 'limits', 'launch'];
-  const MAP_STOP_WORDS = { goal: 'Goal', how: 'Brief', what: 'Plan suggestions', when: 'Plan suggestions',
+  const MAP_STOP_WORDS = { goal: 'Goal', how: 'Brief', what: 'Calendar', when: 'Calendar',
     where: 'Channels', limits: 'Limits', launch: 'Approval' };
 
   function stateLabel(state) {

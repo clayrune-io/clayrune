@@ -21,6 +21,7 @@
  *
  * RUN   cd tools/smoke && node desk-v1-live-pieces.mjs
  */
+import { openCalendarKind } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -182,7 +183,7 @@ const calls = (srv, method, pathRe) => srv.log.filter((r) => r.method === method
 const realErrors = (pageErrors) => pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
 const openWhat = async (page, campaignId = 'camp-1') => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid, panel: 'suggestions' }), campaignId);
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
 };
 const famOf = (page, id) => page.evaluate((i) => JSON.parse(JSON.stringify(window.DeskV1Store.state().families.find((f) => f.id === i) || null)), id);
 const newFamilyIds = (page, before) => page.evaluate((b) => window.DeskV1Store.state().families.filter((f) => !b.includes(f.id)).map((f) => f.id), before);
@@ -191,8 +192,7 @@ const allIds = (page) => page.evaluate(() => window.DeskV1Store.state().families
 // Tray click -> a create-card for a new piece of `type`; resolves the new piece's id.
 async function addPiece(page, type) {
   const before = await allIds(page);
-  if (!(await page.locator('[data-what-tray]').evaluate((node) => node.open))) await page.locator('[data-what-tray] summary').click();
-  await page.click(`[data-what-type="${type}"]`);
+  await openCalendarKind(page, type);
   await settle(page, (b) => window.DeskV1Store.state().families.some((f) => !b.includes(f.id)), before);
   return (await newFamilyIds(page, before))[0];
 }
@@ -269,7 +269,7 @@ async function createRenameRemove(browser) {
   // A refused create never leaves a phantom piece on screen.
   const before = await allIds(page);
   srv.next['POST /api/desk/pieces'] = 'campaign not found';
-  await page.click('[data-what-type="image"]');
+  await openCalendarKind(page, 'image');
   await page.waitForFunction(() => /was not saved: campaign not found/.test(document.body.innerText), null, { timeout: 8000 });
   const after = await allIds(page);
   (JSON.stringify(before) === JSON.stringify(after)) ? ok('a refused create leaves no piece behind') : fail('phantom piece after refused create');
@@ -419,7 +419,7 @@ async function piecePage(browser) {
 
   // fam-restore-points is an article: no Add media there. Use the image piece.
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   await openCalendarPiece(page, 'fam-where-board');
   await page.waitForSelector('.desk-v1-piece [data-add-media]', { timeout: 8000 });
   srv.log.length = 0;

@@ -24,6 +24,7 @@
  *
  * RUN   cd tools/smoke && node desk-v1-live-calendar.mjs
  */
+import { openHoldTime } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -285,13 +286,10 @@ async function slots(browser) {
   await openCalendar(page, { live: true });
   srv.log.length = 0;
 
-  await page.locator('[data-home-open-campaign="camp-1"]').click();
   async function reserve(day) {
-    const toggle = page.locator('[data-campaign-slot-new]');
-    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
-    await page.locator('[data-campaign-slot-form] input[name="day"]').fill(day);
-    await page.locator('[data-campaign-slot-form] select').selectOption('ch-x-ron');
-    await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
+    const sheet = await openHoldTime(page, day);
+    await sheet.locator('[name="account"]').selectOption('ch-x-ron');
+    await sheet.getByRole('button', { name: 'Hold time' }).click();
   }
   // New own slot (Fri 2026-10-02 14:00 default)
   await reserve('2026-10-02');
@@ -312,7 +310,7 @@ async function slots(browser) {
 
   // Accept the agent's suggested slot
   srv.log.length = 0;
-  await page.click('[data-campaign-close]');
+  await page.locator('[data-calendar-sheet] [data-sheet-close]').click();
   await page.click('[data-home-slot="slot-agent-1"] [data-slot-accept]');
   await settle(page, () => window.DeskV1Store.state().campaigns[0].when.slots.find((s) => s.id === 'slot-agent-1').state === 'accepted');
   await page.waitForTimeout(100);
@@ -360,10 +358,8 @@ async function flagOff(browser) {
   const { ctx, page, pageErrors } = await newPage(browser, { live: false, srv });
   await openCalendar(page, { live: false });
   srv.log.length = 0;
-  await page.locator('[data-home-open-campaign="camp-1"]').click();
-  await page.locator('[data-campaign-slot-new]').click();
-  await page.locator('[data-campaign-slot-form] input[name="day"]').fill('2026-10-02');
-  await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
+  const sheet = await openHoldTime(page, '2026-10-02');
+  await sheet.getByRole('button', { name: 'Hold time' }).click();
   await settle(page, () => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').when.slots.length >= 1);
   await page.evaluate(() => window.deskV1CalendarRescheduleVersion('v-install-li', new Date('2026-10-02T12:00:00-07:00')));
   await page.waitForTimeout(150);

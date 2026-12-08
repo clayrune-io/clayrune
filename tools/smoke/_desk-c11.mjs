@@ -21,10 +21,10 @@ const campaignRows = ['In their own words', 'Mobile Test campaign'].map((title, 
   id: 'c' + i, projectId: 'p' + i, state: 'active', plan: { title, accounts: ['a1'] },
 }));
 
-export async function eachViewport(run, { oneProject = false } = {}) {
+export async function eachViewport(run, { oneProject = false, tones = ['warm'], seed, apiFixture } = {}) {
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const width of [1440, 390]) {
+    for (const [width, tone] of [1440, 390].flatMap((width) => tones.map((tone) => [width, tone]))) {
       const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
         timezoneId: width === 390 ? 'Asia/Tokyo' : 'America/Los_Angeles',
@@ -37,9 +37,11 @@ export async function eachViewport(run, { oneProject = false } = {}) {
         const projects = structuredClone(oneProject ? projectRows.slice(0, 1) : projectRows);
         const accounts = structuredClone(accountRows);
         const campaigns = structuredClone(oneProject ? campaignRows.slice(0, 1) : campaignRows);
+        const fixture = { projects, campaigns, accounts, pieces };
+        seed?.(fixture);
         page.on('pageerror', (error) => errors.push(error.message));
         await page.clock.setFixedTime(new Date('2026-12-07T09:00-08:00'));
-        await page.addInitScript(() => localStorage.setItem('mc_tone', 'warm'));
+        await page.addInitScript((tone) => localStorage.setItem('mc_tone', tone), tone);
         await page.route('**/*', (route) => {
           const req = route.request();
           const path = new URL(req.url()).pathname;
@@ -51,6 +53,8 @@ export async function eachViewport(run, { oneProject = false } = {}) {
           if (path === '/api/update-ping/status') return json({ disclosed: true, enabled: false });
           if (path === '/api/projects') return json(projects);
           if (path === '/api/local-auth/status') return json({ configured: true });
+          const intercepted = apiFixture?.({ method, path, req, fixture, writes });
+          if (intercepted) return json(intercepted.body, intercepted.status);
           if (path === '/api/desk/workspace') return json({ projects, campaigns, accounts, pieces });
           if (method === 'GET' && path.startsWith('/api/')) return json([]);
           if (!path.startsWith('/api/desk/')) return route.abort();
@@ -62,7 +66,8 @@ export async function eachViewport(run, { oneProject = false } = {}) {
             assert(projects.some((p) => p.id === projectId));
             assert(!pieces.some((f) => f.id === body.id));
             const fam = { id: body.id, projectId, campaignId: body.campaign_id, kind: body.kind,
-              title: 'Post' + (pieces.length + 1), body: body.body, versions: [], assets: [] };
+              title: body.kind[0].toUpperCase() + body.kind.slice(1) + (pieces.length + 1), body: body.body,
+              versions: [], assets: [], plannedAt: body.planned_at };
             pieces.push(fam);
             return json(fam, 201);
           }
@@ -104,11 +109,13 @@ export async function eachViewport(run, { oneProject = false } = {}) {
         const editor = page.locator('[data-composer]');
         const headerNew = async () => {
           await home.locator('[data-home-new-post=""]').click();
+          await page.locator('[data-new-kind="post"]').click();
           await editor.waitFor();
         };
         const dayNew = async () => {
           if (width === 390) await home.locator(`[data-home-day-pick="${day}"]`).click();
           await home.locator(`[data-home-new-post="${day}"]`).click();
+          await page.locator('[data-new-kind="post"]').click();
           await editor.waitFor();
         };
         const close = async () => {
@@ -127,7 +134,7 @@ export async function eachViewport(run, { oneProject = false } = {}) {
           await editor.locator('[data-composer-campaign]').click();
           await editor.locator(`[data-composer-campaign-choice="${id}"]`).click();
         };
-        await run({ width, page, home, editor, pieces, writes, headerNew, dayNew, close, save, project, campaign, openDesk });
+        await run({ width, tone, page, home, editor, pieces, writes, headerNew, dayNew, close, save, project, campaign, openDesk });
         assert.deepEqual(errors, []);
         assert.equal(writes.some((w) => /approve|publish/.test(w.path)), false);
       } finally {
