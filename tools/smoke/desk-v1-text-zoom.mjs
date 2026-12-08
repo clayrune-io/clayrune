@@ -370,7 +370,14 @@ try {
         } else {
           // The historical fixture pins elements present before the agent bar.
           // The new row also runs through the scaling and clipping checks below.
-          compareDefault(rows.filter((row) => !row.agentBar), fixtures[name], `${width} ${name}`);
+          const expected = fixtures[name].slice();
+          if (name === 'home') {
+            // Calendar is the root. The table retains its entire baseline and gains Back before its title.
+            const title = expected.findIndex(([id]) => id === 'span.desk-v1-crumb-title');
+            assert.ok(title >= 0, 'table breadcrumb title is in the captured baseline');
+            expected.splice(title, 0, ['button.desk-v1-back', 12]);
+          }
+          compareDefault(rows.filter((row) => !row.agentBar), expected, `${width} ${name}`);
           failures.push(...await checkZoom(page, { width, name, scope, show, normal: rows }));
         }
         console.log(`PASS ${width} ${name}: ${rows.length} elements at default zoom`);

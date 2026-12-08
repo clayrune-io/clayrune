@@ -7,6 +7,10 @@
    row — this wrapper just hugs them to the right of that shared flex row,
    next to the crumb's own Projects picker. */
 .desk-v1-home-crumbtools { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+@media (min-width: 961px) {
+  /* The Campaign table has a Back button, so its toolbar can need another line at high zoom. */
+  .desk-v1-home-crumbtools { min-width: 0; flex-wrap: wrap; justify-content: flex-end; }
+}
 .desk-v1-home-engagement-btn {
   background: var(--surface2); border: 1px solid var(--border2); border-radius: 7px;
   color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600; cursor: pointer;
