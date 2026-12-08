@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - A running job's row opens again
+
+- Tapping a row in the strip above the composer now shows its command, start time and log path. The strip had stayed one line tall with a tiny scrollbar.
+- A chat you were reading at the bottom stays at the bottom when the strip opens.
+
 ## [2026-12-08] - An approval covers exactly what you were shown
 
 - **Approve** and **Approve all** now refuse a post that changed after you saw it: its text, account, time, campaign, pictures or video. Nothing is approved or sent, and the post stays in **To review**.
