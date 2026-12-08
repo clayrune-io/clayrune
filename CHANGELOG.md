@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Browser pane profile menu works on a phone
+
+- **Profile** in the pane's menu now opens at once. It used to draw nothing until every saved profile had been measured on disk, about a minute with 31 profiles. The saved logins fill in behind the running sessions.
+- On a phone the list sits above the bottom bar, scrolls, shows each login's name in full and has finger-sized buttons. Tapping the page closes it. On desktop a long list now scrolls inside the pane.
+- Profile sizes are measured in the background, so a size appears on a later open. This part needs a server restart.
+
 ## [2026-12-07] - One progress bar per test suite
 
 - A suite run through the test launcher is now one row in the chat, the project's **Test runs** panel and the Floor, instead of one card per script. The row is a thin line (scripts done, bar, percent, failed mark); tap it for passed and failed counts, the script running now, elapsed time and, once three scripts have finished, time left. The choice is remembered for the browser tab.

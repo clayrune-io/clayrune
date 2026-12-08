@@ -259,7 +259,7 @@ whenever a task means visiting a web page.
 | GET | `/api/browser/auth-trace?session_id=...` | Read that pane's sanitized diagnostic snapshot. Keep it open until capture is read. Contract: `docs/BROWSER_AUTH_DIAGNOSTICS.md`. |
 | POST | `/api/browser/input-timing` | Opt-in phone diagnostics batch: numeric `samples` (max 50) and `user_agent` only; no text, keys, URLs or session/profile identifiers. Holds the newest 1,000 samples in RAM. |
 | GET | `/api/browser/input-timing?after=0` | Read bounded timing samples after a ring `index`. Enable on the phone dashboard with `?bp_input_timing=1` and fully reload. Stage meanings and limits: `docs/BROWSER_INPUT_TIMING.md`. |
-| GET | `/api/browser/profiles` | Saved signed-in profiles (names/sizes only, never cookies). |
+| GET | `/api/browser/profiles` | Saved signed-in profiles (names/sizes only, never cookies). `size_mb` is null until the background measurement reaches the profile. |
 | GET | `/api/browser/agent-read` | Profile policy metadata. `enabled,domains` describe filtered reads and `operate_domains` describes interactive access. |
 | PUT | `/api/browser/profiles/<name>/agent-operate` | Human-only. `{"domains":["example.com"],"passcode":"..."}` replaces the operate list. `{"domains":[]}` revokes the grant without a passcode. |
 | POST | `/api/browser/profiles/<name>/session-grants/list` | Dashboard only. Send `{"passcode":"..."}` to list registered manual chats by recent activity and live grants for the profile. Chat metadata contains `agent_session_id, project_id, name, incognito`. Grant metadata contains `agent_session_id, profile, hosts, expires_at` (Unix seconds). |
