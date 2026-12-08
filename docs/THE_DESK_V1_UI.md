@@ -71,6 +71,13 @@ includes **No campaign**. **Archived** follows the rail ticks and appears under
 and skipped posts. Restoring a skipped post returns its skipped destinations to
 review with no date. Delete asks for confirmation before moving a post to Trash.
 
+**Delete scope** (`desk-v1-post-delete-scope.js`). An entry is the post on one
+day, or its undated part. With more than one entry, **Delete post** offers
+**Only this one** and **All N entries** with their days. Removing some versions
+archives them (the version PATCH the composer uses to drop an account); all
+entries of a never-sent post move it to Trash. Sent versions are never touched.
+Undo restores states but never an approval.
+
 **Unscheduled** shows one card per post with an undated destination or no
 destinations, including a **No campaign** group. It names the undated accounts
 even when another account already appears on a dated card. **Review** opens
@@ -111,7 +118,11 @@ The desktop window remembers size and position. When it meets a primary action,
 it finds room beside the action on desktop or reduces its height on a phone.
 
 Post cards and Unscheduled post titles open the composer over the calendar.
-Videos open the Studio video editor. Articles and images open their piece pages.
+Video posts open there too. `desk-v1-composer-version-text.js` edits one
+account's text at a time and saves it on that version (video posts, and any post
+where an account has its own wording). `desk-v1-composer-film.js` shows the film
+read only with **Open storyboard**; the film is changed only in the Studio, and
+Back returns to the composer. Articles and images open their piece pages.
 The header **New post** starts undated. Day **New post** starts at noon on that
 day in the calendar time zone. The editor is full width on phones with a
 scrolling body and pinned save and review actions.

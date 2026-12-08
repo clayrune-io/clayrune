@@ -1936,7 +1936,15 @@ The Desk opens on a calendar of dated posts, including posts without a campaign.
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the
 date range. A post with several account versions on the same day gets one card.
 The status shows the version that needs attention first. Hover or focus a card
-to read its full title. Open a post card to edit it in the composer.
+to read its full title. Open a post card to edit it in the composer. Video
+posts open there too.
+
+**A video post in the composer.** Each account has its own text: pick the
+account above **2. Text**, write, and choose **Save draft**. A card that says
+text is missing opens on the empty account. **3. Film** shows the film to watch.
+To change the film, choose **Open storyboard**; **Back** returns you to the
+composer. Changing the text of an approved account sends that account back to
+**To review**, and the others keep their approval.
 
 Use the campaign ticks in the left rail to show or hide posts. The ticks match
 the colours on the post cards, with a neutral colour for **No campaign**.
@@ -1998,6 +2006,14 @@ Open **More actions** on a calendar or Unscheduled card to **Duplicate**,
 to save a fresh draft in a campaign or under **No campaign**. Delete asks for
 confirmation and lets you cancel.
 
+**Delete post** on a post that is on the calendar more than once (several days,
+or a day and **Unscheduled**) asks which you mean. **Only this one** removes the
+accounts on that card and leaves the rest, approvals included. **All entries**
+lists the days and removes every one that has not been sent. Published entries
+always stay as history. **Undo** brings back what you removed; an approval does
+not come back, so approve it again. A post that is on the calendar once is
+deleted as a whole, as before.
+
 On a dated card, **More actions → Date and time** opens the time editor.
 On desktop, drag a dated card to another day to retain its time of day, or
 drop it in **Unscheduled** to clear its time.
@@ -2029,7 +2045,7 @@ restore or delete it. Restored skipped versions go back to review with no date.
 **Unscheduled** includes a post if any destination is undated, even if another
 destination appears on the calendar. It lists the undated accounts and groups
 standalone posts under **No campaign**. Select the title to open the composer
-for a post, the video editor for a video, or the piece page for an article or
+for a post or a video, or the piece page for an article or
 image. Each card lists missing date, account, text and media. Drag it onto a day to place
 it at noon in the calendar's time zone, or choose **Place…** to pick a campaign
 account and an exact time in your device's time zone.
@@ -2282,9 +2298,9 @@ The day and selected campaign carry into the draft. Use **Start from an
 existing post** in the composer to bring its text and media into the current
 draft. Use **Duplicate** on a card when you want a separate copy.
 
-**Studio → New video**, **+ New post → Video → Create new**, video
-cards, and the Campaign table's video links all open the same Studio storyboard
-editor. Studio's draft has no campaign; its optional Product and title controls stay
+**Studio → New video**, **+ New post → Video → Create new**, **Open
+storyboard** in the composer, and the Campaign table's video links all open the
+same Studio storyboard editor. Studio's draft has no campaign; its optional Product and title controls stay
 available. Back returns to the page from which you opened the editor.
 For an existing campaign video, **Manage media** in the editor opens its
 attached files and the **Add media** picker.
