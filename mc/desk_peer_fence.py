@@ -1,0 +1,86 @@
+"""Make a Desk-launched Claude child unreachable by Claude peer messages (B1H).
+
+Claude Code's ListAgents / SendMessage put text straight into another session on
+this machine, from any project. No Clayrune route sees it, so the Desk callback
+revocation (mc/desk_dispatch_launch.py) cannot run: a message absorbed mid-turn
+leaves only a bare `command_lifecycle` id in the stream-json output, with no
+text and no sender (measured on 2.1.337). So the child refuses peer input in the
+CLI itself, with `crossSessionInbound: "refuse"` in the `--settings` file Popen
+receives. This stops it RECEIVING; it can still send.
+
+Every Claude spawn site reaches this through `launch_marker.launch_cmd`, so a
+respawn, rollover or revival keeps the refusal.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import threading
+from pathlib import Path
+from typing import Any, Dict, List, Mapping, Optional
+
+from mc import claude_cli_min_version as _cli
+from mc.desk_dispatch_launch import LAUNCH_PREFIX, SINK_KEYS
+from mc.desk_dispatch_owner import is_desk_sink
+from mc.guardrail_hooks import hooks_dir
+
+SETTING = 'crossSessionInbound'
+# The oldest version the refusal has been observed on. An older CLI may ignore
+# the key without a word, so it counts as unfenced until someone measures it.
+MIN_CLI = (2, 1, 337)
+
+
+class DeskPeerFenceError(RuntimeError):
+    """A Desk child cannot be started with peer messages refused."""
+
+
+def is_desk_child(session: Mapping[str, Any]) -> bool:
+    """The launch stamp survives a redirect, which clears only the live sink."""
+    return (str(session.get('trigger_id') or '').startswith(LAUNCH_PREFIX)
+            or any(is_desk_sink(session.get(key) or '') for key in SINK_KEYS))
+
+
+def _write(settings: Dict[str, Any]) -> Path:
+    """Content-addressed, and rewritten on any mismatch: the file carries the
+    guardrail hooks, so an edited copy must not be reused."""
+    text = json.dumps(settings, indent=2, sort_keys=True)
+    folder = hooks_dir() / 'desk'
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"claude-settings-{hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]}.json"
+    if not path.is_file() or path.read_text(encoding='utf-8') != text:
+        tmp = path.with_name(f'{path.name}.{os.getpid()}.{threading.get_ident()}.tmp')
+        tmp.write_text(text, encoding='utf-8')
+        tmp.replace(path)
+    return path
+
+
+def launch_cmd(cmd: List[str], session: Optional[Mapping[str, Any]]) -> List[str]:
+    """`cmd` itself for every session the Desk did not launch. For a Desk child,
+    a copy whose settings refuse peer messages; raises rather than start one
+    that can be reached."""
+    if not session or not is_desk_child(session):
+        return cmd
+    found = _cli.version_tuple(_cli.installed_version(cmd[0]))
+    if found is None or found < MIN_CLI:
+        have = '.'.join(map(str, found)) if found else 'unreadable'
+        raise DeskPeerFenceError(
+            f"Desk dispatch to Claude needs Claude Code {'.'.join(map(str, MIN_CLI))} "
+            f"or newer to refuse messages from other sessions; this CLI is {have}.")
+    out = list(cmd)
+    try:
+        at = out.index('--settings') + 1 if '--settings' in out else None
+        # `--settings` takes one value, so the refusal rides in the same file
+        # as the guardrail hooks the command already names.
+        settings = json.loads(Path(out[at]).read_text(encoding='utf-8')) if at else {}
+        settings[SETTING] = 'refuse'
+        path = str(_write(settings))
+    except Exception as e:
+        raise DeskPeerFenceError(
+            f'Desk dispatch could not write the settings that refuse messages '
+            f'from other sessions: {e}') from e
+    if at is None:
+        out += ['--settings', path]
+    else:
+        out[at] = path
+    return out

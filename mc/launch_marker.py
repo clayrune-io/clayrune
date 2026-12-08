@@ -84,17 +84,23 @@ def launch_env(trigger_type: Optional[str],
 
 
 def launch_cmd(cmd: List[str], trigger_type: Optional[str],
-               cwd: Optional[str] = None) -> List[str]:
+               cwd: Optional[str] = None, *,
+               session: Optional[dict] = None) -> List[str]:
     """`cmd` as Popen should receive it. Called at every Claude spawn site next
-    to `launch_env`, with the same `trigger_type`.
+    to `launch_env`, with the same `trigger_type` and `session`.
 
     Attended (or fence switched off): `cmd` itself, same object. Unattended:
     the fence self-test runs first and a failure raises, refusing the launch;
     on a CLI that supports `onFailure` the `--settings` file is swapped for one
     whose fence entry blocks when the hook cannot run. `cwd` is the child's
-    working directory (pass the Popen `cwd=`). See mc/fence_fail_closed.py."""
+    working directory (pass the Popen `cwd=`). See mc/fence_fail_closed.py.
+
+    A Desk-launched `session` also gets peer messages refused, whatever the
+    fence switch says, and last so it merges into the file the step above chose
+    (mc/desk_peer_fence.py)."""
     cmd = claude_resume_snapshot.launch_args(cmd, state.CONFIG)
-    if (trigger_type or '') not in UNATTENDED_TRIGGER_TYPES or not _fence_enabled():
-        return cmd
-    from mc import fence_fail_closed
-    return fence_fail_closed.launch_cmd(cmd, trigger_type, cwd)
+    if (trigger_type or '') in UNATTENDED_TRIGGER_TYPES and _fence_enabled():
+        from mc import fence_fail_closed
+        cmd = fence_fail_closed.launch_cmd(cmd, trigger_type, cwd)
+    from mc import desk_peer_fence
+    return desk_peer_fence.launch_cmd(cmd, session)

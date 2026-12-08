@@ -13,6 +13,9 @@ from mc.delegation_delivery import DeliveryStore, event_id_for_turn
 from mc.desk_dispatch_owner import is_desk_sink
 
 HEADER = 'X-Desk-Launch'
+LAUNCH_PREFIX = 'desk-launch:'
+# Where a launch row or live session names its callback or its spawner.
+SINK_KEYS = ('_notify_session', 'spawned_by_session_id', '_spawned_by', 'dispatched_by_session_id')
 _pending: dict[str, tuple[str, dict]] = {}
 _lock = Lock()
 _outcome_lock = Lock()
@@ -21,7 +24,7 @@ REDIRECT_NOTICE = 'This child was redirected from outside the Desk. Its result w
 
 
 def _stamp(project_id: str, sink: str) -> str:
-    return 'desk-launch:' + hashlib.sha256(f'{project_id}\0{sink}'.encode()).hexdigest()
+    return LAUNCH_PREFIX + hashlib.sha256(f'{project_id}\0{sink}'.encode()).hexdigest()
 
 
 @contextmanager
@@ -75,9 +78,7 @@ def redirect(store: DeliveryStore | None, project_id: str, child: str, entry: di
     rebuild its outbox after a crash. Keep the launch provenance on the log
     and retire just the live Desk callback, leaving ordinary destinations alone.
     """
-    sink = next((entry[key] for key in ('_notify_session', 'spawned_by_session_id',
-                                       '_spawned_by', 'dispatched_by_session_id')
-                 if is_desk_sink(entry.get(key) or '')), '')
+    sink = next((entry[key] for key in SINK_KEYS if is_desk_sink(entry.get(key) or '')), '')
     if not sink:
         return
     if store is None:
