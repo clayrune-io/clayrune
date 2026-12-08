@@ -99,7 +99,6 @@ async function run(width, height) {
     const popup = page.locator(chat);
     const row = page.locator(bar);
     const header = page.locator(`[data-modal-id="__desk"] > .modal-content > .modal-header > ${ask}`);
-    const crumb = page.locator(`#desk-v1-crumb > ${ask}`);
     const message = popup.locator('[data-chat-input]');
     const latest = row.locator('[data-bar-latest]');
     const history = popup.getByRole('region', { name: 'Conversation history' });
@@ -142,6 +141,12 @@ async function run(width, height) {
       await bounds();
       assert.equal(posts.length, count);
     };
+    // One Ask per screen: any other visible one sits on an item and names it.
+    const oneAsk = async (where) => {
+      await header.waitFor();
+      assert.deepEqual(await page.locator(`${ask}:not([data-ask-surface])`).filter({ visible: true })
+        .evaluateAll((nodes) => nodes.map((node) => node.parentElement.classList.contains('modal-header'))), [true], where);
+    };
     const shot = (surface) => page.screenshot({
       path: resolve(root, `docs/desk_v1/screens/agent-window-${surface}-${width}.png`), animations: 'disabled',
     });
@@ -163,6 +168,7 @@ async function run(width, height) {
     await close();
     await row.locator('[data-bar-project]').selectOption('clayrune');
     await latest.filter({ hasText: 'We can work on the video here.' }).waitFor();
+    await oneAsk('home');
     await open(header);
     const box = await popup.boundingBox();
     assert.equal(box.width, phone ? width : 420);
@@ -170,7 +176,7 @@ async function run(width, height) {
     assert.equal(await popup.locator('.desk-v1-agent-window-content').evaluate((node) => getComputedStyle(node).animationDuration), '0.2s');
     await history.getByText('Now on: Desk', { exact: true }).waitFor();
     await history.getByText('Now on: Studio', { exact: true }).waitFor();
-    await row.locator('[data-bar-message]').focus();
+    assert.equal(await row.locator('form').isVisible(), false);
     assert.equal(await message.evaluate((node) => node === document.activeElement), true);
     await bounds({ action: '[data-home-new-post=""]' });
     await shot('home');
@@ -202,9 +208,7 @@ async function run(width, height) {
     assert.equal(await popup.locator('[data-chat-about]').isVisible(), false);
     await close();
     if (phone) await page.locator('[data-home-tray-sheet]').click();
-    const trayHeader = page.locator(`${phone ? '.dc-tray-mobile-title' : '.dc-tray-heading'} > ${ask}`).filter({ visible: true });
-    await open(trayHeader);
-    await close();
+    await oneAsk('unscheduled tray');
     await open(page.locator(`[data-home-tray-post="${undated.id}"] ${ask}`));
     await popup.getByText(`About: ${undated.title}`, { exact: true }).waitFor();
     await popup.getByRole('button', { name: 'Clear message context' }).click();
@@ -243,7 +247,8 @@ async function run(width, height) {
     await popup.getByRole('button', { name: 'Clear message context' }).click();
     await close();
     await nav('campaign', { campaignId: campaign.id, panel: 'what' });
-    await open(crumb);
+    await oneAsk('campaign');
+    await open(header);
     await page.locator('[data-campaign-only]').scrollIntoViewIfNeeded();
     await bounds({ action: '[data-campaign-only]' });
     await popup.getByRole('button', { name: 'Change Desk agent' }).click();
@@ -254,11 +259,11 @@ async function run(width, height) {
     await history.getByText(/What would you like to plan/).waitFor();
     assert.equal(await history.getByText(/Plan a post from the bar/).count(), 0);
     assert.equal(await header.getAttribute('aria-label'), 'Ask Dave');
-    assert.equal(await crumb.getAttribute('aria-label'), 'Ask Dave');
     await close();
 
     await nav('composer', { campaignId: campaign.id, familyId: post.id });
-    await open(crumb, 'Dave');
+    await oneAsk('composer');
+    await open(header, 'Dave');
     await bounds({ action: '[data-composer-review], [data-composer-save]' });
     await shot('composer');
     if (phone) {
@@ -293,8 +298,18 @@ async function run(width, height) {
     await close();
     await nav('review', { campaignId: campaign.id, versionId: 'b3-review' });
     await page.locator('[data-act-primary]').scrollIntoViewIfNeeded();
-    await open(crumb, 'Dave');
+    await oneAsk('review');
+    await open(header, 'Dave');
     await bounds({ action: '[data-act-primary]' });
+    await close();
+
+    // The screen in the report: one Ask button and one message field with the chat open.
+    await nav('storyboard', { campaignId: campaign.id, familyId: 'fam-install-video' });
+    await page.locator('#desk-v1-crumb').getByText('Storyboard').waitFor();
+    await oneAsk('storyboard');
+    await open(header, 'Dave');
+    assert.equal(await row.locator('form').isVisible(), false);
+    assert.equal(await page.locator('input[aria-label="Message the Desk agent"]').filter({ visible: true }).count(), 1);
     await close();
 
     await nav('home');

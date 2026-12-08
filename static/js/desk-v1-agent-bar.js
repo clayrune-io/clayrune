@@ -145,16 +145,16 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       el('change').hidden = !project || !ref;
       el('pick').hidden = !project || !!ref;
       el('change').disabled = el('pick').disabled = picking;
-      form.hidden = !usable;
-      if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
+      // One field at a time: the open chat window has its own.
       const raised = chat.isOpen();
-      input.readOnly = !!(state?.sending || picking || raised);
-      input.placeholder = raised ? 'Type in the chat above' : 'Ask your Desk agent…';
+      form.hidden = !usable || raised;
+      if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
+      input.readOnly = !!(state?.sending || picking);
       el('send').disabled = !state?.loaded || !!(state.sending || picking) || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
       const notice = state?.notice || state?.readError || '';
       if (status.textContent !== notice) status.textContent = notice;
-      status.hidden = !status.textContent;
+      status.hidden = !status.textContent || raised;
       el('about').hidden = !about || raised;
       el('about-title').textContent = about ? `About: ${about.title}` : '';
       for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
@@ -298,7 +298,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     }
 
     function draft(value) {
-      if (!state) return;
+      if (!state || state.sending) return; // The field stays empty until the send settles.
       state.draft = value;
       state.retry = null;
       state.notice = '';
@@ -309,7 +309,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       event.preventDefault();
       if (!state?.loaded || picking || state.sending || !state.draft.trim()) return;
       const st = state;
-      const message = st.draft.trim();
+      const typed = st.draft;
+      const message = typed.trim();
       const retry = st.retry;
       const scoped = about;
       let place = retry?.place || scoped?.place || (document.querySelector(library)
@@ -317,8 +318,11 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         : placeFor(stack).place);
       const known = new Set(st.turns.map((turn) => turn.id));
       let prepared = !scoped?.prepare || !!retry;
+      let delivered = false;
       st.sending = true;
       st.notice = 'Sending…';
+      st.draft = '';
+      st.pending = { role: 'user', text: message, place };
       paint();
       try {
         if (!retry && scoped?.prepare) place = await scoped.prepare();
@@ -334,7 +338,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
           if (saved.thread.some((turn) => turn.role === 'user' && turn.text === message && !retry.known.has(turn.id)
             && turn.place?.surface === place.surface && turn.place.campaign_id === place.campaign_id
             && turn.place.piece_id === place.piece_id)) {
-            st.draft = '';
+            delivered = true;
             st.retry = null;
             st.notice = 'Your message was saved. Open the conversation to see it.';
             if (active(st) && about === scoped) about = null;
@@ -352,7 +356,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
           if (stack.at(-1)?.route === 'home') window.deskV1Render();
         }
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
-        st.draft = '';
+        delivered = true;
         st.retry = null;
         st.notice = response.turns.findLast((turn) => turn.suggest_error)?.suggest_error || '';
         if (active(st) && about === scoped) about = null;
@@ -362,6 +366,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         st.retry = refused || !prepared ? null : { place, known: retry?.known || known };
       } finally {
         st.sending = false;
+        st.pending = null;
+        if (!delivered) st.draft = typed;
         if (active(st)) paint();
       }
     }
@@ -398,13 +404,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       projectChoice = projectSelect.value;
       sync(stack);
     };
-    input.onfocus = () => { if (chat.isOpen()) chat.focus(); };
     input.oninput = () => draft(input.value);
-    form.onsubmit = (event) => {
-      if (!chat.isOpen()) return send(event);
-      event.preventDefault();
-      chat.focus();
-    };
+    form.onsubmit = send;
     window.addEventListener('desk-agent-changed', (event) => {
       if (event.detail === project?.id && !picking) { sync(stack); read(state, { force: true }); }
       else paintButtons();

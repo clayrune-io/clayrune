@@ -1,9 +1,9 @@
-// One Ask control across the Desk's route headers, overlay windows and items.
+// One Ask control per screen, in the Desk's title bar. Overlay windows cover that
+// bar, so they carry their own; items carry one that says what the talk is about.
 (function () {
   const selector = '.desk-v1-agent-button';
   const headers = [
     '[data-modal-id="__desk"] > .modal-content > .modal-header',
-    '#desk-v1-crumb', '.dc-tray-heading .dc-tray-mobile-title',
     '.desk-v1-popup-content [data-modal-drag-handle]', '.desk-v1-pv-bar', '.desk-v1-chat [data-chat-chrome]',
   ].join(', ');
   const escape = (value) => window.esc(String(value ?? ''));
@@ -22,7 +22,7 @@
       document.querySelectorAll(headers).forEach((header) => {
         if (header.querySelector(selector)) return;
         const controls = header.matches('[data-chat-chrome]') ? header.firstElementChild
-          : header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > [data-home-tray-close], :scope > button:last-child');
+          : header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > button:last-child');
         header.classList.add('desk-v1-ask-header');
         if (controls) controls.insertAdjacentHTML('beforebegin', html());
         else header.insertAdjacentHTML('beforeend', html());
