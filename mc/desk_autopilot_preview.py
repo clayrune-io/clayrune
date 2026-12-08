@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 
 from mc import desk, desk_autopilot as autopilot, desk_pieces as pieces
 from mc import desk_post_ledger, desk_spend_guard
+from mc.desk_connect import permission_policy, post_consent
 from mc.desk_release_stamp import NOT_APPROVED
 
 WINDOW = timedelta(days=14)
@@ -52,8 +53,11 @@ def _rows(store: dict, now: datetime, campaign_id: str | None = None, *, horizon
         status = 'waiting_for_you'
         if reason is None and account is not None:
             status = 'manual' if account.get('capability') in ('manual', 'assisted') else 'will_send'
-            if status == 'will_send' and autopilot.grant(camp) and camp is not None:
-                reason = _account_send(ledger, budgets, camp, account, piece, version, send_time)
+            if status == 'will_send':
+                if denied := post_consent.reason_for(account):
+                    reason = autopilot.Refusal(denied, post_consent.CODE)
+                elif camp is not None:
+                    reason = _account_send(ledger, budgets, camp, account, piece, version, send_time)
                 if reason:
                     status = 'waiting_for_you'
         if reason is None and camp and state in pieces.APPROVED_STATES and status == 'manual':
@@ -66,15 +70,18 @@ def _rows(store: dict, now: datetime, campaign_id: str | None = None, *, horizon
         failure = version.get('failure')
         if status == 'waiting_for_you' and isinstance(failure, dict) and failure.get('reason'):
             reason = autopilot.Refusal(failure['reason'], failure.get('code') or 'send_refused')
+        code = getattr(reason, 'code', 'waiting_for_approval' if reason else None)
         out.append({
             'piece_id': piece['id'], 'version_id': version['id'], 'campaign_id': piece.get('campaign_id'),
             'account_id': version.get('account_id'), 'text': pieces._effective_body(piece, version),
             'state': state, 'scheduled_at': version.get('scheduled_at'),
             'status': status, 'via': release if status != 'waiting_for_you' else None,
             'send_at': send_time.isoformat() if status == 'will_send' else None,
-            'reason': reason, 'code': getattr(reason, 'code', 'waiting_for_approval' if reason else None),
+            'reason': reason, 'code': code,
             'in_queue': status == 'waiting_for_you' and (
                 state in pieces.APPROVABLE_FROM or state in ('blocked', 'unknown_outcome')
+                or code in ('campaign_budget', 'campaign_ended', 'term_ended', post_consent.CODE)
+                and state in pieces.APPROVED_STATES
                 or bool(camp and (autopilot.grant(camp) or camp.get('autopilot_off'))) and at is not None
             ),
         })
@@ -85,7 +92,8 @@ def _account_send(ledger: list, budgets: dict[str, dict], camp: dict, account: d
                   piece: dict, version: dict, send_time: datetime) -> str | None:
     """Project the counter and finite budget that a preceding direct send consumes."""
     cid = camp['id']
-    cost = desk_spend_guard.post_cost(account['platform'], pieces._effective_body(piece, version))
+    platform = account['platform']
+    cost = desk_spend_guard.post_cost(platform, pieces._effective_body(piece, version))
     if cost:
         try:
             if cid not in budgets:
@@ -93,10 +101,18 @@ def _account_send(ledger: list, budgets: dict[str, dict], camp: dict, account: d
             budget = budgets[cid]
         except desk_spend_guard.SpendRefused as exc:
             return autopilot.Refusal(str(exc), 'campaign_budget')
-        reason = desk_spend_guard.post_budget_refusal(camp, budget, cost, what=f"posting to {account['platform']}")
+        reason = desk_spend_guard.post_budget_refusal(camp, budget, cost, what=f'posting to {platform}')
         if reason:
             return autopilot.Refusal(reason, 'campaign_budget')
         budget['remaining'] -= cost
+        # The tick immediately tries a paid verification when Read allows it.
+        # Reserve that projected spend only when the read would fit.
+        if platform == 'x' and permission_policy.decision(
+                account, 'read', purpose='read_own', capability='own_posts',
+                route_id='x-oauth', account_id=account['id'], account_kind='account') is not False:
+            check = desk_spend_guard.read_cost(platform, 1)
+            if check <= budget['remaining'] + 1e-9:
+                budget['remaining'] -= check
     term = (camp.get('term') or {}).get('index') or 1
     ledger.append({'campaign_id': cid, 'published_at': send_time.isoformat(), 'term': str(term)})
     return None

@@ -4,6 +4,7 @@
 
 - You can approve a post on its own, including a post on a campaign label you just created. Pausing, ending, archiving or deleting the campaign still holds its posts.
 - Campaign Autopilot starts off. The server supports a 14-day preview and a separate human activation. The campaign drawer controls follow in the UI update.
+- Revisions, copies and posts moved into a campaign need their own approval. New versions on a held-back post inherit that requirement. Campaign budgets and end dates apply with Autopilot on or off.
 
 ## [2026-12-08] - A clock marks chats nobody typed
 

@@ -859,7 +859,7 @@ def revise_piece_version(piece_id, version_id):
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if ver is None:
         return jsonify({'error': 'version not found'}), 404
-    if ver.get('state') not in ('drafting', 'needs_review', 'held', 'failed', 'planned', 'blocked'):
+    if ver.get('state') not in _pieces.REVISION_FROM:
         return jsonify({'error': f"this version is {ver.get('state')}: send it back to review before asking for a revision"}), 409
     style, claim_id = d.get('style'), d.get('claim_id')
     note, selection = _clip(d.get('note'), 1000), _clip(d.get('selection'), 2000)
@@ -874,6 +874,10 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
+    try:
+        _pieces.hold_for_revision(piece, ver)
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
     pid = piece.get('project_id')
     project = load_project(pid) if (load_project and pid) else None
     if project is None:

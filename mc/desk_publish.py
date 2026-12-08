@@ -482,7 +482,6 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         if existing is not None:
             return existing
 
-        budget_campaign = campaign_id
         account = None
         if piece is not None and version is not None:
             from datetime import datetime, timezone
@@ -501,8 +500,6 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             ledger_context = _post_ledger.fields(piece, version, camp, account)
             if decision.autopilot:
                 ledger_context['autopilot'] = decision.autopilot
-            elif not _autopilot.grant(camp):
-                budget_campaign = None       # an individually approved post uses no campaign grant
         elif campaign_id:
             # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
@@ -531,9 +528,9 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         # Reserve before sending. A confirmed campaign post transfers the
         # reservation to its receipt until the tick settles it in the ledger.
         try:
-            held = _spend.reserve(budget_campaign, _spend.post_cost(platform, body), what=f'posting to {platform}')
+            held = _spend.reserve(campaign_id, _spend.post_cost(platform, body), what=f'posting to {platform}')
         except _spend.SpendRefused as e:
-            raise PublishError(str(e)) from e
+            raise PublishError(str(e), code='campaign_budget') from e
         try:
             try:
                 if platform == 'x':

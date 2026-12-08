@@ -1,11 +1,14 @@
 """Exercise the real Desk release gate against tmp stores and a fake platform."""
 from datetime import timedelta
+import json
 
+from flask import Flask
 import pytest
 
-from mc import desk, desk_autopilot, desk_autopilot_preview, desk_campaign_chat
+from mc import desk, desk_autopilot, desk_autopilot_preview, desk_campaign_chat, desk_spend_guard, desk_story
 from mc import desk_pieces as pieces, desk_tick as tick
-from mc.blueprints import desk_autopilot_routes, desk_piece_lifecycle_routes
+from mc.blueprints import desk_agent_chat_routes, desk_autopilot_routes, desk_piece_lifecycle_routes
+from mc.blueprints import desk_routes
 from mc.desk_agent_choice import desk_agent_ref, drafting_agent_ref
 from tests.test_desk_tick import (  # noqa: F401 (shared fixtures)
     CID, NOW, _no_network, campaign, edit_store, ledger, stored, version, world,
@@ -42,6 +45,277 @@ def activate(**values):
 
 def queue(now=NOW):
     return {v['version_id']: v for v in desk_autopilot_preview.review(now=now)['versions']}
+
+
+@pytest.fixture(params=[False, True], ids=['attended-agent', 'unattended-agent'])
+def agent_world(world, request):
+    world.caller['unattended'] = request.param
+    return world
+
+
+def assert_no_send(world, when):
+    assert tick.run_once(when)['sent'] == []
+    assert world.wire.posts == []
+
+
+@pytest.mark.parametrize('send_back', [False, True], ids=['F1a-excluded', 'F1c-sent-back'])
+def test_skip_and_readd_cannot_rearm_post(agent_world, send_back):
+    configure(agent_world)
+    when = NOW + timedelta(minutes=2)
+    if send_back:
+        activate()
+    date_version(version(agent_world, review=False), when)
+    client = agent_world.client
+    if send_back:
+        assert client.patch('/api/desk/pieces/p1/versions/v1', json={'state': 'needs_review'}).status_code == 200
+    else:
+        activate()
+    assert_no_send(agent_world, when)
+    assert client.patch('/api/desk/pieces/p1/versions/v1', json={'state': 'skipped'}).status_code == 200
+    assert client.post('/api/desk/pieces/p1/versions', json={
+        'account_id': 'ch-x', 'id': 'v9', 'body': 'We shipped restore points.',
+    }).status_code == 201
+    assert client.patch('/api/desk/pieces/p1/versions/v9', json={'scheduled_at': when.isoformat()}).status_code == 200
+    assert queue()['v9']['code'] == 'review_required'
+    assert_no_send(agent_world, when)
+
+
+@pytest.mark.parametrize('history', ['excluded', 'flagged', 'skipped', 'archived'])
+def test_new_destination_inherits_post_review_requirement(agent_world, history):
+    configure(agent_world)
+    when = NOW + timedelta(minutes=2)
+    pair = date_version(version(agent_world, account='ch-blog', review=False), when)
+    if history in ('skipped', 'archived'):
+        pieces.update_version(*pair, {'state': history})
+    activate(accounts=['ch-x', 'ch-blog'], include_waiting=history != 'excluded')
+    if history == 'flagged':
+        pieces.update_version(*pair, {'state': 'needs_review'})
+    if history == 'excluded':
+        # Even a later opt-in to waiting versions cannot make a new sibling borrow the old grant.
+        desk_autopilot.turn_off(CID)
+        activate(accounts=['ch-x', 'ch-blog'], include_waiting=True)
+        pieces.update_version(*pair, {'scheduled_at': None})
+    assert agent_world.client.post('/api/desk/pieces/p1/versions', json={
+        'id': 'v2', 'account_id': 'ch-x', 'body': 'A new draft on another account.',
+    }).status_code == 201
+    date_version(('p1', 'v2'), when)
+    assert queue()['v2']['code'] == 'review_required'
+    assert_no_send(agent_world, when)
+
+
+def test_f1b_whole_post_duplicate_cannot_borrow_grant(agent_world):
+    configure(agent_world)
+    when = NOW + timedelta(minutes=2)
+    date_version(version(agent_world, review=False), when)
+    pieces.add_version('p1', 'ch-blog', body='Second destination', version_id='v2')
+    activate(accounts=['ch-x', 'ch-blog'])
+    client = agent_world.client
+    copied = client.post('/api/desk/pieces/p1/duplicate', json={'id': 'copy1'})
+    assert copied.status_code == 201
+    assert len(copied.json['versions']) == 2
+    for row in copied.json['versions']:
+        vid = row['id']
+        assert client.patch(f'/api/desk/pieces/copy1/versions/{vid}',
+                            json={'scheduled_at': when.isoformat()}).status_code == 200
+        assert queue()[vid]['code'] == 'review_required'
+    assert_no_send(agent_world, when)
+
+
+@pytest.mark.parametrize('source', [None, 'paused', 'running'], ids=['F2-unlabelled', 'F2b-paused', 'other-campaign'])
+def test_move_into_autopilot_requires_own_approval(agent_world, source):
+    configure(agent_world)
+    activate()
+    when = NOW + timedelta(minutes=2)
+    if source:
+        campaign(agent_world, cid='other', start=True)
+        if source == 'paused':
+            desk.update_campaign('other', {'state': 'paused'})
+        pair = version(agent_world, cid='other')
+    else:
+        pair = version(agent_world, cid=None, project_id='alpha')
+    date_version(pair, when)
+    assert_no_send(agent_world, NOW)
+    response = agent_world.client.patch('/api/desk/pieces/p1', json={'campaign_id': CID})
+    assert response.status_code == 200
+    assert queue()['v1']['code'] == 'review_required'
+    assert_no_send(agent_world, when)
+
+
+@pytest.mark.parametrize('include', [False, True], ids=['F3-fresh-draft', 'F3b-included-at-activation'])
+def test_revision_holds_old_and_revised_text(agent_world, monkeypatch, include):
+    configure(agent_world)
+    when = NOW + timedelta(minutes=2)
+    if include:
+        date_version(version(agent_world), when)
+    activate(include_waiting=include)
+    if not include:
+        date_version(version(agent_world, review=False), when)
+    assert queue()['v1']['status'] == 'will_send'
+
+    def dispatch(*args, **kwargs):
+        assert stored('p1', 'v1')['state'] == 'needs_review'
+        assert queue()['v1']['code'] == 'review_required'
+        assert_no_send(agent_world, when)
+        return 'test-revision'
+
+    monkeypatch.setattr(desk_routes, '_engine_kwargs', lambda *args: ({}, None))
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', dispatch)
+    url = '/api/desk/pieces/p1/versions/v1'
+    reply = agent_world.client.post(url + '/revise', json={'note': 'Fix the number.'})
+    assert reply.status_code == 202
+    assert agent_world.client.patch(url, json={'body': 'Corrected text.', 'revision': 1}).status_code == 200
+    assert_no_send(agent_world, when)
+
+
+def test_failed_revision_dispatch_leaves_the_post_held_for_review(agent_world, monkeypatch):
+    configure(agent_world)
+    activate()
+    when = NOW + timedelta(minutes=2)
+    date_version(version(agent_world, review=False), when)
+    monkeypatch.setattr(desk_routes, '_engine_kwargs', lambda *args: ({}, None))
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', None)
+    reply = agent_world.client.post('/api/desk/pieces/p1/versions/v1/revise', json={'note': 'Fix the number.'})
+    assert reply.status_code == 503
+    assert stored('p1', 'v1')['state'] == 'needs_review'
+    assert queue()['v1']['code'] == 'review_required'
+    assert_no_send(agent_world, when)
+
+
+def test_chat_text_proposal_holds_grant_before_it_reaches_the_editor(world, monkeypatch):
+    configure(world)
+    activate()
+    when = NOW + timedelta(minutes=2)
+    pair = date_version(version(world, review=False), when)
+    project = {'id': 'alpha', 'name': 'Alpha', 'roster': [{'character': AGENT}]}
+    character = {'name': 'writer', 'body': 'Draft posts.', 'engine': {}}
+    monkeypatch.setattr(desk_routes, 'load_project', lambda _pid: project)
+    monkeypatch.setattr(desk_story._chars, 'read_character', lambda *_args, **_kwargs: character)
+    monkeypatch.setattr(desk_story, '_call_model', lambda *_args, **_kwargs: json.dumps({
+        'reply': 'Try this.', 'edit': {'field': 'text', 'value': 'Corrected.'},
+    }))
+    app = Flask(__name__)
+    app.register_blueprint(desk_agent_chat_routes.bp)
+    assert queue()['v1']['status'] == 'will_send'
+    response = app.test_client().post('/api/desk/projects/alpha/chat', headers=ORIGIN, json={
+        'message': 'Rewrite this post.', 'place': {'surface': 'composer', 'piece_id': 'p1'},
+    })
+    assert response.status_code == 200, response.json
+    assert response.json['edit']['value'] == 'Corrected.'
+    assert stored(*pair)['body'] == 'We shipped restore points.'
+    assert queue()['v1']['code'] == 'review_required'
+    assert_no_send(world, when)
+
+
+def test_composer_send_to_review_holds_an_already_waiting_version(world):
+    configure(world)
+    when = NOW + timedelta(minutes=2)
+    date_version(version(world), when)
+    activate(include_waiting=True)
+    assert queue()['v1']['status'] == 'will_send'
+    response = world.client.patch('/api/desk/pieces/p1', json={'draft_status': 'in_review'}, headers=ORIGIN)
+    assert response.status_code == 200
+    assert queue()['v1']['code'] == 'review_required'
+    assert_no_send(world, when)
+
+
+def test_accepting_a_calendar_suggestion_cannot_rearm_reviewed_text(world):
+    world.client.application.register_blueprint(desk_piece_lifecycle_routes.bp)
+    configure(world)
+    activate()
+    when = NOW + timedelta(minutes=2)
+    desk.set_suggestions(CID, {'what': [{'title': 'A suggested post', 'kind': 'post',
+                                         'channelId': 'ch-x', 'at': when.isoformat()}]})
+    url = f'/api/desk/campaigns/{CID}/materialize'
+    first = world.client.post(url, json={'title': 'A suggested post'})
+    assert first.status_code == 200
+    pid = first.json['id']
+    vid = first.json['versions'][0]['id']
+    assert stored(pid, vid)['body'] == '' and queue()[vid]['code'] == 'missing_text'
+    pieces.update_version(pid, vid, {'body': 'Old text', 'state': 'needs_review'})
+    second = world.client.post(url, json={'title': 'A suggested post'})
+    assert second.status_code == 200 and second.json['id'] == pid
+    assert queue()[vid]['code'] == 'review_required'
+    assert_no_send(world, when)
+
+
+def test_campaign_create_without_a_budget_defaults_to_none(world):
+    response = world.client.post('/api/desk/campaigns?shape=v1', json={
+        'id': CID, 'state': 'draft', 'projectId': 'alpha', 'plan': {'title': 'New campaign'},
+    })
+    assert response.status_code == 201
+    budget = desk_spend_guard.campaign_budget(CID)
+    assert (budget['source'], budget['amount']) == ('none', 0.0)
+
+
+@pytest.mark.parametrize('amount', [None, 0.01], ids=['F4-none', 'F4-one-cent'])
+def test_unmarked_campaign_budget_refuses_link_post(world, amount):
+    budget = {'source': 'none'} if amount is None else {'source': 'own', 'amount': amount}
+    campaign(world, how={'budget': budget})
+    when = NOW + timedelta(minutes=2)
+    pair = date_version(version(world, body='Read https://clayrune.io/blog now'), when)
+    tick.approve_and_send(*pair, now=NOW)
+    row = queue()['v1']
+    assert (row['status'], row['code'], row['in_queue']) == ('waiting_for_you', 'campaign_budget', True)
+    assert_no_send(world, when)
+    failure = stored(*pair)['failure']
+    assert failure['code'] == row['code'] and failure['reason'] == row['reason']
+    assert world.wire.verifies == 0
+
+
+def test_unmarked_budget_projection_counts_verification_before_next_post(world):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.03}})
+    when = NOW + timedelta(minutes=2)
+    tick.approve_and_send(*date_version(version(world), when), now=NOW)
+    next_at = when + timedelta(minutes=1)
+    tick.approve_and_send(*date_version(version(world, piece='next', vid='next'), next_at), now=NOW)
+    rows = queue()
+    assert rows['v1']['status'] == 'will_send'
+    assert rows['next']['code'] == 'campaign_budget'
+    assert tick.run_once(when)['sent'] == ['v1']
+    assert tick.run_once(next_at)['sent'] == []
+    assert world.wire.verifies == 1 and len(world.wire.posts) == 1
+
+
+def test_f5_unmarked_campaign_holds_posts_scheduled_past_plan_end(world):
+    campaign(world, end_date=(NOW + timedelta(days=2)).date().isoformat())
+    late = NOW + timedelta(days=5)
+    pair = date_version(version(world), late)
+    tick.approve_and_send(*pair, now=NOW)
+    row = queue()['v1']
+    assert (row['status'], row['code']) == ('waiting_for_you', 'campaign_ended')
+    assert_no_send(world, late)
+    assert stored(*pair)['failure']['reason'] == row['reason']
+
+
+@pytest.mark.parametrize('v1', [False, True], ids=['F6-legacy', 'F6b-v1'])
+def test_agent_cannot_resume_never_started_campaign(agent_world, v1):
+    configure(agent_world)
+    when = NOW + timedelta(minutes=2)
+    pair = date_version(version(agent_world), when)
+    tick.approve_and_send(*pair, now=NOW)
+    url = f'/api/desk/campaigns/{CID}'
+    assert agent_world.client.patch(url, json={'state': 'paused'}).status_code == 200
+    reply = agent_world.client.patch(url + ('?shape=v1' if v1 else ''),
+                                    json={'state': 'active' if v1 else 'running'})
+    assert reply.status_code == 403
+    assert desk.list_campaigns()[0]['state'] == 'paused'
+    assert_no_send(agent_world, when)
+
+
+def test_f6_started_campaign_resume_keeps_existing_agent_rules(agent_world):
+    configure(agent_world, started=True)
+    when = NOW + timedelta(minutes=2)
+    tick.approve_and_send(*date_version(version(agent_world), when), now=NOW)
+    url = f'/api/desk/campaigns/{CID}'
+    assert agent_world.client.patch(url, json={'state': 'paused'}).status_code == 200
+    reply = agent_world.client.patch(url, json={'state': 'running'})
+    if agent_world.caller['unattended']:
+        assert reply.status_code == 403
+        assert_no_send(agent_world, when)
+    else:
+        assert reply.status_code == 200
+        assert tick.run_once(when)['sent'] == ['v1']
+        assert len(agent_world.wire.posts) == 1
 
 
 @pytest.mark.parametrize('cid', [None, CID])

@@ -475,6 +475,8 @@ def update_piece(piece_id: str, patch: dict, *, person: bool = False) -> dict:
             raise PieceError('a version of this piece is already approved or sent; '
                              'send it back to review before changing the piece text', 409)
         piece.update(clean)
+        if clean.get('draft_status') == 'in_review':
+            _autopilot.hold_drafts_for_review(piece, store['campaigns'].get(piece.get('campaign_id')))
         if 'body' in clean:
             for ver in piece.get('versions') or []:
                 desk_withdrawal.withdraw_changed(piece, ver, store.get('accounts') or {})
@@ -547,6 +549,8 @@ def add_version(piece_id: str, account_id: str, *, body=None, version_id: str | 
             if v.get('account_id') == account_id and v.get('state') not in ('archived', 'skipped'):
                 raise PieceError('this piece is already on that account', 409)
         ver = _new_version(account_id, body=body, vid=version_id, fmt=fmt or None)
+        if _autopilot.new_version_needs_review(piece, store['campaigns'].get(piece.get('campaign_id'))):
+            _autopilot.require_review(ver)
         piece.setdefault('versions', []).append(ver)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
@@ -554,6 +558,7 @@ def add_version(piece_id: str, account_id: str, *, body=None, version_id: str | 
 
 
 _VERSION_PATCHABLE = ('account_id', 'body', 'claims_state', 'revision', 'scheduled_at', 'state', 'format')
+REVISION_FROM = ('drafting', 'needs_review', 'held', 'failed', 'planned', 'blocked')
 _CLAIM_STATUSES = ('accepted', 'edited', 'removed', 'pending')
 
 
@@ -637,8 +642,10 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         if state is not None:
             _set_version_state(ver, state)
             if (state in ('skipped', 'archived') or cur in ('skipped', 'archived')
-                    or state == 'needs_review' and _autopilot.grant(store['campaigns'].get(piece.get('campaign_id')))):
+                    or state == 'needs_review'
+                    and (ver.get('approved') or _autopilot.grant(store['campaigns'].get(piece.get('campaign_id'))))):
                 _autopilot.require_review(ver)
+                ver.update(approved=None, manual=None, slot_id=None)
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
@@ -646,6 +653,22 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
+
+
+def hold_for_revision(piece: dict, version: dict) -> None:
+    """Reject a stale revision request and persist the withdrawal before dispatch."""
+    with _desk._store_lock:
+        store = _desk._read_store()
+        current = _writable(store, piece['id'])
+        draft = _find_version(current, version['id'])
+        if (draft != version or draft.get('state') not in REVISION_FROM
+                or current.get('updated_at') != piece.get('updated_at')):
+            raise PieceError('this version changed: reload it before asking for a revision', 409)
+        _autopilot.require_review(draft)
+        _set_version_state(draft, 'needs_review')
+        draft.update(approved=None, manual=None, slot_id=None, failure=None)
+        current['updated_at'] = now_iso()
+        _desk._write_store(store)
 
 
 # -- approval and sending (R1-W S7; plan M19 and §4) --------------------------------

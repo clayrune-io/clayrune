@@ -2068,12 +2068,18 @@ or Back closes the sheet and creates nothing.
 
 Creating a campaign approves and schedules nothing. Send a post to **To review**
 and approve it there, including when its label is new. Pausing, completing,
-archiving or deleting the campaign holds its posts.
+archiving or deleting the campaign holds its posts. A campaign's end date and
+legacy term end apply with Autopilot on or off. A paid post uses its campaign's
+budget. New campaigns have no budget until you set one in the campaign brief.
 
 Campaign Autopilot is optional and starts off, including on previously approved
 campaigns. When the campaign drawer adds its Autopilot controls, you can preview
 the next 14 days before confirming which accounts may post, how often and until
 when.
+
+Requesting a revision puts the version back in **To review**. Copies and posts
+moved into a campaign need their own approval. A follow-up version on a
+held-back post also needs approval, including on a different account.
 
 To change a colour, open the campaign and select the colour dot beside its name.
 The ticks, post cards and slots follow at once. A campaign you have not picked a

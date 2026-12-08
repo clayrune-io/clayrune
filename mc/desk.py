@@ -1508,7 +1508,7 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
             _withdrawal.check_resume(prev_state, patch)
         target = patch.get('state')
         if (forbid_release_resume and prev_state not in _autopilot.ACTIVE and target in _autopilot.ACTIVE
-                and (target != 'running' or _autopilot.grant(camp))):
+                and (target != 'running' or _autopilot.grant(camp) or not camp.get('started_at'))):
             raise _withdrawal.ResumeRefused('Only a person can resume this campaign.')
         if (forbid_start and patch.get('state') == 'running' and prev_state != 'running'
                 and not camp.get('approved')):

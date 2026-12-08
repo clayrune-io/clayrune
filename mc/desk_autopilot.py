@@ -55,6 +55,31 @@ def require_review(version: dict) -> None:
     version['autopilot_review'] = {'reason': REVIEW_REQUIRED, 'code': 'review_required'}
 
 
+def new_version_needs_review(piece: dict, camp: dict | None) -> bool:
+    if piece.get('autopilot_review_required'):
+        return True
+    versions = piece.get('versions') or []
+    if any(v.get('autopilot_review') or v.get('autopilot_deferred')
+           or v.get('state') in ('skipped', 'archived') for v in versions):
+        return True
+    # Older grants recorded exclusions only in the campaign's approval history.
+    approvals = [*((camp or {}).get('approvals') or []), grant(camp)]
+    ids = {v['id'] for v in versions}
+    return any(ids.intersection(((approval or {}).get('autopilot') or {}).get('excluded_versions') or [])
+               for approval in approvals)
+
+
+def hold_drafts_for_review(piece: dict, camp: dict | None) -> None:
+    """Withdraw unstamped versions when the whole post is sent back for editing."""
+    if not grant(camp) or piece.get('archive'):
+        return
+    for version in piece.get('versions') or []:
+        if version.get('state') in GRANT_STATES and not version.get('approved'):
+            require_review(version)
+            version.update(state='needs_review', failure=None)
+            piece['updated_at'] = now_iso()
+
+
 def campaign_hold(camp: dict | None, campaign_id) -> str | None:
     if not campaign_id:
         return None
@@ -79,20 +104,29 @@ def weekly_count(rows: list, when: datetime) -> int:
                if (at := parse_time(row.get('published_at'))) is not None)
 
 
-def cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
+def _end_refusal(camp: dict, now: datetime) -> str | None:
     from mc import desk_campaign_hold as hold
+    passed = hold.plan_end_passed(camp, now)
+    if passed:
+        return hold.Refusal(hold.ended_message(passed))
+    term = camp.get('term')
+    if not isinstance(term, dict):
+        return None
+    ends = parse_time(term.get('ends'))
+    if ends is not None and now >= ends + timedelta(days=1):
+        return Refusal(f"term {term.get('index') or 1} ended {str(term['ends'])[:10]}: "
+                       'in Launch, choose Renew term', 'term_ended')
+    return None
+
+
+def cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
+    if reason := _end_refusal(camp, now):
+        return reason
     bounds = live_bounds(camp)
     cadence, end, term = bounds['cadence'], bounds['end'], bounds['term']
     if not isinstance(term, dict):
         term = {}
     rows = campaign_rows(camp, ledger)
-    passed = hold.plan_end_passed(camp, now)
-    if passed:
-        return hold.Refusal(hold.ended_message(passed))
-    ends = parse_time(term.get('ends'))
-    if ends is not None and now >= ends + timedelta(days=1):
-        return Refusal(f"term {term.get('index') or 1} ended {str(term['ends'])[:10]}: "
-                       'in Launch, choose Renew term', 'term_ended')
     cap = end.get('post_cap')
     if cap is not None and len(rows) >= cap:
         return Refusal(f'the campaign has reached its post cap ({len(rows)} of {cap})', 'post_cap')
@@ -194,8 +228,12 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
         return Decision(reason)
     if campaign_id and (piece.get('archive') or version.get('deleted')):
         return Decision(Refusal('This version is archived or deleted.', 'review_required'))
-    unstamped = stamp.stamp_refusal(piece, version, store.get('accounts') or {})
+    scheduled = parse_time(version.get('scheduled_at'))
+    send_time = max(now, scheduled) if scheduled else now
     approved = grant(camp) if campaign_id else None
+    if camp is not None and not approved and (reason := _end_refusal(camp, send_time)):
+        return Decision(reason)
+    unstamped = stamp.stamp_refusal(piece, version, store.get('accounts') or {})
     attribution = None
     if unstamped:
         # A changed human-approved version goes back to a person even if a
@@ -215,8 +253,7 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
             return Decision(Refusal(LIMIT_RAISED, 'limits_changed'))
         if ledger is None:
             ledger = desk_post_ledger.accounted_posts(store.get('ledger') or [])
-        scheduled = parse_time(version.get('scheduled_at'))
-        reason = cadence_refusal(camp, ledger, max(now, scheduled) if scheduled else now)
+        reason = cadence_refusal(camp, ledger, send_time)
         if reason:
             return Decision(reason)
     if acc is None:

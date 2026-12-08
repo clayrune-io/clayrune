@@ -336,7 +336,8 @@ def test_an_unattended_caller_cannot_resume_a_withdrawn_campaign(env, monkeypatc
     r = client.patch('/api/desk/campaigns/camp-a', json={'state': 'running'})
     assert r.status_code == 403
     assert desk._read_store()['campaigns']['camp-a']['state'] == prior
-    # a human (no live unattended session) still resumes it, as before
+    # An attributed dashboard person can still resume it.
     monkeypatch.setattr(desk_routes, 'is_unattended_caller', lambda *a, **k: False)
-    r = client.patch('/api/desk/campaigns/camp-a', json={'state': 'running'})
+    r = client.patch('/api/desk/campaigns/camp-a', json={'state': 'running'},
+                     headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 200 and r.get_json()['state'] == 'running'

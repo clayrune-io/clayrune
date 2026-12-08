@@ -84,6 +84,7 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None, without_camp
         bound = (target.get('plan') or {}).get('accounts') or []
         known = store.get('accounts') or {}
         versions, seen = [], set()
+        from mc.desk_autopilot import require_review
         for version in ([only] if only is not None else source.get('versions') or []):
             account = version.get('account_id') or ''
             if ((target_id is not None and account not in bound) or account not in known or account in seen
@@ -92,7 +93,9 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None, without_camp
             seen.add(account)
             # One version: its text becomes the post's own text.
             body = '' if only is not None else version.get('body') or ''
-            versions.append(pieces._new_version(account, body=body, fmt=version.get('format')))
+            copy = pieces._new_version(account, body=body, fmt=version.get('format'))
+            require_review(copy)
+            versions.append(copy)
         post = {
             'id': new_id or desk._new_id('piece'), 'campaign_id': target_id,
             'project_id': project_id,
@@ -102,13 +105,12 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None, without_camp
             'word_count': source.get('word_count'),
             'source': deepcopy(source.get('source')), 'claims': deepcopy(source.get('claims') or []),
             'assets': assets, 'versions': versions, 'draft_status': 'drafting',
+            'autopilot_review_required': True,
             'created_at': now, 'updated_at': now,
         }
         if only is not None:
             post['copied_from'] = {'piece_id': piece_id, 'version_id': version_id}
             if versions:
-                from mc.desk_autopilot import require_review
-                require_review(versions[0])
                 versions[0]['scheduled_at'] = scheduled_at
             if planned_at:
                 post['planned_at'] = planned_at

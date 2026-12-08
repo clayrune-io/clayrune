@@ -218,11 +218,13 @@ def go(w, *a, now=NOW, **k):
     return stored(piece, vid)
 
 
-def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monkeypatch):
+@pytest.mark.parametrize('autopilot', [False, True])
+def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monkeypatch, autopilot):
     from mc import desk_spend_guard
 
     campaign(world, post_cap=1, how={'budget': {'source': 'own', 'amount': 0.015}})
-    enable_autopilot()
+    if autopilot:
+        enable_autopilot()
     piece, vid = version(world)
     original = _desk._write_store
 
@@ -239,8 +241,12 @@ def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monke
         assert _publish.get_receipt(vid)['ledger_pending']['cost'] == 0.015
         assert desk_spend_guard.campaign_budget(CID)['remaining'] == 0
         second = go(world, *version(world, piece='p2', vid='v2'))
-        assert second['state'] == 'held'
-        assert 'post cap' in second['failure']['reason']
+        if autopilot:
+            assert second['state'] == 'held'
+            assert 'post cap' in second['failure']['reason']
+        else:
+            assert second['state'] == 'failed'
+            assert second['failure']['code'] == 'campaign_budget'
         assert _tick.run_once(NOW)['sent'] == []
 
     _tick.run_once(NOW)
@@ -640,13 +646,18 @@ def test_minimum_gap_holds(world):
     assert v['state'] == 'held' and 'minimum gap' in v['failure']['reason']
 
 
-def test_end_date_and_term_end_hold(world):
+@pytest.mark.parametrize('autopilot', [False, True])
+@pytest.mark.parametrize('legacy_term', [False, True])
+def test_end_date_and_term_end_hold(world, autopilot, legacy_term):
     campaign(world, end_date=(NOW + timedelta(days=30)).date().isoformat())
-    enable_autopilot()
+    if autopilot:
+        enable_autopilot()
+    if legacy_term:
+        edit_store(lambda store: store['campaigns'][CID]['plan']['end'].pop('date'))
     piece, vid = version(world)
     v = go(world, piece, vid, now=NOW + timedelta(days=60))
     assert v['state'] == 'held'
-    assert 'ended' in v['failure']['reason'] or 'end date' in v['failure']['reason']
+    assert v['failure']['code'] == ('term_ended' if legacy_term else 'campaign_ended')
     assert world.wire.posts == []
 
 

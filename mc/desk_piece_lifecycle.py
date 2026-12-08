@@ -32,6 +32,8 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
                         desk_withdrawal.withdraw_version(version)
                         if grant:
                             desk_autopilot.require_review(version)
+                if before:
+                    piece['autopilot_review_required'] = True
                 piece.pop('archive', None)
             else:
                 versions = piece.get('versions') or []
