@@ -15,6 +15,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -99,12 +100,18 @@ const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8
 const INPUT = '#desk-v1-camp-posy-input';
 const value = (page) => page.inputValue(INPUT);
 
+// The real path: the New campaign sheet, then the campaign it made.
+async function openNewCampaign(page) {
+  await page.evaluate(() => window.DeskV1CampaignSheet.open({ projectId: 'clayrune' }));
+  const id = await createFromSheet(page);
+  await page.evaluate((campaignId) => window.deskV1Nav('campaign', { campaignId, projectId: 'clayrune' }), id);
+}
+
 async function newCampaign(browser, { large, label }) {
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, srv);
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
-  // The real path: the same call Home's "New campaign" and the project card make.
-  await page.evaluate(() => window.deskV1NewCampaignInProject('clayrune'));
+  await openNewCampaign(page);
   await settle(page, () => !!document.querySelector('[data-campaign-drawer] [data-camp-chat]'));
   const trail = [];
   const snap = async (step) => { const v = await value(page); trail.push([step, v]); return v; };
@@ -139,7 +146,7 @@ async function reentryProbe(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, srv);
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
-  await page.evaluate(() => window.deskV1NewCampaignInProject('clayrune'));
+  await openNewCampaign(page);
   await settle(page, () => !!document.querySelector('[data-campaign-drawer] [data-camp-chat]'));
   const sent = 'Probe message one';
   const recs = () => page.evaluate(() => (window.__deskChatReentry || []).map((r) => ({ how: r.how, inputType: r.inputType })));

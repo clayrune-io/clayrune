@@ -26,7 +26,7 @@ Desk Home (C13a–b)
  ├─ To review / Time passed   → oldest-first lists across all dates
  ├─ Archived                  → archived and skipped posts with Restore and Delete
  ├─ Campaign rail arrows     → existing campaign page
- ├─ New post / New campaign  → calendar composer / campaign setup
+ ├─ New post / New campaign  → calendar composer / campaign label sheet
  └─ Campaign table           → campaign status, progress and actions
 
 Campaign drawer (11b)
@@ -130,8 +130,8 @@ The Desk stack keeps the campaign route. Calendar Home is visible behind the
 drawer at desktop widths and the campaign fills the Desk body on phones.
 The close button, Desk Back and phone Back step to the previous route.
 
-The label shows the campaign name and its derived calendar colour. Its dates
-and post counts describe the campaign as a whole. **Show only this on the
+The label shows the campaign name and a colour dot that opens the ten-colour
+picker. Its dates and post counts describe the campaign as a whole. **Show only this on the
 calendar** sets the campaign ticks on the existing Home route. **Restore
 campaign filters** restores the previous selection. Account filters remain
 independent.

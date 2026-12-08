@@ -49,7 +49,7 @@
         : campaign.approval ? window.deskV1CampaignApprovalLine(campaign) : 'No approved bounds.',
     };
     for (const [key, value] of Object.entries(summary)) drawer.querySelector(`[data-campaign-preview="${key}"]`).textContent = value;
-    const start = campaign.startedAt || campaign.term?.starts;
+    const start = campaign.startedAt || campaign.term?.starts || plan.start?.date;
     const end = plan.end?.date || campaign.term?.ends;
     drawer.querySelector('[data-campaign-dates]').textContent = [date(start), date(end)].filter(Boolean).join(' → ') || 'No dates set';
     drawer.querySelector('[data-campaign-counts]').textContent = counts(campaign);
@@ -93,13 +93,12 @@
     const campaign = workspace().campaigns.find((item) => item.id === params.campaignId);
     if (!campaign) { el.textContent = 'Campaign not found.'; return; }
     if (!params.panel && campaign.state === 'draft') params.panel = campaign.map?.stop || 'how';
-    const color = window.DeskV1CalendarHomeData.campaignColors(workspace().campaigns).get(campaign.id);
     el.innerHTML = `<div class="dc-campaign-layout">
       <div class="dc-campaign-backdrop" inert aria-hidden="true"></div>
       <div class="dc-campaign-scrim"></div>
       <section class="dc-campaign-drawer" data-campaign-drawer="${esc(campaign.id)}" aria-labelledby="dc-campaign-title">
         <header class="dc-campaign-drawer-head">
-          <span class="dc-campaign-swatch" style="--dc-campaign:${color}" aria-label="Campaign colour" role="img"></span>
+          <span data-campaign-colour></span>
           <h2 id="dc-campaign-title" data-campaign-name></h2>
           <button type="button" data-campaign-close aria-label="Close campaign">×</button>
         </header>
@@ -132,7 +131,9 @@
       </section>
     </div>`;
     const drawer = el.querySelector('[data-campaign-drawer]');
-    window.deskV1RenderCalendarHome(el.querySelector('.dc-campaign-backdrop'), home);
+    const paintCalendar = () => window.deskV1RenderCalendarHome(el.querySelector('.dc-campaign-backdrop'), home);
+    paintCalendar();
+    window.DeskV1CampaignPalette.mountSwatch(drawer.querySelector('[data-campaign-colour]'), campaign, paintCalendar);
     window.deskV1FillCampaignSummary(drawer.querySelector('#desk-v1-camp-summary'), params);
     window.deskV1FillCampaignRightColumn(drawer.querySelector('#desk-v1-camp-rightcol'), params);
     const suggest = drawer.querySelector('[data-how-suggest]');

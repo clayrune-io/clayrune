@@ -61,6 +61,7 @@ import uuid
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import distiller as _distiller
+from mc import desk_campaign_color as _campaign_color
 from mc import desk_campaign_hold as _hold
 from mc import desk_campaign_trash as _trash
 from mc import desk_withdrawal as _withdrawal
@@ -1309,7 +1310,7 @@ def create_campaign(title: str, thesis: str, *, voice=None, voices=None,
                     how: dict | None = None, map_: dict | None = None,
                     subject: dict | None = None, state: str = 'proposed',
                     campaign_id: str | None = None,
-                    voiceless_ok: bool = False) -> dict:
+                    voiceless_ok: bool = False, color: str | None = None) -> dict:
     # A CAMPAIGN CARRIES A SET OF VOICES, NOT ONE. Ron asked whether a campaign
     # should also pick a platform; the sharper version of his question is that a
     # single-voice campaign can only ever reach ONE room, and a thesis usually
@@ -1332,6 +1333,7 @@ def create_campaign(title: str, thesis: str, *, voice=None, voices=None,
         raise ValueError('no voices exist yet; create one before a campaign')
     if state not in CAMPAIGN_STATES:
         raise ValueError(f'unknown state {state!r}')
+    color = _campaign_color.check(color)
     camp = {
         'id': campaign_id or _new_id('camp'),
         'title': (title or '').strip(),
@@ -1360,7 +1362,9 @@ def create_campaign(title: str, thesis: str, *, voice=None, voices=None,
         'term': term or {},
         'how': how or {},
         'map': map_ or {},
+        'color': color,
     }
+    _campaign_color.settle(camp)
     with _store_lock:
         store = _read_store()
         if camp['id'] in store['campaigns']:
@@ -1464,8 +1468,10 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
     allowed = {'title', 'thesis', 'agenda', 'voice', 'voices', 'project_ids',
                'planned', 'state', 'visual',
                'project_id', 'subject', 'plan', 'goal', 'term', 'how', 'map',
-               'when', 'answers', 'log'}
+               'when', 'answers', 'log', 'color'}
     patch = dict(patch or {})
+    if 'color' in patch:
+        _campaign_color.check(patch['color'])
     if 'state' in patch and patch['state'] not in CAMPAIGN_STATES:
         raise ValueError(f"unknown state {patch['state']!r}")
     # Either field may arrive; both end up consistent so nothing downstream has
@@ -1509,6 +1515,7 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
         for k, v in (patch or {}).items():
             if k in allowed:
                 camp[k] = v
+        _campaign_color.settle(camp)
         # R2-11: activating (Start, or Resume from paused) is gated on the
         # post-patch campaign, so one PATCH can fix the goal and start it.
         if camp.get('state') == 'running' and prev_state != 'running':
@@ -2178,7 +2185,7 @@ _V1_STATE_IN = {v1: stored for stored, v1 in _V1_STATE_OUT.items()}
 # draft object is client-local (`id` is read by the route, `_`-prefixed flags,
 # `rules`; `projectId` is renamed) and is dropped, never stored.
 _V1_BODY_KEYS = ('subject', 'plan', 'goal', 'term', 'how', 'map', 'state', 'thesis',
-                 'agenda', 'voice', 'voices', 'when')
+                 'agenda', 'voice', 'voices', 'when', 'color')
 
 
 def v1_campaign_in(body: dict) -> dict:

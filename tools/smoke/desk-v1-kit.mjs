@@ -252,8 +252,9 @@ async function runInteractionChecks(browser) {
       }, 10);
     });
   });
-  if (menuResult.items.includes('Windows beta testers') && menuResult.items.includes('+ New campaign')) {
-    ok(`Add to… menu: lists the running campaign plus "+ New campaign" (${menuResult.items.join(', ')})`);
+  // A new campaign is made from the calendar rail's sheet, so the menu adds nothing of its own.
+  if (menuResult.items.join('|') === 'Windows beta testers') {
+    ok(`Add to… menu: lists exactly the items it was given (${menuResult.items.join(', ')})`);
   } else {
     fail(`Add to… menu: wrong items ${JSON.stringify(menuResult.items)}`);
   }

@@ -554,7 +554,7 @@
         _st.scope = { type: 'version', id: id.slice(8), label: item && item.label };
       }
       _renderAll();
-    }, { noAppendNew: true });
+    });
   }
 
   // §5: "Replies state which versions are affected." Scoped to a scene or

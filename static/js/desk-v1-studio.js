@@ -1533,7 +1533,7 @@
         DeskV1Kit.addToMenu(use, camps.map((c) => ({ id: c.id, label: _campTitle(c) })), async (campId) => {
           if (typeof window.deskV1WhatUseLibraryItem !== 'function') return;
           if (await window.deskV1WhatUseLibraryItem(campId, it)) window.deskV1GotoCampaignPanel('what', { campaignId: campId });
-        }, { noAppendNew: true });
+        });
       };
       return;
     }

@@ -300,7 +300,7 @@
     if (a.campaignId && _campaignTitle(a)) { _attach(a, a.campaignId); return; }
     const camps = _studio().campaignsToUse();
     if (!camps.length) { window.DeskV1Kit.toast('Start a campaign first, then add this article to it.'); return; }
-    window.DeskV1Kit.addToMenu(btn, camps.map((c) => ({ id: c.id, label: _studio().campaignTitle(c) })), (campId) => _attach(a, campId), { noAppendNew: true });
+    window.DeskV1Kit.addToMenu(btn, camps.map((c) => ({ id: c.id, label: _studio().campaignTitle(c) })), (campId) => _attach(a, campId));
   }
 
   // Makes an article piece in the campaign from the draft's text. The draft stays in

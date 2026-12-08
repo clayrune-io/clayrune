@@ -36,6 +36,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -216,6 +217,8 @@ async function run(browser) {
     window.DeskV1Fixtures.projects.find((p) => p.id === 'engulfing_scanner').roster = ['global:claydo', 'global:dave'];
   });
   await page.click('.desk-v1-project-newcamp-btn');
+  const campA = await createFromSheet(page, { name: 'Scanner launch' });
+  await page.click(`.desk-v1-project-camp-card[data-campaign-id="${campA}"]`);
   await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 8000 });
   const stops = await page.$$eval('[data-stop]', (els) => els.map((e) => e.dataset.stop));
@@ -223,7 +226,6 @@ async function run(browser) {
   JSON.stringify(stops) === JSON.stringify(['how', 'goal', 'where', 'limits', 'launch']) && !/Setup\s+\d\s+of\s+3/.test(bodyText)
     ? ok(`new campaign: opens on ① Brief of ${stops.length} stops, no "Setup n of 3"`)
     : fail(`new campaign: wrong stepper ${JSON.stringify(stops)}`);
-  const campA = await lastCampaignId(page);
 
   // ── Brief: pick the agent (R2-18's "Change agent"); the agent box names it ─
   await page.waitForFunction(() => { const s = document.querySelector('[data-how-agent]'); return s && !s.disabled; }, null, { timeout: 6000 });
@@ -326,7 +328,7 @@ async function run(browser) {
   await page.waitForSelector('[data-storyboard]', { timeout: 6000 });
   const sbCrumb = await text(page, '.desk-v1-crumb-title');
   const strip = await text(page, '[data-returning-to]');
-  sbCrumb === 'Video1 · Storyboard' && /Engulfing scanner campaign · Video1/.test(strip)
+  sbCrumb === 'Video1 · Storyboard' && /Scanner launch · Video1/.test(strip)
     ? ok(`Create new -> storyboard: "${sbCrumb}", strip "${strip}"`)
     : fail(`storyboard header wrong: ${JSON.stringify([sbCrumb, strip])}`);
   await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
@@ -517,8 +519,9 @@ async function run(browser) {
 
   // ── Delete a never-started Draft (Undo) ──────────────────────────────────
   await page.click('.desk-v1-project-newcamp-btn');
+  const campB = await createFromSheet(page, { name: 'Never touched' });
+  await page.click(`.desk-v1-project-camp-card[data-campaign-id="${campB}"]`);
   await page.waitForSelector('[data-stop="how"]', { timeout: 8000 }); // ① Brief — never touched
-  const campB = await lastCampaignId(page);
   await page.click('[data-camp-more-btn]');
   await page.waitForSelector('.desk-v1-camp-cardmenu', { timeout: 4000 });
   const menuText = (await page.textContent('.desk-v1-camp-cardmenu').catch(() => '') || '');

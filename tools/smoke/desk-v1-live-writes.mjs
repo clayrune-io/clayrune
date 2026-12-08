@@ -7,9 +7,9 @@
  * The other desk-v1 smokes run the surfaces in demo mode over the fixtures.
  * This one answers the Desk routes from a small in-memory server so the
  * client's own requests are what is under test:
- *   1. New campaign (Home)     -> POST /api/desk/campaigns?shape=v1 with the v1
- *                                 draft; the page opens only once it is accepted;
- *                                 backing out of an untouched draft DELETEs it.
+ *   1. New campaign (Home)     -> the sheet; nothing is sent until Create,
+ *                                 which POSTs /api/desk/campaigns?shape=v1
+ *                                 once. The drawer's project field PATCHes.
  *   2. New campaign refused    -> rolled back, toast carries the server text,
  *                                 stays on Home.
  *   3. Project field (Setup)   -> PATCH with projectId + the WHOLE plan.
@@ -33,6 +33,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { installDemoFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -176,63 +177,69 @@ const openProject = async (page) => {
   await settle(page, () => !!document.querySelector('.desk-v1-project'));
 };
 
-// ── 1 + 2 + 3: new campaign, refusal, project field, discard ───────────────
+// ── 1 + 2 + 3: new campaign, refusal, project field ────────────────────────
 async function newCampaign(browser) {
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv });
   await settle(page, () => /Live Project/.test(document.body.innerText));
+  const posts = () => calls(srv, 'POST', /^\/api\/desk\/campaigns$/);
+  const deletes = () => calls(srv, 'DELETE', /^\/api\/desk\/campaigns\//);
+
+  // Opening the sheet and cancelling sends nothing.
+  await page.click('.desk-v1-home-newcamp-page-btn');
+  await page.locator('[data-cs-name]').fill('Thrown away');
+  await page.click('[data-cs-cancel]');
+  await page.locator('[data-campaign-sheet]').waitFor({ state: 'detached' });
+  posts().length === 0 && deletes().length === 0
+    ? ok('a cancelled New campaign sheet sends nothing') : fail('cancel sent: ' + JSON.stringify(srv.log));
 
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
-  const posts = calls(srv, 'POST', /^\/api\/desk\/campaigns$/);
-  posts.length === 1 && posts[0].search === '?shape=v1' ? ok('Home "New campaign" POSTs /api/desk/campaigns?shape=v1 once') : fail('POST calls: ' + JSON.stringify(posts));
-  const b = posts[0] && posts[0].body || {};
-  (b.state === 'draft' && /^camp-draft-/.test(b.id) && b.plan && 'title' in b.plan && b.map && b.map.stop === 'how')
-    ? ok('the body is the v1 draft (state draft, client id, plan, map stop how)') : fail('POST body: ' + JSON.stringify(b).slice(0, 300));
-  const id = b.id;
+  const id = await createFromSheet(page, { name: 'Live Project campaign', project: PID });
+  posts().length === 1 && posts()[0].search === '?shape=v1' ? ok('Home "New campaign" POSTs /api/desk/campaigns?shape=v1 once') : fail('POST calls: ' + JSON.stringify(posts()));
+  const b = posts()[0] && posts()[0].body || {};
+  (b.state === 'draft' && /^camp-label-/.test(b.id) && b.projectId === PID && typeof b.color === 'string' && b.plan && b.plan.title === 'Live Project campaign' && b.map && b.map.stop === 'how')
+    ? ok('the body is a v1 draft label (state draft, client id, project, colour, name)') : fail('POST body: ' + JSON.stringify(b).slice(0, 300));
 
-  // Setup: pick the project at the Brief stop.
+  // The drawer's project field, at the Brief stop.
+  await page.evaluate((args) => window.deskV1Nav('campaign', args), { campaignId: id, projectId: PID });
   await settle(page, () => !!document.querySelector('[data-setup-project]'));
-  await page.selectOption('[data-setup-project]', PID);
-  await settle(page, () => window.DeskV1Store.state().campaigns.some((c) => c.projectId === 'p1' && /^camp-draft-/.test(c.id)));
+  await page.selectOption('[data-setup-project]', 'p2');
+  await settle(page, (cid) => window.DeskV1Store.state().campaigns.some((c) => c.id === cid && c.projectId === 'p2'), id);
   await page.waitForTimeout(150);
   const patch = calls(srv, 'PATCH', new RegExp('^/api/desk/campaigns/' + id + '$'))[0];
-  (patch && patch.search === '?shape=v1' && patch.body.projectId === PID && patch.body.plan && patch.body.plan.title === 'Live Project campaign' && Array.isArray(patch.body.plan.accounts))
-    ? ok('picking a project PATCHes projectId and the WHOLE plan (title re-defaulted from the project)') : fail('PATCH: ' + JSON.stringify(patch));
+  (patch && patch.search === '?shape=v1' && patch.body.projectId === 'p2' && patch.body.plan && patch.body.plan.title === 'Other Project campaign' && Array.isArray(patch.body.plan.accounts))
+    ? ok('picking a project PATCHes projectId and the WHOLE plan (default title follows the project)') : fail('PATCH: ' + JSON.stringify(patch));
 
   // A refused project change rolls back (title, brief and project).
   srv.next[`PATCH /api/desk/campaigns/${id}`] = 'project is full';
-  await page.selectOption('[data-setup-project]', 'p2');
+  await page.selectOption('[data-setup-project]', PID);
   await settle(page, () => /was not saved: project is full/.test(document.body.innerText));
   const rolled = await page.evaluate((cid) => { const c = window.DeskV1Store.state().campaigns.find((x) => x.id === cid); return { p: c.projectId, t: c.plan.title }; }, id);
-  (rolled.p === PID && rolled.t === 'Live Project campaign') ? ok('a refused project change rolls projectId and the re-defaulted title back') : fail('after refusal: ' + JSON.stringify(rolled));
+  (rolled.p === 'p2' && rolled.t === 'Other Project campaign') ? ok('a refused project change rolls projectId and the re-defaulted title back') : fail('after refusal: ' + JSON.stringify(rolled));
 
-  // Back from a TOUCHED draft keeps it (no DELETE); the untouched path is next.
-  const before = calls(srv, 'DELETE', /^\/api\/desk\/campaigns\//).length;
-  await page.click('.desk-v1-back');
-  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
-  calls(srv, 'DELETE', /^\/api\/desk\/campaigns\//).length === before ? ok('backing out of a touched draft does not DELETE it') : fail('a touched draft was deleted');
-
-  // Untouched draft: create, back out -> DELETE.
-  await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
-  const id2 = calls(srv, 'POST', /^\/api\/desk\/campaigns$/)[1].body.id;
   await page.click('.desk-v1-back');
   await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
   await page.waitForTimeout(200);
-  const del = calls(srv, 'DELETE', new RegExp('^/api/desk/campaigns/' + id2 + '$'));
-  del.length === 1 && !srv.campaigns.some((c) => c.id === id2)
-    ? ok('backing out of an untouched draft DELETEs it server-side') : fail('discard DELETE: ' + JSON.stringify(del) + ' still on server=' + srv.campaigns.some((c) => c.id === id2));
+  deletes().length === 0 ? ok('backing out of a campaign never DELETEs it') : fail('a campaign was deleted: ' + JSON.stringify(deletes()));
 
-  // A refused create: rolled back, toast, still on Home.
+  // A refused create: rolled back, and the sheet keeps what was typed.
   srv.next['POST /api/desk/campaigns'] = 'a campaign with that id already exists';
-  const nBefore = await page.evaluate(() => window.DeskV1Store.state().campaigns.length);
+  const count = () => page.evaluate(() => window.DeskV1Store.state().campaigns.length);
+  const nBefore = await count();
   await page.click('.desk-v1-home-newcamp-page-btn');
+  await page.locator('[data-cs-name]').fill('Typed name');
+  await page.locator('[data-cs-project]').selectOption(PID);
+  await page.click('[data-cs-create]');
   await settle(page, () => /was not saved: a campaign with that id already exists/.test(document.body.innerText));
   ok("a refused create toasts the server's own error");
-  const nAfter = await page.evaluate(() => window.DeskV1Store.state().campaigns.length);
-  const onHome = await page.evaluate(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table' && !document.querySelector('[data-campaign-drawer]'));
-  (nAfter === nBefore && onHome) ? ok('the refused draft is rolled back and the page never opened') : fail(`rollback: ${nBefore} -> ${nAfter}, onHome=${onHome}`);
+  await page.waitForTimeout(200);
+  const kept = await page.evaluate(() => {
+    const sheet = document.querySelector('[data-campaign-sheet]');
+    return sheet && { name: sheet.querySelector('[data-cs-name]').value, error: sheet.querySelector('[data-cs-error]').textContent, busy: sheet.querySelector('[data-cs-create]').disabled };
+  });
+  const nAfter = await count();
+  (nAfter === nBefore && kept && kept.name === 'Typed name' && /already exists/.test(kept.error) && !kept.busy)
+    ? ok('the refused campaign is rolled back; the sheet stays with the name and the reason') : fail(`rollback: ${nBefore} -> ${nAfter}, sheet=${JSON.stringify(kept)}`);
 
   const real = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   real.length ? real.forEach((e) => fail('page error: ' + e)) : ok('no uncaught page errors');
@@ -344,9 +351,7 @@ async function demoCallsNothing(browser) {
   const { ctx, page } = await newPage(browser, { live: false, srv });
   await settle(page, () => window.DeskV1Store.demo());
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
-  await page.click('.desk-v1-back');
-  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
+  await createFromSheet(page, { project: 'clayrune' });
   await page.evaluate(() => window.deskV1Nav('project', { projectId: 'clayrune' }));
   await settle(page, () => !!document.querySelector('.desk-v1-project'));
   await page.click('[data-pause-project-btn]');
@@ -354,7 +359,7 @@ async function demoCallsNothing(browser) {
   await page.click('[data-resume-project-btn]');
   await settle(page, () => /Resumed Clayrune/.test(document.body.innerText));
   await page.waitForTimeout(200);
-  srv.log.length === 0 ? ok('flag OFF: new campaign, back-out, pause and resume made 0 /api/desk/* requests') : fail('demo mode called the server: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
+  srv.log.length === 0 ? ok('flag OFF: new campaign, pause and resume made 0 /api/desk/* requests') : fail('demo mode called the server: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
   await ctx.close();
 }
 

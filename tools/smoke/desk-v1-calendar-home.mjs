@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded, loadStaticJsCss } from './_static.mjs';
 import { workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
@@ -365,6 +366,15 @@ async function run(viewport) {
     const campaignSetup = calendar.locator('[data-home-new-campaign]');
     if (width < 700 && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
     await campaignSetup.click();
+    // The sheet starts on the project the agent bar is on; with several
+    // projects and none chosen there, the person picks one.
+    assert.equal(await page.locator('[data-campaign-sheet] [data-cs-project]').inputValue(),
+      await page.evaluate(() => window.DeskV1AgentBar.projectId() || ''));
+    const labelId = await createFromSheet(page, { name: 'From the rail', project: workspace.projects[0].id });
+    await calendar.waitFor();
+    assert.equal(await page.locator('[data-campaign-drawer]').count(), 0);
+    assert.ok(await calendar.locator(`[data-home-campaign="${labelId}"]`).isChecked());
+    await calendar.locator(`[data-home-open-campaign="${labelId}"]`).click();
     await page.locator('[data-campaign-drawer]').waitFor();
     const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
     await setupAsk.waitFor();
