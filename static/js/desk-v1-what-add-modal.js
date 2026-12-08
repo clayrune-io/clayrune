@@ -12,10 +12,6 @@
       { id: 'write', label: 'Write new', hint: 'Open the article writer', glyph: '✎' },
       { id: 'import', label: 'Import from file', hint: 'Bring in text, Markdown or HTML', glyph: '⬆' },
     ],
-    post: [
-      { id: 'write', label: 'Write new', hint: 'Start with a blank post', glyph: '✎' },
-      { id: 'reuse', label: 'Reuse an existing post', hint: 'Make a copy of its text and media', glyph: '↗' },
-    ],
     image: [
       { id: 'upload', label: 'Upload', hint: 'Choose a picture from your files', glyph: '⬆' },
       { id: 'library', label: 'From library', hint: 'Browse your saved pictures', glyph: '🖼' },
@@ -23,7 +19,7 @@
     ],
   };
   const esc = (s) => window.esc(String(s == null ? '' : s));
-  let dialog = null, closeHandler = null, currentKind = null, observer = null, ownerContent = null;
+  let dialog = null, closeHandler = null, observer = null, ownerContent = null;
 
   function choicesHTML(kind) {
     return `<div class="desk-v1-what-sources" role="group" aria-label="Choose a source">${SOURCES[kind].map((s) => `
@@ -36,19 +32,17 @@
 
   function hide(restore = false) {
     if (!dialog) return;
-    const kind = currentKind;
     observer?.disconnect(); observer = null;
     dialog.close(); dialog.remove(); dialog = null;
     closeHandler = null;
-    if (restore) document.querySelector(`[data-what-type="${kind}"]`)?.focus({ preventScroll: true });
+    if (restore) document.querySelector('[data-intake-back]')?.focus({ preventScroll: true });
   }
   function dismiss() {
     if (dialog?.dataset.busy === 'true') return;
     const fn = closeHandler;
-    const kind = currentKind;
     hide();
     if (fn) fn();
-    document.querySelector(`[data-what-type="${kind}"]`)?.focus({ preventScroll: true });
+    document.querySelector('[data-intake-back]')?.focus({ preventScroll: true });
   }
   function busy(value) {
     if (!dialog) return;
@@ -95,7 +89,7 @@
     const focusAttr = active && [...active.attributes].find((a) => a.name.startsWith('data-what-'));
     const wasOpen = dialog.open;
     const wasBusy = dialog.dataset.busy === 'true';
-    currentKind = kind; closeHandler = onClose; ownerContent = owner.querySelector('[data-what]');
+    closeHandler = onClose; ownerContent = owner.querySelector('[data-what]');
     dialog.firstElementChild.innerHTML = `<header class="desk-v1-what-add-heading" data-modal-drag-handle><div><span>Add a piece</span>
       <h2 id="what-add-heading">${esc(kind[0].toUpperCase() + kind.slice(1))}</h2></div>
       <button type="button" data-what-modal-close aria-label="Close add piece">✕</button></header>${body}`;

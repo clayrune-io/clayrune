@@ -9,7 +9,7 @@
     for (const campaign of workspace.campaigns) {
       if (state.excludedCampaigns.has(campaign.id)) continue;
       for (const slot of slots.list(campaign)) {
-        if (slot.filled || state.excludedAccounts.has(slots.accountId(slot))) continue;
+        if (state.excludedAccounts.has(slots.accountId(slot))) continue;
         const when = slots.date(slot);
         if (isNaN(when)) continue;
         const day = dates.dayKey(when);
@@ -29,11 +29,14 @@
     const description = `${time} · ${label}`;
     return `<article class="dc-slot" data-home-slot="${esc(slot.id)}" data-slot-campaign="${esc(campaign.id)}"
       style="--dc-campaign:${colors.get(campaign.id)}">
-      ${proposed ? `<div class="dc-slot-title">Proposed slot</div><div>${esc(description)}</div>`
+      ${slot.filled ? `<strong>Filled slot</strong><span>${esc(description)}</span>`
+        : proposed ? `<div class="dc-slot-title">Proposed slot</div><div>${esc(description)}</div>`
         : `<button type="button" data-slot-open aria-label="${esc(`Fill slot for ${name}, ${description}`)}">
             <strong>Open slot</strong><span>${esc(description)}</span></button>`}
       <small>${esc(name)}</small>
-      ${proposed ? '<div class="dc-slot-actions"><button type="button" data-slot-accept>Accept</button><button type="button" data-slot-dismiss>Dismiss</button></div>' : ''}
+      ${window.DeskV1Kit.becauseChipsHTML(slot.because, campaign.projectId)}
+      <div class="dc-slot-actions">${proposed ? '<button type="button" data-slot-accept>Accept</button>' : ''}
+        <button type="button" data-slot-dismiss>${proposed ? 'Dismiss' : slot.filled ? 'Remove hold' : 'Remove'}</button></div>
     </article>`;
   }
 
@@ -41,6 +44,7 @@
     el.querySelectorAll('[data-home-slot]').forEach((card) => {
       const campaign = workspace.campaigns.find((item) => item.id === card.dataset.slotCampaign);
       const id = card.dataset.homeSlot;
+      window.DeskV1Kit.bindBecauseChips(card, campaign.projectId);
       const open = card.querySelector('[data-slot-open]');
       if (open) open.onclick = () => {
         const slot = slots.list(campaign).find((item) => item.id === id);

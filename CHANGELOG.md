@@ -11,6 +11,12 @@
 - An approval also covers where the account posts. If an account is switched to another handle, browser profile or saved key after approval, the post goes back to **To review** instead of going out.
 - Restart the server and reload the page after updating.
 
+## [2026-12-08] - Plan posts from the Desk calendar
+
+- Suggested posts appear on their day or in **Unscheduled**. Accept one into a draft, dismiss it, or accept all suggestions in view. Ask for posts, times or account advice from the calendar rail.
+- A day's **+** menu can hold a time for a campaign. Open, proposed and filled holds have their controls on the calendar.
+- **+ New post** opens Post, Article, Video or Image. In the composer, **Start from an existing post** brings text and media into the draft you are editing.
+
 ## [2026-12-08] - New campaign is a label, with a colour you can change (11c-1)
 
 - **+ New campaign** in the calendar rail opens one small sheet: name, colour, optional start and end dates, project. It creates the campaign with nothing approved or scheduled, leaves you on the calendar with it ticked, and you can pick it in a post's **Campaign** field at once.

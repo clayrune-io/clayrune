@@ -166,6 +166,7 @@ async function run(browser, width, tone) {
     // It can be picked in the composer straight away, and the card takes its colour.
     await showDay();
     await home.locator(`[data-home-new-post="${day}"]`).click();
+    await page.locator('[data-new-kind="post"]').click();
     await editor.waitFor();
     await editor.locator('[data-composer-campaign]').click();
     await editor.locator(`[data-composer-campaign-choice="${label.id}"]`).click();

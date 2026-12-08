@@ -51,7 +51,7 @@
     const o = opts || {};
     if (o.fromEditor && typeof window.deskV1Back === 'function') { window.deskV1Back(); return true; }
     const campaignId = (camp && camp.id) || fam.campaignId;
-    const projectId = (camp && camp.projectId) || (_campaign(campaignId) || {}).projectId;
+    const projectId = camp?.projectId || fam.projectId || _campaign(campaignId)?.projectId;
     window.deskV1Nav('storyboard', { campaignId, familyId: fam.id, projectId });
     return true;
   }

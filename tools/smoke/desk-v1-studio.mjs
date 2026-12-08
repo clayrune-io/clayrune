@@ -35,6 +35,7 @@
  * RUN   cd tools/smoke && node desk-v1-studio.mjs
  * Exit 0 = every check holds; 1 = a check failed / harness error.
  */
+import { openCalendarKind } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -133,16 +134,14 @@ function reportUncaught(pageErrors, tag) {
 
 async function gotoWhat(page, campaignId) {
   await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, panel: 'what' }), campaignId || 'camp-1');
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
 }
 const text = async (page, sel) => ((await page.textContent(sel).catch(() => '')) || '').replace(/\s+/g, ' ').trim();
 
 // A content type into the create-card, by the keyboard path (the pointer drag is
 // What's own check in desk-v1-piece.mjs).
 async function addCreate(page, typeId) {
-  if (!(await page.locator('[data-what-tray]').evaluate((node) => node.open))) await page.locator('[data-what-tray] summary').click();
-  await page.focus(`[data-what-type="${typeId}"]`);
-  await page.keyboard.press('Enter');
+  await openCalendarKind(page, typeId);
   await page.waitForSelector('[data-what-create]', { timeout: 4000 });
 }
 
@@ -254,7 +253,7 @@ async function runStandalone(browser, tone) {
   await page.waitForSelector('.desk-v1-add-menu, [role="menu"]', { timeout: 4000 });
   const rowsBefore = await page.evaluate(() => window.DeskV1Fixtures.families.length);
   await page.click('[role="menu"] [role="menuitem"]:first-child, .desk-v1-add-menu button:first-child');
-  await page.waitForSelector('[data-what]', { timeout: 6000 });
+  await page.waitForSelector('#desk-v1-body > .desk-v1-calendar-home', { timeout: 6000 });
   const attached = await page.evaluate(() => window.DeskV1Fixtures.families.filter((f) => f.title === 'Dashboard hero' && f.assets && f.assets.length).length);
   const rowsAfter = await page.evaluate(() => window.DeskV1Fixtures.families.length);
   check(attached === 1 && rowsAfter === rowsBefore + 1, `${tag} Use in a campaign attaches it as a piece in that What`, `${tag} attach wrong: attached=${attached} families ${rowsBefore}→${rowsAfter}`);
@@ -514,7 +513,7 @@ async function runStoryboard(browser, tone) {
   check(scenes.length >= 1, `${tag} storyboard opens with ${scenes.length} scene(s) pre-filled`, `${tag} no scenes`);
   const crumb = await text(page, '.desk-v1-crumb-title');
   const back = await text(page, '.desk-v1-back');
-  check(crumb === 'Video1 · Storyboard' && /Windows beta testers/.test(back), `${tag} header reads "${back}" · "${crumb}"`, `${tag} header wrong: ${JSON.stringify([back, crumb])}`);
+  check(crumb === 'Video1 · Storyboard' && /New draft/.test(back), `${tag} header reads "${back}" · "${crumb}"`, `${tag} header wrong: ${JSON.stringify([back, crumb])}`);
   const strip = await text(page, '[data-returning-to]');
   check(strip.trim() === 'Windows beta testers · Video1',
     `${tag} strip names campaign + piece: "${strip}"`, `${tag} Returning-to strip wrong: ${JSON.stringify(strip)}`);

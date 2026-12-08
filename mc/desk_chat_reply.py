@@ -42,7 +42,7 @@ Reply with ONLY a JSON object, no markdown fences, exactly this shape:
 
 - "reply": your answer, in plain prose, as one colleague to another. Brainstorm ideas, explain why something works or does not, and when the user asks what went wrong, answer from the real failure text in the input and say what would fix it. If the input holds no failure for what they ask about, say so: never invent a cause. A few sentences unless they ask for depth.
 - You cannot publish, schedule, approve, start, or change any limit (cadence, budget, caps, accounts, approval), and you cannot edit a piece. If the user wants that, say where on the page they do it.
-- "suggest": null unless the user asked you to propose content or times, or agreed to a proposal you made. Brainstorming and questions get null. When you do suggest, it is {"what": [{"title": "...", "channel_id": "<account id>"}], "when": [{"at": "<ISO 8601 time with offset>", "label": "..."}], "where": [{"channel_id": "<account id>"}]}. Leave out any key you do not use. Each list REPLACES what is saved for that key, so include every entry you want to keep (see "waiting_suggestions"). Use account ids exactly as listed, and only times after "now". A suggestion proposes content and times inside the limits already set; it never sets or raises one. The user accepts or ignores what you suggest; say so in the reply."""
+- "suggest": null unless the user asked you to propose content or times, or agreed to a proposal you made. Brainstorming and questions get null. When you do suggest, it is {"what": [{"title": "...", "channel_id": "<account id>", "at": "<optional ISO 8601 time with offset>"}], "when": [{"at": "<ISO 8601 time with offset>", "label": "..."}]}. Give account recommendations in the reply as advice. Leave out any key you do not use. Each list REPLACES what is saved for that key, so include every entry you want to keep (see "waiting_suggestions"). Use account ids exactly as listed, and only times after "now". A suggestion proposes content and times inside the limits already set; it never sets or raises one. The user accepts or dismisses suggestions on Calendar Home."""
 
 
 _INSTR_DESK = """The user is talking to you in their Desk. The input JSON gives you
@@ -220,7 +220,7 @@ def _suggest_body(raw, chosen: list, now_dt: datetime) -> dict:
             e = {k: x[k] for k in ('title', 'channel_id', 'at', 'label') if k in x}
             if e.get('channel_id') is not None and chosen and e['channel_id'] not in chosen:
                 raise PieceError(f'{key} named an account this campaign does not use ({e["channel_id"]})', 502)
-            if key == 'when':
+            if key == 'when' or key == 'what' and 'at' in e:
                 stamp = e.get('at')
                 if not isinstance(stamp, str):
                     raise PieceError('a suggested time was not an ISO 8601 time', 502)
@@ -251,7 +251,7 @@ def _suggest_summary(body: dict) -> str:
     if not parts:
         return ''
     return 'Suggested ' + ', '.join(parts[:-1]) + (' and ' if len(parts) > 1 else '') + parts[-1] + \
-        '. They wait on the Posts, When and Channels stops for you to accept.'
+        '. Suggested posts and times are on Calendar Home.'
 
 
 def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: dict,
@@ -302,6 +302,8 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         if proposed is None and camp is not None and data.get('suggest'):
             try:
                 sbody = _suggest_body(data['suggest'], (camp.get('plan') or {}).get('accounts') or [], datetime.now(timezone.utc))
+                if place is not None:
+                    sbody.pop('where', None)
                 if sbody:
                     saved_campaign = save_suggestions(sbody)
                     if saved_campaign is None:
@@ -334,4 +336,6 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         # what the page needs to show the new suggestions without a reload
         out['campaign'] = {'how': {'suggested': ((saved_campaign.get('how') or {}).get('suggested') or {})},
                            'when': saved_campaign.get('when') or {}, 'suggestBlocker': saved_campaign.get('suggestBlocker')}
+        if 'suggestionCards' in saved_campaign:
+            out['campaign']['suggestionCards'] = saved_campaign['suggestionCards']
     return out

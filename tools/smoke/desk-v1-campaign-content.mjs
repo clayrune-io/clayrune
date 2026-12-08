@@ -126,7 +126,7 @@ try {
     await page.locator('[data-lp-pick]').first().click();
     assert.equal(await page.locator('[data-writer-body] [data-article-path]').count(), embedsBefore + 1);
     await page.click('[data-writer-save]');
-    await page.waitForSelector('[data-what-list]');
+    await page.waitForSelector('[data-intake-back]');
     await page.waitForTimeout(150);
     const text = (await state(page)).pieces['article-test'].body;
     assert(text.includes('Opening paragraph') && text.includes('guide.pdf') && text.includes('overview.png'));

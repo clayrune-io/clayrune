@@ -30,6 +30,7 @@
  *   cd tools/smoke && node desk-v1-journey.mjs
  * Exit 0 = the whole journey holds; 1 = a hop regressed / harness error.
  */
+import { calendarHome, openAskSuggestions, openCalendarKind, openHoldTime } from './_desk-campaign-actions.mjs';
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -288,37 +289,29 @@ async function run(browser) {
 
   // ── Brief: Suggest — forced failure + Retry ──────────────────────────────
   await gotoStop(page, 'how');
-  await page.evaluate(() => { window.__deskV1PosyForce = 'fail'; });
-  await page.click('[data-how-suggest]');
-  await page.waitForSelector('.desk-v1-posy-failed', { timeout: 10000 });
-  const failedText = await text(page, '.desk-v1-posy-failed');
-  /couldn.t finish/.test(failedText)
-    ? ok(`forced agent failure: shows "${failedText}"`)
-    : fail(`forced agent failure: wrong copy: ${JSON.stringify(failedText)}`);
+  const ask = await openAskSuggestions(page, campA);
+  for (const choice of await ask.locator('[name="kind"]').all()) await choice.uncheck();
+  await ask.locator('[type="submit"]').click();
+  /Choose at least one/.test(await ask.locator('[role="status"]').textContent())
+    ? ok('An empty suggestion request gives a clear refusal')
+    : fail('Empty suggestion request gave no reason');
   (await campOf(page, campA, (c) => c.state)) === 'draft'
-    ? ok('forced agent failure: campaign stays Draft, nothing changed')
-    : fail('forced agent failure mutated the campaign');
-  await page.evaluate(() => { window.__deskV1PosyForce = undefined; });
-  await page.click('[data-posy-retry]');
-  await page.waitForFunction(() => /suggested 3 pieces/.test(document.body.textContent || ''), null, { timeout: 10000 });
-  ok('Retry: the Suggest task completes ("suggested 3 pieces, a cadence and a placement")');
-
-  // ── What: the suggestion is 3 pieces — accept all ────────────────────────
-  await gotoStop(page, 'what');
-  await page.waitForSelector('.desk-v1-camp-suggested-banner', { timeout: 4000 });
-  const banner = await text(page, '.desk-v1-camp-suggested-banner');
-  /3 suggested/.test(banner)
-    ? ok(`What: banner reads "${banner}"`)
-    : fail(`What: suggestion banner wrong: ${JSON.stringify(banner)}`);
-  const noPlaybookChips = await page.$$eval('.desk-v1-suggested-list [data-because-finding]', (els) => els.length);
-  noPlaybookChips === 0
-    ? ok('What: no `Based on` chip yet (this project has no confirmed finding)')
-    : fail(`What: ${noPlaybookChips} Based-on chip(s) with nothing confirmed`);
-  await page.click('[data-suggested-accept-all]');
+    ? ok('The refused request leaves the campaign in Draft')
+    : fail('The refused request mutated the campaign');
+  await ask.locator('[value="posts"]').check();
+  await ask.locator('[value="times"]').check();
+  await ask.locator('[type="submit"]').click();
+  const cards = page.locator('[data-home-suggestion]');
+  await cards.first().waitFor();
+  (await cards.count()) === 3 ? ok('The calendar shows three suggested posts') : fail('Expected three suggested posts');
+  (await cards.locator('[data-because-finding]').count()) === 0
+    ? ok('No Based on chip without a confirmed finding')
+    : fail('Found provenance without a confirmed finding');
+  await page.click('[data-suggestion-accept-all]');
+  await cards.first().waitFor({ state: 'detached' });
   const suggestions = await page.evaluate((id) => window.DeskV1Store.state().families.filter((f) => f.campaignId === id).length, campA);
-  suggestions === 3 ? ok('Plan suggestions: Accept all saves three pieces') : fail('Expected three accepted pieces');
-  await page.click('[data-what-tray] summary');
-  await page.click('[data-what-type="video"]');
+  suggestions === 3 ? ok('Accept all saves three drafts') : fail('Expected three accepted pieces');
+  await openCalendarKind(page, 'video', campA);
   await page.waitForSelector('[data-what-create][data-kind="video"]', { timeout: 4000 });
   const sources = await page.$$eval('[data-what-create] [data-what-source]', (els) => els.map((e) => e.dataset.whatSource));
   sources.join() === 'record,upload,online,create'
@@ -335,8 +328,7 @@ async function run(browser) {
   await page.click('[data-sb-render]');
   await page.waitForSelector('[data-sb-rendering]', { timeout: 4000 });
   await page.click('.desk-v1-back');
-  await page.waitForSelector('[data-campaign-drawer]', { timeout: 6000 });
-  await page.click('[data-campaign-only]');
+  await calendarHome(page);
   const vrow = page.locator('[data-home-tray-post]', { hasText: 'Video1' }).first();
   const vtext = ((await vrow.textContent()) || '').replace(/\s+/g, ' ');
   const vnow = await vrow.locator('progress').getAttribute('value').catch(() => null);
@@ -360,6 +352,7 @@ async function run(browser) {
   // C5: individual placement belongs to the composer, not the overview.
   await page.click('[data-campaign-only]');
   await page.locator('#desk-v1-body > .desk-v1-calendar-home .dc-new-post').click();
+  await page.locator('[data-new-kind="post"]').click();
   await page.waitForSelector('[data-composer]');
   await page.fill('[data-composer-text]', 'The campaign journey starts posts from the calendar.');
   await page.click('[data-composer-save]');
@@ -371,13 +364,12 @@ async function run(browser) {
   await page.$eval('[data-how-limit="end_date"]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
   await page.fill('[data-how-limit="per_week"]', '2');
   await page.$eval('[data-how-limit="per_week"]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
-  await page.click('[data-campaign-slot-new]');
-  await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
-  await page.waitForSelector('[data-campaign-slot]');
-  const slots = await campOf(page, campA, (c) => c.when.slots);
-  slots.some((item) => item.origin === 'user') ? ok('Plan suggestions reserves an open slot') : fail('Slot not saved');
-  await page.click('[data-campaign-only]');
+  const today = await page.evaluate(() => window.DeskV1CalendarDates.dayKey(new Date()));
+  const hold = await openHoldTime(page, today, campA);
+  await hold.getByRole('button', { name: 'Hold time' }).click();
   await page.waitForSelector('[data-home-slot]');
+  const slots = await campOf(page, campA, (c) => c.when.slots);
+  slots.some((item) => item.origin === 'user') ? ok('Calendar reserves an open slot') : fail('Slot not saved');
   await page.locator('[data-home-open-campaign="' + campA + '"]').click();
   await gotoStop(page, 'launch');
   const needSentence = await page.evaluate(() => { const n = document.querySelector('[data-launch-need]'); return n && !n.hidden ? n.textContent.trim() : ''; });
@@ -503,12 +495,10 @@ async function run(browser) {
 
   // ── How: Suggest cites the confirmed finding, never the rejected one ──────
   await gotoStop(page, 'how');
-  await page.click('[data-how-suggest]');
-  await page.waitForFunction(() => /suggested 3 pieces/.test(document.body.textContent || ''), null, { timeout: 10000 });
-  await gotoStop(page, 'what');
-  await page.waitForSelector('.desk-v1-suggested-list', { timeout: 4000 });
-  const chips = await page.$$eval('.desk-v1-suggested-list [data-because-finding]', (els) => els.map((e) => e.textContent.trim()));
-  const trying = await page.$$eval('.desk-v1-suggested-list [data-because-trying]', (els) => els.length);
+  await (await openAskSuggestions(page, campA)).locator('[type="submit"]').click();
+  await page.waitForSelector('[data-home-suggestion]', { timeout: 4000 });
+  const chips = await page.$$eval('[data-home-suggestion] [data-because-finding]', (els) => els.map((e) => e.textContent.trim()));
+  const trying = await page.$$eval('[data-home-suggestion] [data-because-trying]', (els) => els.length);
   chips.join() === 'Based on F7 ›' && trying === 1
     ? ok(`What: Suggest shows ${JSON.stringify(chips)} + ${trying} "Trying" — F8 (rejected) and F99 (invented) show no chip`)
     : fail(`What: Based-on chips wrong: ${JSON.stringify(chips)} trying=${trying}`);

@@ -38,22 +38,26 @@ import { cardLine } from './desk-v1-post-missing-card.js';
     </article>`;
   }
 
-  function html(workspace, state, colors) {
+  function html(workspace, state, colors, suggested) {
     const { versions } = window.DeskV1ComposerChannels;
     const groups = new Map(workspace.campaigns
       .filter((campaign) => !state.excludedCampaigns.has(campaign.id))
-      .map((campaign) => [campaign.id, { campaign, cards: [] }]));
-    if (!state.excludedCampaigns.has('')) groups.set(null, { campaign: null, cards: [] });
+      .map((campaign) => [campaign.id, { campaign, cards: [], suggestions: [] }]));
+    if (!state.excludedCampaigns.has('')) groups.set(null, { campaign: null, cards: [], suggestions: [] });
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));
     let count = 0;
     for (const family of workspace.families) {
       const group = groups.get(family.campaignId ?? null);
-      if (!group || family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
+      if (!group || family.suggestion || family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
       const active = versions(family);
+      if (window.DeskV1CalendarPlannedDraft.when(family) && !active.some(when)) continue;
       const undated = active.filter((version) => !when(version));
       if (active.length && !undated.length) continue;
       group.cards.push(card(family, group.campaign, undated, channels));
       count += 1;
+    }
+    for (const entry of suggested || []) {
+      groups.get(entry.campaign.id)?.suggestions.push(window.DeskV1CalendarSuggestions.html(entry, colors));
     }
     const badge = `<span class="dc-count" data-home-tray-count>${count}</span>`;
     return `<aside class="dc-tray" aria-label="Unscheduled posts" ${state.traySheet ? 'data-sheet' : ''}>
@@ -67,9 +71,9 @@ import { cardLine } from './desk-v1-post-missing-card.js';
           <div class="dc-tray-mobile-title"><strong>Unscheduled</strong><button type="button" data-home-tray-close aria-label="Close Unscheduled">×</button></div>
         </header>
         <div class="dc-tray-groups" id="dc-tray-groups">
-          ${[...groups.values()].filter((group) => group.cards.length).map(({ campaign, cards }) => `<section
+          ${[...groups.values()].filter((group) => group.cards.length || group.suggestions.length).map(({ campaign, cards, suggestions }) => `<section
               class="dc-tray-group" data-home-tray-campaign="${esc(campaign?.id)}" style="--dc-campaign:${colors.get(campaign?.id ?? null)}">
-            <h3>${esc(campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign'))}<span>${cards.length}</span></h3>${cards.join('')}</section>`).join('')
+            <h3>${esc(campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign'))}<span>${cards.length}</span></h3>${cards.join('')}${suggestions.join('')}</section>`).join('')
             || '<p class="dc-tray-empty">No unscheduled posts.</p>'}
         </div>
       </section>

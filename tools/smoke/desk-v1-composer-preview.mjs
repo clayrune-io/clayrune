@@ -80,13 +80,12 @@ async function boot(browser, width, live = true) {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
+  await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
   await page.waitForSelector('[data-campaign-drawer]');
   return { ctx, page, fx, campaign, x, li, writes, errors, control };
 }
 const created = (s) => s.writes.filter((w) => w.method === 'POST' && w.path === '/api/desk/pieces');
 const saved = (page) => page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-composer-status]')?.textContent || ''));
-const what = async (page) => { await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' })); };
 const open = openCampaignComposer;
 
 const browser = await chromium.launch({ headless: true });

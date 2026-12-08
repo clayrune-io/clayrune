@@ -172,6 +172,39 @@ def test_suggestion_materializes_without_channel_and_then_saves_version(env):
     assert len(desk.v1_workspace([])['pieces']) == 1
 
 
+def test_dated_acceptance_identifies_the_card_and_never_approves_it(env):
+    client, _ = env
+    first, second = '2030-01-01T10:00:00+00:00', '2030-01-02T10:00:00+00:00'
+    desk.set_suggestions('camp-a', {'what': [
+        {'title': 'Same title', 'channel_id': 'ch-blog', 'at': first},
+        {'title': 'Same title', 'channel_id': 'ch-blog', 'at': second},
+        {'title': 'Choose an account later', 'at': first},
+    ]})
+    _, dated, unassigned = desk.v1_workspace([])['pieces']
+    url = '/api/desk/campaigns/camp-a/materialize'
+    data = {'title': dated['title'], 'channel_id': 'ch-blog', 'suggestion_id': dated['id']}
+    draft = client.post(url, json=data).get_json()
+    version = draft['versions'][0]
+    assert (version['publishAt'], version['state'], version['approved']) == (second, 'drafting', None)
+    assert client.post(url, json=data).get_json()['id'] == draft['id']
+    remaining = client.post(url, json={'title': unassigned['title'], 'suggestion_id': unassigned['id']}).get_json()
+    assert remaining['plannedAt'] == first and not remaining['versions']
+    assert 'plannedAt' not in client.patch('/api/desk/pieces/' + remaining['id'], json={'planned_at': None}).get_json()
+
+
+def test_dismiss_is_durable_idempotent_and_keeps_other_cards(env):
+    client, _ = env
+    desk.set_suggestions('camp-a', {'what': [{'title': 'Keep'}, {'title': 'Dismiss'}]})
+    kept, dismissed = desk.v1_workspace([])['pieces']
+    path = '/api/desk/campaigns/camp-a/suggestions/' + dismissed['id'] + '/dismiss'
+    assert client.post(path).status_code == 200
+    assert client.post(path).status_code == 200
+    assert desk.v1_workspace([])['pieces'] == [kept]
+    assert not desk._read_store()['pieces']
+    assert client.post('/api/desk/campaigns/camp-a/materialize',
+                       json={'title': dismissed['title'], 'suggestion_id': dismissed['id']}).status_code == 409
+
+
 def test_suggestion_unknown_refused_without_piece_or_suggestion_loss(env):
     client, _ = env
     before = deepcopy(desk._read_store())

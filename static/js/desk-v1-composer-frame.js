@@ -30,6 +30,7 @@ export function mountFrame(body, params, draft, campaign) {
         ${draft.locked ? '<p data-composer-text-lock class="desk-v1-composer-hint">Sent posts and archived pieces cannot be edited here.</p>' : ''}
         <p data-composer-text-approved class="desk-v1-composer-hint" hidden>This post is approved. If you save a change to the text, it goes back to To review.</p>
         <div id="desk-v1-composer-count" data-composer-count class="desk-v1-composer-hint"></div>
+        <button type="button" class="btn-secondary" data-composer-reuse>Start from an existing post</button>
         <div data-composer-media-section></div>
         <div data-composer-campaign-section></div>
         <div data-composer-date></div>
@@ -47,6 +48,7 @@ export function mountFrame(body, params, draft, campaign) {
       </div>
     </footer>
   </section>`;
+  if (params.calendarHome) body.scrollTop = 0; // The calendar can be scrolled when the overlay opens.
   const root = host.querySelector('[data-composer]');
   const back = () => {
     if (draft.busy || draft.mediaBusy) return;

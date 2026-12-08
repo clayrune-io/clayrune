@@ -93,20 +93,6 @@
 .desk-v1-what-existing-title { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 600; }
 .desk-v1-what-existing-meta { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-faint); white-space: nowrap; }
 
-/* content-type tray */
-.desk-v1-what-tray { position: sticky; bottom: 0; z-index: 2; border: 1px solid var(--border2); border-radius: 10px; background: var(--surface); padding: 10px 12px 12px; }
-.desk-v1-what-tray-title { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); font-weight: 700; letter-spacing: 0.05em; color: var(--text-faint); margin-bottom: 8px; }
-.desk-v1-what-tray-row { display: flex; flex-wrap: wrap; gap: 10px; }
-.desk-v1-what-type {
-  width: 96px; padding: 10px 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; text-align: center;
-  background: var(--surface2); border: 1px solid var(--border2); border-radius: 10px; cursor: grab; touch-action: pan-y; user-select: none;
-}
-.desk-v1-what-type:hover, .desk-v1-what-type:focus-visible { border-color: var(--accent); }
-.desk-v1-what-type-glyph { font-size: calc(var(--desk-zoom-font, 13px) * 18 / 13); }
-.desk-v1-what-type-name { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); font-weight: 700; color: var(--text); }
-.desk-v1-what-dragging { opacity: 0.45; }
-.desk-v1-what-drag-active { cursor: grabbing; }
-
 /* piece page (Copy · Media · Versions) */
 .desk-v1-piece-on { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-faint); }
 .desk-v1-piece-section { display: flex; flex-direction: column; gap: 8px; }
@@ -126,24 +112,6 @@
   .desk-v1-what-source { min-height: 44px; }
   .desk-v1-piece-facetrow { flex-wrap: wrap; }
 
-  /* MC-977 mobile WT-1/WT-2 (Dave's call): the Content Types tray was 3 rows of
-     92x70-90 tiles = 315px, 36% of a 882px screen, and sat over the rows it was
-     meant to feed (217/217px of "Install in two minutes" hidden). It is now ONE
-     row, all five tiles visible at once, icon + short label only, ~84px tall.
-     Chosen over a collapsed bar because adding a piece stays a single tap (a
-     collapsed bar costs two), and over a horizontally scrolling strip because
-     the tiles are also drag sources (touch-action: pan-y) -- a sideways-scrolling
-     parent would fight that drag on a phone. The "Preview" pill and the
-     "drag one into the campaign" clause drop out here; the pill still shows on
-     the piece once added, and tapping a tile is the phone gesture. */
-  .desk-v1-what-tray { padding: 8px 10px; }
-  .desk-v1-what-tray-title { margin-bottom: 6px; }
-  .desk-v1-what-tray-drag { display: none; }
-  .desk-v1-what-tray-row { flex-wrap: nowrap; gap: 6px; }
-  .desk-v1-what-type { flex: 1 1 0; width: auto; min-width: 0; min-height: 44px; padding: 6px 2px; gap: 2px; justify-content: center; }
-  .desk-v1-what-type-glyph { font-size: calc(var(--desk-zoom-font, 13px) * 15 / 13); line-height: 1; }
-  .desk-v1-what-type-name { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .desk-v1-what-type .desk-v1-where-preview { display: none; }
 }
 /* WT-5 is a phone-width rule (<700px): from 700px the four sources sit 4-across
    with their descriptions, as on desktop (batch 2, 884 decision). */
@@ -158,17 +126,4 @@
   .desk-v1-what-source-hint { display: none; }
   .desk-v1-what-source-name { font-size: 0; min-width: 0; }
   .desk-v1-what-source-name::after { content: attr(data-short); font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); white-space: nowrap; }
-}
-/* A short viewport (on-screen keyboard, URL bar) can't afford a sticky tray over a
-   focused field (WT-1: at vh 618 the title input sat under a tile). It scrolls with
-   the page instead. */
-@media (max-width: 960px) and (max-height: 600px) {
-  .desk-v1-what-tray { position: static; }
-}
-
-
-.desk-v1-what-tray { background: var(--bg); border: 2px dashed var(--border2); }
-.desk-v1-what-tray .desk-v1-what-type { background: none; border: 1px dashed var(--border2); }
-.desk-v1-what-tray .desk-v1-what-type:hover, .desk-v1-what-tray .desk-v1-what-type:focus-visible {
-  border-color: var(--accent); background: var(--accent-dim);
 }

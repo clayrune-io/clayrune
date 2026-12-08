@@ -8,7 +8,7 @@ import re
 from typing import Callable, Iterator
 
 from mc import desk, desk_agent_thread_store as threads, desk_chat_reply as reply
-from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_turn_guard
+from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
 
@@ -116,7 +116,10 @@ def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
             validated = reply._suggest_body(body, (camp.get('plan') or {}).get('accounts') or [],
                                             datetime.now(timezone.utc))
             desk._validate_suggestions_shape(validated)
-            return desk._set_suggestions_in_store(store, campaign_id, validated)
+            saved = desk._set_suggestions_in_store(store, campaign_id, validated)
+            if saved is not None:
+                saved['suggestionCards'] = desk_suggestion_pieces.projected(store, campaign_id)
+            return saved
 
         yield partial(threads.append_turns, thread), save_suggestions
         desk._write_store(store)

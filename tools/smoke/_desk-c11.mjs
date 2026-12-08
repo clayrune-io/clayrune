@@ -21,7 +21,7 @@ const campaignRows = ['In their own words', 'Mobile Test campaign'].map((title, 
   id: 'c' + i, projectId: 'p' + i, state: 'active', plan: { title, accounts: ['a1'] },
 }));
 
-export async function eachViewport(run, { oneProject = false, setUp, themes = ['warm'] } = {}) {
+export async function eachViewport(run, { oneProject = false, setUp, seed, apiFixture, themes = ['warm'] } = {}) {
   const browser = await chromium.launch({ headless: true });
   try {
     for (const [width, tone] of [1440, 390].flatMap((width) => themes.map((tone) => [width, tone]))) {
@@ -37,7 +37,9 @@ export async function eachViewport(run, { oneProject = false, setUp, themes = ['
         const projects = structuredClone(oneProject ? projectRows.slice(0, 1) : projectRows);
         const accounts = structuredClone(accountRows);
         const campaigns = structuredClone(oneProject ? campaignRows.slice(0, 1) : campaignRows);
-        const intercept = setUp?.({ projects, accounts, pieces, campaigns });
+        const fixture = { projects, campaigns, accounts, pieces };
+        seed?.(fixture);
+        const intercept = setUp?.(fixture);
         page.on('pageerror', (error) => errors.push(error.message));
         await page.clock.setFixedTime(new Date('2026-12-07T09:00-08:00'));
         await page.addInitScript((tone) => localStorage.setItem('mc_tone', tone), tone);
@@ -54,6 +56,8 @@ export async function eachViewport(run, { oneProject = false, setUp, themes = ['
           if (path === '/api/update-ping/status') return json({ disclosed: true, enabled: false });
           if (path === '/api/projects') return json(projects);
           if (path === '/api/local-auth/status') return json({ configured: true });
+          const intercepted = apiFixture?.({ method, path, req, fixture, writes });
+          if (intercepted) return json(intercepted.body, intercepted.status);
           if (path === '/api/desk/workspace') return json({ projects, campaigns, accounts, pieces });
           if (method === 'GET' && path.startsWith('/api/')) return json([]);
           if (!path.startsWith('/api/desk/')) return route.abort();
@@ -65,7 +69,8 @@ export async function eachViewport(run, { oneProject = false, setUp, themes = ['
             assert(projects.some((p) => p.id === projectId));
             assert(!pieces.some((f) => f.id === body.id));
             const fam = { id: body.id, projectId, campaignId: body.campaign_id, kind: body.kind,
-              title: 'Post' + (pieces.length + 1), body: body.body, versions: [], assets: [] };
+              title: body.kind[0].toUpperCase() + body.kind.slice(1) + (pieces.length + 1), body: body.body,
+              versions: [], assets: [], plannedAt: body.planned_at };
             pieces.push(fam);
             return json(fam, 201);
           }
@@ -107,11 +112,13 @@ export async function eachViewport(run, { oneProject = false, setUp, themes = ['
         const editor = page.locator('[data-composer]');
         const headerNew = async () => {
           await home.locator('[data-home-new-post=""]').click();
+          await page.locator('[data-new-kind="post"]').click();
           await editor.waitFor();
         };
         const dayNew = async () => {
           if (width === 390) await home.locator(`[data-home-day-pick="${day}"]`).click();
           await home.locator(`[data-home-new-post="${day}"]`).click();
+          await page.locator('[data-new-kind="post"]').click();
           await editor.waitFor();
         };
         const close = async () => {

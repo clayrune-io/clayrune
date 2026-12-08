@@ -38,4 +38,9 @@ def materialize(campaign_id):
     data = request.get_json(silent=True)
     if not isinstance(data, dict) or not isinstance(data.get('title'), str):
         return jsonify({'error': 'a suggestion title is required'}), 400
-    return _call(suggestions.materialize, campaign_id, data['title'], data.get('channel_id'))
+    return _call(suggestions.materialize, campaign_id, data['title'], data.get('channel_id'), data.get('suggestion_id'))
+
+
+@bp.post('/api/desk/campaigns/<campaign_id>/suggestions/<suggestion_id>/dismiss')
+def dismiss_suggestion(campaign_id, suggestion_id):
+    return _call(suggestions.dismiss, campaign_id, suggestion_id)

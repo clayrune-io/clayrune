@@ -16,9 +16,9 @@
   function counts(campaign) {
     let dated = 0, review = 0, undated = 0;
     for (const family of workspace().families) {
-      if (family.campaignId !== campaign.id || family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
+      if (family.campaignId !== campaign.id || family.suggestion || family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
       const versions = window.DeskV1ComposerChannels.versions(family);
-      const hasDate = versions.map(window.DeskV1CalendarDates.versionWhen);
+      const hasDate = versions.length ? versions.map(window.DeskV1CalendarDates.versionWhen) : [family.plannedAt];
       if (hasDate.some(Boolean)) dated += 1;
       if (!hasDate.length || hasDate.some((value) => !value)) undated += 1;
       if (versions.some((version) => version.state === 'needs_review')) review += 1;
@@ -62,7 +62,7 @@
     const campaign = workspace().campaigns.find((item) => item.id === params.campaignId);
     if (!campaign || !drawer) return;
     previews(drawer, campaign);
-    const panel = params.panel === 'what' || params.panel === 'when' ? 'suggestions' : params.panel;
+    const panel = params.panel;
     const renderers = { how: window.deskV1RenderHow, goal: window.deskV1RenderResults,
       where: window.deskV1RenderWhere, limits: window.deskV1RenderHow, launch: window.deskV1RenderCampaignApproval };
     let target;
@@ -80,10 +80,6 @@
         renderer(host, { ...params, panel: key, onChange: () => previews(drawer, campaign) });
         target = host.parentElement;
       } else host.replaceChildren();
-    }
-    if (panel === 'suggestions') {
-      if (scroll) window.deskV1RepaintWhat();
-      target = drawer.querySelector('[data-campaign-section="suggestions"]');
     }
     window.DeskV1Kit.setAgentPickerHere(panel === 'how');
     if (target && scroll) target.scrollIntoView({ block: 'nearest' });
@@ -117,13 +113,7 @@
             <div id="dc-campaign-${key}" data-campaign-editor="${key}" hidden></div>
           </section>`).join('')}
           <section class="dc-campaign-card" data-campaign-section="log"><h3>Log</h3><div data-launch-log></div></section>
-          <section class="dc-campaign-card" data-campaign-section="suggestions">
-            <div class="dc-campaign-section-head"><h3>Plan suggestions</h3>
-              <button type="button" data-how-suggest>Suggest Posts / When / Channels</button></div>
-            <p>Accepted items and reserved slots appear on the calendar.</p>
-            <div data-campaign-suggestions></div>
-            <div data-campaign-slot-list></div>
-            <div data-campaign-intake></div>
+          <section class="dc-campaign-card" data-campaign-section="conversation">
             <details class="dc-campaign-conversation" open><summary>Campaign conversation</summary>
               <div id="desk-v1-camp-rightcol"></div></details>
           </section>
@@ -136,16 +126,6 @@
     window.DeskV1CampaignPalette.mountSwatch(drawer.querySelector('[data-campaign-colour]'), campaign, paintCalendar);
     window.deskV1FillCampaignSummary(drawer.querySelector('#desk-v1-camp-summary'), params);
     window.deskV1FillCampaignRightColumn(drawer.querySelector('#desk-v1-camp-rightcol'), params);
-    const suggest = drawer.querySelector('[data-how-suggest]');
-    suggest.hidden = !workspace().projects.some((project) => project.id === campaign.projectId);
-    suggest.onclick = () => {
-      drawer.querySelector('.dc-campaign-conversation').open = true;
-      const input = drawer.querySelector('#desk-v1-camp-posy-input');
-      const send = drawer.querySelector('[data-posy-send="desk-v1-camp-posy-input"]');
-      if (input && send) { input.value = suggest.textContent; send.click(); }
-    };
-    refreshSuggestions(campaign);
-    window.deskV1FillWhat(drawer.querySelector('[data-campaign-intake]'), params, campaign);
     drawer.querySelector('[data-campaign-close]').onclick = window.deskV1Back;
     el.querySelector('.dc-campaign-scrim').onclick = window.deskV1Back;
     drawer.querySelector('[data-campaign-edit-dates]').onclick = () => {
@@ -165,14 +145,5 @@
     if (!params.panel) drawer.querySelector('[data-campaign-close]').focus({ preventScroll: true });
   }
 
-  function refreshSuggestions(campaign) {
-    const drawer = document.querySelector('[data-campaign-drawer]');
-    const host = drawer?.querySelector('[data-campaign-suggestions]');
-    if (!host || drawer.dataset.campaignDrawer !== campaign.id) return;
-    window.DeskV1CampaignSuggestions.render(host, campaign);
-    window.DeskV1CampaignSlotList.render(drawer.querySelector('[data-campaign-slot-list]'), campaign);
-    previews(drawer, campaign);
-  }
-
-  window.DeskV1CampaignDrawer = { render, select, refreshSuggestions };
+  window.DeskV1CampaignDrawer = { render, select };
 })();

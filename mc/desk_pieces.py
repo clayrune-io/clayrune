@@ -284,6 +284,8 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
     }
     if piece.get('draft_status'):
         out['draft'] = {'status': piece['draft_status']}
+    if piece.get('planned_at'):
+        out['plannedAt'] = piece['planned_at']
     claims = piece.get('claims') or []
     for v in piece.get('versions') or []:
         parts = release_stamp.shown_parts(piece, v, accounts)
@@ -389,7 +391,7 @@ def get_stored_piece(piece_id: str) -> dict:
 
 def create_piece(campaign_id: str | None, kind: str, title: str = '', *,
                  project_id: str | None = None, piece_id: str | None = None,
-                 body=None, word_count=None, source=None, claims=None, load_project=None) -> dict:
+                 body=None, word_count=None, source=None, claims=None, planned_at=None, load_project=None) -> dict:
     if kind not in PIECE_KINDS:
         raise PieceError(f'kind must be one of {", ".join(PIECE_KINDS)}')
     if piece_id is not None and not (isinstance(piece_id, str) and _CLIENT_ID.match(piece_id)):
@@ -399,6 +401,7 @@ def create_piece(campaign_id: str | None, kind: str, title: str = '', *,
     word_count = _clean_word_count(word_count)
     source = _clean_source(source)
     claims = _clean_claims(claims)
+    planned_at = _clean_when(planned_at)
     with _desk._store_lock:
         store = _desk._read_store()
         from mc import desk_piece_campaign
@@ -421,12 +424,14 @@ def create_piece(campaign_id: str | None, kind: str, title: str = '', *,
         }
         if serial:
             piece['default_title'] = serial
+        if planned_at:
+            piece['planned_at'] = planned_at
         pieces[piece['id']] = piece
         _desk._write_store(store)
         return v1_piece(piece)
 
 
-_PIECE_PATCHABLE = ('title', 'body', 'word_count', 'source', 'claims', 'draft_status', 'campaign_id')
+_PIECE_PATCHABLE = ('title', 'body', 'word_count', 'source', 'claims', 'draft_status', 'campaign_id', 'planned_at')
 _DRAFT_STATUSES = ('drafting', 'in_review')
 
 
@@ -445,6 +450,8 @@ def update_piece(piece_id: str, patch: dict, *, person: bool = False) -> dict:
         clean['word_count'] = _clean_word_count(patch['word_count'])
     if 'source' in patch:
         clean['source'] = _clean_source(patch['source'])
+    if 'planned_at' in patch:
+        clean['planned_at'] = _clean_when(patch['planned_at'])
     if 'claims' in patch:
         clean['claims'] = _clean_claims(patch['claims'])
     if 'draft_status' in patch:

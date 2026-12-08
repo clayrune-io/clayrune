@@ -99,7 +99,8 @@ import { mountRender } from './desk-v1-composer-render.js';
 
     async function attach(entry) {
       if (!editable()) throw new Error('Return this post to review before changing its media.');
-      const file = entry.file, it = entry.item;
+      const file = entry.copy ? await window.DeskV1WhatPostReuse.mediaFile(entry.copy) : entry.file;
+      const it = entry.item;
       // Wait for text's first-content create before asking the shell to save.
       await window.deskV1AfterPieceSaved(d.id);
       await hooks.save();
@@ -151,7 +152,7 @@ import { mountRender } from './desk-v1-composer-render.js';
         let failed = false;
         for (const entry of entries) {
           try { await attach(entry); }
-          catch (e) { failed = true; message(`Could not add ${entry.file?.name || entry.item?.title || 'media'}: ${e.message || e}`, true); }
+          catch (e) { failed = true; message(`Could not add ${entry.file?.name || entry.item?.title || entry.copy?.title || 'media'}: ${e.message || e}`, true); }
           finally { d.mediaPending--; }
         }
         if (!failed) message(store().live() ? 'Media saved in the library and attached.' : 'Media added in demo only.');
@@ -187,7 +188,8 @@ import { mountRender } from './desk-v1-composer-render.js';
     });
     if (d.mediaStatus) message(d.mediaStatus, d.mediaFailed);
     paint();
-    return mountRender(root, d, host, paint);
+    return { paint: mountRender(root, d, host, paint), copy: (assets) => enqueue(assets.map((asset) => store().live()
+      ? { copy: asset } : { item: asset })) };
   }
   window.DeskV1ComposerMedia = { mount };
 })();

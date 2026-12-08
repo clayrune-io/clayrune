@@ -161,6 +161,21 @@ def test_campaign_suggestions_and_thread_are_saved_together(rig, monkeypatch):
     assert camp['state'] == 'draft' and not camp.get('approved') and not camp.get('chat')
 
 
+def test_calendar_chat_returns_dated_cards_and_account_advice_stays_in_the_reply(rig):
+    client, _, answer, _ = rig
+    at = '2099-12-08T13:00:00-08:00'
+    answer['text'] = _reply('Try X for this one.', {
+        'what': [{'title': 'One post', 'channel_id': 'ch-x', 'at': at}],
+        'where': [{'channel_id': 'ch-x'}],
+    })
+    response = _send(client, place={'surface': 'calendar', 'campaign_id': CID})
+    assert response.status_code == 200, response.get_json()
+    out = response.get_json()
+    assert out['turns'][1]['text'] == 'Try X for this one.'
+    assert out['campaign']['suggestionCards'][0]['suggestion']['at'] == at
+    assert 'where' not in out['campaign']['how']['suggested']
+
+
 def test_missing_agent_wrong_agent_and_cross_project_place_are_refused_before_model(rig):
     client, calls, _, _ = rig
     for ref in ('global:posy', 'global:ghost', {'ref': 'global:dave'}):

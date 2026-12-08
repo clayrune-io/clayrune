@@ -18,9 +18,9 @@ import { persist, submit } from './desk-v1-composer-save.js';
   const uid = () => 'fam-post-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   let mounted;
 
-  function open(camp, fam, { calendarHome, day, hour, slotId, slotAt, slotAccount } = {}) {
+  function open(camp, fam, { calendarHome, day, hour, slotId, slotAt, slotAccount, projectId } = {}) {
     window.deskV1Nav('composer', {
-      campaignId: camp?.id ?? null, projectId: fam?.projectId || camp?.projectId,
+      campaignId: camp?.id ?? null, projectId: fam?.projectId || camp?.projectId || projectId,
       familyId: fam?.id || uid(), calendarHome, day, hour, slotId, slotAt, slotAccount,
     });
   }
@@ -39,7 +39,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
       d = { id, fam, projectId: defaultProject(camp, fam, params.projectId),
         campaignId: fam ? fam.campaignId ?? null : camp?.id ?? null,
         text: fam?.body || '', saved: fam?.body || '', status: '',
-        day: params.day || '', hour: params.hour || (params.day ? '12:00' : ''), newDate: !!params.calendarHome && (!fam || !channels().versions(fam).some(window.DeskV1CalendarDates.versionWhen)),
+        day: params.day || (fam?.plannedAt ? window.DeskV1CalendarDates.dayKey(new Date(fam.plannedAt)) : ''),
+        hour: params.hour || (fam?.plannedAt ? window.DeskV1Slots.hour({ at: fam.plannedAt }) : (params.day ? '12:00' : '')),
+        newDate: !!fam?.plannedAt || (!!params.calendarHome &&
+          !channels().versions(fam).some(window.DeskV1CalendarDates.versionWhen)),
         slot: params.slotId ? { id: params.slotId, campaignId: camp?.id, account: params.slotAccount,
           day: params.day, hour: params.hour, at: params.slotAt } : null,
         selected: new Set(selected) };
@@ -108,6 +111,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     if (saveBtn.textContent !== label) saveBtn.textContent = label;
     saveBtn.dataset.state = d.busy && !d.reviewing ? 'saving' : ack || '';
     root.querySelector('[data-composer-text]').readOnly = d.locked || !!d.reviewing;
+    root.querySelector('[data-composer-reuse]').disabled = d.locked || !!d.busy || !!d.mediaBusy;
     const lockedNote = root.querySelector('[data-composer-text-lock]');
     if (lockedNote) lockedNote.hidden = !d.locked;
     root.querySelector('[data-composer-text-approved]').hidden = d.locked || !released(d);
@@ -206,7 +210,9 @@ import { persist, submit } from './desk-v1-composer-save.js';
     };
     update(d);
     window.DeskV1ComposerPreview.mount(root, d, () => accounts(d));
-    fields.push(window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) }));
+    const media = window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) });
+    fields.push(media.paint);
+    window.DeskV1WhatPostReuse.bind(root, d, input, media);
     update(d);
     window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked && !released(d));
     if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });

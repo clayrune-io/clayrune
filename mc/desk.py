@@ -1618,6 +1618,14 @@ def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict
             what.append({'title': _sugg_text(it.get('title'), f'what[{i}].title', 200),
                          'channelId': channel(it.get('channel_id', it.get('channelId')), f'what[{i}]'),
                          'because': _sugg_because(it.get('because'), f'what[{i}]')})
+            if it.get('at') is not None:
+                stamp = it['at']
+                try:
+                    if not isinstance(stamp, str) or _parse_dt(stamp).tzinfo is None:
+                        raise ValueError
+                except ValueError:
+                    raise ValueError(f'what[{i}].at needs an ISO 8601 time with an offset')
+                what[-1]['at'] = stamp
         sugg['what'] = what
     slots = None
     if 'when' in body:
