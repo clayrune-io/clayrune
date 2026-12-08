@@ -2063,7 +2063,11 @@ function sizeAgentChat(win, sessionId) {
     if (el === out || el === sep || el === chatInputEl) continue;
     const cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.position === 'absolute' || cs.position === 'fixed') continue;
-    searchBarH += el.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+    // A sibling that can be squashed by the output's fixed height (the
+    // background strip) reports the height it wants; its offsetHeight would only
+    // echo the squeeze back and it could never grow.
+    const elH = el._naturalHeight ? el._naturalHeight() : el.offsetHeight;
+    searchBarH += elH + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
   }
   // Measure chat-input's NATURAL height using content signals that don't
   // require removing out's explicit height first. scrollHeight and
@@ -2080,6 +2084,7 @@ function sizeAgentChat(win, sessionId) {
     const rowH = chatInputRowEl ? chatInputRowEl.offsetHeight : 0;
     inputH = Math.max(offset, scroll, rowH + padV, 80);
   }
+  let outHChanged = false;
   if (out) {
     // The 8px held back above is the status row's margin. With the phone header
     // collapsed there is no row, so the thread gets what the chat box really has.
@@ -2095,8 +2100,8 @@ function sizeAgentChat(win, sessionId) {
     // and the first measurement can produce a wrong desiredOutH that the 2px
     // guard would then lock in permanently, clipping the Send button.
     const _prevOutH = parseFloat(out.dataset.lastOutH || '');
-    const _outHChanged = freshMount || isNaN(_prevOutH) || Math.abs(desiredOutH - _prevOutH) > 2;
-    if (_outHChanged) {
+    outHChanged = freshMount || isNaN(_prevOutH) || Math.abs(desiredOutH - _prevOutH) > 2;
+    if (outHChanged) {
       // Clear explicit sizing on out ONLY when we're about to change it.
       out.style.removeProperty('height');
       out.style.removeProperty('max-height');
@@ -2115,7 +2120,7 @@ function sizeAgentChat(win, sessionId) {
       out.style.setProperty('overflow-y', 'auto', 'important');
     }
   }
-  const outHeightChanged = heightChanged || (typeof _outHChanged !== 'undefined' && _outHChanged);
+  const outHeightChanged = heightChanged || outHChanged;
   if (out) {
     if (freshMount) {
       out.scrollTop = out.scrollHeight;

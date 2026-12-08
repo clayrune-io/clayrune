@@ -68,13 +68,35 @@ function build(sessionId) {
   apply();
   strip._dom = { text, list };
   // The thread above is sized around the strip (sizeAgentChat, index.html).
+  // Watch the CONTENT: a squashed strip's own box does not change when a row
+  // opens inside it.
+  strip._naturalHeight = () => naturalHeight(strip);
   let height = 0;
-  new ResizeObserver(() => {
-    if (strip.offsetHeight === height) return;
-    height = strip.offsetHeight;
+  const observer = new ResizeObserver(() => {
+    const now = strip.isConnected ? naturalHeight(strip) : 0;
+    if (!now || now === height) return;
+    keepPinned(sessionId, now - height);
+    height = now;
     resize(sessionId);
-  }).observe(strip);
+  });
+  for (const node of [strip, summary, list]) observer.observe(node);
   return strip;
+}
+
+/** The height the strip wants: its content, within the CSS min and cap. Its
+ * offsetHeight is only what the chat column has left it. */
+function naturalHeight(strip) {
+  const css = getComputedStyle(strip);
+  const content = strip.scrollHeight + strip.offsetHeight - strip.clientHeight;
+  return Math.max(parseFloat(css.minHeight) || 0, Math.min(content, parseFloat(css.maxHeight) || content));
+}
+
+/** Three-pane: CSS has already shrunk the thread and sizeAgentChat bails, so a
+ * thread that was read at the bottom is put back there. */
+function keepPinned(sessionId, grown) {
+  const out = document.getElementById(`agent-output-${sessionId}`);
+  if (!out || grown <= 0 || !out.closest('.agent-3pane')) return;
+  if (out.scrollHeight - out.scrollTop - out.clientHeight <= grown + 8) out.scrollTop = out.scrollHeight;
 }
 
 function resize(sessionId) {

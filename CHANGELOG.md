@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - A running job's row opens again
+
+- Tapping a row in the strip above the composer now shows its command, start time and log path. The strip had stayed one line tall with a tiny scrollbar.
+- A chat you were reading at the bottom stays at the bottom when the strip opens.
+
 ## [2026-12-08] - Write your first Desk post from the calendar
 
 - An empty calendar offers **+ Connect**. Finish connecting an account and choose **Done** to return to the calendar with the account selected. **+ New post** then opens today's composer with the campaign field optional.
