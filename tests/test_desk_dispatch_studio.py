@@ -12,7 +12,7 @@ import pytest
 from flask import Flask
 
 from mc import caller_attribution as ca, desk, desk_dispatch as dispatch, desk_dispatch_owner as owners, desk_research as research
-from mc import desk_story, desk_story_chat, state
+from mc import claude_cli_min_version, desk_story, desk_story_chat, state
 from mc.blueprints import agent_routes as ar, desk_article_chat_routes, desk_routes, desk_studio_articles_routes
 from mc.delegation_delivery import DeliveryBlocked, DeliveryDeferred, DeliveryStore, callback_payload, drain_once
 from tests.test_desk_dispatch import install_dispatch_loopback
