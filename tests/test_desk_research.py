@@ -101,6 +101,12 @@ def test_exact_argv_and_hook_isolation(root):
     assert no_root[no_root.index('--tools') + 1] == 'WebSearch,WebFetch'
 
 
+@pytest.mark.parametrize('dispatch', [False, True])
+def test_the_desk_chat_process_refuses_peer_messages(root, dispatch):
+    for folder in (root, None):
+        assert research._settings(folder, dispatch)['crossSessionInbound'] == 'refuse'
+
+
 @pytest.mark.parametrize('provider', ['gemini', 'qwen', 'codex', 'opencode', 'goose', 'aider', 'kiro'])
 def test_other_providers_are_honestly_toolless(provider, monkeypatch):
     monkeypatch.setattr(state, 'CONFIG', {})

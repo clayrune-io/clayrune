@@ -12,7 +12,7 @@ import tempfile
 from typing import Sequence, cast
 from urllib.request import Request, urlopen
 
-from mc import state, transform_sandbox, desk_dispatch, desk_dispatch_model, desk_dispatch_owner
+from mc import state, transform_sandbox, desk_dispatch, desk_dispatch_model, desk_dispatch_owner, desk_peer_fence
 from mc.atomic_json import write_json_atomic
 from mc.desk_local_url import local_url
 
@@ -72,7 +72,9 @@ def _settings(root: Path | None, dispatch: bool = False, readable: Path | None =
     if readable:
         tokens += ['--readable', str(readable).replace('\\', '/')]
     command = shlex.join(tokens)
-    return {'permissions': {'defaultMode': 'dontAsk'},
+    # This process is listed to other Claude sessions on the machine, and a peer
+    # message lands inside the running turn (measured 2.1.337), so it refuses them.
+    return {'permissions': {'defaultMode': 'dontAsk'}, desk_peer_fence.SETTING: 'refuse',
             'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
                 {'type': 'command', 'command': command, 'timeout': 30, 'onFailure': 'block'}]}]}}
 
@@ -126,6 +128,14 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
                  and os.environ.get('CLAUDE_CODE_SAFE_MODE') != '1'
                  and _claude_guard_supported(cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude')).resolve_binary_str()))
     turn, dispatch_reason = desk_dispatch.admission(provider, project, supported)
+    if turn:
+        # An older CLI may ignore the refusal, so it never gets the dispatch tool.
+        have = desk_peer_fence.unfenced_version(
+            cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude')).resolve_binary_str())
+        if have is not None:
+            need = '.'.join(map(str, desk_peer_fence.MIN_CLI))
+            turn, dispatch_reason = None, (f'Dispatch is unavailable: Claude Code needs updating to {need} '
+                                           f'or newer (this one is {have}).')
     if desk_dispatch._current.get():
         if turn:
             targets = desk_dispatch_model.prompt_targets(project or {}, desk_dispatch.roster(project or {}))

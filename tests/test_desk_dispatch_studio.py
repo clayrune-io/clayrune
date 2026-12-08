@@ -96,6 +96,7 @@ ARTICLE = owners.Owner('article', ART)
 
 def fake_runner(rig, monkeypatch, *, fail=False):
     monkeypatch.setattr(research, '_claude_guard_supported', lambda *a: True)
+    monkeypatch.setattr(claude_cli_min_version, 'installed_version', lambda *a, **k: '2.1.337 (Claude Code)')
     monkeypatch.setattr(research, '_register', lambda *a: None)
     monkeypatch.setattr(research, 'capability', lambda *a: {'toolless': False, 'label': 'test'})
     calls = []
