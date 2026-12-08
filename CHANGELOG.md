@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Review another post from the Desk calendar
+
+- **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.
+- When an edit widens a campaign's limits, the warning and review refusal point to the campaign's **Approval** section.
+
 ## [2026-12-07] - Add a piece dialog: the Ask button shows its label
 
 - In the **Add a piece** dialog the **Ask** button was squeezed into an unlabelled purple circle beside the ✕. It now shows its full label, as on the other Desk screens.

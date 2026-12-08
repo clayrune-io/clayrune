@@ -1932,7 +1932,10 @@ or select the arrow beside its name to open the campaign. Account ticks filter
 by destination. **To review** and **Time passed** count matching posts across
 all dates in the selected campaigns and accounts.
 Select either count to open its oldest-first list. Undated reviews follow the
-dated posts. Choose **Calendar** to return to the previous date range.
+dated posts. In **To review**, **Review next** opens the post due soonest. If
+none are due in the future, it opens the oldest missed review or an undated
+draft. **Review** on an Unscheduled card opens that draft directly. Choose
+**Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
 Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
@@ -2125,7 +2128,9 @@ It shows a pick warning when a campaign has no resolvable agent.
 To extend a campaign, open **Limits**, move **Ends** later, then open
 **Approval** and choose **Approve the new bounds** with your dashboard passcode.
 The current term follows the new end date, up to 90 days from that term's start.
-Publishing stays blocked until you approve the widened bounds.
+Publishing stays blocked until you approve the widened bounds. A wider limit
+asks for confirmation at the edit. After saving, **Open campaign approval**
+takes you from the warning to the list of changes that need approval.
 
 If the campaign's end date is still ahead but its term has ended, **Approval →
 Renew term** opens the next term with your passcode. This action is available

@@ -1,4 +1,4 @@
-// MC-1183 / DV10: real campaign menu + store, hermetic HTTP wire assertions.
+// MC-1183 / DV10: Calendar Home card actions + store, hermetic HTTP wire assertions.
 // Every request is intercepted; this cannot change a live workspace.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -16,6 +16,7 @@ let live = true, checks = 0;
 const errors = [];
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+await page.clock.setFixedTime(new Date('2026-12-09T12:00:00Z'));
 page.setDefaultTimeout(5000);
 page.on('pageerror', e => { errors.push(e.message); console.error('PAGE ERROR:', e.message); });
 await installDemoFixtures(page);
@@ -55,27 +56,28 @@ async function setup(states, kind = 'post', isLive = true) {
     versions: states.map((state, i) => ({ id: 'v' + i, channelId: fx.channels[i % fx.channels.length].id, state, revision: 0 })) };
   await page.goto(origin, { waitUntil: 'domcontentloaded' });
   await deskLoaded(page);
-  await page.waitForFunction(() => window.deskV1CampaignWhatBridge && window.DeskV1Store && window.DeskV1Kit);
-  await page.evaluate(async ({ family, camp, live }) => {
-    if (live) await window.DeskV1Store.load();
-    else window.DeskV1Fixtures.families = [family];
-    window.dv10family = window.DeskV1Store.state().families.find(f => f.id === family.id);
-    window.dv10camp = camp;
+  await page.evaluate(({ family, live }) => {
+    if (!live) window.DeskV1Fixtures.families = [family];
     window.dv10toasts = [];
     const toast = window.DeskV1Kit.toast;
     window.DeskV1Kit.toast = (msg, ...args) => { window.dv10toasts.push(msg); return toast(msg, ...args); };
-    const host = document.createElement('div'); host.id = 'dv10-host';
-    host.style = 'position:fixed;top:120px;left:200px;z-index:999999';
-    host.innerHTML = '<button id="dv10-trigger">Menu</button>'; document.body.appendChild(host);
-  }, { family, camp, live });
+    window.sidebarNav('social');
+  }, { family, live });
+  await page.locator(card).waitFor();
+  await page.evaluate(() => {
+    window.dv10family = window.DeskV1Store.state().families.find(f => f.id === 'dv10');
+  });
 }
+const card = '[data-home-tray-post="dv10"]';
 async function menu(action) {
-  await page.evaluate(() => window.deskV1CampaignWhatBridge.openCardMenu(document.querySelector('#dv10-trigger'), window.dv10family, window.dv10camp));
-  if (action) await page.locator('[data-menu-' + action + ']').click();
+  await page.locator(card + ' [data-post-actions]').click();
+  const popup = page.getByRole('menu', { name: 'Post actions' });
+  await popup.waitFor();
+  if (action) await popup.locator('[data-menu-' + action + ']').click();
 }
 const states = () => page.evaluate(() => window.dv10family.versions.map(v => v.state));
 async function settled(expected) { await page.waitForFunction(expected => JSON.stringify(window.dv10family.versions.map(v => v.state)) === JSON.stringify(expected), expected); }
-async function undo() { await page.evaluate(() => window.DeskV1Kit.commandBus.undoLast()); }
+async function undo() { await page.locator('[data-desk-undo]').click(); }
 try {
   await setup(['scheduled', 'approved', 'needs_review', 'verified_published', 'failed', 'skipped', 'archived']);
   await menu('skip');
@@ -127,19 +129,32 @@ try {
   pass('Archive stays on the whole-post route, sets archivedAt, preserves published history');
 
   await setup(['planned'], 'article'); await menu();
-  for (const action of ['move', 'dup']) {
-    assert.equal(await page.locator('[data-menu-' + action + ']').isDisabled(), true);
-    assert.match(await page.locator('[data-menu-' + action + ']').getAttribute('title'), /not connected/);
-  }
-  assert.equal(calls.length, 0); pass('live Move and non-post Duplicate disabled with not-connected reason');
+  assert.equal(await page.locator('[data-menu-move]').count(), 0, 'the retired demo-only channel move cannot be invoked live');
+  const duplicate = page.locator('[data-menu-dup]');
+  assert.equal(await duplicate.isDisabled(), true);
+  assert.match(await duplicate.getAttribute('title'), /not connected/);
+  assert.equal(calls.length, 0); pass('live channel Move is unavailable and non-post Duplicate is disabled with a reason');
   await setup(['planned']); await menu();
   assert.equal(await page.locator('[data-menu-dup]').isDisabled(), false);
   assert.equal(await page.locator('[data-menu-dup-campaign]').count(), 1);
   pass('connected post Duplicate retained');
 
   await setup(['planned'], 'article', false); await menu();
-  assert.equal(await page.locator('[data-menu-move]').isDisabled(), false);
   assert.equal(await page.locator('[data-menu-dup]').isDisabled(), false);
+  await page.keyboard.press('Escape');
+  await page.locator(card + ' [data-unsched-family]').click();
+  const picker = page.locator('[data-cal-tray-channel]');
+  const destination = await picker.locator('option:enabled').last().getAttribute('value');
+  await picker.selectOption(destination);
+  await page.locator('[data-cal-tray-time]').fill('2026-12-09T10:00');
+  await page.locator('[data-cal-tray-save]').click();
+  await page.locator('[data-home-day="2026-12-09"] [data-home-post="dv10"]').waitFor();
+  assert(await page.evaluate((channelId) => window.dv10family.versions.some(v =>
+    v.channelId === channelId && window.deskV1CalendarVersionWhen(v)), destination));
+  assert.equal(calls.length, 0);
+  pass('demo Place can select an account and date without a network write');
+
+  await setup(['planned'], 'article', false); await menu();
   await page.locator('[data-menu-skip]').click(); await settled(['skipped']); await undo(); await settled(['planned']);
   assert.equal(calls.length, 0); pass('demo keeps local actions and Undo with no writes');
   assert.deepEqual(errors, []); pass('no browser runtime errors');
