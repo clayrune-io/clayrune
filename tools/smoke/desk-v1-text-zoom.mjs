@@ -125,6 +125,8 @@ async function measure(page, scope) {
         px: parseFloat(fontSize),
         agentBar: !!el.closest('.desk-v1-agent-bar'),
         ask: !!el.closest('.desk-v1-agent-button'),
+        // Unit 8+9 adds a media brief box to the composer; it is new, so it is not in the pinned baseline.
+        renderBrief: !!el.closest('[data-composer-render-brief]'),
         text: onScreen && (nativeField || hasText),
         fixed: !!el.closest('.desk-v1-pv-card, [data-pv-cut], .desk-v1-svc-icon[data-icon-kind="monogram"]'),
       };
@@ -388,7 +390,7 @@ try {
           if (name === 'composer') {
             // C11 rearranges this screen and adds project, campaign and account controls.
             // Pin retained type to master; check scaling and clipping for the entire new form.
-            compareDefault(existing.filter(({ id }) => composerType.has(id)),
+            compareDefault(existing.filter(({ id, renderBrief }) => composerType.has(id) && !renderBrief),
               expected.filter(([id]) => composerType.has(id)), `${width} ${name}`);
           } else if (name !== 'calendar' && name !== 'brief' && !name.startsWith('campaign')) {
             compareDefault(existing, expected, `${width} ${name}`);
