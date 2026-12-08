@@ -125,6 +125,12 @@
 .desk-v1-agent-window .mc-resize-n { top: -3px; }
 .desk-v1-body { margin-bottom: var(--desk-agent-reserved, 0px); }
 .desk-v1-agent-bar-picker[popover] { margin: 0; padding: 0; border: 0; width: auto; height: auto; max-width: none; max-height: none; }
+/* A [popover] gets the browser's own opaque Canvas background. On the picker's
+   full-screen layer that painted the whole Desk white behind the list. The phone
+   scrim in desk-v1-kit.css (640px and below) is left alone. */
+@media (min-width: 641px) {
+  .desk-v1-agent-bar-picker[popover] { background: transparent; }
+}
 @media (max-width: 960px) {
   .desk-v1-agent-window-header { cursor: default; }
   .desk-v1-agent-window-form [data-chat-input] { font-size: max(16px, 1em); }

@@ -247,6 +247,9 @@ async function run(width, height) {
     await page.locator('[data-what-type="post"]').scrollIntoViewIfNeeded();
     await bounds({ action: '[data-what-type="post"]' });
     await popup.getByRole('button', { name: 'Change Desk agent' }).click();
+    // The picker's layer covers the screen; on a PC it must not paint over the Desk.
+    if (!phone) assert.equal(await page.locator('.desk-v1-agent-bar-picker').evaluate((layer) =>
+      getComputedStyle(layer).backgroundColor), 'rgba(0, 0, 0, 0)', 'the agent picker layer is see-through on a PC');
     await page.getByRole('option', { name: 'Dave' }).click();
     await history.getByText(/What would you like to plan/).waitFor();
     assert.equal(await history.getByText(/Plan a post from the bar/).count(), 0);
