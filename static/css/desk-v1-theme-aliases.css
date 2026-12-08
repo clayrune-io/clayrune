@@ -1,0 +1,11 @@
+/* Colour names some Desk screens ask for that the app's themes never define.
+   Without these the rules fall back to fixed light colours, so in the dark
+   theme a cream sheet sat under near-white text (Ron, 2026-12-07, composer on
+   a phone). Each name maps to a variable every theme sets in app.css. */
+.desk-v1-shell, .desk-v1-popup-window, .desk-v1-lp-overlay, .desk-v1-lv-overlay, .desk-fe-overlay {
+  --bg-card: var(--surface2);
+  --bg-input: var(--surface);
+  --bg-hover: var(--surface3);
+  --danger: var(--red);
+  --text-muted: var(--text-faint);
+}

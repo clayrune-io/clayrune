@@ -80,6 +80,7 @@ const MODULES = [
 ];
 
 const STYLES = [
+  'desk-v1-theme-aliases',
   'desk-v1-shell', 'desk-v1-kit',
   'desk-v1-product-materials', 'desk-v1-home',
   'desk-v1-campaign', 'desk-v1-review',
