@@ -1,0 +1,47 @@
+/* To review: the queue cards on Calendar Home and the Approve all list in the
+   confirm sheet. Behaviour: desk-v1-review-queue.js. */
+.dc-rq { display: grid; gap: .6em; align-content: start; min-width: 0; }
+.dc-rq-bar { display: flex; justify-content: flex-end; }
+
+.dc-rq-card {
+  display: grid; gap: .45em; min-width: 0; padding: .7em .8em; color: var(--text); background: var(--surface);
+  border: 1px solid var(--dc-line); border-inline-start: .27em solid var(--dc-campaign); border-radius: .55em;
+}
+.dc-rq-card header { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .7em; min-width: 0; }
+.dc-rq-card header strong { overflow-wrap: anywhere; }
+.dc-rq-card header [data-rq-when] { color: var(--text-dim); font-size: .9em; }
+.dc-rq-card header [data-post-actions] { margin-inline-start: auto; }
+.dc-rq-open { min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.dc-rq-open:hover .dc-rq-text { text-decoration: underline; }
+.dc-rq-text {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+  margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.4;
+}
+.dc-rq-text.is-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.dc-rq-cut { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .7em; color: var(--amber-text); font-size: .9em; }
+.dc-rq-cut[hidden] { display: none; }
+.dc-rq-blocked, .dc-rq-warn { margin: 0; color: var(--amber-text); font-size: .9em; }
+.dc-rq-note { display: block; margin: 0; color: var(--text-dim); font-size: .9em; overflow-wrap: anywhere; }
+.dc-rq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5em; }
+.dc-rq button:disabled { opacity: .5; cursor: default; }
+
+.dc-rq-results { display: grid; gap: .5em; justify-items: start; padding: .7em .8em; border: 1px solid var(--dc-line); border-radius: .55em; background: var(--surface2); }
+.dc-rq-results ul { display: grid; gap: .4em; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.dc-rq-outcome { display: block; font-weight: 650; }
+.dc-rq-results [data-result="changed"], .dc-rq-results [data-result="refused"] { color: var(--amber-text); }
+
+/* in the confirm sheet, outside Calendar Home */
+.dc-rq-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); }
+.dc-rq-list > li { padding: 6px 0; border-bottom: 1px solid var(--border2); overflow-wrap: anywhere; }
+.dc-rq-list > li > span { color: var(--text-dim); }
+.dc-rq-list li .dc-rq-line { display: block; color: var(--text); white-space: pre-wrap; }
+/* The list scrolls, so the title and the two buttons stay in view. */
+.desk-v1-rules-sheet:has(.dc-rq-list) .desk-v1-rules-sheet-body { min-height: 0; overflow-y: auto; }
+
+@media (max-width: 960px) {
+  .dc-rq button { min-height: 44px; min-width: 44px; }
+  /* The menu keeps the top corner; the account, time and campaign stack beside it. */
+  .dc-rq-card header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .dc-rq-card header > :not([data-post-actions]) { grid-column: 1; justify-self: start; }
+  .dc-rq-card header [data-post-actions] { grid-column: 2; grid-row: 1 / span 3; align-self: start; }
+}

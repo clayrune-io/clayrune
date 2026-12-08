@@ -1839,6 +1839,8 @@
     background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.06);
   }
   .social-item-head { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; }
+  /* Release approves this text, so it is shown with its own lines and spaces. */
+  .social-item .backlog-text { white-space: pre-wrap; }
   /* Same .status-badge pill as the platform badge to its right — the queue is
      generic across every project, so a card needs to say whose draft this is
      at a glance, not just what platform it targets. */

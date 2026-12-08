@@ -71,7 +71,7 @@
     return `<aside class="dc-rail" aria-label="Desk calendar filters">
       <nav class="dc-filter-nav" aria-label="Calendar views">
         ${navButton('all', 'Calendar', state.filter)}
-        ${navButton('review', 'To review', state.filter, attentionPosts.review.length)}
+        ${navButton('review', 'To review', state.filter, window.DeskV1ReviewQueue.items(workspace, state).length)}
         ${navButton('passed', 'Time passed', state.filter, attentionPosts.passed.length)}
         <button type="button" class="dc-filters-toggle" data-home-filters aria-controls="dc-filter-options" aria-expanded="${state.filtersOpen}">Filters ▾</button>
       </nav>
@@ -228,6 +228,7 @@
     window.DeskV1CalendarChipActions.decorate(el, repaint);
     tray.bind(root, state, repaint, openPost);
     actions.bind(root, repaint);
+    window.DeskV1ReviewQueue.bind(root, state, repaint);
   }
 
   function stateFor(params) {
@@ -265,6 +266,7 @@
       const hasSuggestions = !attention && [...model.suggestions.keys()].some((day) => !day || day >= dayKey(first) && day <= dayKey(last));
       const view = attention ? 'list' : state.view;
       const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
+        : state.filter === 'review' ? window.DeskV1ReviewQueue.html(workspace, state, colors)
         : attention ? attentionList(model.attentionPosts[state.filter], colors) : grid(days, model, state, todayKey(), colors);
       el.innerHTML = `<div class="desk-v1-calendar desk-v1-calendar-home" data-home-view-mode="${view}" data-home-selected="${state.selectedDay}" ${state.trayCollapsed ? 'data-tray-collapsed' : ''}>
         ${rail(workspace, state, model.attentionPosts, colors)}
@@ -278,7 +280,7 @@
             ${hasSuggestions ? '<button type="button" data-suggestion-accept-all>Accept all suggestions</button>' : ''}
           </header>
           ${firstRun.html(next)}
-          ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.attentionPosts.review.length) : ''}
+          ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.reviewVersions.length) : ''}
           <div class="dc-board">${board}</div>
           <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
         </main>

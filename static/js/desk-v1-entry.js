@@ -54,7 +54,7 @@ const MODULES = [
   'desk-v1-post-delete', 'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece', 'desk-v1-rules',
-  'desk-v1-review-video', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
+  'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-review-video', 'desk-v1-literal-body', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
   'desk-v1-calendar-detail', 'desk-v1-calendar-placement', 'desk-v1-calendar-attention',
   'desk-v1-calendar-chip-actions', 'desk-v1-calendar-dates', 'desk-v1-calendar-card', 'desk-v1-calendar',
   'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-calendar-suggestion-card', 'desk-v1-calendar-planned-draft', 'desk-v1-calendar-sheet',
@@ -81,6 +81,7 @@ const MODULES = [
   'desk-v1-studio-title', 'desk-v1-studio-engine', 'desk-v1-video-open', 'desk-v1-studio-capture',
   'desk-v1-conversations', 'desk-v1-engagement', 'desk-v1-results',
   'desk-v1-channel-impact', 'desk-v1-retro',
+  'desk-v1-review-confirm', 'desk-v1-review-queue',
 ];
 
 const STYLES = [
@@ -133,6 +134,7 @@ const STYLES = [
   'desk-v1-how-model', 'desk-v1-window',
   'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-post-actions', 'desk-v1-calendar-sheet',
   'desk-v1-calendar-first-run',
+  'desk-v1-approval-media', 'desk-v1-review-queue', 'desk-v1-literal-body',
 ];
 
 const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
@@ -140,8 +142,8 @@ const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the
 // rest of the page running.
-const CORE = ['desk-v1-store', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window',
-  'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-first-run', 'desk-v1-calendar-home'];
+const CORE = ['desk-v1-store', 'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window',
+  'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-first-run', 'desk-v1-calendar-home', 'desk-v1-review-confirm', 'desk-v1-review-queue'];
 
 function _param(key) {
   try { return new URL(import.meta.url).searchParams.get(key) || ''; } catch (_) { return ''; }

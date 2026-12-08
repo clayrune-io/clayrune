@@ -31,7 +31,7 @@
 
   function bodyHTML(family, version, channel) {
     if (!film(family) || !window.DeskV1PostPreview) return '';
-    return `<div class="desk-v1-review-film" data-review-film>${window.DeskV1PostPreview.render(family, version, channel, { large: true })}</div>`;
+    return `<div class="desk-v1-review-film" data-review-film>${window.DeskV1PostPreview.render(family, version, channel, { large: true, literal: true })}</div>`;
   }
 
   window.DeskV1ReviewVideo = { film, ready, bodyHTML };

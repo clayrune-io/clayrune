@@ -12,6 +12,7 @@ await eachViewport(async ({ width, page, home, editor, pieces, writes, headerNew
   assert.equal(await home.locator('..').getAttribute('inert'), '');
   const fields = await editor.locator('.desk-v1-composer-sheet').innerText();
   assert.match(fields, /1\. Accounts[\s\S]+2\. Text[\s\S]+3\. Media[\s\S]+4\. Campaign[\s\S]+When/);
+  assert.doesNotMatch(await editor.innerText(), /campaign before scheduling or publishing/i);
   assert.match(await editor.locator('[data-composer-guidance]').textContent(), /^Choose an account to keep this date/);
   assert.match(fields, /Campaign optional/);
   await editor.locator('[data-composer-channel="a0"]').click();

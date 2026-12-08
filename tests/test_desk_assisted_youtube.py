@@ -87,6 +87,8 @@ def test_approval_rejects_no_video_and_tick_never_publishes(world):
     with pytest.raises(pieces.PieceError, match='exactly one video'):
         pieces.approve_version('p1', 'v1', scheduled_at=None)
     # Store-level fixture: no media parser or actual upload is needed to test approval/tick.
+    # The file has to exist: an approval covers its content.
+    (pieces._uploads_root() / 'b.mp4').write_bytes(b'0' * 64)
     with desk._store_lock:
         store = desk._read_store()
         store['pieces']['p1']['assets'] = [{'id': 'a1', 'kind': 'video', 'path': 'b.mp4'}]

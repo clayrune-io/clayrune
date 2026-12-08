@@ -9,8 +9,23 @@ const base = (id) => '/api/desk/pieces/' + encodeURIComponent(id);
 
 function check(result) { if (!result.ok) throw new Error(result.error); return result.result; }
 
+const RELEASED = ['approved', 'scheduled'];
+
+// The server withdraws the approval of every version whose text this save changed;
+// demo mode has no server, so the same happens here. True when one went back.
+function adoptSaved(fam, saved) {
+  const before = fam.versions.filter((v) => RELEASED.includes(v.state)).map((v) => v.id);
+  if (saved?.versions) Object.assign(fam, saved);
+  else for (const v of fam.versions) {
+    if (!before.includes(v.id) || v.body) continue;
+    v.state = 'needs_review'; v.approved = null; delete v.manual;
+  }
+  return fam.versions.some((v) => before.includes(v.id) && v.state === 'needs_review');
+}
+
 export async function persist(d, explicit) {
   const postEdit = window.DeskV1PostTextEdit;
+  d.returned = false;
   d.fam = store().state().families.find((f) => f.id === d.id) || null;
   if (!d.fam) {
     if (postEdit.needsSave(d)) throw new Error('This post is no longer available.');
@@ -45,6 +60,7 @@ export async function persist(d, explicit) {
       undoRequest: () => window.deskV1QueuePiece(d.id, () => store().api('PATCH', base(d.id), { body: prev })),
     }));
     d.saved = result?.body ?? text;
+    d.returned = adoptSaved(d.fam, result);
     d.fam.body = d.saved;
   }
   if (explicit) postEdit.saved(d);

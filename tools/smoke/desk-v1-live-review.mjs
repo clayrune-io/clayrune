@@ -70,7 +70,8 @@ function makeServer() {
   ];
   const claim = (src) => [{ id: 'c1', text: CLAIM, original: CLAIM, source: src, verdict: src ? 'ok' : 'blocked' }];
   const ver = (id, channelId, state, extra = {}) => ({
-    id, channelId, state, revision: 0, body: '', claimsState: {}, approved: null, failure: null, claims: claim(null), ...extra,
+    id, channelId, state, revision: 0, body: '', claimsState: {}, approved: null, failure: null, claims: claim(null),
+    approvalDigest: `d-${id}`, mediaKey: 'm0', ...extra,
   });
   const pieces = [
     { id: 'p-1', campaignId: 'camp-1', kind: 'post', title: 'Restore points', body: BODY, assets: [], versions: [
@@ -154,7 +155,7 @@ async function newPage(browser, { live, srv }) {
     if (m && method === 'PATCH') {
       const { p, v } = find(srv, m[1], m[2]);
       if (!v) return J({ error: 'version not found' }, 404);
-      if ('body' in body) v.body = body.body;
+      if ('body' in body) { v.body = body.body; v.approvalDigest = `d-${v.id}|${body.body}`; }
       if ('revision' in body) v.revision = body.revision;
       if ('claims_state' in body) {
         v.claimsState = body.claims_state;
@@ -168,6 +169,8 @@ async function newPage(browser, { live, srv }) {
       const { p, v } = find(srv, m[1], m[2]);
       const acc = srv.accounts.find((a) => a.id === v.channelId);
       srv.approves.push({ vid: v.id, body });
+      if (!body.digest) return J({ error: 'say which version of the post you are approving' }, 400);
+      if (body.digest !== v.approvalDigest) return J({ error: 'this post changed since you looked: review it again', code: 'changed_since_shown' }, 409);
       const future = !('scheduled_at' in body) && v.publishAt && Date.parse(v.publishAt) > Date.now();
       if (future) { v.state = 'scheduled'; v.approved = { by: 'human' }; }
       else if (acc.capability === 'manual') {
@@ -349,8 +352,8 @@ async function approve(browser) {
   (proofs.length === 1 && /\/versions\/v-x\/approve$/.test(proofs[0].url) && /post this version to CH-X now/.test(proofs[0].description))
     ? ok('Approve went through the passcode prompt, naming the account and that it posts now') : fail('proofs: ' + JSON.stringify(proofs));
   const ap = calls(srv, 'POST', /\/approve$/);
-  (ap.length === 1 && JSON.stringify(ap[0].body) === '{}')
-    ? ok('exactly one POST /approve, with no scheduled_at (the version\'s own time is used)') : fail('approve POST: ' + JSON.stringify(ap.map((r) => r.body)));
+  (ap.length === 1 && JSON.stringify(ap[0].body) === '{"digest":"d-v-x"}')
+    ? ok('exactly one POST /approve, naming what was shown and no scheduled_at (the version\'s own time is used)') : fail('approve POST: ' + JSON.stringify(ap.map((r) => r.body)));
   const head = await page.locator('[data-review-result]').innerText();
   (/Sent to CH-X/.test(head) && head.includes('https://x.com/i/status/123'))
     ? ok('the result is what the server stored: "Sent to CH-X" with the permalink') : fail('result: ' + head);
@@ -375,7 +378,7 @@ async function approve(browser) {
   await page.click('[data-publish-now]');
   await settle(page, () => !!document.querySelector('[data-review-result]'));
   const pn = calls(srv, 'POST', /v-sched\/approve$/);
-  (pn.length === 1 && pn[0].body.scheduled_at === null)
+  (pn.length === 1 && pn[0].body.scheduled_at === null && pn[0].body.digest === 'd-v-sched')
     ? ok('Publish now POSTs {scheduled_at:null}: "now" is explicit, never inferred') : fail('publish now: ' + JSON.stringify(pn.map((r) => r.body)));
   const errs = realErrors(pageErrors);
   errs.length === 0 ? ok('no uncaught page errors') : errs.forEach((e) => fail('page error: ' + e));
@@ -394,7 +397,7 @@ async function scheduled(browser) {
   (/at .* It posts from the scheduler/.test(proofs[0].description) || /scheduler without asking again/.test(proofs[0].description))
     ? ok('the passcode prompt says a scheduled post goes out without asking again') : fail('proof: ' + JSON.stringify(proofs));
   const ap = calls(srv, 'POST', /v-sched\/approve$/);
-  JSON.stringify(ap[0].body) === '{}' ? ok('a future time is NOT sent: the server uses the one When saved') : fail('body: ' + JSON.stringify(ap[0].body));
+  JSON.stringify(ap[0].body) === '{"digest":"d-v-sched"}' ? ok('a future time is NOT sent: the server uses the one When saved') : fail('body: ' + JSON.stringify(ap[0].body));
   const r = await page.locator('[data-review-result]').innerText();
   (/Approved\. It goes out/.test(r) && !/HELD/.test(r)) ? ok('scheduled on an account that allows unattended use: no warning') : fail('result: ' + r);
 
@@ -484,6 +487,46 @@ async function skipAskEdit(browser) {
   await ctx.close();
 }
 
+// ── 4c: what is approved is what was shown ──────────────────────────────────
+async function shownIsApproved(browser) {
+  const srv = makeServer();
+  const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv });
+  await openReview(page, 'v-skip');
+  srv.log.length = 0;
+  // Approve straight after typing, before the autosave timer has fired.
+  await page.click('[data-mode-btn="edit"]');
+  await page.locator('[data-edit-para="p0"]').fill('Typed and approved at once.');
+  await primary(page).click();
+  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  const order = srv.log.filter((r) => /v-skip(\/approve)?$/.test(r.path)).map((r) => r.method);
+  const sent = calls(srv, 'POST', /v-skip\/approve$/);
+  (order.join() === 'PATCH,POST' && sent[0].body.digest === 'd-v-skip|Typed and approved at once.')
+    ? ok('an unsaved edit is saved first, and the approval names the edited text')
+    : fail('edit then approve: ' + order.join() + ' ' + JSON.stringify(sent.map((r) => r.body)));
+
+  // Someone else rewrites the post after it was painted.
+  await page.click('[data-result-continue]');
+  await openReview(page, 'v-lock');
+  const { v } = find(srv, 'p-2', 'v-lock');
+  v.body = 'Rewritten behind the screen.';
+  v.approvalDigest = 'd-rewritten';
+  srv.log.length = 0;
+  await clearToasts(page);
+  await primary(page).click();
+  await settle(page, () => /Rewritten behind the screen/.test((document.querySelector('#desk-v1-review-article') || {}).innerText || ''));
+  (/changed since you looked/.test(await toastText(page)) && v.state === 'needs_review'
+    && calls(srv, 'POST', /v-lock\/approve$/)[0].body.digest === 'd-v-lock')
+    ? ok('a rewrite behind the screen approves nothing, says so, and shows the new text')
+    : fail('rewrite: ' + await toastText(page) + ' ' + v.state);
+  await primary(page).click();
+  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  calls(srv, 'POST', /v-lock\/approve$/)[1].body.digest === 'd-rewritten'
+    ? ok('the second Approve names the text now on screen') : fail('second approve digest');
+  const errs = realErrors(pageErrors);
+  errs.length === 0 ? ok('no uncaught page errors') : errs.forEach((e) => fail('page error: ' + e));
+  await ctx.close();
+}
+
 // ── 10: flag off ────────────────────────────────────────────────────────────
 async function flagOff(browser) {
   const srv = makeServer();
@@ -509,6 +552,7 @@ try {
   console.log('4b. scheduled + unattended'); await scheduled(browser);
   console.log('5. manual'); await manual(browser);
   console.log('7-9. skip, ask the agent, edit'); await skipAskEdit(browser);
+  console.log('4c. what was shown'); await shownIsApproved(browser);
   console.log('10. flag off'); await flagOff(browser);
 } finally {
   await browser.close();

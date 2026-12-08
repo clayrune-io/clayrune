@@ -5,6 +5,19 @@
 - Tapping a row in the strip above the composer now shows its command, start time and log path. The strip had stayed one line tall with a tiny scrollbar.
 - A chat you were reading at the bottom stays at the bottom when the strip opens.
 
+## [2026-12-08] - An approval covers exactly what you were shown
+
+- **Approve** and **Approve all** now refuse a post that changed after you saw it: its text, account, time, campaign, pictures or video. Nothing is approved or sent, and the post stays in **To review**.
+- Changing any of those after approval sends the post back to **To review**, and the card says what changed. This includes a file swapped on disk.
+- A post with pictures or video that was approved before this update goes back to **To review** and needs approving again. A text-only approval still counts.
+- A card for an X post shows what X charges to send it, and **Approve all** shows the total.
+- **Approve all** now shows every post in full, with its pictures and videos. A card with long text asks you to show the whole post before you can approve it.
+- A picture or video that has not shown on screen cannot be approved. For a video, press play if it stays blank.
+- The review screen, including video review, now has an **Exact text you are approving** box. Links, tags and line breaks appear exactly as they are stored. Before, a video post could be shown without a link that was part of it.
+- The **To review** cards and the project's **Social** drafts keep your line breaks and spaces.
+- An approval also covers where the account posts. If an account is switched to another handle, browser profile or saved key after approval, the post goes back to **To review** instead of going out.
+- Restart the server and reload the page after updating.
+
 ## [2026-12-08] - Write your first Desk post from the calendar
 
 - An empty calendar offers **+ Connect**. Finish connecting an account and choose **Done** to return to the calendar with the account selected. **+ New post** then opens today's composer with the campaign field optional.
@@ -33,6 +46,14 @@
 
 - **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.
 - When an edit widens a campaign's limits, the warning and review refusal point to the campaign's **Approval** section.
+
+## [2026-12-07] - One To review queue, Approve all, and posts with no campaign can go out
+
+- **To review** now shows one card per account version waiting on you, from every campaign and from **No campaign**, with **Review** and **Approve** on each.
+- **Approve all** lists what it will approve (account, time, first line) and takes one passcode, up to 50 at a time. A post that changed after the list was shown is not approved.
+- A post with no campaign can be scheduled, published, posted by hand or filled in the browser once you approve it. It has no campaign limits and no posting cadence. The account checks still apply.
+- You can edit an approved or scheduled post and save it. A changed text or account removes the approval and puts the post back in **To review**. Agents are still refused.
+- Restart the server and reload the page after updating.
 
 ## [2026-12-07] - Add a piece dialog: the Ask button shows its label
 

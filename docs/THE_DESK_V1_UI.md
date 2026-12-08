@@ -55,12 +55,12 @@ paused campaigns.
 
 A post has one card per calendar day with the accounts posting that day. When
 the versions differ, the card uses the one that needs attention first. Dates
-use the configured Desk time zone. **To review** and **Time passed** count
-matching posts after applying the campaign and account ticks, across all dates.
-Both open List, ordered by the earliest matching date for each post, with
-undated reviews at the end. **Review next** picks the earliest upcoming review
-among the selected accounts and campaigns, then the oldest missed review, then
-an undated draft. The header shows that review's due time when it has one.
+use the configured Desk time zone. **To review** counts account versions and
+**Time passed** counts posts, both after applying the campaign and account
+ticks, across all dates. Both open a list ordered by date, with undated reviews
+at the end. Above the review list, **Review next** picks the earliest upcoming
+review among the selected accounts and campaigns, then the oldest missed review,
+then an undated draft, and shows its due time when it has one.
 Campaign colours are assigned across the full
 workspace and shared by the rail tick, card stripe and tray group.
 
@@ -126,7 +126,8 @@ Studio. The file attaches on success and stays in Studio after Undo. Adding or
 removing media withdraws the approval of affected post versions.
 
 **No campaign** in the rail filters standalone posts across days, attention and
-Unscheduled. A standalone draft can be dated and submitted for review.
+Unscheduled. A standalone post is released by its own approval, with the
+account checks and no campaign limits or cadence.
 
 On an empty calendar, **+ Connect** opens Add service in Connections. **Done**
 refreshes the account list and returns to the calendar when a posting account
@@ -135,6 +136,43 @@ opens today's composer with **No campaign** selected. On a phone, Back from
 Connections also returns to the calendar. The agent bar repeats the next step
 as plain guidance. Both prompts go away when the workspace has a post or a
 held time, regardless of the date range and account filters.
+
+**To review** (`desk-v1-review-queue.js`) is one card per version in
+`needs_review`: account, time, campaign or **No campaign**, the text, its
+attachments, **Review** and **Approve**. Text past three lines is clamped, and
+**Approve** stays off until **Show the whole post** is used. **Approve** uses the per-version approve
+route. **Approve all** opens a confirm sheet (`desk-v1-review-confirm.js`) that
+lists every version whole (account, time, campaign, full text, attachments),
+takes one passcode and calls
+`/api/desk/review/approve-all` with what it listed (at most 50). Each row then
+reports approved, changed since you looked, or refused with the reason. Cards
+the review screen would not approve are disabled with the reason.
+
+Every screen with a control that approves post text shows that text character for
+character before the control can be pressed: the card, the confirm sheet, the
+review screen and video review (`desk-v1-literal-body.js`, live mode), and the
+project and all-projects Social drafts (`white-space: pre-wrap`). A formatted or
+platform-styled view may sit beside the literal text, never instead of it.
+On the review screen the post, the literal block and the attachments are one
+column, and the literal block is never narrower than the post.
+`tools/smoke/desk-v1-approval-literal.mjs` has one row per screen; a new approve
+control gets a row there. It also fails a text box with no height, one too narrow
+to read, one inside a tiny scrolling box, and one that cannot be scrolled to.
+
+Every approve request names a digest (`approvalDigest` on each version, built by
+`mc/desk_release_stamp.shown_parts`): effective text, account, where that account
+posts (`mc/desk_sign_in.py`: platform, handle, browser profile or credential
+name), time, campaign, and ordered attachment ids with each file's content hash. No digest is a 400; a
+stale one is a 409 with nothing stamped. The stamp records it, and the tick,
+publisher and assisted posting refuse a version the stamp no longer covers.
+A page sends only the digest that came with the data it painted: nothing is read
+again between painting and sending, and a confirm sheet closes if the cards
+repaint with a change. `desk-v1-approval.js` moves the on-screen digest forward
+only after the person's own save, and only when the screen matches the server.
+`desk-v1-approval-media.js` draws each attachment (picture, or video poster) with
+its file name on the card, the confirm sheet and the review screen, and refuses
+the approval while one has not been drawn. Cards also show, for X accounts
+Clayrune sends itself, the per-post price.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in
@@ -250,7 +288,8 @@ field and its **Written by** and **Undo** controls into view. The raised chat
 leaves room for the text and save controls. The chat keeps a one-line record,
 and **Open the post to see it** applies a calendar card's proposal when the
 editor opens. Only the editor's existing Save action persists the text.
-Approved and scheduled posts still require an explicit return to review.
+The agent cannot change an approved or scheduled post. The person can edit it,
+and saving a changed text or account removes the approval.
 
 A tab on every campaign, also reachable from Desk Home → Needs you, and from a `Workspace ▾` scope for all campaigns.
 - **Source switch at the top of the list** (a segmented control, always visible): `On our posts · n` · `Mentions · n` · `Discussions · n` (CON-01). Each has its own permissions.

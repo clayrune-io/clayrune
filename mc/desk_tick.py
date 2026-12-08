@@ -5,7 +5,8 @@ The one thing that sends an approved version out. A human approves a version
 module then takes it the rest of the way, in one fixed order, and writes down
 what happened to it. It never decides to post something nobody approved: a
 version is eligible only while it is `approved` or `scheduled` AND still carries
-the human stamp for the exact text and account it has now.
+the human stamp for what it is now (`desk_release_stamp`: text, account, time,
+campaign, pictures and video). One that changed goes back to review.
 
 TWO ENTRY POINTS, ONE PATH
   `approve_and_send`  the human's "Approve now" click. The approval and the send
@@ -19,8 +20,10 @@ TWO ENTRY POINTS, ONE PATH
                       sent (plan §4, "Unattended consequence").
 
 THE ORDERED CHECKS (`_refusal`; the first that fails holds the version)
-  0. the human stamp still matches the text and account (edited behind it? held)
-  1. the campaign is active
+  0. there is a human stamp (none? held). One that no longer covers the version
+     never gets here: `desk_withdrawal` sends it back to review first
+  1. the campaign is active (1 to 3 only for a post that has a campaign; a post
+     with no campaign has no campaign checks and no cadence)
   2. the campaign's bounds are inside what a human approved
   3. cadence against the story ledger: `per_week` (rolling 7 days), `min_gap_h`,
      `post_cap` (campaign and term), `term.ends`, `plan.end.date` (a passed
@@ -64,13 +67,14 @@ from typing import cast
 from urllib.parse import quote
 
 from mc import desk as _desk
-from mc import desk_piece_campaign as _piece_campaign
+from mc import desk_release_stamp as _stamp
 from mc import desk_accounts as _accounts
 from mc import desk_campaign_hold as _hold
 from mc import desk_pieces as _pieces
 from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish as _publish
 from mc import desk_spend_guard as _spend
+from mc import desk_withdrawal as _withdrawal
 from mc.core import _log, now_iso
 
 TICK_SECONDS = 60
@@ -137,6 +141,15 @@ def _snapshot(piece_id: str, version_id: str):
     return store, piece, ver, camp, acc
 
 
+def _project_of(piece: dict, camp: dict | None) -> str | None:
+    return (camp if camp is not None else piece).get('project_id')
+
+
+def _releasable(piece: dict, camp: dict | None, acc: dict | None) -> bool:
+    """The account is there, and so is the campaign when the post names one."""
+    return acc is not None and (camp is not None or not piece.get('campaign_id'))
+
+
 # -- the ordered checks ----------------------------------------------------------
 
 def _cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
@@ -186,27 +199,22 @@ def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict |
              now: datetime, *, attended: bool) -> str | None:
     """The reason this version must NOT go out right now, or None. See the module
     docstring for the order; it is the order plan §4 gives."""
-    if not piece.get('campaign_id'):
-        return _piece_campaign.NO_CAMPAIGN_RELEASE
-    stamp = ver.get('approved')
-    if not isinstance(stamp, dict) or stamp.get('by') != 'human':
-        return 'there is no human approval on this version'
-    if stamp.get('account_id') != ver.get('account_id'):
-        return 'the account was changed after this version was approved'
-    if stamp.get('body_sha') != _pieces._body_sha(_pieces._effective_body(piece, ver)):
-        return 'the text was changed after this version was approved'
-    if camp is None:
-        return 'the campaign no longer exists'
-    state = camp.get('state')
-    if state != 'running':
-        label = _desk._V1_STATE_OUT.get(state, state) if isinstance(state, str) else state
-        return f'the campaign is not active (it is {label})'
-    problems = _desk.approval_problems(camp)
-    if problems:
-        return "the campaign's limits are not covered by your approval: " + '; '.join(problems)
-    refused = _cadence_refusal(camp, _post_ledger.accounted_posts(store.get('ledger') or []), now)
-    if refused:
-        return refused
+    unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
+    if unstamped:
+        return unstamped
+    if piece.get('campaign_id'):      # a post with no campaign has no campaign checks
+        if camp is None:
+            return 'the campaign no longer exists'
+        state = camp.get('state')
+        if state != 'running':
+            label = _desk._V1_STATE_OUT.get(state, state) if isinstance(state, str) else state
+            return f'the campaign is not active (it is {label})'
+        problems = _desk.approval_problems(camp)
+        if problems:
+            return "the campaign's limits are not covered by your approval: " + '; '.join(problems)
+        refused = _cadence_refusal(camp, _post_ledger.accounted_posts(store.get('ledger') or []), now)
+        if refused:
+            return refused
     if acc is None:
         return 'the account is not in the workspace any more'
     pub = _accounts.publish_state(acc)
@@ -259,8 +267,8 @@ def _verify(piece, ver, camp, acc, *, attended: bool, now: datetime) -> str:
         return cur.get('state') or ''
     try:
         ok = _publish.verify_post(acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
-                                  project_id=camp.get('project_id'), unattended=not attended,
-                                  account_id=acc.get('id'), campaign_id=camp.get('id'))
+                                  project_id=_project_of(piece, camp), unattended=not attended,
+                                  account_id=acc.get('id'), campaign_id=(camp or {}).get('id'))
     except _publish.ReadConsentDenied as e:
         # Refused before any token or GET: not an attempt, never `unconfirmed`,
         # so granting Read later verifies on the next pass.
@@ -317,6 +325,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     store, piece, ver, camp, acc = snap
     if ver.get('state') not in ('approved', 'scheduled'):
         return None
+    if _withdrawal.withdraw_stale(piece_id, version_id):    # changed since approval: To review, not held
+        return 'needs_review'
 
     reason = _refusal(store, piece, ver, camp, acc, now, attended=attended)
     if reason:
@@ -325,7 +335,7 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
         if held:
             _log(f'[desk_tick] held version {version_id}: {reason}')
         return 'held' if held else None
-    assert camp is not None and acc is not None
+    assert acc is not None
     body = _pieces._effective_body(piece, ver)
 
     if acc.get('capability') in ('manual', 'assisted'):    # assisted: a person fills it in and presses Share; never desk_publish
@@ -338,11 +348,11 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     if _pieces.transition_version(piece_id, version_id, to='sending', expect=('approved', 'scheduled'),
                                   failure=None) is None:
         return None
-    item = {'id': version_id, 'platform': acc.get('platform'), 'body': body, 'campaign_id': camp['id'],
+    item = {'id': version_id, 'platform': acc.get('platform'), 'body': body, 'campaign_id': piece.get('campaign_id'),
             'organization_id': acc.get('organization_id') or '', 'account_id': acc.get('id')}
     try:
         receipt = _publish.publish(item, consumer='desk_tick' if not attended else 'desk_approve',
-                                   project_id=camp.get('project_id'), unattended=not attended,
+                                   project_id=_project_of(piece, camp), unattended=not attended,
                                    ledger_context=_post_ledger.fields(piece, ver, camp, acc))
     except _publish.PublishError as e:
         if getattr(e, 'maybe_posted', False):
@@ -372,7 +382,7 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
         return 'gone'
     _, piece, ver, camp, acc = snap
     receipt = _publish.get_receipt(version_id)
-    if receipt and camp is not None and acc is not None:
+    if receipt and _releasable(piece, camp, acc):
         return _complete_from_receipt(piece, ver, camp, acc, receipt, attended=False, now=now)
     _pieces.transition_version(piece_id, version_id, to='unknown_outcome', expect='sending',
                                failure=_failure('the server stopped while this was sending and no receipt '
@@ -384,13 +394,14 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
 # -- entry points ------------------------------------------------------------------
 
 def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                     now: datetime | None = None) -> dict:
+                     now: datetime | None = None, shown: str | None = None) -> dict:
     """The human's Approve click: approve (M19), and when no future time was
     given, send it straight away as an ATTENDED caller. Returns the v1 piece.
     Raises PieceError exactly as `approve_version` does."""
     now = now or _now()
     with _send_lock:
-        out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now)
+        out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now,
+                                      shown=shown)
         snap = _snapshot(piece_id, version_id)
         if snap and snap[2].get('state') == 'approved':
             _process(piece_id, version_id, attended=True, now=now)
@@ -409,9 +420,12 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         snap = _snapshot(piece_id, version_id)
         if snap is None:
             raise _pieces.PieceError('version not found', 404)
-        _, piece, ver, camp, acc = snap
-        _piece_campaign.require_release_campaign(piece)
+        store, piece, ver, camp, acc = snap
         state = ver.get('state')
+        if not piece.get('campaign_id') and state in _pieces.APPROVED_STATES:
+            unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
+            if unstamped:
+                raise _pieces.PieceError(unstamped, 409)
         if state not in ('approved', 'scheduled', 'unknown_outcome') or (
                 state in ('approved', 'scheduled') and not ver.get('manual')):
             raise _pieces.PieceError(
@@ -424,16 +438,12 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
                                          receipt=receipt, failure=None)
         if out is None:
             raise _pieces.PieceError('this version changed while you were marking it: reload and try again', 409)
-        if camp is not None and acc is not None:
+        if acc is not None and _releasable(piece, camp, acc):
             try:
-                body = _pieces._effective_body(piece, ver)
-                term = camp.get('term') if isinstance(camp.get('term'), dict) else {}
+                context = _post_ledger.fields(piece, ver, camp, acc)
                 _desk.record_published(
-                    platform=acc.get('platform'), voice=acc.get('voice') or '', body=body,
-                    campaign_id=camp.get('id'), project_id=camp.get('project_id'), url=url,
-                    published_at=receipt['posted_at'], piece_id=piece['id'],
-                    format=ver.get('format') or piece.get('kind'), account=acc['id'],
-                    term=str(term.get('index') or 1), cost=0)
+                    platform=acc.get('platform'), body=_pieces._effective_body(piece, ver), url=url,
+                    published_at=receipt['posted_at'], cost=0, **context)
             except Exception as e:
                 _log(f'[desk_tick] ledger row for reported version {version_id} failed: {e}', level='error')
         return _pieces.get_piece(piece_id)
@@ -471,7 +481,7 @@ def run_once(now: datetime | None = None) -> dict:
     Never raises: a failure on one version is logged and the pass goes on."""
     now = _aware(now) if now else _now()
     result: dict = {'sent': [], 'held': [], 'failed': [], 'unknown': [], 'recovered': [],
-                    'verified': [], 'manual': [], 'errors': []}
+                    'verified': [], 'manual': [], 'withdrawn': [], 'errors': []}
     try:
         with _send_lock:
             _post_ledger.repair_pending()
@@ -483,6 +493,12 @@ def run_once(now: datetime | None = None) -> dict:
         result['errors'].append(str(e))
         return result
 
+    try:
+        with _send_lock:
+            result['withdrawn'] += _withdrawal.sweep(store)
+    except Exception as e:
+        _log(f'[desk_tick] checking approvals failed: {e}', level='error')
+        result['errors'].append(str(e))
     for pid, vid in stale:
         try:
             with _send_lock:
@@ -500,6 +516,7 @@ def run_once(now: datetime | None = None) -> dict:
             result['errors'].append(f'{vid}: {e}')
             continue
         bucket = {'submitted': 'sent', 'verified_published': 'sent', 'held': 'held', 'failed': 'failed',
+                  'needs_review': 'withdrawn',
                   'unknown_outcome': 'unknown', 'approved': 'manual', 'scheduled': 'manual'}.get(out or '')
         if bucket:
             result[bucket].append(vid)
@@ -507,9 +524,9 @@ def run_once(now: datetime | None = None) -> dict:
         try:
             with _send_lock:
                 snap = _snapshot(pid, vid)
-                if snap is None or snap[2].get('state') != 'submitted' or snap[3] is None or snap[4] is None:
+                if snap is None or snap[2].get('state') != 'submitted' or not _releasable(snap[1], snap[3], snap[4]):
                     continue
-                out = _verify(snap[1], snap[2], snap[3], snap[4], attended=False, now=now)
+                out = _verify(snap[1], snap[2], snap[3], cast(dict, snap[4]), attended=False, now=now)
             if out == 'verified_published':
                 result['verified'].append(vid)
         except Exception as e:
@@ -525,7 +542,8 @@ def _loop(interval_s: float, enabled) -> None:
         try:
             if enabled():
                 out = run_once()
-                if any(out[k] for k in ('sent', 'held', 'failed', 'unknown', 'recovered', 'manual', 'errors')):
+                if any(out[k] for k in ('sent', 'held', 'failed', 'unknown', 'recovered', 'manual',
+                                        'withdrawn', 'errors')):
                     _log(f"[desk_tick] pass: " + json.dumps({k: v for k, v in out.items() if v}, default=str))
         except Exception as e:
             _log(f'[desk_tick] pass crashed: {e}', level='error')

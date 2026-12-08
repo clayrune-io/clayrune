@@ -19,6 +19,7 @@ from mc.desk_connect import permission_check as check
 from mc.desk_connect import permission_policy as policy
 from mc.desk_connect import route_readiness
 from test_desk_tick import NOW, campaign, edit_store, stored, version, world
+from tests.desk_approval_shown import shown
 
 POST = {'purpose': 'publish', 'capability': 'post', 'route_id': 'x-oauth'}
 READ = {'purpose': 'read_own', 'capability': 'mentions', 'route_id': 'x-browser'}
@@ -325,13 +326,14 @@ def test_actual_manual_approval_and_scheduled_tick_consume_permission(world, mon
     if scheduled:
         when = NOW + timedelta(hours=1)
         r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
-                             json={'scheduled_at': when.isoformat(), 'passcode': 'test-passcode'})
+                             json={'scheduled_at': when.isoformat(), 'passcode': 'test-passcode',
+                                   'digest': shown(piece, vid)})
         assert r.status_code == 200
         assert stored(piece, vid)['state'] == 'scheduled' and world.wire.posts == []
         desk_tick.run_once(when + timedelta(seconds=1))
     else:
         r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
-                             json={'passcode': 'test-passcode'})
+                             json={'passcode': 'test-passcode', 'digest': shown(piece, vid)})
         assert r.status_code == 200
     if mode == 'deny':
         assert stored(piece, vid)['state'] == 'failed'

@@ -54,6 +54,7 @@ from mc import desk_publish as _publish
 from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
+from mc import desk_review_queue as _review_queue
 from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
@@ -749,9 +750,20 @@ def create_piece():
                        source=d.get('source'), claims=d.get('claims'), planned_at=d.get('planned_at'), status=201)
 
 
+def _persons_save(data: object, *fields: str) -> bool:
+    """May this save change an approved post's text or account (withdrawing the
+    approval)? Only the dashboard's own: not an unattended or an agent caller.
+    Asked only when the save names one of `fields`."""
+    if not isinstance(data, dict) or not any(f in data for f in fields):
+        return False
+    from mc.project_safety_settings import is_agent_caller
+    return not (is_unattended_caller() or is_agent_caller())
+
+
 @bp.route('/api/desk/pieces/<piece_id>', methods=['PATCH'])
 def update_piece(piece_id):
-    return _piece_call(_pieces.update_piece, piece_id, request.get_json(silent=True) or {})
+    d = request.get_json(silent=True) or {}
+    return _piece_call(_pieces.update_piece, piece_id, d, person=_persons_save(d, 'body'))
 
 
 @bp.route('/api/desk/pieces/<piece_id>', methods=['DELETE'])
@@ -774,8 +786,10 @@ def add_piece_version(piece_id):
 
 @bp.route('/api/desk/pieces/<piece_id>/versions/<version_id>', methods=['PATCH'])
 def update_piece_version(piece_id, version_id):
-    return _piece_call(_pieces.update_version, piece_id, version_id, request.get_json(silent=True) or {},
-                       human=not is_unattended_caller())
+    d = request.get_json(silent=True) or {}
+    return _piece_call(_pieces.update_version, piece_id, version_id, d,
+                       human=not is_unattended_caller(),
+                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at'))
 
 
 # M19. The approval gate, and the one route that can make a version go out. Human
@@ -785,15 +799,19 @@ def update_piece_version(piece_id, version_id):
 # null means "now". A future time is `scheduled` and the tick sends it; no time (or
 # one already due) is sent here and now, as an attended caller, and the answer is
 # the piece as it stands after that: `submitted`, `held` with the reason, `failed`...
+# `digest` is the version's `approvalDigest` as the person was shown it: 400 without
+# it, 409 with nothing stamped when the stored version is no longer that one.
 @bp.route('/api/desk/pieces/<piece_id>/versions/<version_id>/approve', methods=['POST'])
 def approve_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
     refused = _human_only('approve', d, 'a version')
     if refused:
         return refused
+    if not isinstance(d.get('digest'), str) or not d['digest']:
+        return jsonify({'error': 'say which version of the post you are approving: reload and try again'}), 400
     kw = {'scheduled_at': d['scheduled_at']} if 'scheduled_at' in d else {}
     try:
-        return jsonify(_tick.approve_and_send(piece_id, version_id, **kw))
+        return jsonify(_tick.approve_and_send(piece_id, version_id, shown=d['digest'], **kw))
     except _pieces.PieceError as e:
         out = {'error': str(e), 'problems': e.problems}
         if e.code:
@@ -993,6 +1011,7 @@ _story.register(bp, lambda pid: load_project(pid) if load_project else None)
 _story_chat.register(bp, lambda pid: load_project(pid) if load_project else None)
 _campaign_chat.register(bp, lambda pid: load_project(pid) if load_project else None)
 _research.register(bp, lambda pid: load_project(pid) if load_project else None)
+_review_queue.register(bp, _human_only)
 
 
 # ── Workspace accounts (R1-W S5; plan M2-M5, §2.C) ────────────────────────────

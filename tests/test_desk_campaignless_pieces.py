@@ -1,4 +1,4 @@
-"""C10: project-owned posts can be saved and reviewed before release exists."""
+"""C10/C12: project-owned posts; with no campaign, release needs the human stamp."""
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -11,7 +11,9 @@ from mc import (
     desk_pieces, desk_publish, desk_story, desk_tick,
 )
 from mc.blueprints import desk_assisted_post_routes, desk_routes
-from mc.desk_piece_campaign import NO_CAMPAIGN_RELEASE
+from mc.desk_piece_campaign import NO_CAMPAIGN_HANDOFF
+from mc.desk_release_stamp import NOT_APPROVED
+from tests.desk_approval_shown import shown
 
 
 NOW = datetime(2026, 12, 7, 18, tzinfo=timezone.utc)
@@ -75,9 +77,9 @@ def version_url(review, suffix=''):
     return f'/api/desk/pieces/{piece_id}/versions/{version_id}{suffix}'
 
 
-def refuse(response):
+def refuse(response, reason=NOT_APPROVED):
     assert response.status_code == 409, response.get_json()
-    assert response.get_json()['error'] == NO_CAMPAIGN_RELEASE
+    assert response.get_json()['error'] == reason
 
 
 def set_release_state(review, **patch):
@@ -174,51 +176,58 @@ def test_move_refuses_other_projects_and_versions_in_the_send_pipeline(client, r
     assert desk_pieces.get_piece(review[0])['campaignId'] == CID
 
 
-def test_approve_now_route_refuses_without_campaign(client, review):
-    refuse(client.post(version_url(review, '/approve'), json={'scheduled_at': None}))
+def test_approve_now_route_releases_a_campaignless_version(client, review):
+    reply = client.post(version_url(review, '/approve'),
+                        json={'scheduled_at': None, 'digest': shown(*review)})
+    assert reply.status_code == 200, reply.get_json()
+    assert reply.get_json()['versions'][0]['state'] == 'approved'
 
 
-def test_approve_schedule_route_refuses_without_campaign(client, review):
-    refuse(client.post(version_url(review, '/approve'), json={'scheduled_at': WHEN}))
+def test_approve_schedule_route_schedules_a_campaignless_version(client, review):
+    reply = client.post(version_url(review, '/approve'),
+                        json={'scheduled_at': WHEN, 'digest': shown(*review)})
+    assert reply.status_code == 200, reply.get_json()
+    assert reply.get_json()['versions'][0]['state'] == 'scheduled'
 
 
-def test_version_reschedule_route_refuses_an_approved_campaignless_version(client, review):
+def test_rescheduling_an_unstamped_campaignless_version_does_not_release_it(client, review):
     set_release_state(review, state='scheduled')
-    refuse(client.patch(version_url(review), json={'scheduled_at': WHEN}))
+    assert client.patch(version_url(review), json={'scheduled_at': WHEN}).status_code == 200
+    assert desk_tick.run_once(datetime.fromisoformat(WHEN))['held'] == [review[1]]
 
 
-def test_tick_holds_campaignless_due_version_before_publish_or_manual_task(client, review, monkeypatch):
+def test_tick_holds_unstamped_campaignless_due_version_before_publish_or_manual_task(client, review, monkeypatch):
     monkeypatch.setattr(desk_publish, 'publish', lambda *a, **k: pytest.fail('publish was called'))
     monkeypatch.setattr(desk_tick, 'manual_task', lambda *a, **k: pytest.fail('manual task was issued'))
     set_release_state(review, state='scheduled')
     result = desk_tick.run_once(datetime.fromisoformat(WHEN))
     assert result['held'] == [review[1]] and not result['errors']
     version = desk_pieces.get_piece(review[0])['versions'][0]
-    assert version['state'] == 'held' and version['failure']['reason'] == NO_CAMPAIGN_RELEASE
+    assert version['state'] == 'held' and version['failure']['reason'] == NOT_APPROVED
 
 
-def test_send_transition_cannot_arm_a_campaignless_version(client, review):
+def test_send_transition_cannot_arm_an_unstamped_campaignless_version(client, review):
     set_release_state(review, state='approved')
-    with pytest.raises(desk_pieces.PieceError, match=NO_CAMPAIGN_RELEASE):
+    with pytest.raises(desk_pieces.PieceError, match=NOT_APPROVED):
         desk_pieces.transition_version(*review, to='sending', expect='approved')
 
 
-def test_api_publisher_refuses_campaignless_piece_before_receipts_or_network(client, review, monkeypatch):
+def test_api_publisher_refuses_unstamped_campaignless_piece_before_receipts_or_network(client, review, monkeypatch):
     monkeypatch.setattr(desk_publish, '_read_store', lambda *a, **k: pytest.fail('publisher ran'))
     item = {'id': review[1], 'platform': 'x', 'body': 'text'}
-    with pytest.raises(desk_publish.PublishError, match=NO_CAMPAIGN_RELEASE):
+    with pytest.raises(desk_publish.PublishError, match=NOT_APPROVED):
         desk_publish.publish({**item, 'campaign_id': None})
-    with pytest.raises(desk_publish.PublishError, match=NO_CAMPAIGN_RELEASE):
+    with pytest.raises(desk_publish.PublishError, match=NOT_APPROVED):
         desk_publish.publish(item, ledger_context={'piece_id': review[0]})
 
 
-def test_manual_posted_route_refuses_campaignless_version(client, review):
+def test_manual_posted_route_refuses_unstamped_campaignless_version(client, review):
     set_release_state(review, state='approved', manual={'text': 'Draft text'})
     refuse(client.post(version_url(review, '/posted'), json={}))
     assert desk.list_ledger() == []
 
 
-def test_ledger_route_refuses_a_campaignless_piece_even_with_campaign_in_request(client, review):
+def test_ledger_route_refuses_an_unapproved_campaignless_piece_even_with_campaign_in_request(client, review):
     campaign(client)
     refuse(client.post('/api/desk/ledger', json={
         'platform': 'blog', 'body': 'Draft text', 'campaign_id': CID, 'piece_id': review[0],
@@ -226,7 +235,7 @@ def test_ledger_route_refuses_a_campaignless_piece_even_with_campaign_in_request
     assert desk.list_ledger() == []
 
 
-def test_assisted_post_route_refuses_before_opening_the_pane(client, review, monkeypatch):
+def test_assisted_post_route_refuses_unstamped_before_opening_the_pane(client, review, monkeypatch):
     from mc import desk_assisted_pane
     monkeypatch.setattr(desk_assisted_pane, 'pane_driver_for', lambda *_: pytest.fail('pane opened'))
     set_release_state(review, state='approved')
@@ -246,7 +255,8 @@ def test_dispatch_tool_refuses_a_piece_detached_during_a_campaign_chat_turn(clie
         with desk_dispatch.tool_session(turn) as token:
             desk_pieces.update_piece(piece_id, {'campaign_id': None})
             refuse(client.post('/api/desk/dispatch-tool', headers={'X-Desk-Turn': token},
-                               json={'agent': 'global:dave', 'task': 'Review the post'}))
+                               json={'agent': 'global:dave', 'task': 'Review the post'}),
+                   NO_CAMPAIGN_HANDOFF)
 
 
 def test_campaign_when_cannot_schedule_a_campaignless_version_in_a_slot(client, review):

@@ -45,7 +45,10 @@
 }
 
 .desk-v1-review-layout { flex: 1 1 auto; min-height: 0; display: flex; gap: 20px; overflow-y: auto; }
-.desk-v1-review-main { flex: 1 1 auto; min-width: 0; display: flex; justify-content: center; }
+/* One column: the post, the exact text under approval and the files, each as wide
+   as the others. As a row they squeeze each other to unreadable strips. */
+.desk-v1-review-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+.desk-v1-review-main > * { flex: 0 0 auto; width: 100%; max-width: 640px; min-width: 0; }
 .desk-v1-review-article, .desk-v1-review-video { max-width: 640px; width: 100%; position: relative; }
 /* Bottom clearance matches the Claydo FAB's fixed footprint (56px + 18px
    gap, app.css .claydo-fab) — app chrome that outlives this ticket and sits

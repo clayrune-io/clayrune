@@ -58,9 +58,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
     return d;
   }
   function current(d) { return mounted?.d === d && mounted.root.isConnected ? mounted.root : null; }
+  // An approved or scheduled post stays editable: saving a change returns it to review.
+  const released = (d) => channels().versions(d.fam).some((v) => ['approved', 'scheduled'].includes(v.state));
   function locked(d) {
-    return !!d.fam?.archivedAt || channels().versions(d.fam).some((v) =>
-      ['approved', 'scheduled'].includes(v.state) || channels().sent(v));
+    return !!d.fam?.archivedAt || channels().versions(d.fam).some((v) => channels().sent(v));
   }
   function nameField(root, d) {
     const host = root.querySelector('[data-composer-name]');
@@ -113,6 +114,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     root.querySelector('[data-composer-reuse]').disabled = d.locked || !!d.busy || !!d.mediaBusy;
     const lockedNote = root.querySelector('[data-composer-text-lock]');
     if (lockedNote) lockedNote.hidden = !d.locked;
+    root.querySelector('[data-composer-text-approved]').hidden = d.locked || !released(d);
     const reviewable = [...d.selected].some((id) => !versions.some((v) => v.channelId === id && channels().sent(v)));
     root.querySelector('[data-composer-review]').disabled = inactive || !reviewable || (!d.text.trim() && !d.fam?.assets?.length);
     const when = root.querySelector('[data-composer-when]');
@@ -139,7 +141,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
         await persist(d, review || clicked);
         if (review && d.fam) return submit(d);
       });
-      d.status = version ? 'Submitted for review' : d.text !== d.saved ? 'Unsaved changes' : store().live() ? 'Saved' : 'Saved in demo only';
+      d.status = version ? 'Submitted for review' : d.text !== d.saved ? 'Unsaved changes'
+        : d.returned ? 'Saved. It is back in To review.' : store().live() ? 'Saved' : 'Saved in demo only';
       if (version && d.campaignId && !d.fromCalendar) {
         window.deskV1Nav('review', { campaignId: d.campaignId, projectId: d.projectId, versionId: version.id });
       }
@@ -211,7 +214,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     fields.push(media.paint);
     window.DeskV1WhatPostReuse.bind(root, d, input, media);
     update(d);
-    window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked);
+    window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked && !released(d));
     if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });
     else if (!d.fam) input.focus({ preventScroll: true });
   }

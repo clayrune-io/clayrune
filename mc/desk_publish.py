@@ -111,7 +111,6 @@ from typing import Any
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
-from mc.desk_piece_campaign import NO_CAMPAIGN_RELEASE
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
@@ -445,8 +444,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     if not item_id:
         raise PublishError("item has no 'id' -- cannot key idempotency")
     campaign_id = item.get('campaign_id')
-    if not campaign_id and ('campaign_id' in item or ledger_context is not None):
-        raise PublishError(NO_CAMPAIGN_RELEASE, code='no_campaign')
+    # A Desk post, with or without a campaign, goes out only while its stored
+    # approval stamp still covers it. Replies and the legacy queue are not ours.
+    from mc.desk_release_stamp import item_refusal
+    unstamped = item_refusal(item, required=ledger_context is not None
+                             or (not campaign_id and 'campaign_id' in item))
+    if unstamped:
+        raise PublishError(unstamped, code='not_approved')
 
     platform = item.get('platform')
     if platform not in ('x', 'linkedin'):

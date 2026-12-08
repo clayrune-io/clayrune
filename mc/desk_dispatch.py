@@ -231,7 +231,7 @@ def register(bp, load_project: Callable) -> None:
                         if piece is None:
                             return jsonify({'error': 'The post is unavailable; send a new message.'}), 404
                         try:
-                            desk_piece_campaign.require_release_campaign(piece)
+                            desk_piece_campaign.require_handoff_campaign(piece)
                         except PieceError as exc:
                             return jsonify({'error': str(exc)}), exc.status
                         if piece.get('campaign_id') != campaign_id:
