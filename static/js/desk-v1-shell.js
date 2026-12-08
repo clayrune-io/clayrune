@@ -19,7 +19,8 @@
     // renamed Home -> Desk so a project page's Back button reads '‹ Desk'
     // (the doc's own worked example) — Home's OWN crumb-title uses the same
     // string when landed on directly, which is also the modal's title bar.
-    home:          { parent: null,      label: 'Desk',          render: () => window.deskV1RenderHome },
+    home:          { parent: null,      label: 'Desk',          render: () => window.deskV1RenderCalendarHome },
+    campaigns:     { parent: 'home',    label: 'Campaign table', render: () => window.deskV1RenderHome },
     // IA1 §5 row IA1 / §1: campaign's real parent becomes the project page
     // once a project entry sits below it on the stack (Home -> project ->
     // campaign); a caller that still pushes campaign straight from Home
@@ -210,7 +211,7 @@
   // R2-2g (Ron 2026-09-30, "two project selectors" on a new campaign page):
   // campaign and deeper routes get Back + title only — the campaign's own
   // Project select (Launch stop) is the only project control there.
-  const _PROJECTS_PICKER_ROUTES = ['home', 'project'];
+  const _PROJECTS_PICKER_ROUTES = ['home', 'campaigns', 'project'];
   function _projectsPickerHTML(route) {
     if (_PROJECTS_PICKER_ROUTES.indexOf(route) === -1) return '';
     return `<button type="button" class="desk-v1-projects-picker" aria-haspopup="menu">Projects: All &#9662;</button>`;

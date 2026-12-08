@@ -44,7 +44,7 @@
     let controls = '';
     if (late) {
       entry.dataset.timePassed = 'true';
-      if (chip) {
+      if (chip && !chip.querySelector('[data-cal-time-passed]')) {
         chip.dataset.timePassed = 'true';
         chip.insertAdjacentHTML('beforeend', '<span class="desk-v1-cal-attn-passed" data-cal-time-passed>⚠ Time passed</span>');
       }
