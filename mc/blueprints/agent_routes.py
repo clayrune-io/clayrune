@@ -7573,7 +7573,7 @@ def _save_agent_log(project_id, log):
 
 
 # Triggers whose sessions the Chats list hides as machine threads
-# (conversation.js `_isNoiseConvoRow` / `_UNATTENDED_TRIGGERS`).
+# (conversation.js `_isNoiseConvoRow` / auto-trigger-mark.js).
 _HUMAN_JOINABLE_TRIGGERS = frozenset({'schedule', 'steward', 'night-review'})
 
 

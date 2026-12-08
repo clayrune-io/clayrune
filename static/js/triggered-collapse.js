@@ -69,7 +69,7 @@ function triggeredInfo(line) {
   if (label === _SCHEDULED_LABEL || sched) {
     const task = sched ? body.slice(sched[0].length) : body;
     const hm = sched && /\b(\d{1,2}:\d{2})\b/.exec(sched[1]);
-    return { kind: 'schedule', icon: '⏰', label: `Scheduled: ${_scheduledTitle(task)}`, time: hm ? hm[1] : '' };
+    return { kind: 'schedule', icon: window.AUTO_TRIGGER_ICON, label: `Scheduled: ${_scheduledTitle(task)}`, time: hm ? hm[1] : '' };
   }
   let m = _FINISHED_RE.exec(body);
   if (m) return { kind: 'dispatch', icon: '↩', label: `${_clip(m[1], 40)} finished: ${m[2]}`, time: '' };
