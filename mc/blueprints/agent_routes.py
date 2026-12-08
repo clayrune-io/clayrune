@@ -6916,6 +6916,8 @@ def _auto_recover_failed_resume(session, *, expected_owner=None):
                         and agent_sessions.get(session.get('session_id')) is not session)
                     or session.get('_resume_recovery_attempted')):
                 return
+            if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
+                raise RuntimeError('The Desk callback could not be revoked. Try again.')
             session['_resume_recovery_attempted'] = True
             session['log_lines'].append(
                 f'[Resume of session {resume_id[:12]} failed — restarting fresh]')
@@ -7891,6 +7893,12 @@ def _revive_requested_callback(notify_session, caller_session_id, spawner):
     return notify_session or (caller_session_id if caller_session_id == spawner else '')
 
 
+def _desk_redirect_revival(project_id, session_id, entry):
+    if not _desk_dispatch_launch.redirect_live(_delivery_store, {
+            **entry, 'project_id': project_id, 'session_id': session_id}):
+        raise _isolated_launch.RevivalRefused('The Desk callback could not be revoked. Try again.')
+
+
 @_with_window_stack
 def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=True, role_context=None,
                            notify_session='', caller_session_id='',
@@ -7933,7 +7941,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     if not entry:
         return None
     revive_spawned_by = _durable_spawner_of_record(entry)
-    requested_callback = _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by)
+    requested_callback = _desk_dispatch_launch.without_desk_callback(
+        _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by))
     turn_owner = 'spawner' if carry_notify or requested_callback else 'human'
     if entry.get('character_ref'):
         from mc.hivemind_worker import revive_roster_worker
@@ -7967,7 +7976,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # ~5256). `_notify_workflow` has no durable field of its own, but a
     # workflow-triggered dispatch's trigger_id IS "{run_id}:{step}"
     # (mc/workflows.py:1006) — reconstruct it the same way for parity.
-    _revive_notify_session = requested_callback or (revive_parent if carry_notify else '')
+    _revive_notify_session = requested_callback or _desk_dispatch_launch.without_desk_callback(
+        revive_parent if carry_notify else '')
     _revive_notify_workflow = None
     if carry_notify and entry.get('trigger_type') == 'workflow':
         _trig = entry.get('trigger_id') or ''
@@ -7982,6 +7992,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # session already runs would fork the transcript.
     if _refuse_duplicate_spawn(project_id, claude_sid, session_id, 'revive'):
         return None
+    _desk_redirect_revival(project_id, session_id, entry)
     # MC-1165 r5: a conversation that owned a worktree revives into it (or a
     # recreation of it), never into the project checkout. See owned_worktree.
     _borrowed_cwd = _resume_cwd.borrowed_log_cwd(entry, pp, claude_sid)
@@ -8559,7 +8570,8 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     entries.sort(key=lambda e: e.get('ts', ''))
     entry = entries[-1]
     revive_spawned_by = _durable_spawner_of_record(entry)
-    requested_callback = _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by)
+    requested_callback = _desk_dispatch_launch.without_desk_callback(
+        _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by))
     turn_owner = 'spawner' if carry_notify or requested_callback else 'human'
     if entry.get('character_ref'):
         from mc.hivemind_worker import revive_roster_worker
@@ -8591,7 +8603,7 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     _char_name = (_character.get('name') or '').strip()
     character_ref = (f'{_char_scope}:{_char_name}'
                      if _char_name and _char_scope in ('project', 'global') else '')
-    _revive_notify_session = requested_callback or (
+    _revive_notify_session = requested_callback or _desk_dispatch_launch.without_desk_callback(
         (entry.get('spawned_by_session_id') or '').strip() if carry_notify else '')
     _revive_notify_workflow = None
     if carry_notify and entry.get('trigger_type') == 'workflow':
@@ -8607,6 +8619,7 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
     _iso_kw = _isolated_resume_kwargs(
         project_id, session_id, p, logged=bool(entry.get('worktree_isolated')),
         who='revive-non-claude', entry=entry)
+    _desk_redirect_revival(project_id, session_id, entry)
     # A mail-continuation scope binds the conversation's trigger provenance;
     # it overrides the log entry's. Merge into ONE dict so the key can never be
     # passed twice (`**revival_metadata()` beside an explicit `trigger_type=`
@@ -8766,6 +8779,7 @@ def _revive_parent_for_delegation(project_id, session_id, message, p, from_sessi
             _iso_kw = _isolated_resume_kwargs(
                 project_id, session_id, p, logged=bool(entry.get('worktree_isolated')),
                 who='revive-delegation', entry=entry)
+            _desk_redirect_revival(project_id, session_id, entry)
             _dispatch_agent_internal(project_id, message, resume_id=native_id,
                                      incognito=False,
                                      reuse_session_id=session_id,
@@ -8778,7 +8792,8 @@ def _revive_parent_for_delegation(project_id, session_id, message, p, from_sessi
                                      source=entry.get('source') or '',
                                      trigger_type=entry.get('trigger_type') or '',
                                      trigger_id=entry.get('trigger_id') or '',
-                                     notify_session=(entry.get('spawned_by_session_id') or '') if carry_notify else '',
+                                     notify_session=_desk_dispatch_launch.without_desk_callback(
+                                         parent_notify if carry_notify else ''),
                                      spawned_by=_durable_spawner_of_record(entry),
                                      notify_workflow=({'run_id': entry['trigger_id'].split(':', 1)[0],
                                                        'step': entry['trigger_id'].split(':', 1)[1]}
@@ -9403,7 +9418,8 @@ def _maybe_notify_spawner(session, summary):
         # A pause is not a finish, but the spawner still has to hear the
         # question (it decides, the child waits). Distinct callback, own
         # dedupe, never touches `_notify_session_sent` -- see mc/question_callback.py.
-        _question_callback.notify_spawner_of_question(session, _delivery_store)
+        if not _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or ''):
+            _question_callback.notify_spawner_of_question(session, _delivery_store)
         return
     notify_sid = (session.get('_notify_session') or '').strip()
     has_spawner = bool(notify_sid) and notify_sid != session.get('session_id')
@@ -9445,6 +9461,8 @@ def _note_background_system_event(session, msg):
     except Exception as e:
         _log(f"[bg-tasks] system event not tracked: {e}")
         return
+    if evt == 'notification':
+        _desk_dispatch_launch.observe_outside_input(_delivery_store, session)
     if (evt == 'notification' and session.get('status') == 'idle'
             and not session.get('waiting_for_question')):
         # MC-946: a shell call the CLI moved to the background on timeout also
@@ -9520,6 +9538,7 @@ def _note_self_started_turn(session):
     completes once)."""
     if not _log_agent_dispatch_pending(session, write_turn_start=False, self_started=True):
         return
+    _desk_dispatch_launch.observe_outside_input(_delivery_store, session)
     _midturn.note_self_started_turn(session)
     background_wake = bool(session.pop(_bg_tasks.RESUME_PENDING_KEY, None))
     # Every automatic wake, not only the INTERIM-latched one below, records
@@ -9575,6 +9594,8 @@ def _release_held_notify_if_expired(session, now):
     started with run_in_background) must not silence the child forever. Past
     `background_wait_max_minutes` the spawner gets an interim report; the
     callback re-arms for the turn the CLI runs if the job does end later."""
+    if _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or ''):
+        return False  # A Desk dispatch never reports interim output.
     cap = state.CONFIG.get('background_wait_max_minutes',
                            _bg_tasks.DEFAULT_WAIT_MAX_MINUTES)
     if not _bg_tasks.wait_expired(session, now, cap):
@@ -9661,7 +9682,8 @@ def _release_held_job_notify_if_expired(session, now):
     completion call still reaches the spawner instead of finding the latch
     set and silently doing nothing — the same failure this whole mechanism
     exists to close, just one step later."""
-    if not session.get(_JOB_DEFERRED_KEY):
+    if (not session.get(_JOB_DEFERRED_KEY)
+            or _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or '')):
         return False
     cap = state.CONFIG.get('background_wait_max_minutes',
                            _agent_jobs.DEFAULT_TIMEOUT_MINUTES)
@@ -9804,6 +9826,8 @@ def _notify_agent_spawner(project_id, notify_sid, child, summary):
     payload = callback_payload(child, summary, event_id)
     if _delivery_store is not None:
         try:
+            if _desk_dispatch_launch.is_desk_sink(notify_sid):
+                return _desk_dispatch_launch.finish(_delivery_store, event_id, project_id, notify_sid, payload)
             # Exact completion source is committed independently first, so a
             # disk/SQLite fault during enqueue cannot be masked by the next
             # turn overwriting the agent-log projection.
@@ -10315,7 +10339,9 @@ def _complete_agent_turn(session):
     """Normal Mode B boundary, also used when a launch ack releases success."""
     if not _limit_resume.finalizing(session):
         _agent_shim_completion.begin(session, 'turn')
-    if not _hold_notify_for_background(session):
+    desk_job = (_desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or '')
+                and _hold_notify_for_agent_jobs(session))
+    if not desk_job and not _hold_notify_for_background(session):
         _maybe_notify_spawner(session, _last_reply_text(session))
     _agent_shim_completion.ack(session, owed=_spawner_notify_owed(session))
     # MC-1174: stop check for a session that owns a plan record (inert otherwise).
@@ -10988,6 +11014,8 @@ def _auto_dispatch_followup_locked(session, message, p, pp, cmd, _sp_path):
                 pass
         return
     try:
+        if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
+            raise RuntimeError('The Desk callback could not be revoked. Try again.')
         _cwd = _session_cwd(session, pp, message)
         cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
     except Exception as e:
@@ -12838,6 +12866,11 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # Global incognito project always forces incognito on, regardless of caller.
     if p.get('_is_incognito_project') or project_id == INCOGNITO_PROJECT_ID:
         incognito = True
+    if (resume_id or reuse_session_id) and not _desk_dispatch_launch.is_desk_sink(notify_session or ''):
+        with get_manager(project_id).lock:
+            _desk_dispatch_launch.redirect_resumed_conversation(
+                _delivery_store, project_id, reuse_session_id, resume_id,
+                agent_sessions, _load_agent_log)
     # A chat that started incognito resumes incognito whatever the caller
     # sent: the durable row/registry decides, not a client-held flag.
     if resume_id and not incognito:
@@ -14209,6 +14242,9 @@ def agent_send(project_id):
         # The handlers honor `_send_already_logged` and skip their own
         # append. fresh_or_revive paths log via their own mechanisms and are
         # not affected.
+        if session and decision in ('queue', 'steer'):
+            if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
+                return jsonify({'error': 'The Desk callback could not be revoked. Try again.'}), 503
         if session and decision == 'queue':
             _mid_turn_send.queue_message(
                 session, message, state.CONFIG.get('user_name') or 'User')
@@ -14943,6 +14979,8 @@ def agent_followup(project_id):
             return jsonify({'error': _allowance_block,
                             'allowance_exhausted': True,
                             'vendor': session_provider}), 409
+        if not _desk_dispatch_launch.redirect_live(_delivery_store, existing):
+            return jsonify({'error': 'The Desk callback could not be revoked. Try again.'}), 503
         if session_provider != 'claude':
             user_label = state.CONFIG.get('user_name') or 'User'
             if not existing.pop('_send_already_logged', False):
@@ -15997,6 +16035,8 @@ def agent_interrupt(project_id, *, _internal=None):
                 return _ret({'error': 'roll superseded'}, 409)
             if not session.get('claude_session_id'):
                 return _ret({'error': 'no claude session id to hand off from'}, 400)
+        if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
+            return _ret({'error': 'The Desk callback could not be revoked. Try again.'}, 503)
 
         # ── Multi-provider interrupt ──────────────────────────────────────
         # Non-Claude runtimes own process replacement and delivery through

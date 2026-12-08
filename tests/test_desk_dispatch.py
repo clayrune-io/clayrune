@@ -357,7 +357,7 @@ def test_guard_and_frozen_mcp_entry(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out)['result']['tools'] == [mcp.SCHEMA]
 
 
-def test_return_survives_thread_trim_question_pause_and_missing_card_after_launch(rig, monkeypatch):
+def test_return_survives_thread_trim_and_missing_card_after_launch(rig, monkeypatch):
     sink = dispatch.SINK_PREFIX + CID
     with dispatch.campaign_turn(CID, rig.project, 'Posy') as turn, dispatch.tool_session(turn) as token:
         monkeypatch.setattr(dispatch, '_append_dispatch', lambda *_: None)
@@ -369,8 +369,8 @@ def test_return_survives_thread_trim_question_pause_and_missing_card_after_launc
         'task': launch['task'], 'trigger_type': launch['trigger_type'],
         'character': {'scope': 'global', 'name': 'dave'}}
     monkeypatch.setattr(ar, '_load_agent_log', lambda *_a, **_kw: [entry])
-    row = {'parent_session_id': sink, 'project_id': 'alpha', 'event_id': 'child-1:turn:1:question:q'}
-    payload = {'child_session_id': 'child-1', 'who': 'Dave', 'status': 'waiting_for_answer', 'summary': 'Which audience?'}
+    row = {'parent_session_id': sink, 'project_id': 'alpha', 'event_id': 'child-1:turn:1'}
+    payload = {'child_session_id': 'child-1', 'who': 'Dave', 'status': 'completed', 'summary': 'Audience reviewed.'}
     with pytest.raises(DeliveryBlocked, match='authorized launch'):
         dispatch.deliver(row, payload)
     assert rig.client.get(URL).json['thread'] == []
@@ -378,8 +378,8 @@ def test_return_survives_thread_trim_question_pause_and_missing_card_after_launc
     assert dispatch.deliver(row, payload)
     saved = rig.client.get(URL).json['thread']
     assert [t['role'] for t in saved] == ['dispatch', 'dispatch_result']
-    assert saved[-1]['text'] == 'Which audience?'
-    assert saved[-1]['dispatch']['status'] == 'waiting_for_answer'
+    assert saved[-1]['text'] == payload['summary']
+    assert saved[-1]['dispatch']['status'] == 'completed'
     # Lost UI history does not lose the durable child identity or event receipt.
     with desk._store_lock:
         store = desk._read_store()
@@ -387,10 +387,6 @@ def test_return_survives_thread_trim_question_pause_and_missing_card_after_launc
         desk._write_store(store)
     assert dispatch.deliver(row, payload)
     assert rig.client.get(URL).json['thread'] == []
-    row['event_id'] = 'child-1:turn:1'
-    payload.update(status='completed', summary='The audience is now clear.')
-    assert dispatch.deliver(row, payload)
-    assert rig.client.get(URL).json['thread'][0]['text'] == payload['summary']
     assert len(rig.launched) == 1
 
 

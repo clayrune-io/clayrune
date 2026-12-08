@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk callback ownership and chat concurrency (B1G)
+
+- The original Desk dispatch can return one result. Redirecting a child before it finishes leaves a fixed notice on its dispatch in the Desk. The child's reply stays in its own chat.
+- A Desk conversation turn blocks overlapping sends for the same project, including after a Desk agent switch.
+- The Desk retries an unavailable caller lookup once before refusing a message it still cannot attribute.
+
 ## [2026-12-07] - Desk conversation review fixes (B1F)
 
 - Desk callbacks require a launch authorized by the Desk dispatch tool. A question or result can recover the card if Desk stopped before saving it.

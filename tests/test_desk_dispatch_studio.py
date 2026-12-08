@@ -326,18 +326,19 @@ def test_result_lands_in_its_own_thread_once_and_never_launches(rig, owner, thre
     assert not dispatch.deliver({'parent_session_id': 'ordinary-parent'}, {})
 
 
-def test_question_then_completion_both_return_with_distinct_receipts(rig):
+def test_only_original_completion_can_return_to_studio(rig):
     tool_dispatch(rig, ARTICLE)
     question = {'parent_session_id': ARTICLE.sink, 'project_id': 'alpha', 'event_id': 'child-1:turn:1:question:q'}
-    assert dispatch.deliver(question, {'child_session_id': 'child-1', 'who': 'Dave',
-                                       'status': 'waiting_for_answer', 'summary': 'Which colour?'})
+    with pytest.raises(DeliveryBlocked, match='only the original dispatch result'):
+        dispatch.deliver(question, {'child_session_id': 'child-1', 'who': 'Dave',
+                                   'status': 'waiting_for_answer', 'summary': 'Which colour?'})
     done = dict(question, event_id='child-1:turn:1')
     assert dispatch.deliver(done, {'child_session_id': 'child-1', 'who': 'Dave',
                                    'status': 'completed', 'summary': 'Used blue.'})
     results = [t for t in article_thread(rig) if t['role'] == 'dispatch_result']
-    assert [r['text'] for r in results] == ['Which colour?', 'Used blue.']
+    assert [r['text'] for r in results] == ['Used blue.']
     receipts = desk._read_store()['studio_articles'][ART]['dispatch_receipts']
-    assert receipts == ['child-1:turn:1:question:q', 'child-1:turn:1']
+    assert receipts == ['child-1:turn:1']
 
 
 def test_missing_launch_card_is_recovered_from_the_launch_record(rig, monkeypatch):

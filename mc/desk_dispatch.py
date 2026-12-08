@@ -260,7 +260,7 @@ def deliver(row: dict, payload: dict) -> bool:
     if not owners.is_desk_sink(sink):
         return False
     from mc import desk
-    from mc.delegation_delivery import DeliveryBlocked
+    from mc.delegation_delivery import DeliveryBlocked, event_id_for_turn
     owner = owners.from_sink(sink)
     if owner is None:
         raise DeliveryBlocked('Desk notification sink is malformed')
@@ -276,6 +276,10 @@ def deliver(row: dict, payload: dict) -> bool:
         child = event_id.split(':turn:', 1)[0]
         if payload.get('child_session_id', child) != child:
             raise DeliveryBlocked('Desk notification child does not match the event')
+        redirected = (event_id == desk_dispatch_launch.redirect_event(child)
+                      and payload.get('status') == desk_dispatch_launch.REDIRECTED)
+        if not redirected and event_id != event_id_for_turn(child, 1):
+            raise DeliveryBlocked('Desk accepts only the original dispatch result')
         stored = sessions.get(child)
         # A storyboard record names no project, so its saved card is the project it launched under.
         known = rec.get('project_id') if owner.project_bound else (stored or {}).get('project_id', row['project_id'])
@@ -290,13 +294,19 @@ def deliver(row: dict, payload: dict) -> bool:
             # The existing route commits its notify-bearing launch row before
             # Popen. Recover the card if we crashed after launch, before saving it.
             entry = desk_dispatch_model.launch_entry(row['project_id'], child)
-            if not entry:
+            if not entry and not redirected:
                 from mc.delegation_delivery import DeliveryDeferred
                 raise DeliveryDeferred('Desk dispatch launch record is not available yet')
-            if not desk_dispatch_launch.owns(entry, row['project_id'], sink):
+            authorized = desk_dispatch_launch.owns(entry, row['project_id'], sink)
+            if not authorized and not (redirected and payload.get('authorized_launch') is True):
                 raise DeliveryBlocked('Desk notification has no authorized launch record')
             origin = f'Origin: {owner.origin_label}, agent '
-            label, _, task = entry['task'].partition('\n\n')
+            # Once the child is continued, its projection may describe the new
+            # prompt. A recovered redirect card never copies that prompt.
+            if redirected:
+                label, task = 'Desk', 'Task sent from the Desk.'
+            else:
+                label, _, task = (payload.get('task') or entry['task']).partition('\n\n')
             character = entry.get('character') or {}
             target = (f"{character.get('scope', 'global')}:{character.get('name', '')}"
                       if isinstance(character, dict) else str(character))
@@ -306,8 +316,12 @@ def deliver(row: dict, payload: dict) -> bool:
             rec.setdefault('dispatch_sessions', {})[child] = dict(card, sink=sink)
             new_turns.append({'id': 'dispatch-' + child, 'role': 'dispatch', 'text': card['task'],
                               'agent': label.removeprefix(origin), 'at': now_iso(), 'dispatch': card})
+        if redirected:
+            rec['dispatch_sessions'][child]['status'] = desk_dispatch_launch.REDIRECTED
         new_turns.append({'id': tid, 'role': 'dispatch_result', 'at': now_iso(),
-                          'agent': payload.get('who') or child, 'text': str(payload.get('summary') or ''),
+                          'agent': 'Desk' if redirected else payload.get('who') or child,
+                          'text': (desk_dispatch_launch.REDIRECT_NOTICE if redirected
+                                   else str(payload.get('summary') or '')),
                           'dispatch': {'session_id': child, 'project_id': row['project_id'],
                                        'status': payload.get('status') or 'finished'}})
         receipts.append(event_id)

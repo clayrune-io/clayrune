@@ -129,10 +129,10 @@ def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> d
         raise PieceError('send only message, place, scope, and agent_ref', 400)
     project = _project(project_id, load_project)
     with desk._store_lock:
-        store = desk._read_store(strict=True)
-        ref, rec = _agent(store, project, body.get('agent_ref'))
         if project_id in _answering:
             raise PieceError('The Desk agent is still answering. Try again when the reply arrives.', 409)
+        store = desk._read_store(strict=True)
+        ref, rec = _agent(store, project, body.get('agent_ref'))
         _answering.add(project_id)
     try:
         return _answer(project, ref, rec, store, body, message)

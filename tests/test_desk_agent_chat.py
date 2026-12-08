@@ -310,6 +310,8 @@ def test_same_project_refuses_overlap_after_agent_switch_and_reopens_after_reply
             desk.upsert_presence('alpha', {'desk_agent': 'global:posy'})
             switched = _send(client, 'Other agent')
             assert switched.status_code == 409 and switched.get_json() == refused.get_json()
+            stale = _send(client, 'Original agent', agent_ref='global:dave')
+            assert stale.status_code == 409 and stale.get_json() == refused.get_json()
             desk.upsert_presence('alpha', {'desk_agent': 'global:dave'})
             # A fresh server loads the same store with a fresh in-memory guard.
             restarted = runpy.run_path(desk_agent_chat.__file__)

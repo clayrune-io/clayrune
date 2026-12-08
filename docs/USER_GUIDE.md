@@ -1960,9 +1960,11 @@ provider cannot enforce the dispatch boundary, or dispatch is off, the planner
 says so and receives no dispatch tool.
 
 A dispatch card shows the agent, task, model, and effort and links to **Open child session**.
-Its result returns to the same chat, including after a reload, without another
-planner call. A child question shows **waiting_for_answer**; open its session to
-answer. Dispatch is available only on a chat turn answering a message
+The original result returns to the same chat, including after a reload. Open
+the child session to see and answer its questions. If you or another session
+sends the child a message before it finishes, its reply stays in the child chat
+and the Desk displays a redirection notice beside its dispatch.
+Dispatch is available only on a chat turn answering a message
 you typed, never from outside replies, listening, scheduled work or content
 generation. Child agents use their normal tools and existing human approval
 gates. If a turn fails after starting a child, check its card and the Floor before

@@ -1233,6 +1233,9 @@ def _scheduled_continue(p, project_id, session_id, task):
                 assert proc is not None
                 from mc.blueprints import agent_routes as ar
                 from mc.delivery_attempt import DeliveryAttempt
+                from mc.desk_dispatch_launch import redirect_live
+                if not redirect_live(ar._delivery_store, existing):
+                    raise RuntimeError('The Desk callback could not be revoked. Try again.')
                 _credits_session.note_turn(existing, task)
                 # Claim before any write can reach the persistent child. The
                 # pending upsert publishes this turn's task and fresh identity.
