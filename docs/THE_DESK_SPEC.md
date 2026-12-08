@@ -180,6 +180,23 @@ Code: `mc/desk.py`, `mc/blueprints/desk_routes.py` (`/api/desk/*`), wired in
 `*.json` under `data/projects/` becomes a malformed project and 500s both
 restart endpoints. Nothing in either module publishes; two tests assert that.
 
+**The store guard (`mc/desk_store_guard.py`).** A failed read never leads to a
+write. Readers still get an empty store; writers get `StoreUnreadable`, which every
+Desk route answers as a 503 `desk_store_unreadable`.
+
+| What the read hit | The file | Writes |
+|---|---|---|
+| Bad JSON or not an object | moved to `desk.json.unreadable-<stamp>` (left in place if the move fails) | refused until a readable `desk.json` is back or `start_empty_store()` |
+| I/O error: locked, permissions, vanished mid-read, `stat` failing | untouched | refused until the next read that succeeds |
+| `stat` says no such file, nothing set aside | none yet (fresh install) | allowed |
+
+Every writer of `desk.json` must read through `desk._read_store` and save the dict
+it got through `desk._write_store`: the refusal rides on both. A read that saves a
+default of its own (voices, platform rules) skips the save when the read failed.
+Test presence with `desk_store_guard.is_present`, not `Path.exists()`, which on
+Python 3.14 answers False for any `OSError`. The other Desk state files are not
+covered by this guard.
+
 **Also built 2026-09-09:**
 
 - **The producers** (`mc/desk_harvest.py`, `008f970`) — git log + shipped backlog

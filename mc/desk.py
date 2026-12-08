@@ -51,7 +51,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 import difflib
 import hashlib
 import json
@@ -296,30 +296,33 @@ def _migrate_store(data: dict) -> dict:
     return data
 
 
+@_guard.tracks_reads
 def _read_store(*, strict: bool = False) -> dict:
     if strict:
         _guard.check_writable(STORE_PATH)
-    if STORE_PATH is None or not STORE_PATH.exists():
+    if STORE_PATH is None:
         return _empty_store()
     try:
+        if not _guard.is_present(STORE_PATH):
+            return _empty_store()
         data = json.loads(STORE_PATH.read_text(encoding='utf-8'))
     except ValueError as e:
         # MC-1187 DK7: keep the bytes and refuse writes until recovery.
         _guard.set_aside(STORE_PATH, f'{type(e).__name__}: {e}')
         if strict:
             _guard.check_writable(STORE_PATH)
-        return _empty_store()
+        return _guard.UnreadStore(_empty_store())
     except Exception as e:
         # An I/O error is not proof the bytes are bad. Leave the file alone.
         _log(f'[desk] store unreadable: {e}')
         if strict:
             raise StoreUnreadable(f'could not read {STORE_PATH.name}', STORE_PATH.name) from e
-        return _empty_store()
+        return _guard.UnreadStore(_empty_store())
     if not isinstance(data, dict):
         _guard.set_aside(STORE_PATH, 'not a JSON object')
         if strict:
             _guard.check_writable(STORE_PATH)
-        return _empty_store()
+        return _guard.UnreadStore(_empty_store())
     data.setdefault('version', STORE_VERSION)
     data.setdefault('voices', {})
     data.setdefault('campaigns', {})
@@ -345,7 +348,7 @@ def _read_store(*, strict: bool = False) -> dict:
 def _write_store(store: dict) -> None:
     if STORE_PATH is None:
         return
-    _guard.check_writable(STORE_PATH)
+    _guard.check_write(STORE_PATH, store)
     STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(STORE_PATH, json.dumps(store, indent=2, ensure_ascii=False))
 
@@ -356,7 +359,7 @@ def start_empty_store() -> None:
     Refuses when a store exists: that would erase it. The set-aside file stays."""
     if STORE_PATH is None:
         return
-    if STORE_PATH.exists():
+    if _guard.is_present(STORE_PATH):
         raise ValueError(f'{STORE_PATH.name} exists; start_empty_store would erase it')
     STORE_PATH.parent.mkdir(parents=True, exist_ok=True)
     _atomic_write_text(STORE_PATH, json.dumps(_empty_store(), indent=2, ensure_ascii=False))
@@ -547,7 +550,7 @@ def compute_bounds_hash(bounds: dict | None) -> str:
     return format(h, 'x').rjust(8, '0')
 
 
-def _parse_dt(s: str) -> datetime:
+def _parse_dt(s: Any) -> datetime:      # untrusted: callers catch a non-string
     return datetime.fromisoformat(s.replace('Z', '+00:00'))
 
 
@@ -825,7 +828,7 @@ def _voices_in_scope(project_id: str | None) -> dict[str, dict]:
         # so persist whenever the flag was not already on disk.
         had_flag = store.get('voices_seeded')
         _seed_voices(store)
-        if not had_flag:
+        if not had_flag and not isinstance(store, _guard.UnreadStore):
             _write_store(store)
         return {name: v for name, v in sorted(store['voices'].items())
                 if (v.get('scope') or VOICE_SCOPE_GLOBAL) in (VOICE_SCOPE_GLOBAL, project_id)}
@@ -1032,7 +1035,7 @@ def _store_with_platforms_seeded() -> dict:
     store = _read_store()
     had_flag = store.get('platforms_seeded')
     _seed_platform_rules(store)
-    if not had_flag:
+    if not had_flag and not isinstance(store, _guard.UnreadStore):
         _write_store(store)
     return store
 

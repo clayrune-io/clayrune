@@ -25,6 +25,10 @@
 - The Desk conversation asks you to retry if it cannot confirm the sender or the selected agent is still answering. Campaign suggestions remain available from any campaign-backed Desk surface.
 - Suggestion requests with an invalid body shape return before opening the Desk store.
 
+## [2026-12-07] - The Desk never saves after a failed read
+
+- If the Desk's saved data could not be read for a moment (file locked, permissions, a disk error), the next save could replace all of it, campaigns, posts and accounts included, with an almost empty file. Opening the voice or platform lists could do that with no save of your own. That save is now refused, the file is left as it was, and the Desk shows its existing "saved data could not be read" message. Trying again works once the file can be read.
+
 ## [2026-12-07] - Desk conversations by project and agent (B1)
 
 - Added the server conversation for the Desk agent bar. Each hired agent keeps a thread per project, with the surface, campaign, and piece recorded on each turn. Campaign-backed turns use the existing suggestions and dispatch rules.
