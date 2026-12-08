@@ -132,9 +132,10 @@ def test_patch_piece_allowlist_and_validation(env):
     out = r.get_json()
     assert r.status_code == 200 and out['title'] == 'New' and out['wordCount'] == 12
     assert out['source'] == {'kind': 'existing', 'ref': 'x'} and out['draft'] == {'status': 'in_review'}
-    for bad in ({'kind': 'video'}, {'campaign_id': 'x'}, {'id': 'y'}, {'title': ''},
+    for bad in ({'kind': 'video'}, {'project_id': 'x'}, {'campaign_id': []}, {'id': 'y'}, {'title': ''},
                 {'word_count': -1}, {'draft_status': 'sent'}):
         assert client.patch(f"/api/desk/pieces/{p['id']}", json=bad).status_code == 400, bad
+    assert client.patch(f"/api/desk/pieces/{p['id']}", json={'campaign_id': 'x'}).status_code == 404
     assert client.patch('/api/desk/pieces/none', json={'title': 'x'}).status_code == 404
 
 
