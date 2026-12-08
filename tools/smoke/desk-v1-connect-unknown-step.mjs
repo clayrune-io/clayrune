@@ -218,7 +218,9 @@ async function run(browser, width, height) {
   check(await page.locator('[data-ref-alt]').count()===0 && !(await page.locator('[data-ref-detect]').isDisabled()),'source edit clears stale suggestions, ignores pending answer and permits another detection');
   await page.click('[data-cfw-details] > summary'); await page.selectOption('[data-ref-select="kind"]','api_spec');
   await page.fill('[data-ref-field="source"]','https://api.plausible.io/spec');
-  await page.click('[data-cfw-details] > summary'); await page.fill('[data-ref-spec-slot] textarea','{"openapi":"3.0.0","paths":{}}');
+  const details = page.locator('[data-cfw-details]');
+  if (!await details.evaluate((node) => node.open)) await details.locator('summary').click();
+  await page.fill('[data-ref-spec-slot] textarea','{"openapi":"3.0.0","paths":{}}');
   srv.detectMode='incomplete'; await page.click('[data-ref-detect]'); await page.waitForSelector('[data-ref-detect-status="incomplete"]');
   check(logOf(srv,/\/detect$/).at(-1).body.text.includes('openapi'),'OpenAPI document is sent only to explicit detection');
   await page.click('[data-ref-alt]'); await page.waitForSelector('[data-ref-field="address"]');
