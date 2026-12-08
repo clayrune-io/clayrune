@@ -88,6 +88,7 @@ async function newPage(browser, { srv, width, height }) {
     const J = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
     if (path === '/static/js/desk-v1-connect-summary-step.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: '' });   // its Review and Result would shadow this smoke's fixture screens
+    if (path === '/static/js/browser-accounts.js') return route.fulfill({ status: 200, contentType: 'text/javascript', body: '' });   // the dashboard's own timer (4 s after load, then every 30 s) reads /api/secrets/browser-accounts; on a slow run it landed inside the log this smoke checks
     if (STATIC[path]) return route.fulfill({ status: 200, contentType: STATIC[path][0], body: STATIC[path][1] });
     if (path === '/api/projects') return J(srv.fx.projects.map((p) => ({
       id: p.id, name: p.name, status: 'active', domain: 'general', emoji: '🧪', description: '', summary: '', current_task: 'Idle',
