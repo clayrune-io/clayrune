@@ -60,12 +60,14 @@ from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
 from mc import desk_campaign_engine as _campaign_engine
 from mc.desk_agent_choice import desk_agent_ref as _desk_agent_ref
+from mc.desk_agent_choice import drafting_agent_ref as _drafting_agent_ref
 from mc import desk_storyboard as _storyboard
 from mc import desk_tick as _tick
 from mc import desk_voice_seed as _seed
 from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.blueprints import desk_post_delete_routes
 from mc.blueprints import desk_campaign_restore_routes
+from mc.blueprints import desk_autopilot_routes
 from mc.blueprints import desk_piece_duplicate_routes
 from mc.core import _log
 from mc.unattended import is_unattended_caller
@@ -73,6 +75,7 @@ from mc.unattended import is_unattended_caller
 bp = Blueprint('desk_routes', __name__)
 bp.register_blueprint(desk_post_delete_routes.bp)
 bp.register_blueprint(desk_campaign_restore_routes.bp)
+bp.register_blueprint(desk_autopilot_routes.bp)
 bp.register_blueprint(desk_piece_duplicate_routes.bp)
 
 # -- wired by server.py (see wire()) ------------------------------------------
@@ -203,7 +206,8 @@ def patch_presence(project_id):
     fields = {k: v for k, v in d.items() if k != 'state'}
     if fields:
         _desk.upsert_presence(project_id, fields, project=project)
-    result = _desk.set_project_state(project_id, d['state'])
+    result = _desk.set_project_state(project_id, d['state'],
+                                     forbid_release_resume=d['state'] == 'active' and not _persons_save(d, 'state'))
     return jsonify(dict(presence_materials(project, result['presence']), cascade={
         'campaigns': result['campaigns'], 'changed': result['changed'],
         'held': result['held']}))
@@ -549,7 +553,9 @@ def update_campaign(campaign_id):
         return refused
     try:
         camp = _desk.update_campaign(campaign_id, patch,
-                                     forbid_start=v1, forbid_resume=is_unattended_caller())
+                                     forbid_start=v1, forbid_resume=is_unattended_caller(),
+                                     forbid_release_resume=patch.get('state') in ('draft', 'proposed', 'running')
+                                     and not _persons_save(patch, 'state'))
     except _withdrawal.ResumeRefused as e:      # MC-1187 DK1; a ValueError, so first
         return jsonify({'error': str(e)}), 403
     except ValueError as e:
@@ -673,7 +679,7 @@ def suggest_for_campaign(campaign_id):
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
         return jsonify({'error': 'pick a project for this campaign first: the agent works inside one'}), 409
-    agent_ref = _desk_agent_ref(project, camp)
+    agent_ref = _drafting_agent_ref(project, camp)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(camp, project, agent_ref)
@@ -1785,7 +1791,7 @@ def draft():
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
         return jsonify({'error': f'project {pid!r} not found'}), 404
-    agent_ref = _desk_agent_ref(project, campaign)
+    agent_ref = _drafting_agent_ref(project, campaign)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(campaign, project, agent_ref)
@@ -2022,7 +2028,7 @@ def _prepare_proposal_dispatch(prop):
 
     camp = next((c for c in _desk.list_campaigns()
                  if c['id'] == prop.get('campaign_id')), None)
-    agent_ref = _desk_agent_ref(project, camp)
+    agent_ref = _drafting_agent_ref(project, camp)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(camp, project, agent_ref)

@@ -230,7 +230,7 @@ def test_pause_cascades_and_resume_restores(client):
     ws = client.get('/api/desk/workspace').get_json()
     assert {p['id']: p['state'] for p in ws['projects']}['alpha'] == 'paused'
 
-    r = client.patch('/api/desk/presence/alpha', json={'state': 'active'})
+    r = client.patch('/api/desk/presence/alpha', json={'state': 'active'}, headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 200 and r.get_json()['cascade']['held'] == []
     assert _states() == {'a-run': 'running', 'a-prop': 'proposed', 'a-draft': 'draft',
                          'a-done': 'done', 'a-held': 'paused', 'b-run': 'running'}

@@ -111,6 +111,7 @@ from typing import Any
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
+from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
@@ -424,7 +425,7 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
 
 def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             project_id: str | None = None, unattended: bool = False,
-            ledger_context: dict | None = None) -> dict[str, Any]:
+            ledger_context: dict | None = None, now=None) -> dict[str, Any]:
     """POST one queue item to X and return its receipt.
 
     `item` is a `social_queue` row (`mc.blueprints.project_routes`): only
@@ -444,14 +445,6 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     if not item_id:
         raise PublishError("item has no 'id' -- cannot key idempotency")
     campaign_id = item.get('campaign_id')
-    # A Desk post, with or without a campaign, goes out only while its stored
-    # approval stamp still covers it. Replies and the legacy queue are not ours.
-    from mc.desk_release_stamp import item_refusal
-    unstamped = item_refusal(item, required=ledger_context is not None
-                             or (not campaign_id and 'campaign_id' in item))
-    if unstamped:
-        raise PublishError(unstamped, code='not_approved')
-
     platform = item.get('platform')
     if platform not in ('x', 'linkedin'):
         raise PublishError(
@@ -473,17 +466,43 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 'Company Page admin URL): set it on the account before publishing')
 
     with _lock:
+        from mc.desk_release_stamp import NOT_APPROVED, item_binding, stamp_refusal
+        store, piece, version, mismatch = item_binding(item)
+        if piece is not None and version is not None and not piece.get('campaign_id'):
+            # Campaignless posts keep C12's stamp check before receipt access.
+            if unstamped := stamp_refusal(piece, version, store.get('accounts') or {}):
+                raise PublishError(unstamped, code='not_approved')
+        if mismatch:
+            raise PublishError(mismatch, code='not_approved')
+        if piece is None and (ledger_context is not None or (not campaign_id and 'campaign_id' in item)):
+            raise PublishError(NOT_APPROVED, code='not_approved')
         existing = _read_store(strict=True)['receipts'].get(item_id)
         if existing is not None:
             return existing
 
-        # A Desk item names its campaign. The campaign must be running and its
-        # CURRENT bounds must still sit inside what a human approved (Start /
-        # Approve / Renew wrote that snapshot; a PATCH cannot). Checked after the
-        # receipt lookup, which is a fact about a post that already went out, and
-        # before any credential or network use. The legacy queue and engagement
-        # replies omit the campaign field and the piece ledger context entirely.
-        if campaign_id:
+        budget_campaign = campaign_id
+        if piece is not None and version is not None:
+            from datetime import datetime, timezone
+            account = (store.get('accounts') or {}).get(version.get('account_id'))
+            camp = (store.get('campaigns') or {}).get(campaign_id)
+            if (not account or platform != account.get('platform') or account.get('capability') in ('manual', 'assisted')
+                    or (platform == 'linkedin' and organization_id != str(account.get('organization_id') or ''))
+                    or 'in_reply_to' in item):
+                raise PublishError('this publisher route does not match the stored account', code='not_approved')
+            decision = _autopilot.decide(store, piece, version, camp, account,
+                                         now or datetime.now(timezone.utc), attended=not unattended,
+                                         sending=ledger_context is not None)
+            if decision.reason:
+                raise PublishError(decision.reason, code=getattr(decision.reason, 'code', 'not_approved'))
+            if decision.autopilot and (ledger_context is None or version.get('state') != 'sending'):
+                raise PublishError('the Autopilot tick has not started this send', code='not_approved')
+            ledger_context = _post_ledger.fields(piece, version, camp, account)
+            if decision.autopilot:
+                ledger_context['autopilot'] = decision.autopilot
+            elif not _autopilot.grant(camp):
+                budget_campaign = None       # an individually approved post uses no campaign grant
+        elif campaign_id:
+            # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
             if blockers:
                 raise PublishError(
@@ -507,7 +526,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         # Reserve before sending. A confirmed campaign post transfers the
         # reservation to its receipt until the tick settles it in the ledger.
         try:
-            held = _spend.reserve(campaign_id, _spend.post_cost(platform, body), what=f'posting to {platform}')
+            held = _spend.reserve(budget_campaign, _spend.post_cost(platform, body), what=f'posting to {platform}')
         except _spend.SpendRefused as e:
             raise PublishError(str(e)) from e
         try:

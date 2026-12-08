@@ -135,6 +135,18 @@ def campaign_budget(campaign_id: str) -> dict:
             'source': b.get('source', 'none')}
 
 
+def post_budget_refusal(camp: dict | None, budget: dict, amount: float, *, what: str,
+                        campaign_id: str = '') -> str | None:
+    name = _name(camp, campaign_id)
+    if budget['source'] == 'none':
+        return (f'the campaign {name} has no budget, so it cannot make paid calls '
+                f'({what} costs ${amount:.3f}): set a budget in its brief')
+    if amount > budget['remaining'] + 1e-9:
+        return (f"{what} costs ${amount:.3f} but the campaign {name} has "
+                f"${budget['remaining']:.3f} left of its ${budget['amount']:.2f} budget: raise it in the campaign's brief")
+    return None
+
+
 def reserve(campaign_id: str | None, amount: float, *, what: str) -> Reservation | None:
     """Hold `amount` of the campaign's remaining budget for one paid call.
     Returns None for a free call or one with no campaign to charge. Raises
@@ -145,14 +157,8 @@ def reserve(campaign_id: str | None, amount: float, *, what: str) -> Reservation
     with _lock:
         b = campaign_budget(campaign_id)
         camp = _campaign(campaign_id)
-        if b['source'] == 'none':
-            raise SpendRefused(
-                f"the campaign {_name(camp, campaign_id)} has no budget, so it cannot make paid calls "
-                f"({what} costs ${amount:.3f}): set a budget in its brief")
-        if amount > b['remaining'] + 1e-9:
-            raise SpendRefused(
-                f"{what} costs ${amount:.3f} but the campaign {_name(camp, campaign_id)} has "
-                f"${b['remaining']:.3f} left of its ${b['amount']:.2f} budget: raise it in the campaign's brief")
+        if reason := post_budget_refusal(camp, b, amount, what=what, campaign_id=campaign_id):
+            raise SpendRefused(reason)
         res = Reservation(uuid.uuid4().hex, campaign_id, float(amount), what)
         _reservations[res.id] = res
         return res

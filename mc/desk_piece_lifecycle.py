@@ -6,7 +6,7 @@ import uuid
 import json
 import time
 
-from mc import desk, desk_pieces as pieces, desk_withdrawal
+from mc import desk, desk_autopilot, desk_pieces as pieces, desk_withdrawal
 from mc.core import now_iso, _log
 
 
@@ -29,6 +29,7 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
                         version.update(original)
                         # Archiving withdrew the post; undo must not re-arm it (MC-1187 DK1).
                         desk_withdrawal.withdraw_version(version)
+                        desk_autopilot.require_review(version)
                 piece.pop('archive', None)
             else:
                 versions = piece.get('versions') or []
@@ -78,6 +79,8 @@ def restore_deleted_locked(store: dict, manifest: dict) -> dict:
     for version in piece.get('versions') or []:
         if version.get('state') in pieces.APPROVED_STATES:
             pieces._set_version_state(version, 'needs_review')
+        if version.get('state') in desk_autopilot.WAITING:
+            desk_autopilot.require_review(version)
     if piece.get('archive'):
         for version in piece['archive']['versions'].values():
             if version.get('state') in pieces.APPROVED_STATES:

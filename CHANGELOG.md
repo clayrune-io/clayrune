@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Desk campaign labels and Autopilot server
+
+- You can approve a post on its own, including a post on a campaign label you just created. Pausing, ending, archiving or deleting the campaign still holds its posts.
+- Campaign Autopilot starts off. The server supports a 14-day preview and a separate human activation. The campaign drawer controls follow in the UI update.
+
 ## [2026-12-08] - Move an approved post to another day, and reuse a published one
 
 - You can move an approved post to any future time, on any day, and it stays approved. Drag it in **Week** or **Month**, use **Move it**, or use **Date and time**. The confirmation says **Still approved**.

@@ -204,9 +204,11 @@ campaign filters** restores the previous selection. Account filters remain
 independent.
 
 Brief and Goal show a reading with an inline editor. Campaign account
-selection, voices, limits, approval, term renewal and lifecycle use their
-existing write paths. Approval still gates publishing. **Log** shows the
-campaign's recorded events.
+selection, voices, limits, term renewal and lifecycle use their existing write
+paths. Posts default to per-post review, including on new labels.
+The Autopilot drawer and review marks use the server contract. **Log** shows
+campaign events, including who activated the grant for an Autopilot send and
+when. [Desk Autopilot contract](DESK_AUTOPILOT_CONTRACT.md)
 
 Calendar Home owns suggestions and reservations across Week, Month and List.
 Dated suggestions appear on the proposed day and undated suggestions appear in

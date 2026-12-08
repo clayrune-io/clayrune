@@ -107,6 +107,8 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None, without_camp
         if only is not None:
             post['copied_from'] = {'piece_id': piece_id, 'version_id': version_id}
             if versions:
+                from mc.desk_autopilot import require_review
+                require_review(versions[0])
                 versions[0]['scheduled_at'] = scheduled_at
             if planned_at:
                 post['planned_at'] = planned_at
