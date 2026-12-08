@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk post data supports an optional campaign (C10)
+
+- The Desk API can save a post directly to a project. It can be dated and sent to review. Publishing it requires a campaign until the per-post review queue is available.
+- Assigning or removing a campaign withdraws the post's version approval and clears any manual publishing task.
+
 ## [2026-12-07] - Open Desk agent chat from any screen (B3)
 
 - **Ask** opens the selected Desk agent's conversation in a window above the persistent bar. The two boxes share a draft and thread. Change agents from either place.

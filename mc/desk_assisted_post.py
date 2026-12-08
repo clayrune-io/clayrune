@@ -25,6 +25,7 @@ from typing import Callable, Protocol
 from urllib.parse import urlparse
 
 from mc import desk as _desk
+from mc.desk_piece_campaign import NO_CAMPAIGN_RELEASE
 from mc import desk_assisted_instagram as _instagram
 from mc import desk_assisted_youtube as _youtube
 from mc import desk_pieces as _pieces
@@ -111,6 +112,8 @@ def approved_post(piece_id: str, version_id: str) -> dict:
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if not ver:
         raise AssistedError('version not found', 'not_found', 404)
+    if not piece.get('campaign_id'):
+        raise AssistedError(NO_CAMPAIGN_RELEASE, 'no_campaign', 409)
     if ver.get('state') not in _pieces.APPROVED_STATES:
         raise AssistedError(f"this version is {ver.get('state')}: only an approved version can be "
                             'opened for posting', 'not_approved')

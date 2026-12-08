@@ -270,6 +270,24 @@ approved:{at,by}|null, receipt:{post_id, permalink, posted_at}|null, failure|nul
   `data/uploads/desk/`, the `/api/serve-image` allowlist).
 - Failed-post retry is NOT a separate route: M19 on a `failed` version re-approves it (a human click).
 
+#### C10 piece ownership
+
+A piece belongs to a project and can carry an optional campaign label. To create
+one without a campaign, send `project_id` and omit `campaign_id` or send it as
+`null` to `POST /api/desk/pieces`. For a campaign piece, creation still derives
+the project from its campaign. The workspace returns both as `projectId` and
+`campaignId` on each piece. Unnamed pieces use serials per kind within the
+campaign, or within the project's campaignless bucket.
+
+`PATCH /api/desk/pieces/<id>` accepts a same-project `campaign_id` or `null`.
+Changing the label withdraws version approval, manual posting tasks and campaign
+slots. Draft dates stay available for review. Once a version has entered the
+send pipeline, its campaign is fixed to preserve its history.
+
+Campaignless pieces can be edited, dated and sent to review. The current
+campaign-based release gate refuses approval, scheduling for release and
+posting until the per-post review queue supplies its own release gate.
+
 ### 2.E Materials
 - **M22 `GET /api/desk/materials`** → `{library:{video[],image[]}, articles[], online:{video[],image[]},
   recent[]}`. Sources: `data/uploads/desk/`, the project's screenshots, existing published articles.

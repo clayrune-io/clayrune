@@ -1,7 +1,8 @@
 """Serial default names for unnamed Desk pieces (Ron, 2026-10-31).
 
 A piece the user never named is called `Video1`, `Video2`, `Post1`, ... (kind
-capitalised, no space, the number counting up within ONE campaign and ONE kind),
+capitalised, no space, the number counting up within one campaign and kind, or
+within one project and kind for pieces without a campaign),
 not "New video": a card with that title reads as the New video command rather than
 as a piece that exists. The server owns the name (`desk_pieces.create_piece`), so
 every client shows the same one.
@@ -43,12 +44,14 @@ def is_placeholder(title, kind: str) -> bool:
     return bool(m) and m.group(1).lower() in (str(kind or '').lower(), 'piece')
 
 
-def next_serial(pieces: dict, campaign_id, kind: str) -> str:
-    """`<Kind><n>` with n one above the highest serial of `kind` in `campaign_id`."""
+def next_serial(pieces: dict, campaign_id, kind: str, *, project_id=None) -> str:
+    """One above the highest serial of this kind in the campaign or project bucket."""
     pat = _serial_re(kind)
     top = 0
     for p in pieces.values():
         if p.get('campaign_id') != campaign_id or p.get('kind') != kind:
+            continue
+        if campaign_id is None and p.get('project_id') != project_id:
             continue
         for name in (p.get('title'), p.get('default_title')):
             m = pat.match(str(name or '').strip())
@@ -70,7 +73,7 @@ def backfill(store: dict) -> int:
     todo = sorted((p for p in pieces.values() if is_placeholder(p.get('title'), p.get('kind'))),
                   key=lambda p: (p.get('created_at') or '', p.get('id') or ''))
     for p in todo:
-        name = next_serial(pieces, p.get('campaign_id'), p.get('kind'))
+        name = next_serial(pieces, p.get('campaign_id'), p.get('kind'), project_id=p.get('project_id'))
         p['title'] = name
         p['default_title'] = name
     return len(todo)

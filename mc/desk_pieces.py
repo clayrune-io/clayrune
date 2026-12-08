@@ -373,8 +373,9 @@ def get_stored_piece(piece_id: str) -> dict:
     return _find(store, piece_id)
 
 
-def create_piece(campaign_id: str, kind: str, title: str = '', *, piece_id: str | None = None,
-                 body=None, word_count=None, source=None, claims=None) -> dict:
+def create_piece(campaign_id: str | None, kind: str, title: str = '', *,
+                 project_id: str | None = None, piece_id: str | None = None,
+                 body=None, word_count=None, source=None, claims=None, load_project=None) -> dict:
     if kind not in PIECE_KINDS:
         raise PieceError(f'kind must be one of {", ".join(PIECE_KINDS)}')
     if piece_id is not None and not (isinstance(piece_id, str) and _CLIENT_ID.match(piece_id)):
@@ -386,7 +387,8 @@ def create_piece(campaign_id: str, kind: str, title: str = '', *, piece_id: str 
     claims = _clean_claims(claims)
     with _desk._store_lock:
         store = _desk._read_store()
-        camp = _campaign_of(store, campaign_id)
+        from mc import desk_piece_campaign
+        project_id = desk_piece_campaign.project_for_create(store, campaign_id, project_id, load_project)
         pieces = _pieces(store)
         if piece_id is not None and piece_id in pieces:
             raise PieceError('a piece with that id already exists', 409)
@@ -395,10 +397,10 @@ def create_piece(campaign_id: str, kind: str, title: str = '', *, piece_id: str 
         # mc/desk_piece_names.py). The old client placeholder `New <kind>` counts as unnamed.
         serial = None
         if _names.is_placeholder(title, kind):
-            serial = title = _names.next_serial(pieces, campaign_id, kind)
+            serial = title = _names.next_serial(pieces, campaign_id, kind, project_id=project_id)
         piece = {
             'id': piece_id or _desk._new_id('piece'), 'campaign_id': campaign_id,
-            'project_id': camp.get('project_id'), 'kind': kind, 'title': title,
+            'project_id': project_id, 'kind': kind, 'title': title,
             'body': body, 'word_count': word_count, 'source': source,
             'assets': [], 'claims': claims, 'versions': [], 'draft_status': None,
             'created_at': now, 'updated_at': now,
@@ -410,7 +412,7 @@ def create_piece(campaign_id: str, kind: str, title: str = '', *, piece_id: str 
         return v1_piece(piece)
 
 
-_PIECE_PATCHABLE = ('title', 'body', 'word_count', 'source', 'claims', 'draft_status')
+_PIECE_PATCHABLE = ('title', 'body', 'word_count', 'source', 'claims', 'draft_status', 'campaign_id')
 _DRAFT_STATUSES = ('drafting', 'in_review')
 
 
@@ -439,6 +441,9 @@ def update_piece(piece_id: str, patch: dict) -> dict:
     with _desk._store_lock:
         store = _desk._read_store()
         piece = _writable(store, piece_id)
+        if 'campaign_id' in patch:
+            from mc import desk_piece_campaign
+            desk_piece_campaign.move(store, piece, patch['campaign_id'])
         if ('body' in clean or 'claims' in clean) and any(
                 v.get('state') in APPROVED_STATES + SENT_STATES for v in piece.get('versions') or []):
             raise PieceError('a version of this piece is already approved or sent; '
@@ -587,6 +592,8 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
                 raise PieceError(f'this version is {cur}: send it back to review before changing '
                                  f'its {", ".join(locked)}', 409)
             if 'scheduled_at' in patch:                 # MC-1187 DK2: mc/desk_schedule_rule.py
+                from mc.desk_piece_campaign import require_release_campaign
+                require_release_campaign(piece)
                 _schedule_rule.check_time_change(ver.get('scheduled_at'), clean['scheduled_at'],
                                                  human=human, error=PieceError)
         if 'account_id' in patch:
@@ -709,6 +716,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
+        from mc.desk_piece_campaign import require_release_campaign
+        require_release_campaign(piece)
         cur = ver.get('state')
         if cur not in APPROVABLE_FROM:
             raise PieceError(f'this version is {cur}: only a version that needs review, is held, or failed '
@@ -761,6 +770,9 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
         ver = _find_version(piece, version_id)
         if ver.get('state') not in legal:
             return None
+        if to in ('sending', 'approved'):
+            from mc.desk_piece_campaign import require_release_campaign
+            require_release_campaign(piece)
         ver['state'] = to
         ver.update(fields)
         if to == 'held':

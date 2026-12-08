@@ -61,7 +61,8 @@ def trash(piece_id: str) -> dict:
 def restore_deleted_locked(store: dict, manifest: dict) -> dict:
     """Called by the EXISTING Studio token restore, with Desk lock held."""
     piece = deepcopy(manifest['piece'])
-    pieces._campaign_of(store, piece['campaign_id'])
+    if piece.get('campaign_id') is not None:
+        pieces._campaign_of(store, piece['campaign_id'])
     if piece['id'] in pieces._pieces(store):
         raise pieces.PieceError('a piece with that id exists; the deleted one was not restored', 409)
     # Deletion withdraws approval. Undo must never grant a new human approval.
@@ -109,7 +110,7 @@ def trash_references() -> dict:
                 paths.append((scene.get('picture') or {}).get('path'))
             for path in paths:
                 if path:
-                    out[path] = {'piece_id': piece['id'], 'campaign_id': piece['campaign_id'],
+                    out[path] = {'piece_id': piece['id'], 'campaign_id': piece.get('campaign_id'),
                                  'campaign_title': 'a deleted post that can still be restored'}
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         _log(f'[desk] deleted-post media reference check failed: {exc}', flush=True)

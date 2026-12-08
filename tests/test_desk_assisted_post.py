@@ -149,7 +149,8 @@ def _store(assets, *, platform='instagram', state='approved', body=BODY, approve
                         if stamp else None)}
     s = _desk._read_store()
     s['accounts'] = {'acc-ig': {'id': 'acc-ig', 'platform': platform, 'browser_profile': 'main'}}
-    s['pieces'] = {'p1': {'id': 'p1', 'kind': 'post', 'body': '', 'assets': assets, 'versions': [ver]}}
+    s['pieces'] = {'p1': {'id': 'p1', 'campaign_id': 'camp-ig', 'kind': 'post', 'body': '',
+                         'assets': assets, 'versions': [ver]}}
     _desk._write_store(s)
 
 

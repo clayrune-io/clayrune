@@ -111,6 +111,7 @@ from typing import Any
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
+from mc.desk_piece_campaign import NO_CAMPAIGN_RELEASE
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
@@ -443,6 +444,9 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     item_id = item.get('id')
     if not item_id:
         raise PublishError("item has no 'id' -- cannot key idempotency")
+    campaign_id = item.get('campaign_id')
+    if not campaign_id and ('campaign_id' in item or ledger_context is not None):
+        raise PublishError(NO_CAMPAIGN_RELEASE, code='no_campaign')
 
     platform = item.get('platform')
     if platform not in ('x', 'linkedin'):
@@ -473,9 +477,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         # CURRENT bounds must still sit inside what a human approved (Start /
         # Approve / Renew wrote that snapshot; a PATCH cannot). Checked after the
         # receipt lookup, which is a fact about a post that already went out, and
-        # before any credential or network use. An item with no campaign_id (the
-        # legacy queue) is not a campaign post and is not gated here.
-        campaign_id = item.get('campaign_id')
+        # before any credential or network use. The legacy queue and engagement
+        # replies omit the campaign field and the piece ledger context entirely.
         if campaign_id:
             blockers = _desk.publish_blockers(campaign_id)
             if blockers:
