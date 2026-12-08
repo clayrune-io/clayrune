@@ -8,6 +8,10 @@ text and no sender (measured on 2.1.337). So the child refuses peer input in the
 CLI itself, with `crossSessionInbound: "refuse"` in the `--settings` file Popen
 receives. This stops it RECEIVING; it can still send.
 
+`--channels` and `--remote-control` (settings `agent_channels` and
+`agent_remote_control`) are two more ways in that no Clayrune route sees, so a
+Desk child is started without them, whatever those settings say.
+
 Every Claude spawn site reaches this through `launch_marker.launch_cmd`, so a
 respawn, rollover or revival keeps the refusal.
 """
@@ -55,10 +59,30 @@ def _write(settings: Dict[str, Any]) -> Path:
     return path
 
 
+def _without_remote_input(cmd: List[str]) -> List[str]:
+    """`cmd` without the flags `ClaudeRuntime.build_command` emits as
+    `--channels <value>` and a bare `--remote-control`. The CLI reads a following
+    non-flag as the latter's optional [name], so that goes with it."""
+    out: List[str] = []
+    i = 0
+    while i < len(cmd):
+        flag, equals, _ = cmd[i].partition('=')
+        if flag == '--channels':
+            i += 1 if equals else 2
+        elif flag == '--remote-control':
+            i += 1
+            if not equals and i < len(cmd) and not cmd[i].startswith('-'):
+                i += 1
+        else:
+            out.append(cmd[i])
+            i += 1
+    return out
+
+
 def launch_cmd(cmd: List[str], session: Optional[Mapping[str, Any]]) -> List[str]:
     """`cmd` itself for every session the Desk did not launch. For a Desk child,
-    a copy whose settings refuse peer messages; raises rather than start one
-    that can be reached."""
+    a copy without channels or Remote Control whose settings refuse peer
+    messages; raises rather than start one that can be reached."""
     if not session or not is_desk_child(session):
         return cmd
     found = _cli.version_tuple(_cli.installed_version(cmd[0]))
@@ -67,7 +91,7 @@ def launch_cmd(cmd: List[str], session: Optional[Mapping[str, Any]]) -> List[str
         raise DeskPeerFenceError(
             f"Desk dispatch to Claude needs Claude Code {'.'.join(map(str, MIN_CLI))} "
             f"or newer to refuse messages from other sessions; this CLI is {have}.")
-    out = list(cmd)
+    out = _without_remote_input(cmd)
     try:
         at = out.index('--settings') + 1 if '--settings' in out else None
         # `--settings` takes one value, so the refusal rides in the same file

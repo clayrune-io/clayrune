@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from mc import claude_cli_min_version, desk_peer_fence, launch_marker
+from mc import agent_runtime, claude_cli_min_version, desk_peer_fence, launch_marker, state
 from mc import desk_dispatch_launch as launch
 from mc import desk_dispatch_owner as owners
 from tests.test_launch_marker import env  # noqa: F401  (real spawn paths, fake Popen)
@@ -119,6 +119,66 @@ def test_the_steward_fence_switch_does_not_switch_this_off(tmp_path, monkeypatch
             _base_cmd(tmp_path), trigger, str(tmp_path), session={'trigger_id': STAMP}))
 
 
+# ── channels and Remote Control ───────────────────────────────────────────
+
+INPUT_SETTINGS = {
+    'channels': {'agent_channels': 'plugin:chat@market'},
+    'remote-control': {'agent_remote_control': True},
+    'both': {'agent_channels': 'plugin:chat@market', 'agent_remote_control': True},
+}
+
+
+def _has_remote_input(cmd):
+    return any(a.startswith(('--channels', '--remote-control')) or a == 'plugin:chat@market'
+               for a in cmd)
+
+
+def _built(settings):
+    """The command the real builder emits with these settings on."""
+    return agent_runtime.get_runtime('claude').build_command(
+        channels=settings.get('agent_channels', ''),
+        remote_control=settings.get('agent_remote_control', False))
+
+
+@pytest.mark.parametrize('settings', INPUT_SETTINGS.values(), ids=INPUT_SETTINGS)
+def test_desk_child_gets_neither_input_flag(tmp_path, monkeypatch, settings):
+    guard = _base_cmd(tmp_path)[2]
+    monkeypatch.setattr(agent_runtime, '_guardrail_launch_file', lambda _p: guard)
+    cmd = _built(settings)
+    assert _has_remote_input(cmd)
+
+    fenced = desk_peer_fence.launch_cmd(cmd, {'trigger_id': STAMP})
+
+    assert not _has_remote_input(fenced) and _refuses(fenced)
+    # Nothing else moves: only the two flags go and the settings path changes.
+    plain = _built({})
+    at = plain.index('--settings') + 1
+    assert fenced[:at] + fenced[at + 1:] == plain[:at] + plain[at + 1:]
+
+
+@pytest.mark.parametrize('tail, kept', [
+    (['--remote-control', 'my box', '--verbose'], ['--verbose']),
+    (['--remote-control', '--verbose'], ['--verbose']),
+    (['--remote-control=my box', 'x'], ['x']),
+    (['--channels=plugin:a@m', 'x'], ['x']),
+    (['--remote-control-session-name-prefix', 'p'], ['--remote-control-session-name-prefix', 'p']),
+], ids=['named', 'bare', 'equals-name', 'equals-channels', 'other-flag'])
+def test_flag_shapes(tail, kept):
+    out = desk_peer_fence.launch_cmd(['claude', *tail], {'trigger_id': STAMP})
+
+    assert out[:out.index('--settings')] == ['claude', *kept]
+
+
+@pytest.mark.parametrize('session', [None, {'trigger_id': 'schedule-1'}, {'_notify_session': '640ac9019814'}],
+                         ids=['none', 'scheduled', 'agent-child'])
+def test_any_other_session_keeps_both_input_flags(session):
+    cmd = _built(INPUT_SETTINGS['both'])
+    original = list(cmd)
+
+    assert desk_peer_fence.launch_cmd(cmd, session) is cmd
+    assert cmd == original and _has_remote_input(cmd)
+
+
 # ── the real spawn paths ──────────────────────────────────────────────────
 
 @pytest.fixture
@@ -151,6 +211,28 @@ def test_an_agent_child_stays_reachable(spawn, cli, streaming):
     cmd = spawn['spawned'][0]['cmd']
     assert '--settings' not in cmd or 'crossSessionInbound' not in _settings(cmd)
     assert cli['calls'] == 0
+
+
+@pytest.mark.parametrize('source', ['project', 'global'])
+@pytest.mark.parametrize('streaming', [False, True], ids=['modeA', 'modeB'])
+def test_desk_dispatch_drops_the_input_flags_a_setting_adds(spawn, streaming, source):
+    target = spawn['project'] if source == 'project' else state.CONFIG
+    for key, value in INPUT_SETTINGS['both'].items():
+        spawn['monkeypatch'].setitem(target, key, value)
+    # The rig's router returns no flags; this one returns what the settings build.
+    ar = spawn['ar']
+    spawn['monkeypatch'].setattr(
+        ar, '_dispatch_with_routing_parallel',
+        lambda p, task, context_builder=None, streaming=False, **_kw: (
+            'sonnet', 'auto', ar._build_claude_flags(p, streaming=streaming), 'context', ''))
+
+    spawn['dispatch'](streaming, sink=SINK, stamp=STAMP)
+    spawn['dispatch'](streaming, sink='640ac9019814')
+
+    desk, other = (s['cmd'] for s in spawn['spawned'])
+    assert not _has_remote_input(desk) and _refuses(desk)
+    assert other[other.index('--channels') + 1] == 'plugin:chat@market'
+    assert '--remote-control' in other
 
 
 @pytest.mark.parametrize('streaming', [False, True], ids=['modeA', 'modeB'])

@@ -121,10 +121,22 @@ file the child is started with. Every Claude launch passes its session to
 - Why not detection: with the setting unset (2.1.337), a message absorbed
   mid-turn leaves only a `command_lifecycle` id in the stream-json output, with
   no text and no sender. The transcript holds it, the stream readers do not.
+- Channels and Remote Control are two more ways into a session that no Clayrune
+  route sees. A Desk child is started without `--channels <value>` and
+  `--remote-control [name]`, whatever the project or global `agent_channels` and
+  `agent_remote_control` settings say. Other sessions keep both.
+- Source of the setting: documented, values `accept`, `hold` and `refuse`, at
+  <https://code.claude.com/docs/en/cross-session-messaging> (read 2026-12-07).
+  The page gives no minimum version for the key itself.
+- An unknown settings key is ignored silently. Measured on 2.1.337 headless: a
+  `--settings` file holding a made-up key started, answered and exited 0, with
+  nothing on stderr, stdout or the debug log naming it. So a CLI that renamed or
+  dropped this key would start a reachable child without saying so; the version
+  floor does not catch that.
 - Limits: managed (policy) settings outrank the launch file, so an administrator
-  who sets `crossSessionInbound: "accept"` there reopens the path. The optional
-  `agent_channels` and `agent_remote_control` settings (both off by default) are
-  separate ways into a session that this does not close.
+  who sets `crossSessionInbound: "accept"` there reopens the path. The CLI's own
+  `remoteControlAtStartup` setting is not overridden here and its effect on a
+  headless child has not been probed.
 
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
