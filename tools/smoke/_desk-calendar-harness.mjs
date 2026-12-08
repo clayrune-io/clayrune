@@ -39,6 +39,7 @@ export async function desk(browser, { width, tone, pieces }) {
   }));
   const writes = [];
   const trashed = new Map();
+  const refused = new Set(); // version ids the server will not archive
   await page.route('**/*', async (route) => {
     const req = route.request();
     const path = new URL(req.url()).pathname;
@@ -73,6 +74,7 @@ export async function desk(browser, { width, tone, pieces }) {
       }
       if (match[2]?.startsWith('versions/')) {
         const row = piece.versions.find((item) => item.id === match[2].split('/')[1]);
+        if (refused.has(row.id) && body.state === 'archived') return json({ error: 'refused' }, 409);
         const changed = (body.state && body.state !== row.state) || ('body' in body && body.body !== row.body);
         Object.assign(row, body);
         if (changed && APPROVED.includes(row.state)) row.state = 'needs_review';
@@ -104,5 +106,5 @@ export async function desk(browser, { width, tone, pieces }) {
     }
     assert.fail(message);
   };
-  return { page, phone, calendar, press, dayCard, piece, row, writes, errors, until, workspace };
+  return { page, phone, calendar, press, dayCard, piece, row, writes, errors, until, workspace, refused };
 }

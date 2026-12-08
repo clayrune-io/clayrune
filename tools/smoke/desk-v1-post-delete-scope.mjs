@@ -23,6 +23,11 @@ const pieces = [
     version('single-x', 'ch-x-ron', 'drafting', '12'),
     version('single-li', 'ch-li-page', 'drafting', '12'),
   ] },
+  { id: 'partial', versions: [
+    version('partial-x', 'ch-x-ron', 'verified_published', '08'),
+    version('partial-li', 'ch-li-page', 'approved', '09'),
+    version('partial-blog', 'ch-blog', 'drafting', '10'),
+  ] },
 ];
 
 async function run(browser, width, tone) {
@@ -107,6 +112,18 @@ async function run(browser, width, tone) {
   await undo();
   await dayCard('history', '11').waitFor();
   await d.until(() => states('history').join() === 'verified_published,needs_review,drafting', 'unsent entries did not return');
+
+  // A refused removal puts the others back, and the screen says what the server holds.
+  await page.waitForTimeout(300); // the last Undo's answers repaint the cards
+  d.refused.add('partial-blog');
+  await del(dayCard('partial', '10'));
+  await press(all);
+  await d.until(() => d.writes.some((w) => w.path.endsWith('partial-li') && w.body.state === 'needs_review'), 'the removed entry was not put back');
+  await dayCard('partial', '09').waitFor();
+  const shown = () => page.evaluate(() => window.DeskV1Store.state().families.find((f) => f.id === 'partial')
+    .versions.map((v) => [v.state, v.approved || null]));
+  await d.until(async () => (await shown())[2][0] === 'drafting', 'the refused entry did not come back');
+  assert.deepEqual(await shown(), [['verified_published', null], ['needs_review', null], ['drafting', null]]);
 
   // The Unscheduled card is its own entry.
   if (phone) await press(calendar.locator('[data-home-tray-sheet]'));

@@ -82,6 +82,8 @@
           for (const id of ids) { await write(id, 'archived'); done.push(id); }
         } catch (error) {
           await back(done); // All or none: what was already removed goes back.
+          // The rollback that follows must not redraw an approval the server dropped.
+          done.forEach((id) => before.set(id, { state: row(id).state, approved: row(id).approved }));
           throw error;
         }
       },
