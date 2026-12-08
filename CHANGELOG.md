@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Conversation memory dialog opens in the phone app
+
+- The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.
+
 ## [2026-12-07] - Phone Back stays in the Desk
 
 - The phone's Back button or gesture now goes back one Desk page. It closes the Desk only from its first page. The PC view is unchanged.

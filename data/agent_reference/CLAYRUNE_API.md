@@ -620,6 +620,7 @@ Appended at the end on purpose: `tests/route_gate_matrix_data.py` cites line num
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/project/<project_id>/conversation/<id>/memory-state` | **Human-only (403 for agents).** `{ids, off_record, incognito, live, registry_readable, forgotten}` for one conversation (`<id>` = Clayrune session id or transcript id). Read-only. |
+| POST | `/api/project/<project_id>/conversation/<id>/memory-state/read` | **Human-only (403 for agents).** The same answer as the GET above; the dashboard uses it because the phone app's GETs lose the browser headers. Writes nothing. |
 | GET | `/api/project/<project_id>/conversations/forgotten` | **Human-only (403 for agents).** Forgets on record for the project, newest first. |
 | POST | `/api/project/<project_id>/conversation/<id>/forget` | **Human-only (403 for agents).** Needs `{"confirm": true}`. Marks the chat off the record, purges its search rows and session-log lines, moves single-provenance notes to `~/.clayrune/forgotten/`. Returns what moved. |
 | POST | `/api/project/<project_id>/conversations/forgotten/<forget_id>/undo` | **Human-only.** Restores what that forget moved and removes the marks it added. |

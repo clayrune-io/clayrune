@@ -18,8 +18,9 @@ requested: a request to an open route is a real call.
 The live probe (4) sends one request per row with an empty JSON body and no
 passcode, against the real `server.app` with a passcode configured in a temp auth
 file. A 'passcode' row gets a browser-style Origin to reach the passcode check.
-A 'human_only' row gets no Origin by default. Browser dashboard routes that
-allow unresolved callers with Operate off get positive agent attribution.
+A 'human_only' row gets no Origin by default. Routes that do not refuse a bare
+no-Origin request (browser dashboard routes with Operate off, the Desk chat
+send) get positive agent attribution.
 Both kinds of gate must answer 403.
 
 Because a misclassified row would ACT instead of refusing, the probe arms these
@@ -123,6 +124,10 @@ PROBE_OVERRIDES = {
     ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/selection'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/tab'): {'attributed_agent': True, 'error': 'human_only'},
+    # chat_caller_refusal does not refuse a bare no-Origin request on its own.
+    ('POST', '/api/desk/projects/<project_id>/chat'): {
+        'attributed_agent': True,
+        'error': 'Send this message from the Desk. Only a human-typed Desk message can start a turn.'},
     # A body that passes the route's own validation, so the request reaches the gate.
     ('POST', '/api/browser/profiles/<name>/session-grants'): {
         'json': {'agent_session_id': 'probe', 'hosts': ['93.184.216.34']}},
