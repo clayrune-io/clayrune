@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - The Desk opens on the calendar (C13a)
+
+- See dated posts across campaigns in Week, Month and List. Filter by campaign, account, To review or Time passed. On a phone, open **Filters** for the campaign and account lists.
+- Open a post for its time and editing controls, or open a campaign from its banner. **New post** asks for a campaign and opens its composer. The previous campaign table is available from the calendar rail.
+
 ## [2026-12-07] - Background work always shows (MC-1236)
 
 - A command running as a Clayrune background job now shows above its chat's message box, on the agent's Floor figure and on the project tile, as a thin line you can tap for the command, times, state and log. The agent reads as working on a background job.

@@ -24,7 +24,7 @@
     weekdayShort: _weekdayShort, isWeekend: _isWeekend, rangeDays: _rangeDays,
     rangeLabel: _rangeLabel, monthCells: _monthCellsFlat,
   } = window.DeskV1CalendarDates;
-  const { html: _chipHTML, findVersion: _findFamilyVersion, bindChips } = window.DeskV1CalendarCard;
+  const { html: _chipHTML, effectiveState: _effectiveState, findVersion: _findFamilyVersion, bindChips } = window.DeskV1CalendarCard;
 
   // ── data resolution ───────────────────────────────────────────────────────
   function _fx() { return window.DeskV1Store.state(); }

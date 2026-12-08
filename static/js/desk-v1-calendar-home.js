@@ -22,13 +22,13 @@
     const label = accountName(account);
     return `<span class="dc-account-mark" title="${esc(label)}" aria-label="${esc(label)}">${esc(marks[account.platform] || label.slice(0, 1))}</span>`;
   }
-  function statusPill(status) {
-    return `<span class="dc-status" data-home-status="${status}" ${status === 'passed' ? 'data-cal-time-passed' : ''}>${words[status]}</span>`;
+  function statusPill(status, post = false) {
+    return `<span class="dc-status" data-home-status="${status}" ${post && status === 'passed' ? 'data-cal-time-passed' : ''}>${words[status]}</span>`;
   }
   function card(item) {
     const { campaign, family, accounts, status } = item;
     return postChip(item, item.channel, {
-      state: status, statusHTML: statusPill(status),
+      state: status, statusHTML: statusPill(status, true),
       accountsHTML: `<span class="dc-account-marks">${accounts.map(mark).join('')}</span>`,
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
       attributes: ` ${colorStyle(campaign)} data-home-post="${esc(family.id)}"`,
@@ -80,6 +80,9 @@
 
   function grid(days, model, state, today) {
     const cells = state.view === 'month' ? dates.monthCells(days, 0) : days;
+    const monthHeader = state.view === 'month' ? `<div class="dc-month-weekdays">
+      ${Array.from({ length: 7 }, (_, index) => weekday.format(new Date(2026, 0, 4 + index))).map((word) => `<span>${esc(word)}</span>`).join('')}
+    </div>` : '';
     const strip = state.view === 'list' ? '' : `<div class="dc-weekdays" aria-label="Days">${cells.map((day) => {
       if (!day) return '<span></span>';
       const key = dayKey(day.date);
@@ -87,7 +90,7 @@
         <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) ? '<i aria-hidden="true"></i>' : ''}
       </button>`;
     }).join('')}</div>`;
-    return `${strip}<div class="dc-banners">${model.banners.map(banner).join('')}</div>
+    return `${monthHeader}${strip}<div class="dc-banners">${model.banners.map(banner).join('')}</div>
       <div class="dc-days">${cells.map((day) => day ? daySection(day, model.posts.get(dayKey(day.date)) || [], today) : '<div class="dc-empty-day"></div>').join('')}</div>`;
   }
 
@@ -125,6 +128,7 @@
       else if (state.view === 'month') state.anchor = new Date(state.anchor.getFullYear(), state.anchor.getMonth() + step, 1, 12);
       else state.anchor.setDate(state.anchor.getDate() + step * 7);
       state.selectedDay = dayKey(state.anchor);
+      state.dayPicked = false;
       focusAfter(`[data-home-shift="${step}"]`);
     });
     el.querySelectorAll('[data-home-view]').forEach((btn) => btn.onclick = () => {
@@ -133,6 +137,7 @@
     });
     el.querySelectorAll('[data-home-day-pick]').forEach((btn) => btn.onclick = () => {
       state.selectedDay = btn.dataset.homeDayPick;
+      state.dayPicked = true;
       focusAfter(`[data-home-day-pick="${state.selectedDay}"]`);
       if (state.view === 'week') el.querySelector(`[data-home-day="${state.selectedDay}"]`)?.scrollIntoView({ block: 'nearest' });
     });
@@ -180,11 +185,11 @@
             <button type="button" class="dc-new-post" data-home-new-post="">+ New post</button>
           </header>
           <div class="dc-board">${grid(days, model, state, todayKey())}</div>
-          <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map(statusPill).join('')}</footer>
+          <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
         </main>
       </div>`;
       const active = el.querySelector(`[data-home-day="${state.selectedDay}"]`);
-      if (active) active.dataset.selected = '';
+      if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';
       bind(el, state, repaint);
     }
     repaint();

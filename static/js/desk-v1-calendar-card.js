@@ -42,13 +42,22 @@
 
   function bindChips(el, repaint) {
     el.querySelectorAll('[data-chip-version]').forEach((chip) => {
-      chip.onclick = () => {
-        if (chip.classList.contains('desk-v1-cal-drag-suppress-click')) { chip.classList.remove('desk-v1-cal-drag-suppress-click'); return; }
+      const openDetail = () => {
         const found = _findFamilyVersion(chip.dataset.chipVersion);
         if (found) window.DeskV1CalendarDetail.open(chip, found.family, found.version, repaint);
       };
-      chip.onkeydown = (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); chip.click(); }
+      chip.onclick = () => {
+        if (chip.classList.contains('desk-v1-cal-drag-suppress-click')) {
+          chip.classList.remove('desk-v1-cal-drag-suppress-click');
+          return;
+        }
+        openDetail();
+      };
+      chip.onkeydown = (event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openDetail();
+        }
       };
     });
   }

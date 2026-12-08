@@ -1,5 +1,7 @@
-﻿/* C13a: the calendar and its rail occupy the Desk's scrolling body above the agent bar. */
+/* C13a: the calendar and its rail occupy the Desk's scrolling body above the agent bar. */
 .desk-v1-shell:has(.desk-v1-calendar-home) > .desk-v1-crumb { display: none; }
+/* Keep the dashboard launcher underneath the calendar window and its agent controls. */
+body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar-home) #claydo-fab { z-index: 200; }
 .desk-v1-calendar-home {
   --dc-line: var(--border2);
   --dc-pad: .7em;
@@ -86,6 +88,8 @@
   color: var(--surface);
   background: var(--text);
 }
+[data-home-view-mode="week"] .dc-board { display: flex; flex-direction: column; flex: 1 1 auto; }
+[data-home-view-mode="week"] .dc-days { flex: 1 1 auto; }
 .dc-board { border: 1px solid var(--dc-line); border-radius: .65em; background: var(--surface); }
 .dc-banners { display: grid; gap: .25em; padding: .4em; }
 .dc-banners:empty { display: none; }
@@ -103,7 +107,9 @@
   overflow-wrap: anywhere;
 }
 .dc-banner span { text-align: end; }
-.dc-weekdays, .dc-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.dc-weekdays, .dc-days, .dc-month-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.dc-month-weekdays span { padding: .5em; text-align: center; color: var(--text-dim); }
+.dc-weekdays > button { display: flex; align-items: baseline; justify-content: center; gap: .25em; }
 .dc-weekdays > :is(button, span) { border: 0; border-radius: 0; padding: .58em .35em; }
 .dc-weekdays > :is(button, span) + :is(button, span) { border-inline-start: 1px solid var(--dc-line); }
 .dc-weekdays > button:first-child { border-start-start-radius: .6em; }
@@ -153,7 +159,7 @@
 .dc-day .desk-v1-cal-chip-time { font-size: .88em; }
 .dc-day .desk-v1-cal-chip-title { font-size: .95em; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
 .dc-card-campaign {
-  color: var(--text);
+  color: color-mix(in srgb, var(--dc-campaign) 66%, var(--text));
   font-size: .82em;
   font-weight: 650;
   border-inline-start: .24em solid var(--dc-campaign);
@@ -201,7 +207,10 @@
   .dc-campaign-choice button, .dc-campaign-choice label, .dc-account-choice { min-height: 36px; }
   .dc-rail-links { display: flex; flex-wrap: wrap; }
   .dc-calendar-main { flex: 1; padding: .55em 0; }
-  .dc-calendar-tools { gap: .45em; }
+  .dc-calendar-tools { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .4em; }
+  .dc-calendar-tools .dc-views { grid-area: 2 / 1 / auto / span 3; justify-self: start; }
+  .dc-calendar-tools .dc-new-post { grid-column: 3; grid-row: 1; }
+  .dc-calendar-tools h2 { font-size: 1em; }
   .dc-calendar-tools .dc-new-post { padding: .42em .5em; }
   .dc-date-nav button, .dc-views button { min-height: 34px; padding: .2em .45em; }
   .dc-weekdays > button { display: grid; place-items: center; min-height: 40px; gap: .1em; padding: .25em 0; }
@@ -210,7 +219,13 @@
   .dc-board .dc-banner { gap: .35em; }
   .dc-banner span { font-size: .93em; }
   .dc-days { grid-template-columns: minmax(0, 1fr); }
-  .dc-day { border-inline-end: 0; }
+  .dc-day { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-inline-end: 0; }
+  .dc-day-posts { grid-column: 1 / -1; grid-row: 2; }
+  .dc-day-posts:empty { display: none; }
+  .dc-day [data-home-new-post] { grid-column: 2; grid-row: 1; }
+  .dc-month-weekdays { display: none; }
+  .dc-legend { position: sticky; bottom: 0; z-index: 1; padding: .45em .1em; background: var(--surface); }
+  [data-home-view-mode="week"] .dc-day:not([data-selected], :has([data-home-post])) { display: none; }
   .dc-day .desk-v1-cal-chip { padding: .6em; }
   .dc-day .desk-v1-cal-entry > .desk-v1-cal-info { min-width: 32px; min-height: 32px; }
   .dc-day .desk-v1-cal-chip-line1 { padding-inline-end: 2.65em; }
@@ -220,5 +235,5 @@
   [data-home-view-mode="month"] .dc-day:not([data-selected]) { display: none; }
   [data-home-view-mode="month"] .dc-weekdays { display: grid; }
   [data-home-view-mode="month"] .dc-weekdays > * { border: 0; border-bottom: 1px solid var(--dc-line); }
-  .dc-day [data-home-new-post] { min-height: 34px; }
+  .dc-day [data-home-new-post] { min-height: 34px; padding-inline: .55em; }
 }
