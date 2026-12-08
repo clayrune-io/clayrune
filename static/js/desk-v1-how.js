@@ -278,7 +278,7 @@
     if (!live || !DeskV1Kit.boundsWiden(camp.approval.bounds, bounds(camp))) { keep(); return; }
     DeskV1Kit.openConfirmSheet({
       title: `This widens what “${(camp.plan && camp.plan.title) || 'the campaign'}” can do`,
-      body: `${label} goes beyond what was approved. It needs your approval again on Launch before it takes effect.`,
+      body: `${label} goes beyond what was approved. Open the campaign's Approval section to approve the new limits before it can post again.`,
       note: 'An authorized user must confirm. Continue?',
       onConfirm: keep,
       onDecline: () => { set(prev); repaint(); },

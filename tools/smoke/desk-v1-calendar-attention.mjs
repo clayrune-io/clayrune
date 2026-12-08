@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Desk When stop: the attention bar, the per-chip Review control and the
+ * Desk Calendar Home: the attention bar, the per-chip Review control and the
  * "Time passed" state (static/js/desk-v1-calendar-attention.js,
  * desk-v1-calendar-chip-actions.js), at 1440 and at 390 (phone agenda).
  *
@@ -69,13 +69,16 @@ function makeServer({ noReview = false } = {}) {
   return srv;
 }
 
-async function newPage(browser, srv, viewport) {
+async function newPage(browser, srv, viewport, tone = 'warm') {
   const ctx = await browser.newContext({ viewport, timezoneId: SMOKE_TZ, hasTouch: viewport.width < 700 });
   await ctx.clock.install({ time: SMOKE_NOW });
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
-  await page.addInitScript(() => { window.confirm = () => true; });
+  await page.addInitScript((theme) => {
+    localStorage.setItem('mc_tone', theme);
+    window.confirm = () => true;
+  }, tone);
   await page.route('**/*', async (route) => {
     const req = route.request();
     const url = new URL(req.url());
@@ -122,10 +125,11 @@ async function newPage(browser, srv, viewport) {
   return { ctx, page, pageErrors };
 }
 
-async function openWhen(page) {
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.evaluate(() => window.deskV1Nav('calendar', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-calendar .desk-v1-cal-toolbar', { timeout: 8000 });
+const home = '.desk-v1-calendar-home';
+const board = '.dc-board';
+async function openFilter(page, filter) {
+  await page.locator(home).waitFor();
+  await page.locator(`[data-home-filter="${filter}"]`).click();
 }
 
 const vis = (sel) => `${sel}:visible`;
@@ -133,16 +137,16 @@ const reviewTitle = async (page) => {
   await page.waitForSelector('.desk-v1-review-title', { timeout: 8000 });
   return (await page.textContent('.desk-v1-review-title')).trim();
 };
-async function backToWhen(page) {
-  await page.evaluate(() => window.deskV1Back());
-  await page.waitForSelector('.desk-v1-calendar .desk-v1-cal-toolbar', { timeout: 8000 });
+async function backToCalendar(page, filter) {
+  await page.locator('.desk-v1-back').click();
+  await page.locator('[data-home-filter=' + JSON.stringify(filter) + '][aria-pressed="true"]').waitFor();
 }
 
-async function run(browser, label, viewport) {
+async function run(browser, label, viewport, tone) {
   console.log(`\n== ${label} (${viewport.width}x${viewport.height}) ==`);
   const srv = makeServer();
-  const { ctx, page, pageErrors } = await newPage(browser, srv, viewport);
-  await openWhen(page);
+  const { ctx, page, pageErrors } = await newPage(browser, srv, viewport, tone);
+  await openFilter(page, 'review');
   const T = `[${label}]`;
 
   // 1. the bar: count, next due, Review next
@@ -154,16 +158,25 @@ async function run(browser, label, viewport) {
   check(/next due/.test(due) && /Oct 1/.test(due) && /10:00/.test(due), `${T} next due is Thu 1 Oct 10:00 (the soonest time still ahead, not the missed one): "${due}"`, `${T} due text: ${JSON.stringify(due)}`);
   const nextBtn = (await page.textContent('[data-cal-review-next]')).replace(/\s+/g, ' ').trim();
   check(nextBtn === 'Review next: Soon post ›', `${T} button reads "${nextBtn}"`, `${T} Review next label: ${JSON.stringify(nextBtn)}`);
-  await page.screenshot({ path: resolve(SHOT_DIR, `attn_${viewport.width}.png`), fullPage: false });
+  if (viewport.width < 700) {
+    const bb = await bar.locator('[data-cal-review-next]').boundingBox();
+    check(bb.height >= 44 && bb.x >= 0 && bb.x + bb.width <= viewport.width,
+      `${T} Review next fits a 44px touch target`, `${T} Review next box ${JSON.stringify(bb)}`);
+  }
+  if (tone === 'warm') await page.screenshot({ path: resolve(SHOT_DIR, `attn_${viewport.width}.png`), fullPage: false });
 
   await page.click('[data-cal-review-next]');
   check(await reviewTitle(page) === 'Soon post', `${T} Review next lands on Soon post's review`, `${T} Review next landed elsewhere`);
-  await backToWhen(page);
-  ok(`${T} Back from the review returns to When`);
+  await backToCalendar(page, 'review');
+  ok(`${T} Back from Review keeps the To review filter`);
+
+  await openFilter(page, 'all');
 
   // 2. every needs_review chip / agenda row / tray card has its own Review; nothing else does
   for (const [vid, title] of [['v-soon', 'Soon post'], ['v-later', 'Later post'], ['v-missed', 'Missed post'], ['v-tray', 'Tray post']]) {
-    const btn = page.locator(vis(`[data-cal-review-version="${vid}"]`));
+    const inTray = vid === 'v-tray';
+    if (inTray && viewport.width < 700) await page.locator('[data-home-tray-sheet]').click();
+    const btn = page.locator(vis((inTray ? '.dc-tray ' : board + ' ') + '[data-cal-review-version=' + JSON.stringify(vid) + ']'));
     if (await btn.count() !== 1) { fail(`${T} ${vid}: expected one visible Review control, found ${await btn.count()}`); continue; }
     await btn.scrollIntoViewIfNeeded();
     if (viewport.width < 700) {
@@ -173,7 +186,8 @@ async function run(browser, label, viewport) {
     await btn.click();
     const got = await reviewTitle(page);
     check(got === title, `${T} Review on ${vid} opens "${title}"`, `${T} Review on ${vid} opened ${JSON.stringify(got)}`);
-    await backToWhen(page);
+    await backToCalendar(page, 'all');
+    if (inTray && viewport.width < 700) await page.locator('[data-home-tray-close]').click();
   }
   for (const vid of ['v-draft', 'v-sent', 'v-future']) {
     const n = await page.locator(`[data-cal-review-version="${vid}"]`).count();
@@ -191,7 +205,7 @@ async function run(browser, label, viewport) {
   check(reached, `${T} Tab from the chip reaches its Review control`, `${T} Review not reachable by Tab from the chip`);
   await page.keyboard.press('Enter');
   check(await reviewTitle(page) === 'Later post', `${T} Enter on the focused Review opens Later post`, `${T} Enter did not open Later post`);
-  await backToWhen(page);
+  await backToCalendar(page, 'all');
 
   // 4. time passed: on the unsent chips only, with Move it
   for (const vid of ['v-missed', 'v-draft']) {
@@ -204,7 +218,11 @@ async function run(browser, label, viewport) {
     check(n === 0, `${T} ${vid} (future or already sent) is not marked Time passed`, `${T} ${vid} wrongly marked Time passed`);
   }
   await page.locator(vis('[data-cal-move-it="v-draft"]')).scrollIntoViewIfNeeded();
-  await page.screenshot({ path: resolve(SHOT_DIR, `passed_${viewport.width}.png`), fullPage: false });
+  if (tone === 'warm') await page.screenshot({ path: resolve(SHOT_DIR, `passed_${viewport.width}.png`), fullPage: false });
+
+  await openFilter(page, 'passed');
+  check(await page.locator('.dc-board [data-home-post]').count() === 2,
+    `${T} the Time passed filter contains only the late unsent posts`, `${T} wrong Time passed list`);
 
   // Move it opens the existing reschedule sheet, focused on the date, and Set time saves through the same PATCH
   srv.log.length = 0;
@@ -223,7 +241,7 @@ async function run(browser, label, viewport) {
   const errs = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   errs.length === 0 ? ok(`${T} no uncaught page errors`) : errs.forEach((e) => fail(`${T} page error: ${e}`));
   if (viewport.width < 700) {
-    const over = await page.evaluate(() => { const c = document.querySelector('.desk-v1-calendar'); return c.scrollWidth - c.clientWidth; });
+    const over = await page.evaluate(() => { const c = document.querySelector('.desk-v1-calendar-home'); return c.scrollWidth - c.clientWidth; });
     check(over <= 1, `${T} the calendar does not scroll sideways (${over}px over)`, `${T} calendar overflows by ${over}px`);
   }
   await ctx.close();
@@ -233,17 +251,22 @@ async function noneToReview(browser) {
   console.log('\n== nothing to review ==');
   const srv = makeServer({ noReview: true });
   const { ctx, page } = await newPage(browser, srv, { width: 1440, height: 1400 });
-  await openWhen(page);
+  await openFilter(page, 'review');
   check(await page.locator('[data-cal-attn]').count() === 0, 'with 0 to review the bar is not in the page', 'bar present with 0 to review');
   check(await page.locator('[data-cal-review-version]').count() === 0, 'and no chip carries a Review control', 'a Review control exists with 0 to review');
+  await openFilter(page, 'passed');
+  check(await page.locator('[data-home-filter="passed"] .dc-count').innerText() === '2',
+    'Time passed has its own count independent of the review queue', 'Time passed count in the rail is wrong');
   check(await page.locator(vis('[data-cal-time-passed]')).count() === 2, 'Time passed still shows on the 2 late unsent posts (it does not depend on review)', 'Time passed count wrong with 0 to review');
   await ctx.close();
 }
 
 const browser = await chromium.launch();
 try {
-  await run(browser, '1440', { width: 1440, height: 1400 });
-  await run(browser, '390', { width: 390, height: 844 });
+  for (const tone of ['warm', 'dark']) {
+    await run(browser, `1440 ${tone}`, { width: 1440, height: 1400 }, tone);
+    await run(browser, `390 ${tone}`, { width: 390, height: 844 }, tone);
+  }
   await noneToReview(browser);
 } finally {
   await browser.close();

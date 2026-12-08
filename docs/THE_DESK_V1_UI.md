@@ -58,7 +58,10 @@ the versions differ, the card uses the one that needs attention first. Dates
 use the configured Desk time zone. **To review** and **Time passed** count
 matching posts after applying the campaign and account ticks, across all dates.
 Both open List, ordered by the earliest matching date for each post, with
-undated reviews at the end. Campaign colours are assigned across the full
+undated reviews at the end. **Review next** picks the earliest upcoming review
+among the selected accounts and campaigns, then the oldest missed review, then
+an undated draft. The header shows that review's due time when it has one.
+Campaign colours are assigned across the full
 workspace and shared by the rail tick, card stripe and tray group.
 
 **More actions** on each calendar or tray card uses the same whole-post actions
@@ -70,7 +73,8 @@ review with no date. Delete asks for confirmation before moving a post to Trash.
 
 **Unscheduled** shows one card per post with an undated destination or no
 destinations, including a **No campaign** group. It names the undated accounts
-even when another account already appears on a dated card.
+even when another account already appears on a dated card. **Review** opens
+the first undated destination waiting for review.
 **Place…** and drag use the same placement controls as When. A day drop uses
 noon in the calendar's time zone and prefers a compatible existing destination,
 with any added account restricted to the campaign's plan. The desktop tray

@@ -1,13 +1,11 @@
-// Desk When stop: the per-chip controls. After each calendar render, adds to the
-// chips, agenda rows and tray cards it finds:
+// Calendar Home: the per-chip and Unscheduled card controls.
 //   - "Review" on a version waiting for review, opening that version's own review;
 //   - "Time passed" plus "Move it" on a version whose time has gone by unsent.
 // "Move it" is the calendar's existing reschedule sheet (DeskV1CalendarDetail),
 // not a second way to write a time. Window-bridged, no import.
 //
-// It decorates the DOM the calendar already drew instead of editing the
-// calendar's templates, so desk-v1-calendar.js only gains one call. Every
-// control is a real <button>, so it is reachable and operable by keyboard.
+// It decorates the DOM the calendar already drew. Every control is a real
+// <button>, so it is reachable and operable by keyboard.
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
   const state = () => window.DeskV1Store.state();
@@ -81,7 +79,7 @@
 
   function decorate(el, repaint) {
     el.querySelectorAll('.desk-v1-cal-entry[data-cal-preview-version]').forEach((e) => _decorateEntry(e, repaint));
-    el.querySelectorAll('.desk-v1-cal-family-card[data-cal-preview-family]').forEach(_decorateCard);
+    el.querySelectorAll('[data-home-tray-post][data-cal-preview-family]').forEach(_decorateCard);
   }
 
   window.DeskV1CalendarChipActions = { decorate };

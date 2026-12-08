@@ -1,5 +1,6 @@
 // Calendar attention rules and review navigation.
 (function () {
+  const esc = (value) => window.esc(String(value));
   const state = () => window.DeskV1Store.state();
   const live = () => !!(window.DeskV1Store && window.DeskV1Store.live());
 
@@ -25,5 +26,34 @@
     else window.DeskV1Composer.open(null, fam);
   }
 
-  window.DeskV1CalendarAttention = { passed, openReview };
+  function formatDue(when) {
+    const cfg = (typeof _globalConfig !== 'undefined' && _globalConfig) || {};
+    try {
+      return new Intl.DateTimeFormat(undefined, { timeZone: cfg.user_timezone || undefined,
+        weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }).format(when);
+    } catch {
+      return when.toISOString();
+    }
+  }
+
+  function html(items, postCount) {
+    if (!items.length) return '';
+    // Items are ordered by date, with undated versions last. Prefer a time
+    // still ahead, then the oldest missed time, then an undated version.
+    const next = items.find((item) => item.when && !passed(item.version, item.when)) || items[0];
+    const due = next.when ? `${passed(next.version, next.when) ? 'time passed' : 'next due'} ${formatDue(next.when)}` : 'no time set';
+    return `<div class="desk-v1-cal-attn" data-cal-attn role="region" aria-label="Posts waiting for review">
+      <span class="desk-v1-cal-attn-text"><strong data-cal-attn-count>${postCount} to review</strong>
+        <span class="desk-v1-cal-attn-due" data-cal-attn-due>${esc(due)}</span></span>
+      <button type="button" class="desk-v1-cal-attn-next" data-cal-review-next="${esc(next.version.id)}">
+        Review next: <span class="desk-v1-cal-attn-next-title">${esc(next.family.title)}</span> ›</button>
+    </div>`;
+  }
+
+  function bind(root) {
+    const button = root.querySelector('[data-cal-review-next]');
+    if (button) button.onclick = () => openReview(button.dataset.calReviewNext);
+  }
+
+  window.DeskV1CalendarAttention = { passed, openReview, html, bind };
 })();
