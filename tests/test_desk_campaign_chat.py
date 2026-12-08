@@ -415,3 +415,26 @@ def test_a_question_proposes_nothing_even_if_the_model_asks_for_an_empty_proposa
     answer['text'] = _reply('No change.', {})
     out = _say(client, 'what do you think?').get_json()
     assert out['turns'][1]['suggested'] is None and out['turns'][1]['suggest_error'] is None
+
+
+# -- a campaign moved while its turn is running -----------------------------------------
+
+@pytest.mark.parametrize('suggest', [None, {'what': [{'title': 'A new piece', 'channel_id': 'ch-x'}]}],
+                         ids=['answer', 'proposal'])
+def test_a_campaign_moved_mid_turn_gets_neither_thread_nor_suggestions(env, monkeypatch, suggest):
+    client, _, _ = env
+
+    def moved_while_answering(provider, **kw):
+        with _desk._store_lock:
+            store = _desk._read_store()
+            store['campaigns'][CID]['project_id'] = 'other'
+            _desk._write_store(store)
+        return _reply('Here is a plan.', suggest)
+
+    monkeypatch.setattr(desk_story, '_call_model', moved_while_answering)
+    before = _desk._read_store()['campaigns'][CID]
+    r = _say(client, 'plan it')
+    assert r.status_code == 409, r.get_json()
+    assert r.get_json()['error'] == chat_mod.MOVED
+    after = _desk._read_store()['campaigns'][CID]
+    assert after == dict(before, project_id='other')   # the move, and nothing from the turn

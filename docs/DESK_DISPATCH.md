@@ -232,6 +232,10 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   when the selected agent has changed. The campaign panel chat takes the same
   turn (`mc/desk_turn_guard.py`), because both replace a campaign's suggestion
   lists. The storyboard and article chats do not write those lists.
+  The campaign panel takes the turn for the campaign's project, and checks that
+  project again as it saves the reply. A campaign moved mid-turn gets a 409 and
+  neither the thread nor the suggestions are written (dispatch cards already
+  saved stay).
   The user can send again once the current answer finishes. Unreadable Desk data
   returns 503.
 - `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,

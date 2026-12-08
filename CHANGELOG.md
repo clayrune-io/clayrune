@@ -4,6 +4,7 @@
 
 - The Claude process that answers a Desk chat message can no longer receive messages from other Claude sessions on this computer. Before, a message from another session could land inside the answer being written.
 - A Desk chat can dispatch agents only on Claude Code 2.1.337 or newer. On an older version the chat still answers, and says Claude Code needs updating. Research still works from 2.1.295.
+- If a campaign is moved to another project while its chat is answering, the answer and its suggestions are not saved, and the chat asks for a new message.
 
 ## [2026-12-07] - Browser pane profile menu works on a phone
 
