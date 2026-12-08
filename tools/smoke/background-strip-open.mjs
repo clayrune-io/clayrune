@@ -152,6 +152,9 @@ try {
       assert.equal(full.composerOver, 0, `${kind}: composer clipped by ${full.composerOver}px`);
       assert.equal(full.sendOk, true, `${kind}: Send is on screen and not covered`);
       for (const [label, node] of details) assert.equal(await onScreen(node), true, `${kind}: ${label} is not reachable`);
+      // A narrow pane once squeezed the open title to one letter a line (Ron, 2026-12-08).
+      const titleW = await row.locator('.trf-title').evaluate(t => t.getBoundingClientRect().width);
+      assert.ok(titleW >= 120, `${kind}: open title is only ${Math.round(titleW)}px wide`);
       await strip.evaluate(s => { s.scrollTop = 0; });
       await row.locator('.trf-toggle').click();
       await settle();
