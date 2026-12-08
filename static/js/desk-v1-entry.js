@@ -182,6 +182,23 @@ function _loadStyles(token) {
   })));
 }
 
+// One dropped connection must not leave the Desk "loaded" with a module missing:
+// the next thing to use its global throws, and nothing offers to try again. So a
+// file that could not be FETCHED is asked for once more, under a new URL for the
+// same reason Try again uses one. A module that fetched and then threw while
+// running is not retried: half of it has already run. The messages are
+// Chromium's and Firefox's, then Safari's.
+const _FETCH_FAILED = /dynamically imported module|Importing a module script failed/i;
+async function _import(name, url) {
+  try {
+    return await import(url);
+  } catch (e) {
+    if (!_FETCH_FAILED.test((e && e.message) || '')) throw e;
+    console.warn('[desk] module fetch failed, asking once more: ' + name);
+    return import(url + (url.includes('?') ? '&' : '?') + 'retry=1');
+  }
+}
+
 async function _loadModules(token) {
   const urls = MODULES.filter((n) => !_state.done.has(n)).map((n) => ({ n, u: _url('js', n, token, BARE.has(n)) }));
   const frag = document.createDocumentFragment();
@@ -189,7 +206,7 @@ async function _loadModules(token) {
   document.head.appendChild(frag);
   for (const { n, u } of urls) {
     try {
-      await import(u);
+      await _import(n, u);
       _state.done.add(n);
     } catch (e) {
       if (CORE.includes(n)) throw e;

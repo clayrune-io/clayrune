@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded } from './_static.mjs';
+import { serveStaticFromDisk } from './_static-from-disk.mjs';
 import { installDemoFixtures } from './desk-v1-fixture-api.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const shots = resolve(root, '_scratch/composer_c2');
@@ -29,6 +30,7 @@ async function boot(page, demo = false) {
     await installDemoFixtures(page);
     await page.route('**/api/config', r => r.fulfill({ json: { desk_v1: true, desk_v1_live: false } }));
   }
+  await serveStaticFromDisk(page);
   await page.goto(origin);
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
