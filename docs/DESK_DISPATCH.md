@@ -102,6 +102,42 @@ them before retrying. Child sessions have their normal tools and human gates.
   source, and log backfill cannot restore the revoked result. The Desk uses a
   fixed task label on a redirection if the original launch card was never saved.
 
+### Claude peer messages (B1H)
+
+Claude Code's `ListAgents` / `SendMessage` reach any Claude session on the
+machine, from any project, without touching a Clayrune route, so the revocation
+above never sees them. A Desk-launched Claude child therefore refuses them:
+`mc/desk_peer_fence.py` adds `"crossSessionInbound": "refuse"` to the settings
+file the child is started with. Every Claude launch passes its session to
+`launch_marker.launch_cmd`, so respawns, rollovers and revivals keep it.
+
+- A Desk child is one carrying the `desk-launch:` trigger stamp or a Desk sink.
+  Other sessions get the same command as before.
+- The launch is refused when the CLI is older than 2.1.337 (the oldest version
+  the refusal has been observed on), when its version cannot be read, or when
+  the settings file cannot be read or written.
+- It stops receiving only. The child can still send, and a reply to it is
+  refused like any other peer message.
+- Why not detection: with the setting unset (2.1.337), a message absorbed
+  mid-turn leaves only a `command_lifecycle` id in the stream-json output, with
+  no text and no sender. The transcript holds it, the stream readers do not.
+- Channels and Remote Control are two more ways into a session that no Clayrune
+  route sees. A Desk child is started without `--channels <value>` and
+  `--remote-control [name]`, whatever the project or global `agent_channels` and
+  `agent_remote_control` settings say. Other sessions keep both.
+- Source of the setting: documented, values `accept`, `hold` and `refuse`, at
+  <https://code.claude.com/docs/en/cross-session-messaging> (read 2026-12-07).
+  The page gives no minimum version for the key itself.
+- An unknown settings key is ignored silently. Measured on 2.1.337 headless: a
+  `--settings` file holding a made-up key started, answered and exited 0, with
+  nothing on stderr, stdout or the debug log naming it. So a CLI that renamed or
+  dropped this key would start a reachable child without saying so; the version
+  floor does not catch that.
+- Limits: managed (policy) settings outrank the launch file, so an administrator
+  who sets `crossSessionInbound: "accept"` there reopens the path. The CLI's own
+  `remoteControlAtStartup` setting is not overridden here and its effect on a
+  headless child has not been probed.
+
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
 If launch succeeded before its card was saved, delivery reconstructs the card
@@ -167,7 +203,9 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   project, deleted character, or out-of-project campaign or piece returns 404.
   Dashboard reads and human-typed sends use caller attribution. Refusals return
   403. An overlapping send to the same project returns 409 immediately, including
-  when the selected agent has changed.
+  when the selected agent has changed. The campaign panel chat takes the same
+  turn (`mc/desk_turn_guard.py`), because both replace a campaign's suggestion
+  lists. The storyboard and article chats do not write those lists.
   The user can send again once the current answer finishes. Unreadable Desk data
   returns 503.
 - `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,
@@ -187,8 +225,8 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   project context. A campaign from another project is refused. A dispatch
   result returns to its original agent thread and place, including after the
   picker changes. The launch notification carries that origin for recovery if
-  the card write was interrupted. The older campaign panel chat still writes the
-  same campaign suggestions independently of the Desk conversation turn guard.
+  the card write was interrupted. The suggestions `PUT` route is not a chat turn
+  and does not take the turn guard.
 
 ## Validation and handoff
 
@@ -217,9 +255,9 @@ inbox return, question callbacks, trimming/dedup and missing-card recovery,
 read-hook isolation, MCP protocol and frozen entry. B1G route tests cover live
 steer, queue, follow-up, interrupt, revival, job wakes, and question answers
 against a reopened delivery database. The Claude stream reader recognizes
-background completion notifications and native wakes from idle. A separate
-review needs to establish whether the CLI exposes input merged into an already
-running turn before clearing B1G for release. Settings tests round-trip
+background completion notifications and native wakes from idle. The CLI does not
+expose a peer message merged into a running turn, which is why B1H refuses them
+instead (`tests/test_desk_peer_fence.py`). Settings tests round-trip
 both switches. Existing Desk composition/research/product/routes and notify
 tests run alongside them. Exact commands/results are in the integration journal.
 

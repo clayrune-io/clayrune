@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Desk children refuse messages from other Claude sessions (B1H)
+
+- A Claude session the Desk dispatched can no longer receive messages from other Claude sessions on this computer. Sending from it still works, and every other session behaves as before.
+- A Claude session the Desk dispatched is also started without channels or Remote Control, even when those settings are on for the project or the whole app.
+- Dispatching a Claude agent from the Desk now needs Claude Code 2.1.337 or newer. On an older or unreadable version the dispatch fails with that reason and nothing starts.
+- A campaign page chat and the Desk conversation now share one turn per project. A message sent while either is answering is refused and can be sent again.
+
 ## [2026-12-07] - One progress bar per test suite
 
 - A suite run through the test launcher is now one row in the chat, the project's **Test runs** panel and the Floor, instead of one card per script. The row is a thin line (scripts done, bar, percent, failed mark); tap it for passed and failed counts, the script running now, elapsed time and, once three scripts have finished, time left. The choice is remembered for the browser tab.

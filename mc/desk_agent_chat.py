@@ -8,7 +8,7 @@ import re
 from typing import Callable, Iterator
 
 from mc import desk, desk_agent_thread_store as threads, desk_chat_reply as reply
-from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story
+from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
 
@@ -17,7 +17,6 @@ SURFACES = frozenset(('home', 'calendar', 'campaign', 'composer', 'piece', 'stud
 PIECE_SURFACES = frozenset(('campaign', 'composer', 'piece', 'studio', 'storyboard', 'article'))
 CAMPAIGN_SURFACES = PIECE_SURFACES | {'calendar'}
 RECORD_ID = re.compile(r'[A-Za-z0-9_-]{1,80}')
-_answering: set[str] = set()  # Guarded by desk._store_lock; process-local.
 
 
 def _project(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
@@ -128,17 +127,11 @@ def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> d
     if set(body) - {'message', 'place', 'scope', 'agent_ref'}:
         raise PieceError('send only message, place, scope, and agent_ref', 400)
     project = _project(project_id, load_project)
-    with desk._store_lock:
-        if project_id in _answering:
-            raise PieceError('The Desk agent is still answering. Try again when the reply arrives.', 409)
-        store = desk._read_store(strict=True)
-        ref, rec = _agent(store, project, body.get('agent_ref'))
-        _answering.add(project_id)
-    try:
-        return _answer(project, ref, rec, store, body, message)
-    finally:
+    with desk_turn_guard.project_turn(project_id):
         with desk._store_lock:
-            _answering.remove(project_id)
+            store = desk._read_store(strict=True)
+            ref, rec = _agent(store, project, body.get('agent_ref'))
+        return _answer(project, ref, rec, store, body, message)
 
 
 def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message: str) -> dict:

@@ -6931,7 +6931,7 @@ def _auto_recover_failed_resume(session, *, expected_owner=None):
                        effort_override=_continuation_effort(session),
                        character_skills=_session_skills(p, session)),
                        *_sp_args]
-                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
+                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd, session=session)
                 proc = _launch_transaction.launch(_recovery_launch, spawn_engine_proc,
                     cmd, session_id=session.get('session_id'), engine='claude', cwd=_cwd,
                     env=_launch_marker.launch_env(session.get('trigger_type'), session=session),
@@ -6962,7 +6962,7 @@ def _auto_recover_failed_resume(session, *, expected_owner=None):
                        effort_override=_continuation_effort(session),
                        character_skills=_session_skills(p, session)),
                        *_sp_args]
-                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
+                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd, session=session)
                 proc = _launch_transaction.launch(_recovery_launch, spawn_engine_proc,
                     cmd, session_id=session.get('session_id'), engine='claude', cwd=_cwd,
                     env=_launch_marker.launch_env(session.get('trigger_type'), session=session),
@@ -8164,7 +8164,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             _sp_args, _sp_path = _sysprompt_file_args(context)
             cmd.extend(_sp_args)
         try:
-            cmd = _launch_marker.launch_cmd(cmd, entry.get('trigger_type'), _revive_cwd)
+            cmd = _launch_marker.launch_cmd(cmd, entry.get('trigger_type'), _revive_cwd, session=entry)
             proc = _launch_transaction.launch(_revive_launch, spawn_engine_proc,
                 cmd, session_id=session_id, engine='claude', cwd=_revive_cwd,
                 env=_launch_marker.launch_env(entry.get('trigger_type'), session=entry),
@@ -8342,7 +8342,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                 effort_override=revive_effort,
                                 character_skills=_revive_char_skills), *_sp_args]
     try:
-        cmd = _launch_marker.launch_cmd(cmd, entry.get('trigger_type'), _revive_cwd)
+        cmd = _launch_marker.launch_cmd(cmd, entry.get('trigger_type'), _revive_cwd, session=entry)
         proc = _launch_transaction.launch(_revive_launch, spawn_engine_proc,
             cmd, session_id=session_id, engine='claude', cwd=_revive_cwd,
             env=_launch_marker.launch_env(entry.get('trigger_type'), session=entry),
@@ -11017,7 +11017,7 @@ def _auto_dispatch_followup_locked(session, message, p, pp, cmd, _sp_path):
         if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
             raise RuntimeError('The Desk callback could not be revoked. Try again.')
         _cwd = _session_cwd(session, pp, message)
-        cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
+        cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd, session=session)
     except Exception as e:
         session['log_lines'].append(f'[follow-up failed: {e}]')
         if _sp_path:
@@ -13590,7 +13590,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             else:
                 cmd = [_resolve_claude(), *base_flags, *_sp_args]
 
-            cmd = _launch_marker.launch_cmd(cmd, trigger_type, _agent_cwd)
+            cmd = _launch_marker.launch_cmd(cmd, trigger_type, _agent_cwd, session=_billing_record)
             proc = _launch_transaction.launch(_initial_launch, spawn_engine_proc,
                 cmd, session_id=session_id, engine='claude',
                 cwd=_agent_cwd,  # worktree when isolated, else pp
@@ -13751,7 +13751,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             else:
                 cmd = [_resolve_claude(), '-p', _clock_task, *base_flags, *_sp_args]
 
-            cmd = _launch_marker.launch_cmd(cmd, trigger_type, _agent_cwd)
+            cmd = _launch_marker.launch_cmd(cmd, trigger_type, _agent_cwd, session=_billing_record)
             proc = _launch_transaction.launch(_initial_launch, spawn_engine_proc,
                 cmd, session_id=session_id, engine='claude',
                 cwd=_agent_cwd,  # worktree when isolated, else pp
@@ -15493,7 +15493,7 @@ def agent_followup(project_id):
                 proc = _launch_transaction.launch(_turn_launch, spawn_engine_proc,
                     _launch_marker.launch_cmd(
                         rb['cmd'], rb['existing'].get('trigger_type'),
-                        _rb_cwd),
+                        _rb_cwd, session=rb['existing']),
                     session_id=rb['session_id'], engine='claude',
                     cwd=_rb_cwd,
                     env=_launch_marker.launch_env(rb['existing'].get('trigger_type'), session=rb['existing']),
@@ -15642,7 +15642,7 @@ def agent_followup(project_id):
                 _sp_args, _sp_path = _sysprompt_file_args(context)
             cmd.extend(_sp_args)
             _cwd = _session_cwd(existing, pp, message)
-            cmd = _launch_marker.launch_cmd(cmd, existing.get('trigger_type'), _cwd)
+            cmd = _launch_marker.launch_cmd(cmd, existing.get('trigger_type'), _cwd, session=existing)
             proc = _launch_transaction.launch(_turn_launch, spawn_engine_proc,
                 cmd, session_id=session_id, engine='claude',
                 cwd=_cwd,
@@ -16266,7 +16266,7 @@ def agent_interrupt(project_id, *, _internal=None):
                     _sp_args, _sp_path = _sysprompt_file_args(context)
                     cmd.extend(_sp_args)
                 _cwd = _session_cwd(session, pp, message)
-                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
+                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd, session=session)
                 proc = _launch_transaction.launch(_turn_launch, spawn_engine_proc,
                     cmd, session_id=session_id, engine='claude',
                     cwd=_cwd,
@@ -16341,7 +16341,7 @@ def agent_interrupt(project_id, *, _internal=None):
                            *_sp_args]
 
                 _cwd = _session_cwd(session, pp, message)
-                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd)
+                cmd = _launch_marker.launch_cmd(cmd, session.get('trigger_type'), _cwd, session=session)
                 # A mid-turn roll's prompt goes down stdin after the reader starts, so
                 # it needs the interactive shim; the ordinary Mode A resume has no stdin.
                 proc = _launch_transaction.launch(_turn_launch, spawn_engine_proc,
