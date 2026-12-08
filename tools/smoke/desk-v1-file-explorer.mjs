@@ -145,7 +145,7 @@ try {
     await page.click('[data-lf-rename]');
     await page.fill('[data-lf-name]', 'Ready to post');
     await page.click('[data-lf-editor] [type=submit]');
-    await page.waitForFunction(() => document.querySelector('[data-lf-open]').textContent.includes('Ready to post'));
+    await page.locator('[data-lf-open]').filter({ hasText: 'Ready to post' }).waitFor();
     await page.evaluate(() => { window._mc1111pick = null; window.DeskV1LibraryPicker.open({ kinds: ['image', 'video'], onPick: (it) => window._mc1111pick = it }); });
     await page.waitForSelector('[data-lp-pick]');
     assert.equal(await page.locator('[data-lp-folder]').count(), 2); // All + one mixed folder

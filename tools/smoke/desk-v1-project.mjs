@@ -241,10 +241,16 @@ async function runNeedsYouDeepStack(browser) {
 
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-home', { timeout: 4000 });
+  const atTable = await crumb(page);
+  atTable.title === 'Campaign table' && atTable.back === '‹ Desk'
+    ? ok('three Backs return to the campaign table where the review started')
+    : fail(`Back from the campaign did not return to the table: ${JSON.stringify(atTable)}`);
+  await page.click('.desk-v1-back');
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 4000 });
   const backGone = await page.$('.desk-v1-back');
   !backGone
-    ? ok('4-deep stack (home, campaign, piece, review) exhausted in exactly 3 Backs, landing on root Home with no Back button')
-    : fail('Home unexpectedly still shows a Back button — stack deeper than 4');
+    ? ok('four Backs exhaust the stack at Calendar Home with no Back button')
+    : fail('Calendar Home unexpectedly still shows a Back button');
 
   reportUncaught(pageErrors, '[needsyou-deep-stack]');
   await ctx.close();
@@ -416,7 +422,7 @@ async function runDraftDiscoverability(browser) {
   if (hdr.text === 'Discard draft' && hdr.sameRow && hdr.visible) ok('Batch 2: campaign page shows a plain "Discard draft" beside the state chip');
   else fail(`Batch 2: Discard draft wrong: ${JSON.stringify(hdr)}`);
   await page.click('[data-discard-draft]');
-  await page.waitForSelector('.desk-v1-home-board', { timeout: 4000 });
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 4000 });
   const dn = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   if (dn === pick.n - 1) ok('Batch 2: Discard draft deletes the campaign and returns Home');
   else fail(`Batch 2: Discard draft left ${dn} campaigns (want ${pick.n - 1})`);
