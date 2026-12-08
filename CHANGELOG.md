@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Browser pane profile menu works on a phone
+
+- **Profile** in the pane's menu now opens at once. It used to draw nothing until every saved profile had been measured on disk, about a minute with 31 profiles. The saved logins fill in behind the running sessions.
+- On a phone the list sits above the bottom bar, scrolls, shows each login's name in full and has finger-sized buttons. Tapping the page closes it. On desktop a long list now scrolls inside the pane.
+- Profile sizes are measured in the background, so a size appears on a later open. This part needs a server restart.
+
 ## [2026-12-07] - Desk children refuse messages from other Claude sessions (B1H)
 
 - A Claude session the Desk dispatched can no longer receive messages from other Claude sessions on this computer. Sending from it still works, and every other session behaves as before.

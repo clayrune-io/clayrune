@@ -577,12 +577,12 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       e.stopPropagation();
       menu.style.display = menu.style.display === 'none' ? 'flex' : 'none';
     };
-    if (_bpMobMenuOffHandler) document.removeEventListener('mousedown', _bpMobMenuOffHandler, true);
+    if (_bpMobMenuOffHandler) document.removeEventListener('pointerdown', _bpMobMenuOffHandler, true);
     _bpMobMenuOffHandler = (e) => {
       if (menu.style.display !== 'none' && !menu.contains(e.target) && !e.target.closest('[data-bp="menu"]'))
         menu.style.display = 'none';
     };
-    document.addEventListener('mousedown', _bpMobMenuOffHandler, true);
+    document.addEventListener('pointerdown', _bpMobMenuOffHandler, true);
     // No imeShadow.focus() here (that raised the keyboard for nothing); the
     // text goes to whatever the page has focused via CDP either way. When the
     // clipboard API is unavailable (plain http) the paste sheet takes over.
@@ -1600,7 +1600,7 @@ function closeBrowserPane() {
   if (_bpMinimizedChip) { try { _bpMinimizedChip.remove(); } catch (e) {} _bpMinimizedChip = null; }
   if (_bpES) { try { _bpES.close(); } catch (e) {} _bpES = null; }
   if (_bpUpHandler) { window.removeEventListener('mouseup', _bpUpHandler); _bpUpHandler = null; }
-  if (_bpMobMenuOffHandler) { document.removeEventListener('mousedown', _bpMobMenuOffHandler, true); _bpMobMenuOffHandler = null; }
+  if (_bpMobMenuOffHandler) { document.removeEventListener('pointerdown', _bpMobMenuOffHandler, true); _bpMobMenuOffHandler = null; }
   if (_bpViewObserver) { _bpViewObserver.disconnect(); _bpViewObserver = null; }
   if (_bpResizeHandler) { window.removeEventListener('resize', _bpResizeHandler); _bpResizeHandler = null; }
   _bpMaxState = null;
@@ -1652,7 +1652,7 @@ function _bpDetachView() {
   if (_bpMinimizedChip) { try { _bpMinimizedChip.remove(); } catch (e) {} _bpMinimizedChip = null; }
   if (_bpES) { try { _bpES.close(); } catch (e) {} _bpES = null; }
   if (_bpUpHandler) { window.removeEventListener('mouseup', _bpUpHandler); _bpUpHandler = null; }
-  if (_bpMobMenuOffHandler) { document.removeEventListener('mousedown', _bpMobMenuOffHandler, true); _bpMobMenuOffHandler = null; }
+  if (_bpMobMenuOffHandler) { document.removeEventListener('pointerdown', _bpMobMenuOffHandler, true); _bpMobMenuOffHandler = null; }
   if (_bpViewObserver) { _bpViewObserver.disconnect(); _bpViewObserver = null; }
   if (_bpResizeHandler) { window.removeEventListener('resize', _bpResizeHandler); _bpResizeHandler = null; }
   _bpMaxState = null;
@@ -1692,27 +1692,55 @@ function _bpToggleSessionMenu(win, pid) {
   if (existing) { existing.remove(); return; }
   const menu = document.createElement('div');
   menu.setAttribute('data-bp', 'sessmenu');
-  menu.style.cssText =
-    'position:absolute;top:42px;left:8px;min-width:280px;max-width:92%;background:#242424;' +
+  // Phone: a sheet pinned above the bottom bar, where the tap was, leaving a
+  // strip of page above it to tap it shut. Desktop: the drop-down under the
+  // toolbar. Both scroll: a long list of saved logins is taller than any pane,
+  // and the pane clips what overflows it.
+  let place = 'top:42px;left:8px;min-width:280px;max-width:92%;max-height:calc(100% - 52px);font-size:12px;';
+  if (win.dataset.mobile === '1') {
+    const top = win.querySelector('[data-bp="bar"]').offsetHeight;
+    const bottom = win.querySelector('[data-bp="bbar"]').offsetHeight;
+    place = `left:8px;right:8px;bottom:${bottom + 6}px;max-height:calc(100% - ${top + bottom + 62}px);font-size:14px;`;
+  }
+  menu.style.cssText = 'position:absolute;' + place +
+    'overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;background:#242424;' +
     'border:1px solid #444;border-radius:8px;box-shadow:0 8px 28px rgba(0,0,0,.5);z-index:5;' +
-    'padding:6px;font-size:12px;color:#eee';
+    'padding:6px;color:#eee';
   win.appendChild(menu);
   _bpRenderSessionMenu(menu, pid);
   setTimeout(() => {
+    // pointerdown, not mousedown: a tap on the page picture never produces one.
     const off = (ev) => {
       if (!menu.contains(ev.target) && !ev.target.closest('[data-bp="sessions"]')) {
-        menu.remove(); document.removeEventListener('mousedown', off, true);
+        menu.remove(); document.removeEventListener('pointerdown', off, true);
       }
     };
-    document.addEventListener('mousedown', off, true);
+    document.addEventListener('pointerdown', off, true);
   }, 0);
 }
 
-async function _bpFetchProfiles() {
-  try {
-    const r = await fetch((window.API_BASE || '') + '/api/browser/profiles');
-    return (await r.json()).profiles || [];
-  } catch (e) { return []; }
+// The saved-profile list can be slow (the server walked every profile on disk:
+// 56-68s with 31 of them, 2026-12-07), so it never gates the menu. The last
+// answer is shown meanwhile and one request is shared between repaints.
+let _bpProfilesCache = null;
+let _bpProfilesRequest = null;
+
+function _bpFetchProfiles() {
+  if (_bpProfilesRequest) return _bpProfilesRequest;
+  const request = (async () => {
+    try {
+      const r = await fetch((window.API_BASE || '') + '/api/browser/profiles');
+      const list = (await r.json()).profiles || [];
+      if (_bpProfilesRequest === request) _bpProfilesCache = list;
+      return list;
+    } catch (e) {
+      return _bpProfilesCache || [];
+    } finally {
+      if (_bpProfilesRequest === request) _bpProfilesRequest = null;
+    }
+  })();
+  _bpProfilesRequest = request;
+  return request;
 }
 
 // Forget a saved profile — this is the sign-out, so it asks.
@@ -1723,16 +1751,31 @@ async function forgetBrowserProfile(name, menu, pid) {
       encodeURIComponent(name), { method: 'DELETE' });
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.statusText);
+    if (_bpProfilesCache) _bpProfilesCache = _bpProfilesCache.filter(p => p.name !== name);
+    _bpProfilesRequest = null;   // one already in flight may still list it
   } catch (e) { alert('Could not forget it: ' + e.message); }
   if (menu && menu.isConnected) _bpRenderSessionMenu(menu, pid);
 }
 
 async function _bpRenderSessionMenu(menu, pid) {
-  const [sessions, profiles] = await Promise.all([
-    _bpFetchSessions(pid), _bpFetchProfiles(),
+  const seq = menu._bpSeq = (menu._bpSeq || 0) + 1;
+  const stale = () => !menu.isConnected || menu._bpSeq !== seq;
+  if (!menu.firstChild) menu.innerHTML = '<div style="padding:8px;color:#999">Loading&hellip;</div>';
+  const profilesRequest = _bpFetchProfiles();
+  const [sessions] = await Promise.all([
+    _bpFetchSessions(pid),
     window.bpAgentReadLoad ? window.bpAgentReadLoad() : null,   // browser-agent-read.js
   ]);
-  if (!menu.isConnected) return;
+  if (stale()) return;
+  _bpPaintSessionMenu(menu, pid, sessions, _bpProfilesCache);
+  profilesRequest.then(profiles => {
+    if (!stale()) _bpPaintSessionMenu(menu, pid, sessions, profiles);
+  });
+}
+
+// `profiles` is null while the first list is still on its way.
+function _bpPaintSessionMenu(menu, pid, sessions, profiles) {
+  const scrolled = menu.scrollTop;
   const rows = sessions.map(s => {
     const active = s.session_id === _bpSession;
     const label = (s.url && s.url !== 'about:blank') ? s.url : 'about:blank';
@@ -1742,7 +1785,7 @@ async function _bpRenderSessionMenu(menu, pid) {
       style="font-size:10px;padding:0 5px;border:1px solid #4a4a4a;border-radius:99px;color:#9ecb9e;flex:0 0 auto">${_bpEsc(s.profile)}</span>` : '';
     return `<div data-sid="${_bpEsc(s.session_id)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer;${active ? 'background:#2f3a2f' : ''}">
       <span style="width:8px;height:8px;border-radius:50%;background:${active ? '#4caf50' : '#666'};flex:0 0 auto"></span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_bpEsc(label)}">${_bpEsc(label)}</span>
+      <span style="flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${_bpEsc(label)}">${_bpEsc(label)}</span>
       ${badge}
       ${s.profile && window.bpAgentReadChip ? window.bpAgentReadChip(s.profile) : ''}
       ${s.profile && window.bpSessionGrantButton ? window.bpSessionGrantButton() : ''}
@@ -1752,23 +1795,40 @@ async function _bpRenderSessionMenu(menu, pid) {
 
   // Only profiles that are NOT already open — an open one is in the list above,
   // and "Open" on it would just re-adopt the same session.
-  const idle = profiles.filter(p => !p.in_use_by);
-  const saved = idle.length ? `
+  const open = new Set(sessions.map(s => s.profile));
+  const idle = (profiles || []).filter(p => !p.in_use_by && !open.has(p.name));
+  const saved = !profiles ? '<div style="padding:8px 6px;color:#999">Loading saved logins&hellip;</div>' : idle.length ? `
     <div style="margin-top:4px;padding:6px 6px 2px;border-top:1px solid #3a3a3a;color:#999;font-size:10px">
       SAVED LOGINS — these keep their cookies
     </div>` + idle.map(p => `
     <div data-prof="${_bpEsc(p.name)}" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:6px;border-radius:6px;cursor:pointer">
       <span style="width:8px;height:8px;border-radius:50%;background:#8ab4f8;flex:0 0 auto"></span>
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_bpEsc(p.name)}</span>
+      <span style="flex:1 1 140px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${_bpEsc(p.name)}</span>
       ${window.bpAgentReadChip ? window.bpAgentReadChip(p.name) : ''}
       ${window.bpSessionGrantButton ? window.bpSessionGrantButton() : ''}
-      <span style="color:#777;font-size:10px;flex:0 0 auto">${_bpEsc(p.size_mb)} MB</span>
+      ${p.size_mb == null ? '' : `<span style="color:#777;font-size:10px;flex:0 0 auto">${_bpEsc(p.size_mb)} MB</span>`}
       <span data-forget="${_bpEsc(p.name)}" title="Forget it — signs this profile out" style="color:#e57373;cursor:pointer;padding:0 4px;flex:0 0 auto">&#10005;</span>
     </div>`).join('') : '';
 
   menu.innerHTML = rows + saved +
     `<div data-newbp="1" style="margin-top:4px;padding:6px;border-top:1px solid #3a3a3a;color:#8ab4f8;cursor:pointer">&#43; New browser</div>
      <div data-newprof="1" style="padding:6px;color:#8ab4f8;cursor:pointer">&#43; New signed-in browser&hellip;</div>`;
+  if (menu.closest('[data-mobile="1"]')) {
+    // Finger-sized targets, two lines a row: dot, name and ✕, then the chips.
+    menu.querySelectorAll('[data-sid], [data-prof]').forEach(row => {
+      const [dot, name] = row.children;
+      const x = row.querySelector('[data-stop], [data-forget]');
+      dot.style.order = '-3';
+      name.style.order = '-2';
+      name.style.flexBasis = 'calc(100% - 70px)';
+      x.style.cssText += ';order:-1;margin:0;display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px';
+    });
+    menu.querySelectorAll('button').forEach(b => {
+      b.style.minHeight = '32px'; b.style.padding = '0 8px'; b.style.fontSize = '11px';
+    });
+    menu.querySelectorAll('[data-newbp],[data-newprof]').forEach(x => { x.style.padding = '12px 6px'; });
+  }
+  menu.scrollTop = scrolled;
   menu.querySelectorAll('[data-sid]').forEach(row => {
     row.addEventListener('click', (e) => {
       if (e.target.closest('[data-stop]')) return;

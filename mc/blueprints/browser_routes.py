@@ -104,6 +104,7 @@ from mc import browser_first_paint_hold as _first_paint
 from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
 from mc import browser_lease_cleanup, browser_lease_network
+from mc import browser_profile_sizes
 
 bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
@@ -4057,23 +4058,31 @@ def browser_status(project_id):
 @bp.route('/api/browser/profiles')
 def browser_profiles():
     """Saved signed-in profiles. Names and sizes only — a cookie jar is never
-    served over HTTP, same rule the secrets vault holds for values."""
+    served over HTTP, same rule the secrets vault holds for values.
+
+    `size_mb` is null until the background measurement has reached a profile
+    (mc/browser_profile_sizes.py); the list itself never waits for it."""
     root = _named_profiles_root()
-    out = []
+    found = []
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
             path = os.path.join(root, name)
-            if not os.path.isdir(path):
-                continue
-            live = _session_using_profile(name)
-            try:
-                last_used = datetime.fromtimestamp(
-                    os.path.getmtime(path), timezone.utc).isoformat()
-            except OSError:
-                last_used = None
-            out.append({'name': name, 'size_mb': round(_dir_size(path) / 1048576, 1),
-                        'last_used': last_used,
-                        'in_use_by': live.get('session_id') if live else None})
+            if os.path.isdir(path):
+                found.append((name, path))
+    sizes = browser_profile_sizes.cached_sizes([p for _n, p in found], _dir_size)
+    out = []
+    for name, path in found:
+        live = _session_using_profile(name)
+        try:
+            last_used = datetime.fromtimestamp(
+                os.path.getmtime(path), timezone.utc).isoformat()
+        except OSError:
+            last_used = None
+        size = sizes[path]
+        out.append({'name': name,
+                    'size_mb': None if size is None else round(size / 1048576, 1),
+                    'last_used': last_used,
+                    'in_use_by': live.get('session_id') if live else None})
     return jsonify({'profiles': out})
 
 
@@ -4105,6 +4114,7 @@ def browser_profile_delete(name):
             return jsonify({'error': f"could not remove saved profile '{name}'"}), 500
         browser_session_grant.revoke_profile(name)
         browser_agent_read.clear_policy(name)
+        browser_profile_sizes.forget(path)
     print(f"[browser] forgot profile '{name}' "
           f"({freed // (1024 * 1024)} MB, signed out)", flush=True)
     return jsonify({'ok': True, 'forgotten': name})
