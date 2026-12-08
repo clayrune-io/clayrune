@@ -649,13 +649,15 @@ def test_minimum_gap_holds(world):
 @pytest.mark.parametrize('autopilot', [False, True])
 @pytest.mark.parametrize('legacy_term', [False, True])
 def test_end_date_and_term_end_hold(world, autopilot, legacy_term):
-    campaign(world, end_date=(NOW + timedelta(days=30)).date().isoformat())
+    end = (NOW + timedelta(days=30)).date().isoformat()
+    if legacy_term:
+        campaign(world, term={'index': 1, 'starts': NOW.date().isoformat(), 'ends': end})
+    else:
+        campaign(world, end_date=end)
     if autopilot:
         enable_autopilot()
-    if legacy_term:
-        edit_store(lambda store: store['campaigns'][CID]['plan']['end'].pop('date'))
     piece, vid = version(world)
-    v = go(world, piece, vid, now=NOW + timedelta(days=60))
+    v = go(world, piece, vid, now=NOW + timedelta(days=40))
     assert v['state'] == 'held'
     assert v['failure']['code'] == ('term_ended' if legacy_term else 'campaign_ended')
     assert world.wire.posts == []
