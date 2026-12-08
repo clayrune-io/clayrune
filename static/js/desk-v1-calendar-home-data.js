@@ -48,17 +48,6 @@
     return known;
   }
 
-  function liveBanners(campaigns, first, last) {
-    return campaigns.flatMap((campaign) => {
-      if (!['active', 'paused'].includes(campaign.state)) return [];
-      const startInstant = campaign.startedAt ? new Date(campaign.startedAt) : null;
-      const start = startInstant && !isNaN(startInstant) ? dates.dayKey(startInstant) : '';
-      const end = campaign.plan?.end?.date || '';
-      if ((start && start > last) || (end && end < first)) return [];
-      return [{ campaign, start, end }];
-    });
-  }
-
   function oldestFirst(a, b) {
     return (a.when?.getTime() ?? Infinity) - (b.when?.getTime() ?? Infinity)
       || String(a.family.createdAt || '').localeCompare(String(b.family.createdAt || ''))
@@ -105,8 +94,7 @@
     }
     for (const entries of posts.values()) entries.sort((a, b) => a.when - b.when);
     for (const entries of Object.values(attentionPosts)) entries.sort(oldestFirst);
-    const banners = liveBanners(workspace.campaigns.filter((campaign) => !excludedCampaigns.has(campaign.id)), first, last);
-    return { posts, attentionPosts, banners };
+    return { posts, attentionPosts };
   }
 
   window.DeskV1CalendarHomeData = { select, campaignColors, status, priority, words };

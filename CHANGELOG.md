@@ -5,6 +5,7 @@
 - **New post** opens the composer over the calendar. Starting on a day fills its date. Pick connected accounts per post and use **Campaign** as an optional label.
 - **No campaign** posts appear on the calendar and in Unscheduled. Save them as drafts or submit them for review. Adding a campaign is required before scheduling for release or publishing.
 - **For** shows the post's project. It uses the campaign, Desk agent bar, or last-created post to choose a default. A saved post keeps its project.
+- Removed campaign banners from Calendar Home. The campaign ticks use the same colours as their posts, including under **Filters** on phones.
 
 ## [2026-12-07] - Desk post data supports an optional campaign (C10)
 

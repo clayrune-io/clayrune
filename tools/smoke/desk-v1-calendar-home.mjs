@@ -24,7 +24,7 @@ function workspaceFixture() {
   alpha.plan.end = { date: '2026-12-31', post_cap: null };
   alpha.startedAt = '2026-11-08T12:00:00-08:00';
   const beta = { ...structuredClone(alpha), id: phoneCampaign, approval: null, plan: { ...alpha.plan, title: 'Mobile Test campaign' } };
-  const later = { ...structuredClone(beta), id: 'camp-later', startedAt: '2027-01-14T12:00:00-08:00',
+  const later = { ...structuredClone(beta), id: 'camp-later', state: 'paused', startedAt: '2027-01-14T12:00:00-08:00',
     plan: { ...beta.plan, title: 'January campaign', end: { date: '2027-02-01' } } };
   alpha.approval = null;
   workspace.campaigns = [alpha, beta, later];
@@ -121,25 +121,41 @@ async function run(viewport) {
     await calendar.waitFor();
     const day = (date) => calendar.locator(`[data-home-day="2026-12-${date}"]`);
     const post = (id) => calendar.locator(`[data-home-post="${id}"]`);
+    const checkbox = (id) => calendar.locator(`[data-home-campaign="${id}"]`);
+    const filters = calendar.locator('[data-home-filters]');
+    const banners = calendar.locator('[data-home-banner], .dc-banners');
     assert.equal(await day('06').locator('[data-home-post="missed"]').count(), 1);
     assert.equal(await day('08').locator('[data-home-post="messenger"]').count(), 1);
     assert.equal(await day('10').locator('[data-home-post="phone"]').count(), 1);
-    assert.equal(await calendar.locator('[data-home-banner]').count(), 2);
+    assert.equal(await banners.count(), 0);
     assert.equal(await post('messenger').locator('[data-home-status]').textContent(), 'To review');
     assert.equal(await post('messenger').locator('.dc-account-mark').count(), 2);
-    console.log(`PASS ${width} landing, days, mixed accounts, campaign banners`);
+    console.log(`PASS ${width} landing, days and mixed accounts without campaign banners`);
 
     const tray = calendar.locator('.dc-tray');
     const trayPost = (id) => tray.locator(`[data-home-tray-post="${id}"]`);
     const group = (id) => tray.locator(`[data-home-tray-campaign="${id}"]`);
     const colour = (selector) => calendar.locator(selector).evaluate((el) => getComputedStyle(el).getPropertyValue('--dc-campaign'));
-    const colours = await Promise.all(['camp-1', phoneCampaign, 'camp-later'].map((id) => colour(`.dc-campaign-choice:has([data-home-campaign="${id}"])`)));
+    if (width < 700) {
+      assert.ok(await filters.isVisible(), 'the phone shows the existing Filters button');
+      assert.equal(await checkbox(phoneCampaign).isVisible(), false);
+      await filters.click();
+    }
+    assert.ok(await checkbox(phoneCampaign).isVisible());
+    const colours = await Promise.all(['camp-1', phoneCampaign, 'camp-later'].map((id) => colour(`[data-home-campaign="${id}"]`)));
     assert.equal(new Set(colours).size, 3);
     for (const [id, postId, expected] of [['camp-1', 'messenger', colours[0]], [phoneCampaign, 'phone', colours[1]]]) {
-      assert.equal(await colour(`[data-home-banner="${id}"]`), expected);
-      assert.equal(await colour(`[data-home-post="${postId}"]`), expected);
+      const stripe = await post(postId).locator('[data-chip-version]').evaluate((el) => getComputedStyle(el).borderInlineStartColor);
+      assert.equal(await checkbox(id).evaluate((el) => getComputedStyle(el).backgroundColor), stripe);
       assert.equal(await colour(`[data-home-tray-campaign="${id}"]`), expected);
     }
+    const pausedRow = checkbox('camp-later').locator('../..');
+    const datesLabel = 'January campaign · Paused · Since Jan 14, 2027 · Ends Feb 1, 2027';
+    assert.equal(await pausedRow.getAttribute('title'), datesLabel);
+    assert.equal(await pausedRow.getAttribute('aria-label'), datesLabel);
+    assert.equal(await pausedRow.getByText('Paused', { exact: true }).isVisible(), true);
+    assert.doesNotMatch(await pausedRow.innerText(), /Since|Ends/);
+    if (width < 700) await filters.click();
     const longChip = post('phone').locator('[data-chip-version]');
     assert.equal(await longChip.getAttribute('title'), `${longTitle} · Mobile Test campaign`);
     const titleLines = await longChip.locator('.desk-v1-cal-chip-title').evaluate((el) => {
@@ -154,7 +170,7 @@ async function run(viewport) {
       await longChip.focus();
       assert.equal(await longChip.evaluate((el) => getComputedStyle(el, '::after').content), JSON.stringify(`${longTitle} · Mobile Test campaign`));
     }
-    console.log(`PASS ${width} campaign colours agree across the rail, banner, card and tray; titles clamp to two lines`);
+    console.log(`PASS ${width} tick colours match the card stripes, tray colours agree, and paused dates are in the row labels`);
 
     if (width >= 700) await page.locator('[data-modal-id="__desk"] .modal-maximize').click();
     const bar = page.locator('.desk-v1-agent-bar');
@@ -202,26 +218,33 @@ async function run(viewport) {
     await calendar.locator('[data-home-shift="-1"]').click();
     await calendar.locator('[data-home-view="month"]').click();
     assert.equal(await calendar.getAttribute('data-home-view-mode'), 'month');
+    assert.equal(await banners.count(), 0);
     assert.match(await calendar.locator('[data-home-range]').textContent(), /December 2026/);
     if (width < 700) {
       await calendar.locator('[data-home-day-pick="2026-12-21"]').click();
       assert.ok(await day('21').locator('[data-home-post="messenger"]').isVisible());
+      assert.equal(await banners.count(), 0);
     }
     assert.equal(await day('21').locator('[data-home-post="messenger"]').count(), 1);
     await calendar.locator('[data-home-view="list"]').click();
     assert.equal(await calendar.getAttribute('data-home-view-mode'), 'list');
+    assert.equal(await banners.count(), 0);
     assert.ok(await post('phone').isVisible());
     await calendar.locator('[data-home-shift="0"]').click();
     await calendar.locator('[data-home-view="week"]').click();
     console.log(`PASS ${width} previous, next, Today, Week, Month and List`);
 
-    if (width < 700) await calendar.locator('[data-home-filters]').click();
-    await calendar.locator(`[data-home-campaign="${phoneCampaign}"]`).uncheck();
+    if (width < 700) await filters.click();
+    const phoneTick = checkbox(phoneCampaign);
+    const phoneColour = await phoneTick.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await phoneTick.uncheck();
     assert.equal(await post('phone').count(), 0);
-    assert.equal(await calendar.locator(`[data-home-banner="${phoneCampaign}"]`).count(), 0);
+    assert.equal(await post('messenger').count(), 1);
+    assert.equal(await phoneTick.evaluate((el) => getComputedStyle(el).borderTopColor), phoneColour);
     assert.equal(await group(phoneCampaign).count(), 0);
     assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '2');
-    await calendar.locator(`[data-home-campaign="${phoneCampaign}"]`).check();
+    await phoneTick.check();
+    assert.ok(await post('phone').isVisible());
     await calendar.locator('[data-home-account="ch-x-ron"]').uncheck();
     assert.equal(await post('phone').count(), 0);
     assert.equal(await post('messenger').locator('[data-home-status]').textContent(), 'Scheduled');
@@ -235,7 +258,7 @@ async function run(viewport) {
       assert.deepEqual(await calendar.locator('[data-home-post]').evaluateAll((cards) => cards.map((entry) => entry.dataset.homePost)), ids);
     }
     await calendar.locator('[data-home-filter="all"]').click();
-    if (width < 700) await calendar.locator('[data-home-filters]').click();
+    if (width < 700) await filters.click();
     console.log(`PASS ${width} account and campaign filters, attention filters and counts`);
 
     await post('messenger').locator('[data-chip-version]').click();
@@ -291,11 +314,13 @@ async function run(viewport) {
     if (width === 390) await tray.locator('[data-home-tray-close]').press('Escape');
     console.log(`PASS ${width} keyboard Place adds a campaign destination, drag uses an existing one, both remove the post from the tray`);
 
-    await calendar.locator(`[data-home-banner="${phoneCampaign}"]`).click();
+    if (width < 700) await filters.click();
+    await calendar.getByRole('button', { name: 'Open Mobile Test campaign', exact: true }).click();
     await page.locator('.desk-v1-campaign').waitFor();
     assert.match(await page.locator('.desk-v1-crumb-title').textContent(), /Mobile Test campaign/);
     await page.locator('.desk-v1-back').click();
     await calendar.waitFor();
+    if (width < 700 && await filters.getAttribute('aria-expanded') === 'true') await filters.click();
     for (const trigger of [calendar.locator('[data-home-new-post=""]'), day('10').locator('[data-home-new-post]')]) {
       await trigger.click();
       await page.locator('[data-composer]').waitFor();
@@ -313,20 +338,20 @@ async function run(viewport) {
       await page.evaluate(() => window.sidebarNav('social'));
       await calendar.waitFor();
       assert.equal(await collapse.getAttribute('aria-expanded'), 'false');
-      assert.equal(await colour(`[data-home-banner="${phoneCampaign}"]`), colours[1]);
+      assert.equal(await colour(`[data-home-campaign="${phoneCampaign}"]`), colours[1]);
       await collapse.click();
       assert.ok(await trayPost('undated-review').isVisible());
       console.log('PASS 1440 tray collapse and campaign colours survive reload');
     }
     const campaignSetup = calendar.locator('[data-home-new-campaign]');
-    if (width < 700) await calendar.locator('[data-home-filters]').click();
+    if (width < 700) await filters.click();
     await campaignSetup.click();
     await page.locator('.desk-v1-campaign').waitFor();
     const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
     await setupAsk.waitFor();
     assert.ok((await setupAsk.getAttribute('aria-label')).startsWith('Ask '));
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width} card detail and reschedule, campaign banner, both composer entries, campaign setup, no page errors`);
+    console.log(`PASS ${width} card detail and reschedule, campaign rail arrow, both composer entries, campaign setup, no page errors`);
   } finally {
     await context.close();
   }
