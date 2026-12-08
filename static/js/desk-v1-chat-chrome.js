@@ -74,6 +74,7 @@
     const back = { opener: btn || document.activeElement };
     _unsize(el);
     el.classList.add('is-popped');
+    el.__mcBottomLimit = () => window.DeskV1AgentBar?.popupBottom();
     el.setAttribute('role', 'dialog');
     el.setAttribute('aria-label', 'Conversation, large view');
     // a press anywhere in the large view (its drag strip, a turn) puts focus in it, so Esc reaches it
@@ -94,6 +95,7 @@
   function close() {
     if (!_open) return;
     const { el, back } = _open;
+    delete el.__mcBottomLimit;
     window.DeskV1ChatMove.cancel(el);
     const away = _open.away;
     _open = null;

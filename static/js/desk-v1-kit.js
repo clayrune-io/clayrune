@@ -83,7 +83,7 @@
   // fetches re-run each call — a hire or a new character made since the last
   // Brief render must show. Resolves to [{ref, name, avatar}], only for refs
   // GET /api/characters recognises; never rejects.
-  function projectAgentChoices(project) {
+  function projectAgentChoices(project, { hiredOnly = false } = {}) {
     if (!project) return Promise.resolve([]);
     const refsP = Array.isArray(project.roster)
       ? Promise.resolve(project.roster)
@@ -92,7 +92,7 @@
         return ((rec && rec.roster) || []).filter((r) => !r.removed_at).map((r) => r.character);
       }).catch(() => []);
     return Promise.all([refsP, _loadAgents(project.id)]).then(([refs]) => {
-      const def = (project.presence || {}).desk_agent;
+      const def = !hiredOnly && (project.presence || {}).desk_agent;
       const all = (def ? [def] : []).concat(refs.filter((r) => r && r !== def));
       return all.map((ref) => ({ ref, rec: resolveDeskAgent(ref) }))
         .filter((x) => x.rec.name)
@@ -613,9 +613,11 @@
     document.addEventListener('keydown', onKey, true);
     trigger.setAttribute('aria-expanded', 'true');
     _openAgentList = { layer, trigger, onKey };
-    if (!window.matchMedia('(max-width: 640px)').matches) placePopover(list, trigger, { align: 'start' });
+    if (opts.place) opts.place(layer, list);
+    else if (!window.matchMedia('(max-width: 640px)').matches) placePopover(list, trigger, { align: 'start' });
     const start = rows.find((r) => r.getAttribute('aria-selected') === 'true') || rows[0];
     if (start) start.focus();
+    return layer;
   }
 
   // ── ⓘ popover (§9: "Explanations go behind ⓘ. Keep only what the current

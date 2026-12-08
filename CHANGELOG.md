@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Permanent Desk agent bar (B2)
+
+- Message your Desk agent from the bottom of any Desk screen. The bar shows the latest reply and opens the conversation in place when you select the agent or reply. It follows Desk text zoom and stays within reach on a phone with the keyboard open.
+- **Change** picks a hired agent for the project and loads their conversation. The bar records where you were for each message and shows a divider when the place changes.
+
 ## [2026-12-07] - The Desk chat refuses messages from other Claude sessions (B1I)
 
 - The Claude process that answers a Desk chat message can no longer receive messages from other Claude sessions on this computer. Before, a message from another session could land inside the answer being written.

@@ -214,13 +214,18 @@
     if (ref === prevRef) return;
     project.presence = project.presence || {};
     const path = `/api/desk/presence/${encodeURIComponent(project.id)}`;
+    const save = async (desk_agent) => {
+      const result = await api('PATCH', path, { desk_agent });
+      window.dispatchEvent(new CustomEvent('desk-agent-changed', { detail: project.id }));
+      return result;
+    };
     return write({
       label: `${name || ref} now plans for ${project.name}.`,
       apply: () => { project.presence.desk_agent = ref; repaint(); },
       unapply: () => { project.presence.desk_agent = prevRef; },
       repaint,
-      request: () => api('PATCH', path, { desk_agent: ref }),
-      undoRequest: () => api('PATCH', path, { desk_agent: prevRef }),
+      request: () => save(ref),
+      undoRequest: () => save(prevRef),
     });
   }
 

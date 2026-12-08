@@ -228,7 +228,11 @@ async function moving(browser, srv, S) {
   await dragStrip(page, sel, 120, 80);
   check(!(await page.$eval(sel, (e) => e.style.left)), 'docked: chrome does not move the chat', 'docked chat moved');
   await page.click(`${sel} [data-chat-pop]`);
+  const original = await rect(page, sel);
+  // Leave room to exercise an unconstrained drag before testing the bar boundary.
+  await dragHandle(page, sel, 's', 0, -110);
   const start = await rect(page, sel);
+  const dock = await rect(page, '.desk-v1-agent-bar');
   const chrome = await page.$eval(`${sel} [data-chat-chrome]`, (e) => ({ cursor: getComputedStyle(e).cursor, h: e.getBoundingClientRect().height }));
   check(chrome.cursor === 'grab' && chrome.h >= 40, 'large view has a grab cursor and a 40px strip', 'chrome: ' + JSON.stringify(chrome));
   await dragStrip(page, sel, 120, 80);
@@ -260,7 +264,7 @@ async function moving(browser, srv, S) {
   check(near(r.l, 0) && near(r.t, 0) && await isPopped(page, sel), 'upper-left clamp holds and an outside release leaves it open', 'upper-left clamp: ' + JSON.stringify(r));
   await dragStrip(page, sel, 2000, 2000);
   r = await rect(page, sel);
-  check(near(r.l, 1340) && near(r.t, 900) && await isPopped(page, sel), 'lower-right clamp leaves 100px by 50px on screen', 'lower-right clamp: ' + JSON.stringify(r));
+  check(near(r.l, 1340) && near(r.b, dock.t) && await isPopped(page, sel), 'lower-right clamp leaves the pop-out above the agent bar', 'lower-right clamp: ' + JSON.stringify(r));
   // Explicitly deliver a release/click on the dimmed page after starting in the strip.
   const strip = await rect(page, `${sel} [data-chat-chrome]`);
   await page.mouse.move(strip.l + 20, strip.t + 20);
@@ -274,7 +278,7 @@ async function moving(browser, srv, S) {
   check(!(await page.$eval(sel, (e) => /width|height|left|top|position|margin/.test(e.getAttribute('style') || ''))), 'close clears movement and resize geometry', 'geometry remained after close');
   await page.click(`${sel} [data-chat-pop]`);
   const reopened = await rect(page, sel);
-  check(['l', 't', 'w', 'h'].every((k) => near(reopened[k], start[k])), 'reopening restores the default position and size', 'reopened: ' + JSON.stringify(reopened));
+  check(['l', 't', 'w', 'h'].every((k) => near(reopened[k], original[k])), 'reopening restores the default position and size', 'reopened: ' + JSON.stringify(reopened));
   // Escape during a live drag must detach its document listeners too.
   const bar = await rect(page, `${sel} [data-chat-chrome]`);
   await page.mouse.move(bar.l + 24, bar.t + 20); await page.mouse.down();
@@ -299,8 +303,9 @@ async function touchMoving(browser, srv, width) {
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: point.x + 120, y: point.y + 80 }] });
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const r = await rect(page, sel);
-  const delta = width > 960 ? { x: 120, y: 80 } : { x: 0, y: 0 };
-  check(near(r.l, start.l + delta.x) && near(r.t, start.t + delta.y) && await isPopped(page, sel), width > 960 ? 'single touch moves the large view +120,+80' : 'mobile keeps its inset full-screen view without dragging', 'touch rect: ' + JSON.stringify(r));
+  const dock = await rect(page, '.desk-v1-agent-bar');
+  const delta = width > 960 ? { x: 120, y: Math.min(80, dock.t - start.b) } : { x: 0, y: 0 };
+  check(near(r.l, start.l + delta.x) && near(r.t, start.t + delta.y) && await isPopped(page, sel), width > 960 ? 'single touch moves the large view within the work area' : 'mobile keeps its inset full-screen view without dragging', 'touch rect: ' + JSON.stringify(r));
   check(!(await page.$eval(`${sel} [data-chat-chrome]`, (e) => e.classList.contains('is-moving'))), 'touch end clears the moving cursor', 'touch drag stayed active');
   check(realErrors(pageErrors).length === 0, 'no page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
   await ctx.close();

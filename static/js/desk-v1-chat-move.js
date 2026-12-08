@@ -16,7 +16,9 @@
     if (!d.el.isConnected || !d.el.classList.contains('is-popped') || innerWidth <= 960) { cancel(); return; }
     // Match modalDragMove: leave enough of the header on screen to grab again.
     d.el.style.left = Math.max(0, Math.min(innerWidth - 100, d.left + x - d.x)) + 'px';
-    d.el.style.top = Math.max(0, Math.min(innerHeight - 50, d.top + y - d.y)) + 'px';
+    const bottom = d.el.__mcBottomLimit?.();
+    const topLimit = bottom == null ? innerHeight - 50 : bottom - d.el.offsetHeight;
+    d.el.style.top = Math.max(0, Math.min(topLimit, d.top + y - d.y)) + 'px';
   }
 
   function start(el, bar, e, touch) {

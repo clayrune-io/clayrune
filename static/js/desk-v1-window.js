@@ -31,6 +31,7 @@
     modal.dataset.modalId = '__desk-window-' + kind;
     modal.dataset.modalPrefKey = 'desk-window:' + kind;
     content.classList.add('desk-v1-popup-content');
+    modal.__mcBottomLimit = () => window.DeskV1AgentBar?.popupBottom();
     if (!nativeDialog) {
       content.before(modal);
       modal.append(content);
