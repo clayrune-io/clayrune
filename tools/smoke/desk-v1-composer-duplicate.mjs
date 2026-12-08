@@ -81,7 +81,10 @@ try {
     const after = await state(page);
     assert.equal(Object.keys(after.pieces).length, Object.keys(initial.pieces).length + 1, 'double click creates one copy');
     fresh(after.pieces[copy.id], source, 'source', ['x', 'li']);
-    assert.equal(await page.inputValue('[data-composer-text]'), source.body);
+    // The source's accounts have their own wording, so the copy is edited per account.
+    assert.equal(await page.inputValue('[data-composer-text]'), 'X customized');
+    await page.click('[data-composer-text-account="li"]');
+    assert.equal(await page.inputValue('[data-composer-text]'), 'LinkedIn customized');
     assert.equal(await page.locator('[data-composer-text]').getAttribute('readonly'), null);
     assert.deepEqual(after.pieces.original, source);
     assert.deepEqual(after.campaigns, initial.campaigns);
@@ -90,11 +93,14 @@ try {
     await boot(page);
     await openCalendarPiece(page, copy.id);
     await page.waitForSelector('[data-composer]');
-    assert.equal(await page.inputValue('[data-composer-text]'), source.body, 'reopens persisted text');
+    assert.equal(await page.inputValue('[data-composer-text]'), 'X customized', 'reopens persisted text');
     await page.fill('[data-composer-text]', 'Independent copy ' + width);
     await page.click('[data-composer-save]');
     await page.waitForFunction(() => document.querySelector('[data-composer-status]')?.textContent === 'Saved');
-    assert.equal((await state(page)).pieces.original.body, source.body);
+    const edited = (await state(page)).pieces;
+    assert.deepEqual(edited[copy.id].versions.map((v) => v.body), ['Independent copy ' + width, 'LinkedIn customized']);
+    assert.equal(edited[copy.id].body, source.body, 'shared text untouched');
+    assert.deepEqual(edited.original, source);
     await what(page); await menu(page);
     const anchor = page.locator('[data-post-actions="original"]').first();
     const beforePicker = await anchor.boundingBox();
