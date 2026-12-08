@@ -39,7 +39,10 @@ def move(store: dict, piece: dict, campaign_id: str | None) -> None:
     versions = piece.get('versions') or []
     if any(version.get('state') in SENT_STATES for version in versions):
         raise PieceError('a version has entered the send pipeline; its campaign cannot be changed', 409)
-    desk_withdrawal.withdraw_piece(piece)
+    from mc.desk_release_stamp import CAMPAIGN_CHANGED
+    for version in versions:
+        desk_withdrawal.withdraw_because(version, CAMPAIGN_CHANGED)
+    desk_withdrawal.withdraw_piece(piece)       # and the copies held in an archive
     for version in versions:
         for key in ('approved', 'manual', 'slot_id'):
             if key in version:

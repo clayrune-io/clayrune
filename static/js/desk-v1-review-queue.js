@@ -3,9 +3,10 @@
 // renders anywhere else.
 //
 // Approve on a card is the existing per-version approve route. Approve all sends
-// the list the confirm sheet showed to /api/desk/review/approve-all, and the
-// server stamps only what still matches it. Both go through the passcode sheet:
-// this file never sees the passcode and decides nothing about who may approve.
+// the list the confirm sheet showed to /api/desk/review/approve-all. Each names
+// the digest of what was on screen (desk-v1-approval.js), and the server stamps
+// only what still matches it. Both go through the passcode sheet: this file never
+// sees the passcode and decides nothing about who may approve.
 (function () {
   const esc = (value) => window.esc(String(value ?? ''));
   const store = () => window.DeskV1Store;
@@ -47,6 +48,17 @@
       || a.family.id.localeCompare(b.family.id));
   }
 
+  // What X charges to send this one through its API. Nothing for any other account.
+  const price = (item) => (item.channel?.platform === 'x' && !byHand(item.channel) ? item.version.xPostPrice || 0 : 0);
+  const dollars = (amount) => `$${amount.toFixed(3).replace(/0$/, '')}`;
+  function totalLine(listed) {
+    const priced = listed.filter((item) => price(item));
+    if (!priced.length) return '';
+    const cents = Math.round(priced.reduce((sum, item) => sum + price(item), 0) * 100 + 1e-6);
+    return `${priced.length} ${priced.length === 1 ? 'post' : 'posts'} on X, about $${(cents / 100).toFixed(2)}`;
+  }
+  const attached = (family) => (family.assets || []).map((asset) => asset.title || asset.kind).join(', ');
+
   // The reasons the review screen disables Approve for (desk-v1-review.js
   // _primaryInfo). The server refuses most of them too; the video one it does not.
   function blocker(item) {
@@ -74,6 +86,7 @@
   function card(item, colors) {
     const { family, version, campaign } = item;
     const why = blocker(item);
+    const back = window.DeskV1Approval.backInReview(version);
     return `<article class="dc-rq-card" data-home-post="${esc(family.id)}" data-rq-card="${esc(version.id)}"
         style="--dc-campaign:${colors.get(campaign?.id ?? null)}">
       <header>
@@ -84,6 +97,9 @@
       </header>
       <button type="button" class="dc-rq-open" data-home-open-piece="${esc(family.id)}" title="Open this post">
         <span class="dc-rq-text" data-rq-text>${esc(textOf(item) || family.title)}</span></button>
+      ${attached(family) ? `<p class="dc-rq-note" data-rq-media>With: ${esc(attached(family))}</p>` : ''}
+      ${price(item) ? `<p class="dc-rq-note" data-rq-price>X charges about ${dollars(price(item))} to post this</p>` : ''}
+      ${back ? `<p class="dc-rq-blocked" data-rq-back>${esc(back)}</p>` : ''}
       ${why ? `<p class="dc-rq-blocked" data-rq-blocked>${esc(why)}</p>` : ''}
       <div class="dc-rq-actions">
         <button type="button" class="btn-secondary" data-rq-review="${esc(version.id)}">Review</button>
@@ -162,9 +178,10 @@
     item.version.state = item.when ? 'scheduled' : 'approved';
   }
 
-  async function approveOne(versionId, state, repaint) {
-    const item = find(versionId);
+  // `item` is the card as it was painted, so its digest is what the person saw.
+  async function approveOne(item, state, repaint) {
     if (!item || state.reviewBusy || blocker(item)) return;
+    const versionId = item.version.id;
     if (!store().live()) {
       demoApprove(item);
       state.reviewResults = [outcome(item)];
@@ -180,7 +197,8 @@
     state.reviewBusy = true;
     try {
       const url = `/api/desk/pieces/${encodeURIComponent(item.family.id)}/versions/${encodeURIComponent(versionId)}/approve`;
-      const res = await window.humanProofFetch(url, { method: 'POST', body: '{}' }, { title: 'Approve post', description });
+      const body = JSON.stringify({ digest: item.version.approvalDigest || '' });
+      const res = await window.humanProofFetch(url, { method: 'POST', body }, { title: 'Approve post', description });
       if (res === null) return;
       if (!res.ok) {
         state.reviewResults = [outcome(item, { result: 'refused', message: `Not approved. ${res.body?.error || res.body?.message || 'HTTP ' + res.status}` })];
@@ -197,12 +215,7 @@
     }
   }
 
-  async function send(listed, state, repaint) {
-    // What the sheet showed, captured before anything can change underneath it.
-    const payload = listed.map((item) => ({
-      piece_id: item.family.id, version_id: item.version.id, body_sha: item.version.bodySha,
-      account_id: item.version.channelId, scheduled_at: item.version.publishAt || null,
-    }));
+  async function send(listed, payload, state) {
     if (!store().live()) {
       listed.forEach(demoApprove);
       state.reviewResults = listed.map((item) => outcome(item));
@@ -222,7 +235,7 @@
     state.reviewResults = listed.map((item) => {
       const answer = answers.get(item.version.id);
       if (answer?.result === 'approved') return outcome(item);
-      if (answer?.result === 'changed') return outcome(item, { result: 'changed', message: 'Not approved. It changed since you looked.' });
+      if (answer?.code === 'changed_since_shown') return outcome(item, { result: 'changed', message: 'Not approved. It changed since you looked.' });
       return outcome(item, { result: 'refused', message: `Not approved. ${answer?.reason || 'No answer for this post.'}` });
     });
   }
@@ -233,19 +246,26 @@
     const listed = ready.slice(0, MAX);
     if (!listed.length) { kit().toast('None of these can be approved yet. Each card says why.'); return; }
     const atOnce = listed.filter((item) => !item.when && !byHand(item.channel)).length;
+    // What the sheet shows, captured before anything can change underneath it.
+    const payload = listed.map((item) => ({
+      piece_id: item.family.id, version_id: item.version.id, digest: item.version.approvalDigest || '',
+    }));
+    const total = totalLine(listed);
     const row = (item, detail) => `<li data-rq-confirm="${esc(item.version.id)}">
-      <strong>${esc(accountName(item))}</strong> <span>${esc(detail)}</span><span class="dc-rq-line">${esc(firstLine(item))}</span></li>`;
+      <strong>${esc(accountName(item))}</strong> <span>${esc(detail)}</span><span class="dc-rq-line">${esc(firstLine(item))}</span>
+      ${attached(item.family) ? `<span class="dc-rq-note">With: ${esc(attached(item.family))}</span>` : ''}</li>`;
     kit().openConfirmSheet({
       title: `Approve ${listed.length} ${listed.length === 1 ? 'post' : 'posts'}`,
       bodyHTML: `
         ${atOnce ? `<p class="dc-rq-warn" data-rq-now>${atOnce} ${atOnce === 1 ? 'has' : 'have'} no time and will post as soon as you approve.</p>` : ''}
         <ul class="dc-rq-list">${listed.map((item) => row(item, consequence(item))).join('')}</ul>
+        ${total ? `<p data-rq-total>${esc(total)}</p>` : ''}
         ${ready.length > MAX ? `<p data-rq-more>${ready.length - MAX} more are not in this approval. At most ${MAX} at a time.</p>` : ''}
         ${left.length ? `<p data-rq-left>Not included:</p><ul class="dc-rq-list">${left.map((item) => row(item, blocker(item))).join('')}</ul>` : ''}`,
       confirmLabel: `Approve ${listed.length}`,
       onConfirm: async () => {
         state.reviewBusy = true;
-        try { await send(listed, state, repaint); }
+        try { await send(listed, payload, state); }
         catch (e) { kit().toast(`The approval did not finish: ${e.message || e}. Check each post before approving again.`); }
         finally { state.reviewBusy = false; repaint(); }
       },
@@ -279,7 +299,10 @@
     if (!queue) return;
     queue.querySelectorAll('[data-rq-review]').forEach((btn) => btn.onclick = () => openReview(btn.dataset.rqReview));
     queue.querySelectorAll('[data-rq-task]').forEach((btn) => btn.onclick = () => openReview(btn.dataset.rqTask, btn.dataset.rqTask));
-    queue.querySelectorAll('[data-rq-approve]').forEach((btn) => btn.onclick = () => approveOne(btn.dataset.rqApprove, state, repaint));
+    queue.querySelectorAll('[data-rq-approve]').forEach((btn) => {
+      const painted = find(btn.dataset.rqApprove);
+      btn.onclick = () => approveOne(painted, state, repaint);
+    });
     const all = queue.querySelector('[data-rq-all]');
     if (all) all.onclick = () => approveAll(state, repaint);
     const close = queue.querySelector('[data-rq-results-close]');

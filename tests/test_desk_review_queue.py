@@ -50,9 +50,14 @@ def listed(*refs):
     out = []
     for piece, vid in refs:
         v = next(v for v in _pieces.get_piece(piece)['versions'] if v['id'] == vid)
-        out.append({'piece_id': piece, 'version_id': vid, 'body_sha': v['bodySha'],
-                    'account_id': v['channelId'], 'scheduled_at': v.get('publishAt')})
+        out.append({'piece_id': piece, 'version_id': vid, 'digest': v['approvalDigest']})
     return out
+
+
+def approve(w, piece, vid, **body):
+    """The single route, with the request the page sends."""
+    digest = listed((piece, vid))[0]['digest']
+    return w.client.post(url(piece, vid, '/approve'), json={'digest': digest, **body})
 
 
 def approve_all(w, items, status=200):
@@ -65,7 +70,7 @@ def approve_all(w, items, status=200):
 
 def test_a_post_with_no_campaign_publishes_on_approval_with_ledger_and_receipt(world):
     piece, vid = loose(world)
-    reply = world.client.post(url(piece, vid, '/approve'), json={'scheduled_at': None})
+    reply = approve(world, piece, vid, scheduled_at=None)
     assert reply.status_code == 200, reply.get_json()
     assert stored(piece, vid)['state'] == 'verified_published'
     assert world.wire.posts == [('x', 'A post of its own.')]
@@ -77,7 +82,7 @@ def test_a_post_with_no_campaign_publishes_on_approval_with_ledger_and_receipt(w
 
 def test_a_post_with_no_campaign_schedules_and_the_tick_sends_it(world):
     piece, vid = loose(world, when=LATER)
-    assert world.client.post(url(piece, vid, '/approve'), json={}).status_code == 200
+    assert approve(world, piece, vid).status_code == 200
     assert stored(piece, vid)['state'] == 'scheduled' and world.wire.posts == []
     assert _tick.run_once(NOW)['sent'] == []
     out = _tick.run_once(_desk._parse_dt(LATER))
@@ -121,10 +126,11 @@ def test_an_approved_post_with_no_campaign_can_be_opened_for_assisted_posting(wo
 
 # -- G1: the human stamp on that exact version --------------------------------------
 
-@pytest.mark.parametrize('stamp_patch', [
-    None, {'by': 'agent'}, {'account_id': 'ch-li'}, {'body_sha': '0' * 16},
+@pytest.mark.parametrize('stamp_patch, outcome', [
+    (None, 'held'), ({'by': 'agent'}, 'held'),                   # no human approval at all
+    ({'account_id': 'ch-li'}, 'withdrawn'), ({'body_sha': '0' * 16}, 'withdrawn'),     # To review
 ])
-def test_g1_the_tick_and_the_publisher_refuse_without_a_matching_human_stamp(world, stamp_patch):
+def test_g1_the_tick_and_the_publisher_refuse_without_a_matching_human_stamp(world, stamp_patch, outcome):
     piece, vid = loose(world, when=LATER)
     _tick.approve_and_send(piece, vid, now=NOW)
 
@@ -139,7 +145,7 @@ def test_g1_the_tick_and_the_publisher_refuse_without_a_matching_human_stamp(wor
         _publish.publish(item)
     with pytest.raises(_pieces.PieceError):
         _pieces.transition_version(piece, vid, to='sending', expect='scheduled')
-    assert _tick.run_once(_desk._parse_dt(LATER))['held'] == [vid]
+    assert _tick.run_once(_desk._parse_dt(LATER))[outcome] == [vid]
     assert world.wire.posts == []
 
 
@@ -182,7 +188,7 @@ def test_g2_both_approve_routes_refuse_before_any_lookup(world, monkeypatch, who
     else:
         _deny(monkeypatch)
     monkeypatch.setattr(_desk, '_read_store', lambda: pytest.fail('the store was read'))
-    for path, body in ((url(piece, vid, '/approve'), {}), (ALL, {'items': items})):
+    for path, body in ((url(piece, vid, '/approve'), {'digest': items[0]['digest']}), (ALL, {'items': items})):
         reply = world.client.post(path, json=body)
         assert reply.status_code == 403, reply.get_json()
     assert world.wire.posts == []
@@ -221,7 +227,7 @@ def test_g3_cadence_still_holds_a_campaign_post_and_approve_all_says_so(world):
     first = version(world)
     second = version(world, piece='p2', vid='v2', body='A second one.')
     out = approve_all(world, listed(first, second))['results']
-    assert [r['result'] for r in out] == ['approved', 'refused']
+    assert [r['result'] for r in out] == ['approved', 'skipped']
     assert 'post cap' in out[1]['reason']
     assert stored(*second)['approved'] is None and len(world.wire.posts) == 1
 
@@ -284,7 +290,8 @@ def test_approve_all_reports_a_post_that_changed_after_the_list(world, change):
     items = listed(a, b)
     _pieces.update_version(*a, change)
     out = approve_all(world, items)['results']
-    assert [r['result'] for r in out] == ['changed', 'approved']
+    assert [r['result'] for r in out] == ['skipped', 'approved']
+    assert out[0]['code'] == 'changed_since_shown'
     assert stored(*a)['state'] == 'needs_review' and stored(*a)['approved'] is None
     assert world.wire.posts == []
 
@@ -294,7 +301,7 @@ def test_approve_all_refuses_a_version_that_is_not_the_listed_piece(world):
     loose(world, piece='p2', vid='v2')
     item = {**listed(a)[0], 'piece_id': 'p2'}
     out, = approve_all(world, [item])['results']
-    assert out['result'] == 'refused'
+    assert out['result'] == 'skipped'
     assert stored(*a)['approved'] is None and stored('p2', 'v2')['approved'] is None
 
 

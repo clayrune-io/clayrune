@@ -444,12 +444,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     if not item_id:
         raise PublishError("item has no 'id' -- cannot key idempotency")
     campaign_id = item.get('campaign_id')
-    if not campaign_id and ('campaign_id' in item or ledger_context is not None):
-        # A Desk post with no campaign: the stored approval stamp is its release.
-        from mc.desk_release_stamp import item_refusal
-        unstamped = item_refusal(item)
-        if unstamped:
-            raise PublishError(unstamped, code='not_approved')
+    # A Desk post, with or without a campaign, goes out only while its stored
+    # approval stamp still covers it. Replies and the legacy queue are not ours.
+    from mc.desk_release_stamp import item_refusal
+    unstamped = item_refusal(item, required=ledger_context is not None
+                             or (not campaign_id and 'campaign_id' in item))
+    if unstamped:
+        raise PublishError(unstamped, code='not_approved')
 
     platform = item.get('platform')
     if platform not in ('x', 'linkedin'):

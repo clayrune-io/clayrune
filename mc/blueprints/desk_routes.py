@@ -788,7 +788,8 @@ def add_piece_version(piece_id):
 def update_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
     return _piece_call(_pieces.update_version, piece_id, version_id, d,
-                       human=not is_unattended_caller(), person=_persons_save(d, 'body', 'account_id'))
+                       human=not is_unattended_caller(),
+                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at'))
 
 
 # M19. The approval gate, and the one route that can make a version go out. Human
@@ -798,15 +799,19 @@ def update_piece_version(piece_id, version_id):
 # null means "now". A future time is `scheduled` and the tick sends it; no time (or
 # one already due) is sent here and now, as an attended caller, and the answer is
 # the piece as it stands after that: `submitted`, `held` with the reason, `failed`...
+# `digest` is the version's `approvalDigest` as the person was shown it: 400 without
+# it, 409 with nothing stamped when the stored version is no longer that one.
 @bp.route('/api/desk/pieces/<piece_id>/versions/<version_id>/approve', methods=['POST'])
 def approve_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
     refused = _human_only('approve', d, 'a version')
     if refused:
         return refused
+    if not isinstance(d.get('digest'), str) or not d['digest']:
+        return jsonify({'error': 'say which version of the post you are approving: reload and try again'}), 400
     kw = {'scheduled_at': d['scheduled_at']} if 'scheduled_at' in d else {}
     try:
-        return jsonify(_tick.approve_and_send(piece_id, version_id, **kw))
+        return jsonify(_tick.approve_and_send(piece_id, version_id, shown=d['digest'], **kw))
     except _pieces.PieceError as e:
         out = {'error': str(e), 'problems': e.problems}
         if e.code:

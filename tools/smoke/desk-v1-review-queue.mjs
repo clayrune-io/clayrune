@@ -31,7 +31,8 @@ function workspaceFixture() {
   }
   const piece = (id, campaignId, body, state, day) => ({
     id, campaignId, projectId: alpha.projectId, kind: 'post', title: `Title ${id}`, body, assets: [], versions: [
-      { id: `${id}-v`, channelId: 'ch-x-ron', state, body: '', bodySha: `sha:${body}`, claims: [], claimsState: {},
+      { id: `${id}-v`, channelId: 'ch-x-ron', state, body: '', approvalDigest: `d:${body}`, mediaKey: 'm0', xPostPrice: 0.015,
+        claims: [], claimsState: {},
         publishAt: day ? `2026-12-${day}T10:00:00-08:00` : null, approved: state === 'scheduled' ? { by: 'human' } : null },
     ],
   });
@@ -42,6 +43,10 @@ function workspaceFixture() {
     piece('three', null, 'Another loose post.', 'needs_review', '12'),
     piece('done', alpha.id, 'Already approved text.', 'scheduled', '12'),
   ];
+  const [one, , two, three] = workspace.pieces;
+  one.assets = [{ id: 'a1', kind: 'image', title: 'chart.png' }];
+  two.versions[0].xPostPrice = 0.2;                    // a post with a link
+  three.versions[0].failure = { code: 'changed_after_approval', reason: 'the picture or video was changed after this version was approved' };
   return workspace;
 }
 
@@ -74,7 +79,12 @@ async function run(viewport, theme) {
       const approve = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/approve$/);
       if (approve && method === 'POST') {
         if (req.postDataJSON().passcode !== PASS) return json({ error: 'bad_passcode' }, 403);
-        approvals.push(approve[2]);
+        const shown = req.postDataJSON().digest;
+        if (!shown) return json({ error: 'say which version of the post you are approving' }, 400);
+        approvals.push([approve[2], shown]);
+        if (shown !== find(approve[1]).versions[0].approvalDigest) {
+          return json({ error: 'this post changed since you looked: review it again', code: 'changed_since_shown' }, 409);
+        }
         Object.assign(find(approve[1]).versions[0], { state: 'scheduled', approved: { by: 'human' } });
         return json(find(approve[1]));
       }
@@ -84,9 +94,10 @@ async function run(viewport, theme) {
         batches.push(sent.items);
         return json({ results: sent.items.map((item) => {
           const version = find(item.piece_id).versions[0];
-          const same = version.bodySha === item.body_sha && version.channelId === item.account_id;
+          const same = version.approvalDigest === item.digest;
           if (same) Object.assign(version, { state: 'scheduled', approved: { by: 'human' } });
-          return { piece_id: item.piece_id, version_id: item.version_id, result: same ? 'approved' : 'changed' };
+          return { piece_id: item.piece_id, version_id: item.version_id,
+            ...(same ? { result: 'approved' } : { result: 'skipped', reason: 'this post changed since you looked: review it again', code: 'changed_since_shown' }) };
         }) });
       }
       const patch = path.match(/^\/api\/desk\/pieces\/([^/]+)$/);
@@ -94,7 +105,7 @@ async function run(viewport, theme) {
         const post = find(patch[1]);
         const body = req.postDataJSON();
         if (body.body !== undefined && body.body !== post.body) {
-          Object.assign(post.versions[0], { state: 'needs_review', approved: null, bodySha: `sha:${body.body}` });
+          Object.assign(post.versions[0], { state: 'needs_review', approved: null, approvalDigest: `d:${body.body}` });
         }
         Object.assign(post, body);
         return json(post);
@@ -136,6 +147,12 @@ async function run(viewport, theme) {
     assert.match(await card('one').locator('[data-rq-when]').textContent(), /Dec 9.*10:00/);
     assert.match(await card('one').locator('[data-rq-text]').textContent(), /First campaign post\./);
     assert.ok((await card('one').locator('[data-rq-account]').textContent()).trim());
+    assert.equal(await card('one').locator('[data-rq-media]').textContent(), 'With: chart.png');
+    assert.equal(await card('one').locator('[data-rq-price]').textContent(), 'X charges about $0.015 to post this');
+    assert.equal(await card('two').locator('[data-rq-price]').textContent(), 'X charges about $0.20 to post this');
+    assert.equal(await card('three').locator('[data-rq-back]').textContent(),
+      'Back in review: the picture or video was changed after this version was approved');
+    assert.equal(await card('one').locator('[data-rq-back]').count(), 0);
     await tall(all, 'Approve all');
     await tall(card('one').locator('[data-rq-approve]'), 'Approve');
     await tall(card('one').locator('[data-rq-review]'), 'Review');
@@ -151,10 +168,21 @@ async function run(viewport, theme) {
     if (phone) await calendar.locator('[data-home-filters]').click();
     console.log(`PASS ${width} ${theme} the campaign ticks narrow the queue and Approve all`);
 
+    // The text is rewritten on the server after the card was painted.
+    Object.assign(find('loose'), { body: 'Rewritten after the card was painted.' });
+    find('loose').versions[0].approvalDigest = 'd:rewritten';
+    await card('loose').locator('[data-rq-approve]').click();
+    await passcode();
+    await page.waitForFunction(() => /Not approved\. this post changed/.test(document.querySelector('[data-rq-results]')?.textContent || ''));
+    assert.match(await card('loose').locator('[data-rq-text]').textContent(), /Rewritten after the card was painted\./);
+    assert.deepEqual(approvals, [['loose-v', 'd:A post with no campaign.']]);
+    assert.equal(find('loose').versions[0].state, 'needs_review');
+    console.log(`PASS ${width} ${theme} a card painted before a rewrite approves nothing and shows the new text`);
+
     await card('loose').locator('[data-rq-approve]').click();
     await passcode();
     await card('loose').waitFor({ state: 'detached' });
-    assert.deepEqual(approvals, ['loose-v']);
+    assert.deepEqual(approvals.at(-1), ['loose-v', 'd:rewritten']);
     assert.match(await results.first().textContent(), /Approved\. It goes out/);
     assert.equal(batches.length, 0);
     console.log(`PASS ${width} ${theme} Approve on one card asks for the passcode and calls the per-version route`);
@@ -166,18 +194,20 @@ async function run(viewport, theme) {
     assert.deepEqual(await listed.evaluateAll((nodes) => nodes.map((node) => node.dataset.rqConfirm)), ['one-v', 'two-v', 'three-v']);
     assert.match(await listed.first().textContent(), /Dec 9.*10:00.*First campaign post\./);
     assert.doesNotMatch(await listed.first().textContent(), /Second line/);
+    assert.match(await listed.first().textContent(), /With: chart\.png/);
+    assert.equal(await sheet.locator('[data-rq-total]').textContent(), '3 posts on X, about $0.23');
     const accept = sheet.locator('[data-confirm-accept]');
     await tall(accept, 'the confirm button');
     await page.screenshot({ path: resolve(root, `_scratch/c12-confirm-${width}-${theme}.png`) });
     // The text changes on the server while the list is on screen.
     Object.assign(find('two'), { body: 'Rewritten behind your back.' });
-    find('two').versions[0].bodySha = 'sha:Rewritten behind your back.';
+    find('two').versions[0].approvalDigest = 'd:Rewritten behind your back.';
     await accept.click();
     await passcode();
     await card('one').waitFor({ state: 'detached' });
     assert.equal(batches.length, 1);
-    assert.deepEqual(batches[0].map((item) => [item.version_id, item.body_sha]), [
-      ['one-v', 'sha:First campaign post.\nSecond line.'], ['two-v', 'sha:Second campaign post.'], ['three-v', 'sha:Another loose post.'],
+    assert.deepEqual(batches[0].map((item) => [item.version_id, item.digest]), [
+      ['one-v', 'd:First campaign post.\nSecond line.'], ['two-v', 'd:Second campaign post.'], ['three-v', 'd:Another loose post.'],
     ]);
     assert.deepEqual(await cardIds(), ['two-v']);
     assert.equal(await results.count(), 3);

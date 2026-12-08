@@ -16,7 +16,7 @@ which `desk_pieces` imports.
 """
 from __future__ import annotations
 
-from mc.core import _log
+from mc.core import _log, now_iso
 
 # Campaign states the person left a campaign in on purpose. Resuming one of these
 # is a human decision; `draft`/`proposed` are not withdrawals and are unchanged.
@@ -37,16 +37,84 @@ def withdraw_version(version: dict) -> bool:
     return False
 
 
-def withdraw_changed(piece: dict, version: dict) -> bool:
-    """After a save: an approved or scheduled version whose text or account no
-    longer matches its stamp goes back to review, with any hand-posting task (it
-    carries the old text). A save that changes neither leaves the approval."""
-    from mc import desk_pieces as pieces
-    from mc.desk_release_stamp import stamp_refusal
-    if version.get('state') not in pieces.APPROVED_STATES or stamp_refusal(piece, version) is None:
+def withdraw_because(version: dict, reason: str) -> bool:
+    """`withdraw_version`, saying why on the version so the To review card can,
+    and dropping any hand-posting task (it was for what was approved)."""
+    if not withdraw_version(version):
         return False
     version['manual'] = None
-    return withdraw_version(version)
+    version['failure'] = {'reason': reason, 'at': now_iso(), 'code': 'changed_after_approval'}
+    return True
+
+
+def withdraw_changed(piece: dict, version: dict) -> bool:
+    """After a save: an approved or scheduled version its stamp no longer covers
+    goes back to review. A save that changes nothing covered keeps the approval."""
+    from mc import desk_pieces as pieces
+    from mc.desk_release_stamp import stamp_refusal
+    if version.get('state') not in pieces.APPROVED_STATES:
+        return False
+    reason = stamp_refusal(piece, version, fresh=False)
+    return reason is not None and withdraw_because(version, reason)
+
+
+def withdraw_media(piece: dict) -> None:
+    """An attachment was added or removed: no version of this post is approved now."""
+    from mc.desk_release_stamp import MEDIA_CHANGED
+    for version in piece.get('versions') or []:
+        withdraw_because(version, MEDIA_CHANGED)
+
+
+def time_moved(version: dict, previous, *, person: bool) -> None:
+    """After `desk_schedule_rule` let an approved version's time change: a
+    person's move keeps their approval, anyone else's sends it back to review."""
+    from mc import desk_release_stamp as stamps
+    if stamps.instant(previous) == stamps.instant(version.get('scheduled_at')):
+        return
+    if person:
+        stamps.carry_time(version, previous, version.get('scheduled_at'))
+    elif (version.get('approved') or {}).get('shown'):
+        withdraw_because(version, stamps.TIME_CHANGED)
+
+
+def withdraw_stale(piece_id: str, version_id: str, *, fresh: bool = True) -> str | None:
+    """Send an approved or scheduled version whose approval no longer covers it
+    back to review. Returns the reason when this call did it. A version with no
+    human stamp at all is not this case: the publish tick holds it."""
+    from mc import desk, desk_pieces as pieces
+    from mc.desk_release_stamp import NOT_APPROVED, stamp_refusal
+    with desk._store_lock:
+        store = desk._read_store()
+        piece = (store.get('pieces') or {}).get(piece_id) or {}
+        version = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
+        if version is None or version.get('state') not in pieces.APPROVED_STATES:
+            return None
+        reason = stamp_refusal(piece, version, fresh=fresh)
+        if reason is None or reason == NOT_APPROVED:
+            return None
+        withdraw_because(version, reason)
+        piece['updated_at'] = now_iso()
+        desk._write_store(store)
+    _log(f'[desk] version {version_id} is back in review: {reason}')
+    return reason
+
+
+def sweep(store: dict) -> list[str]:
+    """The minute pass over every approved or scheduled version, due or not, so one
+    its approval no longer covers shows in To review before its time comes. Reads
+    the cached file hashes; the send hashes again. Returns the version ids moved."""
+    from mc import desk_pieces as pieces
+    from mc.desk_release_stamp import NOT_APPROVED, stamp_refusal
+    moved = []
+    for piece in (store.get('pieces') or {}).values():
+        for version in piece.get('versions') or []:
+            if version.get('state') not in pieces.APPROVED_STATES:
+                continue
+            if stamp_refusal(piece, version, fresh=False) in (None, NOT_APPROVED):
+                continue
+            if withdraw_stale(piece['id'], version['id'], fresh=False):
+                moved.append(version['id'])
+    return moved
 
 
 def withdraw_piece(piece: dict) -> int:

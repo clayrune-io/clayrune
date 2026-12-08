@@ -110,6 +110,8 @@
       err.body = json;                 // the server's hint / suggestions travel with the message
       throw err;
     }
+    // After the caller has applied its own change (some do it after awaiting this).
+    if (method !== 'GET') setTimeout(() => window.DeskV1Approval?.absorb(json, { media: /\/assets(\/|$)/.test(url) }), 0);
     return json;
   }
 

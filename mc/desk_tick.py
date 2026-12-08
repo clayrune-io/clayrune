@@ -5,7 +5,8 @@ The one thing that sends an approved version out. A human approves a version
 module then takes it the rest of the way, in one fixed order, and writes down
 what happened to it. It never decides to post something nobody approved: a
 version is eligible only while it is `approved` or `scheduled` AND still carries
-the human stamp for the exact text and account it has now.
+the human stamp for what it is now (`desk_release_stamp`: text, account, time,
+campaign, pictures and video). One that changed goes back to review.
 
 TWO ENTRY POINTS, ONE PATH
   `approve_and_send`  the human's "Approve now" click. The approval and the send
@@ -19,7 +20,8 @@ TWO ENTRY POINTS, ONE PATH
                       sent (plan §4, "Unattended consequence").
 
 THE ORDERED CHECKS (`_refusal`; the first that fails holds the version)
-  0. the human stamp still matches the text and account (edited behind it? held)
+  0. there is a human stamp (none? held). One that no longer covers the version
+     never gets here: `desk_withdrawal` sends it back to review first
   1. the campaign is active (1 to 3 only for a post that has a campaign; a post
      with no campaign has no campaign checks and no cadence)
   2. the campaign's bounds are inside what a human approved
@@ -72,6 +74,7 @@ from mc import desk_pieces as _pieces
 from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish as _publish
 from mc import desk_spend_guard as _spend
+from mc import desk_withdrawal as _withdrawal
 from mc.core import _log, now_iso
 
 TICK_SECONDS = 60
@@ -322,6 +325,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     store, piece, ver, camp, acc = snap
     if ver.get('state') not in ('approved', 'scheduled'):
         return None
+    if _withdrawal.withdraw_stale(piece_id, version_id):    # changed since approval: To review, not held
+        return 'needs_review'
 
     reason = _refusal(store, piece, ver, camp, acc, now, attended=attended)
     if reason:
@@ -389,7 +394,7 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
 # -- entry points ------------------------------------------------------------------
 
 def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                     now: datetime | None = None, shown: dict | None = None) -> dict:
+                     now: datetime | None = None, shown: str | None = None) -> dict:
     """The human's Approve click: approve (M19), and when no future time was
     given, send it straight away as an ATTENDED caller. Returns the v1 piece.
     Raises PieceError exactly as `approve_version` does."""
@@ -476,7 +481,7 @@ def run_once(now: datetime | None = None) -> dict:
     Never raises: a failure on one version is logged and the pass goes on."""
     now = _aware(now) if now else _now()
     result: dict = {'sent': [], 'held': [], 'failed': [], 'unknown': [], 'recovered': [],
-                    'verified': [], 'manual': [], 'errors': []}
+                    'verified': [], 'manual': [], 'withdrawn': [], 'errors': []}
     try:
         with _send_lock:
             _post_ledger.repair_pending()
@@ -488,6 +493,12 @@ def run_once(now: datetime | None = None) -> dict:
         result['errors'].append(str(e))
         return result
 
+    try:
+        with _send_lock:
+            result['withdrawn'] += _withdrawal.sweep(store)
+    except Exception as e:
+        _log(f'[desk_tick] checking approvals failed: {e}', level='error')
+        result['errors'].append(str(e))
     for pid, vid in stale:
         try:
             with _send_lock:
@@ -505,6 +516,7 @@ def run_once(now: datetime | None = None) -> dict:
             result['errors'].append(f'{vid}: {e}')
             continue
         bucket = {'submitted': 'sent', 'verified_published': 'sent', 'held': 'held', 'failed': 'failed',
+                  'needs_review': 'withdrawn',
                   'unknown_outcome': 'unknown', 'approved': 'manual', 'scheduled': 'manual'}.get(out or '')
         if bucket:
             result[bucket].append(vid)
@@ -530,7 +542,8 @@ def _loop(interval_s: float, enabled) -> None:
         try:
             if enabled():
                 out = run_once()
-                if any(out[k] for k in ('sent', 'held', 'failed', 'unknown', 'recovered', 'manual', 'errors')):
+                if any(out[k] for k in ('sent', 'held', 'failed', 'unknown', 'recovered', 'manual',
+                                        'withdrawn', 'errors')):
                     _log(f"[desk_tick] pass: " + json.dumps({k: v for k, v in out.items() if v}, default=str))
         except Exception as e:
             _log(f'[desk_tick] pass crashed: {e}', level='error')

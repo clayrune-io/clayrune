@@ -508,6 +508,8 @@
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-failed>✗ Failed — ${esc((version.failure && version.failure.reason) || 'the platform refused it')}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}</div>`;
     } else if (_live() && version.state === 'unknown_outcome') {
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-unknown>? Unknown outcome — ${esc((version.failure && version.failure.reason) || 'the request may have gone out')}. It may already be live: check ${esc((channel && (channel.label || channel.identity)) || 'the account')} before doing anything else.</div>`;
+    } else if (_live() && window.DeskV1Approval.backInReview(version)) {
+      notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-back>${esc(window.DeskV1Approval.backInReview(version))}</div>`;
     } else if (channel && channel.health === 'held') {
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held">⚠ Held — ${esc(channel.holdReason || 'disconnected')}. Reconnect it before this can publish.</div>`;
     } else if (channel && channel.capability === 'assisted') {
@@ -683,7 +685,7 @@
     clearTimeout(_autosaveTimer);
     _autosaveTimer = setTimeout(() => {
       _autosaveTimer = null;
-      if (_live()) { _saveBody(); return; }
+      if (_live()) { _st.saving = _saveBody(); return; }
       const s = document.getElementById('desk-v1-review-savestatus');
       if (s) s.textContent = 'Saved';
     }, 600);
@@ -718,8 +720,9 @@
       return;
     }
     try {
-      await _S().api('PATCH', _versionUrl(family, version), { body });
+      const saved = await _S().api('PATCH', _versionUrl(family, version), { body });
       version.body = body;
+      window.DeskV1Approval.absorb(saved);
       if (st.editSeq === seq) st.editDirty = false;
       if (_st === st) { const s = document.getElementById('desk-v1-review-savestatus'); if (s) s.textContent = 'Saved'; }
     } catch (e) {
@@ -729,7 +732,8 @@
 
   // A claim write reads the saved body, so a pending edit is saved first.
   async function _flushBody() {
-    if (_autosaveTimer) { clearTimeout(_autosaveTimer); _autosaveTimer = null; await _saveBody(); }
+    if (_autosaveTimer) { clearTimeout(_autosaveTimer); _autosaveTimer = null; _st.saving = _saveBody(); }
+    await _st?.saving;
   }
 
   // Simulated conflict (§4 "conflict handling if another editor changed the
@@ -1013,13 +1017,21 @@
     _st.approving = true;
     const st = _st;
     try {
-      const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { scheduled_at: null } : {}, proof);
+      await _flushBody();   // what is on screen is saved before it is approved
+      if (st.editDirty) throw new Error('your edit is not saved, so nothing was approved');
+      const shown = { digest: version.approvalDigest || '' };
+      const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null } : shown, proof);
       _adoptPiece(piece);
       if (_st === st) { st.result = { versionId: version.id }; }
     } catch (e) {
       if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
       // The campaign's widened limits wait on Launch: leave a way there on the screen.
       if (window.DeskV1Reapproval.isRefusal(e)) st.refusal = { versionId: version.id, campaignId: e.campaignId || family.campaignId };
+      // Show what the server holds now, so the next click approves what is seen.
+      if (e.code === 'changed_since_shown') {
+        try { (await _S().api('GET', '/api/desk/pieces')).forEach(_adoptPiece); _reseedClaims(); }
+        catch (err) { window.DeskV1Kit?.toast(`Reload to see the current post: ${err.message || err}`, {}); }
+      }
     } finally {
       st.approving = false;
     }

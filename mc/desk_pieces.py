@@ -261,6 +261,8 @@ def v1_piece(piece: dict) -> dict:
     camelCase, a version's account as `channelId`, `scheduled_at` as `publishAt`,
     a receipt's `posted_at` as `publishedAt`, each asset carrying a `src`. A
     fresh dict: nothing the caller does to it reaches the store."""
+    from mc import desk_release_stamp as release_stamp    # lazy: it imports this module
+    from mc.desk_spend_guard import post_cost
     out = {
         'id': piece['id'], 'campaignId': piece.get('campaign_id'), 'projectId': piece.get('project_id'),
         'kind': piece.get('kind'), 'title': piece.get('title') or '',
@@ -280,12 +282,16 @@ def v1_piece(piece: dict) -> dict:
         out['draft'] = {'status': piece['draft_status']}
     claims = piece.get('claims') or []
     for v in piece.get('versions') or []:
+        parts = release_stamp.shown_parts(piece, v)
         ver = {
             'id': v['id'], 'channelId': v.get('account_id'), 'state': v.get('state'),
             'revision': v.get('revision') or 0, 'body': v.get('body') or '',
             'claimsState': dict(v.get('claims_state') or {}),
             'approved': v.get('approved'), 'failure': v.get('failure'),
-            'bodySha': _body_sha(_effective_body(piece, v)),     # what an approval of this text would cover
+            # What an approve request must name, and what X charges to send this text.
+            'approvalDigest': release_stamp.digest(parts),
+            'mediaKey': release_stamp.digest(parts['media']),     # a file swapped in place keeps its src
+            'xPostPrice': post_cost('x', _effective_body(piece, v)),
         }
         if v.get('format'):
             ver['format'] = v['format']
@@ -610,9 +616,12 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
                         and other.get('state') not in ('archived', 'skipped'):
                     raise PieceError('this piece is already on that account', 409)
             clean['account_id'] = acc
+        previous_time = ver.get('scheduled_at')
         ver.update(clean)
         if state is not None:
             _set_version_state(ver, state)
+        if cur in APPROVED_STATES and 'scheduled_at' in clean:
+            desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
             desk_withdrawal.withdraw_changed(piece, ver)
         piece['updated_at'] = now_iso()
@@ -709,20 +718,21 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
 
 
 def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                    now: datetime | None = None, shown: dict | None = None) -> dict:
+                    now: datetime | None = None, shown: str | None = None) -> dict:
     """The approval gate (plan M19). The caller (a human-only passcode route) has
     already established that a person asked. Sets `approved` (no schedule: the
     caller sends it now) or `scheduled` (a future time: the tick sends it), and
-    stamps what was approved: who, when, which account, and a hash of the exact
-    text, so the tick can refuse a version that changed after approval. Raises
+    stamps what was approved (`desk_release_stamp.shown_parts`: text, account,
+    time, campaign, media), so nothing that changed afterwards is sent. Raises
     PieceError(409, problems=[...]) when it cannot. Returns the v1 piece.
 
     `scheduled_at` left unset uses the version's own scheduled time; an explicit
     None means "now". A time already in the past is refused rather than quietly
     becoming "post immediately".
 
-    `shown` is what the person was looking at (Approve all): nothing is stamped
-    unless the text, account and time are still those."""
+    `shown` is the digest of what the person was looking at: nothing is stamped
+    unless the stored version still has it. Both approve routes require it."""
+    from mc import desk_release_stamp as release_stamp
     now = now or datetime.now(timezone.utc)
     when = None
     if scheduled_at is not ...:
@@ -731,12 +741,10 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
-        if shown is not None:
-            current = {'body_sha': _body_sha(_effective_body(piece, ver)),
-                       'account_id': ver.get('account_id'), 'scheduled_at': ver.get('scheduled_at') or None}
-            if any(current[k] != v for k, v in shown.items()):
-                raise PieceError('this post changed since you looked: review it again', 409,
-                                 code=CODE_CHANGED_SINCE_SHOWN)
+        parts = release_stamp.shown_parts(piece, ver, fresh=True)      # hashed once: compared, then stamped
+        if shown is not None and release_stamp.digest(parts) != shown:
+            raise PieceError('this post changed since you looked: review it again', 409,
+                             code=CODE_CHANGED_SINCE_SHOWN)
         cur = ver.get('state')
         if cur not in APPROVABLE_FROM:
             raise PieceError(f'this version is {cur}: only a version that needs review, is held, or failed '
@@ -751,6 +759,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
             if parsed <= now - timedelta(seconds=60):
                 raise PieceError('that scheduled time has already passed: pick a later time, or approve now', 409)
         problems = _approval_refusals(store, piece, ver)
+        if any(sha == release_stamp.UNREADABLE for _, sha in parts['media']):
+            problems.append('an attached file cannot be read: remove it or add it again')
         if problems:
             waiting = _campaign_awaiting(store, piece)
             raise PieceError('cannot approve: ' + '; '.join(problems), 409, problems,
@@ -759,8 +769,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         future = parsed is not None and parsed > now
         ver['state'] = 'scheduled' if future else 'approved'
         ver['scheduled_at'] = when if future else None
-        ver['approved'] = {'at': now_iso(), 'by': by, 'account_id': ver.get('account_id'),
-                           'body_sha': _body_sha(_effective_body(piece, ver))}
+        ver['approved'] = release_stamp.make_stamp(
+            {**parts, 'time': release_stamp.instant(ver['scheduled_at'])}, by=by, at=now_iso())
         ver['failure'] = None
         ver['manual'] = None
         piece['updated_at'] = now_iso()
@@ -789,7 +799,7 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
         ver = _find_version(piece, version_id)
         if ver.get('state') not in legal:
             return None
-        if to in ('sending', 'approved') and not piece.get('campaign_id'):
+        if to in ('sending', 'approved'):
             from mc.desk_release_stamp import stamp_refusal
             unstamped = stamp_refusal(piece, ver)
             if unstamped:
@@ -832,6 +842,7 @@ def add_asset(piece_id: str, *, path: str, title=None, asset_id: str | None = No
             raise PieceError('an asset with that id already exists', 409)
         assets.append(project_media.with_provenance({'id': asset_id or _desk._new_id('asset'), 'kind': kind,
                        'title': _asset_title(real, title), 'path': rel, 'added_at': now_iso()}))
+        desk_withdrawal.withdraw_media(piece)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -848,6 +859,7 @@ def remove_asset(piece_id: str, asset_id: str) -> dict:
         if len(keep) == len(assets):
             raise PieceError('asset not found', 404)
         piece['assets'] = keep
+        desk_withdrawal.withdraw_media(piece)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
