@@ -43,7 +43,8 @@ def _make(client, **extra):
 
 
 def _start(client, cid, **patch):
-    return client.patch(f'/api/desk/campaigns/{cid}', json={'state': 'running', **patch})
+    return client.patch(f'/api/desk/campaigns/{cid}', json={'state': 'running', **patch},
+                        headers={'Origin': 'http://localhost:5199'})
 
 
 def _state(client, cid):
