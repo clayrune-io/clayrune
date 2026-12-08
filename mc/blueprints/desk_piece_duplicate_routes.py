@@ -12,7 +12,11 @@ def duplicate_post(piece_id: str):
     if not isinstance(data, dict) or any(k not in ('id', 'campaign_id') for k in data):
         return jsonify({'error': 'body must be an object containing only id and campaign_id'}), 400
     try:
-        result = desk_piece_duplicate.duplicate_post(piece_id, data.get('campaign_id'), new_id=data.get('id'))
+        campaign_id = data.get('campaign_id')
+        result = desk_piece_duplicate.duplicate_post(
+            piece_id, campaign_id, new_id=data.get('id'),
+            without_campaign='campaign_id' in data and campaign_id is None,
+        )
         return jsonify(result), 201
     except desk_pieces.PieceError as exc:
         return jsonify({'error': str(exc)}), exc.status

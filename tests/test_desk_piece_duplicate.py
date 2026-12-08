@@ -100,6 +100,24 @@ def test_empty_bound_and_inactive_or_disconnected_versions(env):
     assert duplicate(client).get_json()['versions'] == []
 
 
+@pytest.mark.parametrize('legacy', [False, True])
+def test_explicit_no_campaign_keeps_source_project_and_copies_as_drafts(env, legacy):
+    client, _, _ = env
+    if legacy:
+        with desk._store_lock:
+            store = desk._read_store()
+            store['pieces']['original'].pop('project_id', None)
+            desk._write_store(store)
+    copy = duplicate(client, {'campaign_id': None}).get_json()
+    assert copy['campaignId'] is None and copy['projectId'] == 'alpha'
+    assert [version['channelId'] for version in copy['versions']] == ['x', 'li']
+    assert all(version['state'] == 'drafting' and not version.get('publishAt') for version in copy['versions'])
+    response = client.post(f"/api/desk/pieces/{copy['id']}/duplicate", json={})
+    assert response.status_code == 201
+    assert response.get_json()['campaignId'] is None
+    assert duplicate(client).get_json()['campaignId'] == 'source'
+
+
 @pytest.mark.parametrize('path', ['missing.png', '../outside.png'])
 def test_bad_media_refuses_entire_copy(env, path):
     client, _, tmp = env

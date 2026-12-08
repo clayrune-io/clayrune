@@ -308,11 +308,12 @@ async function run(viewport) {
     assert.ok(placed.ok());
     assert.equal(placed.request().postDataJSON().scheduled_at, '2026-12-11T20:00:00.000Z');
     await day('11').locator('[data-home-post="no-text"]').waitFor();
-    assert.equal(await trayPost('no-text').count(), 0);
+    assert.equal(await trayPost('no-text').count(), 1);
+    assert.match(await trayPost('no-text').locator('.dc-tray-meta').last().textContent(), /Undated accounts:.*Blog/i);
     assert.equal(destinationWrites.length, 1, 'drag prefers the existing compatible account');
-    assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '1');
+    assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '2');
     if (width === 390) await tray.locator('[data-home-tray-close]').press('Escape');
-    console.log(`PASS ${width} keyboard Place adds a campaign destination, drag uses an existing one, both remove the post from the tray`);
+    console.log(`PASS ${width} keyboard Place and drag use campaign destinations, with mixed dates staying in Unscheduled`);
 
     if (width < 700) await filters.click();
     await calendar.getByRole('button', { name: 'Open Mobile Test campaign', exact: true }).click();
@@ -332,7 +333,7 @@ async function run(viewport) {
       await collapse.click();
       assert.equal(await collapse.getAttribute('aria-expanded'), 'false');
       assert.equal(await trayPost('undated-review').isVisible(), false);
-      assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '1');
+      assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '2');
       await page.reload({ waitUntil: 'domcontentloaded' });
       await deskLoaded(page);
       await page.evaluate(() => window.sidebarNav('social'));

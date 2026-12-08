@@ -50,7 +50,7 @@ const MODULES = [
   'desk-v1-campaign-ended', 'desk-v1-reads-off', 'desk-v1-connection-status',
   'desk-v1-account-signin', 'desk-v1-status-signin', 'desk-v1-connect-saved-check',
   'desk-v1-connections', 'desk-v1-connect-integration', 'desk-v1-setup',
-  'desk-v1-reapproval', 'desk-v1-campaign', 'desk-v1-campaign-dispose',
+  'desk-v1-reapproval', 'desk-v1-campaign', 'desk-v1-post-actions',
   'desk-v1-post-delete', 'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece', 'desk-v1-rules',
@@ -124,7 +124,7 @@ const STYLES = [
   'desk-v1-where-highlight', 'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-post-actions',
 ];
 
 const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);

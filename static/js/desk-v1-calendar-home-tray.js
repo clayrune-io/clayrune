@@ -28,16 +28,19 @@
       ${image ? `<img class="dc-tray-thumb" src="${esc(image.src)}" alt="" draggable="false" loading="lazy">`
         : `<span class="dc-tray-thumb" aria-hidden="true">${kind}</span>`}
       <div class="dc-tray-copy">
-        ${family.kind === 'post'
-          ? `<button type="button" class="dc-tray-edit" data-home-tray-edit="${esc(family.id)}">${esc(family.title)}</button>`
-          : `<strong>${esc(family.title)}</strong>`}
+        <button type="button" class="dc-tray-edit" data-home-tray-edit="${esc(family.id)}">${esc(family.title)}</button>
         <span class="dc-tray-meta">${kind} · ${words[state]}</span>
         <span class="dc-tray-missing">Missing: ${missing.join(', ')}</span>
+        ${versions.length ? `<span class="dc-tray-meta">Undated accounts: ${esc([...new Set(versions.map((version) => {
+          const account = channels.get(version.channelId);
+          return account?.label || account?.identity || account?.platform || version.channelId || 'No account';
+        }))].join(', '))}</span>` : ''}
       </div>
       <div class="dc-tray-actions">
         ${campaign ? `<button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>` : ''}
         ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign?.id, pieceId: family.id,
           projectId: family.projectId || campaign?.projectId, title: family.title, compact: true })}
+        ${window.DeskV1PostActions.button(family)}
       </div>
     </article>`;
   }
@@ -52,10 +55,11 @@
     let count = 0;
     for (const family of workspace.families) {
       const group = groups.get(family.campaignId ?? null);
-      if (!group || family.archivedAt) continue;
+      if (!group || family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
       const active = versions(family);
-      if (active.some(when)) continue;
-      group.cards.push(card(family, group.campaign, active, channels));
+      const undated = active.filter((version) => !when(version));
+      if (active.length && !undated.length) continue;
+      group.cards.push(card(family, group.campaign, undated, channels));
       count += 1;
     }
     const badge = `<span class="dc-count" data-home-tray-count>${count}</span>`;

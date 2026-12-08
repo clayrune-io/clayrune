@@ -35,7 +35,7 @@
   function _project(id) { return (_fx().projects || []).find((p) => p.id === id) || null; }
 
   // Resolves the piece by `familyId` first (every real piece-page nav carries
-  // one — see desk-v1-campaign.js's `_runPrimaryAction`), falling back to a
+  // one — see DeskV1PostActions.openPiece), falling back to a
   // `versionId` lookup for the IA1-era deep link (desk-v1-home.js's
   // `deskV1HomeGotoReview`) that only carries one — same fallback shape as
   // shell.js's own `_pieceLabel`.

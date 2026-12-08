@@ -24,6 +24,7 @@ Desk Home (C13a–b)
  ├─ Calendar                  → dated posts across campaigns, Week · Month · List
  ├─ Unscheduled               → undated posts grouped by campaign, with Place…
  ├─ To review / Time passed   → oldest-first lists across all dates
+ ├─ Archived                  → archived and skipped posts with Restore and Delete
  ├─ Campaign rail arrows     → existing campaign page
  ├─ New post / New campaign  → calendar composer / campaign setup
  └─ Campaign table           → campaign status, progress and actions
@@ -62,8 +63,16 @@ Both open List, ordered by the earliest matching date for each post, with
 undated reviews at the end. Campaign colours are assigned across the full
 workspace and shared by the rail tick, card stripe and tray group.
 
-**Unscheduled** shows one card per undated post, including a **No campaign** group.
-The card reads date, account, text and media from the existing workspace.
+**More actions** on each calendar or tray card uses the same whole-post actions
+as Campaign Posts. Duplicate opens a fresh draft. **Duplicate to campaign…**
+includes **No campaign**. **Archived** follows the rail ticks and appears under
+**Filters** on phones. It offers **Restore post** and **Delete post** for archived
+and skipped posts. Restoring a skipped post returns its skipped destinations to
+review with no date. Delete asks for confirmation before moving a post to Trash.
+
+**Unscheduled** shows one card per post with an undated destination or no
+destinations, including a **No campaign** group. It names the undated accounts
+even when another account already appears on a dated card.
 **Place…** and drag use the same placement controls as When. A day drop uses
 noon in the calendar's time zone and prefers a compatible existing destination,
 with any added account restricted to the campaign's plan. The desktop tray
@@ -89,6 +98,7 @@ The desktop window remembers size and position. When it meets a primary action,
 it finds room beside the action on desktop or reduces its height on a phone.
 
 Post cards and Unscheduled post titles open the composer over the calendar.
+Videos open the Studio video editor. Articles and images open their piece pages.
 The header **New post** starts undated. Day **New post** starts at noon on that
 day in the calendar time zone. The editor is full width on phones with a
 scrolling body and pinned save and review actions.

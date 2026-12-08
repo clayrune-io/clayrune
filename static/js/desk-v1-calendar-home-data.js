@@ -58,11 +58,18 @@
     const campaigns = new Map(workspace.campaigns.map((campaign) => [campaign.id, campaign]));
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));
     const posts = new Map();
-    const attentionPosts = { review: [], passed: [] };
+    const attentionPosts = { review: [], passed: [], archived: [] };
 
     for (const family of workspace.families) {
       const campaign = campaigns.get(family.campaignId);
-      if (family.archivedAt || (family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
+      if ((family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
+      const versions = family.versions || [];
+      if (family.archivedAt || window.DeskV1PostActions.skipped(family)) {
+        if (!versions.length || versions.some((version) => !excludedAccounts.has(version.channelId))) {
+          attentionPosts.archived.push({ family, campaign });
+        }
+        continue;
+      }
       const byDay = new Map();
       const matches = { review: [], passed: [] };
       for (const version of window.DeskV1ComposerChannels.versions(family)) {
