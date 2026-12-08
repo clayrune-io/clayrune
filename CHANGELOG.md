@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Phone chat header on one line
+
+- On a phone, an open chat now starts with a one-line header: title, status mark, agent face, model, a count of agents working for the chat, Stop while a run is live, Back and Close. Tap the line for the full header; tap the ▴ button or empty header space to collapse it again. The choice is remembered on that device. Desktop is unchanged.
+
 ## [2026-12-07] - Desk children refuse messages from other Claude sessions (B1H)
 
 - A Claude session the Desk dispatched can no longer receive messages from other Claude sessions on this computer. Sending from it still works, and every other session behaves as before.
