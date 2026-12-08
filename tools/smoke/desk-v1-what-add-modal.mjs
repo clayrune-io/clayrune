@@ -72,10 +72,19 @@ try {
       assert(Math.abs(rect.x + rect.width / 2 - width / 2) < 2, 'dialog horizontally centered');
       assert(rect.x >= 0 && rect.x + rect.width <= width && rect.y >= 0 && rect.y + rect.height <= 950, 'dialog fits viewport');
       assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth), 'no horizontal overflow');
+      // The header's first control is the shared Ask button (Desk B3), then Close.
+      const focused = (selector) => page.locator(selector).evaluate((e) => e === document.activeElement);
+      const ask = '[data-what-add-modal] .desk-v1-agent-button';
+      assert((await page.locator(ask).boundingBox())?.height >= 32, 'Ask button visible in the dialog header');
+      assert(await page.locator(ask + '-label').evaluate((e) => e.clientWidth >= 60 && e.scrollWidth <= e.clientWidth), 'Ask label is readable, not squeezed into a circle');
       await page.focus('[data-what-modal-close]'); await page.keyboard.press('Shift+Tab');
-      assert(await page.locator('[data-what-remove]').evaluate((e) => e === document.activeElement), 'reverse Tab wrapped');
+      assert(await focused(ask), 'reverse Tab reaches Ask');
+      await page.keyboard.press('Shift+Tab');
+      assert(await focused('[data-what-remove]'), 'reverse Tab wrapped');
       await page.keyboard.press('Tab');
-      assert(await page.locator('[data-what-modal-close]').evaluate((e) => e === document.activeElement), 'Tab wrapped');
+      assert(await focused(ask), 'Tab wrapped');
+      await page.keyboard.press('Tab');
+      assert(await focused('[data-what-modal-close]'), 'Tab moves from Ask to Close');
       await page.fill('[data-what-title]', `Kept video draft ${width}`);
       await page.keyboard.press('Escape');
       assert.equal(await dialog.count(), 0, 'Escape closes');

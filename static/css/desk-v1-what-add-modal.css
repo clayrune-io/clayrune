@@ -6,9 +6,10 @@
 }
 .desk-v1-what-add-modal::backdrop { background: #17100cc0; backdrop-filter: blur(3px); }
 .desk-v1-what-add-heading { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
-.desk-v1-what-add-heading span { color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
+/* Scoped to the heading's own text and Close: the header also holds the shared Ask button. */
+.desk-v1-what-add-heading > div > span { color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
 .desk-v1-what-add-heading h2 { margin: 4px 0 0; font-size: calc(var(--desk-zoom-font, 13px) * 27 / 13); line-height: 1.2; letter-spacing: -.025em; }
-.desk-v1-what-add-heading button { border: 1px solid var(--border2); border-radius: 50%; width: 38px; height: 38px; background: var(--surface2); color: var(--text); font-size: calc(10pt * var(--desk-text-scale, 1)); cursor: pointer; flex-shrink: 0; }
+.desk-v1-what-add-heading [data-what-modal-close] { border: 1px solid var(--border2); border-radius: 50%; width: 38px; height: 38px; background: var(--surface2); color: var(--text); font-size: calc(10pt * var(--desk-text-scale, 1)); cursor: pointer; flex-shrink: 0; }
 .desk-v1-what-add-modal .desk-v1-what-create { border: 0; padding: 0; background: none; gap: 18px; }
 .desk-v1-what-add-modal .desk-v1-what-create-head { display: grid; gap: 7px; }
 .desk-v1-what-add-modal .desk-v1-what-kind { flex: auto; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); letter-spacing: 0; }
