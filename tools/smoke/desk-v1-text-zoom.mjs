@@ -132,6 +132,10 @@ async function measure(page, scope) {
 }
 
 const sizes = rows => rows.map(({ id, px }) => [id, px]);
+const composerType = new Set([
+  'section.desk-v1-composer', 'nav.desk-v1-composer-breadcrumb',
+  'button.btn-secondary.desk-v1-composer-preview-toggle', 'textarea', 'aside.desk-v1-composer-preview',
+]);
 
 function compareDefault(rows, expected, name) {
   assert.equal(rows.length, expected.length, `${name}: element count`);
@@ -378,7 +382,15 @@ try {
             assert.ok(title >= 0, 'table breadcrumb title is in the captured baseline');
             expected.splice(title, 0, ['button.desk-v1-back', 12]);
           }
-          compareDefault(rows.filter((row) => !row.agentBar && !row.ask), expected, `${width} ${name}`);
+          const existing = rows.filter((row) => !row.agentBar && !row.ask);
+          if (name === 'composer') {
+            // C11 rearranges this screen and adds project, campaign and account controls.
+            // Pin retained type to master; check scaling and clipping for the entire new form.
+            compareDefault(existing.filter(({ id }) => composerType.has(id)),
+              expected.filter(([id]) => composerType.has(id)), `${width} ${name}`);
+          } else {
+            compareDefault(existing, expected, `${width} ${name}`);
+          }
           failures.push(...await checkZoom(page, { width, name, scope, show, normal: rows }));
         }
         console.log(`PASS ${width} ${name}: ${rows.length} elements at default zoom`);

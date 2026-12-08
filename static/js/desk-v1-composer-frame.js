@@ -37,7 +37,9 @@ export function mountFrame(body, params, draft, campaign) {
       </div>
     </div>
     <footer class="desk-v1-composer-footer">
-      <div class="desk-v1-composer-feedback"><p data-composer-guidance></p><p data-composer-status role="status" aria-live="polite"></p></div>
+      <div class="desk-v1-composer-feedback">
+        <p data-composer-guidance></p><p data-composer-campaign-note role="status"></p><p data-composer-status role="status"></p>
+      </div>
       <div class="desk-v1-composer-actions">
         <button type="button" class="btn-secondary" data-composer-save>Save draft</button>
         <button type="button" class="btn-add" data-composer-review>Submit for review</button>

@@ -25,7 +25,7 @@ const notSaved = 'Not saved yet. Save to keep this text.';
 const second = 'A shorter second proposal.';
 const typed = ' My own ending.';
 
-async function withDesk(width, height, body) {
+async function withDesk(width, height, body, { standalone = false } = {}) {
   const phone = width === 390;
   const context = await chromium.launchPersistentContext('', {
     viewport: { width, height }, isMobile: phone, hasTouch: phone, timezoneId: 'America/Los_Angeles',
@@ -38,7 +38,7 @@ async function withDesk(width, height, body) {
     campaign.plan.end = { date: '2026-12-31' };
     campaign.startedAt = '2026-11-08T12:00:00-08:00';
     campaign.approval = null;
-    const post = { id: 'b4-post', campaignId: campaign.id, kind: 'post', title, body: original, assets: [],
+    const post = { id: 'b4-post', campaignId: standalone ? null : campaign.id, projectId: campaign.projectId, kind: 'post', title, body: original, assets: [],
       versions: [{ id: 'b4-version', channelId: 'ch-x-ron', state: 'drafting', publishAt: '2026-12-07T12:00:00-08:00' }] };
     workspace.pieces.unshift(post);
     const pieceUrl = `/api/desk/pieces/${post.id}`;
@@ -346,6 +346,19 @@ const checks = {
   },
 };
 
+async function standaloneFlow({ page, post, ask, popup, checkEdit, questions, writes }) {
+  const calendarAsk = page.locator(`[data-home-post="${post.id}"] ${askSelector}`).first();
+  await ask(calendarAsk, 'Rewrite this standalone post');
+  await popup.getByRole('button', { name: 'Open the post to see it' }).click();
+  await checkEdit(composerText, revised, composerActions);
+  assert.equal(questions[0].place.campaign_id, null);
+  assert.equal(questions[0].place.piece_id, post.id);
+  assert.deepEqual(writes, [], 'agent proposals remain unsaved');
+  await page.locator('[data-composer-save]').click();
+  await page.locator(noteSelector).waitFor({ state: 'hidden' });
+  assert.deepEqual(writes, [{ body: revised }]);
+}
+
 let failed = 0;
 for (const [width, height] of [[1440, 900], [390, 844]]) {
   for (const [name, check] of Object.entries({ 'apply-undo-save-calendar': mainFlow, ...checks })) {
@@ -356,6 +369,13 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
       failed += 1;
       console.log(`FAIL ${width}px ${name}: ${error.message.split('\n').slice(0, 4).join(' | ')}`);
     }
+  }
+  try {
+    await withDesk(width, height, standaloneFlow, { standalone: true });
+    console.log(`PASS ${width}px standalone post agent proposal opens the composer`);
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL ${width}px standalone post agent proposal: ${error.message.split('\n').slice(0, 4).join(' | ')}`);
   }
 }
 process.exit(failed ? 1 : 0);

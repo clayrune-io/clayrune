@@ -1,7 +1,7 @@
 .desk-v1-body:has(> .desk-v1-composer-overlay, > .desk-v1-composer) { position: relative; overflow: hidden; }
 .desk-v1-body > .desk-v1-composer {
   height: 100%; box-sizing: border-box; display: flex; flex-direction: column;
-  padding-block: 10px 0;
+  padding-block: 10px 6px;
 }
 .desk-v1-composer-background { height: 100%; }
 .desk-v1-composer-overlay {
@@ -20,7 +20,9 @@
 }
 .desk-v1-body > .desk-v1-composer .desk-v1-composer-top { flex: none; margin-bottom: 10px; }
 .desk-v1-composer-overlay .desk-v1-composer-breadcrumb { flex: 1; min-width: 0; }
-.desk-v1-composer-content { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; }
+.desk-v1-composer-content {
+  position: relative; isolation: isolate; flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto;
+}
 .desk-v1-composer-overlay .desk-v1-composer-content {
   padding: 14px 16px; overscroll-behavior: contain;
 }
@@ -30,7 +32,9 @@
 .desk-v1-composer-overlay .desk-v1-composer-account { gap: 5px; padding: 3px 8px 3px 5px; }
 .desk-v1-composer-overlay .desk-v1-composer-avatar { width: 19px; height: 19px; flex-basis: 19px; font-size: .8em; }
 .desk-v1-composer-overlay .desk-v1-composer-hint { margin-top: 5px; }
+.desk-v1-composer-overlay .desk-v1-composer-media { margin-top: 15px; padding-top: 13px; }
 .desk-v1-composer-footer {
+  position: relative; z-index: 1; flex: none;
   display: flex; align-items: center; justify-content: space-between; gap: 9px 14px;
   flex-wrap: wrap; padding: 10px 0; margin-top: 8px;
 }
@@ -41,10 +45,10 @@
 .desk-v1-composer-feedback { flex: 1 1 220px; min-width: 0; }
 .desk-v1-composer-feedback p, .desk-v1-composer [data-composer-campaign-note] { margin: 0; font-size: .92em; line-height: 1.4; }
 .desk-v1-composer-feedback p:empty, .desk-v1-composer [data-composer-campaign-note]:empty { display: none; }
-.desk-v1-composer-footer .desk-v1-composer-actions { width: auto; flex: 0 0 auto; }
+.desk-v1-composer-footer .desk-v1-composer-actions { width: auto; max-width: 100%; flex: 0 1 auto; min-width: 0; }
+.desk-v1-composer-footer .desk-v1-composer-actions button { flex: 0 0 auto; max-width: 100%; white-space: normal; }
 [data-composer-project-line], .desk-v1-composer-date-fields { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; }
-[data-composer-project-line] { margin-bottom: 14px; }
-[data-composer-project-line] details { position: relative; min-width: 0; }
+[data-composer-project-line] { position: relative; margin-bottom: 14px; }
 [data-composer-project-change] { cursor: pointer; }
 [data-composer-project] {
   position: absolute; z-index: 2; inset-inline-start: 0; top: calc(100% + 4px);
@@ -73,7 +77,7 @@
   display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-inline: 3px 6px;
   background: var(--campaign-color, #80796d); vertical-align: -.05em;
 }
-.desk-v1-composer-date-fields input, [data-composer-project] {
+.desk-v1-composer-date-fields input {
   min-width: 0; max-width: 100%; padding: 5px; font: inherit; color: inherit;
 }
 @media (max-width: 960px) {

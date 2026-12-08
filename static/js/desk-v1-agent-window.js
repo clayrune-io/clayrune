@@ -89,7 +89,7 @@
 
     function actionRects(active, edge) {
       const bounds = (active === desk ? body : active).getBoundingClientRect();
-      return [...active.querySelectorAll(actions)].filter((button) => button.getClientRects().length)
+      return [...active.querySelectorAll(actions)].filter((button) => !button.closest('[inert]') && button.getClientRects().length)
         .map((button) => button.getBoundingClientRect())
         .filter((rect) => rect.top < edge && overlaps(rect, bounds));
     }
@@ -139,7 +139,8 @@
         top = edge.top - height;
         if (edited) left = startLeft;
       }
-      body.style.setProperty('--desk-agent-reserved', px(reserve));
+      // Chat coordinates are rounded, while the shell can end on a fraction of a pixel.
+      body.style.setProperty('--desk-agent-reserved', px(reserve ? reserve + 2 : 0));
       if (reserve && !edited) {
         const footer = [...active.querySelectorAll(actions)].find((button) => {
           const rect = button.getBoundingClientRect();

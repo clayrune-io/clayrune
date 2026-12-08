@@ -25,7 +25,7 @@ Desk Home (C13a–b)
  ├─ Unscheduled               → undated posts grouped by campaign, with Place…
  ├─ To review / Time passed   → oldest-first lists across all dates
  ├─ Campaign banners and rail → existing campaign page
- ├─ New post / New campaign  → existing composer chooser / setup
+ ├─ New post / New campaign  → calendar composer / campaign setup
  └─ Campaign table           → campaign status, progress and actions
 
 Campaign page (12a)

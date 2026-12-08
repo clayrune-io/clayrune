@@ -1958,8 +1958,8 @@ an unsaved post. Changing its project clears an incompatible campaign.
 **Campaign** starts at **No campaign** on Calendar Home. Use **Save draft** to
 keep the post or **Submit for review** to mark its selected account versions for
 review. Add a campaign before scheduling for release or publishing. For a saved
-post, the campaign choices come from its project. Assigning or removing a
-campaign withdraws any approvals. **New campaign** in the rail opens campaign
+post, the campaign choices come from its project. Use **Save draft** to apply a
+campaign change and withdraw any approvals. **New campaign** in the rail opens campaign
 setup. The rail also links to **Studio**, **Connections**, **Engagement**, and
 the **Campaign table**.
 
@@ -2217,7 +2217,7 @@ when a version is waiting; the former **Copy, media & versions** link is gone.
 In **Posts**, click **Post** under **Add a piece**, press Enter or Space on it,
 or drag it onto the campaign's list to open the post composer. A post card's
 **Open** action reopens it. Opening an empty composer creates no piece;
-the first nonblank text or valid media creates a **New post** draft. Use **Save draft** for
+from the campaign's Posts, the first nonblank text or valid media creates a draft. Use **Save draft** for
 subsequent text edits and check the **Saved** message. A refused write keeps
 your text available for retry.
 
@@ -2229,10 +2229,11 @@ you have not saved yet stays in the composer, the same as pressing **Back**.
 name (or press Enter on it), type a name, then press Enter or leave the field
 to save. Escape cancels. The calendar and post cards use that same name.
 
-**Post to** starts with this campaign's accounts selected. Tick or untick an
-account to change this post's destinations. After text creates the draft,
-ticks save immediately; they never add accounts to the campaign's allowed set.
-If no accounts appear, choose them in **Channels**. The composer shows a character
+**Accounts** lists the connected accounts in Desk Connections. A new post from
+a campaign starts with that campaign's connected accounts selected. A new post
+from Calendar Home starts with no accounts selected. Tick or untick an account
+to change this post's destinations. Campaign approvals still use the campaign's
+allowed set. The composer shows a character
 count per selected channel, including an X 280-character warning.
 
 **Preview** updates as you type, including text you have not saved yet. Choose
@@ -2247,8 +2248,8 @@ URL weighting is not included). On a narrow screen, use **Show preview** or
 in this device's time zone and press **Set time**. The campaign's **When**
 calendar reads the same saved value. Moving an approved version to another
 day asks for confirmation and sends it back for approval. Sent versions
-cannot be rescheduled. **Send to Review** saves the text and destinations,
-then opens the existing Review screen. Approval and publishing still require
+cannot be rescheduled. **Submit for review** saves the text and destinations.
+From the campaign composer, this opens the existing Review screen. Approval and publishing still require
 their existing human actions. Approved copy must return to review before
 editing; archived pieces must be restored first.
 
@@ -2485,7 +2486,7 @@ cannot be uploaded. In **Write**, the first line is the video title (up to 100
 characters); the remaining lines are its description (up to 5000). Surrounding
 whitespace is removed; copy is never truncated. Neither field accepts `<` or `>`.
 The composer shows these requirements, previews that title and description, and
-holds **Send to Review** until they are met. Approval also checks the requirements.
+holds **Submit for review** until they are met. Approval also checks the requirements.
 
 After approval, open the browser pane in the account's saved profile and choose
 **Fill in on YouTube**. The passcode prompt explains that attaching the approved

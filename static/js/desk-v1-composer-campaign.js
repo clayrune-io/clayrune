@@ -4,12 +4,10 @@ export const releaseNote = 'Add a campaign before scheduling or publishing. You 
 
 export function mountCampaign(host, draft, change) {
   host.innerHTML = `<h2>4. Campaign <small>optional · a label</small></h2>
-    <details class="desk-v1-composer-campaign-menu"><summary data-composer-campaign></summary><div data-composer-campaign-options></div></details>
-    <p data-composer-campaign-note role="status"></p>`;
+    <details class="desk-v1-composer-campaign-menu"><summary data-composer-campaign></summary><div data-composer-campaign-options></div></details>`;
   const menu = host.querySelector('details');
   const summary = menu.querySelector('summary');
   const options = menu.querySelector('[data-composer-campaign-options]');
-  const note = host.querySelector('[data-composer-campaign-note]');
   function close() { menu.open = false; }
   menu.onkeydown = (event) => {
     if (event.key === 'Escape' && menu.open) { event.stopPropagation(); close(); summary.focus(); }
@@ -40,7 +38,6 @@ export function mountCampaign(host, draft, change) {
     if (disabled) close();
     options.innerHTML = [null, ...labels].map((campaign) => `<button type="button" data-composer-campaign-choice="${esc(campaign?.id)}"
       aria-pressed="${(campaign?.id ?? null) === draft.campaignId}" ${disabled ? 'disabled' : ''}>${swatch(campaign)}${esc(name(campaign))}</button>`).join('');
-    note.textContent = draft.campaignNotice || '';
   };
 }
 

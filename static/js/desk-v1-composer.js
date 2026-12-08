@@ -80,6 +80,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
     status.toggleAttribute('data-failed', !!d.failed);
     const blocked = requirement(d);
     root.querySelector('[data-composer-guidance]').textContent = [blocked, !d.campaignId && releaseNote].filter(Boolean).join(' ');
+    const notice = root.querySelector('[data-composer-campaign-note]');
+    if (notice.textContent !== (d.campaignNotice || '')) notice.textContent = d.campaignNotice || '';
     const saveBtn = root.querySelector('[data-composer-save]');
     const inactive = !!(blocked || d.busy || d.mediaBusy || d.fam?.archivedAt);
     saveBtn.disabled = inactive || !d.text.trim() && !d.fam;
@@ -146,6 +148,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const fields = [
       mountProject(root.querySelector('[data-composer-project-line]'), d, (id) => {
         d.projectId = id;
+        d.campaignNotice = '';
         if (d.campaignId && !store().state().campaigns.some((c) => c.id === d.campaignId && c.projectId === id)) {
           d.campaignId = null; d.campaignNotice = 'Project changed. Campaign was reset to No campaign.';
         }
