@@ -254,6 +254,12 @@
     _st.paintBody = cur;
   }
 
+  // Live: the text Approve covers. With an edit not yet saved, that is what the
+  // save will send, since Approve saves it first.
+  function _literalText(family, version) {
+    return _liveBody(family, _st.editDirty ? { body: _composeBody(family, version) } : version);
+  }
+
   // ── render ─────────────────────────────────────────────────────────────
   function _clearCrumbTools() {
     const host = document.getElementById('desk-v1-crumb-tools');
@@ -295,6 +301,7 @@
         <div class="desk-v1-review-layout">
           <div class="desk-v1-review-main" id="desk-v1-review-main">
             ${isVideo ? _videoBodyHTML(family, version) : _articleBodyHTML(family, version, detail)}
+            ${_live() ? window.DeskV1LiteralBody.html(_literalText(family, version)) : ''}
             ${window.DeskV1ApprovalMedia.html(family, version)}
           </div>
           <div class="desk-v1-review-rail">
@@ -627,7 +634,7 @@
     el.querySelectorAll('[data-claim-asis]').forEach((b) => b.onclick = () => _acceptAsWritten(b.dataset.claimAsis, family, version));
 
     el.querySelectorAll('[data-edit-para]').forEach((span) => {
-      span.oninput = () => { _st.editValues[span.dataset.editPara] = span.textContent; _st.editSeq++; _st.editDirty = true; _scheduleAutosave(); };
+      span.oninput = () => { _st.editValues[span.dataset.editPara] = span.textContent; _st.editSeq++; _st.editDirty = true; window.DeskV1LiteralBody.set(_st.el, _literalText(family, version)); _scheduleAutosave(); };
     });
 
     window.DeskV1Reapproval.bindLinks(el);

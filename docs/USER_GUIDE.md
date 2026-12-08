@@ -1972,6 +1972,11 @@ post to another time on the same day keeps your approval; the same move by an
 agent does not. A post with pictures or video approved before this rule needs
 approving again.
 
+The review screen, including video review, has an **Exact text you are
+approving** box. It shows the post character for character, with every link, tag
+and line break. The platform preview beside it may style the same text
+differently.
+
 A picture or video that has not shown on screen cannot be approved. If a video
 stays blank, press play on it first. A card for an X post that Clayrune sends shows
 what X charges for it, and **Approve all** shows the total. Posts with no

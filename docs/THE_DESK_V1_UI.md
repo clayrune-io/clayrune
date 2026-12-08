@@ -148,6 +148,14 @@ takes one passcode and calls
 reports approved, changed since you looked, or refused with the reason. Cards
 the review screen would not approve are disabled with the reason.
 
+Every screen with a control that approves post text shows that text character for
+character before the control can be pressed: the card, the confirm sheet, the
+review screen and video review (`desk-v1-literal-body.js`, live mode), and the
+project and all-projects Social drafts (`white-space: pre-wrap`). A formatted or
+platform-styled view may sit beside the literal text, never instead of it.
+`tools/smoke/desk-v1-approval-literal.mjs` has one row per screen; a new approve
+control gets a row there.
+
 Every approve request names a digest (`approvalDigest` on each version, built by
 `mc/desk_release_stamp.shown_parts`): effective text, account, where that account
 posts (`mc/desk_sign_in.py`: platform, handle, browser profile or credential

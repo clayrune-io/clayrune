@@ -8,6 +8,8 @@
 - A card for an X post shows what X charges to send it, and **Approve all** shows the total.
 - **Approve all** now shows every post in full, with its pictures and videos. A card with long text asks you to show the whole post before you can approve it.
 - A picture or video that has not shown on screen cannot be approved. For a video, press play if it stays blank.
+- The review screen, including video review, now has an **Exact text you are approving** box. Links, tags and line breaks appear exactly as they are stored. Before, a video post could be shown without a link that was part of it.
+- The **To review** cards and the project's **Social** drafts keep your line breaks and spaces.
 - An approval also covers where the account posts. If an account is switched to another handle, browser profile or saved key after approval, the post goes back to **To review** instead of going out.
 - Restart the server and reload the page after updating.
 

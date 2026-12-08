@@ -1,0 +1,4 @@
+/* The exact text under approval. Behaviour: desk-v1-literal-body.js. */
+.dc-literal { max-width: 640px; width: 100%; margin: 14px 0; padding: 10px 12px; border: 1px solid var(--border2); border-radius: 8px; }
+.dc-literal-label { margin: 0 0 6px; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); font-weight: 700; color: var(--text-dim); }
+.dc-literal-text { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; color: var(--text); }
