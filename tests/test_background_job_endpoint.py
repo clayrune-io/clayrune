@@ -321,3 +321,20 @@ def test_job_start_rejects_a_non_string_shell_with_400_not_500(client, raw):
     resp = client.post('/api/project/p1/agent/s1/job',
                        json={'command': 'echo hi', 'shell': raw})
     assert resp.status_code == 400
+
+
+def test_job_start_reports_a_lowered_timeout(client, monkeypatch):
+    # Ron 2026-12-08: asked for 400 minutes, got the 120 cap, and the reply was
+    # silent, so a market-hours watcher was killed three times.
+    monkeypatch.setitem(ar.state.CONFIG, 'background_wait_max_minutes', 120)
+    resp = client.post('/api/project/p1/agent/s1/job',
+                       json={'command': _py('print(1)'), 'timeout_minutes': 400})
+    body = resp.get_json()
+    assert resp.status_code == 200
+    assert body['timeout_minutes'] == 120
+    assert '400' in body['timeout_note'] and '120' in body['timeout_note']
+
+    resp = client.post('/api/project/p1/agent/s1/job',
+                       json={'command': _py('print(1)'), 'timeout_minutes': 30})
+    assert resp.get_json()['timeout_minutes'] == 30
+    assert resp.get_json()['timeout_note'] == ''

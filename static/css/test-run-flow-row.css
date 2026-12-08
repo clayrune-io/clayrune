@@ -47,5 +47,13 @@ test-run-flow[data-tone="bad"] .trf-mark { color: var(--danger, #e5645a); }
   .trf-toggle { min-height: 44px; }
   :is(test-run-flow, background-job-row).test-run-card[data-view="thin"] { padding-top: 0; padding-bottom: 0; }
 }
+/* A narrow row (a split-view pane, a phone): the open head line would squeeze
+   the title between the kicker and the verdict to one letter a line (Ron,
+   2026-12-08). Below this width the title takes a line of its own under them. */
+:is(test-run-flow, background-job-row) { container-type: inline-size; }
+@container (max-width: 380px) {
+  [data-view="full"] > .trf-toggle { flex-wrap: wrap; row-gap: 2px; }
+  [data-view="full"] > .trf-toggle .trf-title { order: 1; flex-basis: 100%; }
+}
 /* Screen-reader-only: announces the verdict once. */
 .trf-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
