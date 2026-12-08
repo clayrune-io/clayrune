@@ -31,7 +31,7 @@
 
 const MODULES = [
   'desk-v1-store', 'desk-v1-store-unreadable', 'desk-v1-window', 'desk-v1-kit',
-  'desk-v1-product-materials', 'desk-v1-agent-button', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home',
+  'desk-v1-product-materials', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home',
   'desk-v1-project', 'desk-v1-vault-gate', 'desk-v1-guides',
   'desk-v1-engines', 'desk-v1-service-icons', 'desk-v1-connections-tiles',
   'desk-v1-services', 'desk-v1-add-service', 'desk-v1-connect-suggest',
@@ -123,7 +123,7 @@ const STYLES = [
   'desk-v1-where-highlight', 'desk-v1-composer',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray',
 ];
 
 const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
@@ -131,7 +131,7 @@ const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the
 // rest of the page running.
-const CORE = ['desk-v1-store', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-agent-window',
+const CORE = ['desk-v1-store', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window',
   'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-home'];
 
 function _param(key) {

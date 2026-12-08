@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Draft post text with a Desk agent (B4)
+
+- Ask the Desk agent to write or rewrite an editable post. The new text appears in the editor with **Written by** and **Undo**. Use the editor's Save action to keep it.
+- From a calendar card, choose **Open the post to see it** in the agent reply. The draft stays in the current tab until you save.
+
 ## [2026-12-07] - Open Desk agent chat from any screen (B3)
 
 - **Ask** opens the selected Desk agent's conversation in a window above the persistent bar. The two boxes share a draft and thread. Change agents from either place.

@@ -18,7 +18,8 @@ user's newest message asks you to write or rewrite the post identified by
 that message's place. Use {{"field": "text", "value": "<full replacement>"}}.
 The value is plain text up to {MAX_BODY} characters. Supply no target or
 other fields. When proposing an edit, set "suggest" to null and keep "reply"
-short without repeating the replacement. Otherwise omit "edit".
+short without repeating the replacement. The edit fills an unsaved draft that
+the user reviews and saves. Otherwise omit "edit".
 """
 
 

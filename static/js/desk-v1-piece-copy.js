@@ -24,7 +24,7 @@
 
   function editorHTML(fam) {
     const d = draft(fam);
-    return `<div class="desk-v1-piece-copy" data-piece-copy="${esc(fam.id)}">
+    return `<div class="desk-v1-piece-copy" data-piece-copy="${esc(fam.id)}" data-agent-text-section>
       <label class="desk-v1-piece-copy-label" for="desk-v1-piece-copy-text">Draft your post</label>
       <textarea id="desk-v1-piece-copy-text" data-piece-copy-text rows="7" maxlength="${MAX_BODY}"
         placeholder="Start typing your post…" aria-describedby="desk-v1-piece-copy-help desk-v1-piece-copy-status">${esc(d.text)}</textarea>
@@ -100,6 +100,7 @@
           ? await store.api('PATCH', `/api/desk/pieces/${encodeURIComponent(fam.id)}`, { body: submitted })
           : { body: submitted };
         d.saved = typeof piece.body === 'string' ? piece.body : submitted;
+        window.DeskV1PostTextEdit.saved(d);
         if (d.text === submitted) d.text = d.saved;
         fam.body = d.saved;
         let gate = null;
@@ -148,7 +149,8 @@
       d.status = d.text === d.saved ? '' : 'Unsaved changes';
       update();
     };
-    textarea.onblur = () => { if (!repainting) save(fam, d, repaint, update); };
+    const postEdit = window.DeskV1PostTextEdit;
+    textarea.onblur = () => { if (!repainting && !postEdit.needsSave(d)) save(fam, d, repaint, update); };
     const button = root.querySelector('[data-piece-copy-save]');
     // Keep the field focused so blur + click cannot submit the same text twice.
     button.onmousedown = (e) => e.preventDefault();
@@ -179,6 +181,7 @@
       }
     };
     update();
+    if (fam.kind === 'post') postEdit.mount(textarea, fam.id, d, () => !d.saving);
   }
 
   function beforeRepaint(el) {
