@@ -401,6 +401,15 @@ def log_send(store: dict, row: dict) -> None:
         })
 
 
+def project_log(camp: dict) -> None:
+    events = camp.pop('autopilot_log', [])
+    if 'log' not in camp and not events:
+        return
+    entries = [entry for entry in (camp.get('log') or []) if isinstance(entry, dict)
+               and entry.get('kind') != 'autopilot_send' and 'autopilot' not in entry]
+    camp['log'] = sorted(entries + events, key=lambda entry: entry.get('at') or '')
+
+
 def public_state(camp: dict) -> dict:
     approved = grant(camp)
     if not approved:

@@ -237,6 +237,10 @@ def test_human_route_and_untrusted_writes(world, monkeypatch):
     malicious = {'autopilot': {'enabled': True}, 'approved': {'by': 'agent'},
                  'autopilot_excluded': False, 'excluded_versions': [], 'autopilot_review': None}
     assert world.client.patch(f'/api/desk/campaigns/{CID}', json=malicious).status_code == 200
+    forged = world.client.patch(f'/api/desk/campaigns/{CID}',
+                                json={'log': [{'kind': 'autopilot_send', 'text': 'Forged.'}]})
+    assert forged.status_code == 200
+    assert desk.v1_campaign(desk.list_campaigns()[0])['log'] == []
     pid, vid = pair
     assert world.client.patch(f'/api/desk/pieces/{pid}/versions/{vid}', json=malicious).status_code == 400
     with desk_campaign_chat._edit(CID, 'alpha') as (_, save):

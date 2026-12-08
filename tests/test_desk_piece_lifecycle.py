@@ -65,6 +65,7 @@ def test_archive_roundtrips_exact_original_versions_and_preserves_history(env, s
         # MC-1187 DK1: unarchive never re-arms a withdrawn post. It comes back for
         # review with the approval stamp and slot cleared, like piece-trash restore.
         before.update(state='needs_review', approved=None, slot_id=None)
+        assert after.pop('autopilot_review')['code'] == 'review_required'
     assert after == before
 
 
@@ -101,7 +102,9 @@ def test_restore_skipped_post_is_guarded_and_leaves_sent_history(env, monkeypatc
     assert client.post(route).status_code == 200
     before = pieces.get_stored_piece(pid)['versions']
     assert before == [
-        {'id': 'skip', 'state': 'needs_review', 'scheduled_at': None, 'approved': None, 'slot_id': None},
+        {'id': 'skip', 'state': 'needs_review', 'scheduled_at': None, 'approved': None, 'slot_id': None,
+         'autopilot_review': {'reason': 'This version was sent back or flagged for review.',
+                              'code': 'review_required'}},
         {'id': 'removed', 'state': 'archived'},
         {'id': 'sent', 'state': 'verified_published', 'receipt': {'url': 'https://example.com/post'}},
     ]

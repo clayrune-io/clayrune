@@ -15,6 +15,7 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
         store = desk._read_store()
         piece = pieces._find(store, piece_id)
         saved = piece.get('archive')
+        grant = desk_autopilot.grant(store['campaigns'].get(piece.get('campaign_id')))
         if restoring:
             if saved:
                 # Only records actually suspended by archive are restored. A sent
@@ -29,7 +30,8 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
                         version.update(original)
                         # Archiving withdrew the post; undo must not re-arm it (MC-1187 DK1).
                         desk_withdrawal.withdraw_version(version)
-                        desk_autopilot.require_review(version)
+                        if grant:
+                            desk_autopilot.require_review(version)
                 piece.pop('archive', None)
             else:
                 versions = piece.get('versions') or []
@@ -39,6 +41,7 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
                     for version in versions:
                         if version.get('state') == 'skipped':
                             pieces._set_version_state(version, 'needs_review')
+                            desk_autopilot.require_review(version)
                             version.update(approved=None, scheduled_at=None, slot_id=None)
         elif not saved:
             before = {}
@@ -75,11 +78,12 @@ def restore_deleted_locked(store: dict, manifest: dict) -> dict:
         pieces._campaign_of(store, piece['campaign_id'])
     if piece['id'] in pieces._pieces(store):
         raise pieces.PieceError('a piece with that id exists; the deleted one was not restored', 409)
+    grant = desk_autopilot.grant(store['campaigns'].get(piece.get('campaign_id')))
     # Deletion withdraws approval. Undo must never grant a new human approval.
     for version in piece.get('versions') or []:
         if version.get('state') in pieces.APPROVED_STATES:
             pieces._set_version_state(version, 'needs_review')
-        if version.get('state') in desk_autopilot.WAITING:
+        if grant and version.get('state') in desk_autopilot.WAITING:
             desk_autopilot.require_review(version)
     if piece.get('archive'):
         for version in piece['archive']['versions'].values():

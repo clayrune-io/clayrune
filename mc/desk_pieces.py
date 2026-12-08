@@ -354,8 +354,7 @@ def _writable(store: dict, piece_id: str) -> dict:
 def _set_version_state(ver: dict, state: str) -> None:
     cur = ver.get('state')
     ver['state'] = state
-    if (state in ('skipped', 'archived') or cur in ('skipped', 'archived')
-            or (state == 'needs_review' and cur in APPROVED_STATES)):
+    if state == 'needs_review' and cur in APPROVED_STATES:
         _autopilot.require_review(ver)
     if state != cur and cur in APPROVED_STATES:
         ver['approved'] = None
@@ -637,8 +636,9 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         ver.update(clean)
         if state is not None:
             _set_version_state(ver, state)
-        if state == 'needs_review' and _autopilot.grant(store['campaigns'].get(piece.get('campaign_id'))):
-            _autopilot.require_review(ver)
+            if (state in ('skipped', 'archived') or cur in ('skipped', 'archived')
+                    or state == 'needs_review' and _autopilot.grant(store['campaigns'].get(piece.get('campaign_id')))):
+                _autopilot.require_review(ver)
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:

@@ -210,12 +210,13 @@ def test_g2_an_agent_without_the_passcode_is_refused_by_the_real_gate(world, mon
 
 # -- G3: a post with a campaign passes every campaign check -------------------------
 
-def test_g3_a_campaign_that_is_not_running_still_refuses_and_holds(world):
+def test_g3_a_paused_campaign_still_refuses_and_holds(world):
     campaign(world, start=False)
     piece, vid = version(world)
+    _desk.update_campaign(CID, {'state': 'paused'})
     with pytest.raises(_pieces.PieceError, match='not active'):
         _pieces.approve_version(piece, vid)
-    _desk.start_campaign(CID, today=NOW.date().isoformat())
+    _desk.update_campaign(CID, {'state': 'draft'})
     _tick.approve_and_send(piece, vid, scheduled_at=LATER, now=NOW)
     edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
     assert _tick.run_once(_desk._parse_dt(LATER))['held'] == [vid]
@@ -223,7 +224,9 @@ def test_g3_a_campaign_that_is_not_running_still_refuses_and_holds(world):
 
 
 def test_g3_cadence_still_holds_a_campaign_post_and_approve_all_says_so(world):
+    from tests.test_desk_tick import enable_autopilot
     campaign(world, post_cap=1)
+    enable_autopilot()
     first = version(world)
     second = version(world, piece='p2', vid='v2', body='A second one.')
     out = approve_all(world, listed(first, second))['results']

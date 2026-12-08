@@ -468,8 +468,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     with _lock:
         from mc.desk_release_stamp import NOT_APPROVED, item_binding, stamp_refusal
         store, piece, version, mismatch = item_binding(item)
-        if piece is not None and version is not None and not piece.get('campaign_id'):
-            # Campaignless posts keep C12's stamp check before receipt access.
+        camp = (store.get('campaigns') or {}).get((piece or {}).get('campaign_id'))
+        if piece is not None and version is not None and (version.get('approved') or not _autopilot.grant(camp)):
+            # Check a human stamp before receipt access or route errors. A
+            # changed stamp must report what needs reviewing again.
             if unstamped := stamp_refusal(piece, version, store.get('accounts') or {}):
                 raise PublishError(unstamped, code='not_approved')
         if mismatch:
@@ -481,10 +483,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             return existing
 
         budget_campaign = campaign_id
+        account = None
         if piece is not None and version is not None:
             from datetime import datetime, timezone
             account = (store.get('accounts') or {}).get(version.get('account_id'))
-            camp = (store.get('campaigns') or {}).get(campaign_id)
             if (not account or platform != account.get('platform') or account.get('capability') in ('manual', 'assisted')
                     or (platform == 'linkedin' and organization_id != str(account.get('organization_id') or ''))
                     or 'in_reply_to' in item):
@@ -521,7 +523,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             _permissions.require_publish(item)
         except _permissions.PermissionDenied as e:
             raise PublishError(str(e), code='post_permission') from e
-        x_account = _refs.oauth_arg_for(item.get('account_id')) if platform == 'x' else None
+        x_account = None
+        if platform == 'x':
+            # Bind OAuth to the same account snapshot that cleared the grant.
+            x_account = _refs.oauth_arg(account) if account is not None else _refs.oauth_arg_for(item.get('account_id'))
 
         # Reserve before sending. A confirmed campaign post transfers the
         # reservation to its receipt until the tick settles it in the ledger.

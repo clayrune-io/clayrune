@@ -2174,9 +2174,7 @@ def v1_campaign(camp: dict) -> dict:
     out = json.loads(json.dumps(camp))
     out.pop('chat', None)   # the agent conversation has its own GET (mc/desk_campaign_chat.py); it can be long
     out['autopilot'] = _autopilot.public_state(camp)
-    if events := out.pop('autopilot_log', []):
-        rows = [event for event in [*(out.get('log') or []), *events] if isinstance(event, dict)]
-        out['log'] = sorted(rows, key=lambda event: event.get('at') or '')
+    _autopilot.project_log(out)
     state = camp.get('state') or ''
     out['state'] = _V1_STATE_OUT.get(state, state)
     out['projectId'] = camp.get('project_id')
