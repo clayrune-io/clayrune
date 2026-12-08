@@ -43,6 +43,8 @@ try {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => localStorage.setItem('walkthrough_done', '1'));
+    // The menu button lives in the full phone header; collapsed is the default (mobile-chat-header.mjs).
+    await page.addInitScript(() => localStorage.setItem('mc_chat_header', 'expanded'));
     let tick = 0;
     await page.route('**/*', route => {
       const url = new URL(route.request().url());
