@@ -1378,13 +1378,12 @@ MAX_WHEN_SLOTS = 500
 
 
 def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
-    """The When stop's own record, `campaign['when'] = {slots:[...]}` (R1-W S6):
-    time windows the user reserved (`origin:'user'`) or an agent proposed
-    (`origin:'agent'`, `state:'suggested'|'accepted'`), each optionally FILLED
-    with a version Where already placed. Time only: a slot never creates a
-    version and never names a different account than that version's, so a PATCH
-    cannot use When to place a message somewhere Where did not. Anything else in
-    the body is refused, not dropped. Raises ValueError (the route answers 400)."""
+    """Validate saved calendar reservations and their optional account IDs.
+
+    A user can reserve a slot and an agent can propose one. A filled slot
+    references an existing campaign version and must match its account when
+    the reservation specifies one. This PATCH only changes reservations.
+    """
     if not isinstance(value, dict):
         raise ValueError('when must be an object')
     extra = sorted(k for k in value if k != 'slots')
@@ -1403,7 +1402,7 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
     for s in slots:
         if not isinstance(s, dict):
             raise ValueError('each slot must be an object')
-        unknown = sorted(k for k in s if k not in ('id', 'at', 'origin', 'state', 'because', 'filled'))
+        unknown = sorted(k for k in s if k not in ('id', 'at', 'origin', 'state', 'because', 'channelId', 'filled'))
         if unknown:
             raise ValueError(f'a slot cannot carry: {", ".join(unknown)}')
         sid = s.get('id')
@@ -1425,7 +1424,10 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
         if because is not None and (not isinstance(because, list) or len(because) > 20
                                     or not all(isinstance(b, str) for b in because)):
             raise ValueError(f'slot {sid!r} because must be a list of finding ids')
-        clean = {k: s[k] for k in ('id', 'at', 'origin', 'state', 'because') if s.get(k) is not None}
+        channel_id = s.get('channelId')
+        if channel_id is not None and (not isinstance(channel_id, str) or not channel_id or len(channel_id) > 200):
+            raise ValueError(f'slot {sid!r} channelId must be an account id')
+        clean = {k: s[k] for k in ('id', 'at', 'origin', 'state', 'because', 'channelId') if s.get(k) is not None}
         filled = s.get('filled')
         if filled is not None:
             if not isinstance(filled, dict):
@@ -1442,6 +1444,8 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
                 if filled.get('channelId') not in (None, placed[vid]):
                     raise ValueError(f'slot {sid!r} names an account other than the one assigned to that '
                                      'version; When sets times, it does not move a message')
+                if channel_id is not None and channel_id != placed[vid]:
+                    raise ValueError(f'slot {sid!r} is reserved for another account')
             clean['filled'] = dict(filled)
         out.append(clean)
     return {'slots': out}

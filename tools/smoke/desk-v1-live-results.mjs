@@ -133,7 +133,7 @@ const calls = (srv, method, pathRe) => srv.log.filter((r) => r.method === method
 const text = (page, sel) => page.textContent(sel).then((t) => (t || '').trim()).catch(() => '');
 const openGoal = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate((cid) => window.deskV1Nav('results', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('.desk-v1-goal'));
 };

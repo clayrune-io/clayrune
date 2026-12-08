@@ -1,13 +1,4 @@
-// Desk v1 (MC-977) — T2a: Campaign page + Content list (frame 12a, + 12e;
-// docs/desk_v1_r0_plan.md; THE_DESK_V1_UI.md §3.1-3.4, 3.6, §9, §10, §11).
-// Window-bridged module, no `import` (ground rule 1). `desk-v1-shell.js` owns
-// the campaign-page skeleton (summary / tab strip / tab body / right column /
-// add tray) and mounts each slot by calling the five `deskV1FillCampaign*`
-// hooks below — this file owns their content; the skeleton itself never
-// changes (T0a's own comment on _renderCampaignSkeleton).
-//
-// Demo actions use fixture data and the command bus. Live actions use the
-// store's server routes; disconnected card actions are disabled in live mode.
+// Desk campaign lifecycle, launch bounds and campaign conversation.
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -63,7 +54,7 @@
   function _ensureState(campaignId) {
     if (_st && _st.campaignId === campaignId) return _st;
     _st = {
-      campaignId, view: 'list', filter: 'all', channelFilter: 'all',
+      campaignId,
       selection: { scope: 'campaign', id: null, label: null },
     };
     return _st;
@@ -88,46 +79,7 @@
       window.deskV1FillProposedSummary(el, params, camp);
       return;
     }
-    // R2-3b: a Draft has no summary bar — the map stepper is the first thing
-    // under the crumb, like every other campaign page (Ron 2026-09-30), and
-    // its own ⋯ menu (`deskV1FillCampaignTabStrip`) carries Delete draft.
-    if (camp.state === 'draft') { el.innerHTML = ''; return; }
     const stateHTML = DeskV1Kit.stateLabelHTML(camp.state, { className: 'desk-v1-camp-state-pill' });
-    // §4/Dave review pass 1: target/deadline/outcome/tracked are read from
-    // `camp.plan.goal` — the SAME object the rules popover and Resume's
-    // validatePlan gate read/write — so an edited plan never leaves this
-    // bar showing a stale number. `current` (live progress) has no plan
-    // field and stays on `camp.goal`.
-    const goal = (camp.plan && camp.plan.goal) || {};
-    const current = (camp.goal && camp.goal.current) || 0;
-    const pct = goal.tracked && goal.target
-      ? Math.max(0, Math.min(100, Math.round((current / goal.target) * 100))) : 0;
-    // §6.1 empty state: "before the first publish ... (no `0/30` bar)" — a
-    // campaign that has never had a version go out shows the goal as plain
-    // text instead of a bar reading 0/<target>, which would otherwise imply
-    // measured zero rather than "not started counting yet" (MET-01).
-    const fresh = !_hasPublished(camp.id);
-    const goalHTML = goal.tracked
-      ? (fresh
-        ? `<div class="desk-v1-camp-summary-goal">
-            <span class="desk-v1-camp-summary-label">GOAL</span>
-            <span class="desk-v1-camp-summary-goaltext">${esc(goal.target)} ${esc(goal.outcome)}${goal.deadline ? ' by ' + esc(_fmtDate(goal.deadline)) : ''} · starts counting at the first post</span>
-          </div>`
-        : `<button type="button" class="desk-v1-camp-summary-goal" data-goal-btn>
-            <span class="desk-v1-camp-summary-label">GOAL</span>
-            <span class="desk-v1-camp-summary-goaltext">${esc(current)}/${esc(goal.target)} ${esc(goal.outcome)}${goal.deadline ? ' by ' + esc(_fmtDate(goal.deadline)) : ''}</span>
-            <span class="desk-v1-camp-summary-goalbar"><span style="width:${pct}%"></span></span>
-          </button>`)
-      : `<div class="desk-v1-camp-summary-goal desk-v1-camp-summary-goal-untracked">
-          <span class="desk-v1-camp-summary-label">GOAL</span>
-          <span class="desk-v1-camp-summary-goaltext">⚠ not tracked yet</span>
-        </div>`;
-    const chans = (camp.plan.accounts || []).map(_channel).filter(Boolean);
-    const channelsHTML = `<div class="desk-v1-camp-summary-group" data-summary-group="channels">
-        <span class="desk-v1-camp-summary-label">CHANNELS</span>
-        <div class="desk-v1-camp-summary-badges">${chans.length ? chans.map((ch) => DeskV1Kit.channelBadge(ch)).join('') : '<span class="desk-v1-home-camp-nochannels">No channels yet</span>'}</div>
-      </div>`;
-
     el.innerHTML = `
       <div class="desk-v1-camp-summary-top">
         <div class="desk-v1-camp-statuscontrol" data-status-control data-state="${esc(camp.state)}">
@@ -144,24 +96,23 @@
             <button type="button" class="desk-v1-camp-card-morebtn" data-camp-more-btn aria-haspopup="menu" aria-label="More actions">⋯</button>
           </div>` : ''}
         </div>
-      </div>
-      <div class="desk-v1-camp-summary-groups">
-        ${goalHTML}
-        ${channelsHTML}
+        ${camp.state === 'draft' ? '<button type="button" class="desk-v1-map-discard" data-discard-draft>Discard draft</button>' : ''}
+        ${camp.state === 'archived' ? '<button type="button" class="desk-v1-camp-status-action" data-camp-restore>Restore campaign</button>' : ''}
       </div>`;
 
     window.DeskV1Reapproval.bindLinks(el);
-    const goalBtn = el.querySelector('[data-goal-btn]');
-    // R2-3: 'results' is now the deep-link alias for ① goal (PANEL_ALIASES,
-    // shell.js) — this call bypasses `deskV1Nav`'s alias table, so it must
-    // already name the real panel or the tab body falls through to ③ what.
-    if (goalBtn) goalBtn.onclick = () => window.deskV1GotoCampaignPanel('goal', { campaignId: camp.id });
+    const discard = el.querySelector('[data-discard-draft]');
+    if (discard) discard.onclick = () => deskV1DeleteDraftCampaign(camp.id, (result) => {
+      if (result === 'deleted' && el.isConnected) window.deskV1Back();
+    });
+    const restore = el.querySelector('[data-camp-restore]');
+    if (restore) restore.onclick = () => _restoreCampaign(camp, () => deskV1FillCampaignSummary(el, params));
     const moreBtn = el.querySelector('[data-camp-more-btn]');
     if (moreBtn) moreBtn.onclick = (e) => {
       e.stopPropagation();
       deskV1OpenCampaignMoreMenu(moreBtn, camp.id, {
         onDone: (result) => {
-          if (result === 'deleted') deskV1Nav('home', {});
+          if (result === 'deleted' && el.isConnected) window.deskV1Back();
           else deskV1FillCampaignSummary(el, params);
         },
       });
@@ -232,7 +183,10 @@
     }));
     versions.sort((a, b) => (a.publishAt < b.publishAt ? -1 : 1));
     if (!versions.length) return 'Resuming restarts this campaign’s cadence. Missed slots are skipped, never posted late.';
-    const first = _fmtWhenShort(versions[0].publishAt);
+    const at = new Date(versions[0].publishAt);
+    const first = isNaN(at) ? versions[0].publishAt : new Intl.DateTimeFormat(undefined, {
+      timeZone: window.DeskV1CalendarDates.userTz(), weekday: 'short', hour: 'numeric', minute: '2-digit',
+    }).format(at);
     const ch = _channel(versions[0].channelId);
     const plural = versions.length === 1 ? 'post resumes' : 'posts resume';
     return `${versions.length} ${plural}: ${first}${ch ? ` on ${ch.label}` : ''}. Missed slots are skipped, never posted late.`;
@@ -454,154 +408,9 @@
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
     return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(iso);
   }
-  function _fmtDate(iso) {
-    try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' }).format(_localDateFromISO(iso)); }
-    catch (e) { return iso; }
-  }
-
-  // ────────────────────────────────────────────────────────────────────────
-  // Map stepper (R2-3, IA revision 2 §3/§4.1) — replaces the old
-  // Content · Conversations · Results tab strip with the six-stop map
-  // (`DeskV1Kit.MAP_STOPS`: how/goal/what/where/when/launch). Every stop is
-  // clickable (§3 table: "guided, never locked") — a click both switches the
-  // panel IN PLACE (same `deskV1GotoCampaignPanel` contract the old tabs
-  // used) and records the campaign's current position (`camp.map.stop`),
-  // which is what the project page's draft card + "Continue" read (§3
-  // "Continue lands on that stop", desk-v1-project.js `_draftCardLabel`).
-  // `conversations` is no longer a stop here (§6: moves into the Engagement
-  // menu at R2-12) — its route stays reachable exactly as before through
-  // PANEL_ALIASES/deep links, just not from this strip.
-  // ────────────────────────────────────────────────────────────────────────
-  function _campMap(camp) {
-    // A pre-R2-3 fixture, or a draft that predates `deskV1CreateDraftCampaign`
-    // seeding `map.stop: 'how'` (the Brief, R2-18) — falls back the same way
-    // either way.
-    if (!camp.map) camp.map = { stop: 'how', done: [] };
-    return camp.map;
-  }
-
   function _gotoMapStop(camp, stop) {
-    _campMap(camp).stop = stop;
+    (camp.map ??= { done: [] }).stop = stop;
     window.deskV1GotoCampaignPanel(stop, { campaignId: camp.id });
-  }
-
-  // §3 table: "✓ done · ● you are here · ○ not started · ⚠ needs you (each
-  // glyph + word, never colour alone)". The visible word on each stop button
-  // is the stop's own name (Goal/How/...); the state is the glyph that
-  // precedes it, with the state spelled out in `title`/`data-state` for
-  // anything that needs it unambiguous (screen reader, smoke assertion) —
-  // same "glyph conveys state, name identifies the stop" split a numbered
-  // wizard step normally uses.
-  const _STOP_STATE_GLYPH = { done: '✓', here: '●', needs_you: '⚠', not_started: '○' };
-  const _STOP_STATE_WORD = { done: 'Done', here: 'You are here', needs_you: 'Needs you', not_started: 'Not started' };
-
-  // "here" is read off `params.panel` — the panel actually on screen — not
-  // `map.stop` (that field is only the Draft resume cursor `_gotoMapStop`
-  // writes; `_renderCampaignSkeleton`'s own comment is explicit that a
-  // non-draft campaign's `map.stop` is NOT a resume cursor, so a deep link
-  // via PANEL_ALIASES — which sets `params.panel` without touching
-  // `map.stop` — must still highlight the stop it actually landed on).
-  function _stopState(stop, currentPanel, map, missingStops) {
-    if (currentPanel === stop) return 'here';
-    // R2-11: a stop with an unmet Launch bound reads ⚠ even after Next marked
-    // it done — "✓" would tell the user the very thing Start is refusing over
-    // is fine.
-    if (missingStops.has(stop)) return 'needs_you';
-    if ((map.done || []).includes(stop)) return 'done';
-    return 'not_started';
-  }
-
-  function deskV1FillCampaignTabStrip(el, params) {
-    const camp = _campaign(params.campaignId);
-    if (!camp) { el.innerHTML = ''; return; }
-    const map = _campMap(camp);
-    const project = _project(camp.projectId);
-    const missing = _launchMissing(camp, project).missing;
-    const missingStops = new Set(missing.map((m) => m.stop));
-    const stopsHTML = DeskV1Kit.MAP_STOPS.map((stop) => {
-      const state = _stopState(stop, params.panel, map, missingStops);
-      const word = DeskV1Kit.MAP_STOP_WORDS[stop];
-      return `<button type="button" class="desk-v1-map-stop" data-stop="${esc(stop)}" data-state="${esc(state)}" aria-current="${state === 'here'}" title="${esc(word)} — ${esc(_STOP_STATE_WORD[state])}">` +
-        `<span class="desk-v1-map-stop-glyph" aria-hidden="true">${_STOP_STATE_GLYPH[state]}</span>` +
-        `<span class="desk-v1-map-stop-word">${esc(word)}</span></button>`;
-    }).join('');
-    // R2-3b: a Draft's summary bar is gone (see deskV1FillCampaignSummary), so
-    // its More menu (Delete draft) lives here, at the stepper's right edge —
-    // outside `.desk-v1-map-stops`, whose overflow-x would clip the dropdown.
-    const moreHTML = camp.state === 'draft'
-      ? `<div class="desk-v1-camp-card-more desk-v1-map-more"><button type="button" class="desk-v1-camp-card-morebtn" data-camp-more-btn aria-haspopup="menu" aria-label="More actions">&#8942;</button></div>`
-      : '';
-    // Batch 2 (Ron, phone): the lone ⋮ read as dead space, so a Draft also
-    // carries a plain 'Discard draft' text action beside the state chip. Same
-    // deskV1DeleteDraftCampaign + Undo as the menu item; no new delete path.
-    const discardHTML = camp.state === 'draft'
-      ? `<button type="button" class="desk-v1-map-discard" data-discard-draft>Discard draft</button>` : '';
-    el.innerHTML = `
-      <div class="desk-v1-map-tabs" role="tablist">
-        ${DeskV1Kit.stateLabelHTML(camp.state, { className: 'desk-v1-map-pill' })}
-        ${discardHTML}
-        <div class="desk-v1-map-stops">${stopsHTML}</div>
-        ${moreHTML}
-      </div>`;
-    el.querySelectorAll('[data-stop]').forEach((btn) => {
-      btn.onclick = () => _gotoMapStop(camp, btn.getAttribute('data-stop'));
-    });
-    const afterDraftAction = (result) => {
-      if (result === 'deleted' && typeof window.deskV1PopTo === 'function') window.deskV1PopTo('home');
-      else if (typeof window.deskV1Render === 'function') window.deskV1Render();
-    };
-    const moreBtn = el.querySelector('[data-camp-more-btn]');
-    if (moreBtn) moreBtn.onclick = (e) => {
-      e.stopPropagation();
-      deskV1OpenCampaignMoreMenu(moreBtn, camp.id, { onDone: afterDraftAction });
-    };
-    const discardBtn = el.querySelector('[data-discard-draft]');
-    if (discardBtn) discardBtn.onclick = (e) => { e.stopPropagation(); deskV1DeleteDraftCampaign(camp.id, afterDraftAction); };
-    // ≤960px the stops scroll sideways (desk-v1.css); a tab strip rebuilt on
-    // every stop change would snap back to the first stop, so recentre the
-    // current one (frame 10: "current stop in view").
-    const stopsEl = el.querySelector('.desk-v1-map-stops');
-    const hereBtn = el.querySelector('.desk-v1-map-stop[data-state="here"]');
-    if (stopsEl && hereBtn && stopsEl.scrollWidth > stopsEl.clientWidth) {
-      const sr = stopsEl.getBoundingClientRect(); const br = hereBtn.getBoundingClientRect();
-      stopsEl.scrollLeft += (br.left - sr.left) - (sr.width - br.width) / 2;
-    }
-    // The agent box stays mounted across stops: its unresolved line follows where the picker is.
-    DeskV1Kit.setAgentPickerHere(params.panel === 'how');
-  }
-
-  // Movement (§3 table: "`Next: <stop> ›` / `‹ Back` at the foot of each
-  // stop"). Draft only, per R2-3a scope — Proposed/Active/Paused/Completed/
-  // Archived move solely through the stop buttons above (free, no gate); the
-  // fuller table also gives Proposed the same Next/Back, left for whichever
-  // later ticket wires Proposed's own map behaviour (§8 doesn't test it here).
-  function deskV1FillCampaignMapFoot(el, params) {
-    const camp = _campaign(params.campaignId);
-    if (!camp || camp.state !== 'draft') { el.innerHTML = ''; return; }
-    const map = _campMap(camp);
-    // Follows the stop ON SCREEN (`params.panel`, the same source the stepper's
-    // "here" reads), not `map.stop`: the Calendar/Results/Content aliases open a
-    // stop without writing the cursor, and a footer read off the stale cursor
-    // offered Back/Next relative to a stop the user is not looking at. Only a
-    // panel that is not a stop falls back to the cursor.
-    const here = DeskV1Kit.MAP_STOPS.indexOf(params.panel) >= 0 ? params.panel : map.stop;
-    const idx = DeskV1Kit.MAP_STOPS.indexOf(here);
-    const backStop = idx > 0 ? DeskV1Kit.MAP_STOPS[idx - 1] : null;
-    const nextStop = (idx >= 0 && idx < DeskV1Kit.MAP_STOPS.length - 1) ? DeskV1Kit.MAP_STOPS[idx + 1] : null;
-    if (!backStop && !nextStop) { el.innerHTML = ''; return; }
-    el.innerHTML = `
-      <div class="desk-v1-map-foot-nav">
-        ${backStop ? `<button type="button" class="desk-v1-map-back" data-map-back>‹ Back</button>` : ''}
-        ${nextStop ? `<button type="button" class="desk-v1-map-next" data-map-next>Next: ${esc(DeskV1Kit.MAP_STOP_WORDS[nextStop])} ›</button>` : ''}
-      </div>`;
-    const backBtn = el.querySelector('[data-map-back]');
-    if (backBtn) backBtn.onclick = () => _gotoMapStop(camp, backStop);
-    const nextBtn = el.querySelector('[data-map-next]');
-    if (nextBtn) nextBtn.onclick = () => {
-      const doneArr = map.done || (map.done = []);
-      if (!doneArr.includes(here)) doneArr.push(here);
-      _gotoMapStop(camp, nextStop);
-    };
   }
 
   // R2-6: the bounds shape `DeskV1Kit.boundsWiden`/`nextBoundsHash` compare —
@@ -662,7 +471,6 @@
     const prospective = camp.term || (camp.plan && camp.plan.end && camp.plan.end.date ? { starts: _isoToday(), ends: camp.plan.end.date } : undefined);
     const plan = Object.assign({}, camp.plan, { term: prospective });
     const planResult = DeskV1Kit.validatePlan(plan, project) || { ok: true, missing: [] };
-    planResult.missing.forEach((m) => { if (m.bound === 'term') m.stop = 'how'; });
     if (!_projectEditable(camp)) return planResult;
     const extra = [];
     const goal = _goalReading(camp);
@@ -879,8 +687,7 @@
         _renderLaunchPanel(el, params, camp);
         const summaryEl = document.getElementById('desk-v1-camp-summary');
         if (summaryEl) deskV1FillCampaignSummary(summaryEl, params);
-        const stripEl = document.getElementById('desk-v1-camp-tabstrip');
-        if (stripEl) deskV1FillCampaignTabStrip(stripEl, params);
+        params.onChange?.();
       });
       return;
     }
@@ -955,7 +762,6 @@
             ${rowsHTML}
           </div>
           ${footHTML}
-          ${(camp.log || []).length ? `<div class="desk-v1-launch-log" data-launch-log><div class="desk-v1-launch-bounds-title">Log</div>${camp.log.map((l) => `<div class="desk-v1-rules-hint">${esc(String(l.at).slice(0, 10))} · ${esc(l.text)}</div>`).join('')}</div>` : ''}
         </div>
         ${questionHTML}
       </div>`;
@@ -966,8 +772,7 @@
       _renderLaunchPanel(el, params, camp);
       const summaryEl = document.getElementById('desk-v1-camp-summary');
       if (summaryEl) deskV1FillCampaignSummary(summaryEl, params);
-      const stripEl = document.getElementById('desk-v1-camp-tabstrip');
-      if (stripEl) deskV1FillCampaignTabStrip(stripEl, params);
+      params.onChange?.();
     };
     el.querySelectorAll('[data-missing-stop]').forEach((btn) => {
       btn.onclick = () => {
@@ -997,197 +802,8 @@
     if (renewBtn && !renewBtn.disabled) renewBtn.onclick = () => _renewTerm(camp, repaint);
   }
 
-  // ────────────────────────────────────────────────────────────────────────
-  // ④ Posts (R2-7). The list, the CONTENT TYPES tray and the source-first
-  // create-cards live in desk-v1-what.js (`deskV1FillWhat`); this file keeps
-  // the pieces of the old Content tab that What still leans on — the piece ⋯
-  // menu and its commands, the Suggest banner, and the Posy selection — and
-  // hands them over through `window.deskV1CampaignWhatBridge`. The grouped
-  // list, channel filter, List/Calendar toggle, `+ New piece` and the Material
-  // Add tray are retired (calendar is ⑤ When; new pieces come from the tray).
-  // ────────────────────────────────────────────────────────────────────────
-  function deskV1FillCampaignTabBody(el, params) {
-    const camp = _campaign(params.campaignId);
-    // shell.js only falls through to this hook for 'what' (the default) and
-    // 'launch' (no dedicated renderer of its own) — 'goal'/'when'/'how'/
-    // 'where'/'conversations' are all handled before reaching here.
-    if (params.panel === 'launch') { _renderLaunchPanel(el, params, camp); return; }
-    // Same backward-compatible seam as deskV1FillCampaignSummary above: a
-    // Proposed campaign's Content tab shows Posy's proposed pieces plus a
-    // blocker card and "? Assumed" popovers (§3.5), not the ordinary grouped
-    // list — T2b's own renderer, undefined until desk-v1-rules.js loads.
-    if (camp && camp.state === 'proposed' && typeof window.deskV1FillProposedContent === 'function') {
-      window.deskV1FillProposedContent(el, params, camp);
-      return;
-    }
-    const st = _ensureState(params.campaignId);
-    st.el = el;
-    if (!camp) { el.innerHTML = '<div class="desk-v1-stub-inline">Campaign not found.</div>'; return; }
-    if (typeof window.deskV1FillWhat !== 'function') { el.innerHTML = '<div class="desk-v1-stub-inline">Posts is not loaded.</div>'; return; }
-    window.deskV1FillWhat(el, params, camp);
-  }
-
-  // Repaints the mounted What body after a fixture change made here (card ⋯
-  // menu commands, Accept all, the Suggest task).
-  function _renderTabBody() {
-    if (typeof window.deskV1RepaintWhat === 'function') window.deskV1RepaintWhat();
-  }
-  function _renderList() { _renderTabBody(); }
-
-  window.deskV1CampaignWhatBridge = {
-    runPrimary: (fam, camp) => window.DeskV1PostActions.openPiece(fam, camp),
-    openCardMenu: (trigger, fam, camp) => _openCardMenu(trigger, fam, camp),
-    setSelection: (scope, id, label) => _setSelection(scope, id, label),
-    suggestedBannerHTML: (camp) => _suggestedWhatBannerHTML(camp),
-    acceptSuggested: (camp) => _acceptSuggestedWhat(camp),
-  };
-
-  // R2-6: the ② How stop's "Suggest Posts / When / Channels" task writes
-  // `camp.how.suggested.what` — an array of draft piece proposals, none of
-  // them real content yet. This banner is the ONLY place that offer is
-  // visible on the Content tab; "Accept all" is the one action R2-6 builds
-  // for it (per-item accept/reject is R2-9's job, same as the rest of ④'s
-  // real UI — this ticket only has to prove the suggestion reaches ③).
-  function _suggestedWhatBannerHTML(camp) {
-    const items = camp.how && camp.how.suggested && camp.how.suggested.what;
-    if (!items || !items.length) return '';
-    return `
-      <div class="desk-v1-camp-suggested-banner">
-        <span>${esc(items.length)} suggested</span>
-        <button type="button" class="btn-secondary" data-suggested-accept-all>Accept all</button>
-      </div>
-      <div class="desk-v1-suggested-list">${items.map((it, i) => `
-        <div class="desk-v1-suggested-item" data-suggested-item="${i}">
-          <span class="desk-v1-suggested-title">${esc(it.title)}</span>${DeskV1Kit.becauseChipsHTML(it.because, camp.projectId)}
-        </div>`).join('')}</div>`;
-  }
-
-  function _acceptSuggestedWhat(camp) {
-    return window.DeskV1SuggestionPieces.accept(camp, (camp.how && camp.how.suggested && camp.how.suggested.what) || []);
-  }
-
-  // R2-6: the Suggest task itself (`_HOW_SUGGEST_TEXT`, fired by
-  // desk-v1-how.js driving the rightcol Posy box's real Send). Writes
-  // DRAFT suggestions only (§4.2 item 3: "never commitments") — ③'s own
-  // `_suggestedWhatBannerHTML`/`_acceptSuggestedWhat` above turn `what`
-  // into real pieces; ⑤ When and ③ Channels read `how.suggested.when`/`.where` directly
-  // (desk-v1-calendar.js, desk-v1-shell.js's 'where' branch) since neither
-  // has a dedicated accept flow yet (R2-9/R2-10). Only refreshes the
-  // Content tab body if it's the one currently mounted AND currently the
-  // active stop. `_st.el` is the SAME shared `#desk-v1-camp-tabbody` node
-  // every stop paints into (shell.js `_renderCampaignPanel`), so once
-  // Content has rendered once, `_st.el` stays attached to the DOM even
-  // while a different stop (e.g. How) is showing — "still in DOM" alone
-  // can't tell them apart. Dave's follow-up (2e24880e review): the fix is
-  // checking shell.js's own `dataset.panel` stamp on that node, so a
-  // Suggest task resolving while parked on How repaints nothing instead of
-  // clobbering How with Content-tab HTML.
-  function _runSuggestTask(camp, project, posyBoxEl) {
-    // Live: the placeholder pieces built below are demo content. The server has
-    // the real route (M9) but this box does not call it yet, so say so.
-    if (DeskV1Store.live()) {
-      DeskV1Kit.toast('Suggestions are not connected to the agent yet. Nothing was suggested or changed.');
-      if (posyBoxEl) DeskV1Kit.paintPosyNotConnected(posyBoxEl);
-      return;
-    }
-    const plan = camp.plan || {};
-    const accounts = plan.accounts || [];
-    const title = plan.title || (camp.subject && camp.subject.label) || 'New campaign';
-    camp.how = camp.how || {};
-    // R2-17: every suggestion carries the agent's `because` (§10.3); the UI
-    // resolves it against the confirmed playbook when it paints (kit
-    // `resolveBecause`), so a stale or invented id never reaches a chip.
-    const reply = (_fx().suggestReply) || {};
-    const replyWhat = reply.what || [];
-    const replyWhen = reply.when || {};
-    const when = { label: `${(plan.cadence && plan.cadence.per_week) || 3}x/week`, because: replyWhen.because };
-    // §5 data addendum: an agent's proposed slot is an `origin:'agent',
-    // state:'suggested'` entry in `when.slots` (calendar.js R2-9). Re-running
-    // Suggest replaces the still-suggested one; accepted ones stay.
-    camp.when = camp.when || {};
-    camp.when.slots = (camp.when.slots || []).filter((sl) => !(sl.origin === 'agent' && sl.state === 'suggested'));
-    if (replyWhen.weekday != null) {
-      const at = new Date();
-      at.setDate(at.getDate() + 1 + ((replyWhen.weekday - at.getDay() - 1 + 7) % 7));
-      const [hh, mm] = String(replyWhen.time || '09:00').split(':').map((x) => parseInt(x, 10));
-      at.setHours(hh, mm || 0, 0, 0);
-      const slot = { id: 'slot-agent-' + Date.now().toString(36), at: at.toISOString(), origin: 'agent', state: 'suggested', because: replyWhen.because };
-      camp.when.slots.push(slot);
-      when.slotId = slot.id;
-    }
-    camp.how.suggested = {
-      what: [1, 2, 3].map((n) => ({
-        title: `${title} — post ${n}`, channelId: accounts[(n - 1) % (accounts.length || 1)] || null,
-        because: (replyWhat[n - 1] || {}).because,
-      })),
-      when,
-      where: { channelId: accounts[0] || null, label: accounts[0] ? (_channel(accounts[0]) || {}).label || accounts[0] : null, because: (reply.where || {}).because },
-    };
-    DeskV1Kit.toast(`${DeskV1Kit.deskAgentName({ project, campaign: camp })} suggested 3 pieces, a cadence and a placement.`);
-    if (_st && _st.campaignId === camp.id && _st.el && document.body.contains(_st.el) && _st.el.dataset.panel === 'what') _renderTabBody();
-    if (posyBoxEl) DeskV1Kit.paintPosyReadyNoDiff(posyBoxEl);
-  }
-
-  function _fmtWhenShort(iso) {
-    try {
-      const cfg = (typeof _globalConfig !== 'undefined' && _globalConfig) || {};
-      return new Intl.DateTimeFormat(undefined, { timeZone: cfg.user_timezone || undefined, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
-    } catch (e) { return iso; }
-  }
-  function _openCardMenu(triggerEl, fam, camp) {
-    const extra = (menu, close) => {
-      const available = _channels().filter((ch) => !fam.versions.some((v) => v.channelId === ch.id));
-      menu.insertAdjacentHTML('afterbegin', `
-        <button type="button" data-menu-add ${available.length ? '' : 'disabled'}>Add a channel version ▸</button>
-        <button type="button" data-menu-move ${fam.versions.length ? '' : 'disabled'}>Move to another channel ▸</button>`);
-      menu.querySelector('[data-menu-add]').onclick = () => {
-        close();
-        DeskV1Kit.addToMenu(triggerEl, available.map((ch) => ({ id: ch.id, label: ch.label })),
-          (chId) => _addChannelVersion(fam, chId), { noAppendNew: true });
-      };
-      const move = menu.querySelector('[data-menu-move]');
-      if (DeskV1Store.live()) {
-        move.disabled = true;
-        move.title = 'This action is not connected yet. Nothing was sent or changed.';
-      }
-      move.onclick = () => {
-        close();
-        const pickFrom = (v) => {
-          const targets = _channels().filter((ch) => ch.id !== v.channelId);
-          DeskV1Kit.addToMenu(triggerEl, targets.map((ch) => ({ id: ch.id, label: ch.label })),
-            (chId) => _moveToChannel(fam, v, chId), { noAppendNew: true });
-        };
-        if (fam.versions.length === 1) pickFrom(fam.versions[0]);
-        else DeskV1Kit.addToMenu(triggerEl, fam.versions.map((v) => ({ id: v.id, label: (_channel(v.channelId) || {}).label || v.id })),
-          (vId) => pickFrom(fam.versions.find((v) => v.id === vId)), { noAppendNew: true });
-      };
-    };
-    window.DeskV1PostActions.openMenu(triggerEl, fam, camp, { repaint: _renderList, extra });
-  }
-
-  function _addChannelVersion(fam, channelId) {
-    return window.DeskV1WhereActions.addVersion(_campaign(fam.campaignId), fam, channelId).then(() => _renderList());
-  }
-
-  // §3.2: "Moving a version to another channel is only available through
-  // ⋯ → Move to another channel ▸, and it confirms: 'Move from X to Y? The X
-  // version will be archived.'" — window.confirm follows the exact
-  // established precedent in desk-v1-calendar.js's own reschedule-approval
-  // confirm rather than inventing a second modal component for one dialog.
-  function _moveToChannel(fam, version, toChannelId) {
-    const fromCh = _channel(version.channelId);
-    const toCh = _channel(toChannelId);
-    const proceed = window.confirm(`Move from ${fromCh ? fromCh.label : 'this channel'} to ${toCh ? toCh.label : 'the new channel'}? The ${fromCh ? fromCh.label : 'old'} version will be archived.`);
-    if (!proceed) return;
-    const prevState = version.state;
-    const prevChannel = version.channelId;
-    const newVersion = { id: fam.id + '-v-' + Date.now().toString(36), channelId: toChannelId, state: prevState === 'needs_review' ? 'drafting' : prevState, revision: version.revision };
-    DeskV1Kit.commandBus.run({
-      label: `Moved “${fam.title}” from ${fromCh ? fromCh.label : 'a channel'} to ${toCh ? toCh.label : 'a channel'}`,
-      do: () => { version.state = 'archived'; fam.versions.push(newVersion); _renderList(_campaign(fam.campaignId)); },
-      undo: () => { version.state = prevState; version.channelId = prevChannel; const i = fam.versions.indexOf(newVersion); if (i >= 0) fam.versions.splice(i, 1); _renderList(_campaign(fam.campaignId)); },
-    });
-  }
+  window.deskV1RenderCampaignApproval = (el, params) => _renderLaunchPanel(el, params, _campaign(params.campaignId));
+  window.deskV1CampaignApprovalLine = _approvalLine;
 
   // ────────────────────────────────────────────────────────────────────────
   // Posy box (§3.4, right column). Scope label follows `_st.selection`,
@@ -1246,7 +862,7 @@
     if (window.DeskV1CampaignChat && window.DeskV1CampaignChat.mount(el.querySelector('.desk-v1-posy-box'), {
       campaign: camp, agentRef, agentName: DeskV1Kit.deskAgentName({ project, campaign: camp }),
       selection: st.selection, onScopeClick: () => _setSelection('campaign', null, null),
-      onSuggested: () => { if (_st && _st.campaignId === camp.id && _st.el && document.body.contains(_st.el) && _st.el.dataset.panel === 'what') _renderTabBody(); },
+      onSuggested: () => window.DeskV1CampaignDrawer.refreshSuggestions(camp),
     })) return;
     // §3.4 INS-01/02/03/04 (before → after, widening confirm, durable rule
     // chips) is T2b's Posy-instruction handler — backward-compatible seam,
@@ -1259,7 +875,7 @@
       // than a second one. Checked before the generic instruction handler so
       // a How-stop suggestion never falls through to it.
       if (text === _HOW_SUGGEST_TEXT) {
-        _runSuggestTask(camp, project, el.querySelector('.desk-v1-camp-posy'));
+        window.DeskV1CampaignSuggestions.run(camp, project, el.querySelector('.desk-v1-camp-posy'));
         return;
       }
       if (typeof window.deskV1HandlePosyInstruction === 'function') {
@@ -1282,9 +898,6 @@
   }
 
   window.deskV1FillCampaignSummary = deskV1FillCampaignSummary;
-  window.deskV1FillCampaignTabStrip = deskV1FillCampaignTabStrip;
-  window.deskV1FillCampaignMapFoot = deskV1FillCampaignMapFoot;
-  window.deskV1FillCampaignTabBody = deskV1FillCampaignTabBody;
   window.deskV1FillCampaignRightColumn = deskV1FillCampaignRightColumn;
   // R2-10: the Where board shows the same Awaiting-approval notice Launch does.
   window.deskV1CampaignBounds = _currentBounds;

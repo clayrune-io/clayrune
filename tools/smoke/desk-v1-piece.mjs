@@ -21,6 +21,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { openCalendarPiece } from './_desk-campaign-actions.mjs';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 
@@ -93,19 +94,8 @@ function reportUncaught(pageErrors, tag) {
   if (uncaught.length) uncaught.forEach((e) => fail(`${tag} uncaught page error: ${e}`));
 }
 
-async function navToCampaign(page) {
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
-}
-
-// Through the campaign card's own primary action (ticket: "the content
-// card's primary action opens the piece"), not a direct deskV1Nav — this is
-// the real path a user takes, matching desk-v1-review.mjs's own comment on
-// why it goes through the campaign page first.
 async function navToPieceViaCard(page, familyId) {
-  await navToCampaign(page);
-  await page.waitForSelector(`[data-family-id="${familyId}"] [data-primary-action]`, { timeout: 8000 });
-  await page.click(`[data-family-id="${familyId}"] [data-primary-action]`);
+  await openCalendarPiece(page, familyId);
   if (await page.evaluate((id) => window.DeskV1Store.state().families.find((f) => f.id === id)?.kind === 'post', familyId)) {
     await page.waitForSelector('[data-composer]');
     ok('post card opens the composer; generic piece checks use its retained direct link');
@@ -231,10 +221,9 @@ async function runVersionTime(browser) {
 async function runBackLabels(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser);
   await navToPieceViaCard(page, 'fam-restore-points');
-  const campTitle = await page.evaluate(() => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').plan.title);
-  const pieceBack = (await page.textContent('.desk-v1-back').catch(() => '') || '').trim();
-  if (pieceBack.includes(campTitle) && /·\s*Posts$/.test(pieceBack)) ok(`piece: Back reads "${pieceBack}"`);
-  else fail(`piece: Back wrong: ${JSON.stringify(pieceBack)} (campaign "${campTitle}")`);
+  const pieceBack = (await page.textContent('.desk-v1-back')).trim();
+  if (/Calendar|Desk/.test(pieceBack)) ok('piece Back leads to Calendar Home');
+  else fail('piece Back label: ' + pieceBack);
 
   await page.click('[data-review-btn]');
   await page.waitForSelector('.desk-v1-review', { timeout: 8000 });
@@ -246,8 +235,8 @@ async function runBackLabels(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-piece', { timeout: 8000 });
   await page.click('.desk-v1-back');
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
-  ok('piece -> Back: lands on the campaign What list');
+  await page.waitForSelector('#desk-v1-body > .desk-v1-calendar-home', { timeout: 8000 });
+  ok('piece -> Back: lands on Calendar Home');
 
   reportUncaught(pageErrors, '[back-labels]');
   await ctx.close();
@@ -258,16 +247,14 @@ async function runBackLabels(browser) {
 // piece page's own `Open video editor` returns to that editor. ──────────────
 async function runVideoOpensStudioEditor(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser);
-  await navToCampaign(page);
-  await page.waitForSelector('[data-family-id="fam-install-video"] [data-primary-action]', { timeout: 8000 });
-  await page.click('[data-family-id="fam-install-video"] [data-primary-action]');
+  await openCalendarPiece(page, 'fam-install-video');
   await page.waitForSelector('[data-storyboard]', { timeout: 8000 });
   if (await page.$('.desk-v1-piece')) fail('video card: opened the generic piece page as well');
   else ok('video card -> Studio video editor (storyboard with scenes), not the piece page');
   if (await page.$('[data-storyboard] .desk-v1-sb-scene')) ok('video card -> editor shows the scenes');
   else fail('video card -> editor shows no scenes');
   const edBack = (await page.textContent('.desk-v1-back').catch(() => '') || '').trim();
-  if (/Back to Posts$/.test(edBack)) ok(`video editor: Back reads "${edBack}"`);
+  if (/Calendar|Desk/.test(edBack)) ok(`video editor: Back reads "${edBack}"`);
   else fail(`video editor: Back wrong: ${JSON.stringify(edBack)}`);
   const crumb = (await page.textContent('.desk-v1-crumb-title').catch(() => '') || '').trim();
   if (crumb === 'Install in two minutes · Storyboard') ok(`video editor: crumb names the piece ("${crumb}")`);
@@ -284,10 +271,13 @@ async function runVideoOpensStudioEditor(browser) {
   await page.waitForSelector('[data-storyboard]', { timeout: 8000 });
   ok('editor -> Review -> Back: returns to the editor');
 
-  if (await page.$('[data-vo-details]')) fail('video editor still links to Copy, media & versions');
-  else ok('video editor has no Copy, media & versions escape hatch');
+  await page.locator('[data-vo-media]').click();
+  await page.locator('.desk-v1-piece [data-add-media]').waitFor();
+  await page.locator('[data-video-btn]').click();
+  await page.locator('[data-storyboard]').waitFor();
+  ok('editor can manage attached media and return');
   await page.click('.desk-v1-back');
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.waitForSelector('#desk-v1-body > .desk-v1-calendar-home', { timeout: 8000 });
 
   // A piece page reached some other way pushes the editor.
   await page.evaluate(() => window.deskV1Nav('piece', { campaignId: 'camp-1', familyId: 'fam-install-video' }));
@@ -304,7 +294,7 @@ async function runVideoOpensStudioEditor(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('[data-storyboard]', { timeout: 8000 });
   const dlBack = (await page.textContent('.desk-v1-back').catch(() => '') || '').trim();
-  if (/Back to Posts$/.test(dlBack)) ok(`Home review deep link (video): review -> Back -> editor -> Back reads "${dlBack}"`);
+  if (/Campaign table/.test(dlBack)) ok(`Home review deep link (video): review -> Back -> editor -> Back reads "${dlBack}"`);
   else fail(`Home review deep link (video): editor's Back wrong: ${JSON.stringify(dlBack)}`);
 
   reportUncaught(pageErrors, '[video-one-editor]');

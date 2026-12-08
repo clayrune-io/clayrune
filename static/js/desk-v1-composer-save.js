@@ -66,6 +66,15 @@ export async function persist(d, explicit) {
   if (explicit) postEdit.saved(d);
   await channels().syncAccounts(accounts(d), d);
   await persistDate(d);
+  if (d.slot && explicit) {
+    const campaign = store().state().campaigns.find((item) => item.id === d.slot.campaignId);
+    const when = new Date(d.slot.at).getTime();
+    const version = channels().versions(d.fam).find((item) => d.selected.has(item.channelId) &&
+      (!d.slot.account || item.channelId === d.slot.account) && new Date(item.publishAt).getTime() === when);
+    if (!campaign || !version) throw new Error('Select an account and time for this slot');
+    check(await window.DeskV1Slots.fill(campaign, d.slot.id, d.fam, version));
+    d.slot = null;
+  }
   d.newDate = false;
 }
 

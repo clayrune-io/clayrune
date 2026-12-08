@@ -159,9 +159,8 @@ const toastText = (page) => page.evaluate(() => [...document.querySelectorAll('.
 
 async function openCalendar(page, { live }) {
   if (live) await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.evaluate(() => window.deskV1Nav('calendar', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-calendar .desk-v1-cal-row-slots', { timeout: 8000 });
+  await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
+
 }
 
 async function dragTo(page, fromSel, toSel, draggingSel) {
@@ -180,9 +179,13 @@ async function dragTo(page, fromSel, toSel, draggingSel) {
 
 // The keyboard path (Enter on a chip -> datetime input -> Move) is the same command as a drag.
 async function keyboardMove(page, versionId, localValue) {
-  await page.focus(`[data-chip-version="${versionId}"]`);
-  await page.keyboard.press('Enter');
-  await page.waitForSelector('.desk-v1-cal-kbd-reschedule [data-kbd-when]', { timeout: 3000 });
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.locator('[data-cal-preview-version="' + versionId + '"] [data-post-actions]').click();
+  const menu = await page.locator('.desk-v1-post-actions-menu').count();
+  if (!menu) throw new Error('Post menu did not open: ' + errors.join(', '));
+  await page.locator('[data-menu-date-time]').press('Enter');
+  await page.waitForSelector('[data-kbd-when]', { timeout: 3000 });
   await page.fill('[data-kbd-when]', localValue);
   await page.click('[data-kbd-move]');
 }
@@ -194,8 +197,8 @@ async function trayDrop(browser) {
   await openCalendar(page, { live: true });
   srv.log.length = 0;
 
-  const dayKey = await page.locator('.desk-v1-cal-cell[data-channel-id="ch-x-ron"]').first().getAttribute('data-day-key');
-  await dragTo(page, '[data-unsched-version="v-unsched"]', '.desk-v1-cal-cell[data-channel-id="ch-x-ron"]', '.desk-v1-cal-unscheduled-dragging');
+  const dayKey = await page.locator('[data-home-day="2026-09-29"]').first().getAttribute('data-day-key');
+  await dragTo(page, '[data-home-tray-post="p-a"]', '[data-home-day="2026-09-29"]', '.desk-v1-cal-unscheduled-dragging');
   await settle(page, () => !!document.querySelector('[data-chip-version="v-unsched"]'));
   const patches = calls(srv, 'PATCH', /\/versions\/v-unsched$/);
   const want = await page.evaluate((k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).toISOString(); }, dayKey);
@@ -236,7 +239,7 @@ async function moves(browser) {
 
   // 3: another day -> needs_review + approval withdrawn, no Undo offered
   srv.log.length = 0;
-  await dragTo(page, '[data-chip-version="v-sched"]', '.desk-v1-cal-cell[data-channel-id="ch-blog"][data-day-key="2026-10-02"]', '.desk-v1-cal-chip-dragging');
+  await dragTo(page, '[data-chip-version="v-sched"]', '[data-home-day="2026-10-02"]', '.desk-v1-cal-chip-dragging');
   await settle(page, () => window.DeskV1Store.state().families[0].versions[1].state === 'needs_review');
   await page.waitForTimeout(100);
   p = calls(srv, 'PATCH', /\/versions\/v-sched$/);
@@ -282,8 +285,16 @@ async function slots(browser) {
   await openCalendar(page, { live: true });
   srv.log.length = 0;
 
+  await page.locator('[data-home-open-campaign="camp-1"]').click();
+  async function reserve(day) {
+    const toggle = page.locator('[data-campaign-slot-new]');
+    if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+    await page.locator('[data-campaign-slot-form] input[name="day"]').fill(day);
+    await page.locator('[data-campaign-slot-form] select').selectOption('ch-x-ron');
+    await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
+  }
   // New own slot (Fri 2026-10-02 14:00 default)
-  await dragTo(page, '[data-slot-handle]', '.desk-v1-cal-row-slots .desk-v1-cal-slotcell[data-day-key="2026-10-02"]', '.desk-v1-cal-slot-handle-dragging');
+  await reserve('2026-10-02');
   await settle(page, () => window.DeskV1Store.state().campaigns[0].when.slots.length === 2);
   await page.waitForSelector('#desk-v1-undo:not([disabled])'); // quiet Undo: no toast to wait for
   let p = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/);
@@ -294,14 +305,15 @@ async function slots(browser) {
   // Refused slot create -> rolled back
   srv.log.length = 0;
   srv.next['PATCH /api/desk/campaigns/camp-1'] = 'this campaign is archived';
-  await dragTo(page, '[data-slot-handle]', '.desk-v1-cal-row-slots .desk-v1-cal-slotcell[data-day-key="2026-10-01"]', '.desk-v1-cal-slot-handle-dragging');
+  await reserve('2026-10-01');
   await page.waitForFunction(() => /was not saved: this campaign is archived/.test(document.body.innerText), null, { timeout: 8000 });
   const n = await page.evaluate(() => window.DeskV1Store.state().campaigns[0].when.slots.length);
   n === 2 ? ok('a refused slot is taken off the grid and the server\'s reason is shown') : fail('refused slot left ' + n + ' slots');
 
   // Accept the agent's suggested slot
   srv.log.length = 0;
-  await page.click('[data-suggested-slot-accept]');
+  await page.click('[data-campaign-close]');
+  await page.click('[data-home-slot="slot-agent-1"] [data-slot-accept]');
   await settle(page, () => window.DeskV1Store.state().campaigns[0].when.slots.find((s) => s.id === 'slot-agent-1').state === 'accepted');
   await page.waitForTimeout(100);
   p = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/);
@@ -312,7 +324,11 @@ async function slots(browser) {
   // Suggest fill: persisted, and a refusal removes it
   srv.log.length = 0;
   const userSlotId = await page.evaluate(() => window.DeskV1Store.state().campaigns[0].when.slots.find((s) => s.origin === 'user').id);
-  await page.evaluate((id) => window.deskV1CalendarSuggestFill('camp-1', { slotId: id, versionId: 'v-unsched' }), userSlotId);
+  await page.evaluate((id) => {
+    const workspace = window.DeskV1Store.state();
+    const family = workspace.families[0];
+    return window.DeskV1Slots.fill(workspace.campaigns[0], id, family, family.versions[0]);
+  }, userSlotId);
   await page.waitForTimeout(150);
   p = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/);
   const filled = srv.camp.when.slots.find((s) => s.id === userSlotId).filled;
@@ -326,7 +342,9 @@ async function slots(browser) {
   await page.evaluate((id) => {
     const s = window.DeskV1Store.state().campaigns[0].when.slots.find((x) => x.id === id);
     delete s.filled;
-    window.deskV1CalendarSuggestFill('camp-1', { slotId: id, versionId: 'v-unsched' });
+    const workspace = window.DeskV1Store.state();
+    const family = workspace.families[0];
+    return window.DeskV1Slots.fill(workspace.campaigns[0], id, family, family.versions[0]);
   }, userSlotId);
   await page.waitForFunction((id) => !window.DeskV1Store.state().campaigns[0].when.slots.find((x) => x.id === id).filled, userSlotId, { timeout: 8000 });
   ok('a refused Suggest fill is taken back off the slot');
@@ -342,7 +360,10 @@ async function flagOff(browser) {
   const { ctx, page, pageErrors } = await newPage(browser, { live: false, srv });
   await openCalendar(page, { live: false });
   srv.log.length = 0;
-  await dragTo(page, '[data-slot-handle]', '.desk-v1-cal-row-slots .desk-v1-cal-slotcell[data-day-key="2026-10-02"]', '.desk-v1-cal-slot-handle-dragging');
+  await page.locator('[data-home-open-campaign="camp-1"]').click();
+  await page.locator('[data-campaign-slot-new]').click();
+  await page.locator('[data-campaign-slot-form] input[name="day"]').fill('2026-10-02');
+  await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
   await settle(page, () => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').when.slots.length >= 1);
   await page.evaluate(() => window.deskV1CalendarRescheduleVersion('v-install-li', new Date('2026-10-02T12:00:00-07:00')));
   await page.waitForTimeout(150);

@@ -153,7 +153,7 @@ async function runProjectToCampaignAndBack(browser) {
     : fail(`camp-2 card wrong: ${JSON.stringify(camp2)}`);
 
   await page.click('.desk-v1-project-camp-card[data-campaign-id="camp-1"]');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   c = await crumb(page);
   c.title === 'Windows beta testers' && c.back === '‹ Clayrune'
     ? ok(`project -> campaign: crumb reads "Windows beta testers", back reads "${c.back}"`)
@@ -225,15 +225,15 @@ async function runNeedsYouDeepStack(browser) {
   await page.click('.desk-v1-back');
   await page.waitForTimeout(50);
   c = await crumb(page);
-  c.back === '‹ Windows beta testers · Posts'
-    ? ok(`piece's Back label is the campaign title + its ③ What stop: "${c.back}"`)
+  c.back === '‹ Windows beta testers'
+    ? ok(`piece's Back label is the campaign title: "${c.back}"`)
     : fail(`piece Back label wrong: ${JSON.stringify(c)}`);
 
   // MC-977 G-4: Home -> campaign no longer pushes the project page, so the stack a
   // Needs-you deep link builds is Home, campaign, piece, review: Back from the
   // campaign goes straight to Home ("Desk"), where the user came from.
   await page.click('.desk-v1-back');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   c = await crumb(page);
   c.title === 'Windows beta testers' && c.back === '‹ Campaign table'
     ? ok(`campaign's Back label is the campaign table, where the deep link came from: "${c.back}"`)
@@ -316,14 +316,14 @@ async function runProjectPauseResume(browser) {
   await page.click('[data-pause-project-btn]');
   await page.waitForTimeout(50);
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   let pillText = (await page.textContent('.desk-v1-camp-state-pill').catch(() => '') || '');
   /Paused/i.test(pillText)
     ? ok('project Pause: camp-1 (was active) shows Paused')
     : fail(`camp-1 not paused: ${JSON.stringify(pillText)}`);
 
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-2' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   pillText = (await page.textContent('.desk-v1-camp-state-pill').catch(() => '') || '');
   /Paused/i.test(pillText)
     ? ok('project Pause: camp-2 (was proposed) shows Paused too')
@@ -335,14 +335,14 @@ async function runProjectPauseResume(browser) {
   await page.waitForTimeout(50);
 
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   pillText = (await page.textContent('.desk-v1-camp-state-pill').catch(() => '') || '');
   /Active/i.test(pillText)
     ? ok('project Resume: camp-1 goes through validatePlan and returns to Active (it has a full plan)')
     : fail(`camp-1 not resumed: ${JSON.stringify(pillText)}`);
 
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-2' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   pillText = (await page.textContent('.desk-v1-camp-state-pill').catch(() => '') || '');
   /Proposed/i.test(pillText)
     ? ok('project Resume: camp-2 goes through validatePlan and returns to its pre-pause Proposed state')
@@ -402,7 +402,7 @@ async function runDraftDiscoverability(browser) {
 
   await page.click(`.desk-v1-project-camp-card[data-campaign-id="${pick.draftId}"] [data-draft-more]`);
   await page.waitForSelector('.desk-v1-camp-cardmenu [data-menu-delete-draft]', { timeout: 4000 });
-  const stillProject = await page.evaluate(() => !!document.querySelector('.desk-v1-project') && !document.querySelector('.desk-v1-campaign'));
+  const stillProject = await page.evaluate(() => !!document.querySelector('.desk-v1-project') && !document.querySelector('[data-campaign-drawer]'));
   if (stillProject) ok('Batch 2: ⋯ on a project card opens the menu without opening the campaign');
   else fail('Batch 2: ⋯ click navigated into the campaign');
   await page.click('.desk-v1-camp-cardmenu [data-menu-delete-draft]');
@@ -418,13 +418,13 @@ async function runDraftDiscoverability(browser) {
   // Campaign page: 'Discard draft' beside the state chip.
   await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, projectId: 'clayrune', panel: 'what' }), pick.draftId);
   await page.waitForSelector('[data-discard-draft]', { timeout: 4000 });
-  const hdr = await page.evaluate(() => { const b = document.querySelector('[data-discard-draft]'); const pill = document.querySelector('.desk-v1-map-pill'); const br = b.getBoundingClientRect(); const pr = pill.getBoundingClientRect(); return { text: b.textContent.trim(), sameRow: Math.abs((br.top + br.bottom) / 2 - (pr.top + pr.bottom) / 2) < 30, visible: br.width > 0 && br.height > 0 }; });
+  const hdr = await page.evaluate(() => { const b = document.querySelector('[data-discard-draft]'); const pill = document.querySelector('[data-campaign-drawer] .desk-v1-camp-state-pill'); const br = b.getBoundingClientRect(); const pr = pill.getBoundingClientRect(); return { text: b.textContent.trim(), sameRow: Math.abs((br.top + br.bottom) / 2 - (pr.top + pr.bottom) / 2) < 30, visible: br.width > 0 && br.height > 0 }; });
   if (hdr.text === 'Discard draft' && hdr.sameRow && hdr.visible) ok('Batch 2: campaign page shows a plain "Discard draft" beside the state chip');
   else fail(`Batch 2: Discard draft wrong: ${JSON.stringify(hdr)}`);
   await page.click('[data-discard-draft]');
-  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 4000 });
+  await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   const dn = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
-  if (dn === pick.n - 1) ok('Batch 2: Discard draft deletes the campaign and returns Home');
+  if (dn === pick.n - 1) ok('Batch 2: Discard draft deletes the campaign and returns to the project');
   else fail(`Batch 2: Discard draft left ${dn} campaigns (want ${pick.n - 1})`);
   await page.click('#desk-v1-undo'); // Ron 2026-10-02: no destructive popup; the header Undo
   await page.waitForFunction((n) => window.DeskV1Fixtures.campaigns.length === n, pick.n, { timeout: 4000 }).then(() => ok('Batch 2: Undo after Discard draft restores the campaign'), () => fail('Batch 2: Undo after Discard draft did not restore'));
@@ -432,7 +432,7 @@ async function runDraftDiscoverability(browser) {
   // Non-draft campaign page: no Discard action (Archive/Delete stay behind their confirm).
   if (pick.otherId) {
     await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, projectId: 'clayrune', panel: 'what' }), pick.otherId);
-    await page.waitForSelector('.desk-v1-map-tabs', { timeout: 4000 });
+    await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
     const nd = await page.evaluate(() => !!document.querySelector('[data-discard-draft]'));
     if (!nd) ok(`Batch 2: a ${pick.otherState} campaign has no Discard draft (Archive/Delete keep their confirm)`);
     else fail(`Batch 2: a ${pick.otherState} campaign shows Discard draft`);
@@ -539,8 +539,8 @@ async function runPlaybookCampaignLink(browser) {
   const links = await page.$$eval('[data-finding-id="F6"] [data-playbook-campaign]', (els) => els.map((e) => e.dataset.playbookCampaign));
   links.join() === 'camp-archived-1,camp-1' ? ok(`Playbook: F6 links both evidence campaigns: ${links}`) : fail(`F6 campaign links wrong: ${links}`);
   await page.click('[data-finding-id="F6"] [data-playbook-campaign="camp-1"]');
-  await page.waitForSelector('.desk-v1-map-stop', { timeout: 4000 });
-  const here = await page.$$eval('.desk-v1-map-stop[data-state="here"]', (els) => els.map((e) => e.dataset.stop));
+  await page.waitForSelector('[data-stop]', { timeout: 4000 });
+  const here = await page.$$eval('[data-stop][aria-expanded="true"]', (els) => els.map((e) => e.dataset.stop));
   const first = await page.evaluate(() => window.DeskV1Kit.MAP_STOPS[0]);
   const title = (await crumb(page)).title;
   here.join() === first && first === 'how' && title === 'Windows beta testers'

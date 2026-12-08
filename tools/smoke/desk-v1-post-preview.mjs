@@ -12,6 +12,7 @@
 // does not change assignments (Where smoke).
 //
 // RUN   cd tools/smoke && node desk-v1-post-preview.mjs     (exit 0 = all hold)
+import { calendarHome } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -64,21 +65,28 @@ async function boot(browser, width, touch) {
     const fam = st.families.find((f) => f.id === id);
     fam.body = body;
     fam.versions.find((v) => v.id === 'v-testers-li').body = li;
+    st.families.push({ ...fam, id: 'preview-undated', versions: [] });
     // an Instagram account + a version on it, with no picture on that piece
     st.channels.push({ id: 'ig-1', platform: 'instagram', identity: 'clayrune.app', label: 'clayrune.app', connected: true, capability: 'assisted', publish: { ready: false } });
     const camp = st.campaigns.find((c) => c.id === 'camp-1');
     camp.plan.accounts.push('ig-1');
     const bare = st.families.find((f) => f.id === 'fam-agent-live-run');
-    bare.versions.push({ id: 'v-agent-ig', channelId: 'ig-1', state: 'drafting', revision: 0 });
+    const day0 = window.DeskV1CalendarDates.dayKey(new Date());
+    const day1 = new Date(); day1.setDate(day1.getDate() + 1);
+    const day2 = new Date(); day2.setDate(day2.getDate() + 2);
+    for (const [id, instant] of [['v-testers-li', day0 + 'T12:00:00'], ['v-followup-x', day1.toISOString()]]) {
+      const version = st.families.find((item) => item.id === id || item.versions.some((v) => v.id === id)).versions.find((item) => item.id === id);
+      version.publishedAt = null; version.publishAt = instant;
+    }
+    bare.versions.push({ publishAt: day2.toISOString(), id: 'v-agent-ig', channelId: 'ig-1', state: 'drafting', revision: 0 });
   }, [PIECE, PIECE_BODY, LI_BODY]);
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('where', { campaignId: 'camp-1' }));
-  await page.waitForSelector('[data-where]');
+  const home = await calendarHome(page);
+  await home.locator('[data-home-view="month"]').click();
   return { ctx, page, errors };
 }
 
-const msg = (id) => `[data-where-message][data-family-id="${id}"]`;
-const ver = (id) => `[data-where-version][data-version-id="${id}"]`;
-const popText = (page) => page.locator('[data-post-preview-pop]').innerText();
+const ver = (id) => `[data-cal-preview-version="${id}"]`;
+const popText = (page) => page.locator('[data-cal-preview]').innerText();
 const loaded = (page) => page.waitForFunction(() => [...document.querySelectorAll('.desk-v1-pv-card img')].every((i) => i.complete && i.naturalWidth > 0));
 const real = (errors) => errors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
 
@@ -88,7 +96,7 @@ async function hover(page, sel) {
   const b = await loc.boundingBox();
   await page.mouse.move(2, 2);
   await page.mouse.move(b.x + 20, b.y + 14, { steps: 4 });
-  await page.waitForSelector('[data-post-preview-pop]', { timeout: 3000 });
+  await page.waitForSelector('[data-cal-preview]', { timeout: 3000 });
 }
 
 let browser, failed = 0;
@@ -100,31 +108,31 @@ try {
     const { ctx, page, errors } = await boot(browser, 1440, false);
     // a version on LinkedIn: that version's own copy, LinkedIn chrome, both real images
     await hover(page, ver('v-testers-li'));
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'linkedin');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'linkedin');
     let t = await popText(page);
     assert.match(t, new RegExp(LI_BODY.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), 'the version\'s own copy wins');
     assert.doesNotMatch(t, /we need 30 Windows testers/, 'the piece body is not mixed in when the version has its own');
     assert.match(t, /Clayrune/);
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-media img').getAttribute('src'), '/assets/desk-thumb-campaign.png', 'the real asset is shown');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-media img').getAttribute('src'), '/assets/desk-thumb-campaign.png', 'the real asset is shown');
     assert.doesNotMatch(t, /\d+\s*(likes?|comments?|reposts?|views?|followers?)/i, 'no invented counts');
     await page.screenshot({ path: resolve(shots, 'preview-linkedin-pop-1440.png') });
     // leaving hides it
     await page.mouse.move(2, 2);
-    await page.waitForFunction(() => !document.querySelector('[data-post-preview-pop]'));
+    await page.waitForFunction(() => !document.querySelector('[data-cal-preview]'));
     // the X version of the same piece: no version copy, so the piece's copy; X chrome
     await hover(page, ver('v-followup-x'));
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'x');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'x');
     t = await popText(page);
     assert.match(t, /Piece copy: we need 30 Windows testers/);
     assert.match(t, /@/, 'an X account is named by its handle');
     await loaded(page); await page.waitForTimeout(100);
-    const pr = await page.locator('[data-post-preview-pop]').boundingBox();
+    const pr = await page.locator('[data-cal-preview]').boundingBox();
     assert.ok(pr.y >= 0 && pr.y + pr.height <= 950, `the popup stays inside the window once its picture has loaded: ${JSON.stringify(pr)}`);
     await page.screenshot({ path: resolve(shots, 'preview-x-pop-1440.png') });
     // click -> larger modal, one tab per version plus the plain message
-    await page.locator('[data-post-preview-pop]').click();
+    await page.locator('[data-cal-preview-expand]').click();
     await page.waitForSelector('[data-post-preview-modal] .desk-v1-pv-card.is-large');
-    assert.equal(await page.locator('[data-post-preview-pop]').count(), 0, 'the popup gives way to the modal');
+    assert.equal(await page.locator('[data-cal-preview]').count(), 0, 'the popup gives way to the modal');
     assert.equal(await page.locator('[data-post-preview-modal] [data-pv-tab]').count(), 3, 'Message + the two versions of this piece');
     assert.equal(await page.locator('[data-post-preview-modal] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'x', 'opens on the version that was hovered');
     assert.equal(await page.locator('[data-post-preview-modal] .desk-v1-pv-media img').count(), 2, 'the large view shows both real images');
@@ -137,16 +145,10 @@ try {
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => !document.querySelector('[data-post-preview-modal]'));
     await page.waitForTimeout(500);
-    assert.equal(await page.locator('[data-post-preview-pop]').count(), 0, 'closing the modal does not pop the preview back up');
-    // a message tile (no platform yet): plain frame, with the piece's own copy
-    await hover(page, msg(PIECE));
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'plain');
-    assert.match(await popText(page), /Piece copy: we need 30 Windows testers/);
-    await page.mouse.move(2, 2);
-    await page.waitForFunction(() => !document.querySelector('[data-post-preview-pop]'));
+    assert.equal(await page.locator('[data-cal-preview]').count(), 0, 'closing the modal does not pop the preview back up');
     // no copy, no picture: say so; never fill in
     await hover(page, ver('v-agent-ig'));
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'instagram');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'instagram');
     t = await popText(page);
     assert.match(t, /No copy written yet/);
     assert.match(t, /none is attached yet/, 'a missing picture is said to be missing');
@@ -162,18 +164,20 @@ try {
   // ── phone: no hover; the eye button, then a tap to enlarge ───────────────
   {
     const { ctx, page, errors } = await boot(browser, 390, true);
-    const eye = page.locator(`${ver('v-testers-li')} [data-post-preview]`);
+    const today = await page.evaluate(() => window.DeskV1CalendarDates.dayKey(new Date()));
+    await page.locator('[data-home-day-pick="' + today + '"]').click();
+    const eye = page.locator(ver('v-testers-li') + ' [data-cal-info]');
     await eye.scrollIntoViewIfNeeded();
     assert.ok(Number(await eye.evaluate((n) => getComputedStyle(n).opacity)) > 0.9, 'the eye is visible without hover');
     const eb = await eye.boundingBox();
     assert.ok(eb.width >= 44 && eb.height >= 44, `touch target ${eb.width}x${eb.height} >= 44`);
     await eye.tap();
-    await page.waitForSelector('[data-post-preview-pop]');
-    const pb = await page.locator('[data-post-preview-pop]').boundingBox();
+    await page.waitForSelector('[data-cal-preview]');
+    const pb = await page.locator('[data-cal-preview]').boundingBox();
     assert.ok(pb.x >= 0 && pb.x + pb.width <= 390 && pb.y >= 0 && pb.y + pb.height <= 950, `popup on screen ${JSON.stringify(pb)}`);
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'linkedin');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'linkedin');
     await page.screenshot({ path: resolve(shots, 'preview-linkedin-pop-390.png') });
-    await page.locator('[data-post-preview-pop]').tap();
+    await page.locator('[data-cal-preview-expand]').tap();
     await page.waitForSelector('[data-post-preview-modal] .desk-v1-pv-card.is-large');
     const mb = await page.locator('[data-post-preview-modal] .desk-v1-pv-box').boundingBox();
     assert.ok(mb.x >= 0 && mb.x + mb.width <= 390, 'modal fits the phone width');
@@ -182,12 +186,13 @@ try {
     await page.locator('[data-pv-close]').tap();
     await page.waitForFunction(() => !document.querySelector('[data-post-preview-modal]'));
     // tapping the eye on a message tile
-    await page.locator(`${msg(PIECE)} [data-post-preview]`).tap();
-    await page.waitForSelector('[data-post-preview-pop]');
-    assert.equal(await page.locator('[data-post-preview-pop] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'plain');
+    await page.locator('[data-home-tray-sheet]').tap();
+    await page.locator('[data-home-tray-post="preview-undated"] [data-cal-info]').tap();
+    await page.waitForSelector('[data-cal-preview]');
+    assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').getAttribute('data-pv-platform'), 'plain');
     // tapping elsewhere dismisses a pinned popup
-    await page.locator('.desk-v1-where-rule').tap();
-    await page.waitForFunction(() => !document.querySelector('[data-post-preview-pop]'));
+    await page.touchscreen.tap(2, 2);
+    await page.waitForFunction(() => !document.querySelector('[data-cal-preview]'));
     // the eye did not open the add-version menu
     assert.equal(await page.locator('.desk-v1-addto-menu, [data-addto-menu]').count(), 0);
     assert.deepEqual(real(errors), []);

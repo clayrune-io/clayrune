@@ -17,10 +17,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
   const uid = () => 'fam-post-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   let mounted;
 
-  function open(camp, fam, { calendarHome, day } = {}) {
+  function open(camp, fam, { calendarHome, day, hour, slotId, slotAt, slotAccount } = {}) {
     window.deskV1Nav('composer', {
       campaignId: camp?.id ?? null, projectId: fam?.projectId || camp?.projectId,
-      familyId: fam?.id || uid(), calendarHome, day,
+      familyId: fam?.id || uid(), calendarHome, day, hour, slotId, slotAt, slotAccount,
     });
   }
   function draft(camp, params) {
@@ -29,11 +29,19 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const destinations = () => channels().versions(fam).map((v) => v.channelId);
     let d = drafts.get(id);
     if (!d) {
+      const available = channels().accounts(camp).filter(connected);
+      let selected = fam ? destinations() : available.map((ch) => ch.id);
+      if (params.slotId) {
+        if (params.slotAccount) selected = [params.slotAccount];
+        else if (selected.length !== 1) selected = [];
+      }
       d = { id, fam, projectId: defaultProject(camp, fam, params.projectId),
         campaignId: fam ? fam.campaignId ?? null : camp?.id ?? null,
         text: fam?.body || '', saved: fam?.body || '', status: '',
-        day: params.day || '', hour: '12:00', newDate: !!params.calendarHome && !fam,
-        selected: new Set(fam ? destinations() : channels().accounts(camp).filter(connected).map((ch) => ch.id)) };
+        day: params.day || '', hour: params.hour || '12:00', newDate: !!params.calendarHome && !fam,
+        slot: params.slotId ? { id: params.slotId, campaignId: camp?.id, account: params.slotAccount,
+          day: params.day, hour: params.hour, at: params.slotAt } : null,
+        selected: new Set(selected) };
       drafts.set(id, d);
     } else if (!d.busy) {
       if (d.text === d.saved) d.text = d.saved = fam?.body || '';
@@ -64,6 +72,12 @@ import { persist, submit } from './desk-v1-composer-save.js';
   }
   function requirement(d) {
     if (!d.projectId) return 'Choose a project to save or submit this post.';
+    if (d.slot && (d.slot.campaignId !== d.campaignId || d.slot.day !== d.day || d.slot.hour !== d.hour)) {
+      return 'Use the reserved campaign, date and time to fill this slot.';
+    }
+    if (d.slot?.account && !accounts(d).some((ch) => ch.id === d.slot.account && d.selected.has(ch.id))) {
+      return 'Select the reserved account to fill this slot.';
+    }
     if (d.newDate && d.day) {
       if (!d.hour) return 'Choose a time for this date.';
       if (!d.selected.size) return 'Choose an account to keep this date, or clear the date to save it in Unscheduled.';

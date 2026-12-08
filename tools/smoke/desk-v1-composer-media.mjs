@@ -1,4 +1,5 @@
 // C2: real SPA + isolated Flask piece/library storage, never the operator Desk.
+import { openCampaignComposer } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -37,7 +38,7 @@ async function boot(page, demo = false) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.desk-v1-calendar-home');
   await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, panel: 'what' }), demo ? 'camp-1' : 'camp-test');
-  await page.click('[data-what-type="post"]');
+  await openCampaignComposer(page);
   await page.waitForSelector('[data-composer]');
 }
 async function settled(page) {
@@ -190,7 +191,7 @@ try {
   await race.unroute('**/api/desk/pieces');
   // A rejected first-content create keeps the composer retryable.
   await race.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-test', panel: 'what' }));
-  await race.click('[data-what-type="post"]');
+  await openCampaignComposer(race);
   await race.route('**/api/desk/pieces', r => r.fulfill({ status: 409, json: { error: 'draft create refused' } }));
   await upload(race, file('Create retry.png', 'image/png'));
   assert.equal(await count(race), 0);

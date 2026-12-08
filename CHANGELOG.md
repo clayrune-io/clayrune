@@ -8,6 +8,21 @@
 - You can edit an approved or scheduled post and save it. A changed text or account removes the approval and puts the post back in **To review**. Agents are still refused.
 - Restart the server and reload the page after updating.
 
+## [2026-12-07] - Add a piece dialog: the Ask button shows its label
+
+- In the **Add a piece** dialog the **Ask** button was squeezed into an unlabelled purple circle beside the ✕. It now shows its full label, as on the other Desk screens.
+
+## [2026-12-07] - Campaign settings open over the Desk calendar (11b)
+
+- Open a campaign from its rail arrow to see its dates, post counts, brief, goal, accounts, limits, approval and log. It opens as a drawer on desktop and a page on phones. **Show only this on the calendar** filters to that campaign, and **Restore campaign filters** brings back your previous ticks.
+- The calendar shows open and proposed slots in Week, Month and List. Open a slot to start a draft at its reserved time and account, or accept or dismiss a proposed slot. Saving fills the reservation.
+- Use the campaign's **Plan suggestions** section to add slots, accept draft ideas and open article, video, image or post reuse intake. Dated cards offer **Date and time** in **More actions**, and Unscheduled cards offer previews.
+- Restart the server after updating so it can save the account on new reservations.
+
+## [2026-12-07] - Phone Back closes a Desk confirm or More menu first
+
+- With a confirm (Delete post, Discard text) or a post's **More** menu open, the phone's Back now closes it as **Cancel**; the next Back steps one page.
+
 ## [2026-12-07] - Conversation memory dialog opens in the phone app
 
 - The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.

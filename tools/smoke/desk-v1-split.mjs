@@ -4,23 +4,8 @@
  * agent chat column is draggable (static/js/desk-v1-split.js). A fake server stands
  * in for /api/desk/*; what is under test is the browser's layout and storage.
  *
- *   1. Mount     -> campaign + story each get a focusable role=separator with aria values, sitting
- *                   mid-gap, and neither layout moves (chat stays at its stylesheet default).
- *   2. Drag      -> mouse drag left widens the chat by the distance, the form shrinks by it; the
- *                   share is saved per screen type (campaign and story are separate keys).
- *   3. Persist   -> a reload brings the same width back.
- *   4. Clamp     -> dragged far either way, the chat stops at 260px and the form at 380px; the
- *                   composer and Send stay inside the chat column.
- *   5. Keyboard  -> Left/Right step 24px (Shift 96px), Home/End go to the limits, aria-valuenow follows.
- *   6. Reset     -> double click removes the inline width and the saved value.
- *   7. Touch/pen -> synthetic touch and pen pointer drags move it too.
- *   8. Re-clamp  -> a saved width wider than a narrower window allows is pulled back in; widening
- *                   the window does not strand it.
- *   9. Phone     -> at 390 the separator is hidden, no inline width is left, columns stay stacked,
- *                   no sideways scroll; returning to desktop brings the saved width back.
- *  10. Hidden    -> a stop with no chat column (Where) hides the separator.
- *  11. Pop-out   -> the chat's pop-out still opens and closes with Esc.
- *  12. Shots     -> 1440 wide: default, chat widened, campaign widened, into _scratch/desk_split/.
+ * Exercises the Studio storyboard splitter's pointer and keyboard resizing,
+ * saved width, clamps and phone layout, plus the campaign drawer's inline chat.
  *
  * RUN   cd tools/smoke && node desk-v1-split.mjs
  */
@@ -99,13 +84,6 @@ async function newPage(browser, srv, viewport) {
 const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8000 });
 const realErrors = (errs) => errs.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
 
-const openCampaign = async (page, id, panel = 'how') => {
-  await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
-  await page.evaluate(([cid, p]) => window.deskV1GotoCampaignPanel(p, { campaignId: cid }), [id, panel]);
-  await settle(page, () => !!document.querySelector('[data-camp-chat]'));
-  await settle(page, () => !!document.querySelector('.desk-v1-camp-main [data-split-sep]'));
-};
 const openStory = async (page) => {
   await page.evaluate(() => window.deskV1Nav('studio', {}));
   await page.waitForSelector('[data-studio-new="video"]', { timeout: 8000 });
@@ -116,7 +94,6 @@ const openStory = async (page) => {
 
 const pl = (S) => ({ ...S, open: undefined });   // page.evaluate cannot carry the function
 // A screen under test: where its columns and separator are.
-const CAMP = { name: 'campaign', key: 'campaign', sep: '.desk-v1-camp-main [data-split-sep]', side: '#desk-v1-camp-rightcol', main: '#desk-v1-camp-tabbody', host: '.desk-v1-camp-main', def: 320, minMain: 380, open: openCampaign };
 const STORY = { name: 'story', key: 'story', sep: '.desk-v1-sb-layout [data-split-sep]', side: '.desk-v1-sb-agent', main: '.desk-v1-sb-main', host: '.desk-v1-sb-layout', def: 320, minMain: 340, open: openStory };
 
 const geo = (page, S) => page.evaluate((s) => {
@@ -290,73 +267,27 @@ async function exercise(browser, srv, S) {
   await ctx.close();
 }
 
-async function hiddenAndPopout(browser, srv) {
-  console.log('\n[hidden + pop-out + shots]');
+async function drawerChat(browser, srv) {
   const { ctx, page, pageErrors } = await newPage(browser, srv, { width: 1440, height: 950 });
-  await page.evaluate(() => localStorage.clear());
-  await openCampaign(page, 'camp-1', 'how');
-
-  // 10. Where hides the chat column, so the separator goes with it
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('where', { campaignId: 'camp-1' }));
-  await settle(page, () => document.querySelector('#desk-v1-camp-tabbody').dataset.panel === 'where');
-  await page.waitForTimeout(250);
-  const where = await page.evaluate(() => ({ side: getComputedStyle(document.querySelector('#desk-v1-camp-rightcol')).display, sep: getComputedStyle(document.querySelector('.desk-v1-camp-main [data-split-sep]')).display }));
-  check(where.side === 'none' && where.sep === 'none', 'Where: no chat column, no separator', 'where: ' + JSON.stringify(where));
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
-  await settle(page, () => document.querySelector('#desk-v1-camp-tabbody').dataset.panel === 'how');
-  await page.waitForTimeout(250);
-  const back = await page.evaluate(() => getComputedStyle(document.querySelector('.desk-v1-camp-main [data-split-sep]')).display);
-  check(back !== 'none', 'back on Brief the separator is shown again', 'separator stayed hidden');
-
-  // 11. Pop-out untouched by a saved width
-  await dragBy(page, CAMP, -120);
-  await page.click('[data-camp-chat] [data-chat-pop]');
+  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'suggestions' }));
+  const drawer = page.locator('[data-campaign-drawer]');
+  const chat = drawer.locator('[data-camp-chat]');
+  await chat.waitFor();
+  check(await drawer.locator('[data-split-sep]').count() === 0, 'campaign chat is inline', 'campaign still has a splitter');
+  await chat.locator('[data-chat-pop]').click();
   await settle(page, () => document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
-  const popped = await page.evaluate(() => { const r = document.querySelector('[data-camp-chat]').getBoundingClientRect(); return { w: r.width, vw: innerWidth }; });
-  check(popped.w > 500, `pop-out still opens large (${Math.round(popped.w)}px wide)`, 'pop-out width ' + popped.w);
+  check((await chat.boundingBox()).width > 500, 'inline campaign chat still pops out', 'pop-out too narrow');
   await page.keyboard.press('Escape');
   await settle(page, () => !document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
-  ok('Esc closes the pop-out');
-  await page.dblclick(CAMP.sep);
-
-  // 12. Shots at 1440
-  mkdirSync(SHOTS, { recursive: true });
-  const shot = async (name) => {
-    await page.waitForTimeout(250);
-    await page.screenshot({ path: resolve(SHOTS, name) });
-    console.log('  shot ' + resolve(SHOTS, name));
-  };
-  await shot('campaign_1440_default.png');
-  await dragBy(page, CAMP, -260);
-  await shot('campaign_1440_chat_widened.png');
-  await dragBy(page, CAMP, 480);
-  await shot('campaign_1440_campaign_widened.png');
-  check(realErrors(pageErrors).length === 0, 'no page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
-  await ctx.close();
-}
-
-async function separateKeys(browser, srv) {
-  console.log('\n[one saved value per screen type]');
-  const { ctx, page } = await newPage(browser, srv, { width: 1440, height: 950 });
-  await page.evaluate(() => localStorage.clear());
-  await openCampaign(page, 'camp-1', 'how');
-  await dragBy(page, CAMP, -100);
-  await openStory(page);
-  const g = await geo(page, STORY);
-  check(near(g.side, STORY.def), `the story screen is not moved by the campaign's width (${g.side}px)`, `story side ${g.side}`);
-  await dragBy(page, STORY, -60);
-  const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('clayrune.desk.split.')).sort());
-  check(keys.join() === 'clayrune.desk.split.campaign,clayrune.desk.split.story', 'two keys: ' + keys.join(', '), 'keys: ' + keys.join(', '));
+  check(realErrors(pageErrors).length === 0, 'no campaign page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
   await ctx.close();
 }
 
 const browser = await chromium.launch();
 try {
   const srv = makeServer();
-  await exercise(browser, srv, CAMP);
   await exercise(browser, srv, STORY);
-  await hiddenAndPopout(browser, srv);
-  await separateKeys(browser, srv);
+  await drawerChat(browser, srv);
 } finally {
   await browser.close();
 }

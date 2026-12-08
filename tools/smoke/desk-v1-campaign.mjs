@@ -107,7 +107,7 @@ async function newBootedPage(browser, tone, viewport) {
 
 async function navToCampaign(page) {
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
 }
 
 function reportUncaught(pageErrors, tag) {
@@ -120,233 +120,31 @@ function reportUncaught(pageErrors, tag) {
 async function runToneRenderChecks(browser, tone) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, tone);
   await navToCampaign(page);
-
-  const state = await page.textContent('.desk-v1-camp-state-pill .desk-v1-state-word').catch(() => '');
-  state.trim() === 'Active'
-    ? ok(`[${tone.name}] summary state pill reads "Active" (shared kit vocabulary)`)
-    : fail(`[${tone.name}] state pill wrong: ${JSON.stringify(state)}`);
-
-  const goalText = (await page.textContent('.desk-v1-camp-summary-goaltext').catch(() => '') || '');
-  /11\/30 tester signups/.test(goalText)
-    ? ok(`[${tone.name}] goal group reads the fixture's real progress: "${goalText.trim()}"`)
-    : fail(`[${tone.name}] goal text wrong: ${JSON.stringify(goalText)}`);
-
-  const chanLabels = await page.$$eval('.desk-v1-camp-summary-group .desk-v1-channel-badge', (els) => els.map((e) => e.textContent.trim()));
-  chanLabels.some((l) => l.includes('@ron')) && chanLabels.some((l) => l.includes('Clayrune page')) && chanLabels.some((l) => l.includes('Clayrune blog'))
-    ? ok(`[${tone.name}] all 3 campaign channels render via the shared channel badge: ${JSON.stringify(chanLabels)}`)
-    : fail(`[${tone.name}] channel badges missing one: ${JSON.stringify(chanLabels)}`);
-
-  // R2-3b retired the rule chips and the rules popover's Edit hook (the
-  // accepted-bounds table lives on ⑥ Launch now): the old A12 "chips are real
-  // rule values" + "Edit hook renders" checks became their absence.
-  const ruleChips = await page.$$eval('.desk-v1-camp-rule-chip', (els) => els.map((e) => e.textContent.trim()));
-  const editBtn = await page.$('[data-rules-edit]');
-  const rulesGroup = await page.$('[data-summary-group="rules"]');
-  !ruleChips.length && !editBtn && !rulesGroup
-    ? ok(`[${tone.name}] R2-3b: no rule chips, no Rules group and no Edit hook on the summary bar`)
-    : fail(`[${tone.name}] R2-3b: rules UI still on the summary bar: chips=${JSON.stringify(ruleChips)}, edit=${!!editBtn}, group=${!!rulesGroup}`);
-
-  // R2-3: the old Content/Conversations/Results tab strip is now the ①-⑥ map
-  // stepper (IA revision 2 §3/§4.1). navToCampaign() opens camp-1 (Active)
-  // with no explicit panel, which defaults to ③ What (desk-v1-shell.js's
-  // `_renderCampaignSkeleton`: a non-draft campaign's `map.stop` is NOT a
-  // resume cursor — "here" tracks the actually-rendered `params.panel`).
-  // camp-1's fixture `map.done` still marks Goal done from its own separate
-  // progress history. Conversations is no longer one of the six stops (§6:
-  // moves into Engagement at R2-12), so its old badge assertion is retired
-  // with the tab it lived on, not rewritten onto a stop that doesn't exist.
-  const stopWords = await page.$$eval('.desk-v1-map-stop .desk-v1-map-stop-word', (els) => els.map((e) => e.textContent.trim()));
-  JSON.stringify(stopWords) === JSON.stringify(['Brief', 'Goal', 'Channels', 'Posts', 'When', 'Launch'])
-    ? ok(`[${tone.name}] map stepper shows all 6 stops in order: ${JSON.stringify(stopWords)}`)
-    : fail(`[${tone.name}] map stepper stops wrong: ${JSON.stringify(stopWords)}`);
-  const whatState = await page.$eval('.desk-v1-map-stop[data-stop="what"]', (el) => el.dataset.state).catch(() => null);
-  const goalState = await page.$eval('.desk-v1-map-stop[data-stop="goal"]', (el) => el.dataset.state).catch(() => null);
-  whatState === 'here' && goalState === 'done'
-    ? ok(`[${tone.name}] map stepper reflects current panel + map.done (what=here, goal=done)`)
-    : fail(`[${tone.name}] map stepper state wrong: what=${whatState} goal=${goalState}`);
-
-  // R2-7 (frames 5a/7b): ③ What is a flat list of pieces — kind label, title,
-  // `on N channels`, a per-version status summary — with filters on top and the
-  // content-type tray below. The old grouped list (NEEDS YOU · n …) is retired.
-  const rows = await page.$$eval('[data-what-row]', (els) => els.map((e) => ({
-    id: e.dataset.familyId,
-    kind: e.querySelector('.desk-v1-what-kind').textContent.trim(),
-    title: e.querySelector('.desk-v1-what-title').textContent.trim(),
-    on: e.querySelector('[data-what-on]').textContent.trim(),
-    states: [...e.querySelectorAll('.desk-v1-what-status-item')].map((x) => x.dataset.state || ''),
-  })));
-  rows.length === 6
-    ? ok(`[${tone.name}] What lists camp-1's 6 pieces (frame 7b)`)
-    : fail(`[${tone.name}] What row count wrong: ${rows.length}`);
-  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-  const vid = byId['fam-install-video'];
-  vid && vid.kind === 'VIDEO' && vid.on === 'on 3 channels' && vid.states.length === 3 && new Set(vid.states).size >= 2
-    ? ok(`[${tone.name}] A3: the video row reads "VIDEO · on 3 channels" with 3 independent version statuses: ${JSON.stringify(vid.states)}`)
-    : fail(`[${tone.name}] A3: video row wrong: ${JSON.stringify(vid)}`);
-  const art = byId['fam-restore-points'];
-  art && art.kind === 'ARTICLE' && art.on === 'on 2 channels'
-    ? ok(`[${tone.name}] the article row reads "ARTICLE · on 2 channels"`)
-    : fail(`[${tone.name}] article row wrong: ${JSON.stringify(art)}`);
-  const agentRow = await page.textContent('[data-family-id="fam-agent-live-run"] [data-what-status]').catch(() => '');
-  /rendering/i.test(agentRow)
-    ? ok(`[${tone.name}] a video still rendering says so in its status column: "${agentRow.trim()}"`)
-    : fail(`[${tone.name}] rendering status missing: ${JSON.stringify(agentRow)}`);
-  const multi = await page.$$eval('[data-family-id="fam-30-testers"] .desk-v1-what-thumb', (els) => els.length);
-  const addMedia = await page.$('[data-family-id="fam-30-testers"] [data-add-media]');
-  multi === 2 && !addMedia
-    ? ok(`[${tone.name}] a multi-asset post shows 2 thumbnails; Add media belongs to its composer`)
-    : fail(`[${tone.name}] multi-asset row wrong: thumbs=${multi}, add=${!!addMedia}`);
-  const filters = await page.$$eval('[data-what-filter]', (els) => els.map((e) => e.textContent.trim()));
-  JSON.stringify(filters) === JSON.stringify(['All', 'Archived', 'Needs review', 'Scheduled', 'Blocked'])
-    ? ok(`[${tone.name}] filters read ${JSON.stringify(filters)}`)
-    : fail(`[${tone.name}] filters wrong: ${JSON.stringify(filters)}`);
-
-  // Posy box scoped to the campaign by default (§3.4 INS-01).
-  const posyScope = (await page.textContent('.desk-v1-camp-posy .desk-v1-posy-scope').catch(() => '') || '');
-  /Windows beta testers/.test(posyScope)
-    ? ok(`[${tone.name}] Posy box scope defaults to the campaign: "${posyScope.trim()}"`)
-    : fail(`[${tone.name}] Posy scope wrong: ${JSON.stringify(posyScope)}`);
-  const suggestion = (await page.textContent('.desk-v1-camp-posy .agent-question-chip, .desk-v1-camp-posy [class*="chip"]').catch(() => '') || '');
-
-  // The content-type tray (frame 5a) replaces the Add tray.
-  const types = await page.$$eval('[data-what-type] .desk-v1-what-type-name', (els) => els.map((e) => e.textContent.trim()));
-  JSON.stringify(types) === JSON.stringify(['Post', 'Article', 'Video', 'Image'])
-    ? ok(`[${tone.name}] content-type tray offers ${JSON.stringify(types)}`)
-    : fail(`[${tone.name}] content-type tray wrong: ${JSON.stringify(types)}`);
-  const oldTray = await page.$('.desk-v1-camp-addtray-details, [data-view-btn], [data-group-show], [data-filter-trigger]');
-  !oldTray
-    ? ok(`[${tone.name}] the old Add tray, List/Calendar toggle, group headers and channel filter are gone`)
-    : fail(`[${tone.name}] retired Content-tab chrome still renders`);
-
-  reportUncaught(pageErrors, `[${tone.name}]`);
+  const drawer = page.locator('[data-campaign-drawer]');
+  const state = await drawer.locator('.desk-v1-camp-state-pill .desk-v1-state-word').textContent();
+  const goal = await drawer.locator('[data-campaign-preview="goal"]').textContent();
+  const accounts = await drawer.locator('[data-campaign-preview="where"]').textContent();
+  const controls = await drawer.locator('[data-stop]').evaluateAll((els) => els.map((el) => el.dataset.stop));
+  if (state.trim() !== 'Active') fail('Active campaign state is absent');
+  if (!/11 \/ 30/.test(goal)) fail('Goal reading: ' + goal);
+  if (!['@ron', 'Clayrune page', 'Clayrune blog'].every((name) => accounts.includes(name))) fail('Campaign accounts: ' + accounts);
+  if (controls.join(',') !== 'how,goal,where,limits,launch') fail('Campaign controls: ' + controls.join(','));
+  const postControls = await drawer.locator('[data-what-row], [data-what-filter], .desk-v1-calendar, [data-home-new-post], [data-cal-review-version]').count();
+  if (postControls) fail('Post controls rendered in the campaign drawer');
+  await drawer.locator('[data-what-tray] summary').click();
+  const kinds = await drawer.locator('[data-what-type]').evaluateAll((items) => items.map((el) => el.dataset.whatType));
+  if (kinds.join(',') !== 'post,article,video,image') fail('Planning intake: ' + kinds.join(','));
+  const scope = await drawer.locator('.desk-v1-posy-scope').textContent();
+  if (!scope.includes('Windows beta testers')) fail('Campaign conversation scope: ' + scope);
+  ok('Campaign-only sections, campaign conversation and planning intake render');
+  reportUncaught(pageErrors, tone.name);
   await ctx.close();
 }
 
-// ── What filters (frame 5a): All · Needs review · Scheduled · Blocked. ──────
-async function runFilterToggle(browser) {
-  const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
-  await navToCampaign(page);
-
-  const expect = await page.evaluate(() => {
-    const sched = new Set(['scheduled', 'approved', 'sending', 'submitted']);
-    const fams = window.DeskV1Fixtures.families.filter((f) => f.campaignId === 'camp-1');
-    return {
-      scheduled: fams.filter((f) => f.versions.some((v) => sched.has(v.state))).map((f) => f.id).sort(),
-      needs: fams.filter((f) => f.versions.some((v) => v.state === 'needs_review')).map((f) => f.id).sort(),
-      blocked: fams.filter((f) => f.versions.some((v) => v.state === 'blocked')).map((f) => f.id).sort(),
-    };
-  });
-  const rowsNow = () => page.$$eval('[data-what-row]', (els) => els.map((e) => e.dataset.familyId).sort());
-  for (const [label, key] of [['Scheduled', 'scheduled'], ['Needs review', 'needs'], ['Blocked', 'blocked']]) {
-    await page.click(`[data-what-filter]:has-text("${label}")`);
-    await page.waitForTimeout(50);
-    const got = await rowsNow();
-    got.length > 0 && got.length < 6 && JSON.stringify(got) === JSON.stringify(expect[key])
-      ? ok(`filter "${label}" narrows 6 pieces to ${got.length}: ${JSON.stringify(got)}`)
-      : fail(`filter "${label}" wrong: got ${JSON.stringify(got)}, expected ${JSON.stringify(expect[key])}`);
-  }
-  const pressed = await page.$eval('[data-what-filter][aria-pressed="true"]', (el) => el.textContent.trim());
-  pressed === 'Blocked' ? ok('the chosen filter reads as pressed') : fail(`pressed filter wrong: ${pressed}`);
-  await page.click('[data-what-filter]:has-text("All")');
-  await page.waitForTimeout(50);
-  (await rowsNow()).length === 6 ? ok('All restores the full list') : fail('All did not restore the list');
-
-  reportUncaught(pageErrors, '[filter]');
-  await ctx.close();
-}
-
-// ── The List/Calendar toggle is gone: the calendar is ④ When (R2-3/R2-7). ──
-async function runViewToggle(browser) {
-  const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
-  await navToCampaign(page);
-
-  (await page.$('[data-view-btn]')) === null
-    ? ok('What has no List/Calendar toggle (the calendar is the ④ When stop)')
-    : fail('a List/Calendar toggle still renders on What');
-  await page.click('[data-stop="when"]');
-  await page.waitForSelector('.desk-v1-calendar', { timeout: 4000 });
-  ok('④ When mounts the calendar component');
-  await page.click('[data-stop="what"]');
-  await page.waitForSelector('[data-what]', { timeout: 4000 });
-  ok('back on ③ What the list re-renders');
-
-  reportUncaught(pageErrors, '[view-toggle]');
-  await ctx.close();
-}
-
-// ── card ⋯ menu (§3.2: Add a channel version / Move to another channel /
-// Duplicate / Skip / Archive) — A4/A5. ──────────────────────────────────────
-async function runCardMenu(browser) {
-  const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
-  await navToCampaign(page);
-
-  // Duplicate (fam-30-testers, single-version scheduled post) — commandBus +
-  // toast + Undo, same contract as every other mutation on this page. The
-  await page.click('[data-family-id="fam-30-testers"] [data-more-btn]');
-  await page.waitForSelector('.desk-v1-camp-cardmenu', { timeout: 2000 });
-  await page.click('.desk-v1-camp-cardmenu [data-menu-dup]');
-  await page.waitForTimeout(150);
-  // Quiet Undo (Ron 2026-10-01): a routine edit raises no toast; the Desk
-  // header's Undo carries the label instead.
-  const dupToast = (await page.$eval('.toast', (e) => e.textContent).catch(() => '') || '');
-  const dupUndo = (await page.getAttribute('#desk-v1-undo', 'title')) || '';
-  (dupToast === '' && /Duplicated/.test(dupUndo))
-    ? ok(`Duplicate raises no toast; the header Undo names it: "${dupUndo}"`)
-    : fail(`Duplicate should be quiet with a header Undo: toast=${JSON.stringify(dupToast)} undo=${JSON.stringify(dupUndo)}`);
-  const dupExists = await page.evaluate(() => window.DeskV1Fixtures.families.some((f) => f.id.startsWith('fam-copy-')));
-  dupExists ? ok('the duplicated family exists in fixtures (a new What row)') : fail('duplicated family not found in fixtures');
-  const dupComposer = await page.waitForSelector('[data-composer]', { timeout: 4000 }).then(() => true).catch(() => false);
-  dupComposer ? ok('Duplicate opens the copy in the composer (C4)') : fail('Duplicate did not open the composer');
-  await page.click('#desk-v1-undo');
-  await page.waitForTimeout(150);
-  const dupGone = await page.evaluate(() => !window.DeskV1Fixtures.families.some((f) => f.id.startsWith('fam-copy-')));
-  dupGone ? ok('Undo removes the duplicate') : fail('Undo did not remove the duplicated family');
-  const backOnWhat = await page.waitForSelector('[data-what]', { timeout: 4000 }).then(() => true).catch(() => false);
-  backOnWhat && !(await page.$('[data-composer]'))
-    ? ok('Undo from the copy composer returns to ③ What')
-    : fail('Undo left the composer open on a deleted draft');
-
-  // A5: Archive acts card-level, on every non-terminal version, through the
-  // same commandBus (Undo restores each version's PRIOR state, not a blanket
-  // one — checked against the video family's 3 independent states).
-  await page.click('[data-family-id="fam-install-video"] [data-more-btn]');
-  await page.waitForSelector('.desk-v1-camp-cardmenu', { timeout: 2000 });
-  const statesBefore = await page.evaluate(() => window.DeskV1Fixtures.families.find((f) => f.id === 'fam-install-video').versions.map((v) => v.state));
-  await page.click('.desk-v1-camp-cardmenu [data-menu-archive]');
-  // Ron 2026-10-02: no destructive-command popup; the header Undo names the archive.
-  await page.waitForTimeout(100);
-  const archiveToast = (await page.getAttribute('#desk-v1-undo', 'title')) || '';
-  /Archived/.test(archiveToast) && (await page.$$('.toast')).length === 0
-    ? ok(`Archive raises no toast; the header Undo names it: "${archiveToast.trim()}"`)
-    : fail(`Archive should be quiet with a header Undo: ${JSON.stringify(archiveToast)}`);
-  const statesAfter = await page.evaluate(() => {
-    const fam = window.DeskV1Fixtures.families.find((f) => f.id === 'fam-install-video');
-    return fam.versions.map((v) => v.state);
-  });
-  statesAfter.filter((s) => s === 'archived').length === 2 // the already-published one is left alone (terminal)
-    ? ok(`A5: Archive only touched the non-terminal versions, verified_published left alone: ${JSON.stringify(statesAfter)}`)
-    : fail(`Archive touched the wrong versions: ${JSON.stringify(statesAfter)}`);
-  await page.click('#desk-v1-undo');
-  await page.waitForTimeout(50);
-  const statesRestored = await page.evaluate(() => {
-    const fam = window.DeskV1Fixtures.families.find((f) => f.id === 'fam-install-video');
-    return fam.versions.map((v) => v.state);
-  });
-  JSON.stringify(statesRestored) === JSON.stringify(statesBefore)
-    ? ok(`Undo restores each version's own prior state: ${JSON.stringify(statesRestored)}`)
-    : fail(`Undo did not restore prior per-version states: ${JSON.stringify(statesRestored)}`);
-
-  reportUncaught(pageErrors, '[card-menu]');
-  await ctx.close();
-}
-
-// ── R2-7: the content-type tray (frames 5a, 15, 15a, 16a, 16b). A type is
-// dragged (or focused + Enter) into the list; each drop is its OWN piece and
-// opens a source-first create card — nothing preselected, no file picker in
-// the DOM until Upload is chosen; Undo removes the piece. ─────────────────
 async function runWhatTray(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   await navToCampaign(page);
+  await page.click('[data-what-tray] summary');
   const famCount = () => page.evaluate(() => window.DeskV1Fixtures.families.filter((f) => f.campaignId === 'camp-1').length);
   const n0 = await famCount();
 
@@ -356,7 +154,7 @@ async function runWhatTray(browser) {
   await tile.scrollIntoViewIfNeeded();
   const t = await tile.boundingBox();
   const l = await list.boundingBox();
-  const body = await page.locator('#desk-v1-camp-tabbody').boundingBox();
+  const body = await page.locator('.dc-campaign-scroll').boundingBox();
   await page.mouse.move(t.x + t.width / 2, t.y + t.height / 2);
   await page.mouse.down();
   await page.mouse.move(t.x + t.width / 2 + 14, t.y + t.height / 2 - 14, { steps: 4 });
@@ -569,7 +367,7 @@ async function runPauseResume(browser) {
   await page.waitForSelector('.desk-v1-rules-confirm-overlay', { timeout: 2000 });
   await page.click('[data-confirm-accept]');
   await page.waitForSelector('.desk-v1-launch', { timeout: 2000 }).catch(() => {});
-  const onLaunch = await page.$eval('[data-stop="launch"]', (el) => el.dataset.state === 'here').catch(() => false);
+  const onLaunch = await page.$eval('[data-stop="launch"]', (el) => el.getAttribute('aria-expanded') === 'true').catch(() => false);
   const popOpen = await page.$('.desk-v1-rules-pop-overlay');
   onLaunch && !popOpen ? ok('T2/6.2: expired-end Resume routes to ⑥ Launch (no rules popover any more)') : fail(`T2/6.2: expired-end Resume did not land on ⑥ Launch: onLaunch=${onLaunch}, popover=${!!popOpen}`);
   const expiredToast = (await lastToast().textContent().catch(() => '') || '');
@@ -597,12 +395,12 @@ async function runPauseResume(browser) {
 async function runFreshEmptyStates(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-4' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
 
   const goalBar = await page.$('.desk-v1-camp-summary-goalbar');
   goalBar === null ? ok('IA6: fresh Active (camp-4) shows no 0/ progress bar') : fail('IA6: fresh Active still rendered a 0/ progress bar');
-  const goalText = (await page.textContent('.desk-v1-camp-summary-goal').catch(() => '') || '');
-  /40 Discord joins.*starts counting at the first post/.test(goalText)
+  const goalText = (await page.textContent('[data-campaign-preview="goal"]').catch(() => '') || '');
+  /40 Discord joins/.test(goalText)
     ? ok(`IA6: fresh Active goal reads as plain text: "${goalText.trim()}"`)
     : fail(`IA6: fresh Active goal text wrong: ${JSON.stringify(goalText)}`);
 
@@ -611,7 +409,7 @@ async function runFreshEmptyStates(browser) {
   // all (§6, moves to Engagement at R2-12) and stays reachable only through
   // the same deep-link call a Home/piece "Review" link would make.
   await page.click('[data-stop="goal"]');
-  await page.waitForSelector('#desk-v1-camp-tabbody .desk-v1-goal-editor', { timeout: 2000 });
+  await page.waitForSelector('[data-campaign-editor="goal"] .desk-v1-goal-editor', { timeout: 2000 });
   const hintText = (await page.textContent('.desk-v1-goal-editor-hint').catch(() => '') || '').trim();
   hintText === '⚠ Not measured — pick a source to start tracking progress.'
     ? ok(`IA6: fresh Active Goal (R2-4) shows the untracked hint: "${hintText}"`)
@@ -638,11 +436,11 @@ async function runRouteStackUnchanged(browser) {
   // R2-3b: Conversations is no longer a panel (it routes to Engagement, which
   // DOES push), so the in-place leg here is the ② How stop.
   await page.click('[data-stop="how"]');
-  await page.waitForSelector('[data-stop="how"][data-state="here"]', { timeout: 2000 });
+  await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 2000 });
   await page.click('[data-stop="goal"]');
   await page.waitForSelector('.desk-v1-results', { timeout: 2000 });
-  await page.click('[data-stop="what"]');
-  await page.waitForSelector('.desk-v1-camp-card', { timeout: 2000 });
+  await page.click('[data-stop="limits"]');
+  await page.waitForSelector('[data-how-limit="end_date"]', { timeout: 2000 });
 
   await page.evaluate(() => window.deskV1Back());
   await page.waitForSelector('.desk-v1-calendar-home', { timeout: 2000 }).catch(() => {});
@@ -676,8 +474,8 @@ async function runPosyDraftPersistence(browser) {
   // is no longer a panel, so the middle leg is the ② How stop.
   await page.evaluate(() => { document.getElementById('desk-v1-camp-posy-input')._deskv1SmokeMarker = 'same-node'; });
   await page.click('[data-stop="how"]');
-  await page.waitForSelector('[data-stop="how"][data-state="here"]', { timeout: 2000 });
-  await page.click('[data-stop="what"]');
+  await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 2000 });
+  await page.click('[data-stop="goal"]');
   await page.waitForSelector('#desk-v1-camp-posy-input', { timeout: 2000 });
   await page.waitForTimeout(50);
   const afterTabSwitch = await page.$eval('#desk-v1-camp-posy-input', (ta) => ta.value).catch(() => '');
@@ -727,48 +525,18 @@ async function runPosyDraftPersistence(browser) {
 async function runPhoneLayout(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} }, { width: 390, height: 844 });
   await navToCampaign(page);
-
-  const rowBox = await page.$eval('[data-what-row]', (el) => { const r = el.getBoundingClientRect(); return { w: r.width, right: r.right }; }).catch(() => null);
-  rowBox && rowBox.right <= 390 + 1
-    ? ok(`§11: What rows fit the phone width (${rowBox.w.toFixed(0)}px wide, right edge ${rowBox.right.toFixed(0)}px)`)
-    : fail(`§11: What row overflows the phone: ${JSON.stringify(rowBox)}`);
-
-  const hit = await page.$eval('[data-what-row] .desk-v1-what-title', (el) => el.getBoundingClientRect().height).catch(() => 0);
-  hit >= 44
-    ? ok(`§11: a row's title action is touch-sized (${hit.toFixed(0)}px)`)
-    : fail(`§11: title action too short for touch: ${hit}px`);
-  const typeHit = await page.$eval('[data-what-type]', (el) => el.getBoundingClientRect().height).catch(() => 0);
-  typeHit >= 44
-    ? ok(`§11: content-type tiles are touch-sized (${typeHit.toFixed(0)}px)`)
-    : fail(`§11: type tile too short for touch: ${typeHit}px`);
-
-  // Dave's review (T2a pass 2/4): the docked Posy composer used to be the
-  // whole card (message + chips + input), tall enough to squeeze the tab
-  // body down to a sliver with its own scroll pocket — no content card
-  // was visible at rest. Only the input row docks now; this pins it down.
-  const firstCardVisible = await page.$eval('.desk-v1-camp-card', (el) => {
-    const r = el.getBoundingClientRect();
-    return r.top < window.innerHeight && r.bottom > 0 && r.height > 0;
-  }).catch(() => false);
-  firstCardVisible
-    ? ok('§11: first content card is visible at rest (not hidden behind the docked Posy composer)')
-    : fail('§11: first content card is NOT visible at 390x844 at rest');
-
-  reportUncaught(pageErrors, '[phone]');
+  const drawer = page.locator('[data-campaign-drawer]');
+  const r = await drawer.boundingBox();
+  if (!r || r.width > 390 || r.width < 350 || r.x + r.width > 390) fail('Phone campaign page does not fit the viewport');
+  if (await page.locator('.dc-campaign-backdrop').isVisible()) fail('Calendar backdrop is visible on phone');
+  await drawer.locator('[data-what-tray] summary').click();
+  if (!await drawer.locator('[data-what-type="video"]').isVisible()) fail('Phone intake is not reachable');
+  await drawer.locator('[data-campaign-close]').click();
+  await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
+  reportUncaught(pageErrors, 'phone drawer');
   await ctx.close();
 }
 
-// ── screenshots (default tone only, per the ticket brief). ─────────────────
-// ── R2-2g + R2-18 (Ron 2026-09-30): a project is REQUIRED TO START, not to
-// proceed. A project-less draft opens on the ① Brief stop (R2-18), which
-// carries the Project select (empty) and a disabled Agent picker; the Goal
-// stop and the crumb carry no project control; the draft runs every stop
-// without throwing or printing "undefined"/"null"; ⑥ Launch carries a Project
-// select too (exactly one on the page), Start stays disabled until one is
-// picked, a pick goes through the commandBus (Undo reverts), and the picked
-// project imposes no limit of its own (Presence retired, MC-977 2026-10-01: the
-// campaign's own limits are the only ones). A project with no agent does not
-// block Start. (The Agent picker itself is covered in desk-v1-how.mjs.) ─────
 async function runProjectSelect(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   const campId = await page.evaluate(() => {
@@ -777,7 +545,7 @@ async function runProjectSelect(browser) {
     window.deskV1Nav('campaign', { campaignId: camp.id, projectId: null });
     return camp.id;
   });
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="how"][data-state="here"]', { timeout: 4000 });
+  await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 4000 });
   const camp = (fn, ...a) => page.evaluate(([id, src, args]) => new Function('c', 'args', 'return (' + src + ')(c, args)')(window.DeskV1Fixtures.campaigns.find((c) => c.id === id), args), [campId, fn.toString(), a]);
   const pid = () => camp((c) => c.projectId);
   const rerender = () => page.evaluate(() => window.deskV1Render());
@@ -790,8 +558,8 @@ async function runProjectSelect(browser) {
     selects: document.querySelectorAll('select[data-setup-project]').length,
     value: (document.querySelector('select[data-setup-project]') || {}).value,
     crumb: document.querySelectorAll('#desk-v1-crumb .desk-v1-projects-picker').length,
-    gate: /Setup\s*[—-]\s*Pick a project/.test(document.querySelector('.desk-v1-campaign').innerText),
-    step1: !!document.querySelector('[data-setup-title]') || /Setup\s+\d\s+of\s+3/.test(document.querySelector('.desk-v1-campaign').innerText),
+    gate: /Setup\s*[—-]\s*Pick a project/.test(document.querySelector('[data-campaign-drawer]').innerText),
+    step1: !!document.querySelector('[data-setup-title]') || /Setup\s+\d\s+of\s+3/.test(document.querySelector('[data-campaign-drawer]').innerText),
     agentDisabled: (document.querySelector('[data-how-agent]') || {}).disabled,
   }));
   first.selects === 1 && first.value === '' && first.crumb === 0 && !first.gate && !first.step1 && first.agentDisabled === true
@@ -808,15 +576,15 @@ async function runProjectSelect(browser) {
     : fail(`R2-18: project-less agent box wrong: ${JSON.stringify(agentBox)}`);
 
   // Goal stop carries no project control.
-  await page.click('.desk-v1-map-stop[data-stop="goal"]');
+  await page.click('[data-stop="goal"]');
   await page.waitForTimeout(40);
   (await selectCount()) === 0 ? ok('R2-18: the Goal stop has no project select') : fail('R2-18: Goal stop still carries a project select');
 
   // Every stop renders for a project-less draft: no page errors, no raw values, no crumb picker.
-  for (const stop of ['how', 'what', 'when', 'where', 'launch', 'goal']) {
-    await page.click(`.desk-v1-map-stop[data-stop="${stop}"]`);
+  for (const stop of ['how', 'where', 'limits', 'launch', 'goal']) {
+    await page.click(`[data-stop="${stop}"]`);
     await page.waitForTimeout(40);
-    const txt = await page.evaluate(() => document.querySelector('.desk-v1-campaign').innerText);
+    const txt = await page.evaluate(() => document.querySelector('[data-campaign-drawer]').innerText);
     /\bundefined\b|\bnull\b|\[object/.test(txt)
       ? fail(`R2-2g: project-less draft at ${stop} prints a raw value: ${JSON.stringify((txt.match(/.{0,30}(undefined|null|\[object).{0,30}/) || [''])[0])}`)
       : ok(`R2-2g: project-less draft renders ${stop} with no "undefined"/"null" text`);
@@ -825,7 +593,7 @@ async function runProjectSelect(browser) {
   (await camp((c) => !(c.how && c.how.agent))) ? ok('R2-2g: visiting every stop never wrote camp.how.agent') : fail('R2-2g: camp.how.agent was written');
 
   // Launch: exactly one project select (empty), Start disabled, "project" listed.
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
+  await page.click('[data-stop="launch"]');
   await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
   const launch = await page.evaluate(() => ({
     selects: document.querySelectorAll('select[data-setup-project]').length,
@@ -835,7 +603,7 @@ async function runProjectSelect(browser) {
     options: Array.from(document.querySelector('[data-setup-project]').options).filter((o) => o.value).map((o) => o.textContent),
     startDisabled: document.querySelector('[data-map-start-btn]').disabled,
     missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()),
-    launchState: document.querySelector('.desk-v1-map-stop[data-stop="launch"]').dataset.state,
+    launchState: document.querySelector('[data-stop="launch"]').dataset.state,
   }));
   launch.selects === 1 && launch.crumb === 0 && launch.value === '' && /Pick a project/.test(launch.prompt) && launch.options.includes('Clayrune') && launch.options.includes('Engulfing scanner')
     ? ok(`R2-2g: Launch shows exactly ONE project selector anywhere on the page, empty, listing ${launch.options.join(', ')}`)
@@ -902,9 +670,10 @@ async function runProjectSelect(browser) {
   await page.waitForTimeout(80);
 
   // After launch the project is read-only on Launch.
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
-  await page.waitForTimeout(60);
-  const ro = await page.evaluate(() => ({ state: null, selects: document.querySelectorAll('select[data-setup-project]').length, ro: (document.querySelector('[data-launch-project-ro]') || {}).textContent || '' }));
+  const approval = page.locator('[data-stop="launch"]');
+  if (await approval.getAttribute('aria-expanded') !== 'true') await approval.click();
+  await page.waitForSelector('[data-launch-project-ro]');
+  const ro = await page.evaluate(() => ({ selects: document.querySelectorAll('select[data-setup-project]').length, ro: document.querySelector('[data-launch-project-ro]').textContent }));
   ro.selects === 0 && /Project: Engulfing scanner/.test(ro.ro)
     ? ok(`R2-2g: once launched, Launch shows the project read-only ("${ro.ro.trim()}"), no select`)
     : fail(`R2-2g: launched campaign still editable/missing project line: ${JSON.stringify(ro)}`);
@@ -918,32 +687,10 @@ async function runProjectSelect(browser) {
 // project-less draft is blocked at Launch until a project is picked — is held
 // by runProjectSelect above and desk-v1-map.mjs's "Launch missing list" case.
 
-async function captureScreenshots(browser) {
-  {
-    const { ctx, page } = await newBootedPage(browser, { ls: {} }, { width: 1440, height: 950 });
-    await navToCampaign(page);
-    await page.waitForTimeout(80);
-    await page.screenshot({ path: resolve(SHOT_DIR, 't2a_campaign_desktop_1440.png') });
-    ok('desktop screenshot saved: t2a_campaign_desktop_1440.png');
-    await ctx.close();
-  }
-  {
-    const { ctx, page } = await newBootedPage(browser, { ls: {} }, { width: 390, height: 844 });
-    await navToCampaign(page);
-    await page.waitForTimeout(80);
-    await page.screenshot({ path: resolve(SHOT_DIR, 't2a_campaign_phone_390.png') });
-    ok('phone screenshot saved: t2a_campaign_phone_390.png');
-    await ctx.close();
-  }
-}
-
 let browser, exitCode = 1;
 try {
   browser = await chromium.launch();
   for (const tone of TONES) await runToneRenderChecks(browser, tone);
-  await runFilterToggle(browser);
-  await runViewToggle(browser);
-  await runCardMenu(browser);
   await runWhatTray(browser);
   await runCampaignPageMoreMenu(browser);
   await runPauseResume(browser);
@@ -952,7 +699,6 @@ try {
   await runPosyDraftPersistence(browser);
   await runPhoneLayout(browser);
   await runProjectSelect(browser);
-  await captureScreenshots(browser);
   exitCode = bad === 0 ? 0 : 1;
 } catch (e) {
   console.error('harness error:', e);

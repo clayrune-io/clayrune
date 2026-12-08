@@ -23,8 +23,11 @@ async function where(page) {
   await page.waitForSelector('[data-where]');
 }
 async function what(page) {
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-test' }));
-  await page.waitForSelector('[data-what]');
+  await page.evaluate(() => window.deskV1JumpTo('home'));
+  await page.waitForSelector('#desk-v1-body > .desk-v1-calendar-home');
+  const tray = page.locator('[data-home-tray-sheet]');
+  if (await tray.isVisible() && await tray.getAttribute('aria-expanded') === 'false') await tray.click();
+
 }
 async function shot(page, name, width) {
   const path = resolve(SHOTS, `${name}-${width}.png`);
@@ -84,29 +87,32 @@ try {
     assert.equal(await page.locator('.desk-v1-where-col[data-channel-id="ch-off"]').count(), 0, 'refused account add rolls back');
     await page.unroute('**/api/desk/campaigns/*');
     await what(page);
-    const row = page.locator('[data-what-row][data-family-id="article-test"]');
-    await row.locator('[data-more-btn]').click(); await page.click('[data-menu-archive]');
-    await page.waitForFunction(() => !document.querySelector('[data-what-row][data-family-id="article-test"]'));
+    const row = page.locator('[data-home-tray-post="article-test"]');
+    await row.locator('[data-post-actions]').click(); await page.click('[data-menu-archive]');
+    await page.waitForFunction(() => !document.querySelector('[data-home-tray-post="article-test"]'));
     await page.waitForFunction(async () => !!(await (await fetch('/__state')).json()).pieces['article-test'].archive);
     await boot(page); await where(page); await what(page);
-    await page.click('[data-what-filter="archived"]');
-    await page.waitForSelector('[data-what-row][data-family-id="article-test"]');
+    const filters = page.locator('[data-home-filters]');
+    if (await filters.isVisible() && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
+    if (await page.locator('[data-home-tray-close]').isVisible()) await page.locator('[data-home-tray-close]').click();
+    await page.click('[data-home-filter="archived"]');
+    await page.waitForSelector('[data-home-archived-post="article-test"]');
     assert((await state(page)).pieces['article-test'].archive);
     await shot(page, 'what-archived', width);
-    await page.locator('[data-what-row][data-family-id="article-test"] [data-more-btn]').click(); await page.click('[data-menu-archive]');
-    await page.waitForTimeout(150); await page.click('[data-what-filter="all"]');
-    await page.waitForSelector('[data-what-row][data-family-id="article-test"]');
+    await page.locator('[data-home-archived-post="article-test"] [data-post-actions]').click(); await page.click('[data-menu-archive]');
+    await page.waitForTimeout(150); await page.click('[data-home-filter="all"]'); await what(page);
+    await page.waitForSelector('[data-home-tray-post="article-test"]');
     await shot(page, 'what-restored', width);
-    await row.locator('[data-more-btn]').click(); await page.click('[data-menu-delete-piece]');
+    await row.locator('[data-post-actions]').click(); await page.click('[data-menu-delete-piece]');
     // 11a: Delete post asks first on the campaign page too.
     await page.click('.desk-v1-rules-confirm-overlay [data-confirm-accept]');
-    await page.waitForFunction(() => !document.querySelector('[data-what-row][data-family-id="article-test"]'));
+    await page.waitForFunction(() => !document.querySelector('[data-home-tray-post="article-test"]'));
     await page.waitForFunction(() => (document.querySelector('#desk-v1-undo').title || '').includes('Deleted'));
     await page.click('#desk-v1-undo');
-    await page.waitForSelector('[data-what-row][data-family-id="article-test"]');
+    await page.waitForSelector('[data-home-tray-post="article-test"]');
     await page.waitForFunction(async () => !!(await (await fetch('/__state')).json()).pieces['article-test']);
     assert((await state(page)).pieces['article-test']);
-    await row.locator('[data-primary-action]').click();
+    await row.locator('[data-home-tray-edit]').click();
     await page.click('[data-piece-edit-article]');
     await page.waitForSelector('[data-writer-body] [data-article-path] img');
     const embedsBefore = await page.locator('[data-writer-body] [data-article-path]').count();
@@ -126,7 +132,7 @@ try {
     assert(text.includes('Opening paragraph') && text.includes('guide.pdf') && text.includes('overview.png'));
     assert(!text.includes('Loading') && !text.includes('Remove embedded'), 'widgets serialize to media markers');
     await boot(page); await where(page); await what(page);
-    await page.locator('[data-what-row][data-family-id="article-test"] [data-primary-action]').click();
+    await page.locator('[data-home-tray-post="article-test"] [data-home-tray-edit]').click();
     await page.click('[data-piece-edit-article]');
     await page.waitForSelector('[data-writer-body] [data-article-path] img');
     assert.equal(await page.locator('[data-writer-body] [data-article-path]').count(), embedsBefore + 1, 'body media survived a full reload');

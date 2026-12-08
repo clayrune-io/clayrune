@@ -78,7 +78,7 @@ async function run(browser, width, height) {
       .filter({ hasText: `${expected} plans & writes` }).waitFor();
     const openBrief = async () => {
       await nav('campaign', { campaignId: 'camp-1' });
-      await page.locator('.desk-v1-map-stop[data-stop="how"]').click();
+      await page.locator('[data-stop="how"]').click();
     };
     const openPiece = () => nav('piece', { campaignId: 'camp-1', familyId: 'fam-30-testers' });
     const campaignName = '.desk-v1-camp-posy .desk-thread-name';

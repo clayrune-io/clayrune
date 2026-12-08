@@ -143,9 +143,7 @@ async function openChannels(page, id) {
 }
 
 async function launchState(page) {
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-li' }));
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="launch"]', { timeout: 8000 });
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
+  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-li', panel: 'launch' }));
   await page.waitForSelector('[data-map-start-btn]', { timeout: 8000 });
   return page.evaluate(() => ({
     startDisabled: document.querySelector('[data-map-start-btn]').disabled,

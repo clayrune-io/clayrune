@@ -163,14 +163,14 @@ const calls = (srv, method, pathRe) => srv.log.filter((r) => r.method === method
 const camp = (page, id) => page.evaluate((cid) => JSON.parse(JSON.stringify(window.DeskV1Store.state().campaigns.find((c) => c.id === cid))), id);
 const openLaunch = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate((cid) => window.deskV1GotoCampaignPanel('launch', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('.desk-v1-launch'));
 };
-const openHow = async (page, id) => {
+const openLimits = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
-  await page.evaluate((cid) => window.deskV1GotoCampaignPanel('how', { campaignId: cid }), id);
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
+  await page.evaluate((cid) => window.deskV1GotoCampaignPanel('limits', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('[data-how-limit="per_week"]'));
 };
 // "No Undo offered" = no Undo button on any toast. (The Desk header's Undo is always on screen.)
@@ -253,7 +253,7 @@ async function briefAndApprove(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
-  await openHow(page, 'camp-1');
+  await openLimits(page, 'camp-1');
   const before = (await camp(page, 'camp-1')).plan.cadence.per_week;
 
   // A refused save of a NARROWING edit rolls the field back.
@@ -331,7 +331,7 @@ async function shortTermRecovery(browser) {
   // The server has changed since this tab loaded, just as in Ron's incident.
   serverCamp.term.ends = '2026-11-05';
   srv.termOnPlanSave = { ...serverCamp.term, ends: '2026-11-28' };
-  await openHow(page, 'camp-1');
+  await openLimits(page, 'camp-1');
   srv.log.length = 0;
   await page.fill('[data-how-limit="end_date"]', '2026-11-28');
   await page.press('[data-how-limit="end_date"]', 'Tab');
@@ -406,7 +406,7 @@ async function demoCallsNothing(browser) {
   await page.click('[data-launch-resume]');
   await page.click('[data-confirm-accept]');
   await settle(page, () => !!document.querySelector('[data-launch-pause]'));
-  await openHow(page, 'camp-1');
+  await openLimits(page, 'camp-1');
   await page.fill('[data-how-limit="per_week"]', '1');
   await page.press('[data-how-limit="per_week"]', 'Tab');
   await page.waitForTimeout(300);

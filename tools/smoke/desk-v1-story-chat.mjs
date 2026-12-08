@@ -212,6 +212,15 @@ const turns = (page) => page.$$eval('[data-chat-turn]:not([data-chat-thinking])'
 const statusText = (page) => page.textContent('[data-sb-ask-status]');
 const lastChip = (page) => page.$$eval('[data-chat-change]', (els) => (els.length ? els[els.length - 1].textContent : ''));
 
+// Runs in the page, on the chat strip: sizes of the buttons a person can see, and which are hidden.
+const stripState = (e) => {
+  const all = [...e.querySelectorAll('button')];
+  const shown = all.filter((b) => getComputedStyle(b).display !== 'none');
+  return { r: e.getBoundingClientRect().right, w: innerWidth, shown: shown.length,
+    h: Math.min(...shown.map((b) => b.getBoundingClientRect().height)),
+    hidden: all.filter((b) => !shown.includes(b)).map((b) => b.className).join() };
+};
+
 async function studioNewVideo(page) {
   await page.evaluate(() => window.deskV1Nav('studio', {}));
   await page.waitForSelector('[data-studio-new="video"]', { timeout: 8000 });
@@ -524,6 +533,9 @@ async function main(browser) {
   const mp = await popState(m.page);
   (mp.same && mp.popped && mp.open && mp.l >= 0 && mp.r <= mp.vw + 0.5 && mp.t >= 0 && mp.b <= mp.vh + 0.5 && mp.w >= 360 && (await hOverflow(m.page)) <= 1)
     ? ok(`at 390px the large view fills the screen (${Math.round(mp.w)}px wide) with no horizontal scroll`) : fail('mobile pop: ' + JSON.stringify(mp));
+  const popStrip = await m.page.$eval('[data-chat-chrome]', stripState);
+  (popStrip.r <= popStrip.w && popStrip.h >= 32 && popStrip.shown === 4 && popStrip.hidden === '')
+    ? ok('in the large view at 390px the Ask button joins the strip, all four 32px+') : fail('mobile popped strip: ' + JSON.stringify(popStrip));
   const n390 = (await turns(m.page)).length;
   srv.reply = () => ({ reply: 'Phone reply.' });
   await m.page.fill('[data-sb-ask]', 'from my phone');
@@ -535,8 +547,11 @@ async function main(browser) {
   await m.page.keyboard.press('Escape');
   const mc = await popState(m.page);
   (!mc.popped && mc.focus === 'pop' && (await hOverflow(m.page)) <= 1) ? ok('closing it at 390px returns to the docked panel, focus on the button') : fail('mobile close: ' + JSON.stringify(mc));
-  const toolBox = await m.page.$eval('[data-chat-chrome]', (e) => { const r = e.getBoundingClientRect(); return { r: r.right, w: innerWidth, h: Math.min(...[...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect().height)) }; });
-  (toolBox.r <= toolBox.w && toolBox.h >= 32) ? ok('the A-/A+/pop-out strip fits at 390px with 32px+ targets') : fail('mobile strip: ' + JSON.stringify(toolBox));
+  // Docked, the strip hides the shared Ask button (Desk B3: the docked panel already is the chat),
+  // so that one button, and only that one, may be display:none.
+  const toolBox = await m.page.$eval('[data-chat-chrome]', stripState);
+  (toolBox.r <= toolBox.w && toolBox.h >= 32 && toolBox.shown === 3 && toolBox.hidden === 'desk-v1-agent-button')
+    ? ok('the A-/A+/pop-out strip fits at 390px with 32px+ targets') : fail('mobile strip: ' + JSON.stringify(toolBox));
   realErrors(m.pageErrors).forEach((e) => fail('page error (390): ' + e));
   await m.ctx.close();
 }

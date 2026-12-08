@@ -1,4 +1,5 @@
 // Real SPA + temporary real Flask/filesystem store. Never touches the live Desk.
+import { calendarHome, openIntake } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -21,9 +22,10 @@ async function boot(page) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.desk-v1-shell');
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-test', panel: 'what' }));
-  await page.waitForSelector('[data-what-type="video"]');
+  await openIntake(page);
 }
 async function add(page, kind, name) {
+  await openIntake(page);
   await page.click(`[data-what-type="${kind}"]`);
   await page.waitForSelector('[data-what-create]');
   const id = await page.locator('[data-what-create]').getAttribute('data-family-id');
@@ -70,10 +72,19 @@ try {
       assert(Math.abs(rect.x + rect.width / 2 - width / 2) < 2, 'dialog horizontally centered');
       assert(rect.x >= 0 && rect.x + rect.width <= width && rect.y >= 0 && rect.y + rect.height <= 950, 'dialog fits viewport');
       assert(await dialog.evaluate((d) => d.scrollWidth <= d.clientWidth), 'no horizontal overflow');
+      // The header's first control is the shared Ask button (Desk B3), then Close.
+      const focused = (selector) => page.locator(selector).evaluate((e) => e === document.activeElement);
+      const ask = '[data-what-add-modal] .desk-v1-agent-button';
+      assert((await page.locator(ask).boundingBox())?.height >= 32, 'Ask button visible in the dialog header');
+      assert(await page.locator(ask + '-label').evaluate((e) => e.clientWidth >= 60 && e.scrollWidth <= e.clientWidth), 'Ask label is readable, not squeezed into a circle');
       await page.focus('[data-what-modal-close]'); await page.keyboard.press('Shift+Tab');
-      assert(await page.locator('[data-what-remove]').evaluate((e) => e === document.activeElement), 'reverse Tab wrapped');
+      assert(await focused(ask), 'reverse Tab reaches Ask');
+      await page.keyboard.press('Shift+Tab');
+      assert(await focused('[data-what-remove]'), 'reverse Tab wrapped');
       await page.keyboard.press('Tab');
-      assert(await page.locator('[data-what-modal-close]').evaluate((e) => e === document.activeElement), 'Tab wrapped');
+      assert(await focused(ask), 'Tab wrapped');
+      await page.keyboard.press('Tab');
+      assert(await focused('[data-what-modal-close]'), 'Tab moves from Ask to Close');
       await page.fill('[data-what-title]', `Kept video draft ${width}`);
       await page.keyboard.press('Escape');
       assert.equal(await dialog.count(), 0, 'Escape closes');
@@ -127,7 +138,9 @@ try {
       assert.equal((await state(page)).pieces[article].word_count, 3);
       assert.equal(await page.evaluate(() => window.importRan), undefined);
       await boot(page);
-      assert.equal(await page.locator(`[data-what-row][data-family-id="${article}"]`).count(), 1, 'article survives reload');
+      await calendarHome(page, { tray: true });
+      assert.equal(await page.locator('[data-home-tray-post="' + article + '"]').count(), 1, 'article survives reload');
+      await page.evaluate(() => window.deskV1GotoCampaignPanel('suggestions', { campaignId: 'camp-test' }));
       assert.equal(await page.evaluate((id) => window.DeskV1Store.state().families.find((f) => f.id === id).body, article), imported);
       for (const name of ['plain.txt', 'draft.md']) {
         const id = await add(page, 'article', name + ' ' + width);
@@ -142,12 +155,14 @@ try {
       // Post no longer has a source fork: keyboard opens the composer without
       // creating a record. Persist first content through the actual piece routes.
       const count = Object.keys((await state(page)).pieces).length;
-      await page.focus('[data-what-type="post"]'); await page.keyboard.press('Space');
+      await calendarHome(page);
+      await page.locator('.dc-new-post').press('Space');
       await page.waitForSelector('[data-composer-text]');
       assert.equal(await page.locator('[data-what-add-modal]').count(), 0);
       assert.equal(Object.keys((await state(page)).pieces).length, count);
       const body = `Real composer post ${width}`;
       await page.fill('[data-composer-text]', body);
+      await page.click('[data-composer-save]');
       await page.waitForFunction(() => document.querySelector('[data-composer-status]').textContent === 'Saved');
       const post = Object.values((await state(page)).pieces).find((p) => p.body === body);
       assert(post, 'first content saved in the real store');
@@ -157,7 +172,8 @@ try {
       await page.click('[data-composer-save]');
       await saved(page, post.id, body + ' updated');
       await boot(page);
-      await page.click(`[data-what-row][data-family-id="${post.id}"] [data-primary-action]`);
+      await calendarHome(page, { tray: true });
+      await page.locator('[data-home-tray-edit="' + post.id + '"]').click();
       await page.waitForSelector('[data-composer-text]');
       assert.equal(await page.inputValue('[data-composer-text]'), body + ' updated');
       await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-test', panel: 'what' }));

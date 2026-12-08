@@ -318,7 +318,7 @@ async function run(viewport) {
 
     if (width < 700) await filters.click();
     await calendar.getByRole('button', { name: 'Open Mobile Test campaign', exact: true }).click();
-    await page.locator('.desk-v1-campaign').waitFor();
+    await page.locator('[data-campaign-drawer]').waitFor();
     assert.match(await page.locator('.desk-v1-crumb-title').textContent(), /Mobile Test campaign/);
     await page.locator('.desk-v1-back').click();
     await calendar.waitFor();
@@ -366,7 +366,7 @@ async function run(viewport) {
     const campaignSetup = calendar.locator('[data-home-new-campaign]');
     if (width < 700 && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
     await campaignSetup.click();
-    await page.locator('.desk-v1-campaign').waitFor();
+    await page.locator('[data-campaign-drawer]').waitFor();
     const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
     await setupAsk.waitFor();
     assert.ok((await setupAsk.getAttribute('aria-label')).startsWith('Ask '));

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { openCalendarPiece } from './_desk-campaign-actions.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 const root = fileURLToPath(new URL('../..', import.meta.url));
@@ -63,12 +64,13 @@ try {
   await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'video' }));
   await editor('legacy standalone video deep link', true);
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'what' }));
+  await page.locator('[data-what-tray] summary').click();
   await page.click('[data-what-type="video"]');
   await page.click('[data-what-source="create"]');
   await editor('campaign What New video / Create new', false);
   assert.equal(await page.evaluate(() => window.__opens.at(-1)), 'open');
   await page.click('.desk-v1-back');
-  await page.click('[data-family-id="fam-install-video"] [data-primary-action]');
+  await openCalendarPiece(page, 'fam-install-video');
   await editor('existing campaign video card', false);
   await page.evaluate(() => {
     const fx = window.DeskV1Store.state();
