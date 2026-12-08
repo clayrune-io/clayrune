@@ -52,6 +52,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   font-size: .9em;
 }
 .dc-rail-heading button { padding: .25em .3em; color: var(--accent-text, var(--text)); }
+.dc-accounts-empty { margin: .15em .2em; color: var(--text-dim); }
 .dc-account-choice, .dc-campaign-choice label {
   display: flex;
   gap: .45em;
@@ -63,7 +64,37 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 .dc-campaign-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .dc-campaign-choice button { border: 0; background: transparent; padding: .3em .65em; }
 .dc-rail input { accent-color: var(--dc-campaign, var(--accent)); margin: 0; flex-shrink: 0; }
-.dc-campaign-choice label span, .dc-account-choice > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-campaign-name, .dc-account-choice > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dc-campaign-paused {
+  flex-shrink: 0;
+  padding: .1em .42em;
+  border-radius: .35em;
+  color: var(--text-dim);
+  background: var(--surface2);
+  font-size: .8em;
+}
+@media (forced-colors: none) {
+  .dc-campaign-choice input {
+    appearance: none;
+    display: grid;
+    place-content: center;
+    inline-size: 1.05em;
+    block-size: 1.05em;
+    border: 1px solid var(--dc-campaign);
+    border-radius: .2em;
+    font: inherit;
+    cursor: pointer;
+  }
+  .dc-campaign-choice input:checked { background: var(--dc-campaign); }
+  .dc-campaign-choice input:checked::after {
+    content: '';
+    inline-size: .27em;
+    block-size: .48em;
+    border: solid white;
+    border-width: 0 .12em .12em 0;
+    transform: translateY(-.05em) rotate(45deg);
+  }
+}
 .dc-rail-links { border-top: 1px solid var(--dc-line); margin-top: .9em; padding-top: .65em; }
 
 .dc-calendar-main {
@@ -92,22 +123,6 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 [data-home-view-mode="week"] .dc-board { display: flex; flex-direction: column; flex: 1 1 auto; }
 [data-home-view-mode="week"] .dc-days { flex: 1 1 auto; }
 .dc-board { border: 1px solid var(--dc-line); border-radius: .65em; background: var(--surface); }
-.dc-banners { display: grid; gap: .25em; padding: .4em; }
-.dc-banners:empty { display: none; }
-.dc-board .dc-banner {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: .6em;
-  padding: .32em .65em;
-  text-align: start;
-  color: #fff;
-  background: var(--dc-campaign);
-  border: 0;
-  font-size: .93em;
-  overflow-wrap: anywhere;
-}
-.dc-banner span { text-align: end; }
 .dc-weekdays, .dc-days, .dc-month-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .dc-month-weekdays span { padding: .5em; text-align: center; color: var(--text-dim); }
 .dc-weekdays > button { display: flex; align-items: baseline; justify-content: center; gap: .25em; }
@@ -267,8 +282,6 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-weekdays > button { display: grid; place-items: center; min-height: 40px; gap: .1em; padding: .25em 0; }
   .dc-weekdays > button span { font-size: .78em; }
   .dc-weekdays > button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
-  .dc-board .dc-banner { gap: .35em; }
-  .dc-banner span { font-size: .93em; }
   .dc-days { grid-template-columns: minmax(0, 1fr); }
   .dc-day { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; border-inline-end: 0; }
   .dc-day-posts { grid-column: 1 / -1; grid-row: 2; }

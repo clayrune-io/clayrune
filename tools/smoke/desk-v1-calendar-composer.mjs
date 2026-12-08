@@ -54,7 +54,9 @@ await eachViewport(async ({ width, page, home, editor, pieces, writes, headerNew
     await home.locator('[data-home-tray-close]').click();
     await home.locator('[data-home-filters]').click();
   }
-  const filter = home.getByLabel('No campaign', { exact: true });
+  const filter = home.getByRole('checkbox', { name: 'No campaign', exact: true });
+  const neutralStripe = await card.locator('[data-chip-version]').evaluate((el) => getComputedStyle(el).borderInlineStartColor);
+  assert.equal(await filter.evaluate((el) => getComputedStyle(el).backgroundColor), neutralStripe);
   await filter.uncheck();
   assert.equal(await card.count(), 0);
   assert.equal(await trayPost.count(), 0);

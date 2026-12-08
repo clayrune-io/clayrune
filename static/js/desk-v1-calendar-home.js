@@ -39,11 +39,22 @@
     });
   }
 
-  function banner({ campaign, start, end }, colors) {
-    const bounds = [start && 'Since ' + fullDate.format(civilDate(start)), end && 'Ends ' + fullDate.format(civilDate(end))].filter(Boolean);
-    if (campaign.state === 'paused') bounds.push('Paused');
-    return `<button type="button" class="dc-banner" ${colorStyle(campaign, colors)} data-home-banner="${esc(campaign.id)}">
-      <strong>${esc(title(campaign))}</strong><span>${esc(bounds.join(' · '))} ›</span></button>`;
+  function campaignChoice(campaign, excluded, colors) {
+    const id = campaign?.id ?? '';
+    const name = title(campaign);
+    const paused = campaign?.state === 'paused';
+    const start = new Date(campaign?.startedAt || '');
+    const end = civilDate(campaign?.plan?.end?.date || '');
+    const details = [name];
+    if (paused) details.push('Paused');
+    if (Number.isFinite(start.getTime())) details.push('Since ' + fullDate.format(civilDate(dates.dayKey(start))));
+    if (Number.isFinite(end.getTime())) details.push('Ends ' + fullDate.format(end));
+    const description = esc(details.join(' · '));
+    return `<div class="dc-campaign-choice" ${colorStyle(campaign, colors)} role="group" title="${description}" aria-label="${description}">
+      <label><input type="checkbox" data-home-campaign="${esc(id)}" ${excluded.has(id) ? '' : 'checked'}><span class="dc-campaign-name">${esc(name)}</span>
+        ${paused ? '<span class="dc-campaign-paused" aria-hidden="true">Paused</span>' : ''}</label>
+      ${campaign ? `<button type="button" data-home-open-campaign="${esc(id)}" aria-label="Open ${esc(name)}">›</button>` : ''}
+    </div>`;
   }
 
   function navButton(filter, label, current, count) {
@@ -60,15 +71,10 @@
       </nav>
       <div id="dc-filter-options" class="dc-filter-options" ${state.filtersOpen ? 'data-open' : ''}>
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
-        ${workspace.campaigns.map((campaign) => `<div class="dc-campaign-choice" ${colorStyle(campaign, colors)}>
-          <label><input type="checkbox" data-home-campaign="${esc(campaign.id)}" ${state.excludedCampaigns.has(campaign.id) ? '' : 'checked'}><span>${esc(title(campaign))}</span></label>
-          <button type="button" data-home-open-campaign="${esc(campaign.id)}" aria-label="Open ${esc(title(campaign))}">›</button>
-        </div>`).join('')}
-        <div class="dc-campaign-choice" ${colorStyle(null, colors)}>
-          <label><input type="checkbox" data-home-campaign="" ${state.excludedCampaigns.has('') ? '' : 'checked'}><span>No campaign</span></label>
-        </div>
-        <div class="dc-rail-heading"><strong>Accounts</strong></div>
-        ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('')}
+        ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
+        ${campaignChoice(null, state.excludedCampaigns, colors)}
+        <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
+        ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
         <nav class="dc-rail-links" aria-label="Desk">
           ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${label}</button>`).join('')}
         </nav>
@@ -97,7 +103,7 @@
         <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) ? '<i aria-hidden="true"></i>' : ''}
       </button>`;
     }).join('')}</div>`;
-    return `${monthHeader}${strip}<div class="dc-banners">${model.banners.map((item) => banner(item, colors)).join('')}</div>
+    return `${monthHeader}${strip}
       <div class="dc-days">${cells.map((day) => day ? daySection(day, model.posts.get(dayKey(day.date)) || [], today, colors) : '<div class="dc-empty-day"></div>').join('')}</div>`;
   }
 
@@ -138,8 +144,14 @@
       });
     }
     el.querySelectorAll('[data-home-route]').forEach((btn) => btn.onclick = () => window.deskV1Nav(btn.dataset.homeRoute));
-    el.querySelectorAll('[data-home-banner], [data-home-open-campaign]').forEach((btn) => {
-      btn.onclick = () => openCampaign(btn.dataset.homeBanner || btn.dataset.homeOpenCampaign);
+    el.querySelector('[data-home-connect]').onclick = () => {
+      window.DeskV1AddService.reset();
+      window.DeskV1ConnTiles.select('add');
+      window.deskV1Nav('connections');
+      el.querySelector('[data-conn-detail="add"]')?.scrollIntoView({ block: 'nearest' });
+    };
+    el.querySelectorAll('[data-home-open-campaign]').forEach((btn) => {
+      btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });
     el.querySelector('[data-home-new-campaign]').onclick = () => window.deskV1NewCampaignInProject(null);
     el.querySelectorAll('[data-home-shift]').forEach((btn) => btn.onclick = () => {

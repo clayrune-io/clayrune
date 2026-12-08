@@ -1923,15 +1923,20 @@ The Desk opens on a calendar of dated posts, including posts without a campaign.
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the
 date range. A post with several account versions on the same day gets one card.
 The status shows the version that needs attention first. Hover or focus a card
-to read its full title. Open a post card to edit it in the composer. Select a
-campaign banner or the arrow beside a campaign name to open its page.
+to read its full title. Open a post card to edit it in the composer.
 
-Untick a campaign, **No campaign**, or an account to filter the calendar. **To review** and **Time passed**
-count matching posts across all dates in the selected campaigns and accounts.
+Use the campaign ticks in the left rail to show or hide posts. The ticks match
+the colours on the post cards, with a neutral colour for **No campaign**.
+Paused campaigns have a **Paused** tag. Hover over a campaign row for its dates,
+or select the arrow beside its name to open the campaign. Account ticks filter
+by destination. **To review** and **Time passed** count matching posts across
+all dates in the selected campaigns and accounts.
 Select either count to open its oldest-first list. Undated reviews follow the
 dated posts. Choose **Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
+Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
+On a phone, the same button is under **Filters**.
 
 **Unscheduled** groups posts with no date by campaign, with a **No campaign**
 group for standalone posts. Select a post's title to open the composer. Each card shows which

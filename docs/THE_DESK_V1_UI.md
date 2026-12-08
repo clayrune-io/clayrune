@@ -24,7 +24,7 @@ Desk Home (C13a–b)
  ├─ Calendar                  → dated posts across campaigns, Week · Month · List
  ├─ Unscheduled               → undated posts grouped by campaign, with Place…
  ├─ To review / Time passed   → oldest-first lists across all dates
- ├─ Campaign banners and rail → existing campaign page
+ ├─ Campaign rail arrows     → existing campaign page
  ├─ New post / New campaign  → calendar composer / campaign setup
  └─ Campaign table           → campaign status, progress and actions
 
@@ -50,8 +50,9 @@ Conversation thread (12c) ← Conversations tab, or Needs you
 
 The calendar reads campaigns, account identities and dated versions from the
 existing Desk workspace. The week starts on Sunday. Week and List show the same
-seven-day window, and Month shows the selected month. Campaign bands show the
-recorded dates for running or paused campaigns that overlap the range.
+seven-day window, and Month shows the selected month. The campaign rail rows
+include recorded dates in their tooltip and accessible name, and visibly mark
+paused campaigns.
 
 A post has one card per calendar day with the accounts posting that day. When
 the versions differ, the card uses the one that needs attention first. Dates
@@ -59,7 +60,7 @@ use the configured Desk time zone. **To review** and **Time passed** count
 matching posts after applying the campaign and account ticks, across all dates.
 Both open List, ordered by the earliest matching date for each post, with
 undated reviews at the end. Campaign colours are assigned across the full
-workspace and shared by the banner, rail tick, card stripe and tray group.
+workspace and shared by the rail tick, card stripe and tray group.
 
 **Unscheduled** shows one card per undated post, including a **No campaign** group.
 The card reads date, account, text and media from the existing workspace.
@@ -74,7 +75,8 @@ the full post title on hover or keyboard focus.
 
 The desktop rail holds the calendar filters and links to Studio, Connections,
 Engagement and the Campaign table. On a phone, the calendar stays first, with a
-compact day strip and a **Filters** control. The agent bar sits below the
+compact day strip and a **Filters** control. **+ Connect** beside **Accounts**
+opens the existing **Add service** panel in Connections. The agent bar sits below the
 scrolling calendar body at both sizes.
 
 **Ask [name]** sits before the window controls. The same filled button appears
@@ -103,7 +105,6 @@ clears an incompatible campaign. After saving, the project is fixed.
 **No campaign** in the rail filters standalone posts across days, attention and
 Unscheduled. A standalone draft can be dated and submitted for review. The
 composer explains that scheduling for release and publishing require a campaign.
-Campaign banners and rail arrows open the existing campaign page.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in
