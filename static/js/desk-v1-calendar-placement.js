@@ -93,7 +93,7 @@
       };
       const source = card.closest(dragSourceSelector);
       source.addEventListener('pointerdown', (event) => {
-        if (event.target.closest('[data-cal-info], [data-cal-tray-picker], [data-home-tray-edit], .desk-v1-agent-button')) return;
+        if (event.target.closest('[data-cal-info], [data-cal-tray-picker], [data-home-tray-edit], [data-post-actions], .desk-v1-agent-button')) return;
         let targets = new Map();
         let hover = null;
         const targetAt = (x, y) => document.elementFromPoint(x, y)?.closest(targetSelector);

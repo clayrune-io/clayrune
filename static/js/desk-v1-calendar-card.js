@@ -42,15 +42,15 @@
         <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>
         ${display.campaignHTML || ''}
         ${display.campaignHTML ? stateHTML : ''}
-      </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}</div>`;
+      </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}${display.actionsHTML || ''}</div>`;
   }
 
-  function bindChips(el, repaint, openPost) {
+  function bindChips(el, repaint, openPiece) {
     el.querySelectorAll('[data-chip-version]').forEach((chip) => {
       const openDetail = () => {
         const found = _findFamilyVersion(chip.dataset.chipVersion);
         if (!found) return;
-        if (openPost && found.family.kind === 'post') openPost(found.family);
+        if (openPiece) openPiece(found.family);
         else window.DeskV1CalendarDetail.open(chip, found.family, found.version, repaint);
       };
       chip.onclick = () => {

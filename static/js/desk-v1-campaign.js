@@ -28,7 +28,6 @@
   function _familiesFor(campaignId) { return _families().filter((f) => f.campaignId === campaignId); }
   function _conversations() { return _fx().conversations || []; }
 
-  const _TERMINAL_STATES = new Set(['verified_published', 'you_reported', 'failed', 'skipped', 'archived']);
   const _SCHEDULED_STATES = new Set(['scheduled', 'approved', 'sending', 'submitted']);
   const _PUBLISHED_STATES = new Set(['verified_published', 'you_reported']);
 
@@ -1036,7 +1035,7 @@
   function _renderList() { _renderTabBody(); }
 
   window.deskV1CampaignWhatBridge = {
-    runPrimary: (fam, camp) => _runPrimaryAction(fam, camp),
+    runPrimary: (fam, camp) => window.DeskV1PostActions.openPiece(fam, camp),
     openCardMenu: (trigger, fam, camp) => _openCardMenu(trigger, fam, camp),
     setSelection: (scope, id, label) => _setSelection(scope, id, label),
     suggestedBannerHTML: (camp) => _suggestedWhatBannerHTML(camp),
@@ -1135,81 +1134,35 @@
       return new Intl.DateTimeFormat(undefined, { timeZone: cfg.user_timezone || undefined, weekday: 'short', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
     } catch (e) { return iso; }
   }
-  function _primaryAction(fam) {
-    const needsReview = fam.versions.find((v) => v.state === 'needs_review');
-    if (needsReview) return { label: fam.kind === 'video' ? 'Watch & review' : 'Review', kind: 'review', versionId: needsReview.id };
-    if (fam.kind === 'video') return { label: 'Open', kind: 'video' };
-    return { label: 'Open', kind: 'open-stub' };
-  }
-  // IA5 (§2.4, §5 row IA5 ticket: "the content card's primary action opens
-  // the piece"): every card, whatever its kind or state, opens the piece
-  // page now — What hands off to review when a version needs it, How hands
-  // off to the video director for a video piece, same as the piece page's
-  // own facet actions. Replaces the old kind-branched review/video/toast
-  // dispatch (the toast's "later ticket" is this one).
-  function _runPrimaryAction(fam, camp) {
-    if (fam.kind === 'post') return window.DeskV1Composer.open(camp, fam);
-    // A video piece opens the Studio video editor, never the generic piece page.
-    if (window.DeskV1VideoOpen && window.DeskV1VideoOpen.isVideo(fam)) { window.DeskV1VideoOpen.open(fam, camp); return; }
-    const action = _primaryAction(fam);
-    deskV1Nav('piece', { campaignId: camp.id, familyId: fam.id, projectId: camp.projectId, versionId: action.versionId || null });
-  }
-
-  // ── ⋯ menu (§3.2: "Add a channel version ▸ · Move to another channel ▸ ·
-  // Duplicate · Skip · Archive"). Plain DOM menu, same shape as
-  // desk-v1-review.js's _openMoreMenu (no full re-render, so it doesn't
-  // fight an open submenu). ─────────────────────────────────────────────────
   function _openCardMenu(triggerEl, fam, camp) {
-    const host = triggerEl.parentElement;
-    const existing = document.querySelector('.desk-v1-camp-cardmenu');
-    if (existing) existing.remove();
-    if (host.querySelector(':scope > .desk-v1-camp-cardmenu')) return;
-    const availableChannels = _channels().filter((ch) => !fam.versions.some((v) => v.channelId === ch.id));
-    const menu = document.createElement('div');
-    menu.className = 'desk-v1-camp-cardmenu';
-    menu.setAttribute('role', 'menu');
-    menu.innerHTML = `
-      <button type="button" data-menu-add ${availableChannels.length ? '' : 'disabled'}>Add a channel version ▸</button>
-      <button type="button" data-menu-move ${fam.versions.length ? '' : 'disabled'}>Move to another channel ▸</button>
-      <button type="button" data-menu-dup>Duplicate</button>
-      <button type="button" data-menu-skip>Skip</button>
-      <button type="button" data-menu-archive>Archive</button>`;
-    // Only anchor a static host: the What card's ⋯ wrapper is already absolute.
-    if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-    host.appendChild(menu);
-    DeskV1Kit.placePopover(menu, triggerEl);
-    const close = () => { menu.remove(); document.removeEventListener('click', closer); };
-    const closer = (e) => { if (!menu.contains(e.target) && e.target !== triggerEl) close(); };
-    setTimeout(() => document.addEventListener('click', closer), 0);
-
-    const addBtn = menu.querySelector('[data-menu-add]');
-    if (addBtn && availableChannels.length) addBtn.onclick = () => {
-      close();
-      DeskV1Kit.addToMenu(triggerEl, availableChannels.map((ch) => ({ id: ch.id, label: ch.label })),
-        (chId) => _addChannelVersion(fam, chId), { noAppendNew: true });
-    };
-    const moveBtn = menu.querySelector('[data-menu-move]');
-    if (moveBtn && fam.versions.length) moveBtn.onclick = () => {
-      close();
-      const fromVersion = fam.versions.length === 1 ? fam.versions[0] : null;
-      const pickFrom = (v) => {
-        const targets = _channels().filter((ch) => ch.id !== v.channelId);
-        DeskV1Kit.addToMenu(triggerEl, targets.map((ch) => ({ id: ch.id, label: ch.label })),
-          (chId) => _moveToChannel(fam, v, chId), { noAppendNew: true });
+    const extra = (menu, close) => {
+      const available = _channels().filter((ch) => !fam.versions.some((v) => v.channelId === ch.id));
+      menu.insertAdjacentHTML('afterbegin', `
+        <button type="button" data-menu-add ${available.length ? '' : 'disabled'}>Add a channel version ▸</button>
+        <button type="button" data-menu-move ${fam.versions.length ? '' : 'disabled'}>Move to another channel ▸</button>`);
+      menu.querySelector('[data-menu-add]').onclick = () => {
+        close();
+        DeskV1Kit.addToMenu(triggerEl, available.map((ch) => ({ id: ch.id, label: ch.label })),
+          (chId) => _addChannelVersion(fam, chId), { noAppendNew: true });
       };
-      if (fromVersion) pickFrom(fromVersion);
-      else DeskV1Kit.addToMenu(triggerEl, fam.versions.map((v) => ({ id: v.id, label: (_channel(v.channelId) || {}).label || v.id })),
-        (vId) => pickFrom(fam.versions.find((v) => v.id === vId)), { noAppendNew: true });
+      const move = menu.querySelector('[data-menu-move]');
+      if (DeskV1Store.live()) {
+        move.disabled = true;
+        move.title = 'This action is not connected yet. Nothing was sent or changed.';
+      }
+      move.onclick = () => {
+        close();
+        const pickFrom = (v) => {
+          const targets = _channels().filter((ch) => ch.id !== v.channelId);
+          DeskV1Kit.addToMenu(triggerEl, targets.map((ch) => ({ id: ch.id, label: ch.label })),
+            (chId) => _moveToChannel(fam, v, chId), { noAppendNew: true });
+        };
+        if (fam.versions.length === 1) pickFrom(fam.versions[0]);
+        else DeskV1Kit.addToMenu(triggerEl, fam.versions.map((v) => ({ id: v.id, label: (_channel(v.channelId) || {}).label || v.id })),
+          (vId) => pickFrom(fam.versions.find((v) => v.id === vId)), { noAppendNew: true });
+      };
     };
-    menu.querySelector('[data-menu-dup]').onclick = () => { close(); _duplicateFamily(fam, camp); };
-    menu.querySelector('[data-menu-skip]').onclick = () => { close(); _skipFamily(fam); };
-    menu.querySelector('[data-menu-archive]').onclick = () => { close(); _archiveFamily(fam); };
-    window.DeskV1PieceLifecycle.menu(menu, close, fam);
-    window.DeskV1ComposerDuplicate.menu(menu, close, fam, camp, triggerEl);
-    window.DeskV1CampaignDispose.menu(menu, close, fam, () => _renderList());
-    // The lifecycle adds Delete after the first placement: measure again so the
-    // taller menu flips above or scrolls instead of ending under the phone tab bar.
-    DeskV1Kit.placePopover(menu, triggerEl);
+    window.DeskV1PostActions.openMenu(triggerEl, fam, camp, { repaint: _renderList, extra });
   }
 
   function _addChannelVersion(fam, channelId) {
@@ -1235,38 +1188,6 @@
       undo: () => { version.state = prevState; version.channelId = prevChannel; const i = fam.versions.indexOf(newVersion); if (i >= 0) fam.versions.splice(i, 1); _renderList(_campaign(fam.campaignId)); },
     });
   }
-
-  function _duplicateFamily(fam, camp) {
-    const dup = {
-      id: fam.id + '-copy-' + Date.now().toString(36), campaignId: fam.campaignId, kind: fam.kind,
-      title: fam.title + ' (copy)', wordCount: fam.wordCount,
-      versions: [{ id: fam.id + '-copy-v1-' + Date.now().toString(36), channelId: null, state: 'drafting', revision: 0 }],
-    };
-    DeskV1Kit.commandBus.run({
-      label: `Duplicated “${fam.title}”`,
-      do: () => { _fx().families.push(dup); _renderList(camp); },
-      undo: () => { const arr = _fx().families; const i = arr.findIndex((f) => f.id === dup.id); if (i >= 0) arr.splice(i, 1); _renderList(camp); },
-    });
-  }
-
-  // Skip/Archive act on the whole card (every non-terminal version) — the
-  // spec's §3.2 ⋯ menu lists them at card level, not per-version (T3 already
-  // owns the per-version Skip/Archive inside review). Interpretation flagged
-  // in the final report: the doc doesn't spell out card-level semantics for
-  // a multi-version family.
-  function _disposeFamily(fam, nextState, label) {
-    const targets = fam.versions.filter((v) => !_TERMINAL_STATES.has(v.state));
-    if (!targets.length) { DeskV1Kit.toast('Nothing to change — every version already concluded.'); return; }
-    const prev = targets.map((v) => v.state);
-    DeskV1Kit.commandBus.run({
-      label: `${label} “${fam.title}”`,
-      destructive: true,
-      do: () => { targets.forEach((v) => { v.state = nextState; }); _renderList(_campaign(fam.campaignId)); },
-      undo: () => { targets.forEach((v, i) => { v.state = prev[i]; }); _renderList(_campaign(fam.campaignId)); },
-    });
-  }
-  function _skipFamily(fam) { _disposeFamily(fam, 'skipped', 'Skipped'); }
-  function _archiveFamily(fam) { _disposeFamily(fam, 'archived', 'Archived'); }
 
   // ────────────────────────────────────────────────────────────────────────
   // Posy box (§3.4, right column). Scope label follows `_st.selection`,

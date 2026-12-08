@@ -1,0 +1,50 @@
+.desk-v1-calendar-home [data-post-actions] {
+  min-inline-size: 1.6em;
+  min-block-size: 1.6em;
+  padding: 0 .18em;
+  font-weight: 750;
+}
+.dc-day .desk-v1-cal-entry:has(> [data-post-actions]) {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.dc-day .desk-v1-cal-entry > [data-post-actions] { grid-column: 3; grid-row: 2; }
+.desk-v1-post-actions-menu { z-index: 210; }
+.desk-v1-post-actions-menu button:focus-visible,
+.desk-v1-post-targets button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.dc-archived-posts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15em), 1fr));
+  gap: .55em;
+}
+.dc-archived-post {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding: .35em .45em;
+  border: 1px solid var(--dc-line);
+  border-radius: .45em;
+  background: var(--surface);
+}
+.dc-archived-post > [data-home-open-piece] {
+  padding: .35em;
+  font-weight: 700;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.dc-archived-post > .dc-card-campaign { grid-column: 1 / -1; margin: .15em .3em .25em; }
+
+@media (max-width: 960px) {
+  .desk-v1-calendar-home [data-post-actions],
+  .desk-v1-calendar-home [data-home-filter="archived"],
+  .desk-v1-calendar-home [data-home-filters],
+  .desk-v1-calendar-home [data-home-open-piece],
+  .desk-v1-calendar-home [data-home-tray-edit],
+  .desk-v1-post-actions-menu button, .desk-v1-post-targets button,
+  body:has(.desk-v1-calendar-home) .desk-v1-rules-confirm-overlay .desk-v1-rules-sheet-actions > button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}

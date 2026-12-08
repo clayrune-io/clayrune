@@ -5,6 +5,7 @@
   const dates = window.DeskV1CalendarDates;
   const { select, campaignColors, words } = window.DeskV1CalendarHomeData;
   const tray = window.DeskV1CalendarHomeTray;
+  const actions = window.DeskV1PostActions;
   const { html: postChip, bindChips } = window.DeskV1CalendarCard;
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
   const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -36,6 +37,7 @@
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
       detail: `${family.title} · ${title(campaign)}`,
       attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}"`,
+      actionsHTML: actions.button(family),
     });
   }
 
@@ -70,6 +72,9 @@
         <button type="button" class="dc-filters-toggle" data-home-filters aria-controls="dc-filter-options" aria-expanded="${state.filtersOpen}">Filters ▾</button>
       </nav>
       <div id="dc-filter-options" class="dc-filter-options" ${state.filtersOpen ? 'data-open' : ''}>
+        <nav class="dc-filter-nav" aria-label="Archived posts">
+          ${navButton('archived', 'Archived', state.filter, attentionPosts.archived.length)}
+        </nav>
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
         ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
         ${campaignChoice(null, state.excludedCampaigns, colors)}
@@ -118,6 +123,16 @@
     return `<div class="dc-days">${[...groups].map(([day, items]) => `<section class="dc-day">
       <h3 class="dc-day-heading">${day ? esc(fullDate.format(civilDate(day))) : 'Unscheduled'}</h3>
       <div class="dc-day-posts">${items.map((item) => card(item, colors)).join('')}</div></section>`).join('')}</div>`;
+  }
+
+  function archivedList(entries, colors) {
+    if (!entries.length) return '<p class="dc-attention-empty">No matching posts.</p>';
+    return `<div class="dc-archived-posts">${entries.map(({ family, campaign }) => `
+      <article class="dc-archived-post" data-home-archived-post="${esc(family.id)}" ${colorStyle(campaign, colors)}>
+        <button type="button" data-home-open-piece="${esc(family.id)}">${esc(family.title)}</button>
+        ${actions.button(family)}
+        <span class="dc-card-campaign">${esc(title(campaign))} · ${family.archivedAt ? 'Archived' : 'Skipped'}</span>
+      </article>`).join('')}</div>`;
   }
 
   function openCampaign(id) {
@@ -176,16 +191,25 @@
     });
     const openPost = (family, day) => {
       const campaign = store().campaigns.find((item) => item.id === family?.campaignId);
-      window.DeskV1Composer.open(campaign, family, { calendarHome: state, day });
+      const options = { calendarHome: state, day };
+      if (family) actions.openPiece(family, campaign, options);
+      else window.DeskV1Composer.open(campaign, null, options);
     };
     el.querySelectorAll('[data-home-new-post]').forEach((btn) => {
       btn.onclick = () => openPost(null, btn.dataset.homeNewPost);
+    });
+    el.querySelectorAll('[data-home-open-piece]').forEach((btn) => {
+      btn.onclick = () => {
+        const family = store().families.find((item) => item.id === btn.dataset.homeOpenPiece);
+        if (family) openPost(family);
+      };
     });
     bindChips(el, repaint, openPost);
     const root = el.querySelector('.desk-v1-calendar-home');
     window.DeskV1CalendarPreview.bind(root);
     window.DeskV1CalendarChipActions.decorate(el, repaint);
     tray.bind(root, state, repaint, openPost);
+    actions.bind(root, repaint);
   }
 
   function render(el, params) {
@@ -197,6 +221,7 @@
     function repaint() {
       if (!el.isConnected || (el.firstElementChild && !el.firstElementChild.matches('.desk-v1-calendar-home'))) return;
       window.DeskV1CalendarDetail.close();
+      actions.close();
       const days = dates.rangeDays(state, 0);
       const first = days[0].date, last = days.at(-1).date;
       const range = state.view === 'month' ? month.format(first) : `${fullDate.formatRange(first, last)}`;
@@ -205,17 +230,19 @@
       const model = select(workspace, dayKey(first), dayKey(last), state);
       const attention = state.filter !== 'all';
       const view = attention ? 'list' : state.view;
+      const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
+        : attention ? attentionList(model.attentionPosts[state.filter], colors) : grid(days, model, state, todayKey(), colors);
       el.innerHTML = `<div class="desk-v1-calendar desk-v1-calendar-home" data-home-view-mode="${view}" data-home-selected="${state.selectedDay}" ${state.trayCollapsed ? 'data-tray-collapsed' : ''}>
         ${rail(workspace, state, model.attentionPosts, colors)}
         <main class="dc-calendar-main" aria-label="Post calendar">
           <header class="dc-calendar-tools">
             ${attention ? '' : '<div class="dc-date-nav"><button type="button" data-home-shift="-1" aria-label="Previous range">‹</button><button type="button" data-home-shift="0">Today</button><button type="button" data-home-shift="1" aria-label="Next range">›</button></div>'}
-            <h2 data-home-range aria-live="polite">${esc(attention ? words[state.filter] : range)}</h2>
+            <h2 data-home-range aria-live="polite">${esc(state.filter === 'archived' ? 'Archived' : attention ? words[state.filter] : range)}</h2>
             <div class="dc-views" aria-label="Calendar layout">${[['week', 'Week'], ['month', 'Month'], ['list', 'List']].map(([key, label]) =>
               `<button type="button" data-home-view="${key}" aria-pressed="${key === view}">${label}</button>`).join('')}</div>
             <button type="button" class="dc-new-post" data-home-new-post="">+ New post</button>
           </header>
-          <div class="dc-board">${attention ? attentionList(model.attentionPosts[state.filter], colors) : grid(days, model, state, todayKey(), colors)}</div>
+          <div class="dc-board">${board}</div>
           <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
         </main>
         ${tray.html(workspace, state, colors)}

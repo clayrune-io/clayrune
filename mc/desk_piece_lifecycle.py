@@ -30,6 +30,15 @@ def archive(piece_id: str, restoring: bool = False) -> dict:
                         # Archiving withdrew the post; undo must not re-arm it (MC-1187 DK1).
                         desk_withdrawal.withdraw_version(version)
                 piece.pop('archive', None)
+            else:
+                versions = piece.get('versions') or []
+                # A whole post skipped via the version API has no archive snapshot.
+                # Do not restore an individually skipped destination on an active post.
+                if all(v.get('state') in pieces.SENT_STATES + ('archived', 'skipped') for v in versions):
+                    for version in versions:
+                        if version.get('state') == 'skipped':
+                            pieces._set_version_state(version, 'needs_review')
+                            version.update(approved=None, scheduled_at=None, slot_id=None)
         elif not saved:
             before = {}
             for version in piece.get('versions') or []:
