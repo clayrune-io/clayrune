@@ -2856,7 +2856,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
       ${face}
       <div class="conv-main">
         <div class="conv-top">
-          <span class="conv-name" dir="auto">${dot}${incIcon}${label}</span>
+          <span class="conv-name" dir="auto">${dot}${window.autoTriggerMarkHTML?.(c) || ''}${incIcon}${label}</span>
           <span class="conv-time">${badge || esc(c.ts_relative || '')}</span>
         </div>
         <div class="conv-bot"><span class="conv-sub">${
@@ -4525,7 +4525,7 @@ function _crossProjectPickerHTML(p) {
     const isLive = h.status === 'running';
     return `<button type="button" class="agent-rail-crossproj-row" onclick="openInSplit('${window.jsAttr(p.id)}','','${esc(h.sessionId)}',${isLive ? 'true' : 'false'},'${window.jsAttr(h.projectId)}')">
       <span class="agent-rail-crossproj-proj">${esc(pName)}</span>
-      <span class="agent-rail-crossproj-task">${label}</span>
+      <span class="agent-rail-crossproj-task">${window.autoTriggerMarkHTML?.(h) || ''}${label}</span>
     </button>`;
   }).join('');
 }
@@ -4572,8 +4572,6 @@ function newAgentTab(projectId) {
 // Also skips `synthesized` rows — those are backfilled from a transcript MC
 // never dispatched (including, before the cwd fix, every `claude -p ok` auth
 // probe), so defaulting into one resumes a session with no shared context.
-const _UNATTENDED_TRIGGERS = new Set(['schedule', 'steward', 'night-review']);
-
 function getDefaultResumeId(projectId) {
   const entries = (agentLogCache[projectId] || []).filter(e => !e.hivemind_ws_id);
   const runningSessions = getProjectSessions(projectId);
@@ -4594,7 +4592,7 @@ function getDefaultResumeId(projectId) {
       && _getProviderCaps(ident.provider).supports_session_resume
       && !runningResumeIds.has(ident.id)
       && !e.synthesized
-      && !_UNATTENDED_TRIGGERS.has(e.trigger_type);
+      && !window.skipsDefaultResume(e.trigger_type);  // auto-trigger-mark.js
   };
   for (const e of entries) {
     if (eligible(e)) {

@@ -1,0 +1,10 @@
+/* The clock in front of a chat nobody typed (static/js/auto-trigger-mark.js).
+   It sits inside the title's own text line, so a long title still ellipsizes.
+   line-height 1 keeps the emoji font from making the row taller. */
+.auto-mark {
+  display: inline-block;
+  font-size: 12px;
+  line-height: 1;
+  margin-right: 4px;
+  vertical-align: baseline;
+}

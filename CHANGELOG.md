@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - A clock marks chats nobody typed
+
+- A chat started by a schedule, the steward, the night review or a workflow now has a ⏰ in front of its title. Hover it to read which. It shows in the project window's chat list, in a person's **Channel** list and in **View another project's chat beside this**.
+- Chats you typed, and chats one agent started for another, have no clock.
+- Reload the page after updating.
+
 ## [2026-12-08] - Move an approved post to another day, and reuse a published one
 
 - You can move an approved post to any future time, on any day, and it stays approved. Drag it in **Week** or **Month**, use **Move it**, or use **Date and time**. The confirmation says **Still approved**.
