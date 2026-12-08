@@ -1,5 +1,6 @@
 /* C13a: the calendar and its rail occupy the Desk's scrolling body above the agent bar. */
 .desk-v1-shell:has(.desk-v1-calendar-home) > .desk-v1-crumb { display: none; }
+.desk-v1-body:has(> .desk-v1-calendar-home) { container: desk-calendar / inline-size; }
 /* Keep the dashboard launcher underneath the calendar window and its agent controls. */
 body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar-home) #claydo-fab { z-index: 200; }
 .desk-v1-calendar-home {
@@ -196,7 +197,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 [data-home-view-mode="list"] .dc-day-posts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14em), 1fr)); }
 [data-home-view-mode="list"] .dc-day [data-home-new-post] { align-self: start; padding-inline: .65em; }
 
-@media (max-width: 699px) {
+@container desk-calendar (max-width: 699px) {
   .desk-v1-calendar-home { display: flex; flex-direction: column; }
   .dc-rail { border-inline-end: 0; padding: .4em 0; border-block-end: 1px solid var(--dc-line); }
   .dc-filter-nav { display: flex; flex-wrap: wrap; gap: .15em; }

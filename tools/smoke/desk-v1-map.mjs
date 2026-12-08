@@ -425,6 +425,8 @@ async function runR23bRetirements(browser) {
   await page.click('[data-camp-more-btn]');
   await page.waitForSelector('.desk-v1-camp-cardmenu [data-menu-delete-draft]', { timeout: 4000 });
   await page.click('.desk-v1-camp-cardmenu [data-menu-delete-draft]');
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 6000 });
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.desk-v1-home-board-blocks, .desk-v1-home-empty', { timeout: 6000 });
   const rowGone = (await page.$(`.desk-v1-home-row[data-campaign-id="${campId}"]`)) === null;
   const inFixtures = await page.evaluate((id) => window.DeskV1Fixtures.campaigns.some((c) => c.id === id), campId);

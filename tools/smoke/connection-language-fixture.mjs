@@ -135,7 +135,13 @@ export async function newPage(browser, { srv, width, height, wizard = false }) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   if (wizard) await page.evaluate(() => window.DeskV1ConnectWizard.setEnabled(true));
-  await page.click('.desk-v1-home-connections-btn');
+  if (srv.baseline && !(await page.locator('.desk-v1-calendar-home').count())) {
+    await page.click('.desk-v1-home-connections-btn');
+  } else {
+    await page.locator('.desk-v1-calendar-home').waitFor();
+    if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+    await page.locator('[data-home-route="connections"]').click();
+  }
   await page.waitForSelector('[data-connections] [data-conn-tile]', { timeout: 6000 });
   // The coverage read and the saved approvals arrive after the first paint; wait for both to land.
   await page.waitForFunction(() => document.querySelector('[data-conn-tile][data-conn-kind="mcp"]') && document.querySelector('[data-conn-tile="ch-x-ron"] [data-conn-tile-status]').textContent !== 'Not connected', null, { timeout: 6000 });
