@@ -107,7 +107,7 @@ async function run(viewport) {
       if (path === '/api/avatars/guard') {
         return route.fulfill({ contentType: 'image/webp', body: readFileSync(resolve(root, 'assets/avatars/guard.webp')) });
       }
-      if (path === '/api/desk/projects/' + workspace.projects[0].id + '/chat') {
+      if (path === '/api/desk/projects/' + workspace.projects[0].id + '/chat/read') {
         return json({ agent: { ref: 'global:dave', name: 'Dave' }, thread: [] });
       }
       if (path.startsWith('/api/desk/')) return json({ thread: [], library: [] });

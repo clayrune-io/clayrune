@@ -41,7 +41,7 @@ async function checkWidth(width, height) {
       { id: 'dave-first', role: 'agent', agent: 'Dave', text: 'Dave’s earlier reply.', place: place('studio') },
     ]]]);
     const posts = [], picks = [], errors = [];
-    let failure;
+    let failure, refuseRead = false;
     page.on('pageerror', (error) => errors.push(error.message));
     await page.route('**/*', async (route) => {
       const request = route.request();
@@ -64,10 +64,14 @@ async function checkWidth(width, height) {
         Object.assign(project.presence, body);
         return json(project.presence);
       }
-      if (path === chatPath) {
+      if (path === chatPath || path === `${chatPath}/read`) {
         const selected = agent();
         const thread = threads.get(selected.ref);
-        if (request.method() === 'GET') return json({ agent: selected, thread });
+        if (path.endsWith('/read')) {
+          assert.equal(request.method(), 'POST');
+          if (refuseRead) return json({ error: 'human_only', message: 'Agent and unattended callers are refused.' }, 403);
+          return json({ agent: selected, thread });
+        }
         const body = request.postDataJSON();
         posts.push(body);
         assert.equal(body.agent_ref, selected.ref);
@@ -223,6 +227,18 @@ async function checkWidth(width, height) {
       await reply(expected.surface, 'Dave');
       assert.deepEqual(posts.at(-1).place, expected);
     }
+
+    refuseRead = true;
+    await nav('home');
+    await row.locator('[data-bar-project]').selectOption('engulfing_scanner');
+    await row.locator('[data-bar-project]').selectOption('clayrune');
+    const sentence = 'This conversation can only be opened from the Clayrune dashboard.';
+    await status.filter({ hasText: sentence }).waitFor();
+    assert.equal(await status.textContent(), sentence);
+    assert.doesNotMatch(await row.innerText(), /human_only/);
+    refuseRead = false;
+    await row.locator('[data-bar-read]').click();
+    await latest.filter({ hasText: 'Reply from Dave on connections.' }).waitFor();
 
     const fontBefore = await input.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
     await page.evaluate(() => window.applyModalZoom(document.querySelector('[data-modal-id="__desk"]'), 19));

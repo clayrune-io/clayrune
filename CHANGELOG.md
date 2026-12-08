@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - The Desk agent conversation loads in the phone app
+
+- The conversation showed "could not be loaded" with `human_only` in the Android app. The page now reads it with a POST; agents and unattended runs are still refused. Restart the server after updating.
+
 ## [2026-12-07] - Desk post data supports an optional campaign (C10)
 
 - The Desk API can save a post directly to a project. It can be dated and sent to review. Publishing it requires a campaign until the per-post review queue is available.

@@ -60,8 +60,8 @@ async function withDesk(width, height, body) {
       if (path === '/api/characters') return json([{ scope: 'global', name: 'claydo', agent_name: 'Claydo', avatar: 'fig:claydo' }]);
       if (path === '/api/projects') return json(workspace.projects.map((row) => ({ ...row, status: 'active', activity_log: [], backlog: [] })));
       if (path === '/api/desk/workspace') return json(workspace);
-      if (/^\/api\/desk\/projects\/[^/]+\/chat$/.test(path)) {
-        if (method === 'GET') return json({ agent, thread });
+      if (/^\/api\/desk\/projects\/[^/]+\/chat(\/read)?$/.test(path)) {
+        if (path.endsWith('/read')) return json({ agent, thread });
         const question = req.postDataJSON();
         questions.push(question);
         assert.equal(question.place.piece_id, post.id);

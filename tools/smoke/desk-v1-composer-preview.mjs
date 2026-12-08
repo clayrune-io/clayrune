@@ -44,6 +44,7 @@ async function boot(browser, width, live = true) {
     if (path.startsWith('/api/desk/engagement/coverage/')) return json({ coverage: [] });
     if (path === '/api/desk/services') return json([]);
     if (path === '/api/desk/connect/services') return json({ services: [] });
+    if (path.endsWith('/chat/read')) return route.abort();   // the agent bar's read, a POST that writes nothing
     if (path.startsWith('/api/desk/') && method !== 'GET') {
       const body = req.postDataJSON();
       writes.push({ method, path, body });
