@@ -20,7 +20,10 @@
     const used = new Set();
     let extra = 0;
     // Assign across the whole workspace so changing filters or views keeps the colours.
-    for (const id of campaigns.map((campaign) => campaign.id).sort()) {
+    // Labels made by the New campaign sheet (they carry their own colour) go
+    // last, so adding one never shifts the derived colour of an older campaign.
+    const rank = (id) => Number(id.startsWith('camp-label-'));
+    for (const id of campaigns.map((campaign) => campaign.id).sort().sort((a, b) => rank(a) - rank(b))) {
       let hash = 0;
       for (const letter of id) hash = (Math.imul(hash, 31) + letter.codePointAt(0)) >>> 0;
       const preferred = hash % palette.length;
@@ -35,6 +38,12 @@
         extra += 1;
       }
       colors.set(id, color);
+    }
+    // A picked colour wins. Its derived one stays reserved above, so picking
+    // for one campaign does not repaint another.
+    for (const campaign of campaigns) {
+      const picked = window.DeskV1CampaignPalette.hex(campaign.color);
+      if (picked) colors.set(campaign.id, picked);
     }
     return colors;
   }

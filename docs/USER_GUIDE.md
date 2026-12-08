@@ -1989,9 +1989,31 @@ an unsaved post. Changing its project clears an incompatible campaign.
 keep the post or **Submit for review** to mark its selected account versions for
 review. Add a campaign before scheduling for release or publishing. For a saved
 post, the campaign choices come from its project. Use **Save draft** to apply a
-campaign change and withdraw any approvals. **New campaign** in the rail opens campaign
-setup. The rail also links to **Studio**, **Connections**, **Engagement**, and
-the **Campaign table**.
+campaign change and withdraw any approvals. The rail also links to **Studio**,
+**Connections**, **Engagement**, and the **Campaign table**.
+
+### New campaign: a label for your posts
+
+Choose **+ New campaign** in the rail (under **Filters** on a phone). Fill in
+**Name**, pick a **Colour** (the next unused one is already selected), add
+**Starts** and **Ends** if you want them, check **Project**, then choose
+**Create campaign**. You stay on the calendar with the new campaign ticked, and
+you can pick it in a post's **Campaign** field straight away. **Cancel**, Escape
+or Back closes the sheet and creates nothing.
+
+Creating a campaign approves and schedules nothing. To release its posts, open
+it from the rail arrow, set its brief, goal, accounts and limits, and start it
+with your passcode. Until then a post that carries the label can be saved and
+sent to review but not approved. **Starts** is for your information. **Ends**
+becomes the campaign's end date, so once the campaign is running no post is
+released after that day.
+
+To change a colour, open the campaign and select the colour dot beside its name.
+The ticks, post cards and slots follow at once. A campaign you have not picked a
+colour for keeps the one it had.
+
+**+ New campaign** on the **Campaign table** and on a project page opens the
+same sheet.
 
 ### Desk pop-up windows
 
@@ -2008,8 +2030,8 @@ you can swipe sideways through the campaign steps when the labels need more room
 
 This applies to the expanded story editor, Add a piece, the composer's Add
 media picker, the file explorer, the library picker and its video and image
-viewers, the large post preview, and campaign approval and confirmation
-sheets. On screens up to 960px wide, the windows fill the screen and approval
+viewers, the large post preview, the New campaign sheet, and campaign approval
+and confirmation sheets. On screens up to 960px wide, the windows fill the screen and approval
 and confirmation sheets dock to the bottom. Pinch the title bar to change text
 zoom. The library image viewer also has separate controls for zooming the
 picture.
