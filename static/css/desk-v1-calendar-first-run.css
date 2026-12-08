@@ -1,0 +1,22 @@
+.dc-first-run {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5em .9em;
+  padding: .65em .8em;
+  border: 1px solid color-mix(in srgb, var(--green-text) 25%, var(--dc-line));
+  border-radius: .65em;
+  background: color-mix(in srgb, var(--green-text) 10%, var(--surface));
+}
+.dc-first-run p { flex: 1 1 12em; margin: 0; }
+.dc-first-run button {
+  min-height: 2.45em;
+  padding: .35em .75em;
+  color: var(--surface);
+  background: var(--text);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.dc-first-run button:hover { opacity: .87; }
+.desk-v1-agent-bar [data-bar-first-guidance] { margin: 0; color: var(--text-dim); }

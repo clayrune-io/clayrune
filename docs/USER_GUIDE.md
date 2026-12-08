@@ -1919,6 +1919,14 @@ an old saved `desk_v1: false` is ignored.
 
 ### Calendar Home
 
+When you first open an empty Desk, choose **+ Connect** above the calendar.
+Complete **Add service** and choose **Done**. When the account is available
+for posting, the Desk returns to the calendar with the account ticked.
+Choose **+ New post** in the same spot to open today's composer. **Campaign**
+is optional. The Desk agent describes the same next step. The prompt goes
+away once you have a post or a held time. On a phone, Back from Connections
+returns to the calendar.
+
 The Desk opens on a calendar of dated posts, including posts without a campaign. Choose
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the
 date range. A post with several account versions on the same day gets one card.
@@ -2006,11 +2014,11 @@ add a compatible account from the campaign. On desktop, click the tray heading
 to collapse it to a count strip. The browser remembers that choice. On a phone,
 tap the **Unscheduled** chip to open the sheet above the Desk agent bar.
 
-Choose **New post** above the calendar or on a day to open the composer. A day
-button fills **When** with that date at noon in the calendar's time zone. The
-header button starts without a date. To keep a draft date, pick at least one
-connected account. Accounts, Text, Media, Campaign, and When are in the same
-editor. The save and review buttons stay within reach on a phone.
+Above the calendar, choose **New post** and then **Post** to open the composer
+without a date. On a day, choose **Add** and then **New post** to fill **When**
+with that date at noon in the calendar's time zone. To keep a draft date, pick
+at least one connected account. Accounts, Text, Media, Campaign, and When are
+in the same editor. The save and review buttons stay within reach on a phone.
 
 **For** shows the project that owns the draft. The composer uses the campaign's
 project, the agent bar's selected project, or the last project you saved a new
@@ -2487,7 +2495,7 @@ Destination versions and their review controls remain below the editor.
 With no versions yet, the **Versions** section reads **No destinations yet**;
 choose **View campaign channels ›** to open this piece's campaign in **Channels**
 to see its allowed accounts. Open a post in the composer to select its destinations.
-If the piece has no campaign, **Choose a campaign ›** returns to Calendar Home.
+For a standalone piece, **Back to calendar ›** returns to Calendar Home.
 Articles continue to use
 **Edit article**. Restore an archived piece before editing it. In demo
 mode, **Saved in demo only** means the change stays in the demo data.

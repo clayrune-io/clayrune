@@ -9,10 +9,10 @@
  *
  *   1. SAME FRAME      sidebar click -> (same JS turn) the home frame is in the DOM:
  *                      calendar headings, placeholder days, the rail's Engagement
- *                      and Studio buttons; New campaign is held back; the words
+ *                      and Studio buttons; no campaign step; the words
  *                      "Loading your workspace" are still there.
  *   2. FILLS IN        the workspace answers -> the placeholders go, the project
- *                      shows, New campaign is enabled.
+ *                      shows alongside the calendar controls.
  *   3. ONE FAILURE     the engagement read never answers -> it does not hold the board.
  *   4. ERROR + RETRY   the workspace read fails -> the error sits INSIDE the home
  *                      frame (headings still there) with Try again; Try again
@@ -93,13 +93,11 @@ async function clickAndLook(page) {
     document.querySelector('.sidebar-item[data-nav="social"]').click();
     const body = document.getElementById('desk-v1-body');
     const crumbBtns = [...document.querySelectorAll('.desk-v1-loading-nav button')];
-    const newBtn = crumbBtns.find((b) => /New campaign/.test(b.textContent));
     return {
       shell: !!document.querySelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell'),
       text: body ? body.innerText : '',
       rows: body ? body.querySelectorAll('.desk-v1-loading-day').length : 0,
       crumbBtns: crumbBtns.map((b) => b.textContent.trim()),
-      newDisabled: newBtn ? newBtn.disabled : null,
     };
   });
 }
@@ -123,17 +121,18 @@ try {
     /Loading your workspace/.test(first.text) ? ok('the loading words are still there') : fail('loading words missing');
     (first.crumbBtns.some((t) => /Engagement/.test(t)) && first.crumbBtns.some((t) => /Studio/.test(t)))
       ? ok('rail navigation (Studio, Connections, Engagement) is painted at the click') : fail('rail buttons at the click: ' + first.crumbBtns.join('|'));
-    first.newDisabled === true ? ok('New campaign is held back while the workspace is loading') : fail('New campaign not disabled while loading: ' + first.newDisabled);
+    !first.crumbBtns.some((btn) => /New campaign/.test(btn))
+      ? ok('loading offers calendar navigation without a campaign action') : fail('loading still offers a campaign action');
 
     release();
     await settle(page, () => /First open draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
-    ok('the workspace answers -> the campaign shows (the engagement read is still hung)');
+    ok('the workspace answers -> posts show (the engagement read is still hung)');
     const after = await page.evaluate(() => {
-      const b = document.querySelector('[data-home-new-campaign]');
+      const b = document.querySelector('.dc-new-post');
       return { loading: !!document.querySelector('.desk-v1-loading-board'), newDisabled: b ? b.disabled : null };
     });
     !after.loading ? ok('placeholders are gone once the data is in') : fail('placeholders still painted after the load');
-    after.newDisabled === false ? ok('New campaign is enabled once the data is in') : fail('New campaign still disabled: ' + after.newDisabled);
+    after.newDisabled === false ? ok('New post is enabled once the data is in') : fail('New post still disabled: ' + after.newDisabled);
     pageErrors.length ? fail('page errors: ' + pageErrors.join(' | ')) : ok('zero page errors');
     await ctx.close();
   }

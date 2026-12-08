@@ -18,7 +18,6 @@
     return `<div class="desk-v1-loading-home">
       <aside class="desk-v1-loading-nav" aria-label="Desk calendar">
         <strong>Calendar</strong>
-        <button type="button" disabled>+ New campaign</button>
         ${LINKS.map(([route, text]) => `<button type="button" data-loading-route="${route}" ${canNavigate ? '' : 'disabled'}>${text}</button>`).join('')}
       </aside>
       <div class="desk-v1-loading-board" data-store-gate="${gate.kind}" ${failed ? 'role="alert"' : 'role="status" aria-busy="true"'}>

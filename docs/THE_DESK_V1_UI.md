@@ -129,6 +129,14 @@ removing media withdraws the approval of affected post versions.
 Unscheduled. A standalone post is released by its own approval, with the
 account checks and no campaign limits or cadence.
 
+On an empty calendar, **+ Connect** opens Add service in Connections. **Done**
+refreshes the account list and returns to the calendar when a posting account
+is available. The account is ticked and the next action is **+ New post**, which
+opens today's composer with **No campaign** selected. On a phone, Back from
+Connections also returns to the calendar. The agent bar repeats the next step
+as plain guidance. Both prompts go away when the workspace has a post or a
+held time, regardless of the date range and account filters.
+
 **To review** (`desk-v1-review-queue.js`) is one card per version in
 `needs_review`: account, time, campaign or **No campaign**, the text, its
 attachments, **Review** and **Approve**. Text past three lines is clamped, and
