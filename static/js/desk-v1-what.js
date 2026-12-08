@@ -1,32 +1,4 @@
-// Desk v1 (MC-977) — R2-7: the ④ Posts stop of the campaign map
-// (docs/THE_DESK_V1_IA_REVISION_2.md §8 row R2-7, §11.4 item 5, §11.6 Q1;
-// frames 5a/5b/5c, 15, 15a, 16a, 16b). Window-bridged module, no `import`
-// (ground rule 1). `desk-v1-campaign.js`'s `deskV1FillCampaignTabBody` calls
-// `deskV1FillWhat(el, params, camp)` for panel 'what'.
-//
-//   filters  All · Needs review · Scheduled · Blocked
-//   rows     media cards (desk-v1-what-cards.js): preview · kind · title ·
-//            `on N channels` · per-version status · `＋ Add media`
-//   tray     Add a piece (the content types): Post · Article · Video · Image, dragged
-//            (or focus + Enter) into the campaign
-//
-// Each drop is its OWN piece — several of one kind are allowed — and opens a
-// centered add dialog (kind + editable title + source choices). The dialog is
-// source-first (§8): its per-type registry lives in desk-v1-what-add-modal.js,
-// none preselected, and no file picker
-// exists in the DOM until the Upload source is chosen. The chosen source shows
-// as a chip + `Change source`. Upload's body is built here (drop zone,
-// `Browse this computer`, Material library folders); Record / Capture /
-// Create / Generate / Online and the article writer are R2-8's and live in
-// desk-v1-studio.js (`window.DeskV1Studio`), which this file calls. If that
-// module is absent a source falls back to a labelled placeholder so nothing
-// pretends to work.
-//
-// Every mutation is a command with an inverse (§10), run through
-// `DeskV1Store.write`: desk_v1_live ON also calls the piece routes (R1-W S4:
-// M14 create, M15 patch/pick-an-article, M16 delete, M21 attach/upload, M22
-// materials); OFF is demo mode, local only, no request. The piece shape is read
-// through `DeskV1Kit.piece*` so What and Where agree on `on N channels`.
+// Campaign planning intake and the shared piece media actions.
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -34,7 +6,7 @@
   function _campaign(id) { return (_fx().campaigns || []).find((c) => c.id === id) || null; }
   function _channel(id) { return (_fx().channels || []).find((c) => c.id === id) || null; }
   function _familiesFor(campaignId) { return (_fx().families || []).filter((f) => f.campaignId === campaignId); }
-  function _bridge() { return window.deskV1CampaignWhatBridge || {}; }
+  const openPiece = (family, campaign) => window.DeskV1PostActions.openPiece(family, campaign);
 
   // ── R1-W S4: the live routes ─────────────────────────────────────────────
   function _isLive() { return window.DeskV1Store.live(); }
@@ -83,26 +55,10 @@
   function _uid() { return Date.now().toString(36) + (++_seq).toString(36); }
 
   // ── vocabulary ───────────────────────────────────────────────────────────
-  const FILTERS = [
-    { id: 'all', label: 'All' },
-    { id: 'archived', label: 'Archived' },
-    { id: 'needs_review', label: 'Needs review' },
-    { id: 'scheduled', label: 'Scheduled' },
-    { id: 'blocked', label: 'Blocked' },
-  ];
-  const _SCHEDULED = new Set(['scheduled', 'approved', 'sending', 'submitted']);
-  const FILTER_PRED = {
-    all: () => true,
-    archived: (f) => !!f.archivedAt,
-    needs_review: (f) => (f.versions || []).some((v) => v.state === 'needs_review'),
-    scheduled: (f) => (f.versions || []).some((v) => _SCHEDULED.has(v.state)),
-    blocked: (f) => (f.versions || []).some((v) => v.state === 'blocked'),
-  };
-
   // The tray. No YouTube tile (Ron 2026-10-29): YouTube is a destination, not a
   // content type. Make a Video here, then add YouTube as a channel on Where.
   const TYPES = [
-    { id: 'post', kind: 'post', label: 'Post', glyph: '💬' },
+    { id: 'post', kind: 'post', label: 'Reuse an existing post', glyph: '💬' },
     { id: 'article', kind: 'article', label: 'Article', glyph: '📄' },
     { id: 'video', kind: 'video', label: 'Video', glyph: '🎬' },
     { id: 'image', kind: 'image', label: 'Image', glyph: '🖼' },
@@ -121,7 +77,7 @@
   // ── state — one What mount per campaign; survives its own repaints ───────
   const _states = {};
   function _state(campaignId) {
-    if (!_states[campaignId]) _states[campaignId] = { campaignId, filter: 'all', creates: [], writer: null, el: null };
+    if (!_states[campaignId]) _states[campaignId] = { campaignId, creates: [], writer: null, el: null };
     return _states[campaignId];
   }
   let _cur = null; // the state of the mount currently on screen
@@ -139,13 +95,12 @@
   }
 
   function _addCreate(camp, type) {
-    if (type.kind === 'post') return window.DeskV1Composer.open(camp);
     const st = _state(camp.id);
     const fam = {
       id: 'fam-new-' + _uid(), campaignId: camp.id, kind: type.kind, title: '', assets: [], versions: [],
     };
     if (!_isLive()) fam.title = fam.defaultTitle = _serialTitle(camp, type.kind);
-    const card = { id: 'create-' + _uid(), familyId: fam.id, typeId: type.id, source: null, existingPick: null };
+    const card = { id: 'create-' + _uid(), familyId: fam.id, typeId: type.id, source: type.kind === 'post' ? 'reuse' : null, existingPick: null };
     DeskV1Store.write({
       label: `Added ${/^[aeiou]/i.test(type.label) ? 'an' : 'a'} ${type.label.toLowerCase()} piece`,
       apply: () => { _fx().families.push(fam); st.creates.unshift(card); _repaint(`[data-what-create="${card.id}"] [data-what-title]`); },
@@ -327,64 +282,6 @@
   }
 
   // ── view ─────────────────────────────────────────────────────────────────
-  function _fmtTime(iso) {
-    try {
-      const cfg = (typeof _globalConfig !== 'undefined' && _globalConfig) || {};
-      const parts = new Intl.DateTimeFormat('en-US', { timeZone: cfg.user_timezone || undefined, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(iso));
-      const get = (t) => (parts.find((p) => p.type === t) || {}).value || '';
-      return `${get('weekday')} ${get('hour')}:${get('minute')}`;
-    } catch (e) { return ''; }
-  }
-
-  // The short handle a status chip uses to name the account a version is on
-  // (frame 5a: `✓ 𝕏 published · ⚠ LinkedIn in review · ○ blog planned`).
-  const CHANNEL_SHORT = { x: '𝕏', linkedin: 'LinkedIn' };
-  function _channelShort(ch) {
-    if (!ch) return '';
-    return CHANNEL_SHORT[ch.platform] || String(ch.identity || ch.platform || '').replace(/^Clayrune\s+/i, '').toLowerCase();
-  }
-
-  // Per-version status summary, right-aligned on the row. A video still
-  // rendering says so (frame 5a: `⟳ rendering`) instead of listing versions.
-  function _statusHTML(fam) {
-    if (fam.archivedAt) return '<span class="desk-v1-what-status-item" data-state="archived">Archived</span>';
-    if (fam.render && fam.render.status === 'rendering') {
-      const n = fam.render.progress != null ? Number(fam.render.progress) : 0;
-      return `<span class="desk-v1-what-status-item" data-state="sending"><span class="desk-v1-state-glyph" aria-hidden="true">⟳</span> Rendering ${esc(n)}%</span>` +
-        `<span class="desk-v1-what-progress" role="progressbar" aria-label="Rendering ${esc(fam.title)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${esc(n)}"><span style="width:${esc(n)}%"></span></span>`;
-    }
-    // An article saved from the writer is handed to review as a whole, even
-    // before Where has placed it on an account.
-    if (fam.draft && fam.draft.status === 'in_review') {
-      const { glyph } = DeskV1Kit.stateLabel('needs_review');
-      return `<span class="desk-v1-what-status-item" data-state="needs_review"><span class="desk-v1-state-glyph" aria-hidden="true">${esc(glyph)}</span> in review</span>`;
-    }
-    const live = DeskV1Kit.pieceVersions(fam);
-    if (!live.length) return '<span class="desk-v1-what-status-item desk-v1-what-status-none">no versions yet</span>';
-    const multi = live.length > 1;
-    return live.map((v) => {
-      const { glyph, word } = DeskV1Kit.stateLabel(v.state);
-      const ch = multi ? _channelShort(_channel(v.channelId)) : '';
-      const when = _SCHEDULED.has(v.state) && v.publishAt ? ` ${esc(_fmtTime(v.publishAt))}` : '';
-      const w = String(word).toLowerCase().replace(/^verified /, '');
-      return `<span class="desk-v1-what-status-item" data-state="${esc(v.state)}" data-version-id="${esc(v.id)}">` +
-        `<span class="desk-v1-state-glyph" aria-hidden="true">${esc(glyph)}</span>${ch ? ` ${esc(ch)}` : ''} ${esc(w)}${when}</span>`;
-    }).join('');
-  }
-
-  // The card itself is desk-v1-what-cards.js's; this hands it the words and the
-  // status it must show. Every behaviour stays here (wired in _wire).
-  function _rowHTML(fam) {
-    const copy = (_fx().contentPreview || {})[fam.id] || String(fam.body || '').trim();
-    return window.DeskV1WhatCards.cardHTML(fam, DeskV1Kit.pieceAssets(fam), {
-      kindWord: DeskV1Kit.pieceKindWord(fam.kind), channelsText: DeskV1Kit.pieceChannelsText(fam),
-      statusHTML: _statusHTML(fam), copy,
-    });
-  }
-
-  // Live, a library tile is one FILE (a piece is given a file, not a folder), so a
-  // folder's files are listed flat, the folder name standing where the file count
-  // does in demo. A video has no thumbnail URL (/api/serve-image serves images).
   function _libTilesHTML(kind) {
     const lib = (_fx().materialLibrary || {})[kind === 'video' ? 'video' : 'image'] || [];
     if (!_isLive()) {
@@ -439,8 +336,8 @@
       bodyHTML = window.DeskV1WhatAddModal.choicesHTML(kind);
     } else if (srcList) {
       const src = srcList.find((s) => s.id === card.source);
-      const chip = `<div class="desk-v1-what-chiprow"><span class="desk-v1-what-chip" data-what-chip>${esc(src ? src.label : card.source)}</span>` +
-        `<button type="button" class="desk-v1-what-change" data-what-change-source>Change source</button></div>`;
+      const changeSource = kind === 'post' ? '' : '<button type="button" class="desk-v1-what-change" data-what-change-source>Change source</button>';
+      const chip = `<div class="desk-v1-what-chiprow"><span class="desk-v1-what-chip" data-what-chip>${esc(src ? src.label : card.source)}</span>${changeSource}</div>`;
       let inner;
       if (card.source === 'upload' || card.source === 'library') inner = _uploadBodyHTML(kind);
       else if (card.source === 'import') inner = window.DeskV1WhatArticleImport.html();
@@ -467,16 +364,14 @@
   }
 
   function _trayHTML() {
-    return `<div class="desk-v1-what-tray" data-what-tray>
-      ${window.DeskV1WhatCards.trayHeadHTML()}
+    return `<details class="desk-v1-what-tray" data-what-tray>
+      <summary>+ Add</summary>
       <div class="desk-v1-what-tray-row">${TYPES.map((t) => `
-        <div class="desk-v1-what-type" role="button" tabindex="0" data-what-type="${esc(t.id)}"
-             aria-label="${esc(`${t.label}. Press Enter to add a ${t.label.toLowerCase()} to this campaign`)}">
+        <div class="desk-v1-what-type" role="button" tabindex="0" data-what-type="${esc(t.id)}">
           <span class="desk-v1-what-type-glyph" aria-hidden="true">${esc(t.glyph)}</span>
           <span class="desk-v1-what-type-name">${esc(t.label)}</span>
-          ${t.preview ? '<span class="desk-v1-where-preview" data-preview>Preview</span>' : ''}
         </div>`).join('')}</div>
-    </div>`;
+    </details>`;
   }
 
   // The article writer (frame 12) takes the list's place inside the campaign
@@ -510,27 +405,11 @@
     const st = _state(camp.id);
     if (st.writer && _paintWriter(el, camp, st)) { window.DeskV1WhatAddModal.hide(); return; }
     const all = _familiesFor(camp.id);
-    const openIds = new Set(st.creates.map((c) => c.familyId));
-    const pred = FILTER_PRED[st.filter] || FILTER_PRED.all;
-    const rows = all.filter((f) => !openIds.has(f.id) && (st.filter === 'archived' ? !!f.archivedAt : !f.archivedAt) && pred(f));
-    const creates = st.creates.map((c) => ({ c, f: all.find((f) => f.id === c.familyId) })).filter((x) => x.f);
-    const banner = st.filter !== 'archived' && typeof _bridge().suggestedBannerHTML === 'function' ? _bridge().suggestedBannerHTML(camp) : '';
-    const total = all.filter((f) => !f.archivedAt).length;
-    const none = !all.length && !creates.length;
-    el.innerHTML = `<div class="desk-v1-what" data-what>
-      <div class="desk-v1-what-panel" data-what-list id="desk-v1-camp-listarea">
-        ${window.DeskV1WhatCards.headerHTML(total, rows.length + creates.length, st.filter !== 'all')}
-        <div class="desk-v1-what-filters" role="group" aria-label="Filter pieces">${FILTERS.map((f) =>
-          `<button type="button" class="desk-v1-what-filter" data-what-filter="${f.id}" aria-pressed="${st.filter === f.id}">${esc(f.label)}</button>`).join('')}</div>
-        ${banner}
-        <div class="desk-v1-what-rows" data-what-rows>${rows.map(_rowHTML).join('') ||
-          (none ? window.DeskV1WhatCards.emptyHTML()
-            : `<div class="desk-v1-camp-empty">${all.length && st.filter !== 'all' ? 'Nothing matches this filter.' : ''}</div>`)}</div>
-      </div>
-      ${_trayHTML()}
-    </div>`;
-    _wire(el, camp, st);
-    const active = creates[0];
+    const active = st.creates.map((c) => ({ c, f: all.find((f) => f.id === c.familyId) })).find((x) => x.f);
+    const open = el.querySelector('[data-what-tray]')?.open;
+    el.innerHTML = `<div class="desk-v1-what" data-what data-what-list>${_trayHTML()}</div>`;
+    el.querySelector('[data-what-tray]').open = !!open;
+    _wire(el, camp);
     if (active) {
       const modal = window.DeskV1WhatAddModal.render(active.f.kind, _createHTML(active.c, active.f, camp), () => { _closeCreate(camp, active.c); _repaint(); }, el);
       _wireCreates(modal, camp, st);
@@ -546,33 +425,7 @@
     _attachAsset(camp, fam, { id: 'asset-' + _uid(), kind: kind === 'video' ? 'video' : 'image', title: file.name || 'Upload', src }, card, file);
   }
 
-  function _wire(el, camp, st) {
-    el.querySelectorAll('[data-what-filter]').forEach((b) => b.onclick = () => { st.filter = b.dataset.whatFilter; _repaint(`[data-what-filter="${st.filter}"]`); });
-
-    const acceptBtn = el.querySelector('[data-suggested-accept-all]');
-    if (acceptBtn && typeof _bridge().acceptSuggested === 'function') acceptBtn.onclick = () => _bridge().acceptSuggested(camp);
-    DeskV1Kit.bindBecauseChips(el, camp.projectId);
-
-    // rows
-    el.querySelectorAll('[data-what-row]').forEach((rowEl) => {
-      const fam = _familiesFor(camp.id).find((f) => f.id === rowEl.dataset.familyId);
-      if (!fam) return;
-      const primary = rowEl.querySelector('[data-primary-action]');
-      if (primary && typeof _bridge().runPrimary === 'function') primary.onclick = (e) => { e.stopPropagation(); window.DeskV1SuggestionPieces.act(fam, () => _bridge().runPrimary(fam, camp)); };
-      const more = rowEl.querySelector('[data-more-btn]');
-      if (more && typeof _bridge().openCardMenu === 'function') more.onclick = (e) => { e.stopPropagation(); const trigger = e.currentTarget; window.DeskV1SuggestionPieces.act(fam, () => _bridge().openCardMenu(trigger, fam, camp)); };
-      window.DeskV1PieceMedia.wire(rowEl, fam, () => _repaint());
-      const lead = rowEl.querySelector('[data-wc-open]');
-      if (lead) lead.onclick = (e) => {
-        e.stopPropagation();
-        const tile = rowEl.querySelector(`[data-pmed-open="${CSS.escape(lead.dataset.wcOpen)}"]`);
-        if (tile) tile.click();
-      };
-      const add = rowEl.querySelector('[data-add-media]');
-      if (add) add.onclick = (e) => { e.stopPropagation(); openAddMedia(add, fam, () => _repaint()); };
-      rowEl.addEventListener('click', () => { if (typeof _bridge().setSelection === 'function') _bridge().setSelection('card', fam.id, fam.title); });
-    });
-
+  function _wire(el, camp) {
     // tray
     el.querySelectorAll('[data-what-type]').forEach((node) => {
       const type = TYPES.find((t) => t.id === node.dataset.whatType);
@@ -600,7 +453,7 @@
         card.source = b.dataset.whatSource;
         // Write new opens the article writer, Create new the storyboard: each
         // is a page of its own, not a body inside the card.
-        if (card.source === 'write' && fam.kind === 'post') { _closeCreate(camp, card); _repaint(); _bridge().runPrimary(fam, camp); return; }
+        if (card.source === 'write' && fam.kind === 'post') { _closeCreate(camp, card); _repaint(); openPiece(fam, camp); return; }
         if (card.source === 'write' && window.DeskV1Studio) { _closeCreate(camp, card); st.writer = { familyId: fam.id, tab: 0 }; _repaint(); return; }
         if (card.source === 'create' && typeof window.deskV1Nav === 'function') { _openStoryboard(camp, fam); return; }
         if (_isLive() && ['upload', 'library', 'browse'].includes(card.source)) {
@@ -609,7 +462,11 @@
         }
         _repaint('[data-what-change-source]');
       });
-      const done = () => { _closeCreate(camp, card); _repaint(); };
+      const done = () => {
+        _closeCreate(camp, card);
+        _repaint();
+        if (card.source === 'reuse') openPiece(fam, camp);
+      };
       if (card.source === 'import') window.DeskV1WhatArticleImport.wire(cardEl, { fam, camp }, done);
       if (card.source === 'reuse') window.DeskV1WhatPostReuse.wire(cardEl, { fam, camp }, done);
       if (window.DeskV1Studio) {
@@ -619,10 +476,10 @@
           openStoryboard: () => _openStoryboard(camp, fam),
         });
       }
-      const change = cardEl.querySelector('[data-what-change-source]');
+      const change = fam.kind === 'post' ? null : cardEl.querySelector('[data-what-change-source]');
       if (change) change.onclick = () => { card.source = null; _repaint(`[data-what-create="${card.id}"] [data-what-source]`); };
       const open = cardEl.querySelector('[data-what-open]');
-      if (open) open.onclick = () => { _closeCreate(camp, card); _repaint(); if (typeof _bridge().runPrimary === 'function') _bridge().runPrimary(fam, camp); };
+      if (open) open.onclick = () => { _closeCreate(camp, card); _repaint(); openPiece(fam, camp); };
 
       // Upload body
       const file = cardEl.querySelector('[data-what-file]');
@@ -792,7 +649,7 @@
     _cur = st;
     _paint(el, camp);
   }
-  // Repaint the mounted What body (campaign.js's card-menu commands call this).
+  // Repaint the planning intake after an editor or media change.
   function deskV1RepaintWhat() { _repaint(); }
 
   window.deskV1WhatEditArticle = (fam) => {

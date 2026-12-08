@@ -3,7 +3,7 @@
   const key = 'desk-window:agent-chat';
   const actions = [
     '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-act-primary]',
-    '[data-approve-bounds]', '[data-writer-save]', '[data-what-type="post"]',
+    '[data-approve-bounds]', '[data-writer-save]', '[data-campaign-only]',
     '.desk-v1-popup-content :is(.btn-add, button[type="submit"])',
     '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]',
   ].join(', ');

@@ -23,13 +23,16 @@
     if (![family.body, ...versions.map((version) => version.body)].some(hasText)) missing.push('text');
     if (!assets.length) missing.push('media');
     const states = versions.map((version) => status({ version, when: null }, campaign, channels.get(version.channelId)));
-    const state = priority.find((key) => states.includes(key)) || 'draft';
-    return `<article class="dc-tray-card" data-home-tray-post="${esc(family.id)}">
+    const state = priority.find((key) => states.includes(key)) || (family.draft?.status === 'in_review' ? 'review' : 'draft');
+    const rendering = family.render?.status === 'rendering';
+    const progress = Math.max(0, Math.min(100, Number(family.render?.progress) || 0));
+    return `<article class="dc-tray-card" data-home-tray-post="${esc(family.id)}" data-cal-preview-family="${esc(family.id)}">
       ${image ? `<img class="dc-tray-thumb" src="${esc(image.src)}" alt="" draggable="false" loading="lazy">`
         : `<span class="dc-tray-thumb" aria-hidden="true">${kind}</span>`}
       <div class="dc-tray-copy">
         <button type="button" class="dc-tray-edit" data-home-tray-edit="${esc(family.id)}">${esc(family.title)}</button>
-        <span class="dc-tray-meta">${kind} · ${words[state]}</span>
+        <span class="dc-tray-meta">${kind} · ${rendering ? `Rendering ${progress}%` : words[state]}</span>
+        ${rendering ? `<progress value="${progress}" max="100" aria-label="Rendering ${esc(family.title)}"></progress>` : ''}
         <span class="dc-tray-missing">Missing: ${missing.join(', ')}</span>
         ${versions.length ? `<span class="dc-tray-meta">Undated accounts: ${esc([...new Set(versions.map((version) => {
           const account = channels.get(version.channelId);
@@ -37,6 +40,7 @@
         }))].join(', '))}</span>` : ''}
       </div>
       <div class="dc-tray-actions">
+        ${window.DeskV1CalendarPreview.button(family.title)}
         ${campaign ? `<button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>` : ''}
         ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign?.id, pieceId: family.id,
           projectId: family.projectId || campaign?.projectId, title: family.title, compact: true })}

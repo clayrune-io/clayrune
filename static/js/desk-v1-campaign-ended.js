@@ -19,7 +19,7 @@
   // Opens the campaign's own Ends field in Brief and puts the cursor there.
   function extend(campaignId) {
     if (typeof window.deskV1GotoCampaignPanel !== 'function') return;
-    window.deskV1GotoCampaignPanel('how', { campaignId });
+    window.deskV1GotoCampaignPanel('limits', { campaignId });
     let tries = 0;
     const focus = () => {
       const f = document.querySelector('[data-how-limit="end_date"]');

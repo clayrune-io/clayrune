@@ -25,6 +25,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { calendarHome, openCalendarPiece } from './_desk-campaign-actions.mjs';
 import { loadFixtures, workspaceFromFixtures, installDemoFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 
@@ -180,7 +181,7 @@ const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8
 const calls = (srv, method, pathRe) => srv.log.filter((r) => r.method === method && pathRe.test(r.path));
 const realErrors = (pageErrors) => pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
 const openWhat = async (page, campaignId = 'camp-1') => {
-  await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), campaignId);
+  await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid, panel: 'suggestions' }), campaignId);
   await page.waitForSelector('[data-what]', { timeout: 8000 });
 };
 const famOf = (page, id) => page.evaluate((i) => JSON.parse(JSON.stringify(window.DeskV1Store.state().families.find((f) => f.id === i) || null)), id);
@@ -190,6 +191,7 @@ const allIds = (page) => page.evaluate(() => window.DeskV1Store.state().families
 // Tray click -> a create-card for a new piece of `type`; resolves the new piece's id.
 async function addPiece(page, type) {
   const before = await allIds(page);
+  if (!(await page.locator('[data-what-tray]').evaluate((node) => node.open))) await page.locator('[data-what-tray] summary').click();
   await page.click(`[data-what-type="${type}"]`);
   await settle(page, (b) => window.DeskV1Store.state().families.some((f) => !b.includes(f.id)), before);
   return (await newFamilyIds(page, before))[0];
@@ -301,12 +303,14 @@ async function assets(browser) {
     ? ok('a file from this computer is one multipart M21 POST') : fail('upload POST: ' + JSON.stringify(up.map((r) => ({ m: r.multipart, raw: r.raw.slice(0, 80) }))));
   (fam1.assets.length === 1 && fam1.assets[0].src === SRC_UPLOAD && fam1.assets[0].path === 'desk/library/image/Uploads/shot.png' && /^asset-/.test(fam1.assets[0].id) && srv.pieces.find((p) => p.id === id).assets[0].id === fam1.assets[0].id)
     ? ok("the asset keeps the client's id and takes the SERVER's stored path and thumbnail URL") : fail('uploaded asset: ' + JSON.stringify(fam1.assets));
-  const thumb = await page.$eval(`[data-what-row][data-family-id="${id}"] [data-asset-id]`, (e) => e.getAttribute('src')).catch(() => null);
+  await calendarHome(page, { tray: true });
+  const thumb = await page.$eval(`[data-home-tray-post="${id}"] img`, (e) => e.getAttribute('src')).catch(() => null);
   thumb === SRC_UPLOAD ? ok('the row paints that server src as its thumbnail') : fail('thumbnail src: ' + thumb);
 
   // A SECOND asset on the same piece, from the library, through ＋ Add media.
   srv.log.length = 0;
-  await page.click(`[data-what-row][data-family-id="${id}"] [data-add-media]`);
+  await openCalendarPiece(page, id);
+  await page.click('.desk-v1-piece [data-add-media]');
   await page.waitForSelector('.desk-v1-addto-menu button', { timeout: 8000 });
   const labels = await page.$$eval('.desk-v1-addto-menu button', (els) => els.map((e) => e.textContent));
   (labels.length === 4 && labels[0] === 'From this computer…' && labels[1] === 'From your projects…' && labels[2] === 'Launch shots / a.png') ? ok(`＋ Add media lists computer upload and the project chooser first, then library files: ${JSON.stringify(labels)}`) : fail('add-media menu: ' + JSON.stringify(labels));
@@ -320,7 +324,7 @@ async function assets(browser) {
 
   // A refused attach is rolled back and says why; the first asset is untouched.
   srv.next[`POST /api/desk/pieces/${id}/assets`] = 'a piece can carry at most 50 assets';
-  await page.click(`[data-what-row][data-family-id="${id}"] [data-add-media]`);
+  await page.click('.desk-v1-piece [data-add-media]');
   await page.waitForSelector('.desk-v1-addto-menu button', { timeout: 8000 });
   await page.getByRole('menuitem', { name: 'Launch shots / a.png', exact: true }).click();
   await page.waitForFunction(() => /was not saved: a piece can carry at most 50 assets/.test(document.body.innerText), null, { timeout: 8000 });
@@ -328,6 +332,7 @@ async function assets(browser) {
   afterRefuse.assets.length === 2 ? ok('a refused attach is rolled back (2 assets remain) with the server text') : fail('after refusal: ' + afterRefuse.assets.length);
 
   // A source with no file behind it (a Studio capture/online/generate) is refused, not faked.
+  await openWhat(page);
   const id3 = await addPiece(page, 'image');
   await page.click(`[data-what-create][data-family-id="${id3}"] [data-what-source="generate"]`);
   await page.waitForSelector(`[data-what-create][data-family-id="${id3}"] [data-what-change-source]`, { timeout: 8000 });
@@ -386,7 +391,7 @@ async function piecePage(browser) {
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await openWhat(page);
-  await page.click('[data-family-id="fam-restore-points"] [data-primary-action]');
+  await openCalendarPiece(page, 'fam-restore-points');
   await page.waitForSelector('.desk-v1-piece', { timeout: 8000 });
   const ex = await page.textContent('[data-piece-excerpt]').catch(() => '');
   /server-held text/.test(ex) ? ok('the Copy excerpt is the piece\'s own body from M1') : fail('excerpt: ' + ex);
@@ -415,7 +420,7 @@ async function piecePage(browser) {
   // fam-restore-points is an article: no Add media there. Use the image piece.
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
   await page.waitForSelector('[data-what]', { timeout: 8000 });
-  await page.click('[data-family-id="fam-where-board"] [data-primary-action]');
+  await openCalendarPiece(page, 'fam-where-board');
   await page.waitForSelector('.desk-v1-piece [data-add-media]', { timeout: 8000 });
   srv.log.length = 0;
   await page.click('.desk-v1-piece [data-add-media]');

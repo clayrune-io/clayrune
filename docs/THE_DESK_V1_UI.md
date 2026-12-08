@@ -29,14 +29,12 @@ Desk Home (C13a–b)
  ├─ New post / New campaign  → calendar composer / campaign setup
  └─ Campaign table           → campaign status, progress and actions
 
-Campaign page (12a)
- ├─ Summary bar: goal+progress · channel badges · rule chips · Pause
- ├─ Tabs: Content · Conversations · Results
- │    Content has a List / Calendar toggle (12a / 12f)
- ├─ Posy box, scoped to the selection     (persistent, right column)
- └─ Add tray: Channels · Material          (bottom, collapsible)
+Campaign drawer (11b)
+ +-- Label, dates, counts and campaign lifecycle
+ +-- Brief, Goal, Campaign accounts, Limits, Approval and Log
+ +-- Plan suggestions, slot creation and piece intake
 
-Full-width review (12b)   ← from a content card, a calendar chip, or Needs you
+Full-width review (12b)   ← from Calendar Home or Needs you
 Video intake + director (11d / 12d)   ← from shelf, Add tray, or ＋ New piece
 Conversation thread (12c) ← Conversations tab, or Needs you
 ```
@@ -122,67 +120,40 @@ the default, point the `home` route's renderer in
 
 ---
 
-## 3. Campaign page — Content (frame 12a)
+## 3. Campaign drawer (11b)
 
-### 3.1 Summary bar
-`‹ Desk` · campaign name · state · `⏸ Pause`, then three groups:
-- **Goal:** "30 tester signups by Oct 20", a mini progress bar and the current number. Clicking it opens Results.
-- **Channels:** badges attached to this campaign.
-- **Rules:** chips such as `Organic` · `≤3/wk` · `Ends Oct 28` · `Edit`, all derived from `camp.plan` (no per-piece review chip since 2026-09-28, UX_PASS §4). `Edit` opens the rules popover (§8).
+The Desk stack keeps the campaign route. Calendar Home is visible behind the
+drawer at desktop widths and the campaign fills the Desk body on phones.
+The close button, Desk Back and phone Back step to the previous route.
 
-Then tabs: `Content [n]` · `Conversations [n]` · `Results`. Badge counts are *needs-you* items only.
+The label shows the campaign name and its derived calendar colour. Its dates
+and post counts describe the campaign as a whole. **Show only this on the
+calendar** sets the campaign ticks on the existing Home route. **Restore
+campaign filters** restores the previous selection. Account filters remain
+independent.
 
-### 3.2 Content list
-Toolbar: `All content ▾` (All · Needs you · Scheduled · Published · Blocked · Archived) · `All channels ▾` · `☰ List | ▦ Calendar` · `＋ New piece`.
-- **The "All content" view shows grouped sections with headings**: NEEDS YOU · SCHEDULED · PUBLISHED (collapsed, `show ›`). A specific filter shows **only** matching items. Never mix groups under a single filter label.
+Brief and Goal show a reading with an inline editor. Campaign account
+selection, voices, limits, approval, term renewal and lifecycle use their
+existing write paths. Approval still gates publishing. **Log** shows the
+campaign's recorded events.
 
-**Content card** = one *content family* (CNT-01):
-- A left preview: an article thumbnail, a video frame with aspect ratio and length, or post text.
-- Kind + meta (`📄 Article · 640 words`, `▶ Video · 3 versions`), then the title.
-- **Versions list, one row per destination variant**: `[badge: channel · format]  [state glyph + word]  · [time or detail]`. For example:
-  - `𝕏 @ron · 9:16` — `✓ Published` · Tue 09:00
-  - `in · page · 16:9` — `✋ Watch & review` · render r3 ready
-  - `＋ Clayrune blog` — (dashed, drop slot while dragging)
-- **There is no card-level status.** State belongs to each version (DAT-02).
-- Primary action on the right is `Review` / `Watch & review` when any version needs you, otherwise `Open`. The `⋯` menu holds: `Add a channel version ▸` · `Move to another channel ▸` · `Duplicate` · `Skip` · `Archive`.
+**Plan suggestions** contains the agent suggestion task, proposal acceptance
+and sources for Article, Video, Image and Reuse an existing post. Its slots
+list shows open, proposed and filled reservations. Add, accept and remove
+write the campaign's existing `when.slots` through its v1 PATCH. The optional
+`channelId` records the chosen account. Existing times with no reserved
+account display **Any account**.
 
-**Drop rules on the Content list**
-| Drop | Result |
-|---|---|
-| Channel badge → content card | **Adds a new version** for that channel (Posy drafts or cuts it). Existing versions are untouched. |
-| Material → a content card | Attaches the asset to that family (AttachAsset). No generation. |
-| Material → empty list area / `＋ New piece` | Creates a new piece from that material. |
-| Channel badge → empty list area | Adds the channel to the campaign (summary bar). No content is created. |
+Calendar Home renders unfilled slots in Week, Month and List as dashed cards
+in the campaign colour. Campaign and account ticks govern visibility. Clicking
+an open slot pre-fills the composer. Saving the post stores the selected
+version's schedule and the slot's existing `filled` reference. Proposed
+slots offer Accept and Dismiss. Calendar Home holds post actions, review,
+preview, date editing and placement.
 
-**Moving** a version to another channel is only available through `⋯ → Move to another channel ▸`, and it confirms: "Move from X to Y? The X version will be archived." Every drop previews its result while hovering and toasts with **Undo** afterwards. Nothing that is dropped publishes or spends money (UX-04, U02).
-
-### 3.3 Calendar view (frame 12f)
-- Toggle within Content. Header: `This campaign ▾ | All campaigns`, `‹ week ›`, `Week ▾ | Month`.
-- **Rows = channels, columns = days.** Today is highlighted. Weekend columns are muted.
-- Chip = one version: time, state glyph + word, title. States: `✓ Published` · `✓ Scheduled` · `✋ Needs review` · `⛔ Blocked` · `⚠ Held` · `◇ Planned` (dashed).
-- A row header shows channel hold state (`⚠ held · reconnect`).
-- **Drag a chip to another day or time to reschedule.** Allow it only if the version's approval permits time shifts within the approved window (CNT approval binding). Otherwise the drop asks "Moving this needs approval again — continue?" and invalidates approval.
-- Click a chip to open the full-width review (12b).
-- Always use the **user's configured timezone** from settings. Don't show a zone label unless the item's destination timezone differs; handle DST ambiguity per §9 Scheduling.
-
-### 3.4 Posy box (right column, persistent)
-Working/failed/ready states and the `/ask` contract: `THE_DESK_V1_UX_PASS.md` §5 (binding, 2026-09-28).
-- Posy's current suggestion as a bubble, plus 1–3 one-tap chips (e.g. "Make the LinkedIn cut"). Tapping a chip creates the piece or version in the list, with Undo.
-- Instruction input with a **scope dropdown** `About: <selection> ▾` that follows the current selection: the campaign, a card, a version, a paragraph, or a scene (INS-01).
-- Posy's reply to an instruction shows **before → after**, the affected items, and **Undo**. If the change widens authority (more accounts, paid, more frequency), it asks for confirmation instead of applying (INS-03/04). Durable instructions become visible rule chips (INS-02).
-
-### 3.5 Draft and Proposed (a new campaign) — SUPERSEDED 2026-09-28
-**No longer the same page as an Active campaign.** Ron's decision (2026-09-28): a new campaign is `✎ Draft` and shows
-a 4-step resumable **Setup checklist inside the campaign frame** (Purpose; Destinations + voice; First plan; Review +
-start). It becomes `◇ Proposed` once Posy returns a populated plan, and `▶ Active` only when a human confirms step 4
-with every required bound set or explicitly Off. The standalone Start review sheet, its "Starting doesn't approve any
-piece" line, and the per-piece review-mode default are retired (per-campaign release, 2026-09-22). One canonical
-`camp.plan` feeds the goal display and step 4. Binding spec: **`THE_DESK_V1_UX_PASS.md` §1–§4**.
-Still true from the old text: assumptions render inline as `? Assumed`; only a real blocker gets `⛔ Posy's one
-question`; missing tracking is a Goal warning, never a blocker (CMP-03).
-
-### 3.6 Add tray
-Bottom of the campaign page, collapsible (`＋ Add ▾`). It holds the same two shelves as Home, scoped to this campaign. Channels already attached are hidden or dimmed.
+Screenshots:
+[Desktop](desk_v1/screens/campaign-drawer-1440.png) and
+[phone](desk_v1/screens/campaign-drawer-390.png).
 
 ---
 

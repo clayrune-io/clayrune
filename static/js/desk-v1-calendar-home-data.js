@@ -57,6 +57,10 @@
   function select(workspace, first, last, { excludedCampaigns, excludedAccounts }) {
     const campaigns = new Map(workspace.campaigns.map((campaign) => [campaign.id, campaign]));
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));
+    const reservations = new Map(workspace.campaigns.flatMap((campaign) => window.DeskV1Slots.list(campaign)
+      // The retired planner could fill a slot without writing a date to the version.
+      .filter((slot) => !slot.channelId && slot.filled?.versionId)
+      .map((slot) => [slot.filled.versionId, window.DeskV1Slots.date(slot)])));
     const posts = new Map();
     const attentionPosts = { review: [], passed: [], archived: [] };
 
@@ -74,7 +78,8 @@
       const matches = { review: [], passed: [] };
       for (const version of window.DeskV1ComposerChannels.versions(family)) {
         if (excludedAccounts.has(version.channelId)) continue;
-        const when = dates.versionWhen(version);
+        const reserved = reservations.get(version.id);
+        const when = dates.versionWhen(version) || (reserved && !isNaN(reserved) ? reserved : null);
         const channel = channels.get(version.channelId);
         const item = { family, version, when, channel, campaign };
         item.status = status(item, campaign, channel);

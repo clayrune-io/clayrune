@@ -465,7 +465,7 @@ async function runPosyDraftPersistence(browser) {
   await page.fill('#desk-v1-video-posy-input', DRAFT);
 
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   await navToVideo(page, 'fam-install-video');
   await page.waitForSelector('#desk-v1-video-posy-input', { timeout: 8000 });
   const afterNav = await page.$eval('#desk-v1-video-posy-input', (ta) => ta.value).catch(() => '');

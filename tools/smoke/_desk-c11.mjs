@@ -48,6 +48,7 @@ export async function eachViewport(run, { oneProject = false } = {}) {
           if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
           if (files[path]) return route.fulfill({ contentType: files[path][0], body: files[path][1] });
           if (path === '/api/config') return json({ desk_v1_live: true, user_timezone: 'America/Los_Angeles' });
+          if (path === '/api/update-ping/status') return json({ disclosed: true, enabled: false });
           if (path === '/api/projects') return json(projects);
           if (path === '/api/local-auth/status') return json({ configured: true });
           if (path === '/api/desk/workspace') return json({ projects, campaigns, accounts, pieces });

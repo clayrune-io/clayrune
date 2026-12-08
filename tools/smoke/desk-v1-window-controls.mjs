@@ -31,6 +31,7 @@ const cases = [
   }],
   ['add-piece', 'h2', '[data-what-modal-close]', async (page) => {
     await campaign(page, 'what');
+    await click(page, '[data-what-tray] summary');
     await click(page, '[data-what-type="video"]');
   }],
   ['composer-media', 'h2', '[data-cm-close]', async (page) => {
@@ -62,9 +63,10 @@ const cases = [
   ['library-image', '.iv-title', '[data-iv="close"]', (page) => page.evaluate(() =>
     window.DeskV1LibraryViewer.open([{ kind: 'image', title: 'Sample image', src: '/smoke.svg' }], 0))],
   ['post-preview', '.desk-v1-pv-bar-title', '[data-pv-close]', async (page) => {
-    await campaign(page, 'where');
-    await click(page, '[data-where-message][data-family-id="fam-30-testers"] [data-post-preview]');
-    await click(page, '[data-post-preview-pop]');
+    await page.evaluate(() => window.deskV1JumpTo('home'));
+    if (await page.locator('[data-home-tray-sheet]').isVisible()) await click(page, '[data-home-tray-sheet]');
+    await click(page, '[data-cal-preview-family] [data-cal-info]');
+    await click(page, '[data-cal-preview-expand]');
   }],
 ];
 const approvals = new Set(['start-campaign', 'widening-confirm', 'confirm']);

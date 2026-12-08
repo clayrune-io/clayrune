@@ -83,7 +83,7 @@ async function boot(browser, width) {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
-  const calendar = async () => page.evaluate(() => window.deskV1Nav('calendar', { campaignId: 'camp-1' }));
+  const calendar = async () => page.evaluate(() => window.deskV1JumpTo('home'));
   await calendar();
   return { ctx, page, fx, camp, x, li, writes, errors, control, calendar };
 }
@@ -101,30 +101,41 @@ async function drag(page, source, target, check) {
 }
 const chip = (id) => `[data-chip-version="${id}"]:visible`;
 const card = (id) => `[data-unsched-family="${id}"]`;
-const row = (id) => `.desk-v1-cal-cell[data-channel-id="${id}"][data-day-key="2026-09-30"]`;
+const day = '[data-home-day="2026-09-30"]';
+const tray = (id) => '[data-home-tray-post="' + id + '"]';
 const until = async (fn) => { for (let i = 0; !fn(); i++) { assert(i < 160, 'write settled'); await new Promise((r) => setTimeout(r, 25)); } };
 const browser = await chromium.launch({ headless: true });
 try {
   for (const width of [1440, 390]) {
     const s = await boot(browser, width), { page, fx, x, li, writes } = s;
     assert.equal(await page.locator(card('multi')).count(), 1, 'one card for two versions');
-    assert.equal(await page.locator(`${card('multi')} .desk-v1-channel-badge`).count(), 2, 'both platform badges');
+    assert.match(await page.locator(tray('multi')).textContent(), /Undated accounts: .+,.+/);
+    if (width === 390) await page.locator('[data-home-tray-sheet]').click();
+    const detail = async (id) => {
+      const entry = page.locator('[data-cal-preview-version="' + id + '"]:visible');
+      const more = entry.locator('[data-post-actions]');
+      await more.focus();
+      await more.press('Enter');
+      assert.equal(await page.locator('[data-menu-date-time]').count(), 1, JSON.stringify(s.errors));
+      await page.locator('[data-menu-date-time]').press('Enter');
+      await page.waitForSelector('[data-cal-detail]');
+    };
     if (width === 1440) {
-      await drag(page, card('multi'), row('held'), async () => {
-        assert.equal(await page.locator(`${row('held')}.desk-v1-cal-target-refused`).count(), 1);
-        assert.match(await page.locator(`${row('held')} .desk-v1-cal-cell-preview`).innerText(), /Sign-in expired/);
-        await page.screenshot({ path: resolve(shots, 'refused_1440.png') });
-      });
-      await page.waitForTimeout(80); assert.equal(writes.length, 0, 'held row refuses drop');
-      await drag(page, card('multi'), row('yt'), async () => assert.match(await page.locator(`${row('yt')} .desk-v1-cal-cell-preview`).innerText(), /exactly one video/));
-      await page.waitForTimeout(80); assert.equal(writes.length, 0, 'incompatible media refuses drop');
-      await drag(page, card('multi'), row(x.id));
+      await page.click(card('multi'));
+      assert.match(await page.locator('[data-cal-tray-channel] option[value="held"]').textContent(), /Sign-in expired/);
+      assert.match(await page.locator('[data-cal-tray-channel] option[value="yt"]').textContent(), /exactly one video/);
+      await page.keyboard.press('Escape');
+      assert.equal(writes.length, 0, 'refused accounts request no writes');
+      await drag(page, tray('multi'), day);
       await until(() => writes.some((w) => w.path.endsWith('/vx')));
       await page.waitForSelector(chip('vx')); assert.equal(await page.locator(card('multi')).count(), 1, 'remaining channel still unscheduled');
       assert.equal(writes.filter((w) => w.method === 'POST').length, 0, 'existing target only reschedules');
       await page.click('#desk-v1-undo'); await page.waitForSelector(card('multi'));
       await until(() => writes.at(-1)?.body.scheduled_at === null);
-      await drag(page, card('add'), row(li.id));
+      await page.click(card('add'));
+      await page.selectOption('[data-cal-tray-channel]', li.id);
+      await page.fill('[data-cal-tray-time]', '2026-09-30T12:00');
+      await page.click('[data-cal-tray-save]');
       await until(() => fx.families.find((f) => f.id === 'add').versions.some((v) => v.channelId === li.id && v.publishAt));
       const added = fx.families.find((f) => f.id === 'add').versions.find((v) => v.channelId === li.id);
       const post = writes.findIndex((w) => w.method === 'POST' && w.body.account_id === li.id);
@@ -134,22 +145,28 @@ try {
       // A failed destination POST rolls back and must never send a time PATCH.
       const before = writes.length;
       s.control.fail = (path) => path === '/api/desk/pieces/add/versions';
-      await drag(page, card('add'), row(li.id));
+      await page.click(card('add'));
+      await page.selectOption('[data-cal-tray-channel]', li.id);
+      await page.fill('[data-cal-tray-time]', '2026-09-30T12:00');
+      await page.click('[data-cal-tray-save]');
       await until(() => writes.length > before);
       await page.waitForTimeout(80);
       assert.equal(writes.length, before + 1);
-      assert.equal(await page.locator(`${card('add')} .desk-v1-channel-badge`).count(), 1);
-      await page.click(chip('scheduled-x')); await page.waitForSelector('[data-cal-detail]');
+      assert.equal(fx.families.find((f) => f.id === 'add').versions.filter((v) => v.state !== 'archived').length, 1);
+      if (await page.locator('[data-cal-tray-cancel]').isVisible()) await page.click('[data-cal-tray-cancel]');
+      await detail('scheduled-x'); await page.waitForSelector('[data-cal-detail]');
       assert.equal(await page.locator('[data-cal-open-review]').count(), 0, 'scheduled detail has no Review');
       await page.screenshot({ path: resolve(shots, `detail_${width}.png`) });
       await page.fill('[data-kbd-when]', '2026-09-30T17:45'); await page.click('[data-kbd-move]');
       await until(() => fx.families.find((f) => f.id === 'scheduled').versions[0].publishAt === '2026-10-01T00:45:00.000Z');
+      await page.locator('[data-cal-detail]').waitFor({ state: 'detached' });
+      await page.locator('#desk-v1-undo[title*="Moved"]').waitFor();
       assert.equal(fx.families.find((f) => f.id === 'scheduled').versions[0].state, 'scheduled');
       s.control.fail = (path) => path.endsWith('/scheduled-x');
-      await page.click(chip('scheduled-x')); await page.fill('[data-kbd-when]', '2026-09-30T18:00'); await page.click('[data-kbd-move]');
+      await detail('scheduled-x'); await page.fill('[data-kbd-when]', '2026-09-30T18:00'); await page.click('[data-kbd-move]');
       await page.waitForFunction(() => document.querySelector('[data-cal-detail-status]')?.textContent.includes('injected refusal'));
       await page.click('[data-cal-detail-close]');
-      await drag(page, chip('scheduled-x'), '[data-cal-unschedule-tray]');
+      await drag(page, chip('scheduled-x'), '.dc-tray');
       await until(() => !fx.families.find((f) => f.id === 'scheduled').versions[0].publishAt);
       await page.waitForSelector(card('scheduled'));
       await page.click('#desk-v1-undo'); await page.waitForSelector(chip('scheduled-x'));
@@ -158,7 +175,7 @@ try {
     }
     await page.screenshot({ path: resolve(shots, `calendar_${width}.png`) });
     const info = '[data-cal-preview-family="multi"] [data-cal-info]';
-    if (width === 1440) { await page.hover(card('multi')); await page.waitForSelector('[data-cal-preview]'); }
+    if (width === 1440) { await page.hover(tray('multi')); await page.waitForSelector('[data-cal-preview]'); }
     else { await page.tap(info); await page.waitForSelector('[data-cal-preview]'); }
     assert.match(await page.locator('[data-cal-preview]').innerText(), /Two destinations, one post/);
     assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-card').count(), 1, 'reuses post renderer');
@@ -166,17 +183,19 @@ try {
     assert.equal(await page.locator('[data-cal-preview] .desk-v1-pv-copy').innerText(), bodyExcerpt(), '140-character copy excerpt');
     await page.screenshot({ path: resolve(shots, `preview_${width}.png`) });
     await page.click('[data-cal-preview-close]');
-    await page.click(chip('review-x')); await page.waitForSelector('[data-cal-detail]');
+    if (width === 390) await page.locator('[data-home-tray-close]').click();
+    await detail('review-x'); await page.waitForSelector('[data-cal-detail]');
     assert.equal(await page.locator('[data-cal-open-review]').count(), 1, 'needs-review gets Review link');
     await page.click('[data-cal-detail-close]');
-    await page.locator(chip('scheduled-x')).focus(); await page.keyboard.press('Enter');
+    await detail('scheduled-x');
     await page.waitForSelector('[data-cal-detail]');
     await page.screenshot({ path: resolve(shots, `detail_keyboard_${width}.png`) });
     s.control.fail = (path) => path.endsWith('/scheduled-x');
     await page.click('[data-cal-unschedule]');
     await page.waitForFunction(() => document.querySelector('[data-cal-detail-status]')?.textContent.includes('injected refusal'));
     assert.equal(await page.locator(chip('scheduled-x')).count(), 1, 'refused unschedule restores the chip');
-    await page.click('[data-cal-unschedule]'); await page.waitForSelector(card('scheduled'));
+    await page.click('[data-cal-unschedule]'); await page.waitForSelector(card('scheduled'), { state: 'attached' });
+    if (width === 390) await page.locator('[data-home-tray-sheet]').click();
     await page.click(card('scheduled')); await page.waitForSelector('[data-cal-tray-picker]');
     await page.selectOption('[data-cal-tray-channel]', x.id); await page.fill('[data-cal-tray-time]', '2026-09-30T18:30');
     page.once('dialog', (d) => d.accept());
@@ -191,8 +210,8 @@ try {
     await page.evaluate(() => window.DeskV1Store.load({ force: true })); await s.calendar();
     assert.equal(await page.locator(card('unplaced')).count(), 0);
     // No account outside the family's campaign can be offered or accepted.
-    assert.match(await page.evaluate(() => window.DeskV1CalendarTray.reason(window.DeskV1Store.state().families.find((f) => f.id === 'add'), 'outside')), /Outside/);
-    await page.click(chip('scheduled-x')); await page.click('[data-cal-edit-post]');
+    assert.match(await page.evaluate(() => window.DeskV1CalendarPlacement.reason(window.DeskV1Store.state().families.find((f) => f.id === 'add'), 'outside')), /Outside/);
+    await detail('scheduled-x'); await page.click('[data-cal-edit-post]');
     await page.waitForSelector('[data-composer-name] [data-piece-title-edit]');
     await page.click('[data-piece-title-edit]'); await page.fill('[data-piece-name-input]', 'Named from composer'); await page.keyboard.press('Enter');
     await until(() => fx.families.find((f) => f.id === 'scheduled').title === 'Named from composer');

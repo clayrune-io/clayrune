@@ -251,7 +251,7 @@ async function runToneRenderChecks(browser, tone) {
     ['camp-1 stage is dot + word', rows['camp-1'] && rows['camp-1'].stage, /^● Active$/],
     ['camp-2 stage is diamond + word', rows['camp-2'] && rows['camp-2'].stage, /^◇ Proposed$/],
     ['camp-4 (day 0) stage reads "Active · just started"', rows['camp-4'] && rows['camp-4'].stage, /^● Active · just started$/],
-    ['camp-2 next post reads "Draft · at Launch", never a dash', rows['camp-2'] && rows['camp-2'].next, /^Draft · at Launch$/],
+    ['camp-2 next post reads "Draft · at Approval"', rows['camp-2'] && rows['camp-2'].next, /^Draft · at Approval$/],
     ['camp-1 next post names the LinkedIn account', rows['camp-1'] && rows['camp-1'].next, /^\w{3} \d\d:\d\d · LinkedIn$/],
     ['camp-4 next post carries the X handle', rows['camp-4'] && rows['camp-4'].next, /^\w{3} \d\d:\d\d · 𝕏 @ron$/],
     ['camp-3 next post carries the X handle', rows['camp-3'] && rows['camp-3'].next, /^\w{3} \d\d:\d\d · 𝕏 @ron$/],
@@ -343,7 +343,7 @@ async function runNeedsYouDeepLinks(browser) {
   if (/^Install in two minutes · Storyboard$/.test(crumbAfterVideo.trim())) ok(`A12: "1 video to watch" deep-links to the Studio video editor, not 'review': crumb "${crumbAfterVideo.trim()}"`);
   else fail(`A12: video row landed on the wrong route: crumb ${JSON.stringify(crumbAfterVideo)}`);
   const backAfterVideo = (await page.textContent('#desk-v1-crumb .desk-v1-back').catch(() => '') || '').trim();
-  if (/Back to Posts$/.test(backAfterVideo)) ok(`A12: the video editor's Back reads "${backAfterVideo}"`);
+  if (/Campaign table$/.test(backAfterVideo)) ok(`A12: the video editor's Back reads "${backAfterVideo}"`);
   else fail(`A12: the video editor's Back wrong: ${JSON.stringify(backAfterVideo)}`);
 
   // camp-3 is naturally reply-only (no held channel, no needs_review family)
@@ -384,18 +384,18 @@ async function runNewCampaignEntry(browser) {
   else fail('R2-2g: Home lost the crumb Projects: All picker');
   const before = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   const menuOpen = await page.$('.desk-v1-addto-menu');
   if (!menuOpen) ok('R2-2f: page-level "＋ New campaign" opens NO project menu');
   else fail('R2-2f: page-level "＋ New campaign" still opens a menu');
   const top = await page.evaluate(() => {
     const list = window.DeskV1Fixtures.campaigns;
     const c = list[list.length - 1];
-    const camp = document.querySelector('.desk-v1-campaign');
+    const camp = document.querySelector('[data-campaign-drawer]');
     return {
       count: list.length, projectId: c.projectId, state: c.state,
       crumb: (document.querySelector('#desk-v1-crumb .desk-v1-crumb-title') || {}).textContent,
-      briefHere: (document.querySelector('.desk-v1-map-stop[data-stop="how"]') || {}).dataset && document.querySelector('.desk-v1-map-stop[data-stop="how"]').dataset.state,
+      briefHere: document.querySelector('[data-stop="how"]')?.getAttribute('aria-expanded'),
       briefProjectValue: (document.querySelector('select[data-setup-project]') || {}).value,
       projectSelects: document.querySelectorAll('select[data-setup-project]').length,
       crumbPicker: !!document.querySelector('#desk-v1-crumb .desk-v1-projects-picker'),
@@ -406,7 +406,7 @@ async function runNewCampaignEntry(browser) {
   });
   if (top.count === before + 1 && top.state === 'draft' && top.projectId === null) ok('R2-2f: page-level New campaign creates ONE Draft with no project');
   else fail(`R2-2f: page-level New campaign wrong: ${JSON.stringify({ before, top })}`);
-  if (/New campaign/.test(top.crumb || '') && top.briefHere === 'here') ok(`R2-18: lands on the campaign page at ① Brief (crumb "${(top.crumb || '').trim()}")`);
+  if (/New campaign/.test(top.crumb || '') && top.briefHere === 'true') ok(`R2-18: lands on the campaign page at ① Brief (crumb "${(top.crumb || '').trim()}")`);
   else fail(`R2-18: did not land on Brief: ${JSON.stringify(top)}`);
   // R2-18: the project select is the first thing on Brief (empty, optional); no crumb picker.
   if (top.projectSelects === 1 && top.briefProjectValue === '' && !top.crumbPicker) ok('R2-18: a new campaign page has ONE empty project select (on Brief) and no crumb picker');
@@ -420,8 +420,8 @@ async function runNewCampaignEntry(browser) {
   await page.waitForSelector('.desk-v1-home-block[data-project-id="engulfing_scanner"]', { timeout: 4000 });
   const before2 = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   await page.click('.desk-v1-home-block[data-project-id="engulfing_scanner"] .desk-v1-home-block-newcamp');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
+  await page.click('[data-stop="launch"]');
   await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
   const blk = await page.evaluate(() => {
     const list = window.DeskV1Fixtures.campaigns;
@@ -455,7 +455,7 @@ async function runNoProjectDrafts(browser) {
   // Untouched -> Back discards it, no block.
   const n0 = await campCount();
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="goal"]', { timeout: 4000 });
+  await page.waitForSelector('[data-stop="goal"]', { timeout: 4000 });
   if ((await campCount()) === n0 + 1) ok('R2-2f: New campaign created the draft');
   else fail('R2-2f: draft not created');
   await page.click('.desk-v1-back');
@@ -465,7 +465,7 @@ async function runNoProjectDrafts(browser) {
 
   // Per-block untouched (project prefilled, nothing changed) -> Back discards too.
   await page.click('.desk-v1-home-block[data-project-id="engulfing_scanner"] .desk-v1-home-block-newcamp');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   // MC-977 G-4: Home -> campaign pushes only the campaign, so ONE Back lands on Home.
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-home-block', { timeout: 4000 });
@@ -476,7 +476,7 @@ async function runNoProjectDrafts(browser) {
   // under "No project yet".
   await page.evaluate(() => { const c = document.getElementById('toast-container'); if (c) c.innerHTML = ''; }); // a lingering toast would cover the button
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.click('.desk-v1-map-stop[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
+  await page.click('[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
   await page.waitForSelector('[data-goal-field="metric"]', { timeout: 4000 });
   await page.fill('[data-goal-field="metric"]', 'tester signups');
   await page.dispatchEvent('[data-goal-field="metric"]', 'change');
@@ -498,9 +498,9 @@ async function runNoProjectDrafts(browser) {
   // Clicking its row opens the campaign (no project page to push); the
   // Launch stop still offers the (empty) Project select.
   await page.click('[data-no-project-block] .desk-v1-home-row');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   const back = await page.textContent('.desk-v1-back');
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
+  await page.click('[data-stop="launch"]');
   await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
   const reopened = await page.evaluate(() => ({ value: document.querySelector('[data-setup-project]').value, back: '' }));
   reopened.back = back;
@@ -530,7 +530,7 @@ async function runDraftDelete(browser) {
   // Make a touched draft (typing a goal field) so Back keeps it on Home.
   const n0 = await count();
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.click('.desk-v1-map-stop[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
+  await page.click('[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
   await page.waitForSelector('[data-goal-field="metric"]', { timeout: 4000 });
   await page.fill('[data-goal-field="metric"]', 'tester signups');
   await page.dispatchEvent('[data-goal-field="metric"]', 'change');
@@ -548,14 +548,14 @@ async function runDraftDelete(browser) {
   // ⋯ opens a menu whose first item is Delete draft; the row is not opened.
   await page.click('[data-draft-more]');
   await page.waitForSelector('.desk-v1-camp-cardmenu [data-menu-delete-draft]', { timeout: 4000 });
-  const firstItem = await page.evaluate(() => { const m = document.querySelector('.desk-v1-camp-cardmenu'); return { first: m.querySelector('button').textContent.trim(), onCampaign: !!document.querySelector('.desk-v1-campaign'), clamped: (() => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })() }; });
+  const firstItem = await page.evaluate(() => { const m = document.querySelector('.desk-v1-camp-cardmenu'); return { first: m.querySelector('button').textContent.trim(), onCampaign: !!document.querySelector('[data-campaign-drawer]'), clamped: (() => { const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; })() }; });
   if (firstItem.first === 'Delete draft' && !firstItem.onCampaign && firstItem.clamped) ok('Batch 2: ⋯ menu opens on "Delete draft", inside the viewport, without opening the row');
   else fail(`Batch 2: ⋯ menu wrong: ${JSON.stringify(firstItem)}`);
 
   // Choose it: deleted, not navigated (still on Home), no confirm sheet.
   await page.click('.desk-v1-camp-cardmenu [data-menu-delete-draft]');
   const after = await page.evaluate(() => ({
-    onHome: !!document.querySelector('.desk-v1-home-board'), onCampaign: !!document.querySelector('.desk-v1-campaign'),
+    onHome: !!document.querySelector('.desk-v1-home-board'), onCampaign: !!document.querySelector('[data-campaign-drawer]'),
     drafts: document.querySelectorAll('.desk-v1-home-row[data-state="draft"]').length, confirm: !!document.querySelector('.desk-v1-rules-confirm-overlay'),
   }));
   if ((await count()) === n0 && after.onHome && !after.onCampaign && after.drafts === 0 && !after.confirm) ok('R2-3b: ⋯ › Delete draft deletes the draft, stays on Home (row not opened), no confirm dialog');

@@ -369,8 +369,6 @@ async function whereLive(browser) {
   const newV = await page.evaluate(id => window.DeskV1Store.state().families.find(f => f.id === id).versions.find(v => v.channelId === 'ch-blog'), famId);
   const other = 'ch-blog';
   srv.log.length = 0;
-  await page.locator(`[data-where-message][data-family-id="${famId}"]`).click({ position: { x: 20, y: 8 } });
-  await page.locator(`[data-where-version][data-version-id="${newV.id}"]`).dispatchEvent('keydown', { key: 'Enter' });
   check(await page.locator('.desk-v1-addto-menu, [data-where-remove-version]').count() === 0 && calls(srv, 'POST', /\/versions$/).length === 0 && calls(srv, 'PATCH', /\/versions\//).length === 0,
     'Where exposes no individual assignment writes or menus', 'Where still edits assignments');
 

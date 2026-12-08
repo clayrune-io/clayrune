@@ -110,7 +110,7 @@ async function newPage(browser, srv, viewport) {
 const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8000 });
 const openBrief = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate(([cid]) => window.deskV1GotoCampaignPanel('how', { campaignId: cid }), [id]);
   await settle(page, () => !!document.querySelector('.desk-v1-how'));
 };

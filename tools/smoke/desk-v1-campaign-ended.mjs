@@ -107,7 +107,7 @@ const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8
 const writes = (srv) => srv.log.filter((r) => r.method !== 'GET');
 const openLaunch = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate((cid) => window.deskV1GotoCampaignPanel('launch', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('[data-launch-live]'));
 };

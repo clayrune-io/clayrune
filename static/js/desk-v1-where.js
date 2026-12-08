@@ -1,6 +1,5 @@
-// Campaign accounts and read-only post overview. Composer owns post destinations.
+// Campaign accounts and voice settings.
 // Account selection still writes plan.accounts, the campaign approval bound.
-// Legacy What menu placement uses DeskV1WhereActions; no placement UI lives here.
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
@@ -9,10 +8,6 @@
   function _channel(id) { return (_fx().channels || []).find((c) => c.id === id) || null; }
   function _familiesFor(campaignId) { return (_fx().families || []).filter((f) => f.campaignId === campaignId && !f.archivedAt); }
 
-  let _seq = 0;
-  function _uid() { return Date.now().toString(36) + (++_seq).toString(36); }
-
-  // ── R1-W S5: the live routes ─────────────────────────────────────────────
   function _api(method, url, body) { return window.DeskV1Store.api(method, url, body); }
   function _pieceUrl(id) { return '/api/desk/pieces/' + encodeURIComponent(id); }
   function _versionUrl(famId, vId) { return _pieceUrl(famId) + '/versions/' + encodeURIComponent(vId); }
@@ -40,21 +35,6 @@
   };
   function _platform(ch) { return (ch && PLATFORMS[ch.platform]) || { word: (ch && ch.platform) || '' }; }
 
-  // `<kind> → <platform format>` on a version card (frame 7b).
-  const FORMATS = {
-    video: { x: 'X clip', linkedin: 'LinkedIn native video', youtube: 'YouTube upload', discord: 'Discord clip', reddit: 'Reddit video', blog: 'Blog embed' },
-    image: { x: 'X post', linkedin: 'LinkedIn post', youtube: 'Community post', discord: 'Discord image', reddit: 'Reddit image', blog: 'Blog figure' },
-    article: { x: 'X thread', linkedin: 'LinkedIn native article', youtube: 'Video description', discord: 'Discord post', reddit: 'Reddit post', blog: 'Blog post' },
-    post: { x: 'X post', linkedin: 'LinkedIn post', youtube: 'Community post', discord: 'Discord post', reddit: 'Reddit post', blog: 'Blog note' },
-  };
-  function _kindWord(kind) { return DeskV1Kit.pieceKindWord(kind); }
-  function _formatWord(kind, ch) {
-    const byKind = FORMATS[kind];
-    return (byKind && ch && byKind[ch.platform]) || `${_platform(ch).word} post`.trim();
-  }
-
-  // The mark an account wears (column header and SOURCES tile alike) is the
-  // vendor logo from desk-v1-service-icons.js, built in desk-v1-where-tiles.js.
   function _markHTML(ch) { return window.DeskV1WhereTiles.markHTML(ch); }
 
   // A version counts on the board while it is live and sits on a channel.
@@ -99,21 +79,22 @@
     const camp = _camp();
     if (!camp) return;
     _paint(_st.el, camp);
+    _st.onChange?.();
     const summary = document.getElementById('desk-v1-camp-summary');
     if (summary && typeof window.deskV1FillCampaignSummary === 'function') window.deskV1FillCampaignSummary(summary, { campaignId: camp.id });
     if (focusSel) { const f = _st.el.querySelector(focusSel); if (f) f.focus({ preventScroll: true }); }
   }
 
   // ── commands (every one has an inverse: §10) ──────────────────────────────
-  function _addColumn(camp, channelId) {
+  function _addColumn(camp, channelId, repaint = _repaint) {
     const ch = _channel(channelId);
     if (!ch) return;
     if (camp.plan.accounts.includes(channelId)) { DeskV1Kit.toast(`${ch.label} is already on “${camp.plan.title}”.`); return; }
     return DeskV1Store.write({
       label: `Added ${ch.label} to “${camp.plan.title}”`,
-      apply: () => { camp.plan.accounts.push(channelId); _repaint(); },
+      apply: () => { camp.plan.accounts.push(channelId); repaint(); },
       unapply: () => { const i = camp.plan.accounts.indexOf(channelId); if (i >= 0) camp.plan.accounts.splice(i, 1); },
-      repaint: () => _repaint(),
+      repaint,
       request: () => _patchPlan(camp),
       undoRequest: () => _patchPlan(camp),
     });
@@ -172,37 +153,6 @@
     });
   }
 
-  // A suggestion is saved once (act -> ensure), then placed. Placing must NOT
-  // call back into the suggestion check: ensure() leaves a fam-suggest- id alone
-  // when the store is not live or no proposal matches, so a re-check recursed
-  // forever on awaited microtasks and ran the renderer out of heap (2026-10-29).
-  function _addVersion(camp, fam, channelId) {
-    if (fam.suggestion || String(fam.id).startsWith('fam-suggest-')) {
-      return window.DeskV1SuggestionPieces.act(fam, () => _placeVersion(camp, fam, channelId));
-    }
-    return _placeVersion(camp, fam, channelId);
-  }
-
-  function _placeVersion(camp, fam, channelId) {
-    if ((fam.versions || []).some((v) => v.channelId === channelId && _isLive(v))) {
-      DeskV1Kit.toast('This piece already has a version on that channel.'); return;
-    }
-    const ch = _channel(channelId);
-    if (!camp.plan.accounts.includes(channelId)) return;
-    const v = { id: `${fam.id}-v-${_uid()}`, channelId, state: 'drafting', revision: 0 };
-    return DeskV1Store.write({
-      label: `Added a ${ch ? ch.label : 'new'} version of “${fam.title}”`,
-      apply: () => { fam.versions.push(v); _repaint(); },
-      unapply: () => { const i = fam.versions.indexOf(v); if (i >= 0) fam.versions.splice(i, 1); },
-      repaint: () => _repaint(),
-      request: () => _queue(fam.id, () => _api('POST', _pieceUrl(fam.id) + '/versions', { id: v.id, account_id: channelId })),
-      // No route deletes a version: undoing an add archives it, which is how the
-      // board already reads a removed one.
-      undoRequest: () => _queue(fam.id, () => _api('PATCH', _versionUrl(fam.id, v.id), { state: 'archived' })),
-    });
-  }
-
-  // Account selection has click and keyboard paths; no Where node starts a drag.
   function _wireCard(node, onActivate) {
     node.addEventListener('click', (e) => {
       if (!e.target.closest('button')) onActivate(node);
@@ -219,38 +169,8 @@
     return ch && ch.preview ? '<span class="desk-v1-where-preview" data-preview data-short="Preview" title="Preview · not connected">Preview · not connected</span>' : '';
   }
 
-  function _messageHTML(camp, fam, cols) {
-    const pill = DeskV1Kit.pieceChannelsText(fam);
-    return `<div class="desk-v1-addto-wrap desk-v1-where-msgwrap">
-      <div class="desk-v1-where-msg" role="group" tabindex="0" data-where-message data-family-id="${esc(fam.id)}" data-kind="${esc(fam.kind || '')}"
-           aria-label="${esc(`${_kindWord(fam.kind)}: ${fam.title}, ${pill}.`)}">
-        <div class="desk-v1-where-msg-kind">${esc(_kindWord(fam.kind))}</div>
-        <div class="desk-v1-where-msg-title">${esc(fam.title)}</div>
-        <span class="desk-v1-where-pill" data-where-pill>${esc(pill)}</span>
-        ${window.DeskV1PostPreview.buttonHTML(fam.title)}
-      </div>
-    </div>`;
-  }
-
-  function _versionHTML(fam, v, ch) {
-    const state = DeskV1Kit.stateLabel(v.state);
-    return `<div class="desk-v1-addto-wrap desk-v1-where-vwrap">
-      <div class="desk-v1-where-vcard" role="group" tabindex="0" data-where-version data-family-id="${esc(fam.id)}" data-version-id="${esc(v.id)}" data-state="${esc(v.state)}"
-           aria-label="${esc(`${fam.title}, ${_kindWord(fam.kind)} to ${_formatWord(fam.kind, ch)}, ${state.word}.`)}">
-        <div class="desk-v1-where-vtitle">${esc(fam.title)}</div>
-        ${window.DeskV1PostPreview.buttonHTML(fam.title)}
-        <div class="desk-v1-where-vformat">${esc(_kindWord(fam.kind))} → ${esc(_formatWord(fam.kind, ch))}</div>
-      </div>
-    </div>`;
-  }
-
   function _columnHTML(camp, ch) {
     const plat = _platform(ch);
-    const items = _boardVersions(camp, ch.id);
-    const count = new Set(items.map(({ fam }) => fam.id)).size;
-    const body = items.length
-      ? items.map(({ fam, v }) => _versionHTML(fam, v, ch)).join('')
-      : `<div class="desk-v1-where-colempty" data-where-colempty>No posts selected for this account yet.</div>`;
     return `<section class="desk-v1-where-col" data-channel-id="${esc(ch.id)}" data-platform="${esc(ch.platform)}" aria-label="${esc(`${ch.identity} on ${plat.word}`)}">
       <header class="desk-v1-where-colhead">
         ${_markHTML(ch)}
@@ -258,12 +178,10 @@
           <div class="desk-v1-where-handle" title="${esc(ch.identity)}">${esc(ch.identity)}</div>
           <div class="desk-v1-where-plat">${esc(plat.word)}</div>
           ${_previewTag(ch)}
-          <div class="desk-v1-where-postcount" data-where-post-count="${count}">${count} post${count === 1 ? '' : 's'}</div>
         </div>
         <button type="button" class="desk-v1-where-colremove" data-where-remove data-channel-id="${esc(ch.id)}" aria-label="${esc(`Remove ${ch.identity} (${plat.word}) from this campaign`)}">✕</button>
       </header>
       <label class="desk-v1-where-voice">Voice <input type="text" class="desk-v1-rules-textinput" data-where-voice data-channel-id="${esc(ch.id)}" maxlength="80" value="${esc(DeskV1Kit.accountVoice(camp.plan, ch))}" placeholder="How this account sounds"></label>
-      <div class="desk-v1-where-colbody">${body}</div>
     </section>`;
   }
 
@@ -284,7 +202,7 @@
     return `<div class="desk-v1-stub-inline desk-v1-where-suggest" data-where-suggest>
       <strong>? suggested:</strong> ${esc(label)}${already ? ' — already a column' : ''}
       ${DeskV1Kit.becauseChipsHTML(placement.because, camp.projectId)}
-      ${ch && !already ? '<button type="button" class="btn-secondary desk-v1-where-suggest-accept" data-where-suggest-accept>Add this column</button>' : ''}
+      ${ch && !already ? '<button type="button" class="btn-secondary desk-v1-where-suggest-accept" data-where-suggest-accept>Add this account</button>' : ''}
     </div>`;
   }
 
@@ -297,22 +215,14 @@
 
   function _paint(el, camp) {
     const cols = _columnChannels(camp);
-    const fams = _familiesFor(camp.id);
     const src = _sources();
     el.innerHTML = `<div class="desk-v1-where" data-where data-campaign-id="${esc(camp.id)}">
-      ${_suggestHTML(camp)}
       ${_awaitingHTML(camp)}
       ${window.DeskV1WhereServices.noticeHTML()}
-      <p class="desk-v1-where-drop-hint" data-where-drop-hint>Select campaign accounts below. This overview shows which posts go to each account.</p>
       <div class="desk-v1-where-board" data-where-board>
-        <section class="desk-v1-where-msgs" data-where-messages aria-label="Messages">
-          <header class="desk-v1-where-msghead"><div class="desk-v1-where-msgtitle">Messages</div><div class="desk-v1-where-msgsub">every piece from Posts</div></header>
-          <div class="desk-v1-where-msglist">${fams.length ? fams.map((f) => _messageHTML(camp, f, cols)).join('') : '<div class="desk-v1-where-colempty" data-where-nomessages>No pieces yet. Add them in Posts.</div>'}</div>
-        </section>
         ${cols.map((ch) => _columnHTML(camp, ch)).join('')}
         ${cols.length ? '' : '<div class="desk-v1-where-nocols" data-where-nocols>No accounts yet. Select one from Sources below.</div>'}
       </div>
-      <p class="desk-v1-where-rule" data-where-rule>Post destinations are edited in the composer. This overview does not change individual assignments.</p>
       <section class="desk-v1-where-sources" data-where-sources aria-label="Sources">
         <div class="desk-v1-where-sources-title">Sources — select accounts for this campaign</div>
         <div class="desk-v1-where-sources-row">${src.bound.map((ch) => _sourceHTML(camp, ch)).join('')}${src.off.map(_offSourceHTML).join('')}${src.readOnly.map(_readOnlySourceHTML).join('')}${window.DeskV1WhereServices.html(_fx().channels || [])}</div>
@@ -320,7 +230,6 @@
     </div>`;
     _wire(el, camp);
     window.DeskV1WhereServices.bind(el, _repaint);
-    window.DeskV1WhereHighlight.mark(el);
   }
 
   function _wire(el, camp) {
@@ -363,18 +272,7 @@
         });
       });
     });
-    // Hover (mouse) or the eye button (touch) previews the real post as it will look on its platform.
-    window.DeskV1PostPreview.bind(el, (node) => {
-      const fam = _familiesFor(camp.id).find((f) => f.id === node.dataset.familyId);
-      return fam && { fam, versionId: node.dataset.versionId || null,
-        entries: (fam.versions || []).filter(_isLive).map((v) => ({ v, ch: _channel(v.channelId) })) };
-    });
     DeskV1Kit.bindBecauseChips(el, camp.projectId);
-    const accept = el.querySelector('[data-where-suggest-accept]');
-    if (accept) accept.onclick = () => {
-      const p = camp.how.suggested.where;
-      _addColumn(camp, p.channelId);
-    };
     const toLaunch = el.querySelector('[data-where-to-launch]');
     if (toLaunch) toLaunch.onclick = () => window.deskV1GotoCampaignPanel('launch', { campaignId: camp.id });
   }
@@ -384,20 +282,19 @@
     if (!camp) { el.innerHTML = '<div class="desk-v1-stub-inline">Campaign not found.</div>'; return; }
     if (!camp.plan) camp.plan = {};
     if (!camp.plan.accounts) camp.plan.accounts = [];
-    _st = { el, campaignId: camp.id };
-    window.DeskV1WhereHighlight.set(params);
+    _st = { el, campaignId: camp.id, onChange: params.onChange };
     window.DeskV1WhereServices.refresh(_repaint);
     window.DeskV1WhereTiles.loadStatus(_repaint);
     _paint(el, camp);
   }
 
-  window.DeskV1WhereActions = {
-    addVersion: async (camp, fam, channelId) => {
-      if (!camp.plan.accounts.includes(channelId)) {
-        const result = await _addColumn(camp, channelId);
-        if (!result || !result.ok) return result;
-      }
-      return _addVersion(camp, fam, channelId);
+  window.DeskV1WhereSuggestions = {
+    render(el, camp) {
+      el.innerHTML = _suggestHTML(camp);
+      DeskV1Kit.bindBecauseChips(el, camp.projectId);
+      const accept = el.querySelector('[data-where-suggest-accept]');
+      if (accept) accept.onclick = () => _addColumn(camp, camp.how.suggested.where.channelId,
+        () => window.DeskV1CampaignDrawer.refreshSuggestions(camp));
     },
   };
   window.deskV1RenderWhere = deskV1RenderWhere;
