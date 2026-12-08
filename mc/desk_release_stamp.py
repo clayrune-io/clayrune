@@ -138,9 +138,9 @@ def stamp_refusal(piece: dict, ver: dict, accounts: dict, *, fresh: bool = True)
 
 
 def carry_time(ver: dict, old, new) -> None:
-    """A person moved an approved post within its approved day (the one move
-    `desk_schedule_rule` allows): their approval follows it. Only the time part
-    changes, and only on a stamp that covered the time it had."""
+    """A person moved an approved post (`desk_schedule_rule`: any future time):
+    their approval follows it. Only the time part changes, and only on a stamp
+    that covered the time it had."""
     stamp = ver.get('approved')
     if not isinstance(stamp, dict):
         return

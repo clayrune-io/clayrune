@@ -198,9 +198,13 @@ try {
     if (width === 390) await page.locator('[data-home-tray-sheet]').click();
     await page.click(card('scheduled')); await page.waitForSelector('[data-cal-tray-picker]');
     await page.selectOption('[data-cal-tray-channel]', x.id); await page.fill('[data-cal-tray-time]', '2026-09-30T18:30');
-    page.once('dialog', (d) => d.accept());
+    const asked = [];
+    page.once('dialog', (d) => { asked.push(d.message()); d.dismiss(); });
     await page.click('[data-cal-tray-save]'); await page.waitForSelector(chip('scheduled-x'));
-    assert.equal(fx.families.find((f) => f.id === 'scheduled').versions[0].state, 'needs_review', 'new date after unschedule withdraws approval');
+    await until(() => fx.families.find((f) => f.id === 'scheduled').versions[0].publishAt);
+    assert.equal(fx.families.find((f) => f.id === 'scheduled').versions[0].state, 'scheduled', 'a person\'s new date keeps the approval');
+    assert.deepEqual(asked, [], 'no approval prompt');
+    page.removeAllListeners('dialog');
     // Phone keyboard/tap path can also create a destination for an unplaced post.
     await page.click(card('unplaced')); await page.waitForSelector('[data-cal-tray-picker]');
     await page.selectOption('[data-cal-tray-channel]', x.id); await page.fill('[data-cal-tray-time]', '2026-09-30T19:00');

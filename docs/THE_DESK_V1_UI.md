@@ -84,6 +84,17 @@ Narrow day columns keep time and account marks on one line and give the status
 chip its own line. The stripe identifies the campaign, which also appears with
 the full post title on hover or keyboard focus.
 
+**Moving a dated post.** A person may move an approved or scheduled version to
+any future time on any day, by drag (Week, Month), **Move it** or **Date and
+time**. The approval stays, the stamp's time follows, and a move to another day
+confirms with **Still approved** (with Undo when the old time is still ahead). A
+drop into the past opens the time sheet with that day filled. An agent, an
+unattended run and the Desk chat cannot move it to another day. A published post
+is never moved: dragging it to another day (or **Copy to this day** in the time
+sheet) saves a copy with that version's text, account and its own media files,
+unapproved, in **To review** when complete. Rule: `mc/desk_schedule_rule.py`;
+calendar side: `static/js/desk-v1-calendar-resubmit.js`.
+
 The desktop rail holds the calendar filters and links to Studio, Connections,
 Engagement and the Campaign table. On a phone, the calendar stays first, with a
 compact day strip and a **Filters** control. **+ Connect** beside **Accounts**
@@ -388,4 +399,4 @@ Exit: U01–U16 pass on fixtures; five first-time users create and review a draf
 
 ## 14. Decisions to confirm with Ron before R1 (from spec §17)
 
-First two owned destinations · hosted vs always-on local worker · whether R1 sends replies or only drafts them · production budget ceilings · the conversion event for "tester signup" · retention periods · whether calendar reschedule may shift time without re-approval (default: yes, within the approved window).
+First two owned destinations · hosted vs always-on local worker · whether R1 sends replies or only drafts them · production budget ceilings · the conversion event for "tester signup" · retention periods · whether calendar reschedule may shift time without re-approval (decided 2026-12-08: yes, to any future time, when a person at the dashboard moves it).

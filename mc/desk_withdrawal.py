@@ -85,7 +85,13 @@ def time_moved(version: dict, previous, *, person: bool) -> None:
         return
     if person:
         stamps.carry_time(version, previous, version.get('scheduled_at'))
-    elif (version.get('approved') or {}).get('shown'):
+        # The tick sends an `approved` version at once, whatever its time says,
+        # and leaves one with a hand-posting task waiting for good. A moved one
+        # is `scheduled` for its new time; the task is handed out again then.
+        if version.get('state') in ('approved', 'scheduled') and version.get('scheduled_at'):
+            version['state'] = 'scheduled'
+            version['manual'] = None
+    else:           # an old stamp records no time, so the move itself withdraws it
         withdraw_because(version, stamps.TIME_CHANGED)
 
 

@@ -1,5 +1,5 @@
-// Same schedule command as the campaign calendar, including its confirmation
-// and approval withdrawal. Keep different per-channel times visible individually.
+// Same schedule command as the campaign calendar, so an approved post follows the
+// same rule here. Keep different per-channel times visible individually.
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
   function localValue(date) {
@@ -22,7 +22,6 @@
       try {
         const result = await window.deskV1CalendarRescheduleVersion(b.dataset.composerTimeSave, new Date(input.value));
         if (result?.ok) status.textContent = 'Time saved';
-        else if (result === true) status.textContent = 'Time unchanged'; // confirmation cancelled
         else status.textContent = `Time not saved${result?.error ? ': ' + result.error : '.'}`;
         const v = fam.versions.find((v) => v.id === b.dataset.composerTimeSave);
         input.value = localValue(window.deskV1CalendarVersionWhen(v));

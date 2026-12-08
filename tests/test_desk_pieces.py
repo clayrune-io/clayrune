@@ -39,6 +39,7 @@ from mc import desk_schedule_rule as _schedule_rule  # noqa: E402
 
 PROJECTS = [{'id': 'alpha', 'name': 'Alpha'}]
 CID = 'camp-p'
+DASHBOARD = {'Origin': 'http://localhost'}      # what the page's own fetch carries
 PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 64
 
 
@@ -258,14 +259,15 @@ def test_an_approved_version_keeps_its_approval_through_a_time_change(env):
     client, _, tmp = env
     p = _piece(client)
     v = _version(client, p['id'])
-    # MC-1187 DK2: far-future UTC times, because an approved version's time may now
-    # only move on the same calendar day and never into the past.
+    # Far-future UTC times, because an approved version's time may never move into
+    # the past. DASHBOARD is the page's own fetch: a person's move.
     _force(tmp, p['id'], v['id'], state='scheduled', approved={'at': 'x', 'by': 'human'},
            scheduled_at='2099-10-05T12:00:00Z')
     url = f"/api/desk/pieces/{p['id']}/versions/{v['id']}"
-    out = client.patch(url, json={'scheduled_at': '2099-10-05T13:00:00Z'}).get_json()['versions'][0]
-    assert (out['state'], out['approved']['by'], out['publishAt']) == ('scheduled', 'human', '2099-10-05T13:00:00Z')
-    # moving it to another day goes back through review in the same PATCH: time + needs_review, approval cleared
+    for when in ('2099-10-05T13:00:00Z', '2099-10-08T09:00:00Z'):      # same day, then another
+        out = client.patch(url, json={'scheduled_at': when}, headers=DASHBOARD).get_json()['versions'][0]
+        assert (out['state'], out['approved']['by'], out['publishAt']) == ('scheduled', 'human', when)
+    # time + needs_review in one PATCH still sends it back to review, approval cleared
     out = client.patch(url, json={'scheduled_at': '2099-10-08T09:00:00Z', 'state': 'needs_review'}).get_json()['versions'][0]
     assert (out['state'], out['approved'], out['publishAt']) == ('needs_review', None, '2099-10-08T09:00:00Z')
     # the approval does not come back by moving the time again
@@ -286,7 +288,7 @@ def _stored(client, p):
 
 @pytest.mark.parametrize('when, status', [
     ('2020-01-01T00:00:00Z', 409),      # the past: the tick would send it at once
-    ('2099-10-06T12:00:00Z', 409),      # another day without needs_review
+    ('2099-10-06T12:00:00Z', 409),      # another day, and not from the page: an agent
     (None, 409),                        # null leaves a scheduled version never due, never held
 ])
 def test_an_approved_versions_time_change_outside_the_rule_is_refused(env, when, status):
