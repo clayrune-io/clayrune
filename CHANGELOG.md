@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Add a piece dialog: the Ask button shows its label
+
+- In the **Add a piece** dialog the **Ask** button was squeezed into an unlabelled purple circle beside the ✕. It now shows its full label, as on the other Desk screens.
+
 ## [2026-12-07] - Phone Back closes a Desk confirm or More menu first
 
 - With a confirm (Delete post, Discard text) or a post's **More** menu open, the phone's Back now closes it as **Cancel**; the next Back steps one page.
