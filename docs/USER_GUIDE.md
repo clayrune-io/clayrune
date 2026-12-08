@@ -2069,8 +2069,10 @@ or Back closes the sheet and creates nothing.
 Creating a campaign approves and schedules nothing. Send a post to **To review**
 and approve it there, including when its label is new. Pausing, completing,
 archiving or deleting the campaign holds its posts. A campaign's end date and
-legacy term end apply with Autopilot on or off. A paid post uses its campaign's
-budget. New campaigns have no budget until you set one in the campaign brief.
+legacy term end apply with Autopilot on or off. Your approval covers sending
+and verifying a post when the campaign has no budget, while a set budget applies
+to every paid post and Autopilot always needs a set budget for paid posts.
+New campaigns have no budget until you set one in the campaign brief.
 
 Campaign Autopilot is optional and starts off, including on previously approved
 campaigns. When the campaign drawer adds its Autopilot controls, you can preview

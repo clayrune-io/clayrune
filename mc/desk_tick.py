@@ -176,7 +176,8 @@ def _verify(piece, ver, camp, acc, *, attended: bool, now: datetime) -> str:
     try:
         ok = _publish.verify_post(acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
                                   project_id=_project_of(piece, camp), unattended=not attended,
-                                  account_id=acc.get('id'), campaign_id=(camp or {}).get('id'))
+                                  account_id=acc.get('id'), campaign_id=(camp or {}).get('id'),
+                                  per_post=(cur.get('approved') or {}).get('by') == 'human')
     except _publish.ReadConsentDenied as e:
         # Refused before any token or GET: not an attempt, never `unconfirmed`,
         # so granting Read later verifies on the next pass.

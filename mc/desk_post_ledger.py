@@ -33,7 +33,17 @@ def _entry(receipt: dict, context: dict) -> dict:
     return {**context, 'publish_id': receipt['item_id'], 'platform': receipt['platform'],
             'body': receipt['body'], 'url': receipt['permalink'],
             'published_at': receipt['posted_at'],
-            'cost': post_cost(receipt['platform'], receipt['body'])}
+            'cost': context.get('cost', post_cost(receipt['platform'], receipt['body']))}
+
+
+def platform_cost(row: dict) -> float:
+    """A null campaign cost on an API receipt means it was paid outside the campaign."""
+    from mc.desk_spend_guard import post_cost
+
+    cost = row.get('cost', 0)
+    if cost is None and row.get('publish_id') and row.get('campaign_id'):
+        return post_cost(row['platform'], row.get('body') or '')
+    return float(cost or 0)
 
 
 # A failed receipt-file write keeps the successful send accounted for in this

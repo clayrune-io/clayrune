@@ -57,7 +57,8 @@ def _rows(store: dict, now: datetime, campaign_id: str | None = None, *, horizon
                 if denied := post_consent.reason_for(account):
                     reason = autopilot.Refusal(denied, post_consent.CODE)
                 elif camp is not None:
-                    reason = _account_send(ledger, budgets, camp, account, piece, version, send_time)
+                    reason = _account_send(ledger, budgets, camp, account, piece, version, send_time,
+                                           per_post=release == 'per_post')
                 if reason:
                     status = 'waiting_for_you'
         if reason is None and camp and state in pieces.APPROVED_STATES and status == 'manual':
@@ -89,12 +90,12 @@ def _rows(store: dict, now: datetime, campaign_id: str | None = None, *, horizon
 
 
 def _account_send(ledger: list, budgets: dict[str, dict], camp: dict, account: dict,
-                  piece: dict, version: dict, send_time: datetime) -> str | None:
+                  piece: dict, version: dict, send_time: datetime, *, per_post: bool) -> str | None:
     """Project the counter and finite budget that a preceding direct send consumes."""
     cid = camp['id']
     platform = account['platform']
     cost = desk_spend_guard.post_cost(platform, pieces._effective_body(piece, version))
-    if cost:
+    if cost and desk_spend_guard.charges_campaign(camp, per_post=per_post):
         try:
             if cid not in budgets:
                 budgets[cid] = desk_spend_guard.campaign_budget(cid)

@@ -358,7 +358,8 @@ def _get_tweet(token: str, post_id: str) -> dict[str, Any]:
 
 def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
                 project_id: str | None = None, unattended: bool = False,
-                account_id: str | None = None, campaign_id: str | None = None) -> bool | None:
+                account_id: str | None = None, campaign_id: str | None = None,
+                per_post: bool = False) -> bool | None:
     """Does the platform itself say this post exists? True = it does. False =
     the platform answered and the post is not there. None = this module has no
     way to ask (LinkedIn: reading a post back needs `r_organization_social`,
@@ -375,7 +376,8 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
     With a `campaign_id` that read is charged to the campaign's budget
     (`mc/desk_spend_guard.py`): refused with `ReadSpendRefused` before any token
     or network use when it does not fit, recorded in the read ledger once the
-    platform answers, released when it does not."""
+    platform answers, released when it does not. A per-post approval can use
+    the campaignless verification path if the campaign has no budget set."""
     if platform != 'x':
         return None
     # Read consent, on the original workspace id before OAuth's legacy-name
@@ -389,7 +391,8 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
     except _permissions.PermissionDenied as e:
         raise ReadConsentDenied(str(e)) from e
     try:
-        held = _spend.reserve(campaign_id, _spend.read_cost('x', 1), what='checking that the post is live')
+        held = _spend.reserve(campaign_id, _spend.read_cost('x', 1),
+                              what='checking that the post is live', per_post=per_post)
     except _spend.SpendRefused as e:
         raise ReadSpendRefused(str(e)) from e
     try:
@@ -483,6 +486,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             return existing
 
         account = None
+        per_post = False
         if piece is not None and version is not None:
             from datetime import datetime, timezone
             account = (store.get('accounts') or {}).get(version.get('account_id'))
@@ -500,6 +504,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             ledger_context = _post_ledger.fields(piece, version, camp, account)
             if decision.autopilot:
                 ledger_context['autopilot'] = decision.autopilot
+            else:
+                per_post = True
         elif campaign_id:
             # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
@@ -527,10 +533,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
 
         # Reserve before sending. A confirmed campaign post transfers the
         # reservation to its receipt until the tick settles it in the ledger.
+        cost = _spend.post_cost(platform, body)
         try:
-            held = _spend.reserve(campaign_id, _spend.post_cost(platform, body), what=f'posting to {platform}')
+            held = _spend.reserve(campaign_id, cost, what=f'posting to {platform}', per_post=per_post)
         except _spend.SpendRefused as e:
             raise PublishError(str(e), code='campaign_budget') from e
+        if ledger_context is not None:
+            ledger_context['cost'] = None if campaign_id and cost and held is None else cost
         try:
             try:
                 if platform == 'x':

@@ -6,7 +6,7 @@ from flask import Flask
 import pytest
 
 from mc import desk, desk_accounts, desk_account_refs, desk_autopilot, desk_autopilot_preview
-from mc import desk_campaign_chat, desk_spend_guard, desk_story
+from mc import desk_campaign_chat, desk_engagement, desk_spend_guard, desk_story
 from mc import desk_pieces as pieces, desk_tick as tick
 from mc.blueprints import desk_agent_chat_routes, desk_autopilot_routes, desk_piece_lifecycle_routes
 from mc.blueprints import desk_routes
@@ -308,19 +308,68 @@ def test_campaign_create_without_a_budget_defaults_to_none(world):
     assert (budget['source'], budget['amount']) == ('none', 0.0)
 
 
-@pytest.mark.parametrize('amount', [None, 0.01], ids=['F4-none', 'F4-one-cent'])
-def test_unmarked_campaign_budget_refuses_link_post(world, amount):
+@pytest.mark.parametrize(('via_grant', 'amount', 'will_send'), [
+    pytest.param(False, None, True, id='per-post-unset'),
+    pytest.param(False, 0.01, False, id='per-post-one-cent'),
+    pytest.param(False, 0.50, True, id='per-post-funded'),
+    pytest.param(True, None, False, id='autopilot-unset'),
+    pytest.param(True, 0.50, True, id='autopilot-funded'),
+    pytest.param(True, 0.01, False, id='autopilot-insufficient'),
+])
+def test_campaign_link_post_budget_agrees_in_preview_queue_and_tick(world, via_grant, amount, will_send):
     budget = {'source': 'none'} if amount is None else {'source': 'own', 'amount': amount}
     campaign(world, how={'budget': budget})
+    desk.upsert_presence('alpha', {'desk_agent': AGENT})
+    if via_grant:
+        activate(include_waiting=True)
     when = NOW + timedelta(minutes=2)
-    pair = date_version(version(world, body='Read https://clayrune.io/blog now'), when)
-    tick.approve_and_send(*pair, now=NOW)
+    pair = date_version(version(world, body='Read https://clayrune.io/blog now', review=not via_grant), when)
+    if not via_grant:
+        tick.approve_and_send(*pair, now=NOW)
+
     row = queue()['v1']
-    assert (row['status'], row['code'], row['in_queue']) == ('waiting_for_you', 'campaign_budget', True)
-    assert_no_send(world, when)
-    failure = stored(*pair)['failure']
-    assert failure['code'] == row['code'] and failure['reason'] == row['reason']
-    assert world.wire.verifies == 0
+    preview = desk_autopilot_preview.preview(CID, limits(include_waiting=True), now=NOW)
+    assert preview['versions'] == [row]
+    result = tick.run_once(when)
+    if will_send:
+        assert (row['status'], row['code'], row['in_queue']) == ('will_send', None, False)
+        assert row['via'] == ('autopilot' if via_grant else 'per_post')
+        assert result['sent'] == ['v1']
+        assert stored(*pair)['state'] == 'verified_published'
+        assert world.wire.verifies == 1 and len(world.wire.posts) == 1
+        assert ledger()[0]['campaign_id'] == CID
+        spend = desk_spend_guard.campaign_budget(CID)
+        assert (spend['spent'], spend['reads'], spend['reserved']) == (
+            (0.20, 0.005, 0) if amount is not None else (0, 0, 0)
+        )
+        assert desk_engagement.project_spend('alpha', now=when)['published'] == 0.20
+        if amount is None:
+            desk.update_campaign(CID, {'how': {'budget': {'source': 'own', 'amount': 0.50}}})
+            assert desk_spend_guard.campaign_budget(CID)['remaining'] == 0.50
+    else:
+        assert (row['status'], row['code'], row['in_queue']) == ('waiting_for_you', 'campaign_budget', True)
+        assert result['sent'] == [] and result['failed'] == ['v1']
+        failure = stored(*pair)['failure']
+        assert (failure['code'], failure['reason']) == (row['code'], row['reason'])
+        assert world.wire.posts == [] and world.wire.verifies == 0
+
+
+def test_per_post_unset_budget_still_verifies_on_a_later_tick_with_autopilot_on(world):
+    campaign(world, how={'budget': {'source': 'none'}})
+    desk.upsert_presence('alpha', {'desk_agent': AGENT})
+    activate()
+    world.wire.x_found = False
+    pair = version(world)
+    tick.approve_and_send(*pair, now=NOW)
+    assert stored(*pair)['state'] == 'submitted'
+    assert world.wire.verifies == 1
+
+    world.wire.x_found = True
+    assert tick.run_once(NOW + timedelta(minutes=1))['verified'] == ['v1']
+    assert stored(*pair)['state'] == 'verified_published'
+    assert len(world.wire.posts) == 1 and world.wire.verifies == 2
+    assert desk.list_reads() == []
+    assert desk_autopilot_preview.review(now=NOW)['campaigns'][CID]['weekly_count'] == 1
 
 
 def test_unmarked_budget_projection_counts_verification_before_next_post(world):

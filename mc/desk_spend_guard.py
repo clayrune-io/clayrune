@@ -19,8 +19,9 @@ WHAT IT CHECKS. `remaining = budget - spent - reads - reserved`:
   reserved  calls that passed the check and have not finished (below).
 A call whose cost is over `remaining` is REFUSED with a plain reason naming the
 campaign, never skipped silently. A campaign with `source: 'none'` has a $0
-budget: every PAID call is refused and the reason says to set a budget in the
-campaign's brief (Dave's call, 2026-10-06, matching `budget_state`).
+budget. A post approved by a person and its verification can run outside that
+budget when it is unset. Autopilot sends and other paid campaign calls require
+a budget.
 
 FREE CALLS ARE NEVER BLOCKED. A cost of 0 (a LinkedIn post, a browser-pane read,
 a call with no campaign to charge) returns before the campaign is even looked at.
@@ -60,8 +61,8 @@ from mc.core import _log
 
 # What a post costs to send (docs/SOCIAL_WORKSPACE_FIELD_SCAN.md, Feb 2026
 # pricing): X $0.015, $0.20 when the post carries a link. LinkedIn's API is free.
-# `desk_tick` re-exports these under its old names; the ledger row's `cost` and
-# this guard's price must be the same number.
+# `desk_tick` re-exports these under its old names. The ledger uses the same
+# price for charged posts and for the project total of posts paid outside a campaign.
 X_POST_COST = 0.015
 X_LINK_POST_COST = 0.20
 
@@ -147,16 +148,25 @@ def post_budget_refusal(camp: dict | None, budget: dict, amount: float, *, what:
     return None
 
 
-def reserve(campaign_id: str | None, amount: float, *, what: str) -> Reservation | None:
+def charges_campaign(camp: dict | None, *, per_post: bool) -> bool:
+    """Only a per-post approval can spend outside a known campaign's unset budget."""
+    budget = ((camp or {}).get('how') or {}).get('budget') or {}
+    return not (per_post and camp is not None and budget.get('source', 'none') == 'none')
+
+
+def reserve(campaign_id: str | None, amount: float, *, what: str,
+            per_post: bool = False) -> Reservation | None:
     """Hold `amount` of the campaign's remaining budget for one paid call.
-    Returns None for a free call or one with no campaign to charge. Raises
+    Returns None for a free call or one with no campaign budget to charge. Raises
     `SpendRefused` (and holds nothing) when it does not fit. `what` finishes the
     sentence "<what> costs $x": e.g. 'posting to X'."""
     if not campaign_id or amount <= 0:
         return None
     with _lock:
-        b = campaign_budget(campaign_id)
         camp = _campaign(campaign_id)
+        if not charges_campaign(camp, per_post=per_post):
+            return None
+        b = campaign_budget(campaign_id)
         if reason := post_budget_refusal(camp, b, amount, what=what, campaign_id=campaign_id):
             raise SpendRefused(reason)
         res = Reservation(uuid.uuid4().hex, campaign_id, float(amount), what)

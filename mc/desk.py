@@ -2377,7 +2377,7 @@ def record_published(*, platform: str, voice: str, body: str,
                      format: str | None = None,
                      account: str | None = None,
                      term: str | None = None,
-                     cost: float = 0, publish_id: str | None = None,
+                     cost: float | None = 0, publish_id: str | None = None,
                      autopilot: dict | None = None) -> dict:
     """Record that a human released something. NOT a publish path.
 
