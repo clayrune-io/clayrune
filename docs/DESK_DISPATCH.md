@@ -35,9 +35,11 @@ Each successful dispatch immediately saves a target/task card with the child’s
 launch model and effort and an **Open child session** deep link. The card is
 visible while the planner is still thinking. A blank launch setting displays as
 a provider default. Older cards can have no settings line.
-Completions and questions append result cards to that campaign without invoking
-the planner. Questions show `waiting_for_answer`; open the child session to
-answer. Later typed messages can discuss these results as untrusted data.
+The original task can append one completion to the originating thread without
+invoking the planner. Open the child session to see and answer questions. If the
+child receives outside input before its result commits, the Desk shows a fixed
+redirection notice beside its dispatch. Its later replies stay in its own chat.
+Later typed messages can discuss a returned result as untrusted data.
 If the planner fails after dispatch, cards remain and the error advises checking
 them before retrying. Child sessions have their normal tools and human gates.
 
@@ -53,8 +55,9 @@ them before retrying. Child sessions have their normal tools and human gates.
   `/api/desk/storyboard/chat`,
   article chat) and that the request itself names the owner the turn was opened for,
   requires a definite unattributed caller and uses the existing unattended
-  signal. If attribution is unavailable, the launch tool stays closed. The
-  Desk bar also refuses the POST and asks the sender to try again. Internal
+  signal. An unavailable attribution is logged and retried once, immediately,
+  within the same request. If it is still unavailable, the launch tool stays
+  closed and the Desk bar refuses the POST and asks the sender to try again. Internal
   calls, reply ingest, listening, scheduled work, storyboard generation, scene revise, ingest, article
   save and every other path have no dispatch tool. This retains the localhost-trust limitations documented in
   `mc/caller_attribution.py`; it is not proof of human identity against deliberately
@@ -85,10 +88,19 @@ them before retrying. Child sessions have their normal tools and human gates.
   `Origin: Desk article <id>`).
 - `notify_session=desk-campaign:<id>` (storyboard `desk-piece:storyboard:<studio|piece>:<id>`,
   article `desk-piece:article:<id>`, Desk bar `desk-piece:agent:<encoded origin>`)
-  uses the existing durable completion and question outbox/inbox. Desk
+  uses the existing durable completion outbox/inbox. Desk
   notifications must match their committed outbox event at inbox acceptance and
   processing. The handler selects the Desk sink after the claim-fence and
   shutdown checks. Delivery appends a result without calling the planner.
+- Send, queue, follow-up, interrupt, revival, and wake paths use the same
+  revocation rule for all four owners. The delegation database stores the fixed
+  notice and an event tombstone together before outside input is admitted. The
+  same lock orders initial completion and revocation in the server. Delivery
+  accepts the original completion event or the revocation notice. A committed
+  original result can still arrive after someone opens the child's chat and
+  continues there. A restart can rebuild a pending notice from its durable
+  source, and log backfill cannot restore the revoked result. The Desk uses a
+  fixed task label on a redirection if the original launch card was never saved.
 
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
@@ -154,7 +166,8 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   A missing pick, removed hire, or mismatched reference returns 409. An unknown
   project, deleted character, or out-of-project campaign or piece returns 404.
   Dashboard reads and human-typed sends use caller attribution. Refusals return
-  403. An overlapping send to the same project and agent returns 409 immediately.
+  403. An overlapping send to the same project returns 409 immediately, including
+  when the selected agent has changed.
   The user can send again once the current answer finishes. Unreadable Desk data
   returns 503.
 - `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,
@@ -174,7 +187,8 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   project context. A campaign from another project is refused. A dispatch
   result returns to its original agent thread and place, including after the
   picker changes. The launch notification carries that origin for recovery if
-  the card write was interrupted.
+  the card write was interrupted. The older campaign panel chat still writes the
+  same campaign suggestions independently of the Desk conversation turn guard.
 
 ## Validation and handoff
 
@@ -200,7 +214,12 @@ provider/project/switch checks, unknown/removed targets, turn expiry, input/cap
 failures, existing dispatch route/origin/notify, independent research switch,
 model failure after launch, deterministic disabled notice, existing durable
 inbox return, question callbacks, trimming/dedup and missing-card recovery,
-read-hook isolation, MCP protocol and frozen entry. Settings tests round-trip
+read-hook isolation, MCP protocol and frozen entry. B1G route tests cover live
+steer, queue, follow-up, interrupt, revival, job wakes, and question answers
+against a reopened delivery database. The Claude stream reader recognizes
+background completion notifications and native wakes from idle. A separate
+review needs to establish whether the CLI exposes input merged into an already
+running turn before clearing B1G for release. Settings tests round-trip
 both switches. Existing Desk composition/research/product/routes and notify
 tests run alongside them. Exact commands/results are in the integration journal.
 

@@ -14,7 +14,7 @@ import urllib.request
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Optional
+from typing import Any, Callable, Literal, Optional
 
 from mc import delegation_receipt_header as receipt_header
 from mc import empty_turn
@@ -525,7 +525,9 @@ class DeliveryStore(SettlementStore):
             return changed.rowcount == 1
 
     def record_completion_source(self, event_id: str, project_id: str,
-                                 parent_session_id: str, payload: dict[str, Any]) -> None:
+                                 parent_session_id: str, payload: dict[str, Any], *,
+                                 revoke_event_id: str = '') -> None:
+        """Persist the source and, if provided, fence a superseded event atomically."""
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
             encoded = self._payload(project_id, parent_session_id, payload)
@@ -538,6 +540,10 @@ class DeliveryStore(SettlementStore):
                 raise ValueError('conflicting completion source')
             db.execute('INSERT OR IGNORE INTO completion_sources(event_id,project_id,parent_session_id,payload,created_at) VALUES(?,?,?,?,?)',
                        (event_id, project_id, parent_session_id, encoded, self.clock()))
+            if revoke_event_id:
+                db.execute('INSERT OR IGNORE INTO revocations(identity,project_id,event_id,scope,created_at) '
+                           "VALUES(?,?,?,'event',?)",
+                           (f'event:{project_id}:{revoke_event_id}', project_id, revoke_event_id, self.clock()))
             db.execute('COMMIT')
 
     def resolve_report(self, event_id: str, project_id: str, *,
@@ -792,9 +798,18 @@ class DeliveryStore(SettlementStore):
         """The completion payload already committed to the outbox for this
         event under this project and parent, or None (absent or a different
         project/parent). Read-only."""
+        return self._read_payload('outbox', event_id, project_id, parent_session_id)
+
+    def completion_source_payload(self, event_id: str, project_id: str,
+                                  parent_session_id: str) -> Optional[dict[str, Any]]:
+        """Read the durable source, including before the outbox insert."""
+        return self._read_payload('completion_sources', event_id, project_id, parent_session_id)
+
+    def _read_payload(self, table: Literal['outbox', 'completion_sources'], event_id: str,
+                      project_id: str, parent_session_id: str) -> Optional[dict[str, Any]]:
         with self._db() as db:
-            row = db.execute("SELECT project_id,parent_session_id,payload FROM outbox"
-                             " WHERE event_id=?", (event_id,)).fetchone()
+            row = db.execute(f'SELECT project_id,parent_session_id,payload FROM {table} '
+                             'WHERE event_id=?', (event_id,)).fetchone()
         if row is None or (row['project_id'], row['parent_session_id']) != (project_id, parent_session_id):
             return None
         try:

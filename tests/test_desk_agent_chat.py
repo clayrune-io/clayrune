@@ -226,7 +226,7 @@ def test_desk_send_caller_attribution(rig, monkeypatch, caller, expected, status
     }
     headers = {'Origin': 'https://example.test' if caller == 'tunnel' else DASHBOARD_POST['Origin']}
     response = client.post(URL, json={'message': 'Review', 'place': HOME}, headers=headers, environ_overrides=PEER)
-    assert observed == [expected]
+    assert observed == [expected] * (2 if expected == 'unavailable' else 1)
     assert response.status_code == status, response.get_json()
     assert bool(calls) == (status == 200)
     if expected == 'unavailable':
@@ -243,6 +243,29 @@ def test_lookup_exception_cannot_open_a_turn(rig, monkeypatch):
     response = _send(client, place={'surface': 'campaign', 'campaign_id': CID})
     assert response.status_code == 403 and 'could not confirm' in response.get_json()['error']
     assert not calls
+
+
+@pytest.mark.parametrize('status,code', [('unattributed', 200), ('attributed', 403), ('unavailable', 403)])
+def test_caller_retry_is_once_and_shared_with_dispatch_admission(rig, monkeypatch, status, code):
+    client, _, _, _ = rig
+    missing = caller_attribution.Attribution('unavailable', detail='no peer port on the request')
+    calls = iter([missing, caller_attribution.Attribution(status, detail='second lookup')])
+    log = []
+    checked = []
+    monkeypatch.setattr(caller_attribution, 'request_attribution', lambda *_: next(calls))
+    monkeypatch.setattr(desk_dispatch, '_log', log.append)
+
+    def model(_provider, **kwargs):
+        checked.append(desk_dispatch.admission('claude', kwargs['project'], True)[0])
+        return _reply('Answer')
+
+    monkeypatch.setattr(desk_story, '_call_model', model)
+    response = _send(client, place={'surface': 'campaign', 'campaign_id': CID})
+    assert response.status_code == code
+    assert list(calls) == []
+    assert bool(checked and checked[0]) == (code == 200)
+    assert 'no peer port on the request' in log[0]
+    assert len(log) == (2 if status == 'unavailable' else 1)
 
 
 @pytest.mark.parametrize('owner', [
@@ -263,7 +286,7 @@ def test_public_dispatch_cannot_use_a_reserved_desk_callback(rig, monkeypatch, o
     assert not launches and desk.STORE_PATH.read_bytes() == before
 
 
-def test_same_project_agent_refuses_overlap_and_reopens_after_reply(rig, monkeypatch):
+def test_same_project_refuses_overlap_after_agent_switch_and_reopens_after_reply(rig, monkeypatch):
     client, _, _, _ = rig
     entered, release = Event(), Event()
     seen = []
@@ -285,17 +308,20 @@ def test_same_project_agent_refuses_overlap_and_reopens_after_reply(rig, monkeyp
             assert refused.status_code == 409 and 'still answering' in refused.get_json()['error']
             assert _send(client, 'Other project', url=BETA_URL).status_code == 200
             desk.upsert_presence('alpha', {'desk_agent': 'global:posy'})
-            assert _send(client, 'Other agent').status_code == 200
+            switched = _send(client, 'Other agent')
+            assert switched.status_code == 409 and switched.get_json() == refused.get_json()
+            stale = _send(client, 'Original agent', agent_ref='global:dave')
+            assert stale.status_code == 409 and stale.get_json() == refused.get_json()
             desk.upsert_presence('alpha', {'desk_agent': 'global:dave'})
             # A fresh server loads the same store with a fresh in-memory guard.
             restarted = runpy.run_path(desk_agent_chat.__file__)
             assert restarted['_answering'] == set()
-            assert ('alpha', 'global:dave') in desk_agent_chat._answering
+            assert 'alpha' in desk_agent_chat._answering
         finally:
             release.set()
         assert first.result(timeout=10).status_code == 200
     assert _send(client, 'Next').status_code == 200
-    assert seen == ['First', 'Other project', 'Other agent', 'Next']
+    assert seen == ['First', 'Other project', 'Next']
     assert [turn['text'] for turn in _thread(client)] == ['First', 'Answer', 'Next', 'Answer']
 
 
