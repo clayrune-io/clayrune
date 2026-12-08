@@ -4,6 +4,7 @@
 
 - Ask the Desk agent to write or rewrite an editable post. The new text appears in the editor with **Written by** and **Undo**. Use the editor's Save action to keep it.
 - From a calendar card, choose **Open the post to see it** in the agent reply. The draft stays in the current tab until you save.
+- Your typing is kept: **Put it back** reverses Undo, a new proposal waits in chat if you edited the last one, and leaving with unsaved agent text asks first.
 
 ## [2026-12-07] - Open Desk agent chat from any screen (B3)
 
