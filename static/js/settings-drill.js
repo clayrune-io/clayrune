@@ -762,6 +762,13 @@ async function _renderSettings() {
         <div><div class="settings-label">Power</div><div class="settings-hint">Restart to pick up new code or config (open conversations are restored after reconnect), or shut down the Clayrune server completely.</div></div>
         <button class="btn-dispatch" style="background:var(--surface3);border-color:var(--border2);color:var(--text)" onclick="openPowerDialog()">Restart / shut down…</button>
       </div>
+      <div class="settings-row">
+        <div>
+          <div class="settings-label">Background job time limit (minutes)</div>
+          <div class="settings-hint">The longest an agent's background job may run before it is stopped, and how long an agent waits on one before it gets a progress report. Raise it for jobs that must run all day, such as a market-hours watcher. Takes effect for the next job, no restart.</div>
+        </div>
+        ${numInput('background_wait_max_minutes', cfg.background_wait_max_minutes ?? 120)}
+      </div>
       <div class="settings-row" style="margin-top:8px">
         <div>
           <div class="settings-label">Update Clayrune</div>
