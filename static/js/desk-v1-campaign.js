@@ -6,7 +6,6 @@
   // through the rightcol Posy box — the `onSend` handler below (in
   // `deskV1FillCampaignRightColumn`) matches on this exact string to run
   // `_runSuggestTask` instead of the generic instruction handler.
-  const _HOW_SUGGEST_TEXT = 'Suggest Posts / When / Channels';
 
   // ── data resolution (same _fx() convention as desk-v1-review.js/-home.js) ─
   function _fx() { return window.DeskV1Store.state(); }
@@ -862,22 +861,12 @@
     if (window.DeskV1CampaignChat && window.DeskV1CampaignChat.mount(el.querySelector('.desk-v1-posy-box'), {
       campaign: camp, agentRef, agentName: DeskV1Kit.deskAgentName({ project, campaign: camp }),
       selection: st.selection, onScopeClick: () => _setSelection('campaign', null, null),
-      onSuggested: () => window.DeskV1CampaignDrawer.refreshSuggestions(camp),
     })) return;
     // §3.4 INS-01/02/03/04 (before → after, widening confirm, durable rule
     // chips) is T2b's Posy-instruction handler — backward-compatible seam,
     // same shape as the two hooks above: falls back to the plain toast T2a
     // shipped with until desk-v1-rules.js defines the real handler.
     DeskV1Kit.bindPosyBox(el.querySelector('.desk-v1-camp-posy'), 'desk-v1-camp-posy-input', (text) => {
-      // R2-6: desk-v1-how.js's Suggest button fills this SAME box's textarea
-      // with this exact literal and clicks Send — reusing the real task
-      // lifecycle (Working/Failed/Retry, `window.__deskV1PosyForce`) rather
-      // than a second one. Checked before the generic instruction handler so
-      // a How-stop suggestion never falls through to it.
-      if (text === _HOW_SUGGEST_TEXT) {
-        window.DeskV1CampaignSuggestions.run(camp, project, el.querySelector('.desk-v1-camp-posy'));
-        return;
-      }
       if (typeof window.deskV1HandlePosyInstruction === 'function') {
         window.deskV1HandlePosyInstruction(camp, text, el.querySelector('.desk-v1-camp-posy'), st.selection);
       } else {

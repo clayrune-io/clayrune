@@ -190,22 +190,6 @@
   function _offSourceHTML(ch) { return window.DeskV1WhereTiles.offHTML(ch, _platform(ch)); }
   function _readOnlySourceHTML(ch) { return window.DeskV1WhereTiles.readOnlyHTML(ch, _platform(ch)); }
 
-  // R2-6's Suggest task can leave `how.suggested.where = {channelId, label}`:
-  // shown here as a `? suggested` strip (the agent proposes, the user accepts —
-  // nothing is placed until Accept).
-  function _suggestHTML(camp) {
-    const placement = camp.how && camp.how.suggested && camp.how.suggested.where;
-    if (!placement) return '';
-    const ch = placement.channelId ? _channel(placement.channelId) : null;
-    const label = placement.label || (ch && ch.label) || placement.channelId || '';
-    const already = ch && (camp.plan.accounts || []).includes(ch.id);
-    return `<div class="desk-v1-stub-inline desk-v1-where-suggest" data-where-suggest>
-      <strong>? suggested:</strong> ${esc(label)}${already ? ' — already a column' : ''}
-      ${DeskV1Kit.becauseChipsHTML(placement.because, camp.projectId)}
-      ${ch && !already ? '<button type="button" class="btn-secondary desk-v1-where-suggest-accept" data-where-suggest-accept>Add this account</button>' : ''}
-    </div>`;
-  }
-
   function _awaitingHTML(camp) {
     if (camp.state === 'draft' || !camp.approval || !camp.approval.bounds || typeof window.deskV1CampaignBounds !== 'function') return '';
     if (!DeskV1Kit.boundsWiden(camp.approval.bounds, window.deskV1CampaignBounds(camp))) return '';
@@ -288,14 +272,5 @@
     _paint(el, camp);
   }
 
-  window.DeskV1WhereSuggestions = {
-    render(el, camp) {
-      el.innerHTML = _suggestHTML(camp);
-      DeskV1Kit.bindBecauseChips(el, camp.projectId);
-      const accept = el.querySelector('[data-where-suggest-accept]');
-      if (accept) accept.onclick = () => _addColumn(camp, camp.how.suggested.where.channelId,
-        () => window.DeskV1CampaignDrawer.refreshSuggestions(camp));
-    },
-  };
   window.deskV1RenderWhere = deskV1RenderWhere;
 })();

@@ -235,9 +235,4 @@
   font-family: inherit; min-height: 44px;
 }
 .desk-v1-how-suggest-btn:hover { background: var(--accent-soft); }
-.desk-v1-camp-suggested-banner {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px;
-  padding: 8px 12px; margin-bottom: 10px; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text);
-}
 

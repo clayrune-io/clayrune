@@ -746,7 +746,7 @@ def create_piece():
     return _piece_call(_pieces.create_piece, d.get('campaign_id'), d.get('kind'), d.get('title'),
                        project_id=d.get('project_id'), load_project=load_project,
                        piece_id=d.get('id'), body=d.get('body'), word_count=d.get('word_count'),
-                       source=d.get('source'), claims=d.get('claims'), status=201)
+                       source=d.get('source'), claims=d.get('claims'), planned_at=d.get('planned_at'), status=201)
 
 
 @bp.route('/api/desk/pieces/<piece_id>', methods=['PATCH'])

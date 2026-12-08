@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 import { loadFixtures, seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
+import { calendarHome, openAskSuggestions, openCalendarKind, openHoldTime } from './_desk-campaign-actions.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const origin = 'http://mc.smoke.test';
@@ -30,9 +31,18 @@ const cases = [
     await click(page, '[data-story-expand]');
   }],
   ['add-piece', 'h2', '[data-what-modal-close]', async (page) => {
-    await campaign(page, 'what');
-    await click(page, '[data-what-tray] summary');
-    await click(page, '[data-what-type="video"]');
+    await openCalendarKind(page, 'video');
+  }],
+  ['new-post', 'h2', '[data-sheet-close]', async (page) => (await calendarHome(page)).locator('.dc-new-post').click()],
+  ['ask-suggestions', 'h2', '[data-sheet-close]', (page) => openAskSuggestions(page, 'camp-1')],
+  ['hold-time', 'h2', '[data-sheet-close]', async (page) => {
+    const home = await calendarHome(page);
+    const day = await home.locator('[data-home-day][data-today]').getAttribute('data-home-day');
+    await openHoldTime(page, day);
+  }],
+  ['existing-post', 'h2', '[data-sheet-close]', async (page) => {
+    await openCalendarKind(page, 'post');
+    await click(page, '[data-composer-reuse]');
   }],
   ['composer-media', 'h2', '[data-cm-close]', async (page) => {
     await page.evaluate(() => window.deskV1Nav('composer', { campaignId: 'camp-1' }));
@@ -149,7 +159,8 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   await pointerDrag(page, button.x + button.width / 2, button.y + button.height / 2, 0, button.height + 8, async () => {
     assert.deepEqual(position(await box()), position(resized), 'pressing a button does not drag');
   });
-  const h = await header.boundingBox();
+  const calendarSheet = (await modal.getAttribute('data-calendar-sheet')) !== null;
+  const h = await (calendarSheet ? title : header).boundingBox();
   await pointerDrag(page, h.x + h.width / 2, h.y + h.height / 2, 35, 28);
   const moved = await box();
   const bar = await page.locator('.desk-v1-agent-bar').boundingBox();
@@ -267,7 +278,7 @@ try {
       }
     }
   }
-  console.log('PASS 11 Desk windows at 1440 and 390');
+  console.log(`PASS ${cases.length} Desk windows at 1440 and 390`);
 } finally {
   await browser.close();
 }

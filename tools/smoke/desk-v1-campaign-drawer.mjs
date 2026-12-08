@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { openHoldTime } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -127,7 +128,7 @@ async function run(browser, width, tone) {
     await openCampaign();
     assert.equal(await page.locator('.dc-campaign-backdrop').isVisible(), width === 1440);
     assert.equal(await drawer.locator('[data-campaign-name]').textContent(), 'In their own words');
-    for (const section of ['label', 'how', 'goal', 'where', 'limits', 'launch', 'log', 'suggestions']) {
+    for (const section of ['label', 'how', 'goal', 'where', 'limits', 'launch', 'log', 'conversation']) {
       assert.equal(await drawer.locator(`[data-campaign-section="${section}"]`).count(), 1, section);
     }
     assert.match(await drawer.locator('[data-campaign-counts]').textContent(), /2 dated posts · 1 to review · 1 with no date/);
@@ -155,18 +156,19 @@ async function run(browser, width, tone) {
     await target.fill('14');
     await target.press('Tab');
     await page.waitForFunction(() => document.querySelector('[data-campaign-preview="goal"]').textContent.includes('14'));
-    await drawer.locator('[data-campaign-slot-new]').click();
-    await drawer.locator('[name="day"]').fill(day);
-    await drawer.locator('[name="hour"]').fill('18:15');
-    await drawer.locator('[name="account"]').selectOption('ch-blog');
+    await drawer.locator('[data-campaign-close]').click();
+    const sheet = await openHoldTime(page, day);
+    await sheet.locator('[name="hour"]').fill('18:15');
+    await sheet.locator('[name="account"]').selectOption('ch-blog');
     await Promise.all([
       page.waitForResponse((res) => res.request().method() === 'PATCH' && res.request().postDataJSON().when),
-      drawer.getByRole('button', { name: 'Save slot' }).click(),
+      sheet.getByRole('button', { name: 'Hold time' }).click(),
     ]);
     const saved = campaign.when.slots.find((item) => item.at === '2026-12-09T02:15:00.000Z');
     assert.ok(saved, 'reserved time reaches the campaign write path');
     assert.equal(saved.channelId, 'ch-blog');
 
+    await openCampaign();
     await drawer.locator('[data-campaign-only]').click();
     await home.waitFor();
     assert.equal(await home.locator('[data-home-campaign]:checked').count(), 1);
@@ -185,7 +187,8 @@ async function run(browser, width, tone) {
       assert.match(await chip('legacy').textContent(), /Any account/);
       assert.ok(await chip('accepted').isVisible());
       assert.ok(await chip('proposed').isVisible());
-      assert.equal(await chip('filled').count(), 0);
+      assert.equal(await chip('filled').locator('[data-slot-open]').count(), 0);
+      assert.ok(await chip('filled').getByRole('button', { name: 'Remove hold' }).isVisible());
       assert.equal(await home.locator('[data-home-post="already"]').count(), 1);
     }
     await chip('proposed').locator('[data-slot-accept]').click();
@@ -201,7 +204,9 @@ async function run(browser, width, tone) {
     await page.locator('[data-composer-save][data-state="saved"]').waitFor();
     assert.ok(writes.some((fields) => fields.when?.slots.find((item) => item.id === 'open')?.filled?.versionId));
     await page.locator('[data-composer-close]').click();
-    assert.equal(await chip('open').count(), 0);
+    assert.equal(await chip('open').locator('[data-slot-open]').count(), 0);
+    await chip('open').getByRole('button', { name: 'Remove hold' }).click();
+    await chip('open').waitFor({ state: 'detached' });
     assert.equal(await home.locator('[data-home-post]').filter({ hasText: 'Filled from calendar' }).count(), 1);
     await openCampaign();
     if (width === 390) await page.evaluate(() => history.back());

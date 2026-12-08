@@ -190,7 +190,7 @@ async function demo(browser, vp, name) {
   await page.click('[data-sa-use]');
   await page.waitForSelector('.desk-v1-add-menu, [role="menu"]', { timeout: 4000 });
   await page.click('[role="menu"] [role="menuitem"]:first-child, .desk-v1-add-menu button:first-child');
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
   const piece = await page.evaluate(() => window.DeskV1Store.state().families.find((f) => f.title === 'Why local-first tools win'));
   check(piece && piece.kind === 'article' && /the data stays yours/.test(piece.body || ''), `${tag} Use in a campaign made an article piece carrying the text`, `${tag} no piece: ${JSON.stringify(piece)}`);
   await openStudio(page);
@@ -279,7 +279,7 @@ async function live(browser) {
   await page.click('[data-sa-use]');
   await page.waitForSelector('.desk-v1-add-menu, [role="menu"]', { timeout: 4000 });
   await page.click('[role="menu"] [role="menuitem"]:first-child, .desk-v1-add-menu button:first-child');
-  await page.waitForSelector('[data-what]', { timeout: 8000 });
+  await page.locator('#desk-v1-body > .desk-v1-calendar-home').waitFor();
   const att = srv.log.find((r) => r.method === 'POST' && r.path.endsWith('/attach'));
   const famId = await page.evaluate(() => window.DeskV1Store.state().families.find((f) => f.title === 'Pricing page teardown').id);
   check(att && att.body.campaign_id && att.body.piece_id === famId, `${tag} Use in a campaign POSTs /attach with the campaign and the page's piece id`, `${tag} attach: ${JSON.stringify(att)} piece ${famId}`);

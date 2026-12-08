@@ -40,6 +40,11 @@
         }
         button.title = button.dataset.askTitle ? `${label} about ${button.dataset.askTitle}` : label;
       });
+      document.querySelectorAll('[data-home-ask-suggestions]').forEach((button) => {
+        const { name } = agentFor(button.dataset.suggestionAgentProject);
+        const label = `Ask ${name || 'the Desk agent'} for suggestions`;
+        if (button.textContent !== label) button.textContent = label;
+      });
     }
     const observer = new MutationObserver((records) => {
       if (records.some((record) => [...record.addedNodes].some((node) => node.nodeType === 1 && (

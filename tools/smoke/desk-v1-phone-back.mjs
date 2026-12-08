@@ -193,6 +193,7 @@ await check('× at depth 3 closes the Desk and leaves no history behind', async 
 // ── 3. Home -> a post's composer ───────────────────────────────────────────
 const openComposer = async (page) => {
   await page.locator(`${desk} [data-home-new-post]:visible`).first().click();
+  await page.locator('[data-new-kind="post"]').click();
   await page.locator(`${desk} [data-composer]`).waitFor();
   await settle(page);
 };
@@ -257,6 +258,22 @@ await check('More menu: Back closes the menu only, the next Back closes the Desk
     await press(page, 'phone Back');
     assert.equal(await where(page), 'Desk');
     assert.equal(await page.locator(menu).count(), 0, 'the menu is still open');
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'closed');
+    await assertUnwound(page);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+await check('New post menu: phone Back closes the menu and leaves Calendar Home open', async () => {
+  const { page, context, errors } = await boot(true, WEEK);
+  try {
+    await page.locator('.dc-new-post').click();
+    const picker = page.locator('[data-calendar-sheet="new-post"]');
+    await picker.waitFor();
+    await press(page, 'phone Back');
+    await picker.waitFor({ state: 'detached' });
+    assert.equal(await where(page), 'Desk');
     await press(page, 'phone Back');
     assert.equal(await where(page), 'closed');
     await assertUnwound(page);

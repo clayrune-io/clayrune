@@ -57,9 +57,10 @@ const MODULES = [
   'desk-v1-review-video', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
   'desk-v1-calendar-detail', 'desk-v1-calendar-placement', 'desk-v1-calendar-attention',
   'desk-v1-calendar-chip-actions', 'desk-v1-calendar-dates', 'desk-v1-calendar-card', 'desk-v1-calendar',
-  'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-campaign-slot-list',
+  'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-calendar-suggestion-card', 'desk-v1-calendar-planned-draft', 'desk-v1-calendar-sheet',
+  'desk-v1-ask-suggestions', 'desk-v1-hold-time', 'desk-v1-new-post-menu', 'desk-v1-calendar-intake',
   'desk-v1-campaign-palette', 'desk-v1-calendar-home-data', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-drag', 'desk-v1-calendar-home',
-  'desk-v1-campaign-suggestions', 'desk-v1-campaign-drawer', 'desk-v1-campaign-sheet',
+  'desk-v1-campaign-drawer', 'desk-v1-campaign-sheet',
   'desk-v1-how-model', 'desk-v1-how', 'desk-v1-suggestion-pieces', 'desk-v1-piece-lifecycle',
   'desk-v1-article-media', 'desk-v1-where-tiles', 'desk-v1-where-services',
   'desk-v1-post-preview-skins', 'desk-v1-post-preview', 'desk-v1-post-preview-video',
@@ -129,7 +130,7 @@ const STYLES = [
   'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-post-actions',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-post-actions', 'desk-v1-calendar-sheet',
 ];
 
 const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);

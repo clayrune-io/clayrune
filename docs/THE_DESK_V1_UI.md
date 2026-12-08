@@ -32,7 +32,7 @@ Desk Home (C13a–b)
 Campaign drawer (11b)
  +-- Label, dates, counts and campaign lifecycle
  +-- Brief, Goal, Campaign accounts, Limits, Approval and Log
- +-- Plan suggestions, slot creation and piece intake
+ +-- Campaign conversation
 
 Full-width review (12b)   ← from Calendar Home or Needs you
 Video intake + director (11d / 12d)   ← from shelf, Add tray, or ＋ New piece
@@ -152,19 +152,22 @@ selection, voices, limits, approval, term renewal and lifecycle use their
 existing write paths. Approval still gates publishing. **Log** shows the
 campaign's recorded events.
 
-**Plan suggestions** contains the agent suggestion task, proposal acceptance
-and sources for Article, Video, Image and Reuse an existing post. Its slots
-list shows open, proposed and filled reservations. Add, accept and remove
-write the campaign's existing `when.slots` through its v1 PATCH. The optional
-`channelId` records the chosen account. Existing times with no reserved
-account display **Any account**.
+Calendar Home owns suggestions and reservations across Week, Month and List.
+Dated suggestions appear on the proposed day and undated suggestions appear in
+**Unscheduled**. Campaign and account ticks govern visibility. Acceptance
+materializes a draft and its missing fields appear on the card. A date without
+an account remains a draft planning date until the composer saves it to a
+version. Account advice stays in agent chat.
 
-Calendar Home renders unfilled slots in Week, Month and List as dashed cards
-in the campaign colour. Campaign and account ticks govern visibility. Clicking
-an open slot pre-fills the composer. Saving the post stores the selected
-version's schedule and the slot's existing `filled` reference. Proposed
-slots offer Accept and Dismiss. Calendar Home holds post actions, review,
-preview, date editing and placement.
+From a day's **+** menu, **Hold a time** writes the campaign's existing
+`when.slots` through its v1 PATCH. The optional `channelId` records the chosen
+account. Opening a held time pre-fills the composer, whose save stores the
+version's date and the slot's `filled` reference. Proposed slots offer Accept
+and Dismiss. Held and filled slots can be removed from their chips.
+
+**+ New post** opens the Post composer or the existing Article, Video or Image
+sources. The source screen carries the chosen day, project and campaign.
+**Start from an existing post** is part of the composer.
 
 Screenshots:
 [Desktop](desk_v1/screens/campaign-drawer-1440.png) and

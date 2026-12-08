@@ -351,7 +351,9 @@
     const fam = _family(_sb.familyId);
     // Standalone (Studio's own video): no campaign, so the "campaign" is just
     // the product picked on the page, which is all the agent lookup reads.
-    const camp = _sb.standalone ? { projectId: _sc ? _sc.productId : '' } : _campaign(_sb.campaignId);
+    const camp = _sb.standalone ? { projectId: _sc ? _sc.productId : '' }
+      : _campaign(_sb.campaignId) || (fam && !fam.campaignId
+        ? { projectId: fam.projectId, plan: { title: 'No campaign' } } : null);
     if (!fam || !camp) return null;
     return { fam, camp, detail: ensureStoryboard(fam) };
   }
@@ -491,9 +493,12 @@
     const agent = _sbAgent(ctx);
     const agentName = agent.name || 'Your agent';
     const rendering = fam.render && fam.render.status === 'rendering';
+    const planned = window.DeskV1CalendarPlannedDraft.when(fam);
+    const day = planned ? window.DeskV1CalendarDates.dayKey(planned) : '';
     const strip = _sb.standalone
       ? `<div class="desk-v1-sb-returning" data-sb-standalone>Studio · <strong>not attached to a campaign</strong> <span>· use it in one from the Material library afterwards</span></div>`
-      : `<div class="desk-v1-sb-returning" data-returning-to><strong>${esc(_campTitle(camp))}</strong> <span>· ${esc(fam.title)}</span></div>`;
+      : `<div class="desk-v1-sb-returning" data-returning-to><strong>${esc(_campTitle(camp))}</strong> <span>· ${esc(fam.title)}</span>
+        ${day ? `<span>· <time datetime="${esc(day)}">${esc(day)}</time></span>` : ''}</div>`;
     return `<div class="desk-v1-sb" data-storyboard data-family-id="${esc(fam.id)}">
       ${strip}
       <div class="desk-v1-sb-head">

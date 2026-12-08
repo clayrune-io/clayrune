@@ -7,9 +7,39 @@ export async function calendarHome(page, { tray = false } = {}) {
   return home;
 }
 
-export async function openIntake(page) {
-  const add = page.locator('[data-what-tray]');
-  if (!(await add.evaluate((item) => item.open))) await add.locator('summary').click();
+export async function openCalendarKind(page, kind, campaignId = 'camp-1') {
+  const home = await calendarHome(page);
+  const closeTray = home.locator('[data-home-tray-close]');
+  if (await closeTray.isVisible()) await closeTray.click();
+  await home.locator('.dc-new-post').click();
+  const menu = page.locator('[data-calendar-sheet="new-post"]');
+  await menu.locator('[name="campaign"]').selectOption(campaignId);
+  await menu.locator(`[data-new-kind="${kind}"]`).click();
+}
+
+export async function openHoldTime(page, day, campaignId = 'camp-1') {
+  const home = await calendarHome(page);
+  const closeTray = home.locator('[data-home-tray-close]');
+  if (await closeTray.isVisible()) await closeTray.click();
+  const pick = home.locator(`[data-home-day-pick="${day}"]`);
+  if (await pick.isVisible()) await pick.click();
+  await home.locator(`[data-home-new-post="${day}"]`).click();
+  await page.locator('[data-hold-time]').click();
+  const sheet = page.locator('[data-calendar-sheet="hold-time"]');
+  await sheet.locator('[name="campaign"]').selectOption(campaignId);
+  return sheet;
+}
+
+export async function openAskSuggestions(page, campaignId) {
+  const home = await calendarHome(page);
+  const closeTray = home.locator('[data-home-tray-close]');
+  if (await closeTray.isVisible()) await closeTray.click();
+  const filters = home.locator('[data-home-filters]');
+  if (await filters.isVisible() && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
+  await home.locator('[data-home-ask-suggestions]').click();
+  const sheet = page.locator('[data-calendar-sheet="ask-suggestions"]');
+  await sheet.locator('[name="campaign"]').selectOption(campaignId);
+  return sheet;
 }
 
 export async function calendarPieceCard(page, familyId) {

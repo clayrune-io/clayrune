@@ -326,6 +326,7 @@ async function run(viewport) {
     if (width < 700 && await filters.getAttribute('aria-expanded') === 'true') await filters.click();
     for (const trigger of [calendar.locator('[data-home-new-post=""]'), day('10').locator('[data-home-new-post]')]) {
       await trigger.click();
+      await page.locator('[data-new-kind="post"]').click();
       await page.locator('[data-composer]').waitFor();
       assert.equal(await page.getByRole('menuitem', { name: /Mobile Test campaign/ }).count(), 0);
       await page.locator('[data-composer-close]').click();

@@ -194,19 +194,24 @@ async function run(browser, width, height) {
   // Q-2 (Dave, Desk live QA 2026-10-04): off Brief the picker is a stop away, so the same box (same node)
   // says where it is, and its link still lands on the picker.
   await page.evaluate(() => { window.__agentBox = document.querySelector('.desk-v1-camp-posy .desk-v1-posy-box'); });
-  for (const stop of ['what', 'launch']) {
-    await page.evaluate((s) => window.deskV1GotoCampaignPanel(s, { campaignId: 'camp-3' }), stop);
-    await page.waitForTimeout(100);
-    const off = await page.evaluate(() => ({ label: (document.querySelector('.desk-v1-camp-posy [data-goto-campaign-agent]') || {}).textContent || '', same: document.querySelector('.desk-v1-camp-posy .desk-v1-posy-box') === window.__agentBox }));
-    check(off.label === 'No agent yet, pick one on Brief' && off.same,
-      `${tag} 2 on ${stop} the box reads "${off.label}" and is the same node`, `${tag} 2 on ${stop}: ${JSON.stringify(off)}`);
-  }
+  await page.evaluate(() => window.deskV1GotoCampaignPanel('launch', { campaignId: 'camp-3' }));
+  const off = await page.evaluate(() => ({ label: (document.querySelector('.desk-v1-camp-posy [data-goto-campaign-agent]') || {}).textContent || '', same: document.querySelector('.desk-v1-camp-posy .desk-v1-posy-box') === window.__agentBox }));
+  check(off.label === 'No agent yet, pick one on Brief' && off.same,
+    `${tag} 2 in Launch the box reads "${off.label}" and is the same node`, `${tag} 2 in Launch: ${JSON.stringify(off)}`);
   await page.click('.desk-v1-camp-posy [data-goto-campaign-agent]');
   await page.waitForSelector('.desk-v1-how', { timeout: 4000 });
   await page.waitForTimeout(200);
   const back = await page.evaluate(() => ({ label: (document.querySelector('.desk-v1-camp-posy [data-goto-campaign-agent]') || {}).textContent || '', focus: !!(document.activeElement && document.activeElement.hasAttribute('data-how-agent')) }));
   check(back.label === 'No agent yet, pick one in the Agent field' && back.focus,
     `${tag} 2 the off-Brief link opens Brief with the picker focused, and the line reads "${back.label}" again`, `${tag} 2 link from another stop: ${JSON.stringify(back)}`);
+
+  // The retired content panel now takes the campaign to Calendar Home.
+  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-3' }));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  const scope = await page.locator('[data-home-campaign]:checked').evaluateAll((ticks) => ticks.map((tick) => tick.dataset.homeCampaign));
+  check(scope.length === 1 && scope[0] === 'camp-3',
+    `${tag} 2 the old content shortcut opens the calendar filtered to this campaign`, `${tag} 2 calendar scope: ${JSON.stringify(scope)}`);
+  await openCampaign(page, 'camp-3', 'how');
 
   // 3: the Tell-your-agent box
   const ta0 = await page.$eval('.desk-v1-posy-input', (t) => { const cs = getComputedStyle(t); return { h: t.getBoundingClientRect().height, line: parseFloat(cs.lineHeight), padT: parseFloat(cs.paddingTop), padB: parseFloat(cs.paddingBottom), clipped: t.scrollHeight > t.clientHeight + 1, ph: t.placeholder }; });

@@ -24,6 +24,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     let surface = route;
     if (route === 'campaign' && ['when', 'calendar'].includes(params.panel)) surface = 'calendar';
     if (route === 'studio-create') surface = articleScreen ? 'article' : 'studio';
+    if (route === 'intake') surface = params.kind === 'article' ? 'article' : 'studio';
     if (route === 'video') surface = 'storyboard';
     if (route === 'review' || (route === 'engagement' && campaign)) surface = 'campaign';
     if (!labels[surface]) surface = 'home';
@@ -174,13 +175,14 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     }
 
     async function read(st, { force = false } = {}) {
-      if (!st || st.sending || st.loading || (st.loaded && !force) || store().demo()) return;
+      if (!st || st.sending || (st.loaded && !force) || store().demo()) return;
+      if (st.loading) return st.loading;
       st.loaded = false;
-      st.loading = true;
+      const loading = st.loading = readThread(st);
       st.readError = '';
       if (active(st)) paint();
       try {
-        const answer = await readThread(st);
+        const answer = await loading;
         if (answer.agent?.ref !== st.ref) throw new Error('The Desk agent changed. Choose an agent or reopen the Desk.');
         st.name = answer.agent.name;
         st.turns = answer.thread;
@@ -342,6 +344,11 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
           window.DeskV1PostTextEdit.receive(st, response, place, active(st));
           receiveFill(st, response, place);
         }
+        if (response.campaign && place.campaign_id) {
+          const campaign = store().state().campaigns.find((item) => item.id === place.campaign_id);
+          window.DeskV1AskSuggestions.adopt(campaign, response.campaign);
+          if (stack.at(-1)?.route === 'home') window.deskV1Render();
+        }
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         st.draft = '';
         st.retry = null;
@@ -355,6 +362,28 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         st.sending = false;
         if (active(st)) paint();
       }
+    }
+
+    async function request(trigger, context, message) {
+      const prior = about;
+      open(trigger, context);
+      const st = state;
+      const scoped = about;
+      if (!st || !chat.isOpen()) return;
+      try {
+        await read(st);
+      } catch {
+        return; // The original read paints its retry state.
+      }
+      if (!active(st) || !st.loaded || about !== scoped) return;
+      if (st.sending || st.draft.trim()) {
+        about = prior;
+        sync(stack);
+        kit().toast('Finish your current message before asking for suggestions.');
+        return;
+      }
+      draft(message);
+      await send({ preventDefault() {} });
     }
 
     el('identity').onclick = el('latest').onclick = (event) => open(event.currentTarget);
@@ -418,7 +447,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       node.hidden = !node.textContent;
     }
 
-    current = { sync, open, guidance, agentFor, projectId: () => project?.id, dispose() {
+    current = { sync, open, request, guidance, agentFor, projectId: () => project?.id, dispose() {
       closed = true;
       window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
@@ -439,6 +468,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
 
   window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack),
     guidance: (id, line) => current?.guidance(id, line), agentName: (projectId) => current?.agentFor(projectId)?.name,
+    request: (...args) => current?.request(...args),
     openDraft: (button, context) => current?.open(button, context),
   };
 })();
