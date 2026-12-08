@@ -222,6 +222,14 @@ Opens **full width** (replaces the page; no drawer over an inactive board). Head
 
 ## 6. Conversations (frame 12c)
 
+In the Desk agent conversation, a write or rewrite request about an existing
+editable post can fill its text field. The editor scrolls the highlighted
+field and its **Written by** and **Undo** controls into view. The raised chat
+leaves room for the text and save controls. The chat keeps a one-line record,
+and **Open the post to see it** applies a calendar card's proposal when the
+editor opens. Only the editor's existing Save action persists the text.
+Approved and scheduled posts still require an explicit return to review.
+
 A tab on every campaign, also reachable from Desk Home → Needs you, and from a `Workspace ▾` scope for all campaigns.
 - **Source switch at the top of the list** (a segmented control, always visible): `On our posts · n` · `Mentions · n` · `Discussions · n` (CON-01). Each has its own permissions.
 - A list row shows author, platform + age, a snippet, and a reason line with glyph: `? Question · reply drafted`, `⚑ Needs you · account problem` (escalated per reply policy), or `No reply suggested`.

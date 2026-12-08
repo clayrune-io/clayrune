@@ -125,7 +125,7 @@
         face.dataset.avatar = agent.avatar;
         face.innerHTML = kit().agentFaceHTML(agent.avatar, 32);
       }
-      const latest = state?.turns.findLast((turn) => turn.role === 'agent')?.text;
+      const latest = window.DeskV1PostTextEdit.turnText(state, state?.turns.findLast((turn) => turn.role === 'agent'));
       const line = !project ? (store().gate()?.kind === 'loading' ? 'Loading your workspace…'
         : store().state().projects.length ? 'Choose a project to talk to its Desk agent.' : 'Your Desk agent will appear here when a project is available.')
         : !ref ? 'Choose who you want to talk to.'
@@ -180,6 +180,7 @@
 
     function sync(entries) {
       stack = entries;
+      window.DeskV1PostTextEdit.enter(entries.at(-1));
       const projects = store().state().projects;
       const scope = placeFor(entries).projectId;
       if (scope) projectChoice = scope;
@@ -317,6 +318,7 @@
           }
         }
         const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place });
+        if (!closed) window.DeskV1PostTextEdit.receive(st, response, place, active(st));
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         st.draft = '';
         st.retry = null;
@@ -387,6 +389,7 @@
 
     current = { sync, dispose() {
       closed = true;
+      window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
       closePicker();
       listeners.abort();

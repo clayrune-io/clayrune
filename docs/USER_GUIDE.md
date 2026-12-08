@@ -1994,6 +1994,23 @@ current screen's context. Opening the window leaves the draft ready for you
 to send. Resize from an edge, use **A−** or **A+** to zoom, and drag the title
 bar to move it on a computer. **Close Desk chat** returns focus to the Desk.
 
+To have the agent draft or rewrite an existing post, ask from the post editor
+or its calendar card. The editor highlights the new copy and shows **Written
+by** and **Undo**. From a calendar card, select **Open the post to see it** in
+the reply to bring the draft into the editor. **Undo** restores the text that
+was there before. The note then reads **Text restored**, and **Put it back**
+returns the field to what it held when you pressed Undo, including anything
+you had typed. If you edit the agent's text and ask again, the new proposal
+waits in the chat until you choose **Put it in the post**.
+
+The agent's text is not saved until you choose **Save draft**, **Send to
+Review**, or the piece editor's **Save**; the status line says so. Leaving
+the post or closing the Desk first asks you to **Keep editing** or
+**Discard**, and your browser asks before a reload. **Discard** goes back to
+the last saved text. Opening the same post again shows **Written by** and
+**Undo** until you save or discard. Approved and scheduled posts must return
+to review before you can change their text.
+
 Use **Change** in the bar or the window to pick a hired agent and open their
 conversation. If the project has no Desk agent yet, use **Ask the Desk agent**
 or **Choose an agent**. A failed send keeps your

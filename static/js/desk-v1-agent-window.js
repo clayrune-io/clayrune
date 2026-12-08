@@ -126,17 +126,21 @@
       const h = Math.min(edge.top, (phone ? mobileHeight : geometry.height) || innerHeight * (phone ? .55 : .58));
       const startLeft = phone ? 0 : clamp(geometry.left ?? edge.right - w, 0, innerWidth - w);
       const startTop = phone ? edge.top - h : clamp(geometry.top ?? edge.top - h, 0, edge.top - h);
+      const followLatest = history.scrollHeight - history.scrollTop - history.clientHeight < 2;
       let { left, top, height } = avoid(startLeft, startTop, w, h, edge.top, actionRects(active, edge.top), phone);
       // Give a footer that reaches the bar enough scroll room for a usable chat.
       const minHeight = Math.min(120, h);
-      if (active === desk && height < minHeight) reservedFor = body.firstElementChild;
-      const reserve = active === desk && reservedFor === body.firstElementChild ? minHeight : 0;
+      const edited = active === desk && body.querySelector('[data-agent-text-active]');
+      if (!edited && active === desk && height < minHeight) reservedFor = body.firstElementChild;
+      const reserve = edited ? Math.min(h, phone ? 140 : 180)
+        : active === desk && reservedFor === body.firstElementChild ? minHeight : 0;
       if (reserve) {
         height = reserve;
         top = edge.top - height;
+        if (edited) left = startLeft;
       }
       body.style.setProperty('--desk-agent-reserved', px(reserve));
-      if (reserve) {
+      if (reserve && !edited) {
         const footer = [...active.querySelectorAll(actions)].find((button) => {
           const rect = button.getBoundingClientRect();
           return body.contains(button) && rect.height && overlaps(rect, block(left, top, w, height));
@@ -149,6 +153,7 @@
       content.style.width = px(w);
       content.style.height = px(height);
       moveLayer(parent);
+      if (followLatest) history.scrollTop = history.scrollHeight;
       lastLayout = { left: win.style.left, top: win.style.top, width: content.style.width, height: content.style.height };
     }
 
@@ -295,7 +300,7 @@
         message.dataset.role = turn.role;
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
-        message.append(speaker, ` ${turn.text}`);
+        window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
         fragment.append(message);
       }
       history.replaceChildren(fragment.childNodes.length ? fragment : line);

@@ -338,6 +338,8 @@ function openProjectModal(projectId, restoreState) {
 function closeModalById(modalId) {
   const entry = openModals.get(modalId);
   if (!entry) return;
+  // The Desk may hold agent text nobody has saved: it asks before it closes.
+  if (modalId === '__desk' && window.DeskV1PostTextLeave?.hold(null, () => closeModalById(modalId))) return;
   // Clean up hivemind SSE connections
   if (modalId.startsWith('__hivemind_')) {
     const hmId = modalId.replace('__hivemind_', '');

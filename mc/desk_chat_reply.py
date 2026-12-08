@@ -13,6 +13,7 @@ from mc import desk_campaign_engine as _campaign_engine
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_engines as _engines
+from mc import desk_post_text_edit as _text_edit
 from mc import desk_product_context as _product
 from mc import desk_story as _story
 from mc.core import _log, now_iso
@@ -256,7 +257,8 @@ def _suggest_summary(body: dict) -> str:
 def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: dict,
               scope: dict | None, owner: _owners.Owner | None,
               edit: ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]],
-              read_thread: Callable[[], list[dict]], *, place: dict | None = None) -> dict:
+              read_thread: Callable[[], list[dict]], *, place: dict | None = None,
+              post_title: str | None = None) -> dict:
     message = payload['message']
     product = _product.product_context(project)
     if product is not None:
@@ -269,6 +271,8 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     if place is not None:
         user_turn['place'] = place
         prompt += _PLACE_INSTRUCTION
+        if post_title is not None:
+            prompt += _text_edit.INSTRUCTION
     dispatch_turn: dict = {'attempts': 0, 'dispatches': []}
     turn_context = (_dispatch.typed_turn(owner, project, who, user_turn) if owner
                     else nullcontext(dispatch_turn))
@@ -282,17 +286,20 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         suffix = (f'Check {where} for dispatched sessions before retrying.' if dispatch_turn['attempts']
                   else 'nothing was changed')
         raise PieceError(f'the model call failed: {e}. {suffix}', 502)
-    data = _story._parse_json(text)
+    data = _story._parse_json(text, object_pairs_hook=_text_edit.reply_object if place is not None else None)
     if data is None:
         if '{' in (text or ''):
             raise PieceError(f"the agent's answer could not be read; check {where} for any dispatched sessions", 502)
         data = {'reply': text, 'suggest': None}   # plain prose: an answer, nothing proposed
     reply = str(data.get('reply') or '').strip()[:MAX_REPLY]
+    proposed = _text_edit.validate(data, post_title) if place is not None else None
+    if proposed is not None and post_title is not None:
+        reply = _text_edit.summary(post_title)
     suggested = None
     suggest_error = None
     saved_campaign = None
     with edit as (append, save_suggestions):
-        if camp is not None and data.get('suggest'):
+        if proposed is None and camp is not None and data.get('suggest'):
             try:
                 sbody = _suggest_body(data['suggest'], (camp.get('plan') or {}).get('accounts') or [], datetime.now(timezone.utc))
                 if sbody:
@@ -319,6 +326,8 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         append([agent_turn] if dispatch_turn.get('user_saved') else [user_turn, agent_turn])
     out: dict = {'agent': {'ref': ref, 'name': who}, 'provider': engine.provider, 'model': engine.model,
                  'turns': [_turn_out(user_turn), _turn_out(agent_turn)]}
+    if proposed is not None:
+        out['edit'] = proposed
     if dispatch_turn['dispatches']:
         out['thread'] = read_thread()
     if saved_campaign is not None:

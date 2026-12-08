@@ -1,0 +1,52 @@
+[data-agent-text-active], [data-agent-text-active] textarea, [data-agent-text-note] {
+  scroll-margin-block: 12px;
+}
+
+.desk-v1-composer:has([data-agent-text-active]) .desk-v1-composer-top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding-block: 8px;
+  background: var(--bg-card, #fffdf8);
+}
+
+.desk-v1-body:has(.desk-v1-composer [data-agent-text-active]) {
+  scroll-padding-top: 50px;
+}
+
+.desk-v1-body [data-agent-text-active] textarea {
+  min-height: 130px;
+  height: clamp(130px, 20vh, 164px);
+  border-color: var(--desk-agent-colour, #7254a8);
+  background: color-mix(in srgb, var(--desk-agent-colour, #7254a8) 7%, var(--bg-input, white));
+}
+
+[data-agent-text-note] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-block: 0 8px;
+  color: var(--desk-agent-colour, #7254a8);
+  font-weight: 600;
+}
+
+[data-agent-text-note] button, .desk-v1-agent-window [data-agent-text-open] {
+  padding: 4px 9px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+[data-agent-text-open] {
+  display: block;
+  margin-top: 6px;
+}
+
+@media (max-width: 960px) {
+  [data-agent-text-note] button { min-height: 44px; }
+  .desk-v1-body:has(.desk-v1-composer [data-agent-text-active]) { scroll-padding-top: 92px; }
+}

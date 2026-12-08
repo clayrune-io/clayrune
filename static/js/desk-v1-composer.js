@@ -50,7 +50,7 @@ import './desk-v1-composer-preview.js';
     const root = current(d);
     if (!root) return;
     nameField(root, d);
-    root.querySelector('[data-composer-status]').textContent = d.status;
+    root.querySelector('[data-composer-status]').textContent = d.busy ? d.status : window.DeskV1PostTextEdit.statusLine(d, d.status);
     root.querySelector('[data-composer-status]').toggleAttribute('data-failed', d.failed);
     const saveBtn = root.querySelector('[data-composer-save]');
     saveBtn.disabled = d.busy || d.mediaBusy || !!d.fam?.archivedAt || !d.text.trim() && !d.fam;
@@ -80,9 +80,11 @@ import './desk-v1-composer-preview.js';
   }
   function check(result) { if (!result.ok) throw new Error(result.error); return result.result; }
 
-  async function persist(camp, d) {
+  async function persist(camp, d, explicit) {
+    const postEdit = window.DeskV1PostTextEdit;
     d.fam = store().state().families.find((f) => f.id === d.id) || null;
     if (!d.fam) {
+      if (postEdit.needsSave(d)) throw new Error('This post is no longer available.');
       if (!d.text.trim() && !d.mediaPending) return;
       const text = d.text;
       // The server names an unnamed post (Post1, Post2, ...) and its answer is merged
@@ -100,7 +102,7 @@ import './desk-v1-composer-preview.js';
       d.fam = fam;
       d.saved = fam.body;
     }
-    if (d.text !== d.saved) {
+    if (d.text !== d.saved && (explicit || !postEdit.needsSave(d))) {
       const text = d.text, prev = d.fam.body;
       const result = check(await store().write({
         label: 'Saved post draft',
@@ -112,6 +114,7 @@ import './desk-v1-composer-preview.js';
       d.saved = result?.body ?? text;
       d.fam.body = d.saved;
     }
+    if (explicit) postEdit.saved(d);
     await channels().sync(camp, d);
   }
 
@@ -121,7 +124,7 @@ import './desk-v1-composer-preview.js';
     d.busy = true; d.reviewing = !!review; d.failed = false; d.status = 'Saving…'; update(d);
     try {
       await window.deskV1QueuePiece(d.id, async () => {
-        await persist(camp, d);
+        await persist(camp, d, review || clicked);
         if (!review || !d.fam) return;
         const selected = channels().versions(d.fam).filter((v) => d.selected.has(v.channelId));
         if (!selected.length) throw new Error('Choose at least one campaign account.');
@@ -176,7 +179,7 @@ import './desk-v1-composer-preview.js';
       <div class="desk-v1-composer-top"><nav class="desk-v1-composer-breadcrumb" aria-label="Breadcrumb"><button type="button" data-composer-crumb="home">Desk</button> <span aria-hidden="true">›</span> <button type="button" data-composer-crumb="campaign">${esc(camp.plan.title || 'Campaign')}</button> <span aria-hidden="true">›</span> <strong aria-current="page">${esc(d.fam?.title || UNTITLED)}</strong></nav>
         <div class="desk-v1-composer-actions"><button type="button" class="btn-secondary" data-composer-save>Save draft</button><button type="button" class="btn-secondary" data-composer-when aria-expanded="false">When</button><button type="button" class="btn-add" data-composer-review>Send to Review</button></div></div>
       <div data-composer-schedule hidden></div>
-      <div class="desk-v1-composer-sheet"><div data-composer-name></div><h2>Post to</h2><div data-composer-channels>${channels().html(camp, d)}</div>
+      <div class="desk-v1-composer-sheet" data-agent-text-section><div data-composer-name></div><h2>Post to</h2><div data-composer-channels>${channels().html(camp, d)}</div>
       <label for="desk-v1-composer-text">Write</label><textarea id="desk-v1-composer-text" data-composer-text maxlength="100000" rows="12" placeholder="What would you like to share?" aria-describedby="desk-v1-composer-count" ${locked ? 'readonly' : ''}>${esc(d.text)}</textarea>
       ${locked ? '<p class="desk-v1-composer-hint">Approved posts must return to review before editing. Sent posts and archived pieces cannot be edited here.</p>' : ''}
       <div id="desk-v1-composer-count" data-composer-count class="desk-v1-composer-hint"></div></div>
@@ -213,6 +216,7 @@ import './desk-v1-composer-preview.js';
     update(d);
     window.DeskV1ComposerPreview.mount(el.querySelector('[data-composer]'), camp, d);
     window.DeskV1ComposerMedia.mount(el, camp, d, { save: () => save(camp, d, false), update: () => update(d) });
+    if (d.fam?.kind === 'post') window.DeskV1PostTextEdit.mount(input, d.id, d, () => !d.busy && !d.mediaBusy && !d.locked);
     if (!d.fam) input.focus({ preventScroll: true });
   }
   window.DeskV1Composer = { open };
