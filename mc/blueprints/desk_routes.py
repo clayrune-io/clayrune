@@ -744,6 +744,7 @@ def list_pieces():
 def create_piece():
     d = request.get_json(silent=True) or {}
     return _piece_call(_pieces.create_piece, d.get('campaign_id'), d.get('kind'), d.get('title'),
+                       project_id=d.get('project_id'), load_project=load_project,
                        piece_id=d.get('id'), body=d.get('body'), word_count=d.get('word_count'),
                        source=d.get('source'), claims=d.get('claims'), status=201)
 
@@ -1305,13 +1306,16 @@ def record_published():
     voice = d.get('voice') or _desk.default_voice() or ''
     if not _desk.is_voice(voice):
         return jsonify({'error': f'unknown voice {voice!r}'}), 400
-    entry = _desk.record_published(
-        platform=d['platform'], voice=voice, body=d['body'],
-        signal_id=d.get('signal_id'), campaign_id=d.get('campaign_id'),
-        project_id=d.get('project_id'), url=d.get('url'),
-        published_at=d.get('published_at'),
-        piece_id=d.get('piece_id'), format=d.get('format'),
-        account=d.get('account'), term=d.get('term'), cost=d.get('cost', 0))
+    try:
+        entry = _desk.record_published(
+            platform=d['platform'], voice=voice, body=d['body'],
+            signal_id=d.get('signal_id'), campaign_id=d.get('campaign_id'),
+            project_id=d.get('project_id'), url=d.get('url'),
+            published_at=d.get('published_at'),
+            piece_id=d.get('piece_id'), format=d.get('format'),
+            account=d.get('account'), term=d.get('term'), cost=d.get('cost', 0))
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
     if d.get('signal_id'):
         _desk.mark_signal_consumed(d['signal_id'], entry['id'])
     return jsonify(entry), 201

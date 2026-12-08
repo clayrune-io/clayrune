@@ -2370,6 +2370,8 @@ def record_published(*, platform: str, voice: str, body: str,
             if prior is not None:
                 return prior
             entry['publish_id'] = publish_id
+        from mc.desk_piece_campaign import check_ledger_piece
+        check_ledger_piece(store, piece_id)
         store['ledger'].append(entry)
         _write_store(store)
     return entry

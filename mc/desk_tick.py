@@ -60,9 +60,11 @@ import json
 import re
 import threading
 from datetime import datetime, timedelta, timezone
+from typing import cast
 from urllib.parse import quote
 
 from mc import desk as _desk
+from mc import desk_piece_campaign as _piece_campaign
 from mc import desk_accounts as _accounts
 from mc import desk_campaign_hold as _hold
 from mc import desk_pieces as _pieces
@@ -141,7 +143,9 @@ def _cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
     plan = camp.get('plan') or {}
     cadence = plan.get('cadence') or {}
     end = plan.get('end') or {}
-    term = camp.get('term') if isinstance(camp.get('term'), dict) else {}
+    term = camp.get('term')
+    if not isinstance(term, dict):
+        term = {}
     rows = [r for r in ledger if r.get('campaign_id') == camp.get('id')]
 
     def when(r):
@@ -182,6 +186,8 @@ def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict |
              now: datetime, *, attended: bool) -> str | None:
     """The reason this version must NOT go out right now, or None. See the module
     docstring for the order; it is the order plan §4 gives."""
+    if not piece.get('campaign_id'):
+        return _piece_campaign.NO_CAMPAIGN_RELEASE
     stamp = ver.get('approved')
     if not isinstance(stamp, dict) or stamp.get('by') != 'human':
         return 'there is no human approval on this version'
@@ -191,8 +197,10 @@ def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict |
         return 'the text was changed after this version was approved'
     if camp is None:
         return 'the campaign no longer exists'
-    if camp.get('state') != 'running':
-        return f"the campaign is not active (it is {_desk._V1_STATE_OUT.get(camp.get('state'), camp.get('state'))})"
+    state = camp.get('state')
+    if state != 'running':
+        label = _desk._V1_STATE_OUT.get(state, state) if isinstance(state, str) else state
+        return f'the campaign is not active (it is {label})'
     problems = _desk.approval_problems(camp)
     if problems:
         return "the campaign's limits are not covered by your approval: " + '; '.join(problems)
@@ -250,7 +258,7 @@ def _verify(piece, ver, camp, acc, *, attended: bool, now: datetime) -> str:
     if cur.get('state') != 'submitted' or receipt.get('verify') in ('unsupported', 'unconfirmed'):
         return cur.get('state') or ''
     try:
-        ok = _publish.verify_post(acc.get('platform'), receipt.get('post_id'), consumer='desk_tick',
+        ok = _publish.verify_post(acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
                                   project_id=camp.get('project_id'), unattended=not attended,
                                   account_id=acc.get('id'), campaign_id=camp.get('id'))
     except _publish.ReadConsentDenied as e:
@@ -402,6 +410,7 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         if snap is None:
             raise _pieces.PieceError('version not found', 404)
         _, piece, ver, camp, acc = snap
+        _piece_campaign.require_release_campaign(piece)
         state = ver.get('state')
         if state not in ('approved', 'scheduled', 'unknown_outcome') or (
                 state in ('approved', 'scheduled') and not ver.get('manual')):
@@ -491,7 +500,7 @@ def run_once(now: datetime | None = None) -> dict:
             result['errors'].append(f'{vid}: {e}')
             continue
         bucket = {'submitted': 'sent', 'verified_published': 'sent', 'held': 'held', 'failed': 'failed',
-                  'unknown_outcome': 'unknown', 'approved': 'manual', 'scheduled': 'manual'}.get(out)
+                  'unknown_outcome': 'unknown', 'approved': 'manual', 'scheduled': 'manual'}.get(out or '')
         if bucket:
             result[bucket].append(vid)
     for pid, vid in verify:

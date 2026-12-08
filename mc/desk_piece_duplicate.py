@@ -17,8 +17,8 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
         source = pieces._find(store, piece_id)
         if source.get('kind') != 'post':
             raise pieces.PieceError('only posts can be duplicated in the composer')
-        target_id = source['campaign_id'] if campaign_id is None else campaign_id
-        target = pieces._campaign_of(store, target_id)
+        target_id = source.get('campaign_id') if campaign_id is None else campaign_id
+        target = pieces._campaign_of(store, target_id) if target_id is not None else {}
         if target.get('state') == 'dropped':
             raise pieces.PieceError('restore this campaign before adding a post', 409)
         all_pieces = pieces._pieces(store)
@@ -43,7 +43,7 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
         versions, seen = [], set()
         for version in source.get('versions') or []:
             account = version.get('account_id')
-            if (account not in bound or account not in known or account in seen
+            if ((target_id is not None and account not in bound) or account not in known or account in seen
                     or version.get('state') in ('archived', 'skipped')):
                 continue
             seen.add(account)
@@ -51,7 +51,8 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
                                                 fmt=version.get('format')))
         post = {
             'id': new_id or desk._new_id('piece'), 'campaign_id': target_id,
-            'project_id': target.get('project_id'), 'kind': 'post',
+            'project_id': target.get('project_id') if target_id is not None else source.get('project_id'),
+            'kind': 'post',
             'title': (source.get('title') or 'New post')[:pieces.MAX_TITLE - 7] + ' (copy)',
             'body': source.get('body') or '', 'word_count': source.get('word_count'),
             'source': deepcopy(source.get('source')), 'claims': deepcopy(source.get('claims') or []),
