@@ -29,7 +29,7 @@ async function check(name, fn) {
   }
 }
 
-async function boot(phone = true) {
+async function boot(phone = true, now = null) {
   const context = await browser.newContext(phone
     ? { viewport: { width: 390, height: 844 }, userAgent: PHONE_UA, isMobile: true, hasTouch: true }
     : { viewport: { width: 1440, height: 900 } });
@@ -48,6 +48,7 @@ async function boot(phone = true) {
     if (path === '/api/characters') return route.fulfill({ json: [] });
     return route.abort();
   });
+  if (now) await page.clock.setFixedTime(new Date(now));
   await seedDeskV1Fixtures(page);
   await page.goto(origin + '/', { waitUntil: 'domcontentloaded' });
   await deskLoaded(page);
@@ -230,6 +231,106 @@ await check('unsaved agent text: Back asks, Keep editing stays, Discard steps ba
     await press(page, 'phone Back');
     assert.equal(await where(page), 'closed');
     await assertUnwound(page);
+  } finally { await context.close(); }
+});
+
+// ── 3b. An open popup takes the Back before the page does ──────────────────
+const sheet = '.desk-v1-rules-confirm-overlay';
+const menu = '.desk-v1-post-actions-menu';
+const WEEK = '2026-09-29T09:00:00-07:00'; // the fixtures' dated posts are on the calendar
+const openMore = async (page) => {
+  const trigger = page.locator(`${desk} [data-post-actions]:visible`).first();
+  const id = await trigger.getAttribute('data-post-actions');
+  await trigger.click();
+  await page.locator(menu).waitFor();
+  return id;
+};
+const kept = (page, id) => page.evaluate((familyId) => {
+  const family = window.DeskV1Store.state().families.find((f) => f.id === familyId);
+  return !!family && !family.archivedAt;
+}, id);
+
+await check('More menu: Back closes the menu only, the next Back closes the Desk', async () => {
+  const { page, context, errors } = await boot(true, WEEK);
+  try {
+    await openMore(page);
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'Desk');
+    assert.equal(await page.locator(menu).count(), 0, 'the menu is still open');
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'closed');
+    await assertUnwound(page);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+await check('Delete post: Back on the confirm never deletes, the next Back closes the Desk', async () => {
+  const { page, context, errors } = await boot(true, WEEK);
+  try {
+    const id = await openMore(page);
+    await page.locator(`${menu} [data-menu-delete-piece]`).click();
+    await page.locator(sheet).waitFor();
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'Desk');
+    assert.equal(await page.locator(sheet).count(), 0, 'the confirm is still open');
+    assert.equal(await kept(page, id), true, 'the post is gone');
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'closed');
+    await assertUnwound(page);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+});
+
+await check('any confirm sheet: Back runs Cancel, never Confirm, then steps exactly one page', async () => {
+  const { page, context } = await boot();
+  try {
+    await walk(page, 3);
+    for (let round = 0; round < 3; round++) {
+      await page.evaluate(() => {
+        window.__answers = [];
+        window.DeskV1Kit.openConfirmSheet({ title: 'Delete?', body: 'x',
+          onConfirm: () => window.__answers.push('confirm'), onDecline: () => window.__answers.push('decline') });
+      });
+      await press(page, 'phone Back');
+      assert.deepEqual(await page.evaluate(() => window.__answers), ['decline']);
+      assert.equal(await page.locator(sheet).count(), 0);
+      assert.equal(await where(page), await page.evaluate(() => document.querySelector('.desk-v1-crumb-title').textContent.trim()));
+      assert.equal(await page.evaluate(() => window.deskV1Depth()), 3, 'the page under the sheet moved');
+    }
+    for (const expected of ['Campaign table', 'Desk', 'closed']) {
+      await press(page, 'phone Back');
+      assert.equal(await where(page), expected);
+    }
+    await assertUnwound(page);
+  } finally { await context.close(); }
+});
+
+await check('Discard ask: Back means Keep editing, however often, and Discard still leaves cleanly', async () => {
+  const { page, context, errors } = await boot();
+  try {
+    await openComposer(page);
+    await page.evaluate(() => {
+      let unsaved = true;
+      window.__discarded = 0;
+      window.DeskV1PostTextEdit.leaving = () => unsaved;
+      window.DeskV1PostTextEdit.discard = () => { unsaved = false; window.__discarded++; };
+    });
+    for (const opener of ['phone Back', 'phone Back', 'header ←']) {
+      await press(page, opener);
+      assert.equal(await page.locator(sheet).count(), 1, `${opener}: no ask`);
+      await press(page, 'phone Back');
+      assert.equal(await page.locator(sheet).count(), 0, `${opener}: the ask is still open`);
+      assert.equal(await where(page), 'composer');
+    }
+    assert.equal(await page.evaluate(() => window.__discarded), 0);
+    await press(page, 'phone Back');
+    await page.locator('[data-confirm-accept]').click();
+    await settle(page);
+    assert.equal(await where(page), 'Desk');
+    await press(page, 'phone Back');
+    assert.equal(await where(page), 'closed');
+    await assertUnwound(page);
+    assert.deepEqual(errors, []);
   } finally { await context.close(); }
 });
 
