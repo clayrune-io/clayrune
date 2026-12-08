@@ -144,6 +144,9 @@
   // the real path taken, per the ticket's own '<parent>' wording.
   let _stack = [];
 
+  // A post holding unsaved agent text asks before it is left (desk-v1-post-text-leave.js).
+  const _held = (route, params, retry) => !!window.DeskV1PostTextLeave?.hold({ route, params }, retry);
+
   function deskV1Nav(route, params) {
     params = params || {};
     // Old links use studio-create. Canonicalize video drafts before pushing,
@@ -158,6 +161,7 @@
       return;
     }
     if (!ROUTES[route]) return;
+    if (_held(route, params, () => deskV1Nav(route, params))) return;
     _stack.push({ route, params });
     deskV1Render();
   }
@@ -176,6 +180,7 @@
     // R2-3b: a direct caller naming the retired panel gets the Engagement
     // route, same as the `conversations` alias in deskV1Nav.
     if (panel === 'conversations') { deskV1Nav('engagement', params); return; }
+    if (_held('campaign', params, () => _gotoCampaignPanel(panel, params))) return;
     const campaignId = params.campaignId;
     const top = _stack[_stack.length - 1];
     const nextParams = Object.assign({ campaignId }, params, { panel });
@@ -190,6 +195,8 @@
   }
 
   function deskV1Back() {
+    const prev = _stack[_stack.length - 2];
+    if (prev && _held(prev.route, prev.params, deskV1Back)) return;
     // R2-2f: backing out of a campaign page discards a Home-started draft the
     // user never touched (desk-v1-setup.js decides; a no-op for every other
     // campaign), so a stray "＋ New campaign" click leaves nothing behind.
@@ -278,6 +285,7 @@
   // it, so Back read '‹ Rules' instead of the real previous page (MC-977
   // Dave review pass 2, T2b popover from T5's "Raise budget…" link).
   function deskV1PopTo(route) {
+    if (_held(route, {}, () => deskV1PopTo(route))) return;
     while (_stack.length > 1 && _stack[_stack.length - 1].route !== route) _stack.pop();
     deskV1Render();
   }
@@ -288,6 +296,7 @@
   // such entry is on the stack (a deep link), push it like a plain nav.
   function deskV1JumpTo(route, params) {
     params = params || {};
+    if (_held(route, params, () => deskV1JumpTo(route, params))) return;
     const keys = Object.keys(params).filter((k) => k !== 'projectId');
     for (let i = _stack.length - 1; i >= 0; i--) {
       const e = _stack[i];

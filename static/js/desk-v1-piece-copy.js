@@ -80,7 +80,7 @@
     }
   }
 
-  async function save(fam, d, repaint, update) {
+  async function save(fam, d, repaint, update, explicit) {
     if (d.saving) { d.requested = true; return d.saving; }
     if (d.text === d.saved) return;
     if (d.text.length > MAX_BODY) {
@@ -100,7 +100,7 @@
           ? await store.api('PATCH', `/api/desk/pieces/${encodeURIComponent(fam.id)}`, { body: submitted })
           : { body: submitted };
         d.saved = typeof piece.body === 'string' ? piece.body : submitted;
-        window.DeskV1PostTextEdit.saved(d);
+        if (explicit) window.DeskV1PostTextEdit.saved(d);
         if (d.text === submitted) d.text = d.saved;
         fam.body = d.saved;
         let gate = null;
@@ -121,7 +121,7 @@
     const again = d.requested && !d.failed && d.text !== d.saved;
     d.requested = false;
     repaintKeepingFocus(repaint);
-    if (again) return save(fam, d, repaint, update);
+    if (again) return save(fam, d, repaint, update, explicit);
   }
 
   function bind(el, fam, repaint) {
@@ -138,7 +138,7 @@
       const mounted = currentRoot();
       if (!mounted) return;
       const status = mounted.querySelector('[data-piece-copy-status]');
-      status.textContent = d.status;
+      status.textContent = d.saving ? d.status : window.DeskV1PostTextEdit.statusLine(d, d.status);
       status.toggleAttribute('data-failed', d.failed);
       mounted.querySelector('[data-piece-copy-save]').disabled = !!d.saving || d.text === d.saved;
       mounted.querySelector('[data-piece-copy-text]').setAttribute('aria-invalid', String(d.text.length > MAX_BODY));
@@ -154,7 +154,7 @@
     const button = root.querySelector('[data-piece-copy-save]');
     // Keep the field focused so blur + click cannot submit the same text twice.
     button.onmousedown = (e) => e.preventDefault();
-    button.onclick = () => { save(fam, d, repaint, update); };
+    button.onclick = () => { save(fam, d, repaint, update, true); };
     root.querySelector('[data-piece-copy-import]').onclick = () => file.click();
     file.onchange = async () => {
       const chosen = file.files[0];

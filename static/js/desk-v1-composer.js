@@ -50,7 +50,7 @@ import './desk-v1-composer-preview.js';
     const root = current(d);
     if (!root) return;
     nameField(root, d);
-    root.querySelector('[data-composer-status]').textContent = d.status;
+    root.querySelector('[data-composer-status]').textContent = d.busy ? d.status : window.DeskV1PostTextEdit.statusLine(d, d.status);
     root.querySelector('[data-composer-status]').toggleAttribute('data-failed', d.failed);
     const saveBtn = root.querySelector('[data-composer-save]');
     saveBtn.disabled = d.busy || d.mediaBusy || !!d.fam?.archivedAt || !d.text.trim() && !d.fam;

@@ -147,8 +147,9 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
     def disclose(raw: str) -> str:
         if not desk_dispatch._current.get() or turn or not raw.strip():
             return raw
+        from mc.desk_post_text_edit import reply_object
         from mc.desk_story import _parse_json
-        data = _parse_json(raw)
+        data = _parse_json(raw, object_pairs_hook=reply_object)
         if data is not None:
             if isinstance(data.get('reply'), str) and data['reply'].strip():
                 data['reply'] = dispatch_reason + '\n\n' + data['reply']
@@ -163,8 +164,9 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
         if not raw.strip():
             return raw  # An empty answer remains a failure at the calling route.
         # Disclosure is deterministic, not dependent on a model obeying the notice.
+        from mc.desk_post_text_edit import reply_object
         from mc.desk_story import _parse_json
-        data = _parse_json(raw)
+        data = _parse_json(raw, object_pairs_hook=reply_object)
         if data is not None:
             if isinstance(data.get('reply'), str) and data['reply'].strip():
                 data['reply'] = notice + '\n\n' + data['reply']
