@@ -2135,8 +2135,10 @@ Type in the bar at the bottom of the Desk and choose **Send**. On screens shared
 by several projects, use the project selector to choose which conversation to
 open. The latest reply stays in the bar. Choose **Ask [name]**, or select the
 agent's face, name, or reply in the bar, to raise the conversation into a window.
-Both boxes share a draft. While the window is open, selecting the bar's box
-focuses the window's box. **Now on** dividers show where each message was sent.
+While the window is open, you type in the window and the bar hides its box and
+**Send**. Closing the window brings them back with what you had typed. A sent
+message shows in the conversation, marked **Sending…**, until the reply
+arrives. **Now on** dividers show where each message was sent.
 
 Ask from a calendar post, Unscheduled card, campaign row or held notice to set
 **About** for your next message. Use **Clear message context** to go back to the

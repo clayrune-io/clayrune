@@ -379,7 +379,7 @@ async function run(viewport) {
     assert.ok(await calendar.locator(`[data-home-campaign="${labelId}"]`).isChecked());
     await calendar.locator(`[data-home-open-campaign="${labelId}"]`).click();
     await page.locator('[data-campaign-drawer]').waitFor();
-    const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
+    const setupAsk = page.locator('[data-modal-id="__desk"] > .modal-content > .modal-header > .desk-v1-agent-button');
     await setupAsk.waitFor();
     assert.ok((await setupAsk.getAttribute('aria-label')).startsWith('Ask '));
     console.log(`PASS ${width} card detail and reschedule, campaign rail arrow, both composer entries, campaign setup, no page errors`);

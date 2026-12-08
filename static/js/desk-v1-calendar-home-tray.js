@@ -67,7 +67,6 @@ import { cardLine } from './desk-v1-post-missing-card.js';
           <button class="dc-tray-toggle" type="button" data-home-tray-collapse aria-expanded="${!state.trayCollapsed}" aria-controls="dc-tray-groups">
             <strong id="dc-tray-title">Unscheduled</strong>${badge}<span class="dc-tray-chevron" aria-hidden="true">${state.trayCollapsed ? '‹' : '›'}</span>
           </button>
-          ${window.DeskV1AgentButton.html()}
           <div class="dc-tray-mobile-title"><strong>Unscheduled</strong><button type="button" data-home-tray-close aria-label="Close Unscheduled">×</button></div>
         </header>
         <div class="dc-tray-groups" id="dc-tray-groups">

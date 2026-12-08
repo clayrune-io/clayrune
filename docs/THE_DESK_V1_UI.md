@@ -101,12 +101,17 @@ compact day strip and a **Filters** control. **+ Connect** beside **Accounts**
 opens the existing **Add service** panel in Connections. The agent bar sits below the
 scrolling calendar body at both sizes.
 
-**Ask [name]** sits before the window controls. The same filled button appears
-in post and campaign rows, the Unscheduled tray and held notices. Its compact
+**Ask [name]** sits before the window controls, one per screen: route headers
+and the Unscheduled tray heading do not repeat it. Overlay windows that cover
+the title bar carry their own. The same filled button appears in post and
+campaign rows, Unscheduled cards and held notices. Its compact
 calendar version can show just the face, with the name in its accessible label.
 The button sets an optional **About** context for one message. The raised
 window uses the existing project conversation and stays above the bar. It
-shares the bar's draft and redirects focus from the bar to its composer.
+shares the bar's draft. While it is open the bar hides its field and Send, so
+one message field is on screen. A sent message leaves the field at once and
+shows in the conversation, marked Sending, until the server answers; a failed
+or refused send puts the text back.
 The desktop window remembers size and position. When it meets a primary action,
 it finds room beside the action on desktop or reduces its height on a phone.
 
