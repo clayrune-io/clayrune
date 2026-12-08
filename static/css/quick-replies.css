@@ -1,0 +1,73 @@
+/* Quick-reply chips (static/js/quick-replies.js). One thin row, never two: the
+   chat column is sized around it (sizeAgentChat measures .agent-chat-input). */
+.qr-row { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; min-width: 0; margin-bottom: 6px; }
+.qr-strip {
+  display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; flex: 0 1 auto;
+  min-width: 0; overflow-x: auto; overscroll-behavior-x: contain;
+  scrollbar-width: none; touch-action: pan-x;
+}
+.qr-strip::-webkit-scrollbar { display: none; }
+.qr-chip, .qr-more {
+  flex: 0 0 auto; height: 28px; box-sizing: border-box;
+  border: 1px solid var(--border2); border-radius: 14px;
+  background: var(--surface); color: var(--text-dim);
+  font-family: 'Inter', sans-serif; font-size: 12px; line-height: 1;
+  cursor: pointer; white-space: nowrap;
+  /* A long-press is ours: no text selection or system callout. */
+  user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+.qr-chip { max-width: 240px; padding: 0 11px; overflow: hidden; text-overflow: ellipsis; }
+.qr-more { width: 28px; padding: 0; font-size: 16px; }
+.qr-chip:hover, .qr-more:hover { border-color: var(--accent); color: var(--text); }
+.qr-chip:active { background: var(--surface2); }
+
+/* "+" menu and the save chooser */
+.qr-menu {
+  position: fixed; z-index: 10000; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: stretch; gap: 4px;
+  width: max-content; min-width: 180px; max-width: min(320px, calc(100vw - 16px));
+  max-height: 50vh; overflow-y: auto; padding: 6px;
+  background: var(--surface); border: 1px solid var(--border2);
+  border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,0.18);
+}
+.qr-menu .qr-chip { max-width: none; flex-shrink: 0; text-align: start; border-radius: 8px; }
+.qr-edit, .qr-save-choice {
+  border: 0; background: transparent; border-radius: 8px; padding: 8px 11px;
+  color: var(--text); font-family: 'Inter', sans-serif; font-size: 12px;
+  text-align: start; cursor: pointer;
+}
+.qr-edit { color: var(--text-dim); border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; }
+.qr-edit:hover, .qr-save-choice:hover { background: var(--surface2); }
+.qr-save-title { padding: 4px 11px; font-size: 11px; color: var(--text-faint); }
+
+/* "Save as quick reply" on a sent message; drawn here so the button adds no
+   text to the bubble. Hover-reveal like .msg-brainstorm-btn. */
+.agent-output .agent-line-prompt .msg-qr-btn {
+  display: inline-block; margin-left: 8px; padding: 0 2px; border: none;
+  background: transparent; color: inherit; font-size: 1em; line-height: 1;
+  vertical-align: middle; cursor: pointer; opacity: 0; transition: opacity 0.15s;
+}
+.agent-output .agent-line-prompt .msg-qr-btn::after { content: '\2606'; }
+.agent-output .agent-line-prompt:hover .msg-qr-btn,
+.agent-output .agent-line-prompt .msg-qr-btn:focus-visible { opacity: 0.85; }
+.agent-output .agent-line-prompt .msg-qr-btn:hover { opacity: 1; }
+@media (hover: none) {
+  .agent-output .agent-line-prompt .msg-qr-btn { opacity: 0.7; }
+}
+
+/* Editors: the project dialog and the Settings > Agent field */
+.qr-dialog .qr-lines { width: 100%; box-sizing: border-box; margin: 6px 0 12px; resize: vertical; font-family: 'Inter', sans-serif; }
+.qr-globals { border: 0; margin: 0; padding: 0; }
+.qr-global { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 12px; color: var(--text); cursor: pointer; }
+.qr-global span { overflow-wrap: anywhere; }
+.qr-globals .btn-browse { margin-top: 8px; }
+.qr-error { color: var(--danger, #c0392b); font-size: 12px; margin: 8px 0 0; }
+.qr-error:empty { display: none; }
+.settings-row:has(#floor-pref-quick_replies) { flex-direction: column; align-items: stretch; gap: 6px; }
+#floor-pref-quick_replies { width: 100%; box-sizing: border-box; resize: vertical; font-family: 'Inter', sans-serif; }
+
+@media (max-width: 960px) {
+  .qr-chip, .qr-more { height: 32px; border-radius: 16px; }
+  .qr-more { width: 32px; }
+  .compose-bottom .qr-row { margin-bottom: 6px; }
+}
