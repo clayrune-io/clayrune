@@ -21,7 +21,8 @@
     function paint() {
       document.querySelectorAll(headers).forEach((header) => {
         if (header.querySelector(selector)) return;
-        const controls = header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > [data-home-tray-close], :scope > button:last-child');
+        const controls = header.matches('[data-chat-chrome]') ? header.firstElementChild
+          : header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > [data-home-tray-close], :scope > button:last-child');
         header.classList.add('desk-v1-ask-header');
         if (controls) controls.insertAdjacentHTML('beforebegin', html());
         else header.insertAdjacentHTML('beforeend', html());
