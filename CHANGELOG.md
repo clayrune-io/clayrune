@@ -5,6 +5,10 @@
 - **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.
 - When an edit widens a campaign's limits, the warning and review refusal point to the campaign's **Approval** section.
 
+## [2026-12-07] - Add a piece dialog: the Ask button shows its label
+
+- In the **Add a piece** dialog the **Ask** button was squeezed into an unlabelled purple circle beside the ✕. It now shows its full label, as on the other Desk screens.
+
 ## [2026-12-07] - Campaign settings open over the Desk calendar (11b)
 
 - Open a campaign from its rail arrow to see its dates, post counts, brief, goal, accounts, limits, approval and log. It opens as a drawer on desktop and a page on phones. **Show only this on the calendar** filters to that campaign, and **Restore campaign filters** brings back your previous ticks.
