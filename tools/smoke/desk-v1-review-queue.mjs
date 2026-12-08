@@ -14,6 +14,7 @@ const root = fileURLToPath(new URL('../../', import.meta.url));
 const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
 const files = loadStaticJsCss(root);
 const PASS = 'fixture-passcode';
+const png = readFileSync(new URL('./fixtures/tiny-thumb.png', import.meta.url));
 const home = '.desk-v1-calendar-home';
 
 function workspaceFixture() {
@@ -44,7 +45,7 @@ function workspaceFixture() {
     piece('done', alpha.id, 'Already approved text.', 'scheduled', '12'),
   ];
   const [one, , two, three] = workspace.pieces;
-  one.assets = [{ id: 'a1', kind: 'image', title: 'chart.png' }];
+  one.assets = [{ id: 'a1', kind: 'image', title: 'chart.png', src: '/api/serve-image?path=chart.png' }];
   two.versions[0].xPostPrice = 0.2;                    // a post with a link
   three.versions[0].failure = { code: 'changed_after_approval', reason: 'the picture or video was changed after this version was approved' };
   return workspace;
@@ -70,6 +71,7 @@ async function run(viewport, theme) {
       const json = (body, status = 200) => route.fulfill({ status, json: body });
       if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
       if (files[path]) return route.fulfill({ contentType: files[path][0], body: files[path][1] });
+      if (path === '/api/serve-image') return route.fulfill({ contentType: 'image/png', body: png });
       if (path === '/api/config') return json({ desk_v1_live: true, user_timezone: 'America/Los_Angeles' });
       if (path === '/api/projects') return json(workspace.projects.map((row) => ({ ...row, status: 'active', activity_log: [], backlog: [] })));
       if (path === '/api/characters') return json([]);
@@ -147,7 +149,8 @@ async function run(viewport, theme) {
     assert.match(await card('one').locator('[data-rq-when]').textContent(), /Dec 9.*10:00/);
     assert.match(await card('one').locator('[data-rq-text]').textContent(), /First campaign post\./);
     assert.ok((await card('one').locator('[data-rq-account]').textContent()).trim());
-    assert.equal(await card('one').locator('[data-rq-media]').textContent(), 'With: chart.png');
+    assert.equal(await card('one').locator('[data-am-name]').textContent(), 'chart.png');
+    await page.waitForFunction(() => document.querySelector('[data-rq-card="one-v"] img')?.naturalWidth > 0);
     assert.equal(await card('one').locator('[data-rq-price]').textContent(), 'X charges about $0.015 to post this');
     assert.equal(await card('two').locator('[data-rq-price]').textContent(), 'X charges about $0.20 to post this');
     assert.equal(await card('three').locator('[data-rq-back]').textContent(),
@@ -192,9 +195,10 @@ async function run(viewport, theme) {
     await sheet.waitFor();
     const listed = sheet.locator('[data-rq-confirm]');
     assert.deepEqual(await listed.evaluateAll((nodes) => nodes.map((node) => node.dataset.rqConfirm)), ['one-v', 'two-v', 'three-v']);
-    assert.match(await listed.first().textContent(), /Dec 9.*10:00.*First campaign post\./);
-    assert.doesNotMatch(await listed.first().textContent(), /Second line/);
-    assert.match(await listed.first().textContent(), /With: chart\.png/);
+    assert.match(await listed.first().textContent(), /Dec 9.*10:00.*First campaign post\./s);
+    assert.match(await listed.first().textContent(), /Second line/);
+    assert.equal(await listed.first().locator('[data-am-name]').textContent(), 'chart.png');
+    await page.waitForFunction(() => document.querySelector('[data-rq-confirm="one-v"] img')?.naturalWidth > 0);
     assert.equal(await sheet.locator('[data-rq-total]').textContent(), '3 posts on X, about $0.23');
     const accept = sheet.locator('[data-confirm-accept]');
     await tall(accept, 'the confirm button');

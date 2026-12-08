@@ -287,6 +287,7 @@
     const idx = list.findIndex((x) => x.version.id === version.id);
     const isVideo = family.kind === 'video';
 
+    _st.paintedMediaKey = version.mediaKey;   // the files this paint draws
     el.innerHTML = `
       <div class="desk-v1-review">
         <div class="desk-v1-review-savestatus" id="desk-v1-review-savestatus"></div>
@@ -294,6 +295,7 @@
         <div class="desk-v1-review-layout">
           <div class="desk-v1-review-main" id="desk-v1-review-main">
             ${isVideo ? _videoBodyHTML(family, version) : _articleBodyHTML(family, version, detail)}
+            ${window.DeskV1ApprovalMedia.html(family, version)}
           </div>
           <div class="desk-v1-review-rail">
             ${_railHTML(family, version, channel, detail, isVideo)}
@@ -392,8 +394,11 @@
   function _claimParagraphHTML(p, detail) {
     const meta = (detail.claims || []).find((c) => c.id === p.claimId) || {};
     const st = _st.claims[p.claimId] || { status: 'blocked' };
+    // A removed claim hides only what is not in the post. A paragraph of the body is
+    // what goes out, so it stays on screen whatever its claim's state says.
     const removed = st.status === 'removed';
-    if (removed) return '';
+    if (removed && p.raw == null) return '';
+    if (removed) return `<p class="desk-v1-review-p" data-para-id="${esc(p.id)}">${esc(p.text)}</p>`;
 
     let bodyHTML;
     if (st.status === 'checked') {
@@ -958,6 +963,7 @@
     const rev0 = version.revision || 0;
     const every = window.__deskV1ReviewPollMs || 4000;
     let n = 0;
+    const digest0 = version.approvalDigest;
     const tick = async () => {
       if (_st !== st || n++ > 90) return;
       try {
@@ -967,7 +973,7 @@
         const arr = _fx().families;
         (list || []).forEach((p) => { const i = arr.findIndex((f) => f.id === p.id); if (i >= 0) arr[i] = p; else arr.push(p); });
         const pair = _findFamilyVersion(vid);
-        if (pair && ((pair.version.body || '') !== body0 || (pair.version.revision || 0) !== rev0)) {
+        if (pair && ((pair.version.body || '') !== body0 || (pair.version.revision || 0) !== rev0 || pair.version.approvalDigest !== digest0)) {
           if (window.DeskV1Kit) window.DeskV1Kit.toast(`${_agentName(_campaign(family.campaignId))} revised this version.`, {});
           _reseedClaims();
           // Someone else's change over text being typed: the existing "keep mine / use theirs" bar.
@@ -1019,6 +1025,10 @@
     try {
       await _flushBody();   // what is on screen is saved before it is approved
       if (st.editDirty) throw new Error('your edit is not saved, so nothing was approved');
+      // The files changed since this screen was painted: paint again (below) first.
+      if (version.mediaKey !== st.paintedMediaKey) throw new Error('This post changed, read it again.');
+      const unseen = window.DeskV1ApprovalMedia.unseen(st.el, family.assets);
+      if (unseen) throw new Error(unseen);
       const shown = { digest: version.approvalDigest || '' };
       const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null } : shown, proof);
       _adoptPiece(piece);

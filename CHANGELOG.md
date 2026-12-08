@@ -6,6 +6,9 @@
 - Changing any of those after approval sends the post back to **To review**, and the card says what changed. This includes a file swapped on disk.
 - A post with pictures or video that was approved before this update goes back to **To review** and needs approving again. A text-only approval still counts.
 - A card for an X post shows what X charges to send it, and **Approve all** shows the total.
+- **Approve all** now shows every post in full, with its pictures and videos. A card with long text asks you to show the whole post before you can approve it.
+- A picture or video that has not shown on screen cannot be approved. For a video, press play if it stays blank.
+- An approval also covers where the account posts. If an account is switched to another handle, browser profile or saved key after approval, the post goes back to **To review** instead of going out.
 - Restart the server and reload the page after updating.
 
 ## [2026-12-08] - New campaign is a label, with a colour you can change (11c-1)

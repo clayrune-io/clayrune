@@ -17,6 +17,9 @@
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
   margin: 0; white-space: pre-line; overflow-wrap: anywhere; line-height: 1.4;
 }
+.dc-rq-text.is-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
+.dc-rq-cut { display: flex; flex-wrap: wrap; align-items: center; gap: .3em .7em; color: var(--amber-text); font-size: .9em; }
+.dc-rq-cut[hidden] { display: none; }
 .dc-rq-blocked, .dc-rq-warn { margin: 0; color: var(--amber-text); font-size: .9em; }
 .dc-rq-note { display: block; margin: 0; color: var(--text-dim); font-size: .9em; overflow-wrap: anywhere; }
 .dc-rq-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5em; }
@@ -29,9 +32,9 @@
 
 /* in the confirm sheet, outside Calendar Home */
 .dc-rq-list { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); }
-.dc-rq-list li { padding: 6px 0; border-bottom: 1px solid var(--border2); overflow-wrap: anywhere; }
-.dc-rq-list li span { color: var(--text-dim); }
-.dc-rq-list li .dc-rq-line { display: block; color: var(--text); }
+.dc-rq-list > li { padding: 6px 0; border-bottom: 1px solid var(--border2); overflow-wrap: anywhere; }
+.dc-rq-list > li > span { color: var(--text-dim); }
+.dc-rq-list li .dc-rq-line { display: block; color: var(--text); white-space: pre-wrap; }
 /* The list scrolls, so the title and the two buttons stay in view. */
 .desk-v1-rules-sheet:has(.dc-rq-list) .desk-v1-rules-sheet-body { min-height: 0; overflow-y: auto; }
 

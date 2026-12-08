@@ -1943,18 +1943,20 @@ On a phone, the same button is under **Filters**.
 
 **To review** is one queue for every campaign and for **No campaign**. A post
 going to two accounts has two cards, because each is approved on its own. A
-card shows the account, the time, the campaign and the start of the text.
-**Review** opens the review screen. **Approve** asks for your dashboard
-passcode and approves that card only.
+card shows the account, the time, the campaign, the text, and each picture or
+video with its file name. Long text is cut to three lines: choose **Show the
+whole post** before you can approve it. **Review** opens the review screen.
+**Approve** asks for your dashboard passcode and approves that card only.
 
 **Approve all** first lists every version it will approve, with its account,
-time and first line, and asks for the passcode once. It takes up to 50 at a
+time, campaign, whole text, pictures and videos, and asks for the passcode once. It takes up to 50 at a
 time and follows the campaign and account ticks. Cards that cannot be approved
 yet are listed apart with the reason. A version with no time posts as soon as
 you approve it, and the list says how many there are.
 
 An approval covers what you were shown: the text, account, time, campaign,
-pictures and video. This holds for every **Approve** button. If any of those
+pictures and video. It also covers where the account posts: its handle, its
+browser profile or the saved key it uses. This holds for every **Approve** button. If any of those
 changed after you saw the post, nothing is approved and you are told to look
 again. If one changes after approval, including a file swapped on disk, the post
 goes back to **To review** and its card says what changed. Moving an approved
@@ -1962,7 +1964,8 @@ post to another time on the same day keeps your approval; the same move by an
 agent does not. A post with pictures or video approved before this rule needs
 approving again.
 
-A card names its attachments. A card for an X post that Clayrune sends shows
+A picture or video that has not shown on screen cannot be approved. If a video
+stays blank, press play on it first. A card for an X post that Clayrune sends shows
 what X charges for it, and **Approve all** shows the total. Posts with no
 campaign have no spend limit.
 

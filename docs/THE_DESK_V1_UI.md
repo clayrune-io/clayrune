@@ -130,22 +130,30 @@ Unscheduled. A standalone post is released by its own approval, with the
 account checks and no campaign limits or cadence.
 
 **To review** (`desk-v1-review-queue.js`) is one card per version in
-`needs_review`: account, time, campaign or **No campaign**, three lines of
-text, **Review** and **Approve**. **Approve** uses the per-version approve
-route. **Approve all** opens a confirm sheet that lists every version (account,
-time, first line), takes one passcode and calls
+`needs_review`: account, time, campaign or **No campaign**, the text, its
+attachments, **Review** and **Approve**. Text past three lines is clamped, and
+**Approve** stays off until **Show the whole post** is used. **Approve** uses the per-version approve
+route. **Approve all** opens a confirm sheet (`desk-v1-review-confirm.js`) that
+lists every version whole (account, time, campaign, full text, attachments),
+takes one passcode and calls
 `/api/desk/review/approve-all` with what it listed (at most 50). Each row then
 reports approved, changed since you looked, or refused with the reason. Cards
 the review screen would not approve are disabled with the reason.
 
 Every approve request names a digest (`approvalDigest` on each version, built by
-`mc/desk_release_stamp.shown_parts`): effective text, account, time, campaign,
-and ordered attachment ids with each file's content hash. No digest is a 400; a
+`mc/desk_release_stamp.shown_parts`): effective text, account, where that account
+posts (`mc/desk_sign_in.py`: platform, handle, browser profile or credential
+name), time, campaign, and ordered attachment ids with each file's content hash. No digest is a 400; a
 stale one is a 409 with nothing stamped. The stamp records it, and the tick,
 publisher and assisted posting refuse a version the stamp no longer covers.
-`desk-v1-approval.js` moves the on-screen digest forward only after the person's
-own save, and only when the screen matches the server. Cards show the
-attachments and, for X accounts Clayrune sends itself, the per-post price.
+A page sends only the digest that came with the data it painted: nothing is read
+again between painting and sending, and a confirm sheet closes if the cards
+repaint with a change. `desk-v1-approval.js` moves the on-screen digest forward
+only after the person's own save, and only when the screen matches the server.
+`desk-v1-approval-media.js` draws each attachment (picture, or video poster) with
+its file name on the card, the confirm sheet and the review screen, and refuses
+the approval while one has not been drawn. Cards also show, for X accounts
+Clayrune sends itself, the per-post price.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in

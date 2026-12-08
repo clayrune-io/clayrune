@@ -1,0 +1,9 @@
+/* Attachments on a screen that approves. Behaviour: desk-v1-approval-media.js. */
+.dc-am { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.dc-am li { display: grid; gap: 3px; justify-items: start; max-width: 100%; min-width: 0; padding: 0; border: 0; }
+.dc-am img, .dc-am video, .dc-am-none {
+  display: block; width: 160px; max-width: 100%; height: 110px; object-fit: contain;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px;
+}
+.dc-am-none { display: grid; place-items: center; padding: 4px; text-align: center; color: var(--text-dim); font-size: .85em; }
+.dc-am [data-am-name] { max-width: 160px; color: var(--text-dim); font-size: .85em; overflow-wrap: anywhere; }
