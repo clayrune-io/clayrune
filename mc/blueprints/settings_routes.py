@@ -57,6 +57,7 @@ from mc import provider_preferences
 from mc import state
 from mc import browser_operate, browser_operate_auth, browser_route_access
 from mc import engine_tier_fallback, retry_budgets, retry_capabilities
+from mc import quick_replies
 from mc.characters import clean_avatar
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
@@ -117,6 +118,7 @@ def _save_settings(settings):
 
 _CONFIG_EDITABLE_KEYS = {
     browser_operate.CONFIG_KEY,
+    quick_replies.CONFIG_KEY,
     'hivemind_role_fallbacks', 'hivemind_complexity_tiers',
     'user_name', 'agent_name', 'agent_avatar', 'agent_model', 'agent_effort',
     'provider_defaults',
@@ -382,6 +384,7 @@ def get_config():
                     browser_operate.CONFIG_KEY: browser_operate.enabled(),
                     engine_tier_fallback.CONFIG_KEY: engine_tier_fallback.get_mode(state.CONFIG),
                     retry_budgets.CONFIG_KEY: retry_budgets.durations(state.CONFIG),
+                    quick_replies.CONFIG_KEY: quick_replies.global_list(state.CONFIG),
                     'unattended_retry_capabilities': retry_capabilities.settings_rows()})
 
 @bp.route('/api/config', methods=['PUT'])
@@ -444,6 +447,12 @@ def update_config():
         from mc.desk_outcomes import validate_threshold
         try:
             data['desk_suppression_impressions'] = validate_threshold(data['desk_suppression_impressions'])
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
+    if quick_replies.CONFIG_KEY in data:
+        try:
+            data[quick_replies.CONFIG_KEY] = quick_replies.validate_list(
+                data[quick_replies.CONFIG_KEY], quick_replies.CONFIG_KEY)
         except ValueError as exc:
             return jsonify({'error': str(exc)}), 400
     from mc.setup_preferences import prepare_preferences

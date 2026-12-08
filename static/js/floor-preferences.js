@@ -13,6 +13,7 @@ const FIELDS = [
   {key: 'test_run_retention_days', label: 'Keep test runs for (days)', type: 'number', section: 'Working defaults', hint: 'Finished test runs older than this are deleted once a day. 0 keeps them all; a run still in progress is never deleted. Changing it needs your dashboard passcode.'},
   {key: 'brief', label: 'Brief replies', type: 'select', section: 'Replies', choices: [['off','Off'],['phone','Phone'],['all','Everywhere']]},
   {key: 'agent_emojis_enabled', label: 'Agents may use emojis', type: 'checkbox', section: 'Replies', hint: 'Individual agent types can override this preference.'},
+  {key: 'quick_replies', label: 'Quick replies', type: 'lines', section: 'Replies', hint: 'One per line. They appear as buttons above every chat box. A project adds its own, or hides these, from its menu under Quick replies. Changing them needs your dashboard passcode.'},
 ];
 const PROFILE_FIELDS = [
   {key: 'user_name', label: 'Your name', type: 'text', section: 'Profile', hint: 'Shown in agent context.'},
@@ -23,6 +24,7 @@ function control(field, value) {
   const id = 'floor-pref-' + field.key;
   let input;
   if (field.type === 'select') input = `<select class="settings-select" id="${id}">${field.choices.map(([v,l]) => `<option value="${v}"${value === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+  else if (field.type === 'lines') input = `<textarea class="settings-input" id="${id}" rows="5" dir="auto">${esc((value || []).join('\n'))}</textarea>`;
   else if (field.type === 'checkbox') input = `<input type="checkbox" id="${id}"${value ? ' checked' : ''}>`;
   else input = `<input class="settings-input" id="${id}" type="${field.type}" value="${esc(value ?? '')}"${field.type === 'number' ? ' min="0" step="1"' : ''}>`;
   return `<div class="settings-row"><div><label class="settings-label" for="${id}">${field.label}</label>${field.hint ? `<div class="settings-hint">${field.hint}</div>` : ''}</div>${input}</div>`;
@@ -75,6 +77,10 @@ async function open(profileOnly = false) {
         value = Number(value);
         if (!Number.isInteger(value) || value < 0) { el.reportValidity(); return; }
       }
+      if (field.type === 'lines') {
+        value = value.split('\n').map(line => line.trim()).filter(Boolean);
+        if (value.join('\n') === (original[field.key] || []).join('\n')) continue;
+      }
       if (value === (original[field.key] ?? (field.type === 'checkbox' ? false : ''))) continue;
       if (field.key === 'brief') {
         body.mobile_brief_replies_enabled = value === 'phone';
@@ -107,6 +113,7 @@ async function open(profileOnly = false) {
         Object.assign(_globalConfig, body);
       }
       if (window.EnginePreferences) window.EnginePreferences.invalidate();
+      window.mcQuickReplies?.reload();
       closeModalById(ID);
       if (window.refreshFloor && openModals.has('__floor')) await window.refreshFloor();
       if (document.getElementById('settings-body')) await window._renderSettings();

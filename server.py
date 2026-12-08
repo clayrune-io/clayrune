@@ -1258,6 +1258,8 @@ app.register_blueprint(_bp_beacon.bp)
 from mc.blueprints import feedback_routes as _bp_feedback  # noqa: E402
 
 app.register_blueprint(_bp_feedback.bp)
+from mc.blueprints import quick_replies_routes as _bp_quick_replies  # noqa: E402
+app.register_blueprint(_bp_quick_replies.bp)
 
 
 # /api/router/stats ── moved to mc/blueprints/agent_routes.py (1.12).

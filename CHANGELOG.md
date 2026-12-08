@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Quick replies above every chat box
+
+- A row of buttons sits above every chat box. Tap one to send its text. Hold it, or right-click it, to put the text in the box and edit it first. **+** holds the ones that do not fit.
+- Whatever you had typed or attached stays in the box when you tap a button.
+- Edit the set shown everywhere in **Settings > Floor defaults > Quick replies**. A project adds its own, or hides global ones, from its menu under **Quick replies**.
+- The star on a message you sent saves it as a quick reply, for this project or everywhere.
+- Restart the server and reload the page after updating.
+
 ## [2026-12-08] - A clock marks chats nobody typed
 
 - A chat started by a schedule, the steward, the night review or a workflow now has a ⏰ in front of its title. Hover it to read which. It shows in the project window's chat list, in a person's **Channel** list and in **View another project's chat beside this**.

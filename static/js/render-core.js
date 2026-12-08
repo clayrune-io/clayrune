@@ -797,6 +797,7 @@ function modalContentHTML(p) {
           <button class="modal-menu-item" onclick="_mcMenuClose();openProjectSafetyDialog('${window.jsAttr(p.id)}')" title="Merge review, verify command and worktree controls (human-only)">
             <span class="menu-icon"><svg class="menu-svg"><use href="#ic-secrets"/></svg></span> Safety&#8230;
           </button>
+          <button class="modal-menu-item" onclick="_mcMenuClose();openQuickRepliesDialog('${window.jsAttr(p.id)}')" title="This project's quick replies, and which global ones it shows"><span class="menu-icon">&#9734;</span> Quick replies&#8230;</button>
           ${(() => {
             // Providers not fetched yet — kick a load and refresh this modal
             // when it lands. The composer's provider picker renders in this
