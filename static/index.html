@@ -264,6 +264,8 @@
 <link rel="stylesheet" href="/static/css/test-run-floor.css">
 <link rel="stylesheet" href="/static/css/test-run-card.css">
 <link rel="stylesheet" href="/static/css/test-run-flow-row.css">
+<link rel="stylesheet" href="/static/css/background-job-row.css">
+<link rel="stylesheet" href="/static/css/background-strip.css">
 <link rel="stylesheet" href="/static/css/chat-selection.css">
 <link rel="stylesheet" href="/static/css/provider-preferences.css">
 <link rel="stylesheet" href="/static/css/provider-collapse.css">
@@ -2445,6 +2447,7 @@ function refreshModalById(modalId) {
   if (typeof window.mountExplorationCards === 'function') window.mountExplorationCards(content);
   if (typeof window.mountAgentReadCards === 'function') window.mountAgentReadCards(content);
   if (typeof window.mountTestRunCards === 'function') window.mountTestRunCards(content);
+  window.syncBackgroundStrips?.();
   // Re-apply the 3-pane rail search filter after the rebuild (the input value +
   // focus are already restored above; this re-hides the non-matching rows).
   if (typeof _applyRailFilter === 'function') { try { _applyRailFilter(entry.projectId); } catch (_) {} }
@@ -4276,6 +4279,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/working-now.js"></script>
 <script type="module" src="/static/js/agent-mail-hold-notice.js"></script>
 <script type="module" src="/static/js/rail-follow.js"></script>
+<script type="module" src="/static/js/background-strip.js"></script>
 <script type="module" src="/static/js/conversation.js"></script>
 <script type="module" src="/static/js/session-discovery.js"></script>
 <script type="module" src="/static/js/prompt-time-tag.js"></script>

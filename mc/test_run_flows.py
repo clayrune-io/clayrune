@@ -216,6 +216,13 @@ def _snapshots(store: TestRunStore, project_id: str) -> list[dict[str, Any]]:
     return [snapshot for _, snapshot in after.values()]
 
 
+def job_ids(store: TestRunStore, project_id: str) -> set[str]:
+    """Jobs that a launcher flow of this project stands for (mc/job_view.py)."""
+    return {r['job_id'] for r in _snapshots(store, project_id)
+            if r.get('job_id') and r.get('runner') == PARENT_RUNNER
+            and r.get('parent_run_id') is None}
+
+
 def read(store: TestRunStore, project_id: str, *, owner_session_id: str | None = None,
          now: float | None = None) -> list[dict[str, Any]]:
     """Flows for one project: every active one and the newest finished ones."""
