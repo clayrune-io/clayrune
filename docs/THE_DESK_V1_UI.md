@@ -20,11 +20,11 @@
 ## 1. Information architecture
 
 ```
-Desk Home (11a)
- ├─ "Start a campaign" box                 → creates a ✎ Draft, opens its setup (UX_PASS §7)
- ├─ Needs you inbox (incl. holds)          → deep-links to the exact item
- ├─ Campaign cards (drop targets)
- └─ Shelves: Channels · Material           (drag sources)
+Desk Home (C13a)
+ ├─ Calendar                  → dated posts across campaigns, Week · Month · List
+ ├─ Campaign banners and rail → existing campaign page
+ ├─ New post / New campaign  → existing composer chooser / setup
+ └─ Campaign table           → campaign status, progress and actions
 
 Campaign page (12a)
  ├─ Summary bar: goal+progress · channel badges · rule chips · Pause
@@ -39,35 +39,36 @@ Conversation thread (12c) ← Conversations tab, or Needs you
 ```
 
 - **No workflow graph is ever shown in the Desk.** Cadence is a rule chip ("≤3/wk"). If the Turn-8 builder powers the loop underneath, it stays invisible here.
-- **No tabs at the Desk Home level.** Home → campaign → item, one level at a time. Back is always `‹ <parent name>`.
+- Home has three calendar views. Home → campaign → item, one level at a time. Back is always `‹ <parent name>`.
 - Posting frequency, review mode, paid on/off and reply mode are **rule chips** that open a popover. They are never form fields on the page.
 
 ---
 
-## 2. Desk Home (frame 11a)
+## 2. Desk Home (C13a)
 
-> **Amended 2026-09-28:** project scope is a `Projects: All ▾` filter, not a switcher, and the promote box's
-> `Propose` became `Create campaign ›` (a Draft with setup). Binding detail: `THE_DESK_V1_UX_PASS.md` §7.
+The calendar reads campaigns, account identities and dated versions from the
+existing Desk workspace. The week starts on Sunday. Week and List show the same
+seven-day window, and Month shows the selected month. Campaign bands show the
+recorded dates for running or paused campaigns that overlap the range.
 
-**Header:** `The Desk` · project filter (`Projects: All ▾`) · right: `⚙ Settings` · `⏸ Pause all`.
-- **Do not show worker heartbeat on Home.** Heartbeat and connection health live in Settings → Connections. If the worker is offline or scheduling is unavailable, add a **Needs you hold** ("Scheduling paused — worker offline since 14:02 · 2 posts missed") so the user is interrupted only when it matters (INT availability, E13).
+A post has one card per calendar day with the accounts posting that day. When
+the versions differ, the card uses the one that needs attention first. Dates
+use the configured Desk time zone. **To review** and **Time passed** filter the
+visible range and count matching cards after applying the campaign and account
+ticks. Undated posts remain in the campaign's Posts and When views.
 
-**Promote box**
-- One input. It accepts typed text, a dropped file or link, and paste. There are no separate Add files / Add link buttons; dropping onto the box, or ＋ in the Material shelf, covers both.
-- `Create campaign ›` → creates a `✎ Draft` with the brief saved → opens its Setup checklist (see §3.5 and `THE_DESK_V1_UX_PASS.md` §3).
-- Below the box, up to 3 **Posy suggestion chips** from project signals (KNW). Tapping one fills the box; it doesn't send.
+The desktop rail holds the calendar filters and links to Studio, Connections,
+Engagement and the Campaign table. On a phone, the calendar stays first, with a
+compact day strip and a **Filters** control. The agent bar sits below the
+scrolling calendar body at both sizes.
 
-**Campaign cards** (3-up grid): state (glyph + word), name, goal progress bar with numbers, channel badges.
-- **Drop target** for channel badges and material. While dragging over a card, the card shows a dashed accent border and the exact result, e.g. "Drop to add **in · Clayrune page** here" (UX-03/04). On drop, show a toast with **Undo**.
-- If the project has more than one campaign and the drop target is ambiguous (for example, dropped on the project header rather than a card), ask "Which campaign? ▾ / New campaign" (UX-03).
+Post cards reuse the When post detail, preview, review and time-change actions.
+The header and day **New post** buttons use the campaign picker and existing
+composer. Campaign banners and rail arrows open the existing campaign page.
 
-**Needs you** (right column). Group decisions by kind: `✎ N pieces to approve`, `▶ N videos to watch`, `💬 N replies waiting`. **Holds** go in the same card with a tinted background, e.g. `⚠ LinkedIn page disconnected · 2 held · Fix`. Counts exclude resolved and obsolete items. Each row deep-links to the full review surface (12b, 12c, or 12d), not to a list.
-
-**Shelves** (bottom, full width, two panes)
-- **Channels:** one badge per *destination identity* (platform + account/page), never a bare logo (UX-02). Each badge carries a capability glyph: none = can publish directly, `✋` = you publish (manual handoff), `⚠` = held/disconnected. Last item: `＋ Connect`.
-- **Material:** four intake tiles, **✦ Create video · ⬆ Upload · 🔗 Connect · ⏺ Record** (MED-01), then recent assets as thumbnails.
-- Every shelf item is draggable (`⠿`) **and** has a click/keyboard path: focus + Enter, or its ＋, opens `Add to… ▾` (list of campaigns + "New campaign") (UX-05).
-- While an item is dragging, the source badge shows as a dashed placeholder.
+The Campaign table remains available at the `campaigns` route. To restore it as
+the default, point the `home` route's renderer in
+`static/js/desk-v1-shell.js` to `window.deskV1RenderHome`.
 
 ---
 

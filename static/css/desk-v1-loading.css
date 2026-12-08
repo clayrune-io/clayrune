@@ -1,43 +1,40 @@
-/* Desk v1 loading state (MC-1205). Self-contained on purpose: it is loaded at
-   dashboard boot and has to look right before any other desk-v1 sheet has
-   arrived, so it re-states the home board's column grid instead of borrowing
-   it from desk-v1-home.css. Pairs with static/js/desk-v1-loading.js. */
-/* The Desk window's body before the Desk family has loaded: it stands in for
-   .desk-v1-shell (same gutters), which lives in a sheet that has not arrived yet. */
+/* Self-contained Desk calendar placeholder, also used before its lazy entry loads. */
 .desk-v1-preload { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 24px 20px 28px; }
-@media (max-width: 960px) { .desk-v1-preload { padding: 0 14px 20px 14px; } }
-.desk-v1-loading-home { display: flex; flex-direction: column; gap: 16px; height: 100%; min-height: 0; }
-.desk-v1-loading-board { display: flex; flex-direction: column; gap: 10px; }
-.desk-v1-loading-caption { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); color: var(--text-dim); }
-.desk-v1-loading-head,
-.desk-v1-loading-row {
-  display: grid; grid-template-columns: 1.9fr 1.2fr 1.5fr 0.8fr 1.1fr 1.7fr;
-  align-items: center; gap: 12px;
+.desk-v1-loading-home {
+  display: grid;
+  grid-template-columns: minmax(9em, 16em) minmax(0, 1fr);
+  min-height: 100%;
+  gap: 1em;
+  font-size: var(--desk-zoom-font, 13px);
 }
-.desk-v1-loading-head {
-  padding: 0 52px 0 14px; font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); font-weight: 700; color: var(--text-faint);
-  text-transform: uppercase; letter-spacing: 0.03em;
+.desk-v1-loading-nav, .desk-v1-loading-board { display: flex; flex-direction: column; align-items: stretch; gap: .65em; }
+.desk-v1-loading-nav { padding: .65em .8em .65em 0; border-inline-end: 1px solid var(--border2); }
+.desk-v1-loading-nav button {
+  font: inherit;
+  padding: .36em .55em;
+  text-align: start;
+  color: var(--text);
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  border-radius: .4em;
+  cursor: pointer;
 }
-.desk-v1-loading-block {
-  border: 1px solid var(--border2); border-radius: 10px; background: var(--surface); overflow: hidden;
-}
-.desk-v1-loading-block-head {
-  padding: 12px 14px; border-bottom: 1px solid var(--border2); background: var(--surface2);
-}
-.desk-v1-loading-row { padding: 14px 52px 14px 14px; border-bottom: 1px solid var(--border); }
-.desk-v1-loading-row:last-child { border-bottom: none; }
-/* The bars reuse the dashboard's own `pulse` keyframes (app.css, the live dot). */
-.desk-v1-loading-bar {
-  display: block; height: 10px; border-radius: 5px; background: var(--surface3);
-  animation: pulse 1.6s ease-in-out infinite;
-}
-.desk-v1-loading-error {
-  border: 1px dashed var(--border2); border-radius: 10px; padding: 20px; background: var(--surface);
-  display: flex; flex-direction: column; gap: 10px;
-}
-.desk-v1-loading-error-msg { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text-dim); }
-@media (prefers-reduced-motion: reduce) { .desk-v1-loading-bar { animation: none; } }
-@media (max-width: 960px) {
-  .desk-v1-loading-head { display: none; }
-  .desk-v1-loading-row { grid-template-columns: 1fr 1fr; }
+.desk-v1-loading-nav button:disabled { opacity: .55; cursor: default; }
+.desk-v1-loading-board { padding-top: .65em; min-width: 0; }
+.desk-v1-loading-caption { margin: 0; color: var(--text-dim); }
+.desk-v1-loading-head, .desk-v1-loading-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.desk-v1-loading-head { border: 1px solid var(--border2); border-radius: .5em; color: var(--text-dim); }
+.desk-v1-loading-head > span { padding: .4em; text-align: center; overflow: hidden; text-overflow: ellipsis; }
+.desk-v1-loading-head > span + span, .desk-v1-loading-day + .desk-v1-loading-day { border-inline-start: 1px solid var(--border2); }
+.desk-v1-loading-grid, .desk-v1-loading-error { border: 1px solid var(--border2); border-radius: .55em; background: var(--surface); }
+.desk-v1-loading-day { min-height: 10em; padding: .5em; }
+.desk-v1-loading-day span { display: block; height: .75em; margin-block-end: .6em; border-radius: .4em; background: var(--surface3); animation: pulse 1.6s ease-in-out infinite; }
+.desk-v1-loading-day span + span { width: 65%; }
+.desk-v1-loading-error { padding: 1em; }
+.desk-v1-loading-error p { margin: 0 0 .75em; color: var(--text-dim); }
+@media (prefers-reduced-motion: reduce) { .desk-v1-loading-day span { animation: none; } }
+@media (max-width: 960px) { .desk-v1-preload { padding: 0 14px 20px; } }
+@media (max-width: 699px) {
+  .desk-v1-loading-home { display: flex; flex-direction: column; }
+  .desk-v1-loading-nav { flex-direction: row; align-items: center; flex-wrap: wrap; border-inline-end: 0; border-bottom: 1px solid var(--border2); }
 }

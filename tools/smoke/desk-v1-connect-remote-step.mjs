@@ -185,7 +185,9 @@ async function newPage(browser, { srv, width, height }) {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
-  await page.click('.desk-v1-home-connections-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.click('[data-home-route="connections"]');
   await page.waitForSelector('[data-connections] [data-conn-add-tile]', { timeout: 6000 });
   return { ctx, page, pageErrors, srv };
 }

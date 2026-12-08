@@ -97,6 +97,8 @@ async function openHome(page) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-home-board', { timeout: 10000 });
 }
 

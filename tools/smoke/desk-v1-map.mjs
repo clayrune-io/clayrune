@@ -121,6 +121,8 @@ async function newBootedPage(browser, viewport) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -423,6 +425,8 @@ async function runR23bRetirements(browser) {
   await page.click('[data-camp-more-btn]');
   await page.waitForSelector('.desk-v1-camp-cardmenu [data-menu-delete-draft]', { timeout: 4000 });
   await page.click('.desk-v1-camp-cardmenu [data-menu-delete-draft]');
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 6000 });
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.desk-v1-home-board-blocks, .desk-v1-home-empty', { timeout: 6000 });
   const rowGone = (await page.$(`.desk-v1-home-row[data-campaign-id="${campId}"]`)) === null;
   const inFixtures = await page.evaluate((id) => window.DeskV1Fixtures.campaigns.some((c) => c.id === id), campId);
@@ -508,6 +512,8 @@ async function newTonePage(browser, tone, viewport) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }

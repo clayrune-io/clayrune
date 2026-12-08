@@ -1917,6 +1917,25 @@ The Desk is the live workspace for campaigns, content and publishing. It is the
 only Desk: the old screen and the **Desk v1** switch in Settings were removed, and
 an old saved `desk_v1: false` is ignored.
 
+### Calendar Home
+
+The Desk opens on a calendar of dated posts across all campaigns. Choose
+**Week**, **Month**, or **List**, then use the arrows or **Today** to change the
+date range. A post with several account versions on the same day gets one card.
+The status shows the version that needs attention first. Open the card to see
+its time and editing controls. Select a campaign banner or the arrow beside a
+campaign name to open its page.
+
+Untick campaigns or accounts to hide them. **To review** and **Time passed**
+filter the dated cards, and their counts follow the current range and selections.
+On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
+week or month to get to that day's posts and **New post** button.
+
+Choose **New post** above the calendar or on a day, then pick the campaign to
+open its composer. Set the posting time under **When**. **New campaign** opens
+the campaign setup. The rail also links to **Studio**, **Connections**,
+**Engagement**, and the **Campaign table** with progress and campaign actions.
+
 ### Desk pop-up windows
 
 Drag the title bar to move a window. Drag any edge or corner with a mouse to
@@ -2018,9 +2037,9 @@ generation. Child agents use their normal tools and existing human approval
 gates. If a turn fails after starting a child, check its card and the Floor before
 retrying; an error does not undo an already-started agent.
 
-Home shows **[name] plans & writes** for the Desk agent. Without a project
-pick, Home summarizes the saved agents of live campaigns. It shows a pick
-warning when at least one of those campaigns has no resolvable agent.
+The **Campaign table** shows **[name] plans & writes** for the Desk agent.
+Without a project pick, the table summarizes the saved agents of live campaigns.
+It shows a pick warning when a campaign has no resolvable agent.
 
 ### Campaign end dates and terms
 
@@ -2041,12 +2060,12 @@ approval again after its cause is fixed.
 
 The campaign stops are **Brief, Goal, Channels, Posts, When, Launch**. Choose
 the campaign account set in Channels before making posts; the composer defaults
-to that set. Posts lists the campaign pieces. When is the shared calendar.
+to that set. Posts lists the campaign pieces. When opens its calendar.
 Launch names missing settings and links to their current stops.
 
 **Studio → New video**, a campaign's **Posts → Video → Create new**, video
-cards, and Home's video links all open the same Studio storyboard editor.
-Studio's draft has no campaign; its optional Product and title controls stay
+cards, and the Campaign table's video links all open the same Studio storyboard
+editor. Studio's draft has no campaign; its optional Product and title controls stay
 available. Back returns to Studio or Posts according to where you opened it.
 
 The editor heading shows the video's own name. Click the name to rename it;

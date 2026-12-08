@@ -297,7 +297,7 @@ async function runVideoOpensStudioEditor(browser) {
   ok('piece page (not from the editor) -> Open video editor: opens the editor');
 
   // Home's review deep link for a VIDEO version goes campaign -> editor -> review.
-  await page.evaluate(() => window.deskV1Nav('home', {}));
+  await page.evaluate(() => window.deskV1Nav('campaigns', {}));
   await page.waitForSelector('.desk-v1-home', { timeout: 8000 });
   await page.evaluate(() => window.deskV1HomeGotoReview('camp-1', 'v-install-li'));
   await page.waitForSelector('.desk-v1-review, [data-review]', { timeout: 8000 });

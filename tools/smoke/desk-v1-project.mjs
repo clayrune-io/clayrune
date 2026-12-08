@@ -4,7 +4,7 @@
  * — Project page smoke.
  *
  * Closes IA1's acceptance: Home shows project cards; Home -> project card
- * -> campaign -> Back reads '‹ Clayrune' then '‹ Desk'; a Needs-you deep
+ * -> campaign -> Back reads '‹ Clayrune' then '‹ Campaign table'; a Needs-you deep
  * link into a review builds the 5-deep stack (home, project, campaign,
  * piece, review); the presence/engagement/piece stub routes render an
  * honest placeholder instead of a blank pane.
@@ -86,6 +86,8 @@ async function newBootedPage(browser, viewport) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -120,14 +122,14 @@ async function runHomeProjectCards(browser) {
 }
 
 // ── Home -> project card -> campaign -> Back reads '‹ Clayrune' then
-// '‹ Desk' (§5 row IA1's own acceptance wording, verbatim). ────────────────
+// '‹ Campaign table' (§5 row IA1's own acceptance wording, verbatim). ────────────────
 async function runProjectToCampaignAndBack(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser);
 
   await page.click('.desk-v1-home-block-name[data-project-id="clayrune"]');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   let c = await crumb(page);
-  c.title === 'Clayrune' && c.back === '‹ Desk'
+  c.title === 'Clayrune' && c.back === '‹ Campaign table'
     ? ok(`Home -> project: crumb reads "Clayrune", back reads "${c.back}"`)
     : fail(`project crumb wrong: ${JSON.stringify(c)}`);
 
@@ -160,7 +162,7 @@ async function runProjectToCampaignAndBack(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   c = await crumb(page);
-  c.title === 'Clayrune' && c.back === '‹ Desk'
+  c.title === 'Clayrune' && c.back === '‹ Campaign table'
     ? ok(`campaign -> Back: lands on project, crumb "Clayrune", back reads "${c.back}" (the ticket's own worked example)`)
     : fail(`back-to-project crumb wrong: ${JSON.stringify(c)}`);
 
@@ -233,16 +235,22 @@ async function runNeedsYouDeepStack(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
   c = await crumb(page);
-  c.title === 'Windows beta testers' && c.back === '‹ Desk'
-    ? ok(`campaign's Back label is Home ("Desk"), where the deep link came from: "${c.back}"`)
+  c.title === 'Windows beta testers' && c.back === '‹ Campaign table'
+    ? ok(`campaign's Back label is the campaign table, where the deep link came from: "${c.back}"`)
     : fail(`campaign Back label wrong: ${JSON.stringify(c)}`);
 
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-home', { timeout: 4000 });
+  const atTable = await crumb(page);
+  atTable.title === 'Campaign table' && atTable.back === '‹ Desk'
+    ? ok('three Backs return to the campaign table where the review started')
+    : fail(`Back from the campaign did not return to the table: ${JSON.stringify(atTable)}`);
+  await page.click('.desk-v1-back');
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 4000 });
   const backGone = await page.$('.desk-v1-back');
   !backGone
-    ? ok('4-deep stack (home, campaign, piece, review) exhausted in exactly 3 Backs, landing on root Home with no Back button')
-    : fail('Home unexpectedly still shows a Back button — stack deeper than 4');
+    ? ok('four Backs exhaust the stack at Calendar Home with no Back button')
+    : fail('Calendar Home unexpectedly still shows a Back button');
 
   reportUncaught(pageErrors, '[needsyou-deep-stack]');
   await ctx.close();
@@ -414,7 +422,7 @@ async function runDraftDiscoverability(browser) {
   if (hdr.text === 'Discard draft' && hdr.sameRow && hdr.visible) ok('Batch 2: campaign page shows a plain "Discard draft" beside the state chip');
   else fail(`Batch 2: Discard draft wrong: ${JSON.stringify(hdr)}`);
   await page.click('[data-discard-draft]');
-  await page.waitForSelector('.desk-v1-home-board', { timeout: 4000 });
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 4000 });
   const dn = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   if (dn === pick.n - 1) ok('Batch 2: Discard draft deletes the campaign and returns Home');
   else fail(`Batch 2: Discard draft left ${dn} campaigns (want ${pick.n - 1})`);

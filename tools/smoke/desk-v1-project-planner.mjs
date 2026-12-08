@@ -63,6 +63,8 @@ async function boot(browser, width, { delayedRoster = false, projectFirst = fals
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.desk-v1-home-block-agent');
   if (projectFirst) await page.click('.desk-v1-home-block-name');
   return { ctx, page, errors, releaseRoster };
@@ -80,7 +82,7 @@ async function setBoard(page, refs, defaultRef = null) {
       c.how.agent = entry.ref;
       return c;
     });
-    window.deskV1Nav('home');
+    window.deskV1Nav('campaigns');
   }, { refs: refs.map((entry) => entry && typeof entry === 'object' ? entry : { ref: entry }), defaultRef });
 }
 

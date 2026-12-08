@@ -175,7 +175,9 @@ const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8
 const calls = (srv, method, pathRe) => srv.log.filter((r) => r.method === method && pathRe.test(r.path));
 const realErrors = (pageErrors) => pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
 const openConnections = async (page) => {
-  await page.click('.desk-v1-home-connections-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.click('[data-home-route="connections"]');
   await page.waitForSelector('[data-connections] [data-conn-tile]', { timeout: 6000 });
 };
 // Accounts are tiles (2026-10-03); an account's detail row exists only while its tile is selected.
@@ -405,7 +407,9 @@ async function demoCallsNothing(browser) {
   await page.keyboard.press('Enter');
   await page.waitForTimeout(250);
   await page.evaluate(() => window.deskV1Nav('home'));
-  await page.waitForSelector('.desk-v1-home-connections-btn', { timeout: 6000 });
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.waitForSelector('[data-home-route="connections"]', { timeout: 6000 });
   await openConnections(page);
   await page.click('[data-conn-tile]');   // an account's detail open: it must not offer the live controls either
   await page.waitForSelector('[data-conn-detail] [data-conn-account]', { timeout: 4000 });

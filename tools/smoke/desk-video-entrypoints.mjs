@@ -74,7 +74,7 @@ try {
     const fx = window.DeskV1Store.state();
     fx.channels.find(c => c.id === 'ch-li-page').health = 'ok';
     fx.families.find(f => f.id === 'fam-restore-points').versions.forEach(v => { v.state = 'approved'; });
-    window.deskV1Nav('home');
+    window.deskV1Nav('campaigns');
   });
   await page.click('[data-needsyou-kind="video"][data-campaign-id="camp-1"]');
   await editor('Home video needs-you deep link', false);

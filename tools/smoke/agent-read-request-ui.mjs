@@ -232,7 +232,9 @@ try {
   console.log('B — the Connections block');
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
-  await page.click('.desk-v1-home-connections-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.locator('[data-home-route="connections"]').click();
   await page.waitForSelector('[data-connections] [data-conn-tile]', { timeout: 4000 });
   await page.click('[data-conn-tile="ch-x-ron"]');
   await page.waitForSelector('[data-conn-detail="ch-x-ron"]', { timeout: 4000 });

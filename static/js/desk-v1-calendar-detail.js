@@ -38,7 +38,7 @@
       const input = el.querySelector('[data-kbd-when]');
       if (!input.value || !input.validity.valid) { status.textContent = 'Choose a date and time.'; return; }
       save.disabled = true;
-      const result = await window.deskV1CalendarRescheduleVersion(version.id, new Date(input.value));
+      const result = await window.deskV1CalendarRescheduleVersion(version.id, new Date(input.value), repaint);
       if (result?.ok) close();
       else { reportFailure(result === true ? 'Time unchanged' : `Time not saved: ${result?.error || 'this version cannot be moved'}`); save.disabled = false; }
     };

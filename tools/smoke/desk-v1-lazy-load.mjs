@@ -106,7 +106,7 @@ const clickDesk = (page) => page.evaluate(() => {
   return {
     realShell: !!document.querySelector('.desk-v1-shell'),
     windows: document.querySelectorAll('.modal-window[data-modal-id="__desk"]').length,
-    rows: document.querySelectorAll('.desk-v1-loading-row').length,
+    rows: document.querySelectorAll('.desk-v1-loading-day').length,
     text: (document.querySelector('.modal-window[data-modal-id="__desk"]') || { innerText: '' }).innerText,
   };
 });
@@ -144,7 +144,7 @@ try {
     const before = reqs.length;
     const warm = await clickDesk(page);
     (warm.realShell && warm.windows === 1) ? ok('a warm open is the real Desk in the same JS turn') : fail('warm open: ' + JSON.stringify(warm));
-    await settle(page, () => /Server Project Lumen/.test(document.body.innerText));
+    await settle(page, () => /Lazy load draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
     ok('the home page fills in with the workspace');
     reqs.length === before ? ok('opening the Desk made no further Desk file request (no second load)') : fail(`${reqs.length - before} Desk requests on a warm open`);
     pageErrors.length ? fail('page errors: ' + pageErrors.join(' | ')) : ok('zero page errors');
@@ -156,13 +156,13 @@ try {
     let release; const gate = new Promise((r) => { release = r; });
     const { ctx, page, pageErrors, reqs } = await newPage(browser, { entry: async (route, pass) => { await gate; return pass(); } });
     const cold = await clickDesk(page);
-    (!cold.realShell && cold.windows === 1 && cold.rows >= 3) ? ok('cold open: a Desk window with the home loading frame is up in the same JS turn')
+    (!cold.realShell && cold.windows === 1 && cold.rows === 7) ? ok('cold open: a Desk window with the home loading frame is up in the same JS turn')
       : fail('cold open: ' + JSON.stringify({ ...cold, text: cold.text.slice(0, 60) }));
-    /CAMPAIGN/.test(cold.text) ? ok('cold open: the home column headings are there') : fail('cold open has no headings: ' + cold.text.slice(0, 80));
+    /Week · Month · List/.test(cold.text) ? ok('cold open: the calendar controls are there') : fail('cold open has no headings: ' + cold.text.slice(0, 80));
     const again = await clickDesk(page);
     again.windows === 1 ? ok('a second click does not stack a second window') : fail('second click made ' + again.windows + ' windows');
     release();
-    await settle(page, () => !!document.querySelector('.desk-v1-shell') && /Server Project Lumen/.test(document.body.innerText));
+    await settle(page, () => !!document.querySelector('.desk-v1-shell') && /Lazy load draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
     const after = await page.evaluate(() => ({ windows: document.querySelectorAll('.modal-window[data-modal-id="__desk"]').length, preload: !!document.getElementById('desk-v1-preload') }));
     (after.windows === 1 && !after.preload) ? ok('when the load finishes the real Desk replaces the loading window') : fail('after the swap: ' + JSON.stringify(after));
     const dups = reqs.filter((r, i) => reqs.indexOf(r) !== i);
@@ -179,11 +179,11 @@ try {
     });
     await clickDesk(page);
     await settle(page, () => !!document.querySelector('#desk-v1-preload [data-store-gate="error"]'), null, 20000);
-    const err = await page.evaluate(() => ({ text: document.getElementById('desk-v1-preload').innerText, retry: !!document.querySelector('#desk-v1-preload [data-store-retry]'), rows: document.querySelectorAll('.desk-v1-loading-row').length }));
+    const err = await page.evaluate(() => ({ text: document.getElementById('desk-v1-preload').innerText, retry: !!document.querySelector('#desk-v1-preload [data-store-retry]'), rows: document.querySelectorAll('.desk-v1-loading-day').length }));
     (/could not be loaded/i.test(err.text) && err.retry && err.rows === 0) ? ok('a failed load shows its own error with Try again, not a spinner') : fail('failure state: ' + JSON.stringify(err));
     failing = false;
     await page.click('#desk-v1-preload [data-store-retry]');
-    await settle(page, () => !!document.querySelector('.desk-v1-shell') && /Server Project Lumen/.test(document.body.innerText), null, 30000);
+    await settle(page, () => !!document.querySelector('.desk-v1-shell') && /Lazy load draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''), null, 30000);
     ok('Try again loads the Desk and opens it');
     pageErrors.filter((m) => !/Failed to fetch dynamically imported module|boom/.test(m)).length
       ? fail('page errors: ' + pageErrors.join(' | ')) : ok('no unexpected page errors');

@@ -33,7 +33,7 @@ async function boot(page, demo = false) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
   await page.evaluate(() => window.sidebarNav('social'));
-  await page.waitForSelector('.desk-v1-home');
+  await page.waitForSelector('.desk-v1-calendar-home');
   await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, panel: 'what' }), demo ? 'camp-1' : 'camp-test');
   await page.click('[data-what-type="post"]');
   await page.waitForSelector('[data-composer]');
@@ -147,7 +147,7 @@ try {
     assert.match(await page.locator('[data-composer-media-status]').innerText(), /Choose a PNG/);
     // Reload through the actual workspace; no blob URLs or fixture-only media.
     await page.reload(); await deskLoaded(page); await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-    await page.evaluate(() => window.sidebarNav('social')); await page.waitForSelector('.desk-v1-home');
+    await page.evaluate(() => window.sidebarNav('social')); await page.waitForSelector('.desk-v1-calendar-home');
     await page.evaluate(pid => window.deskV1Nav('composer', { campaignId: 'camp-test', familyId: pid }), pieceId);
     await page.waitForSelector('[data-composer-media-assets] [data-pmed-open]');
     assert.equal(await count(page), 5);

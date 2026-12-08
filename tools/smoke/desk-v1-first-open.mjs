@@ -5,10 +5,10 @@
  * Before: opening the Desk with a slow workspace read left a header and one grey
  * line, "Loading your workspace...", until the read finished (measured 7 ms to
  * that line, 33 s to the home items). Now the home page's own frame is there in
- * the same frame as the click, with placeholder rows, and the data fills in.
+ * the same frame as the click, with placeholder days, and the data fills in.
  *
  *   1. SAME FRAME      sidebar click -> (same JS turn) the home frame is in the DOM:
- *                      column headings, placeholder rows, the crumb's Engagement
+ *                      calendar headings, placeholder days, the rail's Engagement
  *                      and Studio buttons; New campaign is held back; the words
  *                      "Loading your workspace" are still there.
  *   2. FILLS IN        the workspace answers -> the placeholders go, the project
@@ -92,12 +92,12 @@ async function clickAndLook(page) {
   return page.evaluate(() => {
     document.querySelector('.sidebar-item[data-nav="social"]').click();
     const body = document.getElementById('desk-v1-body');
-    const crumbBtns = [...document.querySelectorAll('#desk-v1-crumb-tools button')];
+    const crumbBtns = [...document.querySelectorAll('.desk-v1-loading-nav button')];
     const newBtn = crumbBtns.find((b) => /New campaign/.test(b.textContent));
     return {
       shell: !!document.querySelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell'),
       text: body ? body.innerText : '',
-      rows: body ? body.querySelectorAll('.desk-v1-loading-row').length : 0,
+      rows: body ? body.querySelectorAll('.desk-v1-loading-day').length : 0,
       crumbBtns: crumbBtns.map((b) => b.textContent.trim()),
       newDisabled: newBtn ? newBtn.disabled : null,
     };
@@ -117,19 +117,19 @@ try {
     });
     const first = await clickAndLook(page);
     first.shell ? ok('the Desk frame is in the DOM in the same JS turn as the click') : fail('no Desk frame at the click');
-    (/CAMPAIGN/.test(first.text) && /GOAL PROGRESS/.test(first.text) && /NEEDS YOU/.test(first.text))
+    (/Calendar/.test(first.text) && /Week/.test(first.text) && /Month/.test(first.text) && /List/.test(first.text))
       ? ok('home column headings are painted before any data') : fail('no home headings at the click: ' + JSON.stringify(first.text.slice(0, 120)));
-    first.rows >= 3 ? ok(`${first.rows} placeholder rows are painted at the click`) : fail(`placeholder rows at the click: ${first.rows}`);
+    first.rows === 7 ? ok(`${first.rows} placeholder days are painted at the click`) : fail(`placeholder days at the click: ${first.rows}`);
     /Loading your workspace/.test(first.text) ? ok('the loading words are still there') : fail('loading words missing');
     (first.crumbBtns.some((t) => /Engagement/.test(t)) && first.crumbBtns.some((t) => /Studio/.test(t)))
-      ? ok('crumb navigation (Studio, Connections, Engagement) is painted at the click') : fail('crumb buttons at the click: ' + first.crumbBtns.join('|'));
+      ? ok('rail navigation (Studio, Connections, Engagement) is painted at the click') : fail('rail buttons at the click: ' + first.crumbBtns.join('|'));
     first.newDisabled === true ? ok('New campaign is held back while the workspace is loading') : fail('New campaign not disabled while loading: ' + first.newDisabled);
 
     release();
-    await settle(page, () => /Server Project Quill/.test(document.body.innerText));
-    ok('the workspace answers -> the project shows (the engagement read is still hung)');
+    await settle(page, () => /First open draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
+    ok('the workspace answers -> the campaign shows (the engagement read is still hung)');
     const after = await page.evaluate(() => {
-      const b = [...document.querySelectorAll('#desk-v1-crumb-tools button')].find((x) => /New campaign/.test(x.textContent));
+      const b = document.querySelector('[data-home-new-campaign]');
       return { loading: !!document.querySelector('.desk-v1-loading-board'), newDisabled: b ? b.disabled : null };
     });
     !after.loading ? ok('placeholders are gone once the data is in') : fail('placeholders still painted after the load');
@@ -148,15 +148,15 @@ try {
     await settle(page, () => !!document.querySelector('[data-store-gate="error"]'));
     const err = await page.evaluate(() => {
       const b = document.getElementById('desk-v1-body');
-      return { text: b.innerText, retry: !!b.querySelector('[data-store-retry]'), spinner: !!b.querySelector('.desk-v1-loading-row') };
+      return { text: b.innerText, retry: !!b.querySelector('[data-store-retry]'), spinner: !!b.querySelector('.desk-v1-loading-day') };
     });
     /workspace store is down/.test(err.text) ? ok("the failure shows the server's own words") : fail('error text: ' + err.text.slice(0, 120));
-    /CAMPAIGN/.test(err.text) ? ok('the error sits inside the home frame (headings still there)') : fail('error replaced the whole page');
+    /Week · Month · List/.test(err.text) ? ok('the error sits inside the home frame (headings still there)') : fail('error replaced the whole page');
     err.retry ? ok('Try again is offered') : fail('no Try again');
-    !err.spinner ? ok('no placeholder rows left spinning on a failure') : fail('placeholder rows still painted after the failure');
+    !err.spinner ? ok('no placeholder days left spinning on a failure') : fail('placeholder days still painted after the failure');
     failing = false;
     await page.click('[data-store-retry]');
-    await settle(page, () => /Server Project Quill/.test(document.body.innerText));
+    await settle(page, () => /First open draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
     ok(`Try again re-reads the workspace (${hits} reads) and the home page fills in`);
     pageErrors.length ? fail('page errors: ' + pageErrors.join(' | ')) : ok('zero page errors');
     await ctx.close();

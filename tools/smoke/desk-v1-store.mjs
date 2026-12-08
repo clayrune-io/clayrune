@@ -95,10 +95,16 @@ async function newPage(browser, { live, m1, fixtures = !live }) {
 const deskText = (page) => page.evaluate(() => document.querySelector('.modal-window[data-modal-id="__desk"]').innerText);
 const settle = (page, pred) => page.waitForFunction(pred, null, { timeout: 8000 });
 
+async function openCampaignTable(page) {
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.locator('[data-home-route="campaigns"]').click();
+}
+
 async function liveOk(browser) {
   const { ctx, page, pageErrors, hits } = await newPage(browser, { live: true, m1: () => ({ status: 200, body: WORKSPACE }) });
+  await openCampaignTable(page);
   await settle(page, () => /Server Project Zed/.test(document.body.innerText));
-  ok('live ON: Home shows the project M1 returned');
+  ok('live ON: the campaign table shows the project M1 returned');
   const notFx = await page.evaluate(() => window.DeskV1Store.state() !== window.DeskV1Fixtures && !window.DeskV1Store.demo());
   notFx ? ok('live ON: state() is not the fixtures and demo() is false') : fail('live ON store is handing out the fixtures');
   const bannerOn = await page.$eval('#desk-v1-demo-banner', (el) => !el.hidden);
@@ -168,6 +174,7 @@ async function liveFails(browser) {
 
   mode = 'ok';
   await page.click('[data-store-retry]');
+  await openCampaignTable(page);
   await settle(page, () => /Server Project Zed/.test(document.body.innerText));
   ok('Try again re-reads M1 and renders the project');
   await ctx.close();
@@ -180,6 +187,7 @@ async function demoMode(browser) {
   const home = await banner(page);
   (home.shown && home.text === 'Demo data - not your workspace')
     ? ok('live OFF: Home shows the banner "Demo data - not your workspace"') : fail('Home banner: ' + JSON.stringify(home));
+  await openCampaignTable(page);
   const names = await page.evaluate(() => window.DeskV1Fixtures.projects.map((p) => p.name));
   const t = await deskText(page);
   names.some((n) => t.includes(n)) ? ok('demo fixtures render under the banner') : fail('no demo project on Home');
@@ -187,6 +195,7 @@ async function demoMode(browser) {
   !gate ? ok('no store gate in demo mode') : fail('gate painted in demo mode');
   hits.m1 === 0 ? ok('M1 is not requested while the flag is off') : fail('M1 read with the flag off');
 
+  await page.locator('.desk-v1-back').click();
   const pid = await page.evaluate(() => window.DeskV1Fixtures.projects[0].id);
   await page.evaluate((projectId) => window.deskV1Nav('project', { projectId }), pid);
   await settle(page, () => /Back|Desk/.test(document.querySelector('.desk-v1-crumb').innerText) && !!document.querySelector('.desk-v1-body').children.length);

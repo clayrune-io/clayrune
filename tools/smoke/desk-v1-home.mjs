@@ -101,8 +101,8 @@ async function newBootedPage(browser, tone, viewport) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
-  // Home is the default route on open (desk-v1-shell.js _stack resets to
-  // 'home') — no explicit deskV1Nav needed to land here.
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-home', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -322,7 +322,7 @@ async function runNeedsYouDeepLinks(browser) {
   else fail(`A12: piece deep-link landed on the wrong version: ${JSON.stringify(claimBar)}`);
 
   // Resolve the piece so video becomes camp-1's top bucket ("1 video to watch +1").
-  await page.evaluate(() => window.deskV1Nav('home', {}));
+  await page.evaluate(() => window.deskV1Nav('campaigns', {}));
   await page.waitForSelector('.desk-v1-home', { timeout: 8000 });
   await page.evaluate(() => {
     const fam = window.DeskV1Fixtures.families.find((f) => f.id === 'fam-restore-points');
@@ -348,7 +348,7 @@ async function runNeedsYouDeepLinks(browser) {
 
   // camp-3 is naturally reply-only (no held channel, no needs_review family)
   // — no mutation needed to isolate the 'reply' kind.
-  await page.evaluate(() => window.deskV1Nav('home', {}));
+  await page.evaluate(() => window.deskV1Nav('campaigns', {}));
   await page.waitForSelector('.desk-v1-home', { timeout: 8000 });
   await page.click('.desk-v1-home-row[data-campaign-id="camp-3"] .desk-v1-home-needsyou-pill');
   await page.waitForSelector('.desk-v1-stub, .desk-v1-conversations', { timeout: 8000 });
@@ -416,7 +416,7 @@ async function runNewCampaignEntry(browser) {
   else fail(`R2-2g: project-less draft still gated: ${JSON.stringify(top)}`);
 
   // (b) Per-block link prefills that block's project (Project select shows it).
-  await page.evaluate(() => window.deskV1Nav('home', {}));
+  await page.evaluate(() => window.deskV1Nav('campaigns', {}));
   await page.waitForSelector('.desk-v1-home-block[data-project-id="engulfing_scanner"]', { timeout: 4000 });
   const before2 = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   await page.click('.desk-v1-home-block[data-project-id="engulfing_scanner"] .desk-v1-home-block-newcamp');
@@ -504,7 +504,7 @@ async function runNoProjectDrafts(browser) {
   await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
   const reopened = await page.evaluate(() => ({ value: document.querySelector('[data-setup-project]').value, back: '' }));
   reopened.back = back;
-  if (reopened.value === '' && /Desk/.test(reopened.back || '')) ok('R2-2f: a "No project yet" row opens its campaign (Back reads "Desk", no project page in between)');
+  if (reopened.value === '' && /Campaign table/.test(reopened.back || '')) ok('R2-2f: a "No project yet" row opens its campaign (Back reads "Campaign table", no project page in between)');
   else fail(`R2-2f: reopening a project-less row wrong: ${JSON.stringify(reopened)}`);
 
   reportUncaught(pageErrors, '[no-project-drafts]');

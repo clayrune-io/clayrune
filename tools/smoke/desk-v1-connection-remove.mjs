@@ -82,7 +82,9 @@ async function setup(browser, width) {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForSelector('.desk-v1-shell');
-  await page.click('.desk-v1-home-connections-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.click('[data-home-route="connections"]');
   await page.waitForSelector('[data-conn-tile="mcp:project:p1:youtube-mcp"]');
   await page.waitForSelector('[data-conn-tile="engine:google"]');
   return {context,page,srv,errors};

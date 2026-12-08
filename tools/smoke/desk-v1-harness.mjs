@@ -151,6 +151,7 @@ async function runTone(browser, tone) {
   } else {
     fail(`[${tone.name}] Home crumb wrong: title=${JSON.stringify(homeTitle)}, hasBack=${!!homeBack}`);
   }
+  await page.locator('[data-home-route="campaigns"]').click();
   // R2-2c (Dave's review pass 4, §2's one-row header): Home now folds
   // Engagement + Settings into this SAME shared slot instead of its own
   // second header row — so unlike every other route, Home's crumb-tools is
@@ -175,7 +176,7 @@ async function runTone(browser, tone) {
   await page.waitForSelector('.desk-v1-project', { timeout: 8000 });
   const projTitle = (await page.textContent('.desk-v1-crumb-title').catch(() => '') || '').trim();
   const projBack = (await page.textContent('.desk-v1-back').catch(() => '') || '').trim();
-  if (projTitle === 'Clayrune' && projBack.includes('Desk')) {
+  if (projTitle === 'Clayrune' && projBack.includes('Campaign table')) {
     ok(`[${tone.name}] project page: title "${projTitle}", Back reads "${projBack}"`);
   } else {
     fail(`[${tone.name}] project page crumb wrong: title=${JSON.stringify(projTitle)}, back=${JSON.stringify(projBack)}`);
@@ -221,8 +222,10 @@ async function runTone(browser, tone) {
   await page.waitForFunction(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Clayrune', null, { timeout: 5000 });
   ok(`[${tone.name}] Back from campaign lands on the project page`);
   await page.click('.desk-v1-back');
-  await page.waitForFunction(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Desk', null, { timeout: 5000 });
-  ok(`[${tone.name}] Back from the project page lands on Home`);
+  await page.waitForFunction(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table', null, { timeout: 5000 });
+  ok(`[${tone.name}] Back from the project page lands on the campaign table`);
+
+  await page.click('.desk-v1-back'); // Campaign table -> Calendar Home
 
   // ── Every item-level route: reached from the campaign that is its declared
   // parent (ROUTES[route].parent === 'campaign' in desk-v1-shell.js) — the

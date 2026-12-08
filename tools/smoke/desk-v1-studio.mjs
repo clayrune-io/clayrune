@@ -152,8 +152,10 @@ async function sceneLabels(page) {
 async function runStudioHome(browser, tone) {
   const tag = `[${tone.name}]`;
   const { ctx, page, pageErrors } = await newBootedPage(browser, tone);
-  await page.waitForSelector('.desk-v1-home-studio-btn', { timeout: 8000 });
-  await page.click('.desk-v1-home-studio-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.waitForSelector('[data-home-route="studio"]', { timeout: 8000 });
+  await page.click('[data-home-route="studio"]');
   await page.waitForSelector('[data-studio]', { timeout: 8000 });
 
   const tiles = await page.$$eval('[data-studio-new]', (els) => els.map((e) => e.textContent.replace(/\s+/g, ' ').trim()));

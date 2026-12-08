@@ -19,6 +19,13 @@
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
+  const {
+    versionWhen: _versionWhen, userTz: _userTz, fmtTime: _fmtTime, dayKey: _dayKey,
+    weekdayShort: _weekdayShort, isWeekend: _isWeekend, rangeDays: _rangeDays,
+    rangeLabel: _rangeLabel, monthCells: _monthCellsFlat,
+  } = window.DeskV1CalendarDates;
+  const { html: _chipHTML, effectiveState: _effectiveState, findVersion: _findFamilyVersion, bindChips } = window.DeskV1CalendarCard;
+
   // ── data resolution ───────────────────────────────────────────────────────
   function _fx() { return window.DeskV1Store.state(); }
   function _campaign(id) { return (_fx().campaigns || []).find((c) => c.id === id) || null; }
@@ -50,113 +57,6 @@
     _whenChain[campaign.id] = p.catch(() => {});
     return p;
   }
-  function _findFamilyVersion(versionId) {
-    for (const fam of (_fx().families || [])) {
-      const v = (fam.versions || []).find((x) => x.id === versionId);
-      if (v) return { family: fam, version: v };
-    }
-    return null;
-  }
-
-  // A version's calendar instant, in priority order: its own scheduled/
-  // published field, T4's own additive fixture section (planned-only gap
-  // fill, see desk-v1-fixtures.js), then T3's review-detail whenISO (the
-  // same "when" the full-width review's right rail already shows — reusing
-  // it here keeps the two surfaces honest about the same piece). No date
-  // anywhere means no chip: never invented (MET-01's "never fake it" spirit).
-  function _versionWhen(version) {
-    const iso = version.publishedAt || version.publishAt
-      || (_fx().calendarSchedule || {})[version.id]
-      || ((_fx().reviewDetail || {})[version.id] || {}).whenISO;
-    if (!iso) return null;
-    const d = new Date(iso);
-    return isNaN(d) ? null : d;
-  }
-
-  // ── timezone (ground rule: user_timezone, empty = host tz). Same local
-  // pattern T3 established (no shared kit helper exists yet — "a later
-  // ticket can promote it"; this is that later ticket needing one too, but
-  // promoting it means editing desk-v1-kit.js, T0b's own hot file, which
-  // this ticket's file list doesn't include — stays local here as well). ──
-  function _userTz() {
-    const cfg = (typeof _globalConfig !== 'undefined' && _globalConfig) || {};
-    return cfg.user_timezone || undefined;
-  }
-  function _fmtTime(d) {
-    try {
-      return new Intl.DateTimeFormat(undefined, { timeZone: _userTz(), hour: 'numeric', minute: '2-digit' }).format(d);
-    } catch (e) { return ''; }
-  }
-  // Y-M-D in the configured tz — used to decide WHICH day column an instant
-  // belongs to and whether it's "today", so a chip lands on the calendar day
-  // the user would actually call today even when that differs from the host
-  // machine's date (A14). The grid's own week/month boundaries are still
-  // walked in host-local steps (matching every other date-nav control in
-  // this codebase, e.g. schedule-calendar.js's `_scalStartOfWeek`) — full
-  // tz-native week arithmetic is out of scope here; only placement/labels
-  // are tz-aware. Documented as a deliberate scope line, not a silent gap.
-  function _dayKey(d) {
-    try {
-      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: _userTz(), year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
-      const get = (t) => (parts.find((p) => p.type === t) || {}).value;
-      return `${get('year')}-${get('month')}-${get('day')}`;
-    } catch (e) {
-      return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
-    }
-  }
-  function _weekdayShort(d) {
-    try { return new Intl.DateTimeFormat(undefined, { timeZone: _userTz(), weekday: 'short' }).format(d); }
-    catch (e) { return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]; }
-  }
-  function _isWeekend(d) {
-    try {
-      const w = new Intl.DateTimeFormat('en-US', { timeZone: _userTz(), weekday: 'short' }).format(d);
-      return w === 'Sat' || w === 'Sun';
-    } catch (e) { const w = d.getDay(); return w === 0 || w === 6; }
-  }
-
-  // ── day-bucket skeleton — reuses schedule-calendar.js's `scalBuildRange`
-  // (docs/desk_v1_r0_plan.md T4: "reuse helpers only ... range/label
-  // (:146,:414)"). Called with an EMPTY schedules array so none of that
-  // file's cron/interval/daily expansion ever runs — the schedules loop
-  // (:155-202) short-circuits immediately, and what comes back is exactly
-  // the `{date, items:[]}` skeleton (:147-152) this view needs, built once
-  // instead of reimplemented.
-  //
-  // `_scalRangeLabel` (:414) and `_scalBindSwipe` (:868) are NOT reused: both
-  // read/drive schedule-calendar's OWN module-level `schedCalView`/
-  // `schedCalAnchor` state (`_scalBindSwipe` calls that file's `scalShift`
-  // directly, hardcoded, not a caller-supplied callback), and neither is
-  // exported for outside use. Calling them from here would either do nothing
-  // (unexported) or silently move the unrelated Scheduled-Tasks calendar's
-  // own view out from under it — a shared-state hazard, not a clean reuse.
-  // This file has its own small range-label formatter and its own swipe
-  // binding below, same technique, no shared state.
-  function _rangeDays(st) {
-    const count = st.view === 'month'
-      ? new Date(st.anchor.getFullYear(), st.anchor.getMonth() + 1, 0).getDate()
-      : 7;
-    // Week starts Monday (§3.3 frame 12f: "Mon 29 ... Sun 5") — Sunday's
-    // getDay()===0 needs a 6-day pullback, every other day pulls back
-    // (day - 1) to reach that week's Monday.
-    const start = st.view === 'month'
-      ? new Date(st.anchor.getFullYear(), st.anchor.getMonth(), 1)
-      : (() => { const d = new Date(st.anchor); const wd = d.getDay(); d.setDate(d.getDate() - (wd === 0 ? 6 : wd - 1)); return d; })();
-    if (typeof window.scalBuildRange === 'function') return window.scalBuildRange([], start, count).days;
-    const days = [];
-    for (let i = 0; i < count; i++) { const d = new Date(start); d.setDate(d.getDate() + i); days.push({ date: d, items: [] }); }
-    return days;
-  }
-  function _rangeLabel(days, view) {
-    const first = days[0].date, last = days[days.length - 1].date;
-    if (view === 'month') return new Intl.DateTimeFormat(undefined, { timeZone: _userTz(), month: 'long', year: 'numeric' }).format(first);
-    const optMD = { timeZone: _userTz(), month: 'short', day: 'numeric' };
-    const sameMonth = _dayKey(first).slice(0, 7) === _dayKey(last).slice(0, 7);
-    const a = new Intl.DateTimeFormat(undefined, optMD).format(first);
-    const b = new Intl.DateTimeFormat(undefined, sameMonth ? { timeZone: _userTz(), day: 'numeric' } : optMD).format(last);
-    return `${a} – ${b}`;
-  }
-
   // ── approval window (R0 fixture simulation — the real binding record,
   // invalidation and time-shift window are R1 infra per the gap map's #5
   // "missing"; this simulates just enough of the RULE for the interaction
@@ -542,32 +442,6 @@
     return cells;
   }
 
-  // A chip on a HELD channel must read Held regardless of the version's own
-  // state (Dave's review, point 1) — the channel being unreachable overrides
-  // whatever the content's own workflow state is, same "held overrides
-  // either" rule channelCapabilityCopy already applies to the row header.
-  function _effectiveState(item, channel) {
-    return (channel && channel.health === 'held') ? 'held' : item.version.state;
-  }
-
-  function _chipHTML(item, channel) {
-    const kit = window.DeskV1Kit;
-    const state = _effectiveState(item, channel);
-    const stateHTML = kit ? kit.stateLabelHTML(state) : esc(state);
-    const dashed = state === 'planned' ? ' desk-v1-cal-chip-dashed' : '';
-    const videoGlyph = item.family.kind === 'video'
-      ? '<span class="desk-v1-cal-chip-video" aria-hidden="true">▶</span> ' : '';
-    return `
-      <div class="desk-v1-cal-entry" data-cal-preview-version="${esc(item.version.id)}"><button type="button" class="desk-v1-cal-chip${dashed}" data-chip-version="${esc(item.version.id)}"
-          data-state="${esc(state)}" title="${esc(item.family.title)}">
-        <span class="desk-v1-cal-chip-line1">
-          <span class="desk-v1-cal-chip-time">${esc(_fmtTime(item.when))}</span>
-          ${stateHTML}
-        </span>
-        <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>
-      </button>${window.DeskV1CalendarPreview.button(item.family.title)}</div>`;
-  }
-
   function _rowHeaderHTML(channel) {
     const kit = window.DeskV1Kit;
     const held = channel.health === 'held';
@@ -636,14 +510,6 @@
   // existing drag flows target those classes by selector regardless of which
   // grid shape rendered them, so own-slot drag keeps working on these cells
   // with no changes to either binder.
-  function _monthCellsFlat(days) {
-    const first = days[0].date;
-    const wd = first.getDay();
-    const lead = wd === 0 ? 6 : wd - 1; // Monday-start pad, same rule _rangeDays uses
-    const flat = new Array(lead).fill(null).concat(days);
-    while (flat.length % 7 !== 0) flat.push(null);
-    return flat;
-  }
   const _MONTH_WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   function _monthDayCellHTML(day, rows, cells, todayKey, slotsByDay) {
     if (!day) return '<div class="desk-v1-cal-cell desk-v1-cal-monthcell desk-v1-cal-monthcell-outmonth"></div>';
@@ -810,16 +676,7 @@
   function _bind(el, campaign, days, rows, cells, project) {
     _bindToolbar(el, campaign);
 
-    el.querySelectorAll('[data-chip-version]').forEach((chip) => {
-      chip.onclick = (e) => {
-        if (chip.classList.contains('desk-v1-cal-drag-suppress-click')) { chip.classList.remove('desk-v1-cal-drag-suppress-click'); return; }
-        const found = _findFamilyVersion(chip.dataset.chipVersion);
-        if (found) window.DeskV1CalendarDetail.open(chip, found.family, found.version, () => _render(campaign));
-      };
-      chip.onkeydown = (e) => {
-        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _openRescheduleKeyboard(chip, campaign); }
-      };
-    });
+    bindChips(el, () => _render(campaign));
 
     _bindDrag(el, campaign);
     _bindSlotCreate(el, campaign, project);
@@ -828,17 +685,12 @@
   }
 
   // Enter or Space opens the same detail controls as a pointer click.
-  function _openRescheduleKeyboard(chip, campaign) {
-    const found = _findFamilyVersion(chip.dataset.chipVersion);
-    if (found) window.DeskV1CalendarDetail.open(chip, found.family, found.version, () => _render(campaign));
-  }
-
   // A platform-owned version cannot be rescheduled (M18 also refuses it).
   const _SENT_STATES = ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed'];
   // Returns false only when the change was REFUSED (the caller says so); a user
   // who cancels the approval prompt chose that, so it is not a failure. Accepted
   // writes return their promise so the composer can report persistence failures.
-  function _reschedule(found, newWhen, campaign) {
+  function _reschedule(found, newWhen, campaign, repaintCalendar = () => _render(campaign)) {
     const { family, version } = found;
     const live = _live();
     if (live && _SENT_STATES.includes(version.state)) {
@@ -860,7 +712,7 @@
 
     const label = `Moved "${family.title}" to ${_fmtTime(newWhen)} · ${new Intl.DateTimeFormat(undefined, { timeZone: _userTz(), month: 'short', day: 'numeric' }).format(newWhen)}`;
     const repaint = () => {
-      _render(campaign);
+      repaintCalendar();
       if (typeof window.deskV1PieceRepaint === 'function') window.deskV1PieceRepaint();
     };
     // Live, the only fields sent are the time and, when it leaves its approved
@@ -904,12 +756,12 @@
   // through THIS command — one value, two views — so the approval-window gate
   // and the Undo toast are the calendar's own, not a second copy. A version's
   // instant for display is `deskV1CalendarVersionWhen`.
-  function deskV1CalendarRescheduleVersion(versionId, newWhen) {
+  function deskV1CalendarRescheduleVersion(versionId, newWhen, repaint) {
     const found = _findFamilyVersion(versionId);
     if (!found) return false;
     const campaign = (_fx().campaigns || []).find((c) => c.id === found.family.campaignId);
     if (!campaign || isNaN(newWhen)) return false;
-    return _reschedule(found, newWhen, campaign);
+    return _reschedule(found, newWhen, campaign, repaint);
   }
   function deskV1CalendarVersionWhen(version) { return _versionWhen(version); }
 
