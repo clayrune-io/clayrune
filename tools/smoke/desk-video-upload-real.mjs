@@ -33,7 +33,7 @@ try {
     await deskLoaded(page);
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
-    await page.waitForSelector('.desk-v1-home');
+    await page.waitForSelector('.desk-v1-calendar-home');
     const response = await page.request.post(origin + '/api/desk/pieces', { data: { campaign_id: 'camp-test', kind: 'video', title: 'Real MP4 ' + width } });
     assert.equal(response.status(), 201);
     const piece = await response.json();
@@ -56,7 +56,7 @@ try {
     const duration = await page.locator('[data-piece-media] video').evaluate(el => el.duration);
     assert(duration > 0);
     await page.reload(); await deskLoaded(page); await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-    await page.evaluate(() => window.sidebarNav('social')); await page.waitForSelector('.desk-v1-home');
+    await page.evaluate(() => window.sidebarNav('social')); await page.waitForSelector('.desk-v1-calendar-home');
     await page.evaluate(id => window.deskV1Nav('piece', { campaignId: 'camp-test', familyId: id }), piece.id);
     await page.waitForSelector('[data-piece-media] [data-pmed-open]');
     assert.equal(await page.locator('[data-piece-media] [data-pmed-open]').count(), 1);

@@ -4,7 +4,7 @@
  * — Project page smoke.
  *
  * Closes IA1's acceptance: Home shows project cards; Home -> project card
- * -> campaign -> Back reads '‹ Clayrune' then '‹ Desk'; a Needs-you deep
+ * -> campaign -> Back reads '‹ Clayrune' then '‹ Campaign table'; a Needs-you deep
  * link into a review builds the 5-deep stack (home, project, campaign,
  * piece, review); the presence/engagement/piece stub routes render an
  * honest placeholder instead of a blank pane.
@@ -86,6 +86,8 @@ async function newBootedPage(browser, viewport) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -120,14 +122,14 @@ async function runHomeProjectCards(browser) {
 }
 
 // ── Home -> project card -> campaign -> Back reads '‹ Clayrune' then
-// '‹ Desk' (§5 row IA1's own acceptance wording, verbatim). ────────────────
+// '‹ Campaign table' (§5 row IA1's own acceptance wording, verbatim). ────────────────
 async function runProjectToCampaignAndBack(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser);
 
   await page.click('.desk-v1-home-block-name[data-project-id="clayrune"]');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   let c = await crumb(page);
-  c.title === 'Clayrune' && c.back === '‹ Desk'
+  c.title === 'Clayrune' && c.back === '‹ Campaign table'
     ? ok(`Home -> project: crumb reads "Clayrune", back reads "${c.back}"`)
     : fail(`project crumb wrong: ${JSON.stringify(c)}`);
 
@@ -160,7 +162,7 @@ async function runProjectToCampaignAndBack(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   c = await crumb(page);
-  c.title === 'Clayrune' && c.back === '‹ Desk'
+  c.title === 'Clayrune' && c.back === '‹ Campaign table'
     ? ok(`campaign -> Back: lands on project, crumb "Clayrune", back reads "${c.back}" (the ticket's own worked example)`)
     : fail(`back-to-project crumb wrong: ${JSON.stringify(c)}`);
 
@@ -233,8 +235,8 @@ async function runNeedsYouDeepStack(browser) {
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
   c = await crumb(page);
-  c.title === 'Windows beta testers' && c.back === '‹ Desk'
-    ? ok(`campaign's Back label is Home ("Desk"), where the deep link came from: "${c.back}"`)
+  c.title === 'Windows beta testers' && c.back === '‹ Campaign table'
+    ? ok(`campaign's Back label is the campaign table, where the deep link came from: "${c.back}"`)
     : fail(`campaign Back label wrong: ${JSON.stringify(c)}`);
 
   await page.click('.desk-v1-back');

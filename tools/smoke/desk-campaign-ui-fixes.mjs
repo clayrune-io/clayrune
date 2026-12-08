@@ -161,7 +161,7 @@ async function run(browser, width, height) {
     // which is where the old overflow clip showed.
     const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-4');
     c.state = 'draft';
-    window.deskV1Nav('home', {});
+    window.deskV1Nav('campaigns', {});
   });
   await page.waitForSelector('.desk-v1-home-row[data-state="draft"] [data-draft-more]', { timeout: 8000 });
   await page.click('.desk-v1-home-row[data-state="draft"] [data-draft-more]');

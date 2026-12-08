@@ -645,8 +645,8 @@ async function runRouteStackUnchanged(browser) {
   await page.waitForSelector('.desk-v1-camp-card', { timeout: 2000 });
 
   await page.evaluate(() => window.deskV1Back());
-  await page.waitForSelector('.desk-v1-home', { timeout: 2000 }).catch(() => {});
-  const onHome = await page.$('.desk-v1-home');
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 2000 }).catch(() => {});
+  const onHome = await page.$('.desk-v1-calendar-home');
   onHome
     ? ok('T2/§2: three in-place panel switches left the route stack at [home, campaign] — one deskV1Back() lands on Home')
     : fail('T2/§2: a panel switch pushed a route onto the stack — deskV1Back() did not land on Home');
@@ -689,7 +689,7 @@ async function runPosyDraftPersistence(browser) {
   // Navigate away to Home and back — a harder rebuild than the tab strip
   // (the whole route unmounts).
   await page.evaluate(() => window.deskV1Nav('home', {}));
-  await page.waitForSelector('.desk-v1-home', { timeout: 8000 });
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 8000 });
   await navToCampaign(page);
   const afterNavAway = await page.$eval('#desk-v1-camp-posy-input', (ta) => ta.value).catch(() => '');
   afterNavAway === DRAFT
@@ -702,7 +702,7 @@ async function runPosyDraftPersistence(browser) {
   await page.click('[data-posy-send="desk-v1-camp-posy-input"]');
   await page.waitForTimeout(200);
   await page.evaluate(() => window.deskV1Nav('home', {}));
-  await page.waitForSelector('.desk-v1-home', { timeout: 8000 });
+  await page.waitForSelector('.desk-v1-calendar-home', { timeout: 8000 });
 
   // T3/§5's "Home card shows ⟳ Posy working" targeted the per-campaign Home
   // card (`.desk-v1-home-camp-card`) that IA1 retires (§1: Home shows project

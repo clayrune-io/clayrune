@@ -128,7 +128,7 @@ async function newBootedPage(browser, tone, viewport) {
 // real caller reaches it (deskV1Nav / the exported open-functions), not by
 // re-deriving click paths already covered by each surface's own smoke. ─────
 const SURFACES = [
-  { key: 'home', label: 'Home', wait: '.desk-v1-stub-link, .desk-v1-home',
+  { key: 'home', label: 'Home', wait: '.desk-v1-stub-link, .desk-v1-calendar-home',
     nav: async (page) => { await page.evaluate(() => { while (document.querySelector('.desk-v1-back')) document.querySelector('.desk-v1-back').click(); }); } },
   // IA8: project/connections/setup/piece/engagement had no route in this
   // sweep at all — T8's journey smoke (desk-v1-journey.mjs) drives them via

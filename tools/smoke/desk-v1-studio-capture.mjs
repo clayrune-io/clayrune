@@ -67,8 +67,10 @@ try {
     await deskLoaded(page);
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
-    await page.waitForSelector('.desk-v1-home-studio-btn');
-    await page.click('.desk-v1-home-studio-btn');
+    await page.locator('.desk-v1-calendar-home').waitFor();
+    if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+    await page.waitForSelector('[data-home-route="studio"]');
+    await page.click('[data-home-route="studio"]');
     await page.click('[data-studio-new="image"]');
     await page.selectOption('[data-sc-product]', pid);
     await page.click('[data-sc-source="capture"]');

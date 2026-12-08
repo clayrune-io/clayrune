@@ -161,6 +161,8 @@ async function newPage(browser, { live, srv }) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -208,7 +210,7 @@ async function newCampaign(browser) {
   // Back from a TOUCHED draft keeps it (no DELETE); the untouched path is next.
   const before = calls(srv, 'DELETE', /^\/api\/desk\/campaigns\//).length;
   await page.click('.desk-v1-back');
-  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Desk');
+  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
   calls(srv, 'DELETE', /^\/api\/desk\/campaigns\//).length === before ? ok('backing out of a touched draft does not DELETE it') : fail('a touched draft was deleted');
 
   // Untouched draft: create, back out -> DELETE.
@@ -216,7 +218,7 @@ async function newCampaign(browser) {
   await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
   const id2 = calls(srv, 'POST', /^\/api\/desk\/campaigns$/)[1].body.id;
   await page.click('.desk-v1-back');
-  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Desk');
+  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
   await page.waitForTimeout(200);
   const del = calls(srv, 'DELETE', new RegExp('^/api/desk/campaigns/' + id2 + '$'));
   del.length === 1 && !srv.campaigns.some((c) => c.id === id2)
@@ -229,7 +231,7 @@ async function newCampaign(browser) {
   await settle(page, () => /was not saved: a campaign with that id already exists/.test(document.body.innerText));
   ok("a refused create toasts the server's own error");
   const nAfter = await page.evaluate(() => window.DeskV1Store.state().campaigns.length);
-  const onHome = await page.evaluate(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Desk' && !document.querySelector('.desk-v1-campaign'));
+  const onHome = await page.evaluate(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table' && !document.querySelector('.desk-v1-campaign'));
   (nAfter === nBefore && onHome) ? ok('the refused draft is rolled back and the page never opened') : fail(`rollback: ${nBefore} -> ${nAfter}, onHome=${onHome}`);
 
   const real = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
@@ -344,7 +346,7 @@ async function demoCallsNothing(browser) {
   await page.click('.desk-v1-home-newcamp-page-btn');
   await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
   await page.click('.desk-v1-back');
-  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Desk');
+  await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
   await page.evaluate(() => window.deskV1Nav('project', { projectId: 'clayrune' }));
   await settle(page, () => !!document.querySelector('.desk-v1-project'));
   await page.click('[data-pause-project-btn]');

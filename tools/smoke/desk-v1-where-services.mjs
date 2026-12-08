@@ -152,7 +152,7 @@ try {
     assert.match(await page.locator('[data-piece-section="versions"]').innerText(), /not in a campaign yet/);
     await page.screenshot({ path: resolve(root, `_scratch/copy-no-campaign-${width}.png`) });
     await page.locator('[data-piece-choose-campaign]').click();
-    await page.waitForSelector('.desk-v1-home');
+    await page.waitForSelector('.desk-v1-calendar-home');
     assert.deepEqual(errors.filter(e => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e)), []);
     await ctx.close();
     console.log(`PASS ${width}px: configured sources, legacy Instagram states/recovery, broken account, retry, no grants, attached dedup/removal, Copy routes`);

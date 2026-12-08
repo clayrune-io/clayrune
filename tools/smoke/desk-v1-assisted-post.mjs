@@ -225,8 +225,10 @@ async function connections(browser) {
   const { ctx, page, pageErrors } = await newPage(browser, srv);
   await settle(page, () => window.DeskV1Store.state().channels.length > 0);
   await page.evaluate(() => window.deskV1Nav('home', {}));
-  await page.waitForSelector('.desk-v1-home-connections-btn', { timeout: 8000 });
-  await page.click('.desk-v1-home-connections-btn');
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  if (await page.locator('[data-home-filters]:visible[aria-expanded="false"]').count()) await page.locator('[data-home-filters]').click();
+  await page.waitForSelector('[data-home-route="connections"]', { timeout: 8000 });
+  await page.click('[data-home-route="connections"]');
   await page.waitForSelector('[data-connections] [data-conn-tile]', { timeout: 8000 });
 
   const tileFor = async (id) => {

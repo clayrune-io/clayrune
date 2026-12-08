@@ -51,7 +51,7 @@ try {
       const workspace = page.waitForResponse(r => new URL(r.url()).pathname === '/api/desk/workspace');
       await page.evaluate(() => window.openDesk());
       const live = await workspace;
-      await page.locator('.desk-v1-shell .desk-v1-home').waitFor();
+      await page.locator('.desk-v1-shell .desk-v1-calendar-home').waitFor();
       check(live.ok(), `[${width}] default Desk reads the live workspace`);
       const shell = await page.locator('.desk-v1-shell').innerText();
       check(!shell.includes('Demo data - not your workspace'), `[${width}] default Desk has no demo banner`);

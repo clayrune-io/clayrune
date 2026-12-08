@@ -109,6 +109,8 @@ async function newBootedPage(browser) {
   await deskLoaded(page);
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector('.modal-window[data-modal-id="__desk"] .desk-v1-shell', { timeout: 8000 });
   return { ctx, page, pageErrors };
 }
@@ -408,6 +410,7 @@ async function run(browser) {
   // ── Home: the new campaign's row reads Active · on track ──────────────────
   async function gotoHome() {
     while (await page.$('.desk-v1-back')) { await page.click('.desk-v1-back'); await page.waitForTimeout(20); }
+    await page.evaluate(() => window.deskV1Nav('campaigns'));
     await page.waitForSelector('.desk-v1-home-row', { timeout: 8000 });
   }
   await gotoHome();
@@ -466,7 +469,7 @@ async function run(browser) {
     id: campA, starts: iso(new Date(Date.now() - 61 * DAY)), ends: iso(new Date(Date.now() - DAY)),
     posts: [0, 1, 2].map((i) => new Date(Date.now() - (50 - i * 10) * DAY).toISOString()),
   });
-  await page.evaluate(() => window.deskV1Nav('home'));
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.waitForSelector(rowSel, { timeout: 8000 });
   const needsYou = await text(page, `${rowSel} .desk-v1-home-row-needsyou`);
   /Retro ready: 2 findings to confirm/.test(needsYou)

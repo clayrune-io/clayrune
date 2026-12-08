@@ -38,7 +38,7 @@ const longNames = {
 const nav = (page, route, params = {}) => page.evaluate(([r, p]) => window.deskV1Nav(r, p), [route, params]);
 const click = (page, selector) => page.locator(selector).first().click();
 const screens = [
-  ['home', home, page => page.evaluate(() => window.deskV1PopTo('home'))],
+  ['home', home, page => page.evaluate(() => window.deskV1PopTo('campaigns'))],
   ['calendar', '.desk-v1-calendar', page => nav(page, 'calendar', campaign)],
   ['campaign', '[data-panel="what"] [data-what-type]', page => nav(page, 'campaign', campaign)],
   ...['goal', 'how', 'where', 'when', 'launch'].map(panel =>
@@ -216,6 +216,8 @@ async function clippedControls(page, scope, label) {
 
 async function openDesk(page) {
   await page.evaluate(() => window.sidebarNav('social'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  await page.evaluate(() => window.deskV1Nav('campaigns'));
   await page.locator(`${desk} ${home}`).waitFor();
 }
 
@@ -300,7 +302,7 @@ async function checkZoom(page, { width, name, scope, show, normal }) {
 }
 
 async function checkPersistence(page, width) {
-  await nav(page, 'home');
+  await nav(page, 'campaigns');
   const title = page.locator(`${desk} .modal-header > span`).first();
   const initial = await title.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
   if (width === 390) {

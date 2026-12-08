@@ -67,6 +67,8 @@ async function run(browser, width, height) {
     await deskLoaded(page);
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
+    await page.locator('.desk-v1-calendar-home').waitFor();
+    await page.evaluate(() => window.deskV1Nav('campaigns'));
 
     const nav = (route, params) => page.evaluate(([key, values]) => window.deskV1Nav(key, values), [route, params]);
     const name = (selector, expected) => page.waitForFunction(
@@ -104,7 +106,7 @@ async function run(browser, width, height) {
     await page.screenshot({ path: resolve(shots, `brief-picker-${width}.png`), animations: 'disabled' });
     await openPiece();
     await name(pieceName, 'Dave');
-    await nav('home', {});
+    await nav('campaigns', {});
     await home('Dave');
     assert.deepEqual(writes, [{ path: presencePath, body: { desk_agent: 'global:dave' } }]);
     assert.equal(await page.evaluate(() => window.DeskV1Store.state().campaigns.find((row) => row.id === 'camp-1').how.agent),
