@@ -4,7 +4,8 @@
 //
 // The server owns every fact here (mc/off_record.py, mc/conversation_forget.py):
 // this file asks /memory-state when the dialog opens and never infers a
-// conversation's state from what it last drew. All three actions are
+// conversation's state from what it last drew. It asks with a POST: the phone
+// app's GETs arrive without the headers the server tells a person by. All three actions are
 // reversible, so the ceremony is one confirm step and no passcode.
 
 const _api = () => (window.API_BASE || '');
@@ -176,7 +177,7 @@ async function openConvMemory(projectId, id, label) {
   document.body.appendChild(el);
   _open = { projectId, id, label, el };
   try {
-    const st = await _call(_base(projectId, id) + '/memory-state');
+    const st = await _call(_base(projectId, id) + '/memory-state/read', 'POST', {});
     if (_open && _open.el === el) _shell(_stateHTML(st));
   } catch (e) {
     if (_open && _open.el === el) _shell(_errorHTML(e));

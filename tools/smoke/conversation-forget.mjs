@@ -7,7 +7,8 @@
  *  1. An off-the-record row from /conversations is LISTED in the rail and
  *     carries the "off the record" tag; an ordinary row does not.
  *  2. Every row has the memory button, and it opens the dialog on what the
- *     SERVER says (/memory-state), not on what the row last drew.
+ *     SERVER says (POST /memory-state/read, the read the phone app can make),
+ *     not on what the row last drew.
  *  3. Forget is two steps: the first click only asks. The POST goes out on
  *     the confirm click, with {"confirm": true}, and the result lists the
  *     notes that were moved and the ones left in place.
@@ -85,6 +86,8 @@ const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 const check = (cond, good, wrong) => (cond ? ok(good) : fail(wrong));
 
 const calls = [];   // {method, path, body}
+// The dialog's own read is a POST too; a "write" is any other POST.
+const writes = () => calls.filter(c => c.method === 'POST' && !c.path.endsWith('/memory-state/read'));
 let forgetVariant = {};   // fields the next /forget answer overrides
 const state = { 'csid-private': { off_record: true, incognito: true, live: false },
                 'csid-normal': { off_record: false, incognito: false, live: false } };
@@ -112,13 +115,14 @@ try {
     if (path === `/api/project/${PID}/agent/status`) return json({ sessions: [] });
     if (path === `/api/project/${PID}/agent/log`) return json([]);
     if (path === `/api/project/${PID}/conversations`) return json(CONVOS);
-    const m = path.match(new RegExp(`^/api/project/${PID}/conversation/([^/]+)/(memory-state|forget|keep-on-record)$`));
+    const m = path.match(new RegExp(`^/api/project/${PID}/conversation/([^/]+)/(memory-state\\/read|forget|keep-on-record)$`));
     if (m) {
       const [, id, action] = m;
       let body = null;
       try { body = req.postDataJSON(); } catch (_) { body = null; }
       calls.push({ method: req.method(), path, body });
-      if (action === 'memory-state') {
+      if (action === 'memory-state/read') {
+        if (req.method() !== 'POST') return route.abort();
         return json({ ids: [id], registry_readable: true, forgotten: null, ...state[id] });
       }
       if (action === 'forget') return json({ ...FORGET_RESULT, ...forgetVariant });
@@ -176,21 +180,21 @@ try {
     lead: document.querySelector('.convmem-lead').textContent,
     keep: [...document.querySelectorAll('.convmem-choice b')].map(b => b.textContent),
   }));
-  check(calls.length === 1 && calls[0].method === 'GET' && calls[0].path.endsWith('/csid-normal/memory-state'),
-        'dialog asked the server for /memory-state', `calls: ${JSON.stringify(calls)}`);
+  check(calls.length === 1 && calls[0].method === 'POST' && calls[0].path.endsWith('/csid-normal/memory-state/read'),
+        'dialog asked the server for the memory state with a POST', `calls: ${JSON.stringify(calls)}`);
   check(opened.lead.startsWith('On the record') && !opened.keep.includes('Keep on the record'),
         'on-the-record chat: Forget offered, no "Keep on the record"', `dialog: ${JSON.stringify(opened)}`);
 
   await page.click('.convmem-dialog .convmem-danger');
   await page.waitForFunction(() => /Forget this conversation\?/.test(
     document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
-  check(!calls.some(c => c.method === 'POST'), 'first Forget click only asks: nothing was posted',
+  check(writes().length === 0, 'first Forget click only asks: nothing was written',
         'a POST went out before the confirm step');
 
   await page.click('.convmem-dialog .convmem-danger');
   await page.waitForFunction(() => /^Forgotten/.test(
     document.querySelector('.convmem-lead')?.textContent || ''), null, { timeout: 5000 });
-  const post = calls.find(c => c.method === 'POST');
+  const post = writes()[0];
   check(post && post.path.endsWith('/csid-normal/forget') && post.body && post.body.confirm === true,
         'confirm click posted /forget with {"confirm": true}', `POST: ${JSON.stringify(post)}`);
   const result = await page.evaluate(() => document.querySelector('.convmem-body').textContent);

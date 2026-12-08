@@ -17,6 +17,7 @@ from flask import Blueprint, jsonify, request
 from mc import conversation_forget as _forget
 from mc import off_record as _off_record
 from mc import state
+from mc.blueprints import conversation_memory_read_routes
 from mc.core import _log
 from mc.human_only_gate import human_only, refuse_non_human_reader
 
@@ -83,16 +84,24 @@ def _state_of(project_id, rows, live, ids):
     }
 
 
-@bp.route('/api/project/<project_id>/conversation/<conversation_id>/memory-state')
-def conversation_memory_state(project_id, conversation_id):
-    refusal = refuse_non_human_reader("read a conversation's memory state")
-    if refusal is not None:
-        return refusal
+def _memory_state_response(project_id, conversation_id):
     try:
         _, rows, live, ids = _context(project_id, conversation_id)
     except _Refuse as r:
         return r.response()
     return jsonify(_state_of(project_id, rows, live, ids))
+
+
+# The page reads it with this POST; the GET stays for a browser.
+conversation_memory_read_routes.register(bp, _memory_state_response)
+
+
+@bp.route('/api/project/<project_id>/conversation/<conversation_id>/memory-state')
+def conversation_memory_state(project_id, conversation_id):
+    refusal = refuse_non_human_reader("read a conversation's memory state")
+    if refusal is not None:
+        return refusal
+    return _memory_state_response(project_id, conversation_id)
 
 
 @bp.route('/api/project/<project_id>/conversations/forgotten')

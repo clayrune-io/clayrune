@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Conversation memory dialog opens in the phone app
+
+- The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.
+
 ## [2026-12-07] - Manage whole posts from the Desk calendar (11a)
 
 - Use a card's **More actions** menu to duplicate, skip, archive or delete a post. Copies are drafts and can go to another campaign or **No campaign**.
@@ -9,6 +13,10 @@
 ## [2026-12-07] - Phone Back stays in the Desk
 
 - The phone's Back button or gesture now goes back one Desk page. It closes the Desk only from its first page. The PC view is unchanged.
+
+## [2026-12-07] - The Desk agent conversation loads in the phone app
+
+- The conversation showed "could not be loaded" with `human_only` in the Android app. The page now reads it with a POST; agents and unattended runs are still refused. Restart the server after updating.
 
 ## [2026-12-07] - Create Desk posts directly from Calendar Home (C11)
 
