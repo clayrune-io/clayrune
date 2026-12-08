@@ -2283,7 +2283,8 @@ def set_project_state(project_id: str, state: str, *, forbid_release_resume: boo
                 target = camp.get('pre_pause_state')
                 if cur != 'paused' or not target:
                     continue
-                if forbid_release_resume and target in _autopilot.ACTIVE and (target != 'running' or _autopilot.grant(camp)):
+                if (forbid_release_resume and target in _autopilot.ACTIVE
+                        and (target != 'running' or _autopilot.grant(camp) or not camp.get('started_at'))):
                     held.append({'id': camp['id'], 'reasons': ['Only a person can resume this campaign.']})
                     continue
                 if target == 'running':

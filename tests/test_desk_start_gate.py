@@ -103,6 +103,20 @@ def test_complete_goal_and_short_term_starts(client):
     assert r.status_code == 200 and r.get_json()['state'] == 'running'
 
 
+def test_never_started_paused_campaign_refuses_resume_without_origin(client):
+    cid = _make(client, goal=GOOD_GOAL, term=GOOD_TERM)
+    url = f'/api/desk/campaigns/{cid}'
+    paused = client.patch(url, json={'state': 'paused'})
+    assert paused.status_code == 200
+    assert not paused.get_json().get('started_at')
+
+    reply = client.patch(url, json={'state': 'running'})
+
+    assert reply.status_code == 403
+    assert reply.get_json()['error'] == 'Only a person can resume this campaign.'
+    assert _state(client, cid) == 'paused'
+
+
 def test_one_patch_can_fix_the_goal_and_start(client):
     cid = _make(client, goal={'metric': 'beta signups', 'target': 60, 'source': None})
     assert _start(client, cid).status_code == 400

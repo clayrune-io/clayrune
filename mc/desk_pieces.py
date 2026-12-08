@@ -641,11 +641,14 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         ver.update(clean)
         if state is not None:
             _set_version_state(ver, state)
+            camp = store['campaigns'].get(piece.get('campaign_id'))
+            grant = _autopilot.grant(camp) if state == 'needs_review' else None
             if (state in ('skipped', 'archived') or cur in ('skipped', 'archived')
-                    or state == 'needs_review'
-                    and (ver.get('approved') or _autopilot.grant(store['campaigns'].get(piece.get('campaign_id'))))):
+                    or state == 'needs_review' and (ver.get('approved') or grant)):
                 _autopilot.require_review(ver)
                 ver.update(approved=None, manual=None, slot_id=None)
+            if person and grant:
+                _hold_post_for_review(piece, ver)
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
@@ -653,6 +656,16 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
+
+
+def _hold_post_for_review(piece: dict, requested: dict) -> None:
+    """Withdraw every pending release when a person sends shared text back."""
+    for version in piece.get('versions') or []:
+        if version is not requested and version.get('state') in (*SENT_STATES, 'skipped', 'archived'):
+            continue
+        _autopilot.require_review(version)
+        _set_version_state(version, 'needs_review')
+        version.update(approved=None, manual=None, slot_id=None, failure=None)
 
 
 def hold_for_revision(piece: dict, version: dict) -> None:
@@ -664,9 +677,7 @@ def hold_for_revision(piece: dict, version: dict) -> None:
         if (draft != version or draft.get('state') not in REVISION_FROM
                 or current.get('updated_at') != piece.get('updated_at')):
             raise PieceError('this version changed: reload it before asking for a revision', 409)
-        _autopilot.require_review(draft)
-        _set_version_state(draft, 'needs_review')
-        draft.update(approved=None, manual=None, slot_id=None, failure=None)
+        _hold_post_for_review(current, draft)
         current['updated_at'] = now_iso()
         _desk._write_store(store)
 

@@ -795,7 +795,7 @@ def update_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
     return _piece_call(_pieces.update_version, piece_id, version_id, d,
                        human=not is_unattended_caller(),
-                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at'))
+                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at', 'state'))
 
 
 # M19. The approval gate, and the one route that can make a version go out. Human

@@ -5,11 +5,14 @@ import json
 from flask import Flask
 import pytest
 
-from mc import desk, desk_autopilot, desk_autopilot_preview, desk_campaign_chat, desk_spend_guard, desk_story
+from mc import desk, desk_accounts, desk_account_refs, desk_autopilot, desk_autopilot_preview
+from mc import desk_campaign_chat, desk_spend_guard, desk_story
 from mc import desk_pieces as pieces, desk_tick as tick
 from mc.blueprints import desk_agent_chat_routes, desk_autopilot_routes, desk_piece_lifecycle_routes
 from mc.blueprints import desk_routes
 from mc.desk_agent_choice import desk_agent_ref, drafting_agent_ref
+from tests.desk_approval_shown import shown
+from tests.desk_legacy_account import make_legacy
 from tests.test_desk_tick import (  # noqa: F401 (shared fixtures)
     CID, NOW, _no_network, campaign, edit_store, ledger, stored, version, world,
 )
@@ -181,6 +184,64 @@ def test_failed_revision_dispatch_leaves_the_post_held_for_review(agent_world, m
     assert_no_send(agent_world, when)
 
 
+@pytest.mark.parametrize(('action', 'approved_sibling'), [
+    ('none', False), ('revise', False), ('send-back', False), ('skip', False),
+    ('revise', True), ('send-back', True),
+])
+def test_shared_post_review_holds_both_accounts(world, monkeypatch, action, approved_sibling):
+    desk_accounts.create_account('x', '@second', account_id='ch-x2')
+    make_legacy('ch-x2')
+    monkeypatch.setattr(desk_account_refs, 'oauth_arg', lambda acc: None)
+    accounts = ['ch-x', 'ch-x2']
+    campaign(world, start=False, accounts=accounts)
+    desk.upsert_presence('alpha', {'desk_agent': AGENT})
+    activate(accounts=accounts)
+    when = NOW + timedelta(minutes=2)
+    body = 'Shared copy with the wrong number.'
+    pieces.create_piece(CID, 'post', body=body, piece_id='p1')
+    for vid, account in zip(('v1', 'v2'), accounts):
+        pieces.add_version('p1', account, version_id=vid)
+        date_version(('p1', vid), when)
+    if approved_sibling:
+        pieces.update_version('p1', 'v2', {'state': 'needs_review'})
+        tick.approve_and_send('p1', 'v2', now=NOW)
+        assert stored('p1', 'v2')['state'] == 'scheduled'
+    assert {vid: row['status'] for vid, row in queue().items()} == {
+        'v1': 'will_send', 'v2': 'will_send',
+    }
+
+    url = '/api/desk/pieces/p1/versions/v1'
+    status = None
+    if action == 'revise':
+        def dispatch(*args, **kwargs):
+            assert all(stored('p1', vid)['state'] == 'needs_review' for vid in ('v1', 'v2'))
+            return 'test-revision'
+
+        monkeypatch.setattr(desk_routes, '_engine_kwargs', lambda *args: ({}, None))
+        monkeypatch.setattr(desk_routes, 'dispatch_agent', dispatch)
+        reply = world.client.post(url + '/revise', json={'note': 'Wrong number, fix it'}, headers=ORIGIN)
+        status = reply.status_code
+        assert status == 202
+    elif action in ('send-back', 'skip'):
+        state = 'needs_review' if action == 'send-back' else 'skipped'
+        reply = world.client.patch(url, json={'state': state}, headers=ORIGIN)
+        status = reply.status_code
+        assert status == 200
+
+    if action in ('revise', 'send-back'):
+        for vid in ('v1', 'v2'):
+            row = stored('p1', vid)
+            assert row['state'] == 'needs_review'
+            assert row['approved'] is None
+            assert queue()[vid]['code'] == 'review_required'
+    sent = tick.run_once(when)['sent']
+    print(f'RESULT N1 {action} approved_sibling={approved_sibling} http={status} '
+          f'tick_sent={sent} platform_posts={len(world.wire.posts)}')
+    expected = {'none': ['v1', 'v2'], 'skip': ['v2']}.get(action, [])
+    assert sent == expected
+    assert world.wire.posts == [('x', body)] * len(expected)
+
+
 def test_chat_text_proposal_holds_grant_before_it_reaches_the_editor(world, monkeypatch):
     configure(world)
     activate()
@@ -316,6 +377,37 @@ def test_f6_started_campaign_resume_keeps_existing_agent_rules(agent_world):
         assert reply.status_code == 200
         assert tick.run_once(when)['sent'] == ['v1']
         assert len(agent_world.wire.posts) == 1
+
+
+def test_project_resume_holds_never_started_campaign_for_attended_agent(world):
+    configure(world)
+    client = world.client
+    running = client.patch(f'/api/desk/campaigns/{CID}', json={'state': 'running'})
+    assert running.status_code == 200
+    assert not desk.list_campaigns()[0].get('started_at')
+    when = NOW + timedelta(minutes=2)
+    pair = date_version(version(world), when)
+    approved = client.post('/api/desk/pieces/p1/versions/v1/approve',
+                           json={'digest': shown(*pair)}, headers=ORIGIN)
+    assert approved.status_code == 200
+    assert stored(*pair)['state'] == 'scheduled'
+    url = '/api/desk/presence/alpha'
+    paused = client.patch(url, json={'state': 'paused'}, headers=ORIGIN)
+    assert paused.status_code == 200
+
+    resumed = client.patch(url, json={'state': 'active'})
+
+    assert resumed.status_code == 200
+    assert resumed.get_json()['cascade']['held'] == [
+        {'id': CID, 'reasons': ['Only a person can resume this campaign.']},
+    ]
+    assert desk.list_campaigns()[0]['state'] == 'paused'
+    sent = tick.run_once(when)['sent']
+    print(f'RESULT N2 running={running.status_code} approve={approved.status_code} '
+          f'pause={paused.status_code} resume={resumed.status_code} campaign=paused '
+          f'tick_sent={sent} platform_posts={len(world.wire.posts)}')
+    assert sent == []
+    assert world.wire.posts == []
 
 
 @pytest.mark.parametrize('cid', [None, CID])
