@@ -58,7 +58,10 @@ the versions differ, the card uses the one that needs attention first. Dates
 use the configured Desk time zone. **To review** counts account versions and
 **Time passed** counts posts, both after applying the campaign and account
 ticks, across all dates. Both open a list ordered by date, with undated reviews
-at the end. Campaign colours are assigned across the full
+at the end. Above the review list, **Review next** picks the earliest upcoming
+review among the selected accounts and campaigns, then the oldest missed review,
+then an undated draft, and shows its due time when it has one.
+Campaign colours are assigned across the full
 workspace and shared by the rail tick, card stripe and tray group.
 
 **More actions** on each calendar or tray card uses the same whole-post actions
@@ -70,7 +73,8 @@ review with no date. Delete asks for confirmation before moving a post to Trash.
 
 **Unscheduled** shows one card per post with an undated destination or no
 destinations, including a **No campaign** group. It names the undated accounts
-even when another account already appears on a dated card.
+even when another account already appears on a dated card. **Review** opens
+the first undated destination waiting for review.
 **Place…** and drag use the same placement controls as When. A day drop uses
 noon in the calendar's time zone and prefers a compatible existing destination,
 with any added account restricted to the campaign's plan. The desktop tray
@@ -122,6 +126,15 @@ time, first line), takes one passcode and calls
 `/api/desk/review/approve-all` with what it listed (at most 50). Each row then
 reports approved, changed since you looked, or refused with the reason. Cards
 the review screen would not approve are disabled with the reason.
+
+Every approve request names a digest (`approvalDigest` on each version, built by
+`mc/desk_release_stamp.shown_parts`): effective text, account, time, campaign,
+and ordered attachment ids with each file's content hash. No digest is a 400; a
+stale one is a 409 with nothing stamped. The stamp records it, and the tick,
+publisher and assisted posting refuse a version the stamp no longer covers.
+`desk-v1-approval.js` moves the on-screen digest forward only after the person's
+own save, and only when the screen matches the server. Cards show the
+attachments and, for X accounts Clayrune sends itself, the per-post price.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in

@@ -202,10 +202,11 @@ async function demoMode(browser) {
   const proj = await banner(page);
   proj.shown ? ok('banner persists on the project page') : fail('banner gone on the project page');
   const cid = await page.evaluate(() => window.DeskV1Fixtures.campaigns[0].id);
-  await page.evaluate((campaignId) => window.deskV1Nav('campaign', { campaignId }), cid);
-  await settle(page, () => !!document.getElementById('desk-v1-camp-tabstrip'));
+  await page.locator('.desk-v1-back').click();
+  await page.locator('[data-home-open-campaign=' + JSON.stringify(cid) + ']:visible').click();
+  await page.locator('[data-campaign-drawer=' + JSON.stringify(cid) + ']').waitFor();
   const camp = await banner(page);
-  camp.shown ? ok('banner persists on a campaign page') : fail('banner gone on the campaign page');
+  camp.shown ? ok('banner persists above the campaign drawer') : fail('banner gone above the campaign drawer');
   await ctx.close();
 }
 

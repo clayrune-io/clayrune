@@ -220,6 +220,7 @@
     bindChips(el, repaint, openPost);
     slotChips.bind(el, store(), state, repaint);
     const root = el.querySelector('.desk-v1-calendar-home');
+    window.DeskV1CalendarAttention.bind(root);
     window.DeskV1CalendarHomeDrag.bind(root, repaint);
     window.DeskV1CalendarPreview.bind(root);
     window.DeskV1CalendarChipActions.decorate(el, repaint);
@@ -272,6 +273,7 @@
               `<button type="button" data-home-view="${key}" aria-pressed="${key === view}">${label}</button>`).join('')}</div>
             <button type="button" class="dc-new-post" data-home-new-post="">+ New post</button>
           </header>
+          ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.reviewVersions.length) : ''}
           <div class="dc-board">${board}</div>
           <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
         </main>

@@ -63,6 +63,7 @@
       .map((slot) => [slot.filled.versionId, window.DeskV1Slots.date(slot)])));
     const posts = new Map();
     const attentionPosts = { review: [], passed: [], archived: [] };
+    const reviewVersions = [];
 
     for (const family of workspace.families) {
       const campaign = campaigns.get(family.campaignId);
@@ -83,7 +84,10 @@
         const channel = channels.get(version.channelId);
         const item = { family, version, when, channel, campaign };
         item.status = status(item, campaign, channel);
-        if (version.state === 'needs_review') matches.review.push(item);
+        if (version.state === 'needs_review') {
+          matches.review.push(item);
+          reviewVersions.push(item);
+        }
         if (item.status === 'passed') matches.passed.push(item);
         if (!when) continue;
         const day = dates.dayKey(when);
@@ -106,7 +110,7 @@
     }
     for (const entries of posts.values()) entries.sort((a, b) => a.when - b.when);
     for (const entries of Object.values(attentionPosts)) entries.sort(oldestFirst);
-    return { posts, attentionPosts };
+    return { posts, attentionPosts, reviewVersions: reviewVersions.sort(oldestFirst) };
   }
 
   window.DeskV1CalendarHomeData = { select, campaignColors, status, priority, words };

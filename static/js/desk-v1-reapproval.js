@@ -20,8 +20,8 @@
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-  const NOTE_TEXT = 'This widens the campaign; it won\'t post until you approve it on Launch.';
-  const LINK_TEXT = 'Go to Launch to approve';
+  const NOTE_TEXT = 'This widens the campaign. It won\'t post until you approve the new limits.';
+  const LINK_TEXT = 'Open campaign approval';
 
   function _idOf(a) { return typeof a === 'string' ? a : a && a.channel_id; }
   function _ms(s) { return new Date(s).getTime(); }
@@ -147,7 +147,7 @@
   function refusalHTML(campaignId) {
     if (!campaignId) return '';
     return `<div class="desk-v1-reapproval-refusal" data-reapproval-refusal role="alert">
-      <div>Not approved: this campaign's limits changed since you approved them, so nothing in it can post until you approve them again on Launch.</div>
+      <div>Not approved: this campaign's limits changed since you approved them, so nothing in it can post until you approve the new limits.</div>
       <button type="button" class="desk-v1-reapproval-launchbtn" data-reapproval-launch="${esc(campaignId)}" data-reapproval-goto>${esc(LINK_TEXT)}</button>
       ${ask(campaignId)}
     </div>`;

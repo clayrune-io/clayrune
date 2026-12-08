@@ -3,20 +3,20 @@
  * Desk v1 (MC-1116) — re-approving a widened campaign is findable.
  *
  * A running campaign whose limits were widened after the human approved them
- * cannot publish until they approve again on Launch. Against a fake server,
+ * cannot publish until they approve again in Approval. Against a fake server,
  * `desk_v1_live` ON, with camp-1 (active, approved, budget $0):
  *
- *   1. Warn at the edit -> raising the Budget to $1 on How (after the existing
- *                          confirm) shows the inline note + a link to Launch;
+ *   1. Warn at the edit -> raising the Budget to $1 in Limits (after the existing
+ *                          confirm) shows the inline note and a link to Approval;
  *                          lowering a limit shows none; the summary bar gets the
  *                          "Awaiting approval" badge.
- *   2. Launch names it  -> Awaiting approval lists "Budget: $0 → $1", and the ONLY
+ *   2. Approval names it  -> Awaiting approval lists "Budget: $0 → $1", and the ONLY
  *                          approve control is still `data-approve-bounds`.
  *   3. Review refusal   -> the server's 409 carries `code`; Review shows
- *                          "Go to Launch to approve", which lands on Launch. A
+ *                          "Open campaign approval", which opens Approval. A
  *                          refusal WITHOUT the code shows no button. Nothing in
  *                          Review approves the campaign (0 POSTs to /campaigns/*).
- *   4. Badge            -> campaign summary and piece page, linking to Launch;
+ *   4. Badge            -> campaign summary and piece page, linking to Approval;
  *                          absent when the campaign is not awaiting.
  *
  * RUN   cd tools/smoke && node desk-v1-reapproval.mjs
@@ -129,7 +129,8 @@ const writes = (srv, re) => srv.log.filter((r) => r.method !== 'GET' && re.test(
 async function warnAtTheEdit(browser) {
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, srv);
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
+  await page.locator('[data-home-open-campaign="camp-1"]').click();
+  await page.getByRole('button', { name: 'Edit limits' }).click();
   await settle(page, () => !!document.querySelector('[data-how-budget-btn]'));
   (await page.locator('[data-reapproval-note]').count()) === 0 ? ok('before any edit there is no note') : fail('note shown before any edit');
   (await page.locator('[data-reapproval-badge]').count()) === 0 ? ok('and no Awaiting approval badge') : fail('badge shown before any edit');
@@ -146,10 +147,19 @@ async function warnAtTheEdit(browser) {
   await page.fill('[data-how-budget-amount]', '1');
   await page.press('[data-how-budget-amount]', 'Tab');
   await settle(page, () => /widens what/.test(document.body.innerText));
-  await page.click('[data-confirm-accept]');
+  const beforeConfirm = writes(srv, /\/campaigns\//).length;
+  check(/Approval section/.test(await page.locator('.desk-v1-rules-confirm-overlay').innerText()),
+    'the widening confirmation names the Approval section', 'confirmation does not name Approval');
+  await page.click('[data-confirm-decline]');
+  const amount = page.locator('[data-how-budget-amount]');
+  check(await amount.inputValue() === '0' && writes(srv, /\/campaigns\//).length === beforeConfirm,
+    'Cancel restores the old budget without writing', 'cancelled widening was not reverted locally or wrote to the server');
+  await amount.fill('1');
+  await amount.press('Tab');
+  await page.locator('[data-confirm-accept]').click();
   await settle(page, () => !!document.querySelector('[data-reapproval-slot="budget"] [data-reapproval-note]'));
   const note = await page.locator('[data-reapproval-slot="budget"] [data-reapproval-note]').innerText();
-  (/This widens the campaign; it won't post until you approve it on Launch\./.test(note) && /Go to Launch to approve/.test(note))
+  (/This widens the campaign\. It won't post until you approve the new limits\./.test(note) && /Open campaign approval/.test(note))
     ? ok(`the Budget field carries the note and the link: "${note.replace(/\s+/g, ' ').trim()}"`) : fail('budget note: ' + note);
   (await page.locator('[data-reapproval-slot="per_week"] [data-reapproval-note]').count()) === 0
     ? ok('the lowered ceiling keeps no note (the note is per field)') : fail('per_week note shown for a narrowing');
@@ -158,13 +168,15 @@ async function warnAtTheEdit(browser) {
   ok('the summary bar gained the Awaiting approval badge without a navigation');
 
   await page.click('[data-reapproval-slot="budget"] [data-reapproval-launch]');
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  ok('the note\'s link lands on Launch, on the Awaiting approval state');
+  await settle(page, () => !!document.querySelector('[data-campaign-editor="launch"] [data-approve-bounds]'));
+  ok('the note\'s link opens Approval, on the Awaiting approval state');
   const changes = await page.locator('[data-reapproval-change]').allInnerTexts();
   (changes.length === 1 && changes[0].replace(/\s+/g, ' ') === 'Budget: $0 → $1')
-    ? ok('Launch names the change: "Budget: $0 → $1" (and not the lowered ceiling)') : fail('changes: ' + JSON.stringify(changes));
+    ? ok('Approval names the change: "Budget: $0 → $1" (and not the lowered ceiling)') : fail('changes: ' + JSON.stringify(changes));
   (await page.locator('[data-approve-bounds]').count() === 1 && await page.locator('button:has-text("Approve")').count() === 1)
-    ? ok('the only approve control on Launch is still "Approve the new bounds"') : fail('approve controls changed');
+    ? ok('the only approve control in Approval is still "Approve the new bounds"') : fail('approve controls changed');
+  check(srv.camp.how.budget.amount === 1 && (srv.camp.approval.bounds.budget.amount || 0) === 0,
+    'widened limits are saved while prior approval stays at $0', 'widening did not preserve the prior approval');
   writes(srv, /\/approve$/).length === 0 ? ok('nothing was approved by any of this (0 approve POSTs)') : fail('approve POST sent');
   const errs = realErrors(pageErrors);
   errs.length === 0 ? ok('no uncaught page errors') : errs.forEach((e) => fail('page error: ' + e));
@@ -178,7 +190,7 @@ async function reviewRefusal(browser) {
   srv.camp.how.budget = { source: 'own', amount: 1 };
   srv.camp.plan.how = srv.camp.how;
   srv.awaiting = true;
-  // The browser holds the same edit (a human raised it), so Launch can list it.
+  // The browser holds the same edit (a human raised it), so Approval can list it.
   await page.evaluate(() => { const c = window.DeskV1Store.state().campaigns.find((x) => x.id === 'camp-1'); c.how.budget = { source: 'own', amount: 1 }; c.plan.how.budget = { source: 'own', amount: 1 }; });
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-1' }));
   await settle(page, () => !!document.querySelector('.desk-v1-review [data-act-primary]'));
@@ -187,13 +199,13 @@ async function reviewRefusal(browser) {
   await page.click('[data-act-primary]');
   await settle(page, () => !!document.querySelector('[data-reapproval-refusal]'));
   const block = await page.locator('[data-reapproval-refusal]').innerText();
-  (/Go to Launch to approve/.test(block) && !/—/.test(block)) ? ok(`a refusal for a widened campaign shows "${block.replace(/\s+/g, ' ').trim()}"`) : fail('block: ' + block);
+  (/Open campaign approval/.test(block) && !/—/.test(block)) ? ok(`a refusal for a widened campaign shows "${block.replace(/\s+/g, ' ').trim()}"`) : fail('block: ' + block);
   writes(srv, /^\/api\/desk\/campaigns\//).length === 0
     ? ok('Review made 0 writes to /api/desk/campaigns (no inline approve)') : fail('Review wrote to a campaign route');
 
   await page.click('[data-reapproval-goto]');
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  ok('"Go to Launch to approve" lands on that campaign\'s Launch stop, with its Approve button');
+  await settle(page, () => !!document.querySelector('[data-campaign-editor="launch"] [data-approve-bounds]'));
+  ok('"Open campaign approval" lands on that campaign\'s Approval section, with its Approve button');
 
   // The link does not appear for a refusal without the code (a different reason).
   srv.refuseCode = false;
@@ -202,7 +214,7 @@ async function reviewRefusal(browser) {
   await page.click('[data-act-primary]');
   await settle(page, () => /Not approved/.test([...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' ')));
   (await page.locator('[data-reapproval-refusal]').count()) === 0
-    ? ok('a refusal with no code shows no Launch link (never matched on the text)') : fail('link shown for an uncoded refusal');
+    ? ok('a refusal with no code shows no Approval link (never matched on the text)') : fail('link shown for an uncoded refusal');
   const errs = realErrors(pageErrors);
   errs.length === 0 ? ok('no uncaught page errors') : errs.forEach((e) => fail('page error: ' + e));
   await ctx.close();
@@ -211,7 +223,8 @@ async function reviewRefusal(browser) {
 async function badges(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, srv);
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('launch', { campaignId: 'camp-1' }));
+  await page.locator('[data-home-open-campaign="camp-1"]').click();
+  await page.getByRole('button', { name: 'Open approval' }).click();
   await settle(page, () => !!document.querySelector('#desk-v1-camp-summary [data-status-control]'));
   (await page.locator('[data-reapproval-badge]').count()) === 0 ? ok('an approved, unchanged campaign shows no badge') : fail('badge on an unchanged campaign');
 
@@ -224,24 +237,24 @@ async function badges(browser) {
   await settle(page, () => !!document.querySelector('#desk-v1-camp-summary [data-reapproval-badge]'));
   ok('the campaign summary shows "Awaiting approval" once a limit is widened');
   await page.click('#desk-v1-camp-summary [data-reapproval-badge]');
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  ok('the badge links to Launch');
+  await settle(page, () => !!document.querySelector('[data-campaign-editor="launch"] [data-approve-bounds]'));
+  ok('the badge links to Approval');
 
   await page.evaluate(() => window.deskV1Nav('piece', { campaignId: 'camp-1', familyId: 'p-1' }));
   await settle(page, () => !!document.querySelector('#desk-v1-piece-header .desk-v1-piece-title, .desk-v1-piece-title'));
   await settle(page, () => !!document.querySelector('.desk-v1-piece-header-top [data-reapproval-badge]'));
   ok('the piece page header shows the badge too');
   await page.click('.desk-v1-piece-header-top [data-reapproval-badge]');
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  ok('and it links to the campaign\'s Launch');
+  await settle(page, () => !!document.querySelector('[data-campaign-editor="launch"] [data-approve-bounds]'));
+  ok('and it links to the campaign\'s Approval section');
   await ctx.close();
 }
 
 const browser = await chromium.launch();
 try {
-  console.log('1. warn at the edit, Launch names the change');
+  console.log('1. warn at the edit, Approval names the change');
   await warnAtTheEdit(browser);
-  console.log('2. Review refusal -> Launch');
+  console.log('2. Review refusal -> Approval');
   await reviewRefusal(browser);
   console.log('3. badges');
   await badges(browser);

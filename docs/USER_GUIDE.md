@@ -1932,8 +1932,10 @@ or select the arrow beside its name to open the campaign. Account ticks filter
 by destination. **To review** counts the account versions waiting on you, and
 **Time passed** counts posts, both across all dates in the selected campaigns
 and accounts. Select either count to open its oldest-first list. Undated
-reviews follow the dated ones. Choose **Calendar** to return to the previous
-date range.
+reviews follow the dated ones. In **To review**, **Review next** opens the post
+due soonest. If none are due in the future, it opens the oldest missed review or
+an undated draft. **Review** on an Unscheduled card opens that draft directly.
+Choose **Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
 Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
@@ -1949,9 +1951,20 @@ passcode and approves that card only.
 time and first line, and asks for the passcode once. It takes up to 50 at a
 time and follows the campaign and account ticks. Cards that cannot be approved
 yet are listed apart with the reason. A version with no time posts as soon as
-you approve it, and the list says how many there are. If a post's text, account
-or time changed after the list was shown, it is not approved and the result
-says so.
+you approve it, and the list says how many there are.
+
+An approval covers what you were shown: the text, account, time, campaign,
+pictures and video. This holds for every **Approve** button. If any of those
+changed after you saw the post, nothing is approved and you are told to look
+again. If one changes after approval, including a file swapped on disk, the post
+goes back to **To review** and its card says what changed. Moving an approved
+post to another time on the same day keeps your approval; the same move by an
+agent does not. A post with pictures or video approved before this rule needs
+approving again.
+
+A card names its attachments. A card for an X post that Clayrune sends shows
+what X charges for it, and **Approve all** shows the total. Posts with no
+campaign have no spend limit.
 
 A post with no campaign needs only your approval. It can then be scheduled,
 published, posted by hand or filled in the browser. It has no campaign limits
@@ -2146,7 +2159,9 @@ It shows a pick warning when a campaign has no resolvable agent.
 To extend a campaign, open **Limits**, move **Ends** later, then open
 **Approval** and choose **Approve the new bounds** with your dashboard passcode.
 The current term follows the new end date, up to 90 days from that term's start.
-Publishing stays blocked until you approve the widened bounds.
+Publishing stays blocked until you approve the widened bounds. A wider limit
+asks for confirmation at the edit. After saving, **Open campaign approval**
+takes you from the warning to the list of changes that need approval.
 
 If the campaign's end date is still ahead but its term has ended, **Approval →
 Renew term** opens the next term with your passcode. This action is available

@@ -1,5 +1,18 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - An approval covers exactly what you were shown
+
+- **Approve** and **Approve all** now refuse a post that changed after you saw it: its text, account, time, campaign, pictures or video. Nothing is approved or sent, and the post stays in **To review**.
+- Changing any of those after approval sends the post back to **To review**, and the card says what changed. This includes a file swapped on disk.
+- A post with pictures or video that was approved before this update goes back to **To review** and needs approving again. A text-only approval still counts.
+- A card for an X post shows what X charges to send it, and **Approve all** shows the total.
+- Restart the server and reload the page after updating.
+
+## [2026-12-08] - Review another post from the Desk calendar
+
+- **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.
+- When an edit widens a campaign's limits, the warning and review refusal point to the campaign's **Approval** section.
+
 ## [2026-12-07] - One To review queue, Approve all, and posts with no campaign can go out
 
 - **To review** now shows one card per account version waiting on you, from every campaign and from **No campaign**, with **Review** and **Approve** on each.
