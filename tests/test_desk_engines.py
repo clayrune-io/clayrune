@@ -1240,3 +1240,43 @@ def test_a_sync_image_job_for_a_piece_attaches_the_picture_to_it(client, vendor,
     j = _submit(client, _gemini_img(desk={'idempotency_key': 'pic1', 'piece_id': pid})).get_json()['job']
     assert j['outputs'][0]['attached_to'] == pid
     assert j['outputs'][0]['path'] in [a['path'] for a in _piece_assets(client, pid)]
+
+
+def test_post_bound_studio_board_uses_the_campaign_budget_and_keeps_its_output(client, vendor, board, uploads):
+    _campaign(_own(0.3))
+    post = client.post('/api/desk/pieces', json={'campaign_id': CID, 'kind': 'post', 'title': 'Post'}).get_json()
+    pid = post['id']
+    path = '/api/desk/studio/post-video/storyboard'
+    initial = {'rev': 0, 'post_id': pid, 'scenes': [_sc('s1'), _sc('s2')]}
+    assert client.put(path, json=initial).status_code == 200
+    assert client.put(path, json={**initial, 'rev': 1, 'post_id': 'some-other-post'}).status_code == 409
+    _two_clip_vendor(vendor)
+    eng.set_limit('higgsfield', 5)
+    request = _render_body(owner={'kind': 'studio', 'id': 'post-video'})
+    refused = client.post('/api/desk/engines/renders', json=request)
+    assert (refused.status_code, refused.get_json()['code']) == (409, 'over_budget')
+    assert not _job_posts(vendor, HIGGS_T2V)
+
+    assert client.put(path, json={'rev': 1, 'scenes': [_sc('s1')]}).get_json()['post_id'] == pid
+    render = client.post('/api/desk/engines/renders', json={**request, 'shown_total': 0.21}).get_json()['render']
+    result = client.get(f"/api/desk/engines/renders/{render['render_id']}").get_json()['render']
+    assert result['status'] == 'ready'
+    assert result['outputs'][0]['attached_to'] == pid
+    asset, = _piece_assets(client, pid)
+    assert asset['studioItem'] == 'post-video'
+    assert client.delete(f"/api/desk/pieces/{pid}/assets/{asset['id']}").status_code == 200
+    assert (uploads / asset['path']).is_file()
+    assert not _piece_assets(client, pid)
+
+
+def test_post_bound_picture_requires_the_price_shown_before_a_paid_call(client, vendor):
+    _campaign(_own(5))
+    post = client.post('/api/desk/pieces', json={'campaign_id': CID, 'kind': 'post'}).get_json()
+    body = _gemini_img(desk={'idempotency_key': 'post-pic', 'piece_id': post['id']})
+    body.pop('campaign_id', None)
+    estimate = client.post('/api/desk/engines/estimate', json=body).get_json()
+    assert estimate['budget']['amount'] == 5
+    reply = _submit(client, {**body, 'shown_total': 0})
+    assert (reply.status_code, reply.get_json()['code']) == (409, 'render_price_changed')
+    assert reply.get_json()['estimate']['usd'] == estimate['estimate']['usd']
+    assert not vendor.calls

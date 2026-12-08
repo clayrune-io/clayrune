@@ -426,6 +426,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
     };
 
     const submit = async (engines) => {
+      if (opts.canSubmit && !opts.canSubmit()) return;
       const p = _pick(engines, 'video', st);
       const usd = st.estimate && st.estimate.estimate ? _amount(p.engine, st.estimate.estimate) : null;
       let fresh = null;
@@ -459,6 +460,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
         dismissPriceHold(key, null);
         st.priceConfirmation = null;
         adoptHeldPrice(fresh);
+        opts.onChange?.(st.render);
         _toast(st.render.status === 'held' ? 'Render held' : 'Render started');
       } catch (e) {
         const confirmation = priceConfirmation(e, body(), fresh);
@@ -486,6 +488,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
       }
       if (!alive()) return;
       _pick(engines, 'video', st);
+      if (st.render) opts.onChange?.(st.render);
       currentEngines = engines;
       sceneControls = wireSceneRenderPanel(host, { root: opts.sceneRoot, state: st.sceneState ||= {}, alive,
         request: (scene_ids) => body({ scene_ids }), getRender: () => st.render,
@@ -508,7 +511,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
   // ── Image: generate one ──────────────────────────────────────────────────
   function mountImageGenerate(host, opts) {
     const key = `i:${opts.key || 'studio'}`;
-    const st = _panels.get(key) || { ratio: '1:1', prompt: '', job: null, estimate: null };
+    const st = _panels.get(key) || { ratio: '1:1', prompt: opts.prompt || '', job: null, estimate: null };
     _panels.set(key, st);
     if (!st.refs) st.refs = []; // library pictures to start from / refer to (Pick from library)
     const mine = Symbol('mount');
@@ -571,6 +574,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
       engine_id: st.engineId, model_id: st.modelId, kind: 'image', prompt: st.prompt.trim(), aspect_ratio: st.ratio,
       resolution: st.resolution || undefined,
       project_id: opts.projectId || undefined,
+      desk: opts.pieceId ? { piece_id: opts.pieceId } : undefined,
       reference_images: st.refs.length && st.refsMax ? st.refs.map((r) => ({ path: r.path })) : undefined,
     }, extra || {});
 
@@ -616,24 +620,30 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
         if (!alive() || !st.job || st.job.job_id !== id) return;
         try { st.job = (await _api('GET', `/api/desk/engines/jobs/${encodeURIComponent(id)}`)).job; } catch (e) { st.error = `Could not read the job's progress: ${e && e.message ? e.message : e}`; }
         paint(engines);
+        if (st.job) opts.onChange?.(st.job);
         if (st.job && st.job.status === 'ready' && typeof opts.onReady === 'function') opts.onReady(st.job);
         poll(engines);
       }, POLL_MS);
     };
 
     const submit = async (engines) => {
+      if (opts.canSubmit && !opts.canSubmit()) return;
       const p = _pick(engines, 'image', st);
       const usd = st.estimate && st.estimate.estimate ? _amount(p.engine, st.estimate.estimate) : null;
       st.submitting = true; st.error = null; paint(engines);
       try {
-        const out = await _humanPost('POST', '/api/desk/engines/jobs', body({ desk: { idempotency_key: _uid() } }), {
+        const out = await _humanPost('POST', '/api/desk/engines/jobs', body({
+          desk: { piece_id: opts.pieceId, idempotency_key: _uid() }, shown_total: opts.pieceId ? usd : undefined,
+        }), {
           title: 'Generate this picture',
           description: `Re-enter your dashboard passcode to generate this picture with ${p.engine.label} (${p.model.label}). It spends about ${_fmt(p.engine, usd)} of ${_isCredits(p.engine) ? 'the credits in your plan' : 'your account'} with them, and the picture is saved to your Material library.`,
         });
         st.job = out.job;
+        opts.onChange?.(st.job);
         if (st.job.status === 'ready' && typeof opts.onReady === 'function') opts.onReady(st.job);
       } catch (e) {
         st.error = e;
+        if (opts.pieceId && e.status === 409 && e.body?.code === 'render_price_changed') st.estimate = e.body;
       }
       st.submitting = false;
       paint(engines);
@@ -641,11 +651,17 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
     };
 
     host.innerHTML = '<div class="desk-v1-engine-panel" data-eng-panel><div class="desk-v1-stub-empty">Loading engines…</div></div>';
-    list(opts.projectId).then(es => studioModels(_api, es, 'image', opts.projectId)).then((engines) => {
+    list(opts.projectId).then(es => studioModels(_api, es, 'image', opts.projectId)).then(async (engines) => {
+      if (!alive()) return;
+      if (!st.job && opts.jobId) {
+        try { st.job = (await _api('GET', `/api/desk/engines/jobs/${encodeURIComponent(opts.jobId)}`)).job; }
+        catch (e) { st.error = e; }
+      }
       if (!alive()) return;
       _pick(engines, 'image', st);
       currentEngines = engines;
       paint(engines);
+      if (st.job) opts.onChange?.(st.job);
       poll(engines);
       estimate(engines);
     }).catch((e) => {

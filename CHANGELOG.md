@@ -8,6 +8,11 @@
 - **Ends** is the campaign's end date: once the campaign is running, no post is released after that day.
 - Restart the server after updating so it can save colours.
 
+## [2026-12-08] - Fill in missing Desk post fields and render media in place
+
+- Calendar and Unscheduled cards show what is missing. In the composer, jump to a field or ask the Desk agent for text, a suggested time, or a media prompt.
+- Generate a picture or render a video from the post's Media section. Review the Studio price and confirm with your passcode. The finished file lands on the post and in Studio. Undo detaches it, and changing media returns any approved version to review.
+
 ## [2026-12-08] - Review another post from the Desk calendar
 
 - **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.

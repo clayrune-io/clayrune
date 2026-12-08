@@ -208,8 +208,9 @@ async function run(viewport) {
     assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '3');
     assert.equal(await group('camp-1').locator('[data-home-tray-post]').count(), 2);
     assert.equal(await group(phoneCampaign).locator('[data-home-tray-post]').count(), 1);
-    assert.equal(await trayPost('no-text').locator('.dc-tray-missing').textContent(), 'Missing: date, text');
-    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').textContent(), 'Missing: date, account, media');
+    assert.equal(await trayPost('no-text').locator('.dc-tray-missing').textContent(), 'Missing: text, date +1');
+    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').textContent(), 'Missing: account, date +1');
+    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').getAttribute('title'), 'Missing: account, date, time');
     assert.equal(await trayPost('messenger').count(), 0);
     if (width === 390) await tray.locator('[data-home-tray-close]').click();
     console.log(`PASS ${width} grouped Unscheduled counts and missing text/account; phone sheet clears agent bar`);

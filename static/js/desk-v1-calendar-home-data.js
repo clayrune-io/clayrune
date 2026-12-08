@@ -114,7 +114,7 @@
         const item = versions.sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status) || a.when - b.when)[0];
         const accounts = [...new Set(versions.map((v) => v.channel).filter(Boolean))];
         if (!posts.has(day)) posts.set(day, []);
-        posts.get(day).push({ ...item, accounts });
+        posts.get(day).push({ ...item, accounts, versions });
       }
     }
     for (const entries of posts.values()) entries.sort((a, b) => a.when - b.when);

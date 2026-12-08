@@ -5,6 +5,7 @@ from typing import Any, TypedDict
 
 from mc.core import _log
 from mc.desk_pieces import MAX_BODY
+from mc import desk_post_fill
 
 
 class PostTextEdit(TypedDict):
@@ -20,7 +21,7 @@ The value is plain text up to {MAX_BODY} characters. Supply no target or
 other fields. When proposing an edit, set "suggest" to null and keep "reply"
 short without repeating the replacement. The edit fills an unsaved draft that
 the user reviews and saves. Otherwise omit "edit".
-"""
+""" + desk_post_fill.INSTRUCTION
 
 
 def _drop(reason: str) -> None:
@@ -47,8 +48,8 @@ def validate(data: dict, post_title: str | None) -> PostTextEdit | None:
     if post_title is None:
         _drop('the message place does not name a post')
     elif (set(data) - {'reply', 'suggest', 'edit'} or not isinstance(raw, dict)
-          or set(raw) != {'field', 'value'} or raw['field'] != 'text'):
-        _drop('expected only a text field and its value')
+          or set(raw) != {'field', 'value'} or not isinstance(raw['field'], str)):
+        _drop('expected only a field and its value')
     elif not isinstance(value := raw['value'], str):
         _drop('the value must be a string')
     else:
@@ -57,9 +58,15 @@ def validate(data: dict, post_title: str | None) -> PostTextEdit | None:
         except UnicodeEncodeError:
             _drop('the value contains invalid Unicode')
             return None
-        if length <= MAX_BODY:
-            return {'field': 'text', 'value': value}
-        _drop(f'the value exceeds {MAX_BODY} characters')
+        field = raw['field']
+        if field == 'text':
+            if length <= MAX_BODY:
+                return {'field': field, 'value': value}
+            _drop(f'the value exceeds {MAX_BODY} characters')
+        elif (fill := desk_post_fill.normalize(field, value)) is not None:
+            return {'field': field, 'value': fill}
+        else:
+            _drop('unknown or invalid post suggestion')
     return None
 
 

@@ -15,5 +15,13 @@
       : 'Choose a PNG, JPG, GIF or WebP image, up to 25 MB.';
     return '';
   }
-  window.DeskV1MediaFormats = { videoExtensions, videoAccept, isVideo, error };
+  function postMedia(account, assets) {
+    // Same attachment rules as the assisted posting routes and the text-only publisher.
+    if (account?.platform === 'youtube') return { kinds: ['video'], missing: !assets.some((asset) => asset.kind === 'video') };
+    if (account?.platform === 'instagram' && account.capability === 'assisted') {
+      return { kinds: ['image', 'video'], missing: !assets.some((asset) => ['image', 'video'].includes(asset.kind)) };
+    }
+    return { kinds: account && ['manual', 'assisted'].includes(account.capability) ? ['image', 'video'] : [], missing: false };
+  }
+  window.DeskV1MediaFormats = { videoExtensions, videoAccept, isVideo, error, postMedia };
 })();

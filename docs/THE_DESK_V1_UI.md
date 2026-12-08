@@ -114,6 +114,17 @@ destinations on the post. Campaign uses the same colours as the calendar.
 Selecting a campaign on an unsaved post changes its project. Changing project
 clears an incompatible campaign. After saving, the project is fixed.
 
+Calendar cards show up to two missing fields and the number of additional
+fields. The composer lists them all and links to their inputs. Ask opens the
+existing Desk chat with an editable message about the post. Text uses the
+existing Unsaved and Undo flow. A time proposal fills the time field when the
+person chooses it. The date and account are selected in the composer.
+
+The Media section can use a prompt from Desk chat or one entered by the person.
+The in-place Studio panel uses the same quote, passcode and spend limits as
+Studio. The file attaches on success and stays in Studio after Undo. Adding or
+removing media withdraws the approval of affected post versions.
+
 **No campaign** in the rail filters standalone posts across days, attention and
 Unscheduled. A standalone draft can be dated and submitted for review. The
 composer explains that scheduling for release and publishing require a campaign.
