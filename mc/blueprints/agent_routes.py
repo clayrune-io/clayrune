@@ -2064,8 +2064,15 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
         return jsonify({'error': 'timeout_minutes must be a number'}), 400
     if not math.isfinite(timeout_minutes) or timeout_minutes <= 0:  # NaN/inf removed the cap (AP13)
         return jsonify({'error': 'timeout_minutes must be positive'}), 400
+    requested_minutes = timeout_minutes
     if cap and cap > 0:
         timeout_minutes = min(timeout_minutes, float(cap))
+    # A clamp used to be silent: 400 asked, 120 applied, nothing in the reply
+    # (Ron, 2026-12-08, a market-hours watcher killed three times). Say it.
+    timeout_note = ''
+    if timeout_minutes < requested_minutes:
+        timeout_note = (f'timeout_minutes {requested_minutes:g} is above the limit; '
+                        f'{timeout_minutes:g} applied (Settings: background_wait_max_minutes)')
 
     raw_shell = data.get('shell')
     try:
@@ -2085,7 +2092,8 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
         job['proc'].wait(timeout=10)
         raise
     return jsonify({'job_id': job['job_id'], 'pid': job['pid'],
-                    'shell': job['shell'], 'shell_note': job['shell_note']})
+                    'shell': job['shell'], 'shell_note': job['shell_note'],
+                    'timeout_minutes': timeout_minutes, 'timeout_note': timeout_note})
 
 
 @bp.route('/api/project/<project_id>/agent/<session_id>/job/<job_id>', methods=['GET'])
