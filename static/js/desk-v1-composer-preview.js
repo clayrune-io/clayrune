@@ -5,7 +5,7 @@ import './desk-v1-post-preview.js';
   const esc = (s) => window.esc(String(s || ''));
   let dispose = null;
 
-  function mount(root, camp, draft) {
+  function mount(root, draft, availableAccounts) {
     if (dispose) dispose();
     const sheet = root.querySelector('.desk-v1-composer-sheet');
     const layout = document.createElement('div');
@@ -34,7 +34,7 @@ import './desk-v1-post-preview.js';
       });
     }
     function paint() {
-      const accounts = window.DeskV1ComposerChannels.accounts(camp).filter((c) => draft.selected.has(c.id));
+      const accounts = availableAccounts().filter((c) => draft.selected.has(c.id));
       if (!accounts.some((c) => c.id === active)) active = accounts[0]?.id || null;
       const ch = accounts.find((c) => c.id === active);
       const fam = { ...(draft.fam || {}), body: draft.text, title: draft.fam?.title || 'Untitled post' };
@@ -47,7 +47,7 @@ import './desk-v1-post-preview.js';
         // mask unsaved typing. No store mutation or persistence belongs here.
         stage.innerHTML = ch ? `${window.DeskV1PostPreview.render(fam, null, ch, { cutLine: true, literal: true })}
           ${ch.platform === 'x' ? `<p class="desk-v1-composer-preview-length" ${n > 280 ? 'data-failed role="status"' : ''}>X ${n}/280${n > 280 ? ` · ${n - 280} over limit` : ''}</p>` : ''}`
-          : '<p class="desk-v1-composer-hint">Tick a campaign account to preview this post.</p>';
+          : '<p class="desk-v1-composer-hint">Choose an account to preview this post.</p>';
         const selected = tabs.querySelector('[aria-selected="true"]');
         if (selected) stage.setAttribute('aria-labelledby', selected.id);
         else stage.removeAttribute('aria-labelledby');

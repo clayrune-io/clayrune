@@ -48,7 +48,7 @@
     };
     el.querySelector('[data-cal-edit-post]').onclick = () => { close(); window.DeskV1Composer.open(window.DeskV1Store.state().campaigns.find((c) => c.id === fam.campaignId), fam); };
     const review = el.querySelector('[data-cal-open-review]');
-    if (review) review.onclick = () => { close(); window.deskV1Nav('review', { campaignId: fam.campaignId, versionId: version.id }); };
+    if (review) review.onclick = () => window.DeskV1CalendarAttention.openReview(version.id);
     el.querySelector('[data-cal-detail-close]').onclick = close;
     window.DeskV1Kit.placePopover(el, trigger);
     el.querySelector('[data-cal-detail-close]').focus({ preventScroll: true });

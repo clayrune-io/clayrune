@@ -1919,21 +1919,22 @@ an old saved `desk_v1: false` is ignored.
 
 ### Calendar Home
 
-The Desk opens on a calendar of dated posts across all campaigns. Choose
+The Desk opens on a calendar of dated posts, including posts without a campaign. Choose
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the
 date range. A post with several account versions on the same day gets one card.
 The status shows the version that needs attention first. Hover or focus a card
-to read its full title, and open it for time and editing controls. Select a
+to read its full title. Open a post card to edit it in the composer. Select a
 campaign banner or the arrow beside a campaign name to open its page.
 
-Untick campaigns or accounts to hide them. **To review** and **Time passed**
+Untick a campaign, **No campaign**, or an account to filter the calendar. **To review** and **Time passed**
 count matching posts across all dates in the selected campaigns and accounts.
 Select either count to open its oldest-first list. Undated reviews follow the
 dated posts. Choose **Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
 
-**Unscheduled** groups posts with no date by campaign. Each card shows which
+**Unscheduled** groups posts with no date by campaign, with a **No campaign**
+group for standalone posts. Select a post's title to open the composer. Each card shows which
 of its date, account, text and media are missing. Drag it onto a day to place
 it at noon in the calendar's time zone, or choose **Place…** to pick a campaign
 account and an exact time in your device's time zone.
@@ -1942,10 +1943,25 @@ add a compatible account from the campaign. On desktop, click the tray heading
 to collapse it to a count strip. The browser remembers that choice. On a phone,
 tap the **Unscheduled** chip to open the sheet above the Desk agent bar.
 
-Choose **New post** above the calendar or on a day, then pick the campaign to
-open its composer. Set the posting time under **When**. **New campaign** opens
-the campaign setup. The rail also links to **Studio**, **Connections**,
-**Engagement**, and the **Campaign table** with progress and campaign actions.
+Choose **New post** above the calendar or on a day to open the composer. A day
+button fills **When** with that date at noon in the calendar's time zone. The
+header button starts without a date. To keep a draft date, pick at least one
+connected account. Accounts, Text, Media, Campaign, and When are in the same
+editor. The save and review buttons stay within reach on a phone.
+
+**For** shows the project that owns the draft. The composer uses the campaign's
+project, the agent bar's selected project, or the last project you saved a new
+post to, in that order. Use **Change** before saving to pick a different project,
+or choose a project if none is selected. A campaign choice sets the project on
+an unsaved post. Changing its project clears an incompatible campaign.
+
+**Campaign** starts at **No campaign** on Calendar Home. Use **Save draft** to
+keep the post or **Submit for review** to mark its selected account versions for
+review. Add a campaign before scheduling for release or publishing. For a saved
+post, the campaign choices come from its project. Assigning or removing a
+campaign withdraws any approvals. **New campaign** in the rail opens campaign
+setup. The rail also links to **Studio**, **Connections**, **Engagement**, and
+the **Campaign table**.
 
 ### Desk pop-up windows
 

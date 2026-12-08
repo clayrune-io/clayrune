@@ -12,12 +12,12 @@
   const month = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' });
   const marks = { x: '𝕏', linkedin: 'in', blog: 'B', youtube: '▶', instagram: '◎' };
   const platform = { x: 'X', linkedin: 'LinkedIn', blog: 'Blog', youtube: 'YouTube', instagram: 'Instagram' };
-  const title = (campaign) => campaign.plan?.title || 'Untitled campaign';
+  const title = (campaign) => campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign');
   const civilDate = (key) => new Date(key + 'T12:00:00');
   const dayKey = (day) => [day.getFullYear(), String(day.getMonth() + 1).padStart(2, '0'), String(day.getDate()).padStart(2, '0')].join('-');
   const todayKey = () => dates.dayKey(new Date());
   const accountName = (channel) => channel.label || channel.identity || platform[channel.platform] || channel.platform || 'Account';
-  const colorStyle = (campaign, colors) => 'style="--dc-campaign:' + colors.get(campaign.id) + '"';
+  const colorStyle = (campaign, colors) => 'style="--dc-campaign:' + colors.get(campaign?.id ?? null) + '"';
 
   function mark(account) {
     const label = accountName(account);
@@ -64,6 +64,9 @@
           <label><input type="checkbox" data-home-campaign="${esc(campaign.id)}" ${state.excludedCampaigns.has(campaign.id) ? '' : 'checked'}><span>${esc(title(campaign))}</span></label>
           <button type="button" data-home-open-campaign="${esc(campaign.id)}" aria-label="Open ${esc(title(campaign))}">›</button>
         </div>`).join('')}
+        <div class="dc-campaign-choice" ${colorStyle(null, colors)}>
+          <label><input type="checkbox" data-home-campaign="" ${state.excludedCampaigns.has('') ? '' : 'checked'}><span>No campaign</span></label>
+        </div>
         <div class="dc-rail-heading"><strong>Accounts</strong></div>
         ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('')}
         <nav class="dc-rail-links" aria-label="Desk">
@@ -159,26 +162,18 @@
       focusAfter(`[data-home-day-pick="${state.selectedDay}"]`);
       if (state.view === 'week') el.querySelector(`[data-home-day="${state.selectedDay}"]`)?.scrollIntoView({ block: 'nearest' });
     });
+    const openPost = (family, day) => {
+      const campaign = store().campaigns.find((item) => item.id === family?.campaignId);
+      window.DeskV1Composer.open(campaign, family, { calendarHome: state, day });
+    };
     el.querySelectorAll('[data-home-new-post]').forEach((btn) => {
-      window.DeskV1Kit.bindAddToTrigger(btn, () => {
-        const workspace = store();
-        return workspace.campaigns.filter((campaign) => !['archived', 'completed'].includes(campaign.state)).map((campaign) => {
-          const project = workspace.projects.find((item) => item.id === campaign.projectId);
-          return { id: campaign.id, label: project ? `${title(campaign)} · ${project.name}` : title(campaign) };
-        });
-      }, (id) => {
-        if (id === '__new__') window.deskV1NewCampaignInProject(null);
-        else {
-          const campaign = store().campaigns.find((item) => item.id === id);
-          if (campaign) window.DeskV1Composer.open(campaign);
-        }
-      });
+      btn.onclick = () => openPost(null, btn.dataset.homeNewPost);
     });
-    bindChips(el, repaint);
+    bindChips(el, repaint, openPost);
     const root = el.querySelector('.desk-v1-calendar-home');
     window.DeskV1CalendarPreview.bind(root);
     window.DeskV1CalendarChipActions.decorate(el, repaint);
-    tray.bind(root, state, repaint);
+    tray.bind(root, state, repaint, openPost);
   }
 
   function render(el, params) {

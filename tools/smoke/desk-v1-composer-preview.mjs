@@ -172,7 +172,7 @@ try {
     await page.click('[data-composer-channel="' + x.id + '"]');
     await saved(page);
     assert.equal(await page.locator('[data-composer-preview-tab]').count(), 0);
-    assert.match(await page.locator('[data-composer-preview-stage]').textContent(), /Tick a campaign account/);
+    assert.match(await page.locator('[data-composer-preview-stage]').textContent(), /Choose an account/);
     await page.click('[data-composer-channel="' + li.id + '"]'); await saved(page);
     assert.equal(await tab(li.id).getAttribute('aria-selected'), 'true');
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, 'no page overflow');

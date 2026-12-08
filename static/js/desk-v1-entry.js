@@ -120,7 +120,7 @@ const STYLES = [
   'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-piece-layout', 'desk-v1-piece-versions-empty',
   'desk-v1-calendar-interactions', 'desk-v1-calendar-attention', 'desk-v1-campaign-content',
-  'desk-v1-where-highlight', 'desk-v1-composer',
+  'desk-v1-where-highlight', 'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
   'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray',

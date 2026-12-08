@@ -760,8 +760,9 @@
     const found = _findFamilyVersion(versionId);
     if (!found) return false;
     const campaign = (_fx().campaigns || []).find((c) => c.id === found.family.campaignId);
-    if (!campaign || isNaN(newWhen)) return false;
-    return _reschedule(found, newWhen, campaign, repaint);
+    if (isNaN(newWhen) || (!campaign && found.family.campaignId)) return false;
+    if (!campaign && !['drafting', 'needs_review'].includes(found.version.state)) return false;
+    return _reschedule(found, newWhen, campaign, repaint || (campaign ? undefined : () => {}));
   }
   function deskV1CalendarVersionWhen(version) { return _versionWhen(version); }
 

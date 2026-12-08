@@ -387,7 +387,7 @@
     const removal = new MutationObserver(() => { if (!modal.isConnected) current?.dispose(); });
     removal.observe(modal.parentNode, { childList: true });
 
-    current = { sync, dispose() {
+    current = { sync, projectId: () => project?.id, dispose() {
       closed = true;
       window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
@@ -406,5 +406,5 @@
     return rect?.height ? rect.top : undefined;
   }
 
-  window.DeskV1AgentBar = { mount, popupBottom, sync: (stack) => current?.sync(stack) };
+  window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack) };
 })();

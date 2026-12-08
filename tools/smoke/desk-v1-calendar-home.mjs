@@ -239,8 +239,8 @@ async function run(viewport) {
     console.log(`PASS ${width} account and campaign filters, attention filters and counts`);
 
     await post('messenger').locator('[data-chip-version]').click();
-    await page.getByRole('dialog', { name: 'When: The messenger' }).waitFor();
-    await page.locator('[data-cal-detail-close]').click();
+    await page.getByRole('dialog', { name: 'The messenger' }).waitFor();
+    await page.locator('[data-composer-close]').click();
     await post('missed').locator('[data-cal-move-it]').click();
     await page.locator('[data-kbd-when]').fill(width === 390 ? '2026-12-10T03:00' : '2026-12-09T10:00');
     await page.locator('[data-kbd-move]').click();
@@ -298,9 +298,9 @@ async function run(viewport) {
     await calendar.waitFor();
     for (const trigger of [calendar.locator('[data-home-new-post=""]'), day('10').locator('[data-home-new-post]')]) {
       await trigger.click();
-      await page.getByRole('menuitem', { name: /Mobile Test campaign/ }).click();
       await page.locator('[data-composer]').waitFor();
-      await page.locator('.desk-v1-back').click();
+      assert.equal(await page.getByRole('menuitem', { name: /Mobile Test campaign/ }).count(), 0);
+      await page.locator('[data-composer-close]').click();
     }
     if (width === 1440) {
       const collapse = tray.locator('[data-home-tray-collapse]');

@@ -61,7 +61,7 @@ Both open List, ordered by the earliest matching date for each post, with
 undated reviews at the end. Campaign colours are assigned across the full
 workspace and shared by the banner, rail tick, card stripe and tray group.
 
-**Unscheduled** shows one card per undated post in the selected campaigns.
+**Unscheduled** shows one card per undated post, including a **No campaign** group.
 The card reads date, account, text and media from the existing workspace.
 **Place…** and drag use the same placement controls as When. A day drop uses
 noon in the calendar's time zone and prefers a compatible existing destination,
@@ -86,9 +86,24 @@ shares the bar's draft and redirects focus from the bar to its composer.
 The desktop window remembers size and position. When it meets a primary action,
 it finds room beside the action on desktop or reduces its height on a phone.
 
-Post cards reuse the When post detail, preview, review and time-change actions.
-The header and day **New post** buttons use the campaign picker and existing
-composer. Campaign banners and rail arrows open the existing campaign page.
+Post cards and Unscheduled post titles open the composer over the calendar.
+The header **New post** starts undated. Day **New post** starts at noon on that
+day in the calendar time zone. The editor is full width on phones with a
+scrolling body and pinned save and review actions.
+
+The **For** line sets project ownership before first save. It takes the
+campaign's project, the agent bar selection, or the last project used, in that
+order. A one-project workspace uses that project automatically. The composer
+then shows numbered Accounts, Text, Media and Campaign sections, followed by
+When. Accounts are the workspace's connected accounts and any existing
+destinations on the post. Campaign uses the same colours as the calendar.
+Selecting a campaign on an unsaved post changes its project. Changing project
+clears an incompatible campaign. After saving, the project is fixed.
+
+**No campaign** in the rail filters standalone posts across days, attention and
+Unscheduled. A standalone draft can be dated and submitted for review. The
+composer explains that scheduling for release and publishing require a campaign.
+Campaign banners and rail arrows open the existing campaign page.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in
