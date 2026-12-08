@@ -239,8 +239,8 @@ await check('unsaved agent text: Back asks, Keep editing stays, Discard steps ba
 const sheet = '.desk-v1-rules-confirm-overlay';
 const menu = '.desk-v1-post-actions-menu';
 const WEEK = '2026-09-29T09:00:00-07:00'; // the fixtures' dated posts are on the calendar
-const openMore = async (page) => {
-  const trigger = page.locator(`${desk} [data-post-actions]:visible`).first();
+const openMore = async (page, wanted) => {
+  const trigger = page.locator(`${desk} [data-post-actions${wanted ? `="${wanted}"` : ''}]:visible`).first();
   const id = await trigger.getAttribute('data-post-actions');
   await trigger.click();
   await page.locator(menu).waitFor();
@@ -281,22 +281,37 @@ await check('New post menu: phone Back closes the menu and leaves Calendar Home 
   } finally { await context.close(); }
 });
 
-await check('Delete post: Back on the confirm never deletes, the next Back closes the Desk', async () => {
-  const { page, context, errors } = await boot(true, WEEK);
-  try {
-    const id = await openMore(page);
-    await page.locator(`${menu} [data-menu-delete-piece]`).click();
-    await page.locator(sheet).waitFor();
-    await press(page, 'phone Back');
-    assert.equal(await where(page), 'Desk');
-    assert.equal(await page.locator(sheet).count(), 0, 'the confirm is still open');
-    assert.equal(await kept(page, id), true, 'the post is gone');
-    await press(page, 'phone Back');
-    assert.equal(await where(page), 'closed');
-    await assertUnwound(page);
-    assert.deepEqual(errors, []);
-  } finally { await context.close(); }
-});
+// One calendar entry asks to confirm; more than one asks which to remove.
+for (const [name, versions, popup] of [['confirm', 1, sheet], ['scope choice', 2, '[data-calendar-sheet="delete-scope"]']]) {
+  await check(`Delete post: Back on the ${name} never deletes, the next Back closes the Desk`, async () => {
+    const { page, context, errors } = await boot(true, WEEK);
+    try {
+      const visible = await page.locator(`${desk} [data-post-actions]:visible`)
+        .evaluateAll((nodes) => nodes.map((node) => node.dataset.postActions));
+      // Trim a shown post to the entries this case needs: one day, or two.
+      const [wanted, before] = await page.evaluate(([ids, count]) => {
+        const family = window.DeskV1Store.state().families.find((f) => f.id === ids[0]);
+        const first = family.versions[0];
+        family.versions = Array.from({ length: count }, (_, i) => ({ ...first, id: `${first.id}-${i}`,
+          state: 'drafting', publishedAt: null, publishAt: `2026-10-0${1 + i}T16:00:00Z` }));
+        return [family.id, JSON.stringify(family.versions)];
+      }, [visible, versions]);
+      const id = await openMore(page, wanted);
+      await page.locator(`${menu} [data-menu-delete-piece]`).click();
+      await page.locator(popup).waitFor();
+      await press(page, 'phone Back');
+      await page.locator(popup).waitFor({ state: 'detached' });
+      assert.equal(await where(page), 'Desk');
+      assert.equal(await kept(page, id), true, 'the post is gone');
+      assert.equal(await page.evaluate((familyId) => JSON.stringify(window.DeskV1Store.state().families
+        .find((f) => f.id === familyId).versions), id), before, 'an entry changed');
+      await press(page, 'phone Back');
+      assert.equal(await where(page), 'closed');
+      await assertUnwound(page);
+      assert.deepEqual(errors, []);
+    } finally { await context.close(); }
+  });
+}
 
 await check('any confirm sheet: Back runs Cancel, never Confirm, then steps exactly one page', async () => {
   const { page, context } = await boot();
