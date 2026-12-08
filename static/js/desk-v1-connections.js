@@ -77,10 +77,13 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
 
   // Live: the vault is the human's. Opening it is all this screen does about a
   // missing token; "Check now" re-reads the derived state once they are back.
-  function _recheck(el, repaint) {
+  let accountRead = 0;
+  function _recheck(repaint) {
+    const read = ++accountRead;
+    const have = _channels();
     return _api('GET', '/api/desk/accounts').then((rows) => {
+      if (read !== accountRead || have !== _channels()) return;
       window.DeskV1ConnectionStatus?.invalidate();
-      const have = _channels();
       (rows || []).forEach((row) => {
         const mine = have.find((c) => c.id === row.id);
         if (mine) Object.assign(mine, row);
@@ -176,25 +179,29 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
     return ch ? Tiles.detailHTML(ch.id, ch.label || ch.identity, _accountHTML(ch)) : null;
   }
 
-  function deskV1RenderConnections(el, params) {
-    const repaint = () => { if (el.isConnected && el.querySelector('[data-connections]')) deskV1RenderConnections(el); };
+  let currentParams;
+  function deskV1RenderConnections(el, params = {}) {
+    const entering = currentParams !== params || !el.querySelector('[data-connections]');
+    currentParams = params;
+    const active = () => currentParams === params && el.isConnected && el.querySelector('[data-connections]');
+    const repaint = () => { if (active()) deskV1RenderConnections(el, params); };
     const channels = _channels();
     const live = window.DeskV1Store.live();
     const Tiles = window.DeskV1ConnTiles;
     // Routed here for one account (Where's "Connect ›"): open it.
-    if (params && params.account) Tiles.select(params.account);
+    if (entering && params.account) Tiles.select(params.account);
     const sel = Tiles.selected();
     const prevScroll = (el.querySelector('[data-connections]') || {}).scrollTop || 0;
     el.innerHTML = `
       <div class="desk-v1-connections" data-connections>
         <div class="desk-v1-conn-top">
-          <p class="desk-v1-conn-lede">Everything external is connected here and nowhere else. A campaign only picks from what is connected.</p>
+          <p class="desk-v1-conn-lede">Connect accounts and services here. Choose an account when you write a post.</p>
           ${live ? `<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-conn-recheck>${W.buttons.check}</button>` : ''}
         </div>
         ${Tiles.gridHTML({ items: _items(live, sel) })}
         ${_detail(sel) || ''}
       </div>`;
-    if (params?.attachSite) window.DeskV1ConnectSiteHandoff?.(el, params.attachSite, repaint);
+    if (entering && params.attachSite) window.DeskV1ConnectSiteHandoff?.(el, params.attachSite, repaint);
     const scroller = el.querySelector('[data-connections]');
     if (scroller && prevScroll) scroller.scrollTop = prevScroll;
     // Every change of selection starts the Add service panel over at its list.
@@ -211,13 +218,23 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
       if (window.DeskV1ConnectionStatus) window.DeskV1ConnectionStatus.bindAccount(row, ch, repaint);
     });
     const recheck = el.querySelector('[data-conn-recheck]');
-    if (recheck) recheck.onclick = () => { if (window.DeskV1ConnectionStatus) window.DeskV1ConnectionStatus.invalidate(); _recheck(el, repaint); };
+    if (recheck) recheck.onclick = () => { if (window.DeskV1ConnectionStatus) window.DeskV1ConnectionStatus.invalidate(); _recheck(repaint); };
     if (sel === 'add') {
+      const accountRefresh = () => {
+        repaint();
+        if (params.returnToCalendar && el.isConnected) window.DeskV1CalendarFirstRun.accountsUpdated(el);
+      };
       window.DeskV1AddService.bind(el, {
         repaint, channels: _channels, api: _api, engines: _enginesCache,
         onEnginesChanged: () => _reloadEngines(repaint),
         // A save makes an account and a saved service on the server: re-read both now, never wait for "Check now".
-        onConnectionsChanged: () => Promise.all([_recheck(el, repaint), window.DeskV1Services.load(true).then(repaint)]),
+        onConnectionsChanged: () => Promise.all([_recheck(accountRefresh), window.DeskV1Services.load(true).then(repaint)]),
+        onDone: () => {
+          if (params.returnToCalendar && active() && window.DeskV1CalendarFirstRun.hasAccount(_fx())) {
+            window.deskV1Back();
+            el.querySelector('[data-home-first-action]')?.focus({ preventScroll: true });
+          }
+        },
       });
     } else if (sel && sel.indexOf('engine:') === 0 && _enginesCache) {
       const e = _enginesCache.find((x) => `engine:${x.id}` === sel);

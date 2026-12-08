@@ -7,7 +7,7 @@
     const campaign = sheet.selectedCampaign(workspace, state);
     const label = day ? 'Add to this day' : 'New post';
     const date = day ? `<p><time datetime="${window.esc(day)}">${window.esc(day)}</time></p>` : '';
-    const held = day ? '<button type="button" data-hold-time>Hold a time</button>' : '';
+    const held = day && workspace.campaigns.length ? '<button type="button" data-hold-time>Hold a time</button>' : '';
     const projects = workspace.projects.map((project) => new Option(project.name, project.id).outerHTML);
     const dialog = sheet.open(trigger, 'new-post', label, `<form>${date}
       <label>Campaign <select name="campaign">${sheet.campaignOptions(workspace.campaigns, campaign, 'No campaign')}</select></label>

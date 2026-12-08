@@ -299,7 +299,7 @@
     if (a.attached) { window.deskV1GotoCampaignPanel('what', { campaignId: a.campaignId }); return; }
     if (a.campaignId && _campaignTitle(a)) { _attach(a, a.campaignId); return; }
     const camps = _studio().campaignsToUse();
-    if (!camps.length) { window.DeskV1Kit.toast('Start a campaign first, then add this article to it.'); return; }
+    if (!camps.length) { window.DeskV1Kit.toast('Open a post from the calendar and copy in the article text.'); return; }
     window.DeskV1Kit.addToMenu(btn, camps.map((c) => ({ id: c.id, label: _studio().campaignTitle(c) })), (campId) => _attach(a, campId));
   }
 

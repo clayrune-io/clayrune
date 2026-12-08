@@ -543,9 +543,6 @@
     host.querySelectorAll('.desk-v1-home-block-newcamp').forEach((btn) => {
       btn.onclick = () => _newCampaign(btn.dataset.projectId);
     });
-    host.querySelectorAll('.desk-v1-home-empty-newcamp').forEach((btn) => {
-      btn.onclick = () => _newCampaign(null);
-    });
     host.querySelectorAll('.desk-v1-home-ended-toggle').forEach((btn) => {
       btn.onclick = () => { _endedOpen = !_endedOpen; _renderStatusBoard(); };
     });
@@ -616,10 +613,7 @@
     // The legend and column header describe rows that aren't there, so they go.
     const board = blocks
       ? legend + _workerBannerHTML() + colHead + `<div class="desk-v1-home-board-blocks">${blocks}</div>`
-      : _workerBannerHTML() + `<div class="desk-v1-home-empty">
-        <div>No active or draft campaigns</div>
-        <button type="button" class="desk-v1-home-empty-newcamp">&#65291; New campaign</button>
-      </div>`;
+      : _workerBannerHTML() + '<div class="desk-v1-home-empty">No active or draft campaigns</div>';
     host.innerHTML = board + _endedSectionHTML(ended);
     _bindStatusBoard(host);
   }

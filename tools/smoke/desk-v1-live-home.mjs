@@ -113,7 +113,8 @@ const board = (page) => page.evaluate(() => {
       chip: !!b.querySelector('.desk-v1-home-block-agent'),
     })),
     emptyText: (host.querySelector('.desk-v1-home-empty') || {}).textContent?.replace(/\s+/g, ' ').trim() || null,
-    emptyNewcamp: !!host.querySelector('.desk-v1-home-empty-newcamp'),
+    tableNewcamp: !!document.querySelector('.desk-v1-home-newcamp-page-btn'),
+    emptyButtons: host.querySelectorAll('.desk-v1-home-empty button').length,
     legend: !!host.querySelector('.desk-v1-home-legend'),
     colHead: !!host.querySelector('.desk-v1-home-board-head'),
     oldText: /No campaigns yet in this project/.test(host.textContent),
@@ -176,8 +177,8 @@ async function none(browser) {
   const ws = mk({}, projs('alpha', 'beta', 'gamma'), []);
   const { ctx, page, pageErrors } = await newPage(browser, ws);
   const b = await board(page);
-  (b.blocks.length === 0 && /No active or draft campaigns/.test(b.emptyText || '') && b.emptyNewcamp)
-    ? ok('zero campaigns -> ONE empty state "No active or draft campaigns" + New campaign action') : fail('empty state: ' + JSON.stringify(b));
+  (b.blocks.length === 0 && b.emptyText === 'No active or draft campaigns' && !b.emptyButtons && b.tableNewcamp)
+    ? ok('zero campaigns -> an empty table with one explicit New campaign action in its header') : fail('empty state: ' + JSON.stringify(b));
   (!b.oldText && b.chips === 0 && !b.legend && !b.colHead && b.toggle === null)
     ? ok('no per-project boxes, no planner chips, no legend/column header, no Ended link') : fail('leftovers: ' + JSON.stringify(b));
   const n = await page.$$eval('.desk-v1-home-empty', (e) => e.length);

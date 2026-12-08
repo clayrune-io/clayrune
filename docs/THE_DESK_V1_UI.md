@@ -126,8 +126,15 @@ Studio. The file attaches on success and stays in Studio after Undo. Adding or
 removing media withdraws the approval of affected post versions.
 
 **No campaign** in the rail filters standalone posts across days, attention and
-Unscheduled. A standalone draft can be dated and submitted for review. The
-composer explains that scheduling for release and publishing require a campaign.
+Unscheduled. A standalone draft can be dated and submitted for review.
+
+On an empty calendar, **+ Connect** opens Add service in Connections. **Done**
+refreshes the account list and returns to the calendar when a posting account
+is available. The account is ticked and the next action is **+ New post**, which
+opens today's composer with **No campaign** selected. On a phone, Back from
+Connections also returns to the calendar. The agent bar repeats the next step
+as plain guidance. Both prompts go away when the workspace has a post or a
+held time, regardless of the date range and account filters.
 
 The Campaign table remains available at the `campaigns` route. To restore it as
 the default, point the `home` route's renderer in

@@ -503,7 +503,7 @@ async function run(browser, width, height) {
     await toPermissions(page, { address: 'linkedin.com', type: 'signin', target: { kind: 'member', identity: 'ron', account: { new: { identity: 'ron', label: '' } } }, signin: { profile: 'li-ron' } });
     check((await boxes(page)).join('|') === 'read|post', `LinkedIn sign-in shows the same two rows (${(await boxes(page)).join(', ')})`, 'boxes: ' + (await boxes(page)).join('|'));
     check(!(await page.locator('[data-cfp-box="read"]').isDisabled()) && !(await page.locator('[data-cfp-box="read"]').isChecked()) && (await page.locator('[data-cfp-box="post"]').isDisabled()), 'fresh LinkedIn offers Read off and keeps Publish disabled', 'enabled states wrong');
-    check(/^Choose what agents may do with this account\. Posting still needs campaign approval\.$/.test(await text(page, '[data-cfw-copy]')), 'the copy is the one shared sentence', await text(page, '[data-cfw-copy]'));
+    check(/^Choose what agents may do with this account\. Posts still need approval\.$/.test(await text(page, '[data-cfw-copy]')), 'the copy states that posts still need approval', await text(page, '[data-cfw-copy]'));
     await page.click('[data-cfw-details] > summary');
     const dt = await text(page, '[data-cfp-details]');
     check(/Your posts.*through the browser sign-in \(linkedin-browser\)/.test(dt), 'Details names the existing LinkedIn pane reader and own-post coverage', 'details: ' + dt);
@@ -542,7 +542,7 @@ async function run(browser, width, height) {
     await page.waitForSelector('[data-cfp-wide]');
     check(/Wider reach/.test(await text(page, '[data-cfp-wide]')) && /Agents in every project can use it/.test(await text(page, '[data-cfp-wide-note]')) && JSON.stringify(await page.evaluate(() => window.DeskV1ConnectPermissionsStep.reach())) === JSON.stringify({ scope: 'global' }), 'all projects is flagged "Wider reach" and says who can use it; reach() = global', 'global reach wrong');
     await page.click('[data-cfw-details] > summary');
-    check(/A server's tools cannot be made read-only by filtering their names/.test(await text(page, '[data-cfp-details]')) && /Campaign approval and LinkedIn's closed posting gate are unchanged/.test(await text(page, '[data-cfp-details]')), 'Details says why there is no Read/Post switch and that campaign approval and the LinkedIn gate are unchanged', 'mcp details wrong');
+    check(/A server's tools cannot be made read-only by filtering their names/.test(await text(page, '[data-cfp-details]')) && /Posting permissions still apply, including LinkedIn's closed posting gate/.test(await text(page, '[data-cfp-details]')), 'Details explains the whole-server approval and posting permissions', 'mcp details wrong');
     await rules(page, 'Permissions (MCP)');
     await shot(page, 'mcp', width);
     await fits(page, 'Permissions (MCP)');
