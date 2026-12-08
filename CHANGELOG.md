@@ -4,6 +4,10 @@
 
 - The phone's Back button or gesture now goes back one Desk page. It closes the Desk only from its first page. The PC view is unchanged.
 
+## [2026-12-07] - The Desk agent conversation loads in the phone app
+
+- The conversation showed "could not be loaded" with `human_only` in the Android app. The page now reads it with a POST; agents and unattended runs are still refused. Restart the server after updating.
+
 ## [2026-12-07] - Create Desk posts directly from Calendar Home (C11)
 
 - **New post** opens the composer over the calendar. Starting on a day fills its date. Pick connected accounts per post and use **Campaign** as an optional label.

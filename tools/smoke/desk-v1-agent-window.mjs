@@ -74,14 +74,14 @@ async function run(width, height) {
       if (path === '/api/projects') return json(workspace.projects.map((row) => ({ ...row, status: 'active', activity_log: [], backlog: [] })));
       if (path === '/api/desk/workspace') return json(workspace);
       const presenceId = path.match(/^\/api\/desk\/presence\/([^/]+)$/)?.[1];
-      const chatId = path.match(/^\/api\/desk\/projects\/([^/]+)\/chat$/)?.[1];
+      const chatId = path.match(/^\/api\/desk\/projects\/([^/]+)\/chat(?:\/read)?$/)?.[1];
       const project = workspace.projects.find((entry) => entry.id === (chatId || presenceId));
       if (presenceId && request.method() === 'PATCH') return json(Object.assign(project.presence ||= {}, request.postDataJSON()));
       if (chatId) {
         const ref = project.presence.desk_agent;
         const agent = { ref, name: characters.find((entry) => `${entry.scope}:${entry.name}` === ref).agent_name };
         const thread = threads[ref];
-        if (request.method() === 'GET') return json({ agent, thread });
+        if (path.endsWith('/read')) return json({ agent, thread });
         const body = request.postDataJSON();
         posts.push(body);
         assert.equal(body.agent_ref, ref);

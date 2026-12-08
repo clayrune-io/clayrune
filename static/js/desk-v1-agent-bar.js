@@ -158,6 +158,16 @@
       paintButtons();
     }
 
+    // A POST, not the GET: the phone app re-issues GETs without the headers the server knows a person by.
+    async function readThread(st) {
+      try {
+        return await store().api('POST', `${st.url}/read`, {});
+      } catch (error) {
+        if (error.status === 403) error.message = 'This conversation can only be opened from the Clayrune dashboard.';
+        throw error;
+      }
+    }
+
     async function read(st, { force = false } = {}) {
       if (!st || st.sending || st.loading || (st.loaded && !force) || store().demo()) return;
       st.loaded = false;
@@ -165,7 +175,7 @@
       st.readError = '';
       if (active(st)) paint();
       try {
-        const answer = await store().api('GET', st.url);
+        const answer = await readThread(st);
         if (answer.agent?.ref !== st.ref) throw new Error('The Desk agent changed. Choose an agent or reopen the Desk.');
         st.name = answer.agent.name;
         st.turns = answer.thread;
@@ -300,7 +310,7 @@
       paint();
       try {
         if (retry) {
-          const saved = await store().api('GET', st.url);
+          const saved = await readThread(st);
           if (saved.agent?.ref !== st.ref) {
             st.retry = null;
             st.notice = 'Message refused. The Desk agent changed. Choose an agent before sending.';
