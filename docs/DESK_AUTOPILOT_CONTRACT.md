@@ -36,7 +36,7 @@ Malformed settings return 400. Missing campaigns return 404. A stale Desk agent 
 | `waiting_for_you` | Use `in_queue` for the queue and show the server's `reason` for an exception. Approve uses the existing digest and passcode. To approve a version still in `drafting`, send it to review first. |
 | `manual` | Show the existing human Share or publishing task. |
 
-Rows from `GET /api/desk/review` with `in_queue` set while `approved` or `scheduled` are blocked by budget, end date or Post consent and must omit **Approve**, which only works from `needs_review`, `held` and `failed`.
+For rows from `GET /api/desk/review` with `in_queue: true` and state `approved` or `scheduled`, including rows blocked by budget, end date or Post consent, omit **Approve** because it only works from `needs_review`, `held` and `failed`.
 
 Codes for UI lookup include `waiting_for_approval`, `turned_off`, `limits_changed`, `campaign_held`, `campaign_ended`, `excluded_at_activation`, `review_required`, `changed_after_approval`, `account_outside_grant`, `destination_changed`, `account_not_ready`, `attended_only`, `post_permission`, `manual_account`, `unsupported_media`, `missing_text`, `missing_time`, `before_activation`, `blocked_claim`, `weekly_ceiling`, `minimum_gap`, `post_cap`, `term_cap`, `term_ended`, and `campaign_budget`. Render the server text for details such as the weekly count or the affected account. `campaign_budget` also appears on the failed send when the publisher refuses the charge.
 
