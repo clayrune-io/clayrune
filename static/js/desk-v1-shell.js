@@ -182,13 +182,6 @@
   function deskV1Back() {
     const prev = _stack[_stack.length - 2];
     if (prev && _held(prev.route, prev.params, deskV1Back)) return;
-    // R2-2f: backing out of a campaign page discards a Home-started draft the
-    // user never touched (desk-v1-setup.js decides; a no-op for every other
-    // campaign), so a stray "＋ New campaign" click leaves nothing behind.
-    const top = _stack[_stack.length - 1];
-    if (top && top.route === 'campaign' && typeof window.deskV1DiscardIfUntouchedDraft === 'function') {
-      window.deskV1DiscardIfUntouchedDraft(top.params.campaignId);
-    }
     if (_stack.length > 1) _stack.pop();
     deskV1Render();
   }
@@ -214,7 +207,7 @@
     window.DeskV1Kit.bindAddToTrigger(btn, () => {
       const projects = window.DeskV1Store.state().projects || [];
       return projects.map((p) => ({ id: p.id, label: p.name }));
-    }, (projectId) => { deskV1Nav('project', { projectId }); }, { noAppendNew: true });
+    }, (projectId) => { deskV1Nav('project', { projectId }); });
   }
 
   function _renderCrumb(entry) {

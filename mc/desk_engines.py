@@ -1516,8 +1516,11 @@ def estimate(d: dict, *, unattended: bool = False) -> dict:
     """Estimate one request. Free (a vendor estimate call costs nothing), so
     no passcode, but it does read the credential for an `endpoint` engine."""
     req = parse_request(d)
-    campaign_id = d.get('campaign_id')
-    project_id = _project_for(campaign_id) if campaign_id else d.get('project_id')
+    if 'piece_id' in req.desk:
+        campaign_id, _, project_id = _render_scope(d)
+    else:
+        campaign_id = d.get('campaign_id')
+        project_id = _project_for(campaign_id) if campaign_id else d.get('project_id')
     schema_creds = _schema_creds(req.engine_id, project_id, unattended, req.model_id)
     _eng, model = _resolve(req)
     try:
@@ -1582,9 +1585,23 @@ def _fail(job: dict, kind: str, message: str, *, free: bool) -> None:
 
 def _render_scope(d: dict) -> tuple[str | None, dict | None, str | None]:
     """`(campaign_id, campaign, project_id)` for a render request. A request
-    with no `campaign_id` is a Studio render: no campaign, so no campaign
-    budget, and the engine's per-job limit is its only cap."""
+    with a piece uses its current campaign. A standalone Studio render has
+    the engine's per-job limit as its only cap."""
     campaign_id = d.get('campaign_id')
+    desk = d.get('desk')
+    piece_id = desk.get('piece_id') if isinstance(desk, dict) else None
+    if piece_id is not None:
+        if not isinstance(piece_id, str) or not piece_id:
+            raise Refused('invalid_input', 'desk.piece_id must name a piece', 400)
+        try:
+            piece = _pieces.get_stored_piece(piece_id)
+        except _pieces.PieceError as e:
+            raise Refused('piece_not_found', str(e), e.status) from e
+        if piece.get('archive') or any(v.get('state') in ('sending', 'submitted') for v in piece.get('versions') or []):
+            raise Refused('piece_locked', 'This post cannot accept media while it is archived or sending.', 409)
+        campaign_id = piece.get('campaign_id')
+        if not campaign_id:
+            return None, None, piece.get('project_id')
     if campaign_id in (None, ''):
         pid = d.get('project_id')
         return None, None, pid if isinstance(pid, str) and pid else None
@@ -1639,6 +1656,12 @@ def submit(d: dict, *, unattended: bool = False, _skip_limit: bool = False, _pre
             raise Refused('engine_refused', str(e), 502, failure=e.kind) from e
         if _prepared:
             est = _prepared.estimate
+
+    shown = d.get('shown_total')
+    total = _amount(est, req.engine_id)
+    if shown is not None and (isinstance(shown, bool) or not isinstance(shown, (int, float)) or shown != total):
+        quote = with_caps({'estimate': est.public()}, total, req.engine_id, campaign_id)
+        raise Refused('render_price_changed', 'The picture price changed. Review the new quote before generating.', 409, **quote)
 
     with _lock:
         store = _read_store()
@@ -1860,7 +1883,7 @@ def _describe_output(path: Path, mime: str, *, width=None, height=None, duration
             'src': ('/api/serve-image?path=' + urllib.parse.quote(str(root / rel), safe='')) if is_image else None}
 
 
-def _attach_to_piece(piece_id: str | None, outputs: list[dict]) -> None:
+def _attach_to_piece(piece_id: str | None, outputs: list[dict], *, studio_id: str | None = None) -> None:
     """Attach saved outputs to the piece that asked for them. The files are
     already in the library, so a refusal here (piece deleted meanwhile, 50
     assets already) keeps the output and says why on it; it never loses it."""
@@ -1868,7 +1891,8 @@ def _attach_to_piece(piece_id: str | None, outputs: list[dict]) -> None:
         return
     for o in outputs:
         try:
-            _pieces.add_asset(piece_id, path=o['path'], title=Path(o['path']).name)
+            _pieces.add_asset(piece_id, path=o['path'], title=Path(o['path']).name,
+                              studio_item=studio_id or (o['path'] if o['mime'].startswith('image/') else None))
             o['attached_to'] = piece_id
         except Exception as e:
             o['attach_error'] = _safe(e)
@@ -1954,6 +1978,15 @@ def _owner_scope(owner: Any, d: dict) -> tuple[str, str, str | None, str | None]
             or not isinstance(owner.get('id'), str) or not owner['id']:
         raise Refused('invalid_input', 'owner must be {"kind": "piece"|"studio", "id": "<id>"}', 400)
     kind, oid = owner['kind'], owner['id']
+    if kind == 'studio':
+        from mc import desk_storyboard
+        try:
+            bound = desk_storyboard.get_storyboard(kind, oid).get('post_id')
+        except _pieces.PieceError as e:
+            raise Refused('storyboard_unavailable', str(e), e.status) from e
+        if bound:
+            campaign_id, _, project_id = _render_scope({'desk': {'piece_id': bound}})
+            return kind, oid, campaign_id, project_id
     if kind == 'piece':
         try:
             piece = _pieces.get_stored_piece(oid)
@@ -2259,7 +2292,8 @@ def _join_clips(render_id: str, jobs: dict) -> dict | None:
         ffmpeg = _ffmpeg()
         if ffmpeg is None:
             what = 'cropped to 1:1' if len(clips) == 1 else ('joined' + (' and cropped to 1:1' if r['crop_square'] else ''))
-            camp = (_campaign(r.get('campaign_id')) or {}).get('name') if r.get('campaign_id') else None
+            campaign_id = r.get('campaign_id')
+            camp = (_campaign(campaign_id) or {}).get('name') if campaign_id else None
             cmd_for_user = _stitch.request_ffmpeg(
                 f'The Desk needs ffmpeg to join and crop the video render for {camp or "a piece"}.')
             tail_msg = (f'Run `{cmd_for_user}` yourself, then open this render again. Nothing is installed for you.'
@@ -2293,5 +2327,6 @@ def _join_clips(render_id: str, jobs: dict) -> dict | None:
                                          f'Material library. {tail.strip()[-300:]}')
         outputs = [_describe_output(out_path, 'video/mp4', duration_sec=total_sec)]
     if r.get('complete_storyboard', True):
-        _attach_to_piece(r['owner']['id'] if r['owner']['kind'] == 'piece' else None, outputs)
+        piece_id = r['owner']['id'] if r['owner']['kind'] == 'piece' else (r.get('board') or {}).get('post_id')
+        _attach_to_piece(piece_id, outputs, studio_id=r['owner']['id'] if r['owner']['kind'] == 'studio' else None)
     return settle(status='ready', hold=None, failure=None, outputs=outputs, clips=clips)

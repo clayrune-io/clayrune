@@ -8,6 +8,19 @@
 - A card for an X post shows what X charges to send it, and **Approve all** shows the total.
 - Restart the server and reload the page after updating.
 
+## [2026-12-08] - New campaign is a label, with a colour you can change (11c-1)
+
+- **+ New campaign** in the calendar rail opens one small sheet: name, colour, optional start and end dates, project. It creates the campaign with nothing approved or scheduled, leaves you on the calendar with it ticked, and you can pick it in a post's **Campaign** field at once.
+- Open a campaign and select the colour dot beside its name to change its colour. Campaigns you have not picked a colour for keep the one they had.
+- The **Campaign table** and project pages open the same sheet. Clicking it no longer creates an empty draft that Back had to throw away, and the Add to menus no longer offer **+ New campaign**.
+- **Ends** is the campaign's end date: once the campaign is running, no post is released after that day.
+- Restart the server after updating so it can save colours.
+
+## [2026-12-08] - Fill in missing Desk post fields and render media in place
+
+- Calendar and Unscheduled cards show what is missing. In the composer, jump to a field or ask the Desk agent for text, a suggested time, or a media prompt.
+- Generate a picture or render a video from the post's Media section. Review the Studio price and confirm with your passcode. The finished file lands on the post and in Studio. Undo detaches it, and changing media returns any approved version to review.
+
 ## [2026-12-08] - Review another post from the Desk calendar
 
 - **To review** shows the next due time and a **Review next** button. An Unscheduled card has its own **Review** button when its draft is waiting for review.

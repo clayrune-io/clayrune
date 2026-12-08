@@ -1,4 +1,5 @@
 // The persistent shell row. Chat is owned by B1 and the agent choice by DeskV1Store.
+import { receive as receiveFill } from './desk-v1-post-fill.js';
 (function () {
   const store = () => window.DeskV1Store;
   const kit = () => window.DeskV1Kit;
@@ -68,6 +69,7 @@
         <select data-bar-project aria-label="Project for this conversation" hidden></select>
       </div>
       <div class="desk-v1-agent-bar-feedback">
+        <p data-bar-post-guidance hidden></p>
         <div data-bar-about hidden><span data-bar-about-title></span><button type="button" data-bar-clear aria-label="Clear message context">×</button></div>
         <div class="desk-v1-agent-bar-status" role="status" hidden></div>
       </div>`;
@@ -156,6 +158,9 @@
       for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
       chat.paint({ agent, state, about, line, notice, picking });
       paintButtons();
+      const composer = shell.querySelector('[data-composer]');
+      if (composer) composer.dispatchEvent(new Event('desk-agent-label'));
+      else el('post-guidance').hidden = true;
     }
 
     // A POST, not the GET: the phone app re-issues GETs without the headers the server knows a person by.
@@ -268,6 +273,8 @@
       }
       if (!ref) { openPicker(trigger, true); return; }
       if (store().demo()) { kit().toast('Open your workspace to message this agent.'); return; }
+      if (context?.prompt) draft(context.prompt);
+      else if (about?.prompt && !state.draft) draft(about.prompt);
       chat.open(trigger);
       paint();
       chat.focus();
@@ -301,14 +308,17 @@
       const message = st.draft.trim();
       const retry = st.retry;
       const scoped = about;
-      const place = retry?.place || scoped?.place || (document.querySelector(library)
+      let place = retry?.place || scoped?.place || (document.querySelector(library)
         ? { surface: 'library', campaign_id: null, piece_id: null }
         : placeFor(stack).place);
       const known = new Set(st.turns.map((turn) => turn.id));
+      let prepared = !scoped?.prepare || !!retry;
       st.sending = true;
       st.notice = 'Sending…';
       paint();
       try {
+        if (!retry && scoped?.prepare) place = await scoped.prepare();
+        prepared = true;
         if (retry) {
           const saved = await readThread(st);
           if (saved.agent?.ref !== st.ref) {
@@ -328,7 +338,10 @@
           }
         }
         const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place });
-        if (!closed) window.DeskV1PostTextEdit.receive(st, response, place, active(st));
+        if (!closed) {
+          window.DeskV1PostTextEdit.receive(st, response, place, active(st));
+          receiveFill(st, response, place);
+        }
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         st.draft = '';
         st.retry = null;
@@ -337,7 +350,7 @@
       } catch (error) {
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
-        st.retry = refused ? null : { place, known: retry?.known || known };
+        st.retry = refused || !prepared ? null : { place, known: retry?.known || known };
       } finally {
         st.sending = false;
         if (active(st)) paint();
@@ -397,7 +410,15 @@
     const removal = new MutationObserver(() => { if (!modal.isConnected) current?.dispose(); });
     removal.observe(modal.parentNode, { childList: true });
 
-    current = { sync, projectId: () => project?.id, dispose() {
+    function guidance(id, line) {
+      const currentPost = stack?.at(-1);
+      const scoped = currentPost?.route === 'composer' && currentPost.params.familyId === id;
+      const node = el('post-guidance');
+      node.textContent = scoped ? line : '';
+      node.hidden = !node.textContent;
+    }
+
+    current = { sync, open, guidance, agentFor, projectId: () => project?.id, dispose() {
       closed = true;
       window.DeskV1PostTextEdit.enter(null);
       chat.dispose();
@@ -416,5 +437,8 @@
     return rect?.height ? rect.top : undefined;
   }
 
-  window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack) };
+  window.DeskV1AgentBar = { mount, popupBottom, projectId: () => current?.projectId(), sync: (stack) => current?.sync(stack),
+    guidance: (id, line) => current?.guidance(id, line), agentName: (projectId) => current?.agentFor(projectId)?.name,
+    openDraft: (button, context) => current?.open(button, context),
+  };
 })();

@@ -273,6 +273,7 @@ def v1_piece(piece: dict) -> dict:
         'archivedAt': (piece.get('archive') or {}).get('at'),
         'assets': [{'id': a['id'], 'kind': a.get('kind'), 'title': a.get('title') or '',
                     **({'provenance': a['provenance']} if a.get('provenance') else {}),
+                    **({'studioItem': a['studio_item']} if a.get('studio_item') else {}),
                     'path': a.get('path'), 'src': _src_for(a.get('path') or '', a.get('kind') or ''),
                     'play': _play_for(a.get('path') or '', a.get('kind') or '')}
                    for a in (piece.get('assets') or [])],
@@ -816,12 +817,21 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
 
 # -- assets -----------------------------------------------------------------------
 
+def _review_media_change(piece: dict) -> None:
+    """Before an attachment is added or removed: refused while a version is going
+    out; otherwise no version of this post stays approved (ruling I)."""
+    if any(v.get('state') in ('sending', 'submitted') for v in piece.get('versions') or []):
+        raise PieceError('wait for this post to finish sending before changing its media', 409)
+    desk_withdrawal.withdraw_media(piece)
+
+
 def _asset_title(real: Path, title) -> str:
     t = _clean_text(title, MAX_TITLE, 'title') if title else ''
     return t or real.name
 
 
-def add_asset(piece_id: str, *, path: str, title=None, asset_id: str | None = None) -> dict:
+def add_asset(piece_id: str, *, path: str, title=None, asset_id: str | None = None,
+              studio_item: str | None = None) -> dict:
     """Attach a file already under data/uploads (an upload this module saved, a
     library file, a generated output). Returns the piece."""
     from mc import desk_project_media as project_media
@@ -836,13 +846,16 @@ def add_asset(piece_id: str, *, path: str, title=None, asset_id: str | None = No
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         assets = piece.setdefault('assets', [])
+        if studio_item and any(a.get('path') == rel and a.get('studio_item') == studio_item for a in assets):
+            return v1_piece(piece)
         if len(assets) >= MAX_ASSETS:
             raise PieceError(f'a piece can carry at most {MAX_ASSETS} assets', 409)
         if asset_id and any(a['id'] == asset_id for a in assets):
             raise PieceError('an asset with that id already exists', 409)
+        _review_media_change(piece)
         assets.append(project_media.with_provenance({'id': asset_id or _desk._new_id('asset'), 'kind': kind,
-                       'title': _asset_title(real, title), 'path': rel, 'added_at': now_iso()}))
-        desk_withdrawal.withdraw_media(piece)
+                       'title': _asset_title(real, title), 'path': rel, 'added_at': now_iso(),
+                       **({'studio_item': studio_item} if studio_item else {})}))
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -858,8 +871,8 @@ def remove_asset(piece_id: str, asset_id: str) -> dict:
         keep = [a for a in assets if a.get('id') != asset_id]
         if len(keep) == len(assets):
             raise PieceError('asset not found', 404)
+        _review_media_change(piece)
         piece['assets'] = keep
-        desk_withdrawal.withdraw_media(piece)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)

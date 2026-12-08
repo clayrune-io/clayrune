@@ -26,7 +26,7 @@ Desk Home (C13a–b)
  ├─ To review / Time passed   → oldest-first lists across all dates
  ├─ Archived                  → archived and skipped posts with Restore and Delete
  ├─ Campaign rail arrows     → existing campaign page
- ├─ New post / New campaign  → calendar composer / campaign setup
+ ├─ New post / New campaign  → calendar composer / campaign label sheet
  └─ Campaign table           → campaign status, progress and actions
 
 Campaign drawer (11b)
@@ -114,6 +114,17 @@ destinations on the post. Campaign uses the same colours as the calendar.
 Selecting a campaign on an unsaved post changes its project. Changing project
 clears an incompatible campaign. After saving, the project is fixed.
 
+Calendar cards show up to two missing fields and the number of additional
+fields. The composer lists them all and links to their inputs. Ask opens the
+existing Desk chat with an editable message about the post. Text uses the
+existing Unsaved and Undo flow. A time proposal fills the time field when the
+person chooses it. The date and account are selected in the composer.
+
+The Media section can use a prompt from Desk chat or one entered by the person.
+The in-place Studio panel uses the same quote, passcode and spend limits as
+Studio. The file attaches on success and stays in Studio after Undo. Adding or
+removing media withdraws the approval of affected post versions.
+
 **No campaign** in the rail filters standalone posts across days, attention and
 Unscheduled. A standalone post is released by its own approval, with the
 account checks and no campaign limits or cadence.
@@ -148,8 +159,8 @@ The Desk stack keeps the campaign route. Calendar Home is visible behind the
 drawer at desktop widths and the campaign fills the Desk body on phones.
 The close button, Desk Back and phone Back step to the previous route.
 
-The label shows the campaign name and its derived calendar colour. Its dates
-and post counts describe the campaign as a whole. **Show only this on the
+The label shows the campaign name and a colour dot that opens the ten-colour
+picker. Its dates and post counts describe the campaign as a whole. **Show only this on the
 calendar** sets the campaign ticks on the existing Home route. **Restore
 campaign filters** restores the previous selection. Account filters remain
 independent.

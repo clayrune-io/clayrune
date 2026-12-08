@@ -7,6 +7,7 @@ import { chromium } from 'playwright';
 import { createServer } from 'node:http';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -93,11 +94,10 @@ async function openProject(page, projectId) {
 async function newCampaign(page, projectId) {
   await openProject(page, projectId);
   await page.click('.desk-v1-project-newcamp-btn');
+  const id = await createFromSheet(page);
+  await page.click(`.desk-v1-project-camp-card[data-campaign-id="${id}"]`);
   await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
-  return page.evaluate(() => {
-    const camps = window.DeskV1Fixtures.campaigns;
-    return camps[camps.length - 1].id;
-  });
+  return id;
 }
 
 

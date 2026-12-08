@@ -358,7 +358,7 @@ async function runInsertAndScopeFlow(browser) {
   await scopeBtn.click();
   await page.waitForSelector('.desk-v1-addto-menu', { timeout: 2000 });
   const menuItems = await page.$$eval('.desk-v1-addto-menu button', (els) => els.map((e) => e.textContent.trim()));
-  if (!menuItems.includes('+ New campaign')) ok('Posy scope menu: noAppendNew suppresses "+ New campaign" on a plain choice menu');
+  if (!menuItems.includes('+ New campaign')) ok('Posy scope menu: a choice menu lists only its own items, no "+ New campaign"');
   else fail(`Posy scope menu wrongly appended "+ New campaign": ${JSON.stringify(menuItems)}`);
   await page.click('.desk-v1-addto-menu button:has-text("Scene 1")');
   const scopeAfter = (await page.textContent('[data-scope-trigger]').catch(() => '') || '').trim();

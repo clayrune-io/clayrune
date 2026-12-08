@@ -22,28 +22,6 @@
   function _campaign(id) { return _campaigns().find((c) => c.id === id); }
   function _project(id) { return _projects().find((p) => p.id === id); }
 
-  // ── campaign creation (Propose, and "+ New campaign" from an ambiguous
-  // drop) — a pure factory; callers decide when/how to commit + undo so both
-  // call sites can wrap it in their own commandBus entry (§10). ───────────
-  function _createProposedCampaign(rawName) {
-    let title = (rawName || '').trim() || 'New campaign';
-    if (title.length > 60) title = title.slice(0, 57) + '…';
-    return {
-      id: 'camp-proposed-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
-      state: 'proposed',
-      goal: { current: 0 },
-      rules: {},
-      plan: {
-        title,
-        goal: { outcome: '', target: null, deadline: null, tracked: false },
-        accounts: [],
-        cadence: { per_week: null },
-        end: { date: null, post_cap: null },
-        paid: false,
-      },
-    };
-  }
-
   // ── drop/attach commands (§10: every drop is a command with an inverse) ──
   // A channel dropped/added on a campaign becomes one of its destinations
   // (Home has no single piece of content selected, so "adds a version" per
@@ -100,27 +78,6 @@
     return DeskV1Store.api('PATCH', '/api/desk/campaigns/' + encodeURIComponent(camp.id) + '?shape=v1', { plan: camp.plan });
   }
 
-  function _applyDropToNewCampaign(dragData) {
-    if (dragData.type !== 'channel' && DeskV1Store.live()) {
-      DeskV1Kit.toast('Adding material to a campaign is not wired to the server yet.');
-      return;
-    }
-    const camp = _createProposedCampaign('New campaign');
-    const cmd = _dropCommandFor(camp, dragData);
-    // The account is on the plan before the POST, so one create carries both.
-    cmd.do();
-    const saved = window.deskV1SaveNewDraft(camp, {
-      label: `Created “${camp.plan.title}” and added ${dragData.label}`,
-      repaint: _renderStatusBoard,
-    });
-    window.deskV1OpenNewDraft(saved, null, camp.id);
-  }
-
-  function _onCampaignPicked(pickedId, dragData) {
-    if (pickedId === '__new__') _applyDropToNewCampaign(dragData);
-    else _applyDropToCampaign(pickedId, dragData);
-  }
-
   // ── drag (pointer-drag.js, T0c) — one state slot, matching floor.js's own
   // "only one drag at a time" precedent. ───────────────────────────────────
   let _shelfDrag = null;
@@ -144,7 +101,7 @@
         const proj = _projects().length > 1 ? _project(c.projectId) : null;
         return { id: c.id, label: proj ? `${c.plan.title} — ${proj.name}` : c.plan.title };
       }),
-      onPick: (pickedId, dragData) => _onCampaignPicked(pickedId, dragData),
+      onPick: (pickedId, dragData) => _applyDropToCampaign(pickedId, dragData),
     };
   }
 
@@ -523,8 +480,8 @@
     </div>`;
   }
 
-  // R2-2f: a draft started from the crumb-row "＋ New campaign" has no project
-  // until its Goal stop picks one — without a block it would be invisible on
+  // R2-2f: a campaign with no project (made before the New campaign sheet asked
+  // for one) has no project block — without this one it would be invisible on
   // Home. Shown only while such campaigns exist, after the project blocks; no
   // agent chip or "＋ New campaign" (there is no project to scope either to).
   function _noProjectCampaigns() {
@@ -555,30 +512,11 @@
     </div>`;
   }
 
-  // R2-2f (Ron 2026-09-30): every "＋ New campaign" on Home — the crumb-row
-  // button AND each project block's own link — makes a Draft (the same factory
-  // the project page's button uses, desk-v1-setup.js) and lands on its Brief
-  // stop, where the Project select is the first field. The block link only
-  // PREFILLS its project; the crumb button passes null. The draft is marked
-  // `_discardIfUntouched`: a stray click leaves nothing behind once the user
-  // backs out (desk-v1-setup.js `deskV1DiscardIfUntouchedDraft`, called from
-  // the shell's Back).
-  function _startNewCampaign(projectId) {
-    const camp = window.deskV1CreateDraftCampaign(projectId || null);
-    camp._discardIfUntouched = true;
-    const saved = window.deskV1SaveNewDraft(camp, { repaint: _renderStatusBoard });
-    // MC-977 mobile G-4: Home -> campaign pushes ONLY the campaign, so Back is
-    // one tap to Home (where the user came from), not through a project page
-    // they never opened. From a project page, the project is already on the stack.
-    window.deskV1OpenNewDraft(saved, projectId || null, camp.id);
+  // Every "＋ New campaign" here opens the same sheet (desk-v1-campaign-sheet.js);
+  // a project block's link only preselects its project.
+  function _newCampaign(projectId) {
+    window.DeskV1CampaignSheet.open({ host: document.getElementById('desk-v1-home-board'), projectId, created: _renderStatusBoard });
   }
-
-  // The crumb's "Projects: All ▾" is a label only today (desk-v1-shell.js
-  // `_projectsPickerHTML` — picking a project navigates, it never filters), so
-  // there is no scoped state to read and the crumb button always starts
-  // project-less. When that picker grows a real one-project scope, this is the
-  // single place to return its id.
-  function _scopedProjectId() { return null; }
 
   function _goToNeedsYou(ds) {
     const { needsyouKind, campaignId, projectId, versionId, conversationId } = ds;
@@ -603,10 +541,10 @@
       btn.onclick = () => deskV1Nav('project', { projectId: btn.dataset.projectId });
     });
     host.querySelectorAll('.desk-v1-home-block-newcamp').forEach((btn) => {
-      btn.onclick = () => _startNewCampaign(btn.dataset.projectId);
+      btn.onclick = () => _newCampaign(btn.dataset.projectId);
     });
     host.querySelectorAll('.desk-v1-home-empty-newcamp').forEach((btn) => {
-      btn.onclick = () => _startNewCampaign(_scopedProjectId());
+      btn.onclick = () => _newCampaign(null);
     });
     host.querySelectorAll('.desk-v1-home-ended-toggle').forEach((btn) => {
       btn.onclick = () => { _endedOpen = !_endedOpen; _renderStatusBoard(); };
@@ -631,14 +569,10 @@
     });
   }
 
-  // Page-level "+ New campaign" lives in the crumb row next to Engagement
-  // (R2-2e). R2-2f: it no longer opens a project menu (that duplicated the
-  // project picker beside it) — one click starts a campaign and the Goal
-  // stop's Project select picks the project.
+  // Page-level "+ New campaign" lives in the crumb row next to Engagement.
   function _bindNewCampaignPageBtn(host) {
     const btn = host.querySelector('.desk-v1-home-newcamp-page-btn');
-    if (!btn) return;
-    btn.onclick = () => _startNewCampaign(_scopedProjectId());
+    if (btn) btn.onclick = () => _newCampaign(null);
   }
 
   // Ended campaigns, grouped by project like the live board but with no planner

@@ -44,13 +44,16 @@ def test_a_valid_edit_is_transient_and_the_thread_records_only_the_summary(rig, 
 
 
 @pytest.mark.parametrize('edit,reason', [
-    ({'field': 'media', 'value': 'x'}, 'only a text field'),
+    ({'field': 'media', 'value': 'x'}, 'unknown or invalid post suggestion'),
+    ({'field': 'time', 'value': '2026-12-09T12:00:00Z'}, 'unknown or invalid post suggestion'),
+    ({'field': 'time', 'value': '25:00'}, 'unknown or invalid post suggestion'),
+    ({'field': 'video_prompt', 'value': ''}, 'unknown or invalid post suggestion'),
     ({'field': 'text', 'value': ['x']}, 'must be a string'),
     ({'field': 'text', 'value': 'x' * (desk_pieces.MAX_BODY + 1)}, 'exceeds'),
     ({'field': 'text', 'value': '🌿' * (desk_pieces.MAX_BODY // 2 + 1)}, 'exceeds'),
     ({'field': 'text', 'value': '\ud800'}, 'invalid Unicode'),
-    ({**EDIT, 'piece_id': 'other-post'}, 'only a text field'),
-    ([EDIT, {'field': 'text', 'value': 'second'}], 'only a text field'),
+    ({**EDIT, 'piece_id': 'other-post'}, 'only a field and its value'),
+    ([EDIT, {'field': 'text', 'value': 'second'}], 'only a field and its value'),
 ])
 def test_invalid_edits_are_logged_without_losing_the_words(rig, post, monkeypatch, edit, reason):
     client, _, answer, _ = rig
@@ -62,6 +65,20 @@ def test_invalid_edits_are_logged_without_losing_the_words(rig, post, monkeypatc
     result = response.get_json()
     assert 'edit' not in result and result['turns'][-1]['text'] == WORDS
     assert len(logs) == 1 and reason in logs[0]
+
+
+@pytest.mark.parametrize('field,value', [('time', '16:20'), ('image_prompt', 'An illustrated tree'),
+                                         ('video_prompt', 'The leaves move in a light wind')])
+def test_fill_suggestions_return_without_editing_the_post(rig, post, field, value):
+    client, _, answer, _ = rig
+    original = desk_pieces.get_piece(post['id'])
+    edit = {'field': field, 'value': value}
+    proposal(answer, edit)
+    response = _send(client, f'Suggest a {field} for this post', place=place(post))
+    assert response.status_code == 200
+    assert response.get_json()['edit'] == edit
+    assert desk_pieces.get_piece(post['id']) == original
+    assert 'edit' not in _thread(client)[-1]
 
 
 def test_second_edit_key_is_dropped_and_logged(rig, post, monkeypatch):

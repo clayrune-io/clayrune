@@ -29,6 +29,7 @@ import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { seedDraft } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -539,12 +540,9 @@ async function runPhoneLayout(browser) {
 
 async function runProjectSelect(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
-  const campId = await page.evaluate(() => {
-    const camp = window.deskV1CreateDraftCampaign(null);
-    window.DeskV1Fixtures.campaigns.push(camp);
-    window.deskV1Nav('campaign', { campaignId: camp.id, projectId: null });
-    return camp.id;
-  });
+  // The sheet always asks for a project, so a project-less draft is an older record.
+  const campId = await seedDraft(page);
+  await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, projectId: null }), campId);
   await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 4000 });
   const camp = (fn, ...a) => page.evaluate(([id, src, args]) => new Function('c', 'args', 'return (' + src + ')(c, args)')(window.DeskV1Fixtures.campaigns.find((c) => c.id === id), args), [campId, fn.toString(), a]);
   const pid = () => camp((c) => c.projectId);

@@ -123,6 +123,7 @@ def _board_out(board: dict | None, owner_kind: str, owner_id: str) -> dict:
         'owner': {'kind': owner_kind, 'id': owner_id},
         'rev': int(board.get('rev') or 0),
         'title': board.get('title') or '',
+        **({'post_id': board['post_id']} if board.get('post_id') else {}),
         'story': board.get('story') or '',
         'scenes': [{'id': s['id'], 'label': s.get('label') or '', 'line': s.get('line') or '',
                     'duration_sec': s.get('duration_sec'), 'picture': _picture_out(s.get('picture')),
@@ -290,6 +291,11 @@ def put_storyboard(owner_kind: str, owner_id: str, body) -> dict:
             problems.append('only a Studio item keeps a title here: a piece has its own')
             title = None
     story = body.get('story')
+    post_id = body.get('post_id')
+    if post_id is not None:
+        if owner_kind != 'studio':
+            raise PieceError('only a Studio storyboard can be bound to a post')
+        _check_owner_id(post_id)
     if story is not None and (not isinstance(story, str) or len(story) > MAX_STORY):
         problems.append(f'story must be text of at most {MAX_STORY} characters')
     if problems:
@@ -300,6 +306,11 @@ def put_storyboard(owner_kind: str, owner_id: str, body) -> dict:
         boards = _boards(store)
         key = _owner_key(owner_kind, owner_id)
         board = boards.get(key) or {}
+        if post_id is not None and board.get('post_id') != post_id:
+            if board:
+                raise PieceError('this Studio storyboard already has an owner', 409)
+            if _pieces._writable(store, post_id).get('kind') != 'post':
+                raise PieceError('the Studio storyboard must be bound to a post')
         current = int(board.get('rev') or 0)
         if rev != current:
             raise PieceError(f'this storyboard changed since you loaded it (it is at revision {current}, '
@@ -316,6 +327,8 @@ def put_storyboard(owner_kind: str, owner_id: str, body) -> dict:
                 new[k] = board[k]
         if owner_kind == 'studio':
             new['title'] = (title.strip() if isinstance(title, str) else board.get('title')) or ''
+            if post_id or board.get('post_id'):
+                new['post_id'] = post_id or board['post_id']
         boards[key] = new
         _desk._write_store(store)
         return _board_out(new, owner_kind, owner_id)
