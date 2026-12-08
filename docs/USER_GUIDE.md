@@ -428,6 +428,11 @@ the asset cache. No Windows registry change or provider re-login is needed.
     returns to the list. A single conversation opens its chat directly;
     none → dispatch screen. The **+ New** entry in the list (or in the
     header of an open conversation) starts a fresh conversation.
+- **⏰ in a chat list**: no person started that chat. A schedule, the steward,
+  the night review or a workflow did; hover the clock to read which. Chats you
+  typed, and chats one agent started for another, have no clock. A scheduled
+  run appears under its agent in **Channel**; the **Chats** list shows it once
+  you have replied in it, or when you reveal hidden chats.
 - **Plan approval**: when an agent emits `ExitPlanMode`, the output
   collapses into a plan card with `Approve Plan` / `Collapse Plan`
   buttons. Nothing dangerous runs without your click.

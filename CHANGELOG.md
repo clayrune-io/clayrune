@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - A clock marks chats nobody typed
+
+- A chat started by a schedule, the steward, the night review or a workflow now has a ⏰ in front of its title. Hover it to read which. It shows in the project window's chat list, in a person's **Channel** list and in **View another project's chat beside this**.
+- Chats you typed, and chats one agent started for another, have no clock.
+- Reload the page after updating.
+
 ## [2026-12-08] - A running job's row opens again
 
 - Tapping a row in the strip above the composer now shows its command, start time and log path. The strip had stayed one line tall with a tiny scrollbar.
