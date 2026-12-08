@@ -145,7 +145,7 @@ def _scene_in(raw, where: str) -> dict:
             'duration_sec': raw.get('duration_sec')}
 
 
-def _parse_json(raw: str) -> Optional[dict]:
+def _parse_json(raw: str, *, object_pairs_hook=None) -> Optional[dict]:
     """The JSON object in the model's answer (fences or a stray sentence around it
     tolerated), or None. The same extraction `mail_launder` uses."""
     if not raw:
@@ -154,7 +154,7 @@ def _parse_json(raw: str) -> Optional[dict]:
     if i < 0 or j < i:
         return None
     try:
-        data = json.loads(raw[i:j + 1])
+        data = json.loads(raw[i:j + 1], object_pairs_hook=object_pairs_hook)
     except ValueError:
         return None
     return data if isinstance(data, dict) else None
