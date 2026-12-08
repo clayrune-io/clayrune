@@ -115,7 +115,7 @@ async function measure(page, scope) {
     await Promise.allSettled(root.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition).map(a => a.finished));
     return [root, ...root.querySelectorAll('*')].map(el => {
       const { fontSize, display, visibility } = getComputedStyle(el);
-      const classNames = el.getAttribute('class');
+      const classNames = el.getAttribute('class')?.replace(/(?:^| )desk-v1-ask-header(?= |$)/, '');
       const onScreen = display !== 'none' && visibility === 'visible' && (el.getClientRects().length > 0 || el.matches('option'));
       const nativeField = el.matches('input:not([type="hidden"]), select, textarea, [contenteditable="true"]');
       const hasText = Array.from(el.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
@@ -123,6 +123,7 @@ async function measure(page, scope) {
         id: el.localName + (classNames ? '.' + classNames.replaceAll(' ', '.') : ''),
         px: parseFloat(fontSize),
         agentBar: !!el.closest('.desk-v1-agent-bar'),
+        ask: !!el.closest('.desk-v1-agent-button'),
         text: onScreen && (nativeField || hasText),
         fixed: !!el.closest('.desk-v1-pv-card, [data-pv-cut], .desk-v1-svc-icon[data-icon-kind="monogram"]'),
       };
@@ -377,7 +378,7 @@ try {
             assert.ok(title >= 0, 'table breadcrumb title is in the captured baseline');
             expected.splice(title, 0, ['button.desk-v1-back', 12]);
           }
-          compareDefault(rows.filter((row) => !row.agentBar), expected, `${width} ${name}`);
+          compareDefault(rows.filter((row) => !row.agentBar && !row.ask), expected, `${width} ${name}`);
           failures.push(...await checkZoom(page, { width, name, scope, show, normal: rows }));
         }
         console.log(`PASS ${width} ${name}: ${rows.length} elements at default zoom`);
@@ -392,7 +393,9 @@ try {
     if (capturing) fixtures['long-names'] = boxes;
     else {
       for (const [index, name] of ['agent chip', 'account handle', 'campaign breadcrumb'].entries()) {
-        assert(boxes[index].every((value, axis) => Math.abs(value - fixtures['long-names'][index][axis]) <= 0.5),
+        // The Ask header can add vertical room. The original name controls
+        // keep their width, height and horizontal alignment.
+        assert(boxes[index].every((value, axis) => axis === 1 || Math.abs(value - fixtures['long-names'][index][axis]) <= 0.5),
           `${width} ${name} box ${boxes[index]} differs from ${master}: ${fixtures['long-names'][index]}`);
       }
     }

@@ -77,10 +77,13 @@ try {
     const before = Object.keys((await getState(page)).pieces).length;
     await page.click('[data-composer-add-media]');
     assert.equal(await page.locator('[data-cm-tab]').count(), 2);
-    await page.focus('[data-cm-close]'); await page.keyboard.press('Shift+Tab');
+    const ask = page.locator('dialog[data-composer-media-picker] .desk-v1-agent-button');
+    await ask.focus(); await page.keyboard.press('Shift+Tab');
     assert(await page.locator('[data-cm-files]').evaluate(e => e === document.activeElement), 'reverse Tab wraps');
     await page.keyboard.press('Tab');
-    assert(await page.locator('[data-cm-close]').evaluate(e => e === document.activeElement), 'Tab wraps');
+    assert(await ask.evaluate(e => e === document.activeElement), 'Tab wraps to Ask');
+    await page.keyboard.press('Tab');
+    assert(await page.locator('[data-cm-close]').evaluate(e => e === document.activeElement), 'Tab reaches Close after Ask');
     await page.screenshot({ path: resolve(shots, `upload-${width}.png`), fullPage: true });
     await page.keyboard.press('Escape');
     assert.equal(Object.keys((await getState(page)).pieces).length, before, 'opening/closing picker creates nothing');

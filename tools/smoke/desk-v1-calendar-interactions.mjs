@@ -89,6 +89,7 @@ async function boot(browser, width) {
 async function drag(page, source, target, check) {
   await page.evaluate(() => document.querySelectorAll('.toast').forEach((e) => e.remove()));
   await page.locator(source).first().scrollIntoViewIfNeeded();
+  await page.locator(target).first().scrollIntoViewIfNeeded();
   const a = await page.locator(source).first().boundingBox(), b = await page.locator(target).first().boundingBox();
   assert(a && b, 'drag endpoints visible');
   await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2); await page.mouse.down();

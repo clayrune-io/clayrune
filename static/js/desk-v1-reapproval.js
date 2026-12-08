@@ -149,10 +149,18 @@
     return `<div class="desk-v1-reapproval-refusal" data-reapproval-refusal role="alert">
       <div>Not approved: this campaign's limits changed since you approved them, so nothing in it can post until you approve them again on Launch.</div>
       <button type="button" class="desk-v1-reapproval-launchbtn" data-reapproval-launch="${esc(campaignId)}" data-reapproval-goto>${esc(LINK_TEXT)}</button>
+      ${ask(campaignId)}
     </div>`;
   }
 
+  function ask(campaignId) {
+    const camp = window.DeskV1Store.state().campaigns.find((row) => row.id === campaignId);
+    return window.DeskV1AgentButton.html({ surface: 'campaign', campaignId,
+      projectId: camp?.projectId, title: camp?.plan?.title, compact: true });
+  }
+
   window.DeskV1Reapproval = {
+    ask,
     NOTE_TEXT, LINK_TEXT, REFUSAL_CODE,
     diff, changes, awaiting, changesListHTML, noteHTML, fillSlots, badgeHTML, refusalHTML, isRefusal, bindLinks,
   };

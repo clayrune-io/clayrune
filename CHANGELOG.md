@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Open Desk agent chat from any screen (B3)
+
+- **Ask** opens the selected Desk agent's conversation in a window above the persistent bar. The two boxes share a draft and thread. Change agents from either place.
+- Ask from a post, campaign row or held notice to set **About** for your next message. Clear it before sending to return to the current screen's context.
+- The chat window moves or shrinks to clear the main action. Narrow Calendar Home cards keep the time and status on single lines and include the campaign in the hover detail.
+
 ## [2026-12-07] - Place undated Desk posts from Calendar Home (C13b)
 
 - **Unscheduled** shows undated posts grouped by campaign and names any missing account, text or media. Drag a card to a day or choose **Place…** for a date and time. On a phone, open the tray from its count chip.

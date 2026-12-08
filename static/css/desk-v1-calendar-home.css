@@ -119,7 +119,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 .dc-weekdays i { background: var(--accent); width: .36em; height: .36em; border-radius: 50%; }
 .dc-day, .dc-empty-day { min-width: 0; border-top: 1px solid var(--dc-line); border-inline-end: 1px solid var(--dc-line); }
 .dc-days > :nth-child(7n) { border-inline-end: 0; }
-.dc-day { display: flex; flex-direction: column; gap: .35em; padding: .45em; }
+.dc-day { container: desk-calendar-day / inline-size; display: flex; flex-direction: column; gap: .35em; padding: .45em; }
 [data-home-view-mode="week"] .dc-day { min-height: clamp(20em, 46vh, 39em); }
 [data-home-view-mode="month"] .dc-day { min-height: 7em; }
 [data-home-view-mode="week"] .dc-day-heading, .dc-compact-day, [data-home-view-mode="month"] .dc-weekdays { display: none; }
@@ -142,6 +142,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 }
 .dc-account-marks { display: flex; gap: .18em; flex-wrap: wrap; }
 .dc-account-marks:empty { display: none; }
+.dc-account-overflow { display: none; }
 .dc-day .desk-v1-cal-chip {
   display: flex;
   flex-direction: column;
@@ -156,7 +157,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   cursor: pointer;
 }
 .dc-day .desk-v1-cal-chip:hover { background: var(--surface2); }
-.dc-day .desk-v1-cal-chip-line1 { width: 100%; align-items: center; justify-content: space-between; padding-inline-end: 1.1em; gap: .2em; }
+.dc-day .desk-v1-cal-chip-line1 { width: 100%; align-items: center; justify-content: space-between; padding: 0; gap: .2em; }
 .dc-day .desk-v1-cal-chip-time { font-size: .88em; }
 .dc-day .desk-v1-cal-chip-title {
   display: -webkit-box;
@@ -192,12 +193,33 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   padding-inline-start: .3em;
   overflow-wrap: anywhere;
 }
+.dc-day .desk-v1-cal-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.dc-day .desk-v1-cal-entry > [data-chip-version] { grid-column: 1 / -1; }
 .dc-day .desk-v1-cal-entry > .desk-v1-cal-info {
-  position: absolute;
+  position: static;
+  grid-column: 2;
+  grid-row: 2;
   min-width: 1.25em;
   min-height: 1.25em;
-  top: .23em;
-  right: .23em;
+}
+.dc-day .desk-v1-cal-entry > .desk-v1-agent-button { grid-column: 1; grid-row: 2; justify-self: start; max-width: 100%; }
+.dc-day :is(.desk-v1-cal-chip-time, .dc-status) { white-space: nowrap; }
+@container desk-calendar-day (width < 118px) {
+  .dc-day .dc-card-campaign { display: none; }
+  .dc-day .desk-v1-cal-chip { padding-inline: .16em; }
+  .dc-day .desk-v1-cal-chip-line1 { flex-wrap: nowrap; gap: .1em; }
+  .dc-day .desk-v1-cal-chip-time { font-size: .8em; }
+  .dc-day .dc-account-marks { min-width: 0; flex-wrap: nowrap; gap: .1em; overflow: hidden; }
+  .dc-day .dc-account-mark { box-sizing: border-box; min-width: 1.1em; width: 1.1em; height: 1.1em; padding: 0; font-size: .64em; }
+  .dc-day .dc-account-marks:has(.dc-account-overflow) .dc-account-mark:nth-child(n+2) { display: none; }
+  .dc-day .dc-account-overflow { display: inline; font-size: .66em; }
+  .dc-day .dc-status { padding-inline: .32em; font-size: min(.76em, 12cqw); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  .dc-day .desk-v1-agent-button { padding-inline: .23em; }
+  .dc-day .desk-v1-agent-button-label { display: none; }
 }
 .dc-status {
   display: inline-block;
@@ -241,6 +263,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-calendar-tools h2 { font-size: 1em; }
   .dc-calendar-tools .dc-new-post { padding: .42em .5em; }
   .dc-date-nav button, .dc-views button { min-height: 34px; padding: .2em .45em; }
+  .dc-weekdays { position: sticky; top: 0; z-index: 1; background: var(--surface); }
   .dc-weekdays > button { display: grid; place-items: center; min-height: 40px; gap: .1em; padding: .25em 0; }
   .dc-weekdays > button span { font-size: .78em; }
   .dc-weekdays > button[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 18%, var(--surface)); }
@@ -256,7 +279,6 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   [data-home-view-mode="week"] .dc-day:not([data-selected], :has([data-home-post])) { display: none; }
   .dc-day .desk-v1-cal-chip { padding: .6em; }
   .dc-day .desk-v1-cal-entry > .desk-v1-cal-info { min-width: 32px; min-height: 32px; }
-  .dc-day .desk-v1-cal-chip-line1 { padding-inline-end: 2.65em; }
   [data-home-view-mode="week"] .dc-day, [data-home-view-mode="month"] .dc-day { min-height: 0; }
   [data-home-view-mode] .dc-day-heading, [data-home-view-mode] .dc-full-day, [data-home-view-mode] .dc-today-word { display: inline; }
   [data-home-view-mode="month"] .dc-compact-day, .dc-empty-day,

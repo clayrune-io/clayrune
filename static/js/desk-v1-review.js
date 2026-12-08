@@ -499,7 +499,9 @@
 
     let notice = '';
     if (_live() && version.state === 'held') {
-      notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-held>⚠ Held — ${esc((version.failure && version.failure.reason) || 'held')}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}</div>`;
+      notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-held>⚠ Held · ${esc((version.failure && version.failure.reason) || 'held')}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}
+        ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: family.campaignId, pieceId: family.id,
+          projectId: family.projectId || _campaign(family.campaignId)?.projectId, title: family.title, compact: true })}</div>`;
     } else if (_live() && version.state === 'failed') {
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-failed>✗ Failed — ${esc((version.failure && version.failure.reason) || 'the platform refused it')}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}</div>`;
     } else if (_live() && version.state === 'unknown_outcome') {

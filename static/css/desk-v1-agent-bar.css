@@ -2,7 +2,7 @@
 .desk-v1-shell:has(> .desk-v1-agent-bar) > .desk-v1-body { position: relative; isolation: isolate; }
 
 .desk-v1-agent-bar {
-  --bar-accent: #7254a8;
+  --bar-accent: var(--desk-agent-colour, #7254a8);
   --bar-height: max(36px, 2.55em);
   position: relative;
   flex: 0 0 auto;
@@ -75,20 +75,8 @@
 .desk-v1-agent-bar [data-bar-send] { background: var(--bar-accent); border-color: var(--bar-accent); color: white; font-weight: 700; }
 .desk-v1-agent-bar [data-bar-send]:disabled { opacity: .6; }
 .desk-v1-agent-bar [data-bar-pick] { font-weight: 600; }
-.desk-v1-agent-bar-history {
-  box-sizing: border-box;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  max-height: min(20em, 30dvh, calc(var(--mc-app-vh, 100dvh) / 3));
-  min-height: 4em;
-  border-bottom: 1px solid var(--border2);
-  padding: .25em .6em .5em;
-  margin-bottom: .55em;
-}
-.desk-v1-agent-bar-history p { margin: .4em 0; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
-.desk-v1-agent-bar-history strong { margin-inline-end: .45em; }
-.desk-v1-agent-bar-history .desk-v1-agent-bar-place { color: var(--text-dim); border-top: 1px solid var(--border2); padding-top: .5em; }
-.desk-v1-agent-bar-history .desk-v1-agent-bar-place:first-child { border-top: 0; }
+.desk-v1-agent-bar [data-bar-about] { display: flex; align-items: center; gap: .4em; margin-top: .35em; color: var(--text-dim); }
+.desk-v1-agent-bar [data-bar-about][hidden] { display: none; }
 .desk-v1-agent-bar-status { margin-top: .35em; color: var(--text-dim); overflow-wrap: anywhere; }
 
 /* Viewport overlays and native dialogs keep their own focus and dismissal.

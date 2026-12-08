@@ -101,7 +101,6 @@ async function checkWidth(width, height) {
     const input = form.getByRole('textbox');
     const send = form.locator('[data-bar-send]');
     const status = row.getByRole('status');
-    const history = row.getByRole('region', { name: 'Conversation history', includeHidden: true });
     const nav = (route, params = {}) => page.evaluate(([key, args]) => window.deskV1Nav(key, args), [route, params]);
     const aboveBar = async (selector) => {
       const popup = page.locator(selector);
@@ -163,12 +162,7 @@ async function checkWidth(width, height) {
       if (route === 'campaign') await shot('campaign');
     }
 
-    await row.locator('[data-bar-face]').click();
-    await history.getByText('Now on: Desk', { exact: true }).waitFor();
-    await history.getByText('Now on: Studio', { exact: true }).waitFor();
-    await aboveBar('#desk-v1-body');
-    await latest.click();
-    await history.waitFor({ state: 'hidden' });
+    assert.equal(await row.getByRole('region', { name: 'Conversation history', includeHidden: true }).count(), 0);
 
     await row.getByRole('button', { name: 'Change Desk agent' }).click();
     await aboveBar('.desk-v1-agent-bar-picker [role=listbox]');
@@ -176,9 +170,6 @@ async function checkWidth(width, height) {
     await page.getByRole('option', { name: 'Dave' }).click();
     await latest.filter({ hasText: 'Dave’s earlier reply.' }).waitFor();
     assert.deepEqual(picks, [{ desk_agent: 'global:dave' }]);
-    await latest.click();
-    assert.equal(await history.getByText('Plan a post').count(), 0);
-    await latest.click();
 
     failure = { status: 502, error: 'The engine is unavailable.' };
     await type('Try again');
@@ -238,7 +229,7 @@ async function checkWidth(width, height) {
     const fontAfter = await input.evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
     assert.ok(Math.abs(fontAfter / fontBefore - 19 / 13) < 0.001);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: fixed shell row, popup clearance, B1 place and replies, picker, history, zoom, retry, refusal${width === 390 ? ', keyboard-height layout' : ''}.`);
+    console.log(`PASS ${width}px: fixed shell row, popup clearance, B1 place and replies, picker, zoom, retry, refusal${width === 390 ? ', keyboard-height layout' : ''}.`);
   } finally {
     await context.close();
   }

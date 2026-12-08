@@ -434,10 +434,15 @@ async function chrome(browser) {
   await openCampaign(m.page, 'camp-1');
   await settle(m.page, () => document.querySelectorAll('[data-chat-turn]').length > 0);
   (await hOverflow(m.page)) <= 1 ? ok('no sideways scroll docked at 390') : fail('overflow at 390: ' + await hOverflow(m.page));
-  const bar = await m.page.$eval('[data-chat-chrome]', (e) => { const r = e.getBoundingClientRect(); return { r: r.right, w: innerWidth, h: Math.min(...[...e.querySelectorAll('button')].map((b) => b.getBoundingClientRect().height)) }; });
+  const bar = await m.page.$eval('[data-chat-chrome]', (e) => {
+    const buttons = [...e.querySelectorAll('button')].filter((b) => b.getClientRects().length);
+    return { r: e.getBoundingClientRect().right, w: innerWidth, h: Math.min(...buttons.map((b) => b.getBoundingClientRect().height)) };
+  });
   (bar.r <= bar.w && bar.h >= 32) ? ok('the strip fits at 390 with 32px+ targets') : fail('strip at 390: ' + JSON.stringify(bar));
   await m.page.evaluate(() => { window.__chat = document.querySelector('[data-camp-chat]'); });
   await m.page.click('[data-chat-pop]');
+  await m.page.locator('.desk-v1-chat.is-popped [data-chat-chrome] .desk-v1-agent-button[aria-label="Ask Claydo"]').waitFor();
+  ok('the large view header offers the Desk Ask button');
   const mp = await popState(m.page);
   (mp.same && mp.popped && mp.open && mp.l >= 0 && mp.r <= mp.vw + 0.5 && mp.t >= 0 && mp.b <= mp.vh + 0.5 && (await hOverflow(m.page)) <= 1)
     ? ok(`at 390 the large view fills the screen (${Math.round(mp.w)}px) with no sideways scroll`) : fail('popped at 390: ' + JSON.stringify(mp));

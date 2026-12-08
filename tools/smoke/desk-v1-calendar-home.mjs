@@ -141,7 +141,7 @@ async function run(viewport) {
       assert.equal(await colour(`[data-home-tray-campaign="${id}"]`), expected);
     }
     const longChip = post('phone').locator('[data-chip-version]');
-    assert.equal(await longChip.getAttribute('title'), longTitle);
+    assert.equal(await longChip.getAttribute('title'), `${longTitle} · Mobile Test campaign`);
     const titleLines = await longChip.locator('.desk-v1-cal-chip-title').evaluate((el) => {
       const css = getComputedStyle(el);
       return { clamp: css.webkitLineClamp, lines: Math.round(el.clientHeight / parseFloat(css.lineHeight)),
@@ -152,7 +152,7 @@ async function run(viewport) {
     if (width === 1440) {
       assert.ok(titleLines.clipped, 'the long title is clipped in the default Desk window');
       await longChip.focus();
-      assert.equal(await longChip.evaluate((el) => getComputedStyle(el, '::after').content), JSON.stringify(longTitle));
+      assert.equal(await longChip.evaluate((el) => getComputedStyle(el, '::after').content), JSON.stringify(`${longTitle} · Mobile Test campaign`));
     }
     console.log(`PASS ${width} campaign colours agree across the rail, banner, card and tray; titles clamp to two lines`);
 
@@ -322,6 +322,9 @@ async function run(viewport) {
     if (width < 700) await calendar.locator('[data-home-filters]').click();
     await campaignSetup.click();
     await page.locator('.desk-v1-campaign').waitFor();
+    const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
+    await setupAsk.waitFor();
+    assert.ok((await setupAsk.getAttribute('aria-label')).startsWith('Ask '));
     assert.deepEqual(errors, []);
     console.log(`PASS ${width} card detail and reschedule, campaign banner, both composer entries, campaign setup, no page errors`);
   } finally {

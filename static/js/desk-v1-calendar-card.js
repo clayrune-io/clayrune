@@ -27,9 +27,14 @@
     const dashed = state === 'planned' ? ' desk-v1-cal-chip-dashed' : '';
     const videoGlyph = item.family.kind === 'video'
       ? '<span class="desk-v1-cal-chip-video" aria-hidden="true">▶</span> ' : '';
+    const ask = window.DeskV1AgentButton.html({
+      surface: 'piece', campaignId: item.family.campaignId, pieceId: item.family.id,
+      projectId: item.family.projectId || _fx().campaigns.find((c) => c.id === item.family.campaignId)?.projectId,
+      title: item.family.title, compact: true,
+    });
     return `
       <div class="desk-v1-cal-entry" data-cal-preview-version="${esc(item.version.id)}"${display.attributes || ''}><button type="button" class="desk-v1-cal-chip${dashed}" data-chip-version="${esc(item.version.id)}"
-          data-state="${esc(state)}" title="${esc(item.family.title)}">
+          data-state="${esc(state)}" title="${esc(display.detail || item.family.title)}">
         <span class="desk-v1-cal-chip-line1">
           <span class="desk-v1-cal-chip-time">${item.when ? esc(_fmtTime(item.when)) : 'Unscheduled'}</span>
           ${display.accountsHTML || stateHTML}
@@ -37,7 +42,7 @@
         <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>
         ${display.campaignHTML || ''}
         ${display.campaignHTML ? stateHTML : ''}
-      </button>${window.DeskV1CalendarPreview.button(item.family.title)}</div>`;
+      </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}</div>`;
   }
 
   function bindChips(el, repaint) {

@@ -870,7 +870,7 @@
     if (camp.state !== 'draft' && window.DeskV1Reapproval.changes(camp).length) {
       el.innerHTML = `
         <div class="desk-v1-map-launch">
-          <div class="desk-v1-map-launch-status desk-v1-map-launch-awaiting">⚠ Awaiting approval</div>
+          <div class="desk-v1-map-launch-status desk-v1-map-launch-awaiting">⚠ Awaiting approval ${window.DeskV1Reapproval.ask(camp.id)}</div>
           <div class="desk-v1-stub-inline">These changes since the last approval widen what this campaign can do. An authorized user needs to approve them again before they take effect.</div>
           ${window.DeskV1Reapproval.changesListHTML(camp)}
           <button type="button" class="desk-v1-map-launch-start" data-approve-bounds>Approve the new bounds</button>
