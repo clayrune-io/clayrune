@@ -316,6 +316,7 @@
     const body = document.getElementById('desk-v1-body');
     if (!_renderCrumb(entry) || !body) return;
     window.DeskV1AgentBar?.sync(_stack);
+    window.DeskV1PhoneBack?.sync();
 
     const routeDef = ROUTES[entry.route];
     const renderFn = routeDef && routeDef.render();
@@ -589,6 +590,7 @@
   // True while the Desk is inside a sub-page (a parent entry exists on the stack);
   // the mobile modal header's ← asks this (mobile.js mcModalHeaderBack, MC-977 G-4).
   window.deskV1CanGoBack = () => _stack.length > 1;
+  window.deskV1Depth = () => _stack.length;
   window.deskV1Render = deskV1Render;
   window.deskV1PatchParams = deskV1PatchParams;
   window.deskV1PopTo = deskV1PopTo;

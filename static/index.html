@@ -1578,6 +1578,8 @@ window.addEventListener('popstate', () => {
     closeModalById('__settings');                // category list → close settings
     return;
   }
+  // Inside the Desk, Back steps one Desk page (js/desk-v1-phone-back.js).
+  if (window.DeskV1PhoneBack?.popped()) return;
   // A global surface modal (Skills / MCP / Backlog / Scheduler / Hivemind /
   // Shared Rules / Processes) opened from the drawer → back closes it → dashboard.
   if (_mcSurfaceOpen) {

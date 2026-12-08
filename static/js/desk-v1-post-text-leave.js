@@ -23,7 +23,8 @@
       body: 'Discard goes back to the last saved text, including anything you typed since. To keep it, choose Keep editing, then Save.',
       cancelLabel: 'Keep editing',
       confirmLabel: 'Discard',
-      onDecline: () => { asking = false; if (!next) stay(); },
+      // Back already used up a history entry to ask this: put it back.
+      onDecline: () => { asking = false; if (!next) stay(); window.DeskV1PhoneBack?.sync(); },
       onConfirm: () => { asking = false; window.DeskV1PostTextEdit.discard(); proceed(); },
     });
     return true;
