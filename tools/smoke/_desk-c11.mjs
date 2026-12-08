@@ -21,10 +21,10 @@ const campaignRows = ['In their own words', 'Mobile Test campaign'].map((title, 
   id: 'c' + i, projectId: 'p' + i, state: 'active', plan: { title, accounts: ['a1'] },
 }));
 
-export async function eachViewport(run, { oneProject = false } = {}) {
+export async function eachViewport(run, { oneProject = false, setUp, themes = ['warm'] } = {}) {
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const width of [1440, 390]) {
+    for (const [width, tone] of [1440, 390].flatMap((width) => themes.map((tone) => [width, tone]))) {
       const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
         timezoneId: width === 390 ? 'Asia/Tokyo' : 'America/Los_Angeles',
@@ -37,14 +37,17 @@ export async function eachViewport(run, { oneProject = false } = {}) {
         const projects = structuredClone(oneProject ? projectRows.slice(0, 1) : projectRows);
         const accounts = structuredClone(accountRows);
         const campaigns = structuredClone(oneProject ? campaignRows.slice(0, 1) : campaignRows);
+        const intercept = setUp?.({ projects, accounts, pieces, campaigns });
         page.on('pageerror', (error) => errors.push(error.message));
         await page.clock.setFixedTime(new Date('2026-12-07T09:00-08:00'));
-        await page.addInitScript(() => localStorage.setItem('mc_tone', 'warm'));
+        await page.addInitScript((tone) => localStorage.setItem('mc_tone', tone), tone);
         await page.route('**/*', (route) => {
           const req = route.request();
           const path = new URL(req.url()).pathname;
           const method = req.method();
           const json = (body, status = 200) => route.fulfill({ json: body, status });
+          const handled = intercept?.({ path, method, req, json });
+          if (handled) return handled;
           if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
           if (files[path]) return route.fulfill({ contentType: files[path][0], body: files[path][1] });
           if (path === '/api/config') return json({ desk_v1_live: true, user_timezone: 'America/Los_Angeles' });
@@ -127,7 +130,7 @@ export async function eachViewport(run, { oneProject = false } = {}) {
           await editor.locator('[data-composer-campaign]').click();
           await editor.locator(`[data-composer-campaign-choice="${id}"]`).click();
         };
-        await run({ width, page, home, editor, pieces, writes, headerNew, dayNew, close, save, project, campaign, openDesk });
+        await run({ width, tone, page, home, editor, pieces, writes, headerNew, dayNew, close, save, project, campaign, openDesk });
         assert.deepEqual(errors, []);
         assert.equal(writes.some((w) => /approve|publish/.test(w.path)), false);
       } finally {

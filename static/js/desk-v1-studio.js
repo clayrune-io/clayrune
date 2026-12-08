@@ -1623,7 +1623,7 @@
     if (window.DeskV1StudioArticle && window.DeskV1StudioArticle.handles(params)) { _sc = null; window.DeskV1StudioArticle.render(el, params); return; }
     const item = params.itemId ? _itemById(params.itemId) : null;
     const kind = item ? item.kind : (params.kind === 'video' ? 'video' : 'image');
-    _sc = { el, kind, item, productId: _defaultProduct(), source: null, card: { id: 'studio-create', ui: {} }, needsLoad: !!item && kind === 'video' };
+    _sc = { el, kind, item, productId: params.projectId || _defaultProduct(), source: null, card: { id: 'studio-create', ui: {} }, needsLoad: !!item && kind === 'video' };
     if (_sc.productId !== params.projectId) window.deskV1PatchParams?.({ projectId: _sc.productId });
     // A new video starts as an unregistered draft so its storyboard has an owner;
     // it joins Recent only once it is changed (see _registerItem).

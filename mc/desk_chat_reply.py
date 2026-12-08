@@ -293,7 +293,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         data = {'reply': text, 'suggest': None}   # plain prose: an answer, nothing proposed
     reply = str(data.get('reply') or '').strip()[:MAX_REPLY]
     proposed = _text_edit.validate(data, post_title) if place is not None else None
-    if proposed is not None and post_title is not None:
+    if proposed is not None and proposed['field'] == 'text' and post_title is not None:
         reply = _text_edit.summary(post_title)
     suggested = None
     suggest_error = None

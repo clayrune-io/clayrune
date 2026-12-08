@@ -1,4 +1,5 @@
 // Shared When and Desk Home post chips, plus their existing detail sheet.
+import { cardLine } from './desk-v1-post-missing-card.js';
 (function () {
   const esc = (value) => window.esc(String(value ?? ''));
   const _fx = () => window.DeskV1Store.state();
@@ -42,6 +43,7 @@
         <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>
         ${display.campaignHTML || ''}
         ${display.campaignHTML ? stateHTML : ''}
+        ${display.campaignHTML ? cardLine(item.family, (item.versions || [item]).map(({ version, channel: account, when }) => ({ version, account, when }))) : ''}
       </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}${display.actionsHTML || ''}</div>`;
   }
 

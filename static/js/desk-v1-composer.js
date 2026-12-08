@@ -7,6 +7,7 @@ import { mountCampaign, releaseNote } from './desk-v1-composer-campaign.js';
 import { mountDate } from './desk-v1-composer-date.js';
 import { mountFrame } from './desk-v1-composer-frame.js';
 import { defaultProject, mountProject } from './desk-v1-composer-project.js';
+import { mountMissing } from './desk-v1-composer-missing.js';
 
 import { persist, submit } from './desk-v1-composer-save.js';
 
@@ -38,7 +39,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
       d = { id, fam, projectId: defaultProject(camp, fam, params.projectId),
         campaignId: fam ? fam.campaignId ?? null : camp?.id ?? null,
         text: fam?.body || '', saved: fam?.body || '', status: '',
-        day: params.day || '', hour: params.hour || '12:00', newDate: !!params.calendarHome && !fam,
+        day: params.day || '', hour: params.hour || (params.day ? '12:00' : ''), newDate: !!params.calendarHome && (!fam || !channels().versions(fam).some(window.DeskV1CalendarDates.versionWhen)),
         slot: params.slotId ? { id: params.slotId, campaignId: camp?.id, account: params.slotAccount,
           day: params.day, hour: params.hour, at: params.slotAt } : null,
         selected: new Set(selected) };
@@ -87,6 +88,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const root = current(d);
     if (!root) return;
     d.locked = locked(d);
+    const versions = channels().versions(d.fam);
+    if (d.fromCalendar && !d.newDate && !d.busy && !versions.some(window.DeskV1CalendarDates.versionWhen)) d.newDate = true;
     nameField(root, d);
     mounted.fields.forEach((paint) => paint());
     const status = root.querySelector('[data-composer-status]');
@@ -106,7 +109,6 @@ import { persist, submit } from './desk-v1-composer-save.js';
     root.querySelector('[data-composer-text]').readOnly = d.locked || !!d.reviewing;
     const lockedNote = root.querySelector('[data-composer-text-lock]');
     if (lockedNote) lockedNote.hidden = !d.locked;
-    const versions = channels().versions(d.fam);
     const reviewable = [...d.selected].some((id) => !versions.some((v) => v.channelId === id && channels().sent(v)));
     root.querySelector('[data-composer-review]').disabled = inactive || !reviewable || (!d.text.trim() && !d.fam?.assets?.length);
     const when = root.querySelector('[data-composer-when]');
@@ -115,6 +117,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const n = [...d.text].length;
     const count = root.querySelector('[data-composer-count]');
     const selected = accounts(d).filter((ch) => d.selected.has(ch.id));
+    const mediaHint = root.querySelector('[data-composer-media-hint]');
+    if (mediaHint) mediaHint.textContent = selected.some((ch) => window.DeskV1MediaFormats.postMedia(ch, []).missing) ? 'required' : 'optional';
     count.textContent = selected.map((ch) => ch.platform === 'x'
       ? 'X ' + n + '/280' + (n > 280 ? ' \u00b7 over limit' : '') : (ch.label || ch.identity || ch.id) + ': ' + n).join(' \u00b7 ');
     count.toggleAttribute('data-failed', n > 280 && selected.some((ch) => ch.platform === 'x'));
@@ -182,6 +186,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
       mountDate(root.querySelector('[data-composer-date]'), d, dirty),
     ];
     mounted = { root, d, fields };
+    fields.push(mountMissing(root, d, () => accounts(d), dirty));
     if (params.projectId !== d.projectId) scope();
     const input = root.querySelector('[data-composer-text]');
     input.oninput = () => {
@@ -198,7 +203,8 @@ import { persist, submit } from './desk-v1-composer-save.js';
     };
     update(d);
     window.DeskV1ComposerPreview.mount(root, d, () => accounts(d));
-    window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) });
+    fields.push(window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) }));
+    update(d);
     window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked);
     if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });
     else if (!d.fam) input.focus({ preventScroll: true });

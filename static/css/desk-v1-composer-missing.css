@@ -1,0 +1,23 @@
+.desk-v1-composer-missing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: .4em .65em;
+  border: 1px solid var(--border);
+  border-radius: .5em;
+  padding: .55em .7em;
+  margin-block-end: .8em;
+}
+.desk-v1-composer-missing[hidden] { display: none; }
+.desk-v1-composer-missing ul, .desk-v1-composer-missing li {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  gap: .35em .65em;
+}
+.desk-v1-composer-missing a { color: inherit; text-decoration: underline; }
+.desk-v1-cal-chip [data-post-missing-card] { display: block; overflow-wrap: anywhere; }
+[data-bar-post-guidance] { margin: 0; }

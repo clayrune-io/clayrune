@@ -1993,6 +1993,23 @@ campaign change and withdraw any approvals. **New campaign** in the rail opens c
 setup. The rail also links to **Studio**, **Connections**, **Engagement**, and
 the **Campaign table**.
 
+### Fill in a post
+
+Calendar and Unscheduled cards show a short **Missing** line, and the composer
+lists all missing fields. Click a field to jump to it. Choose the accounts and
+date yourself. Use **Ask to fill this** to open the Desk agent conversation with
+a draft message about the post, then press **Send**. Review and save text the
+agent writes, or use **Undo** to restore the previous text. **Use** on a time
+suggestion fills the time in **When** for you to save.
+
+In **Media**, choose **Ask for a picture** or **Ask for a video** when the
+selected accounts support that media. Send the draft message and use the
+suggested prompt, or enter your own description. Choose **Show price**, review
+Studio's quote, and confirm the render with your dashboard passcode. The slot
+shows progress and any failure. When the file is ready, **Open in Studio** opens
+it and **Undo** detaches it from this post. The file stays in Studio. Changing a
+post's media returns approved versions to **To review**.
+
 ### Desk pop-up windows
 
 Drag the title bar to move a window. Drag any edge or corner with a mouse to

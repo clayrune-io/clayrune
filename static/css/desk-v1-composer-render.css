@@ -1,0 +1,14 @@
+.desk-v1-composer-render [data-composer-render-asks],
+.desk-v1-composer-render [data-composer-render-result] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4em;
+  align-items: center;
+}
+.desk-v1-composer-render [data-composer-render-asks]:not(:empty),
+.desk-v1-composer-render [data-composer-render-result],
+.desk-v1-composer-render form:not([hidden]),
+.desk-v1-composer-render [data-composer-render-status]:not([hidden]) { margin-block: .45em; }
+.desk-v1-composer-render [data-composer-render-result] span { overflow-wrap: anywhere; }
+.desk-v1-composer-render textarea { display: block; width: 100%; margin-block: .25em; }
+.desk-v1-composer-render [data-failed] { color: var(--red-text); }
