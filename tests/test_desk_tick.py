@@ -46,6 +46,7 @@ from mc import desk_publish as _publish  # noqa: E402
 from mc import desk_tick as _tick  # noqa: E402
 from mc import secrets_store  # noqa: E402
 from mc.blueprints import desk_routes  # noqa: E402
+from tests.desk_approval_shown import shown  # noqa: E402
 from tests.desk_legacy_account import make_legacy  # noqa: E402
 
 PROJECTS = [{'id': 'alpha', 'name': 'Alpha'}]
@@ -363,12 +364,13 @@ def test_route_is_human_only_and_passcode_gated(world):
     piece, vid = version(world)
     url = f'/api/desk/pieces/{piece}/versions/{vid}/approve'
     world.caller['unattended'] = True
-    r = world.client.post(url, json={'passcode': '1234'})
+    sent = {'passcode': '1234', 'digest': shown(piece, vid)}
+    r = world.client.post(url, json=sent)
     assert r.status_code == 403 and 'needs a human' in r.get_json()['error']
     assert world.passcodes == [] and stored(piece, vid)['state'] == 'needs_review'
     assert world.wire.posts == []
     world.caller['unattended'] = False
-    r = world.client.post(url, json={'passcode': '1234'})
+    r = world.client.post(url, json=sent)
     assert r.status_code == 200, r.get_json()
     assert world.passcodes == ['1234']                              # retyped per call
     assert world.wire.posts == [('x', 'We shipped restore points.')]
@@ -379,7 +381,8 @@ def test_route_is_human_only_and_passcode_gated(world):
 def test_route_refusal_carries_the_problem_list(world):
     campaign(world, start=False)
     piece, vid = version(world)
-    r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve', json={})
+    r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
+                          json={'digest': shown(piece, vid)})
     assert r.status_code == 409
     assert any('not active' in p for p in r.get_json()['problems'])
     assert world.wire.posts == []
@@ -393,7 +396,7 @@ def test_route_refusal_names_a_campaign_awaiting_reapproval(world):
     piece, vid = version(world)
     edit_store(lambda s: s['campaigns'][CID]['plan']['cadence'].update(per_week=99))
     url = f'/api/desk/pieces/{piece}/versions/{vid}/approve'
-    r = world.client.post(url, json={})
+    r = world.client.post(url, json={'digest': shown(piece, vid)})
     body = r.get_json()
     assert r.status_code == 409
     assert body['code'] == 'campaign_awaiting_approval' and body['campaign_id'] == CID
@@ -402,7 +405,7 @@ def test_route_refusal_names_a_campaign_awaiting_reapproval(world):
     # a different refusal (campaign not started) has no code
     edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
     p2, v2 = version(world, piece='p2', vid='v2')
-    r2 = world.client.post(f'/api/desk/pieces/{p2}/versions/{v2}/approve', json={})
+    r2 = world.client.post(f'/api/desk/pieces/{p2}/versions/{v2}/approve', json={'digest': shown(p2, v2)})
     assert r2.status_code == 409 and 'code' not in r2.get_json()
 
 
@@ -421,7 +424,8 @@ def test_route_future_time_schedules_and_does_not_send(world):
     campaign(world)
     piece, vid = version(world)
     when = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
-    r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve', json={'scheduled_at': when})
+    r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
+                          json={'scheduled_at': when, 'digest': shown(piece, vid)})
     assert r.status_code == 200
     assert stored(piece, vid)['state'] == 'scheduled' and world.wire.posts == []
 
@@ -533,20 +537,29 @@ def _held(world, piece, vid, now=NOW, expect_in=''):
     return v
 
 
-def test_text_edited_behind_the_approval_is_held(world):
+def _back_in_review(world, piece, vid, expect_in):
+    out = _tick.run_once(NOW)
+    assert out['withdrawn'] == [vid] and out['held'] == [], out
+    v = stored(piece, vid)
+    assert v['state'] == 'needs_review' and v['approved'] is None
+    assert expect_in in v['failure']['reason'], v['failure']
+    assert world.wire.posts == []
+
+
+def test_text_edited_behind_the_approval_goes_back_to_review(world):
     campaign(world)
     piece, vid = version(world)
     _pieces.approve_version(piece, vid, scheduled_at=None)
     edit_store(lambda s: s['pieces'][piece]['versions'][0].update(body='something else entirely'))
-    _held(world, piece, vid, expect_in='text was changed')
+    _back_in_review(world, piece, vid, 'text was changed')
 
 
-def test_account_switched_behind_the_approval_is_held(world):
+def test_account_switched_behind_the_approval_goes_back_to_review(world):
     campaign(world, accounts=('ch-x', 'ch-blog'))
     piece, vid = version(world)
     _pieces.approve_version(piece, vid, scheduled_at=None)
     edit_store(lambda s: s['pieces'][piece]['versions'][0].update(account_id='ch-blog'))
-    _held(world, piece, vid, expect_in='account was changed')
+    _back_in_review(world, piece, vid, 'account was changed')
 
 
 def test_forged_or_missing_approval_stamp_is_held(world):
@@ -689,8 +702,8 @@ def test_crash_leaving_sending_completes_from_the_receipt(world):
     piece, vid = version(world)
     _pieces.approve_version(piece, vid, scheduled_at=None)
     # the publisher wrote its receipt, the process died before `submitted` was written
-    _publish.publish({'id': vid, 'platform': 'x', 'body': 'We shipped restore points.', 'campaign_id': CID},
-                     project_id='alpha')
+    _publish.publish({'id': vid, 'platform': 'x', 'body': 'We shipped restore points.', 'campaign_id': CID,
+                      'account_id': 'ch-x'}, project_id='alpha')
     _pieces.transition_version(piece, vid, to='sending', expect='approved')
     assert len(world.wire.posts) == 1
     out = _tick.run_once(NOW)

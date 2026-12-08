@@ -29,6 +29,7 @@ from mc import desk as _desk
 from mc import desk_assisted_instagram as ig
 from mc import desk_assisted_post as ap
 from mc import desk_pieces as _pieces
+from mc import desk_release_stamp as _stamps
 from mc.blueprints import desk_assisted_post_routes as routes
 from mc.blueprints import desk_routes
 
@@ -143,14 +144,15 @@ def env(tmp_path, monkeypatch):
 
 
 def _store(assets, *, platform='instagram', state='approved', body=BODY, approved_body=None, stamp=True):
-    ver = {'id': 'v1', 'account_id': 'acc-ig', 'state': state, 'body': body, 'revision': 0,
-           'approved': ({'at': 'now', 'by': 'human', 'account_id': 'acc-ig',
-                         'body_sha': _pieces._body_sha(approved_body if approved_body is not None else body)}
-                        if stamp else None)}
+    ver = {'id': 'v1', 'account_id': 'acc-ig', 'state': state, 'body': body, 'revision': 0, 'approved': None}
+    piece = {'id': 'p1', 'campaign_id': 'camp-ig', 'kind': 'post', 'body': '', 'assets': assets,
+             'versions': [ver]}
+    if stamp:       # what the approve route writes for this version
+        seen = {**ver, 'body': body if approved_body is None else approved_body}
+        ver['approved'] = _stamps.make_stamp(_stamps.shown_parts(piece, seen, fresh=True), by='human', at='now')
     s = _desk._read_store()
     s['accounts'] = {'acc-ig': {'id': 'acc-ig', 'platform': platform, 'browser_profile': 'main'}}
-    s['pieces'] = {'p1': {'id': 'p1', 'campaign_id': 'camp-ig', 'kind': 'post', 'body': '',
-                         'assets': assets, 'versions': [ver]}}
+    s['pieces'] = {'p1': piece}
     _desk._write_store(s)
 
 

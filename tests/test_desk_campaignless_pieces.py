@@ -13,6 +13,7 @@ from mc import (
 from mc.blueprints import desk_assisted_post_routes, desk_routes
 from mc.desk_piece_campaign import NO_CAMPAIGN_HANDOFF
 from mc.desk_release_stamp import NOT_APPROVED
+from tests.desk_approval_shown import shown
 
 
 NOW = datetime(2026, 12, 7, 18, tzinfo=timezone.utc)
@@ -176,13 +177,15 @@ def test_move_refuses_other_projects_and_versions_in_the_send_pipeline(client, r
 
 
 def test_approve_now_route_releases_a_campaignless_version(client, review):
-    reply = client.post(version_url(review, '/approve'), json={'scheduled_at': None})
+    reply = client.post(version_url(review, '/approve'),
+                        json={'scheduled_at': None, 'digest': shown(*review)})
     assert reply.status_code == 200, reply.get_json()
     assert reply.get_json()['versions'][0]['state'] == 'approved'
 
 
 def test_approve_schedule_route_schedules_a_campaignless_version(client, review):
-    reply = client.post(version_url(review, '/approve'), json={'scheduled_at': WHEN})
+    reply = client.post(version_url(review, '/approve'),
+                        json={'scheduled_at': WHEN, 'digest': shown(*review)})
     assert reply.status_code == 200, reply.get_json()
     assert reply.get_json()['versions'][0]['state'] == 'scheduled'
 
@@ -236,8 +239,7 @@ def test_assisted_post_route_refuses_unstamped_before_opening_the_pane(client, r
     from mc import desk_assisted_pane
     monkeypatch.setattr(desk_assisted_pane, 'pane_driver_for', lambda *_: pytest.fail('pane opened'))
     set_release_state(review, state='approved')
-    refuse(client.post(version_url(review, '/assisted-post'), json={}),
-           'this version carries no approval for this account')
+    refuse(client.post(version_url(review, '/assisted-post'), json={}))
 
 
 def test_dispatch_tool_refuses_a_piece_detached_during_a_campaign_chat_turn(client, review, monkeypatch):
