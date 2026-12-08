@@ -125,7 +125,7 @@ async function withDesk(width, height, body, { standalone = false } = {}) {
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
     await page.locator('[data-home-new-post=""]').waitFor();
-    const crumb = page.locator(`#desk-v1-crumb > ${askSelector}`);
+    const crumb = page.locator(`[data-modal-id="__desk"] > .modal-content > .modal-header > ${askSelector}`);
     await body({ page, phone, width, post, writes, errors, questions, reply, popup, chatInput, close, ask, nav, args, checkEdit, crumb });
     assert.deepEqual(errors, []);
   } finally {

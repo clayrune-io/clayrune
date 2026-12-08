@@ -15,6 +15,13 @@
 - The star on a message you sent saves it as a quick reply, for this project or everywhere.
 - Restart the server and reload the page after updating.
 
+## [2026-12-08] - One place to type to the Desk agent
+
+- A message you send now shows once. The box empties and the message appears in the conversation, marked **Sending…**, until the reply arrives. If the send fails, your text goes back into the box.
+- While the chat window is open, the bar at the bottom hides its text box and **Send**. Closing the window brings them back with what you had typed.
+- Each Desk screen now has one **Ask** button, in the Desk window's title bar. The second one in the page header and in the **Unscheduled** tray is gone. **Ask** on a post, row or notice stays.
+- Reload the page after updating.
+
 ## [2026-12-08] - A clock marks chats nobody typed
 
 - A chat started by a schedule, the steward, the night review or a workflow now has a ⏰ in front of its title. Hover it to read which. It shows in the project window's chat list, in a person's **Channel** list and in **View another project's chat beside this**.

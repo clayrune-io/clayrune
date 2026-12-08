@@ -61,7 +61,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousLine, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, lastLayout, reservedFor;
     let savedFocus;
     win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
@@ -277,6 +277,8 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       el('topic').textContent = about ? `About: ${about.title}` : '';
       el('about').hidden = !about;
       el('feedback').hidden = !notice;
+      // The pending message says "Sending…" itself; keep the status for screen readers only.
+      el('feedback').classList.toggle('is-in-thread', !!state?.pending);
       el('status').textContent = notice;
       el('retry').hidden = !state?.readError;
       el('change').disabled = picking;
@@ -285,13 +287,14 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
-      if (previousThread === state?.turns && previousLine === line) return;
+      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line) return;
       previousThread = state?.turns;
+      previousPending = state?.pending;
       previousLine = line;
       const fragment = document.createDocumentFragment();
       let lastPlace;
       let askedForAccounts = false;
-      for (const turn of state?.turns || []) {
+      for (const turn of [...(state?.turns || []), ...(state?.pending ? [state.pending] : [])]) {
         const place = JSON.stringify(turn.place);
         if (turn.place && place !== lastPlace) {
           const divider = document.createElement('p');
@@ -308,6 +311,12 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         appendFill(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
         else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
+        if (turn === state.pending) {
+          const mark = document.createElement('small');
+          mark.textContent = 'Sending…';
+          message.dataset.pending = '';
+          message.append(mark);
+        }
         fragment.append(message);
       }
       history.replaceChildren(fragment.childNodes.length ? fragment : line);

@@ -18,7 +18,6 @@ export function mountFrame(body, params, draft, campaign) {
         <button type="button" data-composer-crumb="home">${crumb}</button>${campaignCrumb}
         <span aria-hidden="true">›</span><strong id="desk-composer-heading" aria-current="page">${esc(heading)}</strong>
       </nav>
-      ${window.DeskV1AgentButton.html()}
       ${params.calendarHome ? '<button type="button" class="btn-secondary" data-composer-close aria-label="Close post">×</button>' : ''}
     </div>
     <div class="desk-v1-composer-content">

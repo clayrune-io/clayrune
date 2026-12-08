@@ -106,6 +106,15 @@
   font-size: .9em;
 }
 .desk-v1-agent-window-thread strong { margin-inline-end: .3em; }
+.desk-v1-agent-window-thread p[data-pending] small { display: block; color: var(--text-dim); }
+.desk-v1-agent-window-status.is-in-thread {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .desk-v1-agent-window-about, .desk-v1-agent-window-status { color: var(--text-dim); font-size: .9em; }
 .desk-v1-agent-window-about > span, .desk-v1-agent-window-status > span {
   overflow: hidden;
