@@ -153,8 +153,11 @@ character before the control can be pressed: the card, the confirm sheet, the
 review screen and video review (`desk-v1-literal-body.js`, live mode), and the
 project and all-projects Social drafts (`white-space: pre-wrap`). A formatted or
 platform-styled view may sit beside the literal text, never instead of it.
+On the review screen the post, the literal block and the attachments are one
+column, and the literal block is never narrower than the post.
 `tools/smoke/desk-v1-approval-literal.mjs` has one row per screen; a new approve
-control gets a row there.
+control gets a row there. It also fails a text box with no height, one too narrow
+to read, one inside a tiny scrolling box, and one that cannot be scrolled to.
 
 Every approve request names a digest (`approvalDigest` on each version, built by
 `mc/desk_release_stamp.shown_parts`): effective text, account, where that account

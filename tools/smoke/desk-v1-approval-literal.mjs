@@ -6,7 +6,7 @@
 //
 //   node desk-v1-approval-literal.mjs [part of a row or body name]
 import assert from 'node:assert/strict';
-import { desk, passcode } from './_desk-approval-harness.mjs';
+import { desk, drawn, passcode } from './_desk-approval-harness.mjs';
 
 const filler = Array.from({ length: 80 }, (_, i) => `Sentence ${i + 1} of a long post, with enough words to wrap.`)
   .map((line, i) => (i % 8 === 7 ? `${line}\n\n` : `${line}\n`)).join('');
@@ -20,27 +20,89 @@ const BODIES = {
 assert.equal(BODIES['3000 characters'].length, 3000);
 
 // '' when some element under `root` holds `text` where a person can read it, with
-// its lines and spaces; else what is wrong.
+// its lines and spaces, in a box big enough to read; else what is wrong.
 const reading = (page, root, text) => page.evaluate(([selector, wanted]) => {
   const holds = (el) => el.textContent.includes(wanted);
   const found = [...document.querySelectorAll(`${selector}, ${selector} *`)]
     .filter((el) => holds(el) && ![...el.children].some(holds));
   if (!found.length) return 'the text is not on the screen';
-  const readable = (el) => {
-    if (!el.checkVisibility() || !el.getClientRects().length) return false;
-    for (let node = el; node && node !== document.body; node = node.parentElement) {
-      const style = getComputedStyle(node);
-      if (/hidden|clip/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return false;
-    }
-    return true;
+  const above = (el) => {
+    const out = [];
+    for (let node = el.parentElement; node && node !== document.body; node = node.parentElement) out.push(node);
+    return out;
   };
-  if (!found.some(readable)) return 'the text is clipped or hidden';
-  const spaced = /\n| {2}/.test(wanted);
-  if (spaced && !found.some((el) => readable(el) && ['pre', 'pre-wrap', 'break-spaces'].includes(getComputedStyle(el).whiteSpace))) {
-    return 'its lines and spaces are collapsed';
-  }
-  return '';
+  const readable = (el) => el.checkVisibility() && el.getClientRects().length > 0
+    && ![el, ...above(el)].some((node) => /hidden|clip/.test(getComputedStyle(node).overflowY)
+      && node.scrollHeight > node.clientHeight + 1);
+  const shown = found.filter(readable);
+  if (!shown.length) return 'the text is clipped or hidden';
+  const spaced = /\n| {2}/.test(wanted)
+    ? shown.filter((el) => ['pre', 'pre-wrap', 'break-spaces'].includes(getComputedStyle(el).whiteSpace)) : shown;
+  if (!spaced.length) return 'its lines and spaces are collapsed';
+
+  const wide = Math.min(240, window.innerWidth * 0.6);
+  const px = Math.round;
+  // The part of `el` on screen once a person has scrolled to its top or its end.
+  // Only what scrolls up and down is scrolled: nobody can scroll a clipped box.
+  const seen = (el, edge) => {
+    for (const node of above(el)) {
+      if (!/auto|scroll/.test(getComputedStyle(node).overflowY)) continue;
+      node.scrollTop += el.getBoundingClientRect()[edge] - node.getBoundingClientRect()[edge];
+    }
+    if (![document.body, document.documentElement].some((n) => /hidden|clip/.test(getComputedStyle(n).overflowY))) {
+      window.scrollBy(0, el.getBoundingClientRect()[edge] - (edge === 'top' ? 0 : window.innerHeight));
+    }
+    const rect = el.getBoundingClientRect();
+    const part = { top: Math.max(rect.top, 0), bottom: Math.min(rect.bottom, window.innerHeight),
+      left: Math.max(rect.left, 0), right: Math.min(rect.right, window.innerWidth) };
+    for (const node of above(el)) {
+      const style = getComputedStyle(node);
+      if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+      const outer = node.getBoundingClientRect();
+      part.top = Math.max(part.top, outer.top + node.clientTop);
+      part.bottom = Math.min(part.bottom, outer.top + node.clientTop + node.clientHeight);
+      part.left = Math.max(part.left, outer.left + node.clientLeft);
+      part.right = Math.min(part.right, outer.left + node.clientLeft + node.clientWidth);
+    }
+    return { rect, part };
+  };
+  const tooSmall = (el) => {
+    const slit = [el, ...above(el)].find((node) => /auto|scroll/.test(getComputedStyle(node).overflowY)
+      && node.scrollHeight > node.clientHeight + 1 && node.clientHeight < 80);
+    const first = seen(el, 'top');
+    if (first.rect.height < 1) return 'its box has no height';
+    if (first.rect.width < wide - 0.5) return `its box is ${px(first.rect.width)}px wide, under ${px(wide)}px`;
+    if (slit) return `it sits in a scrolling box ${slit.clientHeight}px tall`;
+    if (first.part.right - first.part.left < first.rect.width - 1) return 'it is cut off at the side';
+    if (first.part.bottom - first.part.top < Math.min(first.rect.height, 80) - 1) return 'it cannot be brought on screen';
+    const last = seen(el, 'bottom');
+    if (last.part.bottom < last.rect.bottom - 1) return 'its end cannot be scrolled to';
+    return '';
+  };
+  const problems = spaced.map(tooSmall);
+  return problems.includes('') ? '' : problems[0];
 }, [root, text]);
+
+// The review screen's post, exact text and files are one column: none narrower
+// than the post, none on top of another, none off the screen.
+const column = (page) => page.evaluate(() => {
+  const main = document.querySelector('.desk-v1-review-main');
+  const rows = [...main.children].map((el) => ({ name: el.className, box: el.getBoundingClientRect() }));
+  const post = rows[0].box;
+  for (const [i, { name, box }] of rows.entries()) {
+    if (box.width < post.width - 1) return `${name} is ${Math.round(box.width)}px wide beside a ${Math.round(post.width)}px post`;
+    if (box.left < -0.5 || box.right > window.innerWidth + 0.5) return `${name} runs off the screen`;
+    if (i && box.top < rows[i - 1].box.bottom - 1) return `${name} overlaps ${rows[i - 1].name}`;
+  }
+  return main.scrollWidth > main.clientWidth + 1 ? 'something is wider than the column' : '';
+});
+
+// On the review screen it is the exact-text block that has to be readable: the
+// formatted post beside it does not count.
+async function exact(page, text) {
+  await shows(page, '[data-literal-body]', text);
+  assert.equal(await column(page), '');
+}
 
 async function shows(page, root, text) {
   assert.equal(await reading(page, root, text), '');
@@ -77,8 +139,8 @@ const filmDrawn = (page) => page.waitForFunction(() => {
 
 async function filmReview(page, fake, text) {
   const approve = await review(page, 'film-v');
-  await shows(page, '.desk-v1-review', text);
   await filmDrawn(page);
+  await exact(page, text);
   await approve.click();
   await approvedOnce(page, fake, text);
 }
@@ -123,7 +185,17 @@ const SURFACES = {
     setup: (body) => say('one', body),
     async run(page, fake, text) {
       const approve = await review(page, 'one-v');
-      await shows(page, '.desk-v1-review', text);
+      await exact(page, text);
+      await approve.click();
+      await approvedOnce(page, fake, text);
+    },
+  },
+  'Review screen with pictures': {
+    setup: (body) => (fake) => only(fake, 'one', (row) => { row.body = body; }),
+    async run(page, fake, text) {
+      const approve = await review(page, 'one-v');
+      await drawn(page, '.desk-v1-review .dc-am');
+      await exact(page, text);
       await approve.click();
       await approvedOnce(page, fake, text);
     },
@@ -132,8 +204,8 @@ const SURFACES = {
     setup: (body) => say('one', body),
     async run(page, fake, text) {
       await review(page, 'one-v');
+      await exact(page, text);
       await page.locator('[data-more-btn]').click();
-      await shows(page, '.desk-v1-review', text);
       await page.locator('[data-publish-now]').click();
       await approvedOnce(page, fake, text);
     },
@@ -149,7 +221,7 @@ const SURFACES = {
     }),
     async run(page, fake, text) {
       const approve = await review(page, 'film-v');
-      await shows(page, '.desk-v1-review', text);
+      await exact(page, text);
       await approve.click();
       await approvedOnce(page, fake, text);
     },
@@ -192,10 +264,31 @@ SURFACES['Review screen, text typed then approved'] = {
     const approve = await review(page, 'one-v');
     await page.locator('[data-mode-btn="edit"]').click();
     await page.locator('[data-edit-para="p0"]').fill(typed);
-    await shows(page, '[data-literal-body]', typed);
+    await exact(page, typed);
     await approve.click();
     await approvedOnce(page, fake, typed);
     assert.equal(fake.find('one').versions[0].body, typed);
+  },
+};
+
+// The check itself: a block squeezed out of sight must not pass it.
+SURFACES['Check refuses a squeezed block'] = {
+  bodies: ['angle-bracket link'],
+  setup: (body) => say('one', body),
+  async run(page, fake, text) {
+    await review(page, 'one-v');
+    for (const [css, why] of [
+      ['.dc-literal-text { height: 0; overflow: auto; }', /no height/],
+      ['.desk-v1-review-main .dc-literal { height: 0; overflow: auto; }', /scrolling box/],
+      ['.desk-v1-review-main .dc-literal { width: 114px; }', /px wide/],
+    ]) {
+      const style = await page.addStyleTag({ content: css });
+      const said = await reading(page, '[data-literal-body]', text);
+      console.log(`  refused: ${said}`);
+      assert.match(said, why);
+      await style.evaluate((node) => node.remove());
+    }
+    await exact(page, text);
   },
 };
 
