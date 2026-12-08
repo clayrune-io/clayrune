@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Phone Back closes a Desk confirm or More menu first
+
+- With a confirm (Delete post, Discard text) or a post's **More** menu open, the phone's Back now closes it as **Cancel**; the next Back steps one page.
+
 ## [2026-12-07] - Conversation memory dialog opens in the phone app
 
 - The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.
