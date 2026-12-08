@@ -73,8 +73,8 @@
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
         ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
         ${campaignChoice(null, state.excludedCampaigns, colors)}
-        <div class="dc-rail-heading"><strong>Accounts</strong></div>
-        ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('')}
+        <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
+        ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
         <nav class="dc-rail-links" aria-label="Desk">
           ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${label}</button>`).join('')}
         </nav>
@@ -144,6 +144,12 @@
       });
     }
     el.querySelectorAll('[data-home-route]').forEach((btn) => btn.onclick = () => window.deskV1Nav(btn.dataset.homeRoute));
+    el.querySelector('[data-home-connect]').onclick = () => {
+      window.DeskV1AddService.reset();
+      window.DeskV1ConnTiles.select('add');
+      window.deskV1Nav('connections');
+      el.querySelector('[data-conn-detail="add"]')?.scrollIntoView({ block: 'nearest' });
+    };
     el.querySelectorAll('[data-home-open-campaign]').forEach((btn) => {
       btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });

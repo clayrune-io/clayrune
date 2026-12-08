@@ -1935,6 +1935,8 @@ Select either count to open its oldest-first list. Undated reviews follow the
 dated posts. Choose **Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
+Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
+On a phone, the same button is under **Filters**.
 
 **Unscheduled** groups posts with no date by campaign, with a **No campaign**
 group for standalone posts. Select a post's title to open the composer. Each card shows which

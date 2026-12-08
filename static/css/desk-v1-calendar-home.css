@@ -52,6 +52,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   font-size: .9em;
 }
 .dc-rail-heading button { padding: .25em .3em; color: var(--accent-text, var(--text)); }
+.dc-accounts-empty { margin: .15em .2em; color: var(--text-dim); }
 .dc-account-choice, .dc-campaign-choice label {
   display: flex;
   gap: .45em;

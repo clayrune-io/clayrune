@@ -343,15 +343,45 @@ async function run(viewport) {
       assert.ok(await trayPost('undated-review').isVisible());
       console.log('PASS 1440 tray collapse and campaign colours survive reload');
     }
-    const campaignSetup = calendar.locator('[data-home-new-campaign]');
+    const connect = calendar.locator('.dc-rail-heading').filter({ hasText: 'Accounts' }).getByRole('button', { name: '+ Connect', exact: true });
     if (width < 700) await filters.click();
+    await connect.click();
+    const connections = page.locator('[data-connections]');
+    const addPanel = connections.getByRole('region', { name: 'Add service details' });
+    await addPanel.locator('[data-cfw-input]').waitFor();
+    assert.equal(await connections.locator('[data-conn-add-tile]').getAttribute('aria-pressed'), 'true');
+    await page.waitForFunction(() => {
+      const scroller = document.querySelector('[data-connections]');
+      const field = scroller?.querySelector('[data-cfw-input]');
+      if (!field) return false;
+      const content = scroller.getBoundingClientRect();
+      const input = field.getBoundingClientRect();
+      return input.top >= content.top && input.bottom <= content.bottom;
+    });
+    await page.locator('.desk-v1-back').click();
+    await calendar.waitFor();
+
+    const campaignSetup = calendar.locator('[data-home-new-campaign]');
+    if (width < 700 && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
     await campaignSetup.click();
     await page.locator('.desk-v1-campaign').waitFor();
     const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
     await setupAsk.waitFor();
     assert.ok((await setupAsk.getAttribute('aria-label')).startsWith('Ask '));
-    assert.deepEqual(errors, []);
     console.log(`PASS ${width} card detail and reschedule, campaign rail arrow, both composer entries, campaign setup, no page errors`);
+
+    workspace.accounts = [];
+    workspace.pieces = [];
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await deskLoaded(page);
+    await page.evaluate(() => window.sidebarNav('social'));
+    await calendar.waitFor();
+    if (width < 700) await filters.click();
+    assert.ok(await connect.isVisible());
+    assert.ok(await calendar.getByText('No accounts connected yet.', { exact: true }).isVisible());
+    assert.equal(await calendar.locator('[data-home-account]').count(), 0);
+    assert.deepEqual(errors, []);
+    console.log(`PASS ${width} + Connect lands on Add service with its first field visible and remains available with no accounts`);
   } finally {
     await context.close();
   }

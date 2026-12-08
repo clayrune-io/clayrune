@@ -6,6 +6,7 @@
 - **No campaign** posts appear on the calendar and in Unscheduled. Save them as drafts or submit them for review. Adding a campaign is required before scheduling for release or publishing.
 - **For** shows the post's project. It uses the campaign, Desk agent bar, or last-created post to choose a default. A saved post keeps its project.
 - Removed campaign banners from Calendar Home. The campaign ticks use the same colours as their posts, including under **Filters** on phones.
+- **+ Connect** beside **Accounts** on Calendar Home opens **Add service** in Desk Connections.
 
 ## [2026-12-07] - Desk post data supports an optional campaign (C10)
 

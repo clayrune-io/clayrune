@@ -75,7 +75,8 @@ the full post title on hover or keyboard focus.
 
 The desktop rail holds the calendar filters and links to Studio, Connections,
 Engagement and the Campaign table. On a phone, the calendar stays first, with a
-compact day strip and a **Filters** control. The agent bar sits below the
+compact day strip and a **Filters** control. **+ Connect** beside **Accounts**
+opens the existing **Add service** panel in Connections. The agent bar sits below the
 scrolling calendar body at both sizes.
 
 **Ask [name]** sits before the window controls. The same filled button appears
