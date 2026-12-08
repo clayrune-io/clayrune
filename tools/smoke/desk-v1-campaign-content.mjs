@@ -98,6 +98,8 @@ try {
     await page.waitForSelector('[data-what-row][data-family-id="article-test"]');
     await shot(page, 'what-restored', width);
     await row.locator('[data-more-btn]').click(); await page.click('[data-menu-delete-piece]');
+    // 11a: Delete post asks first on the campaign page too.
+    await page.click('.desk-v1-rules-confirm-overlay [data-confirm-accept]');
     await page.waitForFunction(() => !document.querySelector('[data-what-row][data-family-id="article-test"]'));
     await page.waitForFunction(() => (document.querySelector('#desk-v1-undo').title || '').includes('Deleted'));
     await page.click('#desk-v1-undo');
