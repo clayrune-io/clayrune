@@ -105,7 +105,7 @@ async function newCampaign(browser, { large, label }) {
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   // The real path: the same call Home's "New campaign" and the project card make.
   await page.evaluate(() => window.deskV1NewCampaignInProject('clayrune'));
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign [data-camp-chat]'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer] [data-camp-chat]'));
   const trail = [];
   const snap = async (step) => { const v = await value(page); trail.push([step, v]); return v; };
 
@@ -140,7 +140,7 @@ async function reentryProbe(browser) {
   const { ctx, page } = await newPage(browser, srv);
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await page.evaluate(() => window.deskV1NewCampaignInProject('clayrune'));
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign [data-camp-chat]'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer] [data-camp-chat]'));
   const sent = 'Probe message one';
   const recs = () => page.evaluate(() => (window.__deskChatReentry || []).map((r) => ({ how: r.how, inputType: r.inputType })));
   const send = async (reply) => {

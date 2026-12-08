@@ -1,6 +1,4 @@
-// Piece page, VERSIONS section with no destinations yet: one line and one link
-// into the Where board for this piece's campaign (or to Desk Home when the
-// piece has no campaign to put it on a channel in).
+// Link to the campaign's accounts from a piece without destinations.
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
 
@@ -17,7 +15,7 @@
 
   function bind(el, fam) {
     el.querySelector('[data-piece-put-on-channel]')?.addEventListener('click', () =>
-      window.deskV1GotoCampaignPanel('where', { campaignId: fam.campaignId, highlightFamilyId: fam.id }));
+      window.deskV1GotoCampaignPanel('where', { campaignId: fam.campaignId }));
     el.querySelector('[data-piece-choose-campaign]')?.addEventListener('click', () => window.deskV1Nav('home', {}));
   }
 

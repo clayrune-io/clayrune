@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C1 browser contract against a stateful fake of the existing piece routes.
 // Real markup, modules, events, workspace reload and both viewport widths.
+import { calendarHome, openCampaignComposer } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -81,13 +82,13 @@ async function boot(browser, width, live = true) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
   await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
-  await page.waitForSelector('[data-what-type="post"]');
+  await page.waitForSelector('[data-campaign-drawer]');
   return { ctx, page, fx, campaign, x, li, writes, errors, control };
 }
 const created = (s) => s.writes.filter((w) => w.method === 'POST' && w.path === '/api/desk/pieces');
 const saved = (page) => page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-composer-status]')?.textContent || ''));
 const what = async (page) => { await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' })); };
-const open = async (page) => { await page.click('[data-what-type="post"]'); await page.waitForSelector('[data-composer]'); };
+const open = openCampaignComposer;
 
 const browser = await chromium.launch({ headless: true });
 try {
@@ -171,8 +172,8 @@ try {
     assert(fam.versions.filter((v) => v.state !== 'archived').every((v) => v.state === 'needs_review'));
     assert.equal(fam.draft_status, 'in_review');
     assert(!s.writes.some((w) => /approve|publish/.test(w.path)), 'human gates never called');
-    await what(page);
-    await page.click(`[data-what-row][data-family-id="${id}"] [data-primary-action]`);
+    await calendarHome(page, { tray: true });
+    await page.locator('[data-home-tray-edit="' + id + '"]').click();
     await page.waitForSelector('[data-composer]');
     assert.equal(await page.inputValue('[data-composer-text]'), fam.body, 'post card opens saved copy');
     await page.reload();
@@ -180,8 +181,8 @@ try {
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
     await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
-    await what(page);
-    await page.click(`[data-what-row][data-family-id="${id}"] [data-primary-action]`);
+    await calendarHome(page, { tray: true });
+    await page.locator('[data-home-tray-edit="' + id + '"]').click();
     await page.waitForSelector('[data-composer]');
     assert.equal(await page.inputValue('[data-composer-text]'), fam.body, 'fresh workspace reopens same text');
     assert.deepEqual(s.errors, []);
@@ -213,7 +214,7 @@ try {
   await open(s.page);
   assert.equal(await s.page.locator('.desk-v1-composer-breadcrumb [aria-current="page"]').count(), 1);
   await s.page.click('[data-composer-crumb="campaign"]');
-  await s.page.waitForSelector('[data-what-type="post"]');
+  await s.page.waitForSelector('[data-campaign-drawer]');
   assert.equal(await s.page.locator('[data-composer]').count(), 0, 'campaign crumb leaves the composer');
   assert.equal(await crumbText(s.page), campaignCrumb, 'campaign crumb pops to the same campaign entry, Back reads as before');
   await open(s.page);
@@ -223,7 +224,7 @@ try {
   await s.page.evaluate(() => window.deskV1Nav('composer', { campaignId: 'camp-1', familyId: 'fam-post-crumb' }));
   await s.page.waitForSelector('[data-composer]');
   await s.page.click('[data-composer-crumb="campaign"]');
-  await s.page.waitForSelector('[data-what-type="post"], .desk-v1-campaign, [data-campaign-id]');
+  await s.page.waitForSelector('[data-campaign-drawer]');
   assert.equal(await s.page.locator('[data-composer]').count(), 0);
   assert.deepEqual(s.errors, []);
   console.log('PASS breadcrumb: campaign pops to the campaign page, Desk returns Home, deep link pushes the campaign');

@@ -118,19 +118,17 @@ try {
     for (const [s, inside] of box) assert.equal(inside, true, `${s} inside the Desk body at ${width}`);
     ok('focus rings are inside the border; textarea and Dave column stay inside the Desk body');
 
-    // 3. VERSIONS empty state -> Where with the piece marked.
+    // 3. VERSIONS empty state -> the campaign Channels section.
     const empty = page.locator('[data-piece-section="versions"] [data-piece-versions-empty]');
     assert.match(await empty.innerText(), /^No destinations yet\s+View campaign channels ›$/);
     await page.locator('[data-piece-put-on-channel]').click();
     await page.waitForSelector('[data-where]');
-    const mark = page.locator(`.desk-v1-where-highlight[data-where-message][data-family-id="${FAM}"]`);
-    assert.equal(await mark.count(), 1, 'the piece card is marked on Where');
-    assert.equal(await mark.evaluate((el) => el === document.activeElement), true, 'and focused');
-    await page.screenshot({ path: resolve(screensDir(root, 'docs/desk_v1/screens'), `piece_editor_where_highlight_${width}.png`) });
+    assert.equal(await page.locator('[data-stop="where"]').getAttribute('aria-expanded'), 'true');
+    await page.screenshot({ path: resolve(screensDir(root, 'docs/desk_v1/screens'), `piece_editor_campaign_channels_${width}.png`) });
     await page.evaluate(() => window.deskV1Back());
     await page.waitForSelector('.desk-v1-piece-title', { state: 'attached' });
     assert.equal(await page.locator('[data-piece-put-on-channel]').count(), 1);
-    ok('"View campaign channels" opens Where with this piece marked and focused; Back returns');
+    ok('"View campaign channels" opens the campaign Channels section; Back returns');
 
     assert.deepEqual(errors, []);
     await ctx.close();

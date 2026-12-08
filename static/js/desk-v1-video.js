@@ -525,7 +525,7 @@
     if (engineHost) window.DeskV1Engines.mountVideoRender(engineHost, { owner: { kind: 'piece', id: family.id }, sceneRoot: el.querySelector('.desk-v1-video-scenestrip') });
 
     const raiseBtn = el.querySelector('[data-raise-budget]');
-    if (raiseBtn) raiseBtn.onclick = () => window.deskV1GotoCampaignPanel('how', { campaignId: _st.campaignId });
+    if (raiseBtn) raiseBtn.onclick = () => window.deskV1GotoCampaignPanel('limits', { campaignId: _st.campaignId });
     const renderBtn = el.querySelector('[data-render-btn]');
     if (renderBtn) renderBtn.onclick = () => _startRender(family, detail);
 

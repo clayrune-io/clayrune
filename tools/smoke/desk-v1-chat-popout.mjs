@@ -119,7 +119,7 @@ const isPopped = (page, sel = '[data-camp-chat]') => page.$eval(sel, (e) => e.cl
 
 async function openCampaign(page) {
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
   await settle(page, () => !!document.querySelector('[data-camp-chat]'));
 }
@@ -150,10 +150,8 @@ async function sending(browser, srv) {
   await settle(page, () => !document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
   check((await boxValue(page)) === '', 'closing the pop-out leaves the box empty', 'after close: ' + JSON.stringify(await boxValue(page)));
   // a repaint of the box (a selection change repaints it) must not bring the sent text back
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('[data-what-row]'));
-  await page.click('[data-what-row]');
-  await settle(page, () => /About: /.test(document.querySelector('[data-scope-trigger]').textContent) && !!document.querySelector('[data-camp-chat]'));
+  await page.evaluate(() => window.deskV1Render());
+  await settle(page, () => !!document.querySelector('[data-camp-chat]'));
   check((await boxValue(page)) === '', 'after the box was repainted the box is still empty', 'after repaint: ' + JSON.stringify(await boxValue(page)));
 
   // 2. the reported case: pasted, multi-line, long

@@ -3,7 +3,7 @@
  * Desk v1 — a piece's media strip: play/view a thumbnail, remove one from the post
  * (Ron 2026-10-29: "no option to view the video by pressing the triangle", "no way to
  * remove them from the post"). static/js/desk-v1-piece-media.js, drawn on BOTH the
- * ③ What rows and the piece page's Media section.
+ * ③ Calendar Home and the composer's Media section.
  *
  * Live (desk_v1_live ON) against a fake server, so the requests are asserted too:
  *   1. Tiles    -> a video is a <video data-pv-still> with the ▶ overlay, every tile has
@@ -24,6 +24,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { openCalendarPiece } from './_desk-campaign-actions.mjs';
 import { loadFixtures, workspaceFromFixtures, installDemoFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 
@@ -128,18 +129,11 @@ const calls = (srv, method, re) => srv.log.filter((r) => r.method === method && 
 const shot = (page, name) => page.waitForTimeout(250).then(() => page.screenshot({ path: resolve(SHOTS, name) }));
 const ids = (page, root) => page.$$eval(`${root} [data-pmed-open]`, (els) => els.map((e) => e.dataset.pmedOpen));
 
-async function toWhat(page) {
-  await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector(`[data-what-row][data-family-id="${PIECE}"]`, { timeout: 8000 });
-}
 async function toPiece(page) {
-  await toWhat(page);
-  await page.click(`[data-family-id="${PIECE}"] [data-primary-action]`);
-  await page.waitForSelector('[data-composer]');
+  await openCalendarPiece(page, PIECE);
   await page.waitForSelector('[data-composer-media-assets]');
 }
 
-// surface = '[data-what-row][data-family-id=…]' (What) or '.desk-v1-piece' (piece page)
 async function exerciseSurface(page, srv, surface, tag) {
   const strip = `${surface} [data-pmed-fam="${PIECE}"]`;
   check((await ids(page, surface)).join() === 'a-img1,a-vid1,a-vid2,a-img2', `${tag} four tiles, in the post's order`);
@@ -172,15 +166,6 @@ async function exerciseSurface(page, srv, surface, tag) {
   ok(`${tag} a picture opens the app image viewer`);
   await page.keyboard.press('Escape');
   await settle(page, () => !document.querySelector('.image-viewer-overlay'));
-
-  // What card: the big preview opens its lead asset in the same viewer
-  if (tag === '[what]') {
-    await page.click(`${surface} [data-wc-open="a-img1"]`);
-    await page.waitForSelector('.image-viewer-overlay', { timeout: 4000 });
-    ok(`${tag} the card's preview opens its lead picture in the viewer`);
-    await page.keyboard.press('Escape');
-    await settle(page, () => !document.querySelector('.image-viewer-overlay'));
-  }
 
   // keyboard: Enter on the focused tile opens it
   await page.focus(`${strip} [data-pmed-open="a-vid2"]`);
@@ -227,18 +212,10 @@ async function refusalAndArchived(page, srv, surface, tag) {
 }
 
 async function live(browser) {
-  console.log('live: What rows');
+  console.log('live: composer from Calendar Home');
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv });
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0, null, { timeout: 8000 });
-  await toWhat(page);
-  const what = `[data-what-row][data-family-id="${PIECE}"]`;
-  await exerciseSurface(page, srv, what, '[what]');
-  await shot(page, 'what_1440.png');
-  await removeAndUndo(page, srv, what, '[what]');
-  await refusalAndArchived(page, srv, what, '[what]');
-
-  console.log('live: piece page');
   await toPiece(page);
   await exerciseSurface(page, srv, '[data-composer]', '[composer]');
   await shot(page, 'piece_1440.png');
@@ -276,11 +253,14 @@ async function demo(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, { live: false, srv });
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0, null, { timeout: 8000 });
-  await toWhat(page);
-  const before = await ids(page, `[data-what-row][data-family-id="${PIECE}"]`);
+  await page.evaluate((id) => {
+    window.DeskV1Store.state().families.find((item) => item.id === id).versions.forEach((version) => { version.state = 'drafting'; });
+  }, PIECE);
+  await toPiece(page);
+  const before = await ids(page, '[data-composer]');
   srv.log.length = 0;
-  await page.click(`[data-what-row][data-family-id="${PIECE}"] [data-pmed-remove="${before[0]}"]`);
-  const count = `[data-what-row][data-family-id="${PIECE}"] [data-pmed-open]`;
+  await page.click(`[data-composer] [data-pmed-remove="${before[0]}"]`);
+  const count = `[data-composer] [data-pmed-open]`;
   await settle(page, ([sel, n]) => document.querySelectorAll(sel).length === n - 1, [count, before.length]);
   await page.click('#desk-v1-undo');
   await settle(page, ([sel, n]) => document.querySelectorAll(sel).length === n, [count, before.length]);

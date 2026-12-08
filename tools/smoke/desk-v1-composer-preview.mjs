@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // C3 browser contract: real shared skins, typing, account tabs and mobile layout.
 // Real markup, modules, events, workspace reload and both viewport widths.
+import { openCampaignComposer } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -80,13 +81,13 @@ async function boot(browser, width, live = true) {
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
   await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
-  await page.waitForSelector('[data-what-type="post"]');
+  await page.waitForSelector('[data-campaign-drawer]');
   return { ctx, page, fx, campaign, x, li, writes, errors, control };
 }
 const created = (s) => s.writes.filter((w) => w.method === 'POST' && w.path === '/api/desk/pieces');
 const saved = (page) => page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-composer-status]')?.textContent || ''));
 const what = async (page) => { await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' })); };
-const open = async (page) => { await page.click('[data-what-type="post"]'); await page.waitForSelector('[data-composer]'); };
+const open = openCampaignComposer;
 
 const browser = await chromium.launch({ headless: true });
 try {

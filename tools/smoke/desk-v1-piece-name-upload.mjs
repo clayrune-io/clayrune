@@ -168,21 +168,30 @@ try {
     await page.waitForFunction((n) => window.DeskV1Store.state().families.find((f) => f.id === 'fam-30-testers').assets.length === n, assetCount);
     await page.evaluate(() => { window.__refuse = false; });
 
-    for (const panel of ['what', 'where']) {
-      await page.evaluate((panel) => window.deskV1GotoCampaignPanel(panel, { campaignId: 'camp-1' }), panel);
-      await page.waitForFunction(() => document.querySelector('.desk-v1-campaign')?.textContent.includes('Autumn launch update'));
-    }
     await page.evaluate(() => {
-      const camp = window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1');
+      const store = window.DeskV1Store.state();
+      const camp = store.campaigns.find((c) => c.id === 'camp-1');
+      const family = store.families.find((f) => f.id === 'fam-30-testers');
+      for (const version of family.versions) {
+        version.publishAt = null;
+        version.publishedAt = null;
+        delete store.calendarSchedule?.[version.id];
+        if (store.reviewDetail?.[version.id]) delete store.reviewDetail[version.id].whenISO;
+      }
       camp.when = camp.when || {};
       camp.when.slots = [{ id: 'rename-slot', at: new Date().toISOString(), origin: 'user', filled: { title: 'Old copied title', versionId: 'v-testers-li', channelId: 'ch-li-page' } }];
       window.deskV1Nav('calendar', { campaignId: 'camp-1' });
     });
-    await page.waitForSelector('[data-cal-view]');
-    assert(await page.evaluate(() => document.querySelector('.desk-v1-shell').textContent.includes('Autumn launch update')));
-    assert.equal(await page.locator('[data-slot-id="rename-slot"] .desk-v1-cal-slotchip-title').textContent(), 'Autumn launch update ⚠ held');
+    const calendar = page.locator('#desk-v1-body > .desk-v1-calendar-home');
+    await calendar.waitFor();
+    const card = calendar.locator('[data-home-post="fam-30-testers"]');
+    assert.match(await card.innerText(), /Autumn launch update/);
+    assert.equal(await calendar.locator('[data-home-slot="rename-slot"]').count(), 0);
+    const sheet = calendar.locator('[data-home-tray-sheet]');
+    if (await sheet.isVisible()) await sheet.click();
+    assert.match(await calendar.locator('[data-home-tray-post="fam-30-testers"]').innerText(), /Autumn launch update/);
     assert.deepEqual(errors.filter((e) => !/aborted|Failed to fetch|EventSource/i.test(e)), []);
-    console.log(`PASS ${width}: prompt, rename, live Undo/refusal, local upload/Undo/refusal, What/Where/calendar`);
+    console.log(`PASS ${width}: prompt, rename, live Undo/refusal, local upload/Undo/refusal, updated title on Calendar Home and Unscheduled`);
     await ctx.close();
   }
 } finally { await browser.close(); }

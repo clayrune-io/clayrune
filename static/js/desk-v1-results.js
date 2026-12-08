@@ -325,7 +325,9 @@
   // Draft seams desk-v1-campaign.js already uses. This file never branches
   // on retro internals.
   function _renderAll(el, camp) {
+    if (!el.isConnected || el.hidden) return;
     const goal = _goalOf(camp);
+    el.onGoalChange?.();
     el.innerHTML = `
       <div class="desk-v1-results">
         <div class="desk-v1-goal">
@@ -349,6 +351,7 @@
   function deskV1RenderResults(el, params) {
     const campaignId = (params || {}).campaignId;
     const camp = _campaign(campaignId);
+    el.onGoalChange = params?.onChange;
     if (!camp) {
       el.innerHTML = '<div class="desk-v1-stub"><div class="desk-v1-stub-body">Campaign not found.</div></div>';
       return;

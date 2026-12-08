@@ -486,7 +486,7 @@ async function runPosyDraftPersistence(browser) {
   // Navigate away (campaign) and back — the same route-unmount rebuild that
   // wiped the campaign-page box before the fix.
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   await navToReview(page, 'v-restore-blog');
   await page.waitForSelector('.desk-v1-review', { timeout: 8000 });
   const afterNav = await page.$eval('#desk-v1-review-posy-input', (ta) => ta.value).catch(() => '');

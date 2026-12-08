@@ -200,7 +200,7 @@ async function runLongHorizonTermRows(browser) {
       { index: 1, starts: '2026-07-01', ends: '2026-08-30', target: 15, current: 12 },
       { index: 2, starts: '2026-09-01', ends: '2026-10-20', target: 15, current: 11 },
     ];
-    window.deskV1RenderResults(document.querySelector('.desk-v1-camp-tabbody') || document.querySelector('#desk-v1-camp-tabbody'), { campaignId: 'camp-1' });
+    window.deskV1RenderResults(document.querySelector('[data-campaign-editor="goal"]'), { campaignId: 'camp-1' });
   });
   await page.waitForTimeout(30);
 

@@ -74,12 +74,12 @@ const PROJECTS = [{
 // below (PANEL_ALIAS_ROUTES); ITEM_ROUTES now covers only the routes that
 // still push a real stack entry.
 const ITEM_ROUTES = ['review', 'video'];
-const PANEL_ALIAS_ROUTES = ['calendar', 'results'];
+const PANEL_ALIAS_ROUTES = ['results'];
 // R2-3: the tab strip is now the six-stop map — 'results' lands on ① Goal
 // and 'calendar' lands on ④ When (desk-v1-shell.js's PANEL_ALIASES).
 // R2-3b: 'conversations' is no longer a campaign panel — it routes to
 // Engagement filtered to the campaign, checked separately below.
-const PANEL_ALIAS_STOP = { calendar: 'when', results: 'goal' };
+const PANEL_ALIAS_STOP = { results: 'goal' };
 const TONES = [
   // `deskV1Stored` is what /api/config reports for the retired `desk_v1` key.
   { name: 'default/dark', ls: {}, deskV1Stored: false },
@@ -182,12 +182,12 @@ async function runTone(browser, tone) {
     fail(`[${tone.name}] project page crumb wrong: title=${JSON.stringify(projTitle)}, back=${JSON.stringify(projBack)}`);
   }
   await page.click('.desk-v1-project-camp-card[data-campaign-id="camp-1"]');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   const campSlots = await page.$$eval(
-    '.desk-v1-camp-summary, .desk-v1-camp-tabstrip, .desk-v1-camp-tabbody, .desk-v1-camp-rightcol',
+    '[data-campaign-section]',
     els => els.length);
-  if (campSlots === 4) ok(`[${tone.name}] campaign renders all 4 skeleton slots (R2-7 retired the Add tray slot)`);
-  else fail(`[${tone.name}] expected 4 campaign slots, got ${campSlots}`);
+  if (campSlots === 8) ok(`[${tone.name}] campaign shows the 8 campaign drawer sections`);
+  else fail(`[${tone.name}] expected 8 campaign drawer sections, got ${campSlots}`);
   const campBack = await page.textContent('.desk-v1-back').catch(() => null);
   const campTitle = await page.textContent('.desk-v1-crumb-title');
   // IA1: campaign's real parent is now the project page (Back reads the
@@ -200,7 +200,7 @@ async function runTone(browser, tone) {
   // T2a (frame 12a): the name is not duplicated in the summary — it's
   // already the crumb title above — so resolve against the goal text
   // instead, which IS rendered there.
-  const summaryText = await page.textContent('#desk-v1-camp-summary');
+  const summaryText = await page.textContent('[data-campaign-preview="goal"]');
   if ((summaryText || '').includes('tester signups')) ok(`[${tone.name}] summary slot resolves the fixture campaign`);
   else fail(`[${tone.name}] summary slot did not resolve the campaign: ${JSON.stringify(summaryText)}`);
   const campToolsEmpty = await page.$eval('#desk-v1-crumb-tools', (el) => el.children.length === 0).catch(() => null);
@@ -291,7 +291,7 @@ async function runTone(browser, tone) {
     // 'calendar'/'results' land on a real stop button, "here" state.
     {
       const stop = PANEL_ALIAS_STOP[route];
-      const stopSelected = await page.$eval(`[data-stop="${stop}"]`, (el) => el.dataset.state === 'here').catch(() => false);
+      const stopSelected = await page.$eval(`[data-stop="${stop}"]`, (el) => el.getAttribute('aria-expanded') === 'true').catch(() => false);
       if (stopSelected) {
         ok(`[${tone.name}] alias "${route}" selects the "${stop}" stop`);
       } else {
@@ -319,10 +319,10 @@ async function runTone(browser, tone) {
   // on the campaign page offers a rules trigger. ─────────────────────────────
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
   await page.waitForTimeout(30);
-  const hasConvTab = await page.$('.desk-v1-campaign [data-stop="conversations"], .desk-v1-campaign [data-tab="conversations"]');
+  const hasConvTab = await page.$('[data-campaign-drawer] [data-stop="conversations"], [data-campaign-drawer] [data-tab="conversations"]');
   if (!hasConvTab) ok(`[${tone.name}] campaign page has no Conversations tab/stop`);
   else fail(`[${tone.name}] campaign page still has a Conversations tab/stop`);
-  const hasRulesTrigger = await page.$('.desk-v1-campaign [data-rules-edit], .desk-v1-campaign .desk-v1-camp-rule-chip');
+  const hasRulesTrigger = await page.$('[data-campaign-drawer] [data-rules-edit], [data-campaign-drawer] .desk-v1-camp-rule-chip');
   if (!hasRulesTrigger) ok(`[${tone.name}] campaign page has no rules popover trigger or rule chips`);
   else fail(`[${tone.name}] campaign page still has a rules trigger/chip`);
   await page.evaluate(() => window.deskV1Nav('conversations', { campaignId: 'camp-1' }));

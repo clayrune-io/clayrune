@@ -420,7 +420,7 @@ async function retro(browser) {
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate(() => window.deskV1Nav('results', { campaignId: 'camp-1' }));
   await settle(page, () => !!document.querySelector('[data-retro-section] .desk-v1-retro-goal'));
   const goal = await text(page, '.desk-v1-retro-goal');
@@ -467,7 +467,7 @@ async function retro(browser) {
   const second = await newPage(browser, { live: true, srv: srv2 });
   await settle(second.page, () => window.DeskV1Store.state().campaigns.length > 0);
   await second.page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await settle(second.page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(second.page, () => !!document.querySelector('[data-campaign-drawer]'));
   await second.page.evaluate(() => window.deskV1Nav('results', { campaignId: 'camp-1' }));
   await settle(second.page, () => !!document.querySelector('[data-finding-id="F-live-1"]'));
   srv2.next['POST /api/desk/findings/F-live-1/reject'] = 'this action needs a human';

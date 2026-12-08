@@ -200,8 +200,9 @@
   // Internal where/what IDs retain saved cursors and deep links.
   // When owns time only, for existing destination versions — so When never
   // has to handle a channel the campaign has not picked yet.
-  const MAP_STOPS = ['how', 'goal', 'where', 'what', 'when', 'launch'];
-  const MAP_STOP_WORDS = { goal: 'Goal', how: 'Brief', what: 'Posts', when: 'When', where: 'Channels', launch: 'Launch' };
+  const MAP_STOPS = ['how', 'goal', 'where', 'limits', 'launch'];
+  const MAP_STOP_WORDS = { goal: 'Goal', how: 'Brief', what: 'Plan suggestions', when: 'Plan suggestions',
+    where: 'Channels', limits: 'Limits', launch: 'Approval' };
 
   function stateLabel(state) {
     return ALL_STATES[state] || { glyph: '?', word: state ? String(state) : 'Unknown' };
@@ -1144,9 +1145,9 @@
   const _PLAN_BOUNDS = [
     { bound: 'accounts', step: 2, stop: 'where', label: 'accounts',
       missing: (p) => !(p.accounts && p.accounts.length) },
-    { bound: 'cadence', step: 2, stop: 'how', label: 'cadence',
+    { bound: 'cadence', step: 2, stop: 'limits', label: 'cadence',
       missing: (p) => !(p.cadence && p.cadence.per_week != null) },
-    { bound: 'end', step: 2, stop: 'how', label: 'end date',
+    { bound: 'end', step: 2, stop: 'limits', label: 'end date',
       missing: (p) => !(p.end && (p.end.date != null || p.end.post_cap != null)) },
   ];
 
@@ -1177,7 +1178,7 @@
     const term = plan.term;
     if (!term || !term.starts || !term.ends) return null; // no term set yet — not this ticket's gate
     const days = (new Date(term.ends).getTime() - new Date(term.starts).getTime()) / 86400000;
-    if (days > _MAX_TERM_DAYS) return { bound: 'term', stop: 'launch', label: 'term', detail: `${Math.round(days)} days (max ${_MAX_TERM_DAYS})` };
+    if (days > _MAX_TERM_DAYS) return { bound: 'term', stop: 'limits', label: 'term', detail: `${Math.round(days)} days (max ${_MAX_TERM_DAYS})` };
     return null;
   }
   function validatePlan(plan, project) {

@@ -357,6 +357,7 @@ def test_campaign_when_round_trips_slots_and_a_fill(env):
         {'id': 's1', 'at': '2026-10-05T14:00:00-07:00', 'origin': 'user',
          'filled': {'title': 'A post', 'platform': 'x', 'channelId': 'ch-x', 'versionId': v['id']}},
         {'id': 's2', 'at': '2026-10-06T09:00:00-07:00', 'origin': 'agent', 'state': 'suggested', 'because': ['f1']},
+        {'id': 's3', 'at': '2026-10-07T09:00:00-07:00', 'origin': 'user', 'channelId': 'ch-x'},
     ]}
     r = _when(client, when)
     assert r.status_code == 200, r.get_json()
@@ -376,6 +377,7 @@ def test_campaign_when_round_trips_slots_and_a_fill(env):
     {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'robot'}]},
     {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user', 'state': 'approved'}]},
     {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user', 'version': {}}]},
+    {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user', 'channelId': []}]},
     {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user'},
                {'id': 's', 'at': '2026-10-06T14:00:00Z', 'origin': 'user'}]},
     {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user', 'filled': {'versionId': 'ghost'}}]},
@@ -393,6 +395,9 @@ def test_a_slot_cannot_move_a_version_to_another_account(env):
     r = _when(client, {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'agent',
                                   'filled': {'versionId': v['id'], 'channelId': 'ch-li'}}]})
     assert r.status_code == 400 and 'move a message' in r.get_json()['error']
+    r = _when(client, {'slots': [{'id': 's', 'at': '2026-10-05T14:00:00Z', 'origin': 'user',
+                                  'channelId': 'ch-li', 'filled': {'versionId': v['id'], 'channelId': 'ch-x'}}]})
+    assert r.status_code == 400 and 'reserved for another account' in r.get_json()['error']
     got = client.get(f'/api/desk/pieces?campaign_id={CID}').get_json()[0]['versions']
     assert [x['channelId'] for x in got] == ['ch-x']
 

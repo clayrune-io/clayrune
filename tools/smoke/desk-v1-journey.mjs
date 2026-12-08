@@ -164,7 +164,7 @@ async function dragSteps(page, fromSel, toSel) {
   await page.mouse.move(fb.x + fb.width / 2 + 14, fb.y + fb.height / 2 + 14, { steps: 4 });
   const tb = await to.boundingBox();
   if (!tb) throw new Error(`drag target not visible: ${toSel}`);
-  const body = await page.locator('#desk-v1-camp-tabbody').boundingBox();
+  const body = await page.locator('[data-campaign-drawer] [data-campaign-editor]:not([hidden])').boundingBox();
   const top = Math.max(tb.y, body ? body.y : tb.y);
   const bottom = Math.min(tb.y + tb.height, body ? body.y + body.height : tb.y + tb.height);
   await page.mouse.move(tb.x + tb.width / 2, top + Math.min((bottom - top) / 2, 120), { steps: 10 });
@@ -181,11 +181,14 @@ const campOf = (page, id, fn) => page.evaluate(([cid, src]) => {
 
 // The campaign page's stepper is the only way between stops a user has.
 async function gotoStop(page, stop) {
-  // Toasts stack top-right over the stepper's last stops and (headless, no
-  // timers elapsed) swallow the click; a user waits them out.
-  await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
-  await page.click(`.desk-v1-map-stop[data-stop="${stop}"]`);
-  await page.waitForSelector(`.desk-v1-map-stop[data-stop="${stop}"][data-state="here"]`, { timeout: 8000 });
+  if (stop === 'what') {
+    await page.locator('[data-campaign-section="suggestions"]').scrollIntoViewIfNeeded();
+    return;
+  }
+  const edit = page.locator('[data-stop="' + stop + '"]');
+  if (await edit.getAttribute('aria-expanded') !== 'true') await edit.click();
+  await page.locator('[data-campaign-editor="' + stop + '"]').waitFor();
+
 }
 
 async function run(browser) {
@@ -213,11 +216,11 @@ async function run(browser) {
     window.DeskV1Fixtures.projects.find((p) => p.id === 'engulfing_scanner').roster = ['global:claydo', 'global:dave'];
   });
   await page.click('.desk-v1-project-newcamp-btn');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="how"][data-state="here"]', { timeout: 8000 });
-  const stops = await page.$$eval('.desk-v1-map-stop', (els) => els.map((e) => e.dataset.stop));
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
+  await page.waitForSelector('[data-stop="how"][aria-expanded="true"]', { timeout: 8000 });
+  const stops = await page.$$eval('[data-stop]', (els) => els.map((e) => e.dataset.stop));
   const bodyText = await page.evaluate(() => document.body.innerText);
-  JSON.stringify(stops) === JSON.stringify(['how', 'goal', 'where', 'what', 'when', 'launch']) && !/Setup\s+\d\s+of\s+3/.test(bodyText)
+  JSON.stringify(stops) === JSON.stringify(['how', 'goal', 'where', 'limits', 'launch']) && !/Setup\s+\d\s+of\s+3/.test(bodyText)
     ? ok(`new campaign: opens on ① Brief of ${stops.length} stops, no "Setup n of 3"`)
     : fail(`new campaign: wrong stepper ${JSON.stringify(stops)}`);
   const campA = await lastCampaignId(page);
@@ -249,8 +252,8 @@ async function run(browser) {
   await page.press('[data-how-strategy]', 'Tab');
 
   // ── left at ② Goal -> resume ─────────────────────────────────────────────
-  await page.click('[data-map-next]');
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="goal"][data-state="here"]', { timeout: 8000 });
+  await gotoStop(page, 'goal');
+  await page.waitForSelector('[data-stop="goal"][aria-expanded="true"]', { timeout: 8000 });
   await page.click('.desk-v1-back');
   await page.waitForSelector('.desk-v1-project', { timeout: 8000 });
   const cardWordSel = `.desk-v1-project-camp-card[data-campaign-id="${campA}"] .desk-v1-state-word`;
@@ -259,7 +262,7 @@ async function run(browser) {
     ? ok(`left at ② Goal: project card reads "${cardLabel}"`)
     : fail(`left-at-Goal card label wrong: ${JSON.stringify(cardLabel)}`);
   await page.click(`.desk-v1-project-camp-card[data-campaign-id="${campA}"]`);
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="goal"][data-state="here"]', { timeout: 8000 });
+  await page.waitForSelector('[data-stop="goal"][aria-expanded="true"]', { timeout: 8000 });
   ok('resume: back on ② Goal');
 
   // ── Goal: accept a long goal (R2-4) ──────────────────────────────────────
@@ -310,12 +313,10 @@ async function run(browser) {
     ? ok('What: no `Based on` chip yet (this project has no confirmed finding)')
     : fail(`What: ${noPlaybookChips} Based-on chip(s) with nothing confirmed`);
   await page.click('[data-suggested-accept-all]');
-  await page.waitForSelector('[data-what-row]', { timeout: 4000 });
-  const rows0 = await page.$$eval('[data-what-row]', (els) => els.length);
-  rows0 === 3 ? ok('What: Accept all -> 3 pieces') : fail(`What: expected 3 pieces after Accept all, got ${rows0}`);
-
-  // ── What: drop Video -> Create new -> Studio storyboard -> Render -> back ─
-  await drag(page, '[data-what-type="video"]', '[data-what-list]');
+  const suggestions = await page.evaluate((id) => window.DeskV1Store.state().families.filter((f) => f.campaignId === id).length, campA);
+  suggestions === 3 ? ok('Plan suggestions: Accept all saves three pieces') : fail('Expected three accepted pieces');
+  await page.click('[data-what-tray] summary');
+  await page.click('[data-what-type="video"]');
   await page.waitForSelector('[data-what-create][data-kind="video"]', { timeout: 4000 });
   const sources = await page.$$eval('[data-what-create] [data-what-source]', (els) => els.map((e) => e.dataset.whatSource));
   sources.join() === 'record,upload,online,create'
@@ -325,20 +326,22 @@ async function run(browser) {
   await page.waitForSelector('[data-storyboard]', { timeout: 6000 });
   const sbCrumb = await text(page, '.desk-v1-crumb-title');
   const strip = await text(page, '[data-returning-to]');
-  sbCrumb === 'Video1 · Storyboard' && /Returning to ›/.test(strip) && /Posts · Video1/.test(strip)
+  sbCrumb === 'Video1 · Storyboard' && /Engulfing scanner campaign · Video1/.test(strip)
     ? ok(`Create new -> storyboard: "${sbCrumb}", strip "${strip}"`)
     : fail(`storyboard header wrong: ${JSON.stringify([sbCrumb, strip])}`);
   await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
   await page.click('[data-sb-render]');
   await page.waitForSelector('[data-sb-rendering]', { timeout: 4000 });
   await page.click('.desk-v1-back');
-  await page.waitForSelector('[data-what-row]', { timeout: 6000 });
-  const vrow = page.locator('[data-what-row]', { hasText: 'Video1' }).first();
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 6000 });
+  await page.click('[data-campaign-only]');
+  const vrow = page.locator('[data-home-tray-post]', { hasText: 'Video1' }).first();
   const vtext = ((await vrow.textContent()) || '').replace(/\s+/g, ' ');
-  const vnow = await vrow.locator('[role="progressbar"]').getAttribute('aria-valuenow').catch(() => null);
-  /⟳ Rendering 40%/.test(vtext) && vnow === '40'
-    ? ok(`Render -> back to What: the row shows "⟳ Rendering 40%" (aria-valuenow=${vnow})`)
-    : fail(`Render -> What row wrong: ${vtext} / ${vnow}`);
+  const vnow = await vrow.locator('progress').getAttribute('value').catch(() => null);
+  /Rendering 40%/.test(vtext) && vnow === '40'
+    ? ok('Unscheduled shows the video render progress')
+    : fail(`Render progress in Unscheduled: ${vtext} / ${vnow}`);
+  await page.locator('[data-home-open-campaign="' + campA + '"]').click();
 
   // ── Where: drag a source up, then a message into its column (R2-10/R2-19) ─
   // Where owns channel placement; When only times what Where already placed.
@@ -353,44 +356,27 @@ async function run(browser) {
     ? ok(`Where: a source selected opened the ${srcChannel} column (Draft: no approval state)`)
     : fail(`Where: source selection did not open ${srcChannel} column`);
   // C5: individual placement belongs to the composer, not the overview.
-  await gotoStop(page, 'what');
-  await page.click('[data-what-type="post"]');
+  await page.click('[data-campaign-only]');
+  await page.locator('#desk-v1-body > .desk-v1-calendar-home .dc-new-post').click();
   await page.waitForSelector('[data-composer]');
-  await page.fill('[data-composer-text]', 'The campaign journey now makes its post in the composer.');
-  await page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-composer-status]')?.textContent || ''));
-  await page.click('.desk-v1-back');
-  await gotoStop(page, 'where');
-  const placed = await page.locator(`${colSel} [data-where-version]`).count();
-  placed >= 1 ? ok('Composer selections appear in the read-only overview') : fail('Composer selections missing from overview');
-  await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_where_1440.png') });
-
-  // ── Brief owns the term now (Presence retired); When only places time ────
-  await gotoStop(page, 'how');
-  await page.waitForSelector('[data-how-limit="end_date"]', { timeout: 8000 });
+  await page.fill('[data-composer-text]', 'The campaign journey starts posts from the calendar.');
+  await page.click('[data-composer-save]');
+  await page.waitForSelector('[data-composer-save][data-state="saved"]');
+  await page.click('[data-composer-close]');
+  await page.locator('[data-home-open-campaign="' + campA + '"]').click();
+  await gotoStop(page, 'limits');
   await page.fill('[data-how-limit="end_date"]', iso(new Date(Date.now() + 60 * DAY)));
   await page.$eval('[data-how-limit="end_date"]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
-
-  // ── When: drag an own slot ───────────────────────────────────────────────
-  await gotoStop(page, 'when');
-  await page.waitForSelector('.desk-v1-calendar', { timeout: 8000 });
-  const dayKeys = await page.$$eval('.desk-v1-cal-row-slots .desk-v1-cal-slotcell', (els) => els.map((e) => e.dataset.dayKey));
-  const cellSel = `.desk-v1-cal-row-slots .desk-v1-cal-slotcell[data-day-key="${dayKeys[4]}"]`;
-  await drag(page, '[data-slot-handle]', cellSel);
-  const ownChip = await page.$(`${cellSel} .desk-v1-cal-slotchip-user`);
-  const ownLabel = ownChip ? await ownChip.getAttribute('aria-label') : '';
-  const ownSlots = await campOf(page, campA, (c) => ((c.when && c.when.slots) || []).filter((s) => s.origin === 'user').length);
-  ownChip && /your own slot/.test(ownLabel) && ownSlots === 1
-    ? ok(`When: dragged an own slot onto ${dayKeys[4]} — "${ownLabel}"`)
-    : fail(`When: own slot drag did not create a user slot (chip=${!!ownChip}, slots=${ownSlots})`);
-  await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_when_1440.png') });
-
-  // ── Launch: Start -> the campaign is Active ──────────────────────────────
-  // No control on any stop writes `plan.cadence.per_week` (When's Cadence is
-  // read-only text, desk-v1-calendar.js _cadenceFieldText) yet validatePlan
-  // lists it as required, so the one bound the UI cannot set is set on the
-  // fixture here, as desk-v1-map.mjs / desk-v1-campaign.mjs do. Reported as a
-  // finding in the R2-13 report, not worked around in product code.
-  await campOf(page, campA, (c) => { c.plan.cadence.per_week = 2; });
+  await page.fill('[data-how-limit="per_week"]', '2');
+  await page.$eval('[data-how-limit="per_week"]', (el) => el.dispatchEvent(new Event('change', { bubbles: true })));
+  await page.click('[data-campaign-slot-new]');
+  await page.locator('[data-campaign-slot-form] button[type="submit"]').click();
+  await page.waitForSelector('[data-campaign-slot]');
+  const slots = await campOf(page, campA, (c) => c.when.slots);
+  slots.some((item) => item.origin === 'user') ? ok('Plan suggestions reserves an open slot') : fail('Slot not saved');
+  await page.click('[data-campaign-only]');
+  await page.waitForSelector('[data-home-slot]');
+  await page.locator('[data-home-open-campaign="' + campA + '"]').click();
   await gotoStop(page, 'launch');
   const needSentence = await page.evaluate(() => { const n = document.querySelector('[data-launch-need]'); return n && !n.hidden ? n.textContent.trim() : ''; });
   await page.waitForSelector('[data-map-start-btn]:not([disabled])', { timeout: 4000 }).catch(() => {});
@@ -531,7 +517,7 @@ async function run(browser) {
 
   // ── Delete a never-started Draft (Undo) ──────────────────────────────────
   await page.click('.desk-v1-project-newcamp-btn');
-  await page.waitForSelector('.desk-v1-map-stop[data-stop="how"]', { timeout: 8000 }); // ① Brief — never touched
+  await page.waitForSelector('[data-stop="how"]', { timeout: 8000 }); // ① Brief — never touched
   const campB = await lastCampaignId(page);
   await page.click('[data-camp-more-btn]');
   await page.waitForSelector('.desk-v1-camp-cardmenu', { timeout: 4000 });
@@ -540,6 +526,7 @@ async function run(browser) {
     ? ok('never-started Draft: More menu offers Delete draft (not Archive)')
     : fail(`never-started Draft: More menu wrong: ${JSON.stringify(menuText)}`);
   // R2-3b: no confirm sheet for a Draft — the Undo toast is the safety.
+  await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((toast) => toast.remove()));
   await page.click('.desk-v1-camp-cardmenu [data-menu-delete-draft]');
   // Ron 2026-10-02: no destructive popup; the header Undo names the delete.
   await page.waitForTimeout(100);

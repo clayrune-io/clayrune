@@ -7,6 +7,7 @@
   const tray = window.DeskV1CalendarHomeTray;
   const actions = window.DeskV1PostActions;
   const { html: postChip, bindChips } = window.DeskV1CalendarCard;
+  const slotChips = window.DeskV1CalendarSlotChip;
   const weekday = new Intl.DateTimeFormat(undefined, { weekday: 'short' });
   const fullDay = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   const fullDate = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -76,6 +77,7 @@
           ${navButton('archived', 'Archived', state.filter, attentionPosts.archived.length)}
         </nav>
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
+        ${state.previousCampaignTicks ? '<button type="button" data-home-restore-campaigns>Restore campaign filters</button>' : ''}
         ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
         ${campaignChoice(null, state.excludedCampaigns, colors)}
         <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
@@ -92,8 +94,8 @@
     const label = fullDay.format(day.date);
     return `<section class="dc-day" data-home-day="${key}" data-day-key="${key}" ${key === today ? 'data-today' : ''} aria-label="${esc(label)}">
       <strong class="dc-day-heading"><span class="dc-full-day">${esc(label)}</span><span class="dc-compact-day">${day.date.getDate()}</span>${key === today ? ' <span class="dc-today-word">· today</span>' : ''}</strong>
-      <div class="dc-day-posts">${entries.map((entry) => card(entry, colors)).join('')}</div>
-      <button type="button" data-home-new-post="${key}" aria-label="New post for ${esc(label)}">+ New post</button></section>`;
+      <div class="dc-day-posts">${entries.map((entry) => entry.slot ? slotChips.html(entry, colors) : card(entry, colors)).join('')}</div>
+      <button type="button" data-home-new-post="${key}" aria-label="New post for ${esc(label)}">+<span> New post</span></button></section>`;
   }
 
   function grid(days, model, state, today, colors) {
@@ -105,11 +107,16 @@
       if (!day) return '<span></span>';
       const key = dayKey(day.date);
       return `<button type="button" data-home-day-pick="${key}" data-day-key="${key}" aria-label="${esc(fullDay.format(day.date))}" aria-pressed="${key === state.selectedDay}" ${key === today ? 'aria-current="date"' : ''}>
-        <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) ? '<i aria-hidden="true"></i>' : ''}
+        <span>${esc(weekday.format(day.date))}</span><strong>${day.date.getDate()}</strong>${model.posts.has(key) || model.slots.has(key) ? '<i aria-hidden="true"></i>' : ''}
       </button>`;
     }).join('')}</div>`;
     return `${monthHeader}${strip}
-      <div class="dc-days">${cells.map((day) => day ? daySection(day, model.posts.get(dayKey(day.date)) || [], today, colors) : '<div class="dc-empty-day"></div>').join('')}</div>`;
+      <div class="dc-days">${cells.map((day) => {
+        if (!day) return '<div class="dc-empty-day"></div>';
+        const key = dayKey(day.date);
+        const entries = [...(model.posts.get(key) || []), ...(model.slots.get(key) || [])];
+        return daySection(day, entries.sort((a, b) => a.when - b.when), today, colors);
+      }).join('')}</div>`;
   }
 
   function attentionList(entries, colors) {
@@ -150,6 +157,12 @@
     el.querySelector('[data-home-filters]').onclick = () => {
       state.filtersOpen = !state.filtersOpen;
       focusAfter('[data-home-filters]');
+    };
+    const restore = el.querySelector('[data-home-restore-campaigns]');
+    if (restore) restore.onclick = () => {
+      state.excludedCampaigns = state.previousCampaignTicks;
+      delete state.previousCampaignTicks;
+      focusAfter('[data-home-filter="all"]');
     };
     for (const [kind, excluded] of [['campaign', state.excludedCampaigns], ['account', state.excludedAccounts]]) {
       el.querySelectorAll(`[data-home-${kind}]`).forEach((input) => input.onchange = () => {
@@ -205,19 +218,33 @@
       };
     });
     bindChips(el, repaint, openPost);
+    slotChips.bind(el, store(), state, repaint);
     const root = el.querySelector('.desk-v1-calendar-home');
+    window.DeskV1CalendarHomeDrag.bind(root, repaint);
     window.DeskV1CalendarPreview.bind(root);
     window.DeskV1CalendarChipActions.decorate(el, repaint);
     tray.bind(root, state, repaint, openPost);
     actions.bind(root, repaint);
   }
 
-  function render(el, params) {
-    const state = params.calendarHome ??= {
+  function stateFor(params) {
+    return params.calendarHome ??= {
       anchor: civilDate(todayKey()), selectedDay: todayKey(), view: 'week', filter: 'all',
       excludedAccounts: new Set(), excludedCampaigns: new Set(), filtersOpen: false,
       trayCollapsed: tray.collapsed(), traySheet: false,
     };
+  }
+
+  function onlyCampaign(params, campaignId) {
+    const state = stateFor(params);
+    state.previousCampaignTicks ??= new Set(state.excludedCampaigns);
+    state.excludedCampaigns = new Set(['', ...store().campaigns.map((item) => item.id)].filter((id) => id !== campaignId));
+    state.filter = 'all';
+    state.filtersOpen = true;
+  }
+
+  function render(el, params) {
+    const state = stateFor(params);
     function repaint() {
       if (!el.isConnected || (el.firstElementChild && !el.firstElementChild.matches('.desk-v1-calendar-home'))) return;
       window.DeskV1CalendarDetail.close();
@@ -228,6 +255,7 @@
       const workspace = store();
       const colors = campaignColors(workspace.campaigns);
       const model = select(workspace, dayKey(first), dayKey(last), state);
+      model.slots = slotChips.byDay(workspace, state);
       const attention = state.filter !== 'all';
       const view = attention ? 'list' : state.view;
       const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
@@ -254,4 +282,5 @@
     repaint();
   }
   window.deskV1RenderCalendarHome = render;
+  window.deskV1OnlyCampaignOnCalendar = onlyCampaign;
 })();
