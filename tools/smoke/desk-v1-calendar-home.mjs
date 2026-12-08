@@ -366,7 +366,11 @@ async function run(viewport) {
     const campaignSetup = calendar.locator('[data-home-new-campaign]');
     if (width < 700 && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
     await campaignSetup.click();
-    const labelId = await createFromSheet(page, { name: 'From the rail' });
+    // The sheet starts on the project the agent bar is on; with several
+    // projects and none chosen there, the person picks one.
+    assert.equal(await page.locator('[data-campaign-sheet] [data-cs-project]').inputValue(),
+      await page.evaluate(() => window.DeskV1AgentBar.projectId() || ''));
+    const labelId = await createFromSheet(page, { name: 'From the rail', project: workspace.projects[0].id });
     await calendar.waitFor();
     assert.equal(await page.locator('[data-campaign-drawer]').count(), 0);
     assert.ok(await calendar.locator(`[data-home-campaign="${labelId}"]`).isChecked());

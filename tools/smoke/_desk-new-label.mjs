@@ -8,7 +8,10 @@ export async function createFromSheet(page, { name = 'Smoke campaign', project }
   await sheet.locator('[data-cs-name]').fill(name);
   if (project) await sheet.locator('[data-cs-project]').selectOption(project);
   await sheet.locator('[data-cs-create]').click();
-  await sheet.waitFor({ state: 'detached', timeout: 8000 });
+  await sheet.waitFor({ state: 'detached', timeout: 8000 }).catch(async (error) => {
+    console.error(`The sheet is still open and says: "${await sheet.locator('[data-cs-error]').textContent()}"`);
+    throw error;
+  });
   return page.evaluate(() => window.DeskV1Store.state().campaigns.at(-1).id);
 }
 

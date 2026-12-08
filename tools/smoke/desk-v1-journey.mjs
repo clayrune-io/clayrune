@@ -328,7 +328,7 @@ async function run(browser) {
   await page.waitForSelector('[data-storyboard]', { timeout: 6000 });
   const sbCrumb = await text(page, '.desk-v1-crumb-title');
   const strip = await text(page, '[data-returning-to]');
-  sbCrumb === 'Video1 · Storyboard' && /Engulfing scanner campaign · Video1/.test(strip)
+  sbCrumb === 'Video1 · Storyboard' && /Scanner launch · Video1/.test(strip)
     ? ok(`Create new -> storyboard: "${sbCrumb}", strip "${strip}"`)
     : fail(`storyboard header wrong: ${JSON.stringify([sbCrumb, strip])}`);
   await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));
