@@ -70,7 +70,9 @@ try {
   assert.equal(await page.evaluate(() => window.__opens.at(-1)), 'open');
   await page.click('.desk-v1-back');
   await openCalendarPiece(page, 'fam-install-video');
-  await editor('existing campaign video card', false);
+  // The card opens the composer; the film is edited from there.
+  await page.click('[data-composer-storyboard]');
+  await editor('existing campaign video card / Open storyboard', false);
   await page.evaluate(() => {
     const fx = window.DeskV1Store.state();
     fx.channels.find(c => c.id === 'ch-li-page').health = 'ok';
