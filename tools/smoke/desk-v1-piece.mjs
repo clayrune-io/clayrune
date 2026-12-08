@@ -7,8 +7,8 @@
  * ＋ Add media, with Undo), header + Posy staying the SAME DOM node across
  * repaints, the publish time being the calendar's own value, Back reading
  * `‹ <campaign> · Posts`, What -> Review -> Back reading '‹ <piece title>',
- * and a video piece opening the Studio video editor (one editor), with the
- * piece's copy/media/versions one click away.
+ * and a video post opening the composer, whose storyboard control opens the one
+ * Studio video editor, with the piece's media and versions one click away.
  *
  * Real headless boot (real index.html + real static/js|css, no network),
  * same hermetic shape as desk-v1-review.mjs / desk-v1-video.mjs.
@@ -242,19 +242,23 @@ async function runBackLabels(browser) {
   await ctx.close();
 }
 
-// ── Video piece: one editor. A video card opens the Studio video editor (not
-// this page); the piece's copy/media/versions stay one click away; and the
-// piece page's own `Open video editor` returns to that editor. ──────────────
+// ── Video piece: one editor. A video card opens the composer (a video post is a
+// post), whose storyboard control opens the Studio video editor (not this
+// page); the piece's media stays one click away; and the piece page's own
+// `Open video editor` returns to that editor. ───────────────────────────────
 async function runVideoOpensStudioEditor(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser);
   await openCalendarPiece(page, 'fam-install-video');
+  await page.waitForSelector('[data-composer]', { timeout: 8000 });
+  if (await page.$('.desk-v1-piece, [data-storyboard]')) fail('video card: opened the piece page or the editor as well');
+  else ok('video card -> composer, not the piece page or the editor');
+  await page.click('[data-composer-storyboard]');
   await page.waitForSelector('[data-storyboard]', { timeout: 8000 });
-  if (await page.$('.desk-v1-piece')) fail('video card: opened the generic piece page as well');
-  else ok('video card -> Studio video editor (storyboard with scenes), not the piece page');
+  ok('composer -> Open storyboard: the Studio video editor');
   if (await page.$('[data-storyboard] .desk-v1-sb-scene')) ok('video card -> editor shows the scenes');
   else fail('video card -> editor shows no scenes');
   const edBack = (await page.textContent('.desk-v1-back').catch(() => '') || '').trim();
-  if (/Calendar|Desk/.test(edBack)) ok(`video editor: Back reads "${edBack}"`);
+  if (/Post/.test(edBack)) ok(`video editor: Back reads "${edBack}"`);
   else fail(`video editor: Back wrong: ${JSON.stringify(edBack)}`);
   const crumb = (await page.textContent('.desk-v1-crumb-title').catch(() => '') || '').trim();
   if (crumb === 'Install in two minutes · Storyboard') ok(`video editor: crumb names the piece ("${crumb}")`);
@@ -277,6 +281,9 @@ async function runVideoOpensStudioEditor(browser) {
   await page.locator('[data-storyboard]').waitFor();
   ok('editor can manage attached media and return');
   await page.click('.desk-v1-back');
+  await page.waitForSelector('[data-composer]', { timeout: 8000 });
+  ok('editor -> Back: returns to the composer');
+  await page.click('[data-composer-close]');
   await page.waitForSelector('#desk-v1-body > .desk-v1-calendar-home', { timeout: 8000 });
 
   // A piece page reached some other way pushes the editor.
@@ -319,5 +326,5 @@ try {
 
 console.log(exitCode
   ? `\n❌ FAIL — ${bad} Desk v1 piece check(s) regressed.`
-  : '\n✅ PASS — Desk v1 R2-7 piece page: card -> piece, Copy · Media · Versions, multi-asset + Add media, publish time via the calendar command, Back labels, video piece -> Studio video editor with Review and no details link all hold.');
+  : '\n✅ PASS — Desk v1 R2-7 piece page: card -> piece, Copy · Media · Versions, multi-asset + Add media, publish time via the calendar command, Back labels, video post -> composer -> Studio video editor with Review, and Back to the composer all hold.');
 process.exit(exitCode);
