@@ -8,7 +8,7 @@
   }
   function render(el, fam) {
     const versions = window.DeskV1ComposerChannels.versions(fam);
-    el.innerHTML = `<strong>When</strong><p class="desk-v1-composer-hint">Times use this device’s time zone. These are the same times shown in the campaign’s When calendar.</p>${versions.map((v) => {
+    el.innerHTML = `<strong>When</strong><p class="desk-v1-composer-hint">Times use this device’s time zone.</p>${versions.map((v) => {
       const ch = window.DeskV1Store.state().channels.find((c) => c.id === v.channelId);
       return `<label class="desk-v1-composer-time">${esc(ch?.label || ch?.identity || v.channelId)}
         <input type="datetime-local" data-composer-time="${esc(v.id)}" aria-label="When for ${esc(ch?.label || v.channelId)}" value="${localValue(window.deskV1CalendarVersionWhen(v))}" ${window.DeskV1ComposerChannels.sent(v) ? 'disabled' : ''}>

@@ -5,28 +5,27 @@
   const active = (v) => !['archived', 'skipped'].includes(v.state);
   const sent = (v) => ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed'].includes(v.state);
   const versions = (fam) => (fam?.versions || []).filter(active);
-  const accounts = (camp) => (window.DeskV1Store.state().channels || []).filter((c) => (camp.plan.accounts || []).includes(c.id));
+  const accounts = (camp) => (window.DeskV1Store.state().channels || []).filter((c) => (camp?.plan?.accounts || []).includes(c.id));
 
-  function html(camp, d) {
-    const all = accounts(camp);
-    return `<div class="desk-v1-composer-channels" role="group" aria-label="Post to">${all.map((ch) => {
+  function pickerHTML(all, d) {
+    return `<div class="desk-v1-composer-channels" role="group" aria-label="Accounts">${all.map((ch) => {
       const v = versions(d.fam).find((v) => v.channelId === ch.id);
-      const locked = !!d.fam?.archivedAt || (v && sent(v));
+      const locked = d.busy || d.mediaBusy || !!d.fam?.archivedAt || (v && sent(v));
       const name = ch.label || ch.identity || ch.platform;
       return `<button type="button" class="desk-v1-composer-account" data-composer-channel="${esc(ch.id)}" aria-pressed="${d.selected.has(ch.id)}" ${locked ? 'disabled' : ''}>
         <span class="desk-v1-composer-avatar" data-platform="${esc(ch.platform)}" aria-hidden="true">${esc(ch.platform === 'x' ? 'X' : String(ch.platform || name).slice(0, 2).toUpperCase())}</span>
         <span>${esc(name)}</span><span aria-hidden="true">${d.selected.has(ch.id) ? '✓' : '+'}</span></button>`;
-    }).join('')}</div>${all.length ? '' : '<p class="desk-v1-composer-hint">Choose this campaign’s accounts in Channels before sending a post to review.</p>'}`;
+    }).join('')}</div>${all.length ? '' : '<p class="desk-v1-composer-hint">Connect an account in Desk Connections to submit this post for review.</p>'}`;
   }
 
   // Called inside the composer's per-piece queue. Each successful version write
   // updates the local model immediately: a later refusal can be retried without
   // duplicating an earlier successful destination.
-  async function sync(camp, d) {
+  async function syncAccounts(available, d) {
     const fam = d.fam;
     const store = window.DeskV1Store;
     const base = '/api/desk/pieces/' + encodeURIComponent(fam.id) + '/versions';
-    for (const ch of accounts(camp)) {
+    for (const ch of available) {
       const v = versions(fam).find((v) => v.channelId === ch.id);
       if (d.selected.has(ch.id) && !v) {
         const ver = { id: 'cv-' + Date.now().toString(36) + Math.random().toString(36).slice(2), channelId: ch.id, state: 'drafting', revision: 0 };
@@ -57,5 +56,5 @@
       }
     }
   }
-  window.DeskV1ComposerChannels = { html, sync, accounts, versions, sent };
+  window.DeskV1ComposerChannels = { pickerHTML, sync: (camp, d) => syncAccounts(accounts(camp), d), syncAccounts, accounts, versions, sent };
 })();

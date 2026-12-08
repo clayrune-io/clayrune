@@ -141,3 +141,9 @@
     .pd-drag-active .dc-tray-panel { opacity: 1; }
   }
 }
+
+.dc-tray-edit {
+  border: 0; padding: 0; background: transparent; color: inherit; font: inherit;
+  font-weight: 700; text-align: start; cursor: pointer; overflow-wrap: anywhere;
+}
+.dc-tray-edit:hover, .dc-tray-edit:focus-visible { text-decoration: underline; }

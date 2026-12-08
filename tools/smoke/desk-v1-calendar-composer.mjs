@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
+import { day, eachViewport, root } from './_desk-c11.mjs';
+
+await eachViewport(async ({ width, page, home, editor, pieces, writes, headerNew, dayNew, close, save }) => {
+  await page.locator('[data-bar-project]').selectOption('p0');
+  await dayNew();
+  assert.equal(await editor.getByText('New post', { exact: true }).count(), 1);
+  assert.equal(await editor.locator('[data-composer-day]').inputValue(), day);
+  assert.match(await editor.locator('[data-composer-campaign]').textContent(), /No campaign/);
+  assert.equal(await page.getByRole('menuitem').count(), 0);
+  assert.equal(await home.locator('..').getAttribute('inert'), '');
+  const fields = await editor.locator('.desk-v1-composer-sheet').innerText();
+  assert.match(fields, /1\. Accounts[\s\S]+2\. Text[\s\S]+3\. Media[\s\S]+4\. Campaign[\s\S]+When/);
+  assert.match(await editor.locator('[data-composer-guidance]').textContent(), /Add a campaign before scheduling or publishing/);
+  await editor.locator('[data-composer-channel="a0"]').click();
+  await editor.locator('[data-composer-text]').fill('A post from the calendar.');
+  assert.equal(writes.length, 0, 'typing does not fix ownership before the first save');
+  const screen = await editor.boundingBox();
+  const footer = await editor.locator('[data-composer-review]').boundingBox();
+  assert(footer.y + footer.height <= (width === 390 ? 844 : 900), 'the primary action is visible');
+  assert.equal(await editor.evaluate((node) => node.scrollWidth > node.clientWidth), false);
+  if (width === 390) assert(screen.width >= 388, 'composer fills the phone within the Desk border');
+  await page.screenshot({ path: resolve(root, `docs/desk_v1/screens/calendar-composer-${width}.png`), animations: 'disabled' });
+  await save();
+  const dated = pieces[0];
+  assert.equal(dated.campaignId, null);
+  assert.equal(dated.projectId, 'p0');
+  assert.equal(dated.versions[0].publishAt, '2026-12-09T20:00:00.000Z');
+  await close();
+  const card = home.locator(`[data-home-day="${day}"] [data-home-post="${dated.id}"]`);
+  assert.equal(await card.locator('.dc-card-campaign').textContent(), 'No campaign');
+  if (width === 390) await home.locator(`[data-home-day-pick="${day}"]`).click();
+  await card.locator('[data-chip-version]').click();
+  assert.equal(await editor.locator('[data-composer-text]').inputValue(), dated.body);
+  await editor.locator('[data-composer-review]').click();
+  await page.waitForFunction(() => document.querySelector('[data-composer-status]')?.textContent === 'Submitted for review');
+  assert.equal(dated.versions[0].state, 'needs_review');
+  await close();
+
+  await headerNew();
+  assert.equal(await editor.locator('[data-composer-day]').inputValue(), '');
+  await editor.locator('[data-composer-text]').fill('A draft for Unscheduled.');
+  await save();
+  const undated = pieces[1];
+  assert.equal(undated.versions.length, 0);
+  await close();
+  if (width === 390) await home.locator('[data-home-tray-sheet]').click();
+  const trayPost = home.locator(`[data-home-tray-campaign=""] [data-home-tray-edit="${undated.id}"]`);
+  await trayPost.click();
+  assert.equal(await editor.locator('[data-composer-text]').inputValue(), undated.body);
+  await close();
+  if (width === 390) {
+    await home.locator('[data-home-tray-close]').click();
+    await home.locator('[data-home-filters]').click();
+  }
+  const filter = home.getByLabel('No campaign', { exact: true });
+  await filter.uncheck();
+  assert.equal(await card.count(), 0);
+  assert.equal(await trayPost.count(), 0);
+  await filter.check();
+  assert.equal(await card.count(), 1);
+  assert.equal(await trayPost.count(), 1);
+  console.log(`PASS C11 calendar ${width}: dates, draft and review, card/tray, No campaign filter, pinned actions`);
+});

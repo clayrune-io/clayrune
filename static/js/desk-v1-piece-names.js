@@ -7,11 +7,11 @@
   function prefix(kind) { const k = String(kind || 'piece').toLowerCase(); return k.charAt(0).toUpperCase() + k.slice(1); }
 
   // `<Kind><n>`, n one above the highest serial of `kind` among the campaign's pieces.
-  function next(families, campaignId, kind) {
+  function next(families, campaignId, kind, projectId) {
     const re = new RegExp('^' + prefix(kind) + '(\\d+)$', 'i');
     let top = 0;
     (families || []).forEach((f) => {
-      if (f.campaignId !== campaignId || f.kind !== kind) return;
+      if (f.campaignId !== campaignId || f.kind !== kind || (!campaignId && f.projectId !== projectId)) return;
       [f.title, f.defaultTitle].forEach((n) => { const m = re.exec(String(n || '').trim()); if (m) top = Math.max(top, Number(m[1])); });
     });
     return prefix(kind) + (top + 1);

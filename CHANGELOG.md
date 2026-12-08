@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Create Desk posts directly from Calendar Home (C11)
+
+- **New post** opens the composer over the calendar. Starting on a day fills its date. Pick connected accounts per post and use **Campaign** as an optional label.
+- **No campaign** posts appear on the calendar and in Unscheduled. Save them as drafts or submit them for review. Adding a campaign is required before scheduling for release or publishing.
+- **For** shows the post's project. It uses the campaign, Desk agent bar, or last-created post to choose a default. A saved post keeps its project.
+
 ## [2026-12-07] - Desk post data supports an optional campaign (C10)
 
 - The Desk API can save a post directly to a project. It can be dated and sent to review. Publishing it requires a campaign until the per-post review queue is available.

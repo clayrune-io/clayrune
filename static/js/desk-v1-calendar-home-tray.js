@@ -28,14 +28,16 @@
       ${image ? `<img class="dc-tray-thumb" src="${esc(image.src)}" alt="" draggable="false" loading="lazy">`
         : `<span class="dc-tray-thumb" aria-hidden="true">${kind}</span>`}
       <div class="dc-tray-copy">
-        <strong>${esc(family.title)}</strong>
+        ${family.kind === 'post'
+          ? `<button type="button" class="dc-tray-edit" data-home-tray-edit="${esc(family.id)}">${esc(family.title)}</button>`
+          : `<strong>${esc(family.title)}</strong>`}
         <span class="dc-tray-meta">${kind} · ${words[state]}</span>
         <span class="dc-tray-missing">Missing: ${missing.join(', ')}</span>
       </div>
       <div class="dc-tray-actions">
-        <button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>
-        ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign.id, pieceId: family.id,
-          projectId: campaign.projectId, title: family.title, compact: true })}
+        ${campaign ? `<button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>` : ''}
+        ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign?.id, pieceId: family.id,
+          projectId: family.projectId || campaign?.projectId, title: family.title, compact: true })}
       </div>
     </article>`;
   }
@@ -45,10 +47,11 @@
     const groups = new Map(workspace.campaigns
       .filter((campaign) => !state.excludedCampaigns.has(campaign.id))
       .map((campaign) => [campaign.id, { campaign, cards: [] }]));
+    if (!state.excludedCampaigns.has('')) groups.set(null, { campaign: null, cards: [] });
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));
     let count = 0;
     for (const family of workspace.families) {
-      const group = groups.get(family.campaignId);
+      const group = groups.get(family.campaignId ?? null);
       if (!group || family.archivedAt) continue;
       const active = versions(family);
       if (active.some(when)) continue;
@@ -68,8 +71,8 @@
         </header>
         <div class="dc-tray-groups" id="dc-tray-groups">
           ${[...groups.values()].filter((group) => group.cards.length).map(({ campaign, cards }) => `<section
-              class="dc-tray-group" data-home-tray-campaign="${esc(campaign.id)}" style="--dc-campaign:${colors.get(campaign.id)}">
-            <h3>${esc(campaign.plan?.title || 'Untitled campaign')}<span>${cards.length}</span></h3>${cards.join('')}</section>`).join('')
+              class="dc-tray-group" data-home-tray-campaign="${esc(campaign?.id)}" style="--dc-campaign:${colors.get(campaign?.id ?? null)}">
+            <h3>${esc(campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign'))}<span>${cards.length}</span></h3>${cards.join('')}</section>`).join('')
             || '<p class="dc-tray-empty">No unscheduled posts.</p>'}
         </div>
       </section>
@@ -80,7 +83,12 @@
     try { return localStorage.getItem(preference) === 'true'; } catch { return false; }
   }
 
-  function bind(root, state, repaint) {
+  function bind(root, state, repaint, openPost) {
+    root.querySelectorAll('[data-home-tray-edit]').forEach((button) => button.onclick = () => {
+      if (button.closest('.dc-tray-card').querySelector('[data-dragged="true"]')) return;
+      const family = window.DeskV1Store.state().families.find((item) => item.id === button.dataset.homeTrayEdit);
+      if (family) openPost(family);
+    });
     const placement = window.DeskV1CalendarPlacement;
     const toggle = '[data-home-tray-collapse]';
     const chip = '[data-home-tray-sheet]';

@@ -112,8 +112,9 @@ try {
     await picker.getByRole('menuitem', { name: "Ron's other campaign · Target project", exact: true }).click();
     const cross = await opened(page);
     fresh((await state(page)).pieces[cross.id], source, 'target', ['li']);
-    assert.equal(await page.locator('[data-composer-channel]').count(), 1);
-    assert.equal(await page.locator('[data-composer-channel][aria-pressed="true"]').count(), 1);
+    assert.equal(await page.locator('[data-composer-channel]').count(), 2);
+    assert.equal(await page.locator('[data-composer-channel="li"]').getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('[data-composer-channel="x"]').getAttribute('aria-pressed'), 'false');
     await page.click('#desk-v1-undo');
     await page.waitForFunction(async (id) => !(await (await fetch('/__state')).json()).pieces[id], cross.id);
     assert.equal((await state(page)).pieces.original.body, source.body, 'Undo only deletes copy');

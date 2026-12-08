@@ -16,7 +16,7 @@
   const palette = ['#aa5618', '#236f94', '#7753a3', '#28775f', '#a44e69', '#586f28'];
 
   function campaignColors(campaigns) {
-    const colors = new Map();
+    const colors = new Map([[null, '#80796d']]);
     const used = new Set();
     let extra = 0;
     // Assign across the whole workspace so changing filters or views keeps the colours.
@@ -73,7 +73,7 @@
 
     for (const family of workspace.families) {
       const campaign = campaigns.get(family.campaignId);
-      if (family.archivedAt || !campaign || excludedCampaigns.has(campaign.id)) continue;
+      if (family.archivedAt || (family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
       const byDay = new Map();
       const matches = { review: [], passed: [] };
       for (const version of window.DeskV1ComposerChannels.versions(family)) {

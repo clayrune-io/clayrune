@@ -13,17 +13,14 @@
     if (/[<>]/.test(f.title + f.description)) out.push('YouTube title and description cannot contain < or >');
     return out;
   }
-  function selected(camp, draft) {
-    return window.DeskV1ComposerChannels.accounts(camp).some((c) => c.platform === 'youtube' && draft.selected.has(c.id));
-  }
-  function update(root, camp, draft) {
+  function update(root, selectedAccounts, draft) {
     let hint = root.querySelector('[data-youtube-requirements]');
     if (!hint) {
       hint = document.createElement('p'); hint.className = 'desk-v1-composer-hint';
       hint.setAttribute('data-youtube-requirements', ''); hint.setAttribute('role', 'status');
       root.querySelector('[data-composer-count]').after(hint);
     }
-    const active = selected(camp, draft);
+    const active = selectedAccounts.some((account) => account.platform === 'youtube');
     hint.hidden = !active;
     const problems = active ? errors(draft.text, draft.fam?.assets) : [];
     hint.textContent = 'YouTube: attach exactly one video. First line = title (100 characters); remaining lines = description (5000). Assisted upload stops on Details; you finish settings and Publish/Save. Attaching uploads a private draft.' + (problems.length ? ' ' + problems.join('. ') + '.' : '');
@@ -31,5 +28,5 @@
     return problems;
   }
   const uploadProof = 'Re-enter your dashboard passcode to upload this approved video in your signed-in YouTube Studio pane. Uploading may save a private draft immediately. Clayrune fills title and description, then stops on Details. You finish audience and visibility and press Publish/Save yourself.';
-  window.DeskV1YouTubePost = { fields, errors, selected, update, uploadProof };
+  window.DeskV1YouTubePost = { fields, errors, update, uploadProof };
 })();

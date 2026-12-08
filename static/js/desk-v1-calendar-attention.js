@@ -59,7 +59,8 @@
     if (window.DeskV1CalendarDetail) window.DeskV1CalendarDetail.close();
     if (window.DeskV1CalendarPreview) window.DeskV1CalendarPreview.hide();
     // The When stop is a panel of the campaign route, so one push puts Back on When.
-    window.deskV1Nav('review', { campaignId: fam.campaignId, versionId });
+    if (fam.campaignId) window.deskV1Nav('review', { campaignId: fam.campaignId, versionId });
+    else window.DeskV1Composer.open(null, fam);
   }
 
   function html(families) {

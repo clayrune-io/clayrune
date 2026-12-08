@@ -173,10 +173,7 @@
       const campaign = campaigns.find((row) => row.id === post.campaignId);
       const away = editor?.id !== post.id || !editor.input.isConnected;
       const show = () => {
-        if (away) {
-          if (campaign) window.DeskV1Composer.open(campaign, post);
-          else window.deskV1Nav('piece', { familyId: post.id, projectId: post.projectId });
-        }
+        if (away) window.DeskV1Composer.open(campaign, post);
         if (apply(proposal, true)) {
           message.replaceChildren(speaker, ` ${turnText(state, turn)}`);
           editor.section.querySelector('[data-agent-text-note] button').focus({ preventScroll: true });
@@ -185,7 +182,7 @@
         }
       };
       // Ask first, so that a Discard still carries on to the proposal.
-      const next = { route: campaign ? 'composer' : 'piece', params: { familyId: post.id } };
+      const next = { route: 'composer', params: { familyId: post.id } };
       if (!away || !window.DeskV1PostTextLeave?.hold(next, show)) show();
     };
     message.append(' ', open);

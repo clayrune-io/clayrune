@@ -8,11 +8,11 @@
   const chains = new Map();
   const renders = new Map();
 
-  function mount(el, camp, d, hooks) {
+  function mount(el, d, hooks) {
     const root = el.querySelector('[data-composer]');
     const host = document.createElement('div');
     host.className = 'desk-v1-composer-media';
-    host.innerHTML = `<div class="desk-v1-cm-heading"><h2>Media</h2><button type="button" class="btn-secondary" data-composer-add-media>Add media</button></div>
+    host.innerHTML = `<div class="desk-v1-cm-heading"><h2>3. Media <small>optional</small></h2><button type="button" class="btn-secondary" data-composer-add-media>Add media</button></div>
       <p class="desk-v1-composer-hint">Drop or paste pictures and videos anywhere on this post.</p>
       <div class="desk-v1-cm-assets" data-composer-media-assets></div><p role="status" aria-live="polite" data-composer-media-status></p>
       <dialog class="desk-v1-cm-picker" data-composer-media-picker aria-labelledby="desk-v1-cm-title">
@@ -22,7 +22,7 @@
         <div role="tabpanel" id="cm-library-panel" aria-labelledby="cm-library-tab" data-cm-panel="library" hidden><label>Search the library<input type="search" data-cm-search></label><div class="desk-v1-cm-library" data-cm-library></div></div>
         </div>
       </dialog>`;
-    root.querySelector('.desk-v1-composer-sheet').appendChild(host);
+    root.querySelector('[data-composer-media-section]').appendChild(host);
     const add = host.querySelector('[data-composer-add-media]');
     const dialog = host.querySelector('dialog');
     window.DeskV1Window.attach('composer-media', dialog.firstElementChild, dialog);
@@ -30,7 +30,7 @@
     const library = host.querySelector('[data-cm-library]');
     const search = host.querySelector('[data-cm-search]');
     let items = [], read = 0;
-    const editable = () => !d.locked && !d.fam?.archivedAt && !(d.fam?.versions || []).some((v) => ['approved', 'scheduled'].includes(v.state) || window.DeskV1ComposerChannels.sent(v));
+    const editable = () => !!d.projectId && !d.locked && !d.fam?.archivedAt && !(d.fam?.versions || []).some((v) => ['approved', 'scheduled'].includes(v.state) || window.DeskV1ComposerChannels.sent(v));
     const message = (s, failed = false) => { d.mediaStatus = s; d.mediaFailed = failed; paint(); };
     const localPaint = () => {
       status.textContent = d.mediaStatus || ''; status.toggleAttribute('data-failed', !!d.mediaFailed);

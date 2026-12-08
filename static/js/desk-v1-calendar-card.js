@@ -45,11 +45,13 @@
       </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}</div>`;
   }
 
-  function bindChips(el, repaint) {
+  function bindChips(el, repaint, openPost) {
     el.querySelectorAll('[data-chip-version]').forEach((chip) => {
       const openDetail = () => {
         const found = _findFamilyVersion(chip.dataset.chipVersion);
-        if (found) window.DeskV1CalendarDetail.open(chip, found.family, found.version, repaint);
+        if (!found) return;
+        if (openPost && found.family.kind === 'post') openPost(found.family);
+        else window.DeskV1CalendarDetail.open(chip, found.family, found.version, repaint);
       };
       chip.onclick = () => {
         if (chip.classList.contains('desk-v1-cal-drag-suppress-click')) {

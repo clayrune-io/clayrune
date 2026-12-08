@@ -134,7 +134,8 @@ try {
     assert.deepEqual(s.campaign.plan.accounts, [x.id, li.id]);
     await page.click(`[data-composer-channel="${li.id}"]`); await saved(page);
     assert.equal(fam.versions.filter((v) => v.state !== 'archived').length, 2);
-    assert.equal(await page.locator('[data-composer-channel]').count(), 2, 'outside-bound accounts unavailable');
+    assert.equal(await page.locator('[data-composer-channel]').count(),
+      s.fx.channels.filter((channel) => channel.connected !== false).length, 'all workspace destinations are shown');
     await page.click('[data-composer-when]');
     const v = fam.versions.find((v) => v.channelId === x.id && v.state !== 'archived');
     await page.fill(`[data-composer-time="${v.id}"]`, '2026-11-02T10:15');
@@ -184,7 +185,7 @@ try {
     await page.waitForSelector('[data-composer]');
     assert.equal(await page.inputValue('[data-composer-text]'), fam.body, 'fresh workspace reopens same text');
     assert.deepEqual(s.errors, []);
-    console.log(`PASS composer C1 ${width}: empty/create/race, text retry, bounded ticks, schedule gate, Review, reload, layout`);
+    console.log(`PASS composer C1 ${width}: empty/create/race, text retry, account ticks, schedule gate, Review, reload, layout`);
     await s.ctx.close();
   }
   const s = await boot(browser, 1440);
