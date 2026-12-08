@@ -219,8 +219,9 @@ async function run(browser, width, tone) {
   await menu(trayCard('tray-skip'), 'skip');
   await trayCard('tray-skip').waitFor({ state: 'detached' });
   await deletePost(trayCard('tray-delete'), 'tray-delete');
+  // A video post is a post: its text and time are in the composer (unit 18).
   await activate(trayCard('video').locator('[data-home-tray-edit]'));
-  await page.locator('[data-video-editor-body]').waitFor();
+  await page.locator('[data-composer] [data-composer-storyboard]').waitFor();
   await back();
   await tray(false);
   if (phone) await activate(calendar.locator('[data-home-filters]'));
@@ -229,7 +230,7 @@ async function run(browser, width, tone) {
   if (phone) await activate(calendar.locator('[data-home-filters]'));
   await filter('all');
   await activate(datedCard('video').locator('[data-chip-version]'));
-  await page.locator('[data-video-editor-body]').waitFor();
+  await page.locator('[data-composer] [data-composer-storyboard]').waitFor();
   assert.deepEqual(errors, []);
   console.log(`PASS ${width} ${tone}: Week, Month, List, review, passed, Unscheduled, Archive/Skip/Restore, Delete/Cancel, campaignless copy and piece editors`);
   await page.close();

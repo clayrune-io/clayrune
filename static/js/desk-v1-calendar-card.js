@@ -52,7 +52,7 @@ import { cardLine } from './desk-v1-post-missing-card.js';
       const openDetail = () => {
         const found = _findFamilyVersion(chip.dataset.chipVersion);
         if (!found) return;
-        if (openPiece) openPiece(found.family);
+        if (openPiece) openPiece(found.family, undefined, found.version.id);
         else window.DeskV1CalendarDetail.open(chip, found.family, found.version, repaint);
       };
       chip.onclick = () => {

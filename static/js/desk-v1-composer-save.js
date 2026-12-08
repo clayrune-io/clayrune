@@ -2,6 +2,7 @@ import { accounts } from './desk-v1-composer-accounts.js';
 import { persistCampaign } from './desk-v1-composer-campaign.js';
 import { persistDate } from './desk-v1-composer-date.js';
 import { rememberProject } from './desk-v1-composer-project.js';
+import { saveOwn } from './desk-v1-composer-version-text.js';
 
 const store = () => window.DeskV1Store;
 const channels = () => window.DeskV1ComposerChannels;
@@ -50,7 +51,7 @@ export async function persist(d, explicit) {
   } else {
     await persistCampaign(d);
   }
-  if (d.text !== d.saved && (explicit || !postEdit.needsSave(d))) {
+  if (!d.own && d.text !== d.saved && (explicit || !postEdit.needsSave(d))) {
     const text = d.text, prev = d.fam.body;
     const result = check(await store().write({
       label: 'Saved post draft',
@@ -63,8 +64,12 @@ export async function persist(d, explicit) {
     d.returned = adoptSaved(d.fam, result);
     d.fam.body = d.saved;
   }
-  if (explicit) postEdit.saved(d);
+  if (explicit && !d.own) postEdit.saved(d);
   await channels().syncAccounts(accounts(d), d);
+  if (d.own) {
+    await saveOwn(d, explicit);
+    if (explicit) postEdit.saved(d);
+  }
   await persistDate(d);
   if (d.slot && explicit) {
     const campaign = store().state().campaigns.find((item) => item.id === d.slot.campaignId);

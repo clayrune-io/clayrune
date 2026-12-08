@@ -1,10 +1,11 @@
 import { missing, savedWhen } from './desk-v1-post-missing.js';
 import { ask, register } from './desk-v1-post-fill.js';
+import { firstEmpty, select, textFor } from './desk-v1-composer-version-text.js';
 
 const targets = {
   account: '[data-composer-channel]:not([disabled])',
   text: '[data-composer-text]', 'text limit': '[data-composer-text]',
-  media: '[data-composer-add-media]:not(:disabled), [data-render-kind]:not(:disabled)',
+  media: '[data-composer-add-media]:not(:disabled), [data-render-kind]:not(:disabled), [data-composer-storyboard]',
   date: '[data-composer-day]:not(:disabled)', time: '[data-composer-hour]:not(:disabled)',
 };
 const guidance = {
@@ -44,13 +45,16 @@ export function mountMissing(root, draft, accounts, paint) {
     return [...new Set((selected.length ? selected : [undefined]).flatMap((account) => {
       const version = versions.find((item) => item.channelId === account?.id);
       const when = savedWhen(version, version && dates.versionWhen(version));
-      return missing({ body: version?.body || draft.text, account, assets: draft.fam?.assets,
+      return missing({ body: textFor(draft, account?.id), account, assets: draft.fam?.assets,
         day: when.day || (draft.newDate && draft.day), hour: when.hour || (draft.newDate && draft.hour) });
     }))];
   };
   const name = () => window.DeskV1AgentBar.agentName(draft.fam?.projectId || draft.projectId) || 'the Desk agent';
-  const focus = (key) => field(root, key, window.DeskV1ComposerChannels.versions(draft.fam).find((version) =>
-    draft.selected.has(version.channelId) && !savedWhen(version, window.DeskV1CalendarDates.versionWhen(version)).hour)?.id);
+  const focus = (key) => {
+    if (key === 'text') select(root, draft, firstEmpty(draft, accounts().filter(({ id }) => draft.selected.has(id))));
+    return field(root, key, window.DeskV1ComposerChannels.versions(draft.fam).find((version) =>
+      draft.selected.has(version.channelId) && !savedWhen(version, window.DeskV1CalendarDates.versionWhen(version)).hour)?.id);
+  };
   const canAsk = (key) => !window.DeskV1Store.demo() && !!draft.projectId && !draft.fam?.archivedAt
     && ((key === 'time' && !draft.slot) || (key === 'media' && window.DeskV1ComposerRender.canAsk(root))
       || (!draft.locked && (key === 'text' || key === 'text limit')));

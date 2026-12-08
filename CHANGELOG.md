@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Write a video post's text; delete one day or all of them
+
+- A video post on the calendar now opens in the composer, where each account has its own text. A card that says text is missing opens on the empty field.
+- The film is shown there to watch. **Open storyboard** edits it in the Studio, and **Back** returns to the composer.
+- **Delete post** on a post that is on the calendar more than once asks: **Only this one**, or all of them. Published entries stay. **Undo** brings back what you removed, without its approval.
+- Reload the page after updating.
+
 ## [2026-12-08] - Quick replies above every chat box
 
 - A row of buttons sits above every chat box. Tap one to send its text. Hold it, or right-click it, to put the text in the box and edit it first. **+** holds the ones that do not fit.

@@ -63,7 +63,7 @@
     el.querySelector('[data-cal-edit-post]').onclick = () => {
       close();
       const campaign = window.DeskV1Store.state().campaigns.find((item) => item.id === fam.campaignId);
-      window.DeskV1PostActions.openPiece(fam, campaign);
+      window.DeskV1PostActions.openPiece(fam, campaign, { versionId: version.id });
     };
     const review = el.querySelector('[data-cal-open-review]');
     if (review) review.onclick = () => window.DeskV1CalendarAttention.openReview(version.id);

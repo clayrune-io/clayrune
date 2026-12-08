@@ -40,7 +40,7 @@
       accountsHTML: `<span class="dc-account-marks" role="group" aria-label="${esc(names)}" title="${esc(names)}">${accounts.map(mark).join('')}${extra}</span>`,
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
       detail: `${family.title} · ${title(campaign)}`,
-      attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}"`,
+      attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}" data-entry-versions="${esc((item.versions || []).map((row) => row.version.id).join(' '))}"`,
       actionsHTML: actions.button(family),
     });
   }
@@ -203,9 +203,9 @@
       focusAfter(`[data-home-day-pick="${state.selectedDay}"]`);
       if (state.view === 'week') el.querySelector(`[data-home-day="${state.selectedDay}"]`)?.scrollIntoView({ block: 'nearest' });
     });
-    const openPost = (family, day) => {
+    const openPost = (family, day, versionId) => {
       const campaign = store().campaigns.find((item) => item.id === family?.campaignId);
-      const options = { calendarHome: state, day };
+      const options = { calendarHome: state, day, versionId };
       if (family) actions.openPiece(family, campaign, options);
       else window.DeskV1Composer.open(campaign, null, options);
     };
@@ -215,7 +215,7 @@
     el.querySelectorAll('[data-home-open-piece]').forEach((btn) => {
       btn.onclick = () => {
         const family = store().families.find((item) => item.id === btn.dataset.homeOpenPiece);
-        if (family) openPost(family);
+        if (family) openPost(family, undefined, btn.closest('[data-rq-card]')?.dataset.rqCard);
       };
     });
     bindChips(el, repaint, openPost);
