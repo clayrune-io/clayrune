@@ -8,8 +8,10 @@ import { mountDate } from './desk-v1-composer-date.js';
 import { mountFrame } from './desk-v1-composer-frame.js';
 import { defaultProject, mountProject } from './desk-v1-composer-project.js';
 import { mountMissing } from './desk-v1-composer-missing.js';
-
+import { mountFilm } from './desk-v1-composer-film.js';
+import { requirement } from './desk-v1-composer-requirement.js';
 import { persist, submit } from './desk-v1-composer-save.js';
+import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-composer-version-text.js';
 
 (function () {
   const drafts = new Map();
@@ -18,10 +20,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
   const uid = () => 'fam-post-' + Date.now().toString(36) + Math.random().toString(36).slice(2);
   let mounted;
 
-  function open(camp, fam, { calendarHome, day, hour, slotId, slotAt, slotAccount, projectId } = {}) {
+  function open(camp, fam, { calendarHome, day, hour, slotId, slotAt, slotAccount, projectId, versionId } = {}) {
     window.deskV1Nav('composer', {
       campaignId: camp?.id ?? null, projectId: fam?.projectId || camp?.projectId || projectId,
-      familyId: fam?.id || uid(), calendarHome, day, hour, slotId, slotAt, slotAccount,
+      familyId: fam?.id || uid(), calendarHome, day, hour, slotId, slotAt, slotAccount, versionId,
     });
   }
   function draft(camp, params) {
@@ -58,11 +60,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
     return d;
   }
   function current(d) { return mounted?.d === d && mounted.root.isConnected ? mounted.root : null; }
+  const chosen = (d) => accounts(d).filter((ch) => d.selected.has(ch.id));
   // An approved or scheduled post stays editable: saving a change returns it to review.
-  const released = (d) => channels().versions(d.fam).some((v) => ['approved', 'scheduled'].includes(v.state));
-  function locked(d) {
-    return !!d.fam?.archivedAt || channels().versions(d.fam).some((v) => channels().sent(v));
-  }
+  const released = (d) => textScope(d).some((v) => ['approved', 'scheduled'].includes(v.state));
+  const locked = (d) => !!d.fam?.archivedAt || textScope(d).some((v) => channels().sent(v));
   function nameField(root, d) {
     const host = root.querySelector('[data-composer-name]');
     if (!d.fam || host.dataset.familyId === d.id) return;
@@ -74,23 +75,10 @@ import { persist, submit } from './desk-v1-composer-save.js';
     host.dataset.familyId = d.id;
     paint();
   }
-  function requirement(d) {
-    if (!d.projectId) return 'Choose a project to save or submit this post.';
-    if (d.slot && (d.slot.campaignId !== d.campaignId || d.slot.day !== d.day || d.slot.hour !== d.hour)) {
-      return 'Use the reserved campaign, date and time to fill this slot.';
-    }
-    if (d.slot?.account && !accounts(d).some((ch) => ch.id === d.slot.account && d.selected.has(ch.id))) {
-      return 'Select the reserved account to fill this slot.';
-    }
-    if (d.newDate && d.day) {
-      if (!d.hour) return 'Choose a time for this date.';
-      if (!d.selected.size) return 'Choose an account to keep this date, or clear the date to save it in Unscheduled.';
-    }
-    return '';
-  }
   function update(d) {
     const root = current(d);
     if (!root) return;
+    follow(d, chosen(d));
     d.locked = locked(d);
     const versions = channels().versions(d.fam);
     if (d.fromCalendar && !d.newDate && !d.busy && !versions.some(window.DeskV1CalendarDates.versionWhen)) d.newDate = true;
@@ -110,7 +98,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const label = d.busy && !d.reviewing ? 'Saving\u2026' : ack === 'saved' ? 'Saved \u2713' : ack === 'failed' ? 'Not saved' : 'Save draft';
     if (saveBtn.textContent !== label) saveBtn.textContent = label;
     saveBtn.dataset.state = d.busy && !d.reviewing ? 'saving' : ack || '';
-    root.querySelector('[data-composer-text]').readOnly = d.locked || !!d.reviewing;
+    root.querySelector('[data-composer-text]').readOnly = d.locked || !!d.reviewing || (!!d.own && !d.own.channel);
     root.querySelector('[data-composer-reuse]').disabled = d.locked || !!d.busy || !!d.mediaBusy;
     const lockedNote = root.querySelector('[data-composer-text-lock]');
     if (lockedNote) lockedNote.hidden = !d.locked;
@@ -120,21 +108,23 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const when = root.querySelector('[data-composer-when]');
     when.hidden = d.newDate;
     when.disabled = d.busy || !versions.length || !!d.fam?.archivedAt;
-    const n = [...d.text].length;
+    const size = (ch) => [...textFor(d, ch.id)].length;
     const count = root.querySelector('[data-composer-count]');
-    const selected = accounts(d).filter((ch) => d.selected.has(ch.id));
+    const selected = chosen(d);
     const mediaHint = root.querySelector('[data-composer-media-hint]');
     if (mediaHint) mediaHint.textContent = selected.some((ch) => window.DeskV1MediaFormats.postMedia(ch, []).missing) ? 'required' : 'optional';
     count.textContent = selected.map((ch) => ch.platform === 'x'
-      ? 'X ' + n + '/280' + (n > 280 ? ' \u00b7 over limit' : '') : (ch.label || ch.identity || ch.id) + ': ' + n).join(' \u00b7 ');
-    count.toggleAttribute('data-failed', n > 280 && selected.some((ch) => ch.platform === 'x'));
-    if (window.DeskV1YouTubePost.update(root, selected, d).length) root.querySelector('[data-composer-review]').disabled = true;
+      ? 'X ' + size(ch) + '/280' + (size(ch) > 280 ? ' \u00b7 over limit' : '') : (ch.label || ch.identity || ch.id) + ': ' + size(ch)).join(' \u00b7 ');
+    count.toggleAttribute('data-failed', selected.some((ch) => ch.platform === 'x' && size(ch) > 280));
+    const tube = selected.find((ch) => ch.platform === 'youtube');
+    const described = tube ? { text: textFor(d, tube.id), fam: d.fam } : d;
+    if (window.DeskV1YouTubePost.update(root, selected, described).length) root.querySelector('[data-composer-review]').disabled = true;
   }
 
   async function save(d, review, clicked) {
     if (d.busy || requirement(d) || d.fam?.archivedAt) return;
-    if (review && accounts(d).some((ch) => ch.platform === 'youtube' && d.selected.has(ch.id)) &&
-        window.DeskV1YouTubePost.errors(d.text, d.fam?.assets).length) return;
+    if (review && chosen(d).some((ch) => ch.platform === 'youtube' &&
+        window.DeskV1YouTubePost.errors(textFor(d, ch.id), d.fam?.assets).length)) return;
     d.busy = true; d.reviewing = !!review; d.failed = false; d.status = 'Saving\u2026'; update(d);
     try {
       const version = await window.deskV1QueuePiece(d.id, async () => {
@@ -166,6 +156,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
     const camp = store().state().campaigns.find((c) => c.id === params.campaignId);
     const d = draft(camp, params);
     d.fromCalendar = !!params.calendarHome;
+    follow(d, chosen(d));
     d.locked = locked(d);
     const root = mountFrame(el, params, d, camp);
     const dirty = () => { d.status = 'Unsaved changes'; d.failed = false; d.ack = ''; update(d); };
@@ -193,6 +184,7 @@ import { persist, submit } from './desk-v1-composer-save.js';
       mountDate(root.querySelector('[data-composer-date]'), d, dirty),
     ];
     mounted = { root, d, fields };
+    fields.push(mountVersionText(root, d, () => chosen(d), () => update(d)));
     fields.push(mountMissing(root, d, () => accounts(d), dirty));
     if (params.projectId !== d.projectId) scope();
     const input = root.querySelector('[data-composer-text]');
@@ -210,13 +202,14 @@ import { persist, submit } from './desk-v1-composer-save.js';
     };
     update(d);
     window.DeskV1ComposerPreview.mount(root, d, () => accounts(d));
-    const media = window.DeskV1ComposerMedia.mount(el, d, { save: () => save(d, false), update: () => update(d) });
+    const mountMedia = d.fam?.kind === 'video' ? mountFilm : window.DeskV1ComposerMedia.mount;
+    const media = mountMedia(el, d, { save: () => save(d, false), update: () => update(d) });
     fields.push(media.paint);
     window.DeskV1WhatPostReuse.bind(root, d, input, media);
     update(d);
     window.DeskV1PostTextEdit.mount(input, d.id, d, () => !!d.fam && !d.busy && !d.mediaBusy && !d.locked && !released(d));
-    if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });
-    else if (!d.fam) input.focus({ preventScroll: true });
+    if (arrive(root, d, params, chosen(d)) || !d.fam && !params.calendarHome) input.focus({ preventScroll: !d.fam });
+    else if (params.calendarHome) root.querySelector('[data-composer-close]').focus({ preventScroll: true });
   }
   window.DeskV1Composer = { open };
   window.deskV1RenderComposer = render;

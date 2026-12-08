@@ -15,8 +15,9 @@
   }
 
   function openPiece(family, campaign, composerOptions) {
-    if (family.kind === 'post') return window.DeskV1Composer.open(campaign, family, composerOptions);
-    if (window.DeskV1VideoOpen.isVideo(family)) return window.DeskV1VideoOpen.open(family, campaign);
+    // A video post is a post: the composer holds its words, accounts and time.
+    // Its film is edited in the Studio, reached from inside the composer.
+    if (['post', 'video'].includes(family.kind)) return window.DeskV1Composer.open(campaign, family, composerOptions);
     const review = family.versions.find((version) => version.state === 'needs_review');
     window.deskV1Nav('piece', { campaignId: campaign?.id, familyId: family.id,
       projectId: campaign?.projectId || family.projectId, versionId: review?.id || null });
@@ -122,6 +123,7 @@
     const lifecycle = window.DeskV1PieceLifecycle;
     add('archive', hidden ? 'Restore post' : 'Archive', () => lifecycle.archive(family, Boolean(hidden), update));
     add('delete-piece', 'Delete post', () => {
+      if (calendar && !hidden && window.DeskV1PostDeleteScope.ask(trigger, family, update)) return;
       kit().openConfirmSheet({
         title: `Delete “${family.title}”?`, body: 'This post and its versions will be moved to Trash.',
         confirmLabel: 'Delete', cancelLabel: 'Cancel',

@@ -1,6 +1,7 @@
 // C3: inline draft projection through Where's shared card renderer.
 import './desk-v1-post-preview-skins.js';
 import './desk-v1-post-preview.js';
+import { textFor } from './desk-v1-composer-version-text.js';
 (function () {
   const esc = (s) => window.esc(String(s || ''));
   let dispose = null;
@@ -24,7 +25,7 @@ import './desk-v1-post-preview.js';
     toggle.setAttribute('aria-expanded', 'false');
     toggle.setAttribute('aria-controls', 'desk-composer-preview-stage');
     layout.before(toggle);
-    let active = null, signature = '';
+    let active = null, signature = '', editing;
     const tabs = panel.querySelector('[data-composer-preview-tabs]');
     const stage = panel.querySelector('[data-composer-preview-stage]');
     function measure() {
@@ -35,14 +36,16 @@ import './desk-v1-post-preview.js';
     }
     function paint() {
       const accounts = availableAccounts().filter((c) => draft.selected.has(c.id));
+      // The preview follows the account whose text is in the field.
+      if (draft.own?.channel !== editing) active = editing = draft.own?.channel;
       if (!accounts.some((c) => c.id === active)) active = accounts[0]?.id || null;
       const ch = accounts.find((c) => c.id === active);
-      const fam = { ...(draft.fam || {}), body: draft.text, title: draft.fam?.title || 'Untitled post' };
+      const fam = { ...(draft.fam || {}), body: textFor(draft, active), title: draft.fam?.title || 'Untitled post' };
       const key = JSON.stringify([accounts, active, fam.body, fam.title, fam.assets]);
       if (key !== signature) {
         signature = key;
         tabs.innerHTML = accounts.map((c, i) => `<button type="button" role="tab" id="desk-composer-preview-tab-${i}" data-composer-preview-tab="${esc(c.id)}" aria-controls="desk-composer-preview-stage" aria-selected="${c.id === active}" tabindex="${c.id === active ? 0 : -1}">${esc(c.label || c.identity || c.platform)}</button>`).join('');
-        const n = [...draft.text].length;
+        const n = [...fam.body].length;
         // The main editor owns the current copy; saved version bodies must not
         // mask unsaved typing. No store mutation or persistence belongs here.
         stage.innerHTML = ch ? `${window.DeskV1PostPreview.render(fam, null, ch, { cutLine: true, literal: true })}

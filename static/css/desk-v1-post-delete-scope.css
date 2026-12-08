@@ -1,0 +1,13 @@
+.dc-calendar-sheet .dc-delete-scope { display: grid; gap: .5em; margin: .75em 0; }
+.dc-calendar-sheet .dc-delete-scope button {
+  display: grid;
+  gap: .2em;
+  justify-items: start;
+  text-align: left;
+  padding: .7em .8em;
+  cursor: pointer;
+}
+.dc-calendar-sheet .dc-delete-scope button:disabled { cursor: default; opacity: .65; }
+.dc-calendar-sheet .dc-delete-scope button:not(:disabled):hover,
+.dc-calendar-sheet .dc-delete-scope button:focus-visible { border-color: var(--accent, #c4663c); }
+.dc-calendar-sheet [data-delete-cancel] { margin-top: .5em; min-height: 44px; padding: 0 1em; cursor: pointer; }

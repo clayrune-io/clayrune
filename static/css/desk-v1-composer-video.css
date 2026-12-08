@@ -1,0 +1,30 @@
+/* The film of a video post, and the account picker above per-account text. */
+.desk-v1-composer-text-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 6px;
+}
+.desk-v1-composer-text-accounts[hidden] { display: none; }
+.desk-v1-composer-text-accounts > span { flex: 1 0 100%; }
+.desk-v1-composer-text-accounts button {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border, #ded5ca);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.desk-v1-composer-text-accounts button[aria-pressed="true"] {
+  border-color: var(--accent, #c4663c);
+  box-shadow: inset 0 0 0 1px var(--accent, #c4663c);
+  font-weight: 600;
+}
+.desk-v1-composer-text-accounts small { opacity: .75; font-weight: 400; }
+.desk-v1-composer-film .desk-v1-cm-assets { min-height: 0; }
+@media (max-width: 960px) {
+  .desk-v1-composer-text-accounts button { min-height: 44px; }
+}
