@@ -32,7 +32,11 @@
         <span class="dc-tray-meta">${kind} · ${words[state]}</span>
         <span class="dc-tray-missing">Missing: ${missing.join(', ')}</span>
       </div>
-      <button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>
+      <div class="dc-tray-actions">
+        <button type="button" data-unsched-family="${esc(family.id)}" aria-label="Place ${esc(family.title)}" aria-haspopup="dialog">Place…</button>
+        ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign.id, pieceId: family.id,
+          projectId: campaign.projectId, title: family.title, compact: true })}
+      </div>
     </article>`;
   }
 
@@ -59,6 +63,7 @@
           <button class="dc-tray-toggle" type="button" data-home-tray-collapse aria-expanded="${!state.trayCollapsed}" aria-controls="dc-tray-groups">
             <strong id="dc-tray-title">Unscheduled</strong>${badge}<span class="dc-tray-chevron" aria-hidden="true">${state.trayCollapsed ? '‹' : '›'}</span>
           </button>
+          ${window.DeskV1AgentButton.html()}
           <div class="dc-tray-mobile-title"><strong>Unscheduled</strong><button type="button" data-home-tray-close aria-label="Close Unscheduled">×</button></div>
         </header>
         <div class="dc-tray-groups" id="dc-tray-groups">

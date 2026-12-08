@@ -32,6 +32,7 @@
       state: status, statusHTML: statusPill(status, true),
       accountsHTML: `<span class="dc-account-marks">${accounts.map(mark).join('')}</span>`,
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
+      detail: `${family.title} · ${title(campaign)}`,
       attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}"`,
     });
   }

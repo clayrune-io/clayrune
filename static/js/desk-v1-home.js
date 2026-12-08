@@ -465,6 +465,8 @@
     return `<div class="desk-v1-home-row" data-campaign-id="${esc(camp.id)}" data-project-id="${esc(camp.projectId)}" data-state="${esc(camp.state)}" role="button" tabindex="0">
       <div class="desk-v1-home-row-campaign">
         <div class="desk-v1-home-row-title">${esc(title)}</div>
+        ${window.DeskV1AgentButton.html({ surface: 'campaign', campaignId: camp.id,
+          projectId: camp.projectId, title, compact: true })}
         ${subjectHTML}
       </div>
       <div class="desk-v1-home-row-stage">${_stageHTML(camp)}</div>
@@ -612,7 +614,7 @@
     host.querySelectorAll('.desk-v1-home-row').forEach((rowEl) => {
       const { campaignId, projectId } = rowEl.dataset;
       const go = () => { deskV1Nav('campaign', { campaignId, projectId: projectId || null }); };
-      const inner = (e) => e.target.closest('.desk-v1-home-needsyou-pill, .desk-v1-home-row-more');
+      const inner = (e) => e.target.closest('.desk-v1-home-needsyou-pill, .desk-v1-home-row-more, .desk-v1-agent-button');
       rowEl.addEventListener('click', (e) => { if (!inner(e)) go(); });
       rowEl.addEventListener('keydown', (e) => {
         if ((e.key === 'Enter' || e.key === ' ') && !inner(e)) { e.preventDefault(); go(); }

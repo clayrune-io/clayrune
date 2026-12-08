@@ -71,13 +71,20 @@
 .dc-tray-copy { display: grid; gap: .2em; min-width: 0; }
 .dc-tray-meta { color: var(--text-dim); font-size: .84em; }
 .dc-tray-missing { color: var(--red-text); font-size: .88em; font-weight: 650; }
-.dc-tray-card > button {
+.dc-tray-actions {
   grid-column: 2;
-  justify-self: end;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  align-items: center;
+  gap: .3em;
+}
+.dc-tray-actions > button[data-unsched-family] {
   min-height: 32px;
   padding: .2em .55em;
   touch-action: none;
 }
+.dc-tray-heading > .desk-v1-agent-button { display: none; }
 .dc-tray-empty { color: var(--text-dim); padding-inline: .15em; }
 .desk-v1-calendar-home :is(.dc-day, [data-home-day-pick]).pd-drop-hover {
   background: color-mix(in srgb, var(--accent) 18%, var(--surface));
@@ -92,6 +99,9 @@
       grid-template-columns: minmax(10em, 13.5em) minmax(0, 1fr) var(--dc-tray-width);
     }
     .desk-v1-calendar-home[data-tray-collapsed] { --dc-tray-width: 3em; }
+    .dc-tray-heading:has(> .desk-v1-agent-button) { display: flex; align-items: center; gap: .25em; }
+    .dc-tray-heading > .desk-v1-agent-button { display: inline-flex; margin-inline-end: .35em; }
+    [data-tray-collapsed] .dc-tray-heading > .desk-v1-agent-button { display: none; }
     .dc-calendar-main { padding-inline-end: .8em; }
     .dc-tray {
       grid-column: 3;
