@@ -11542,6 +11542,9 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         if isolated and reuse_session_id and planned_session_id == reuse_session_id:
             # MC-1165 r9: re-check under the lock (see `_guard_isolated_reuse`).
             _guard_isolated_reuse(project_id, reuse_session_id)
+        if resume_id or reuse_session_id:
+            _desk_dispatch_launch.redirect_resumed_conversation(
+                _delivery_store, project_id, reuse_session_id, resume_id, agent_sessions, _load_agent_log)
         if reuse_session_id and reuse_session_id not in agent_sessions:
             session_id = reuse_session_id
         elif planned_session_id:
@@ -12853,6 +12856,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     (unlike `notify_session`, which a human-driven revive must NOT re-arm --
     see `carry_notify` on `_revive_from_agent_log`).
     """
+    if resume_id or reuse_session_id:
+        notify_session = _desk_dispatch_launch.without_desk_callback(notify_session or '')
     if (has_request_context() and request.environ.get('clayrune.human_continuation')
             and not (notify_session or (session_metadata or {}).get('_notify_session'))):
         session_metadata = {**(session_metadata or {}), '_turn_owner': 'human'}
@@ -12866,11 +12871,6 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # Global incognito project always forces incognito on, regardless of caller.
     if p.get('_is_incognito_project') or project_id == INCOGNITO_PROJECT_ID:
         incognito = True
-    if (resume_id or reuse_session_id) and not _desk_dispatch_launch.is_desk_sink(notify_session or ''):
-        with get_manager(project_id).lock:
-            _desk_dispatch_launch.redirect_resumed_conversation(
-                _delivery_store, project_id, reuse_session_id, resume_id,
-                agent_sessions, _load_agent_log)
     # A chat that started incognito resumes incognito whatever the caller
     # sent: the durable row/registry decides, not a client-held flag.
     if resume_id and not incognito:
@@ -13516,6 +13516,9 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             raise ValueError(f"conversation {resume_id[:12]} is already running "
                              f"in another session")
 
+        if original_resume or reuse_session_id:
+            _desk_dispatch_launch.redirect_resumed_conversation(
+                _delivery_store, project_id, reuse_session_id, original_resume, agent_sessions, _load_agent_log)
         # Durable identity must exist before the provider process starts.
         _delivery_generation_reserved = _delegation_turn_reserved = 1
         if notify_session and not incognito:

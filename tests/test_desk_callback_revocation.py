@@ -81,7 +81,8 @@ def child(rig, monkeypatch, tmp_path):
                            thread=thread, project=rig.project, path=tmp_path)
 
 
-@pytest.mark.parametrize('route', ['steer', 'queue', 'followup', 'interrupt', 'revive', 'job', 'question'])
+@pytest.mark.parametrize('route', ['steer', 'queue', 'followup', 'interrupt', 'revive',
+                                    'job', 'job-evicted', 'question'])
 def test_outside_input_retires_callback_across_restart(child, monkeypatch, route):
     owner, session = child.start()
     old_session = dict(session)
@@ -123,13 +124,14 @@ def test_outside_input_retires_callback_across_restart(child, monkeypatch, route
         ar.agent_sessions[SID] = dict(old_session, _notify_session='', _delegation_turn=2)
         return SID
 
-    if route == 'revive':
+    if route in ('revive', 'job-evicted'):
         ar.agent_sessions.pop(SID)
         monkeypatch.setattr(ar, '_load_agent_log', lambda *_a, **_kw: original_log)
         monkeypatch.setattr(ar, '_dispatch_agent_internal', cold_launch)
+    if route == 'revive':
         result = ar._revive_parent_for_delegation(PID, SID, MESSAGE, child.project)
         assert result['revived']
-    elif route == 'job':
+    elif route in ('job', 'job-evicted'):
         monkeypatch.setattr(ar, '_unregister_process', lambda *_: None)
         ar._job_on_complete({'pid': 90, 'session_id': SID, 'project_id': PID, 'job_id': 'test-job',
                              'exit_code': 0, 'timed_out': False, 'duration_s': 1,
@@ -225,3 +227,18 @@ def test_original_completion_is_recovered_and_delivered_once(child, monkeypatch,
     cards = [t for t in child.thread(owner) if t.get('dispatch')]
     assert [c['role'] for c in cards] == ['dispatch', 'dispatch_result']
     assert cards[-1]['text'] == 'Original reply'
+
+
+def test_completed_dispatch_recovers_its_card_after_the_child_chat_changes(child, monkeypatch):
+    owner, session = child.start(omit_card=True)
+    ar._maybe_notify_spawner(session, 'Original reply')
+    assert launch.redirect_live(child.store, session)
+    original_log = ar._load_agent_log(PID)[0]
+    ar.agent_sessions.clear()
+    monkeypatch.setattr(ar, '_load_agent_log', lambda *_a, **_kw: [
+        dict(original_log, task=MESSAGE, spawned_by_session_id='')])
+    reopened = DeliveryStore(child.store.path)
+    monkeypatch.setattr(ar, '_delivery_store', reopened)
+    assert child.drain(reopened) == 2
+    cards = child.thread(owner)
+    assert [t['text'] for t in cards] == ['Build the page', 'Original reply']
