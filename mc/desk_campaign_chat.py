@@ -35,7 +35,7 @@ agents through the bounded research adapter (mc/desk_dispatch.py). Each launch
 is a real Floor session with a receipt card; the existing durable notify inbox
 returns results as data without starting another planner turn. If it proposes pieces,
 times or a placement, they are saved through the EXISTING suggestions store
-(`desk.set_suggestions`, M10: the same validation an agent's PUT gets, which
+(`desk._set_suggestions_in_store`, M10: the same validation an agent's PUT gets, which
 refuses any text that names a limit and any account not in the workspace) and a
 human accepts them on the Posts / When / Channels stops. The chip under the reply
 (`suggested.summary`) is written HERE from what the store accepted. A proposal
@@ -46,9 +46,9 @@ that does not validate is not saved: the reply is kept and the turn says why
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
+from contextlib import contextmanager
 from functools import partial
-from typing import Callable, Optional
+from typing import Callable, Iterator, Optional
 
 from mc import desk as _desk
 from mc import desk_chat_reply as _reply
@@ -64,6 +64,7 @@ MAX_MESSAGE = _reply.MAX_MESSAGE
 MAX_TURNS_KEPT = 100
 CONTEXT_TURNS = _reply.CONTEXT_TURNS
 CONTEXT_TURN_CHARS = _reply.CONTEXT_TURN_CHARS
+MOVED = 'the campaign project changed; send a new message'
 
 
 def _campaign(store: dict, campaign_id) -> dict:
@@ -82,12 +83,28 @@ def read_thread(campaign_id: str) -> list[dict]:
     return [_reply._turn_out(t) for t in thread if isinstance(t, dict)]
 
 
-def _append(campaign_id: str, turns: list[dict]) -> None:
+@contextmanager
+def _edit(campaign_id: str, project_id: str) -> Iterator[
+    tuple[Callable[[list[dict]], None], Callable[[dict], Optional[dict]]]
+]:
+    """The save point of a turn. The turn guard is keyed by the project the
+    campaign had when the message arrived, so a campaign moved since then is
+    covered by another project's turns: check and write under one lock."""
     with _desk._store_lock:
         store = _desk._read_store()
         camp = _campaign(store, campaign_id)
-        thread = [t for t in (camp.get('chat') or []) if isinstance(t, dict)] + turns
-        camp['chat'] = thread[-MAX_TURNS_KEPT:]
+        if camp.get('project_id') != project_id:
+            raise PieceError(MOVED, 409)
+
+        def append(turns: list[dict]) -> None:
+            thread = [t for t in (camp.get('chat') or []) if isinstance(t, dict)] + turns
+            camp['chat'] = thread[-MAX_TURNS_KEPT:]
+
+        def save_suggestions(body: dict) -> Optional[dict]:
+            _desk._validate_suggestions_shape(body)
+            return _desk._set_suggestions_in_store(store, campaign_id, body)
+
+        yield append, save_suggestions
         _desk._write_store(store)
 
 
@@ -111,7 +128,7 @@ def _answer(campaign_id: str, body, message: str, project: dict) -> dict:
     with _desk._store_lock:
         camp = json.loads(json.dumps(_campaign(_desk._read_store(), campaign_id)))
     if camp.get('project_id') != project['id']:
-        raise PieceError('the campaign project changed; send a new message', 409)
+        raise PieceError(MOVED, 409)
     ref = _agent_ref(project, camp)
     if not ref:
         raise PieceError(f'no agent picked for {project.get("name") or project.get("id")} yet: pick who plans for this campaign', 409)
@@ -122,9 +139,8 @@ def _answer(campaign_id: str, body, message: str, project: dict) -> dict:
     scope = _reply._scope(body.get('scope'), {p['id'] for p in pieces})
     payload = _reply.campaign_context(camp, project, pieces, thread, message, scope,
                                       limit=CONTEXT_TURNS, chars=CONTEXT_TURN_CHARS)
-    edit = nullcontext((partial(_append, campaign_id), partial(_desk.set_suggestions, campaign_id)))
     return _reply.run_reply(ref, rec, project, camp, payload, scope, _owners.Owner('campaign', campaign_id),
-                            edit, partial(read_thread, campaign_id))
+                            _edit(campaign_id, project['id']), partial(read_thread, campaign_id))
 
 
 # -- routes ----------------------------------------------------------------------------

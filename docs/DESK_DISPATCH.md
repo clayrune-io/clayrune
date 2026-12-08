@@ -138,6 +138,32 @@ file the child is started with. Every Claude launch passes its session to
   `remoteControlAtStartup` setting is not overridden here and its effect on a
   headless child has not been probed.
 
+### The Desk's own chat process (B1I)
+
+The chat turn itself is a `claude -p` process (`mc/desk_research.py`), and on a
+typed turn it holds the dispatch tool. Measured on 2.1.337 with the chat's own
+argv and settings, no dispatch tool and no Desk route:
+
+| Setting | Sender | Result |
+| --- | --- | --- |
+| unset | ordinary permission mode (`dontAsk`) | delivered mid-turn, quoted in the reply |
+| unset | skip-permissions | held (`mode-mismatch`), expired undelivered |
+| `refuse` | ordinary permission mode | not delivered, nothing in the stream |
+| `refuse` | skip-permissions | refused with a delivery notice |
+
+- The process is listed to other sessions (`ListAgents`) with or without
+  `refuse`; `refuse` stops delivery, not the listing.
+- `_settings` always carries `"crossSessionInbound": "refuse"`, with or without
+  dispatch.
+- The dispatch tool is offered only on Claude Code 2.1.337 or newer. Below that,
+  or when the version cannot be read, the turn runs without it and the reply
+  starts by saying Claude Code needs updating.
+- Research still runs from 2.1.295. On 2.1.295 to 2.1.336 the setting is written
+  but unmeasured, so a peer message may still be able to change the reply.
+- Not covered: the toolless fallback and the other one-shot Claude transforms
+  (`ClaudeRuntime.TRANSFORM_ISOLATION`) pass no `--settings` file. They have no
+  tools; their addressability has not been probed.
+
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
 If launch succeeded before its card was saved, delivery reconstructs the card
@@ -206,6 +232,10 @@ storyboard rewrite (`put_storyboard`) carries them across, as it does the thread
   when the selected agent has changed. The campaign panel chat takes the same
   turn (`mc/desk_turn_guard.py`), because both replace a campaign's suggestion
   lists. The storyboard and article chats do not write those lists.
+  The campaign panel takes the turn for the campaign's project, and checks that
+  project again as it saves the reply. A campaign moved mid-turn gets a 409 and
+  neither the thread nor the suggestions are written (dispatch cards already
+  saved stay).
   The user can send again once the current answer finishes. Unreadable Desk data
   returns 503.
 - `place` is `{surface, campaign_id?, piece_id?}`. Surfaces are `home`, `calendar`,

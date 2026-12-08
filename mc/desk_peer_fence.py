@@ -45,6 +45,15 @@ def is_desk_child(session: Mapping[str, Any]) -> bool:
             or any(is_desk_sink(session.get(key) or '') for key in SINK_KEYS))
 
 
+def unfenced_version(binary: str) -> Optional[str]:
+    """None when `binary` is new enough to refuse peer messages, else the
+    version found ('unreadable' when it would not say)."""
+    found = _cli.version_tuple(_cli.installed_version(binary))
+    if found is not None and found >= MIN_CLI:
+        return None
+    return '.'.join(map(str, found)) if found else 'unreadable'
+
+
 def _write(settings: Dict[str, Any]) -> Path:
     """Content-addressed, and rewritten on any mismatch: the file carries the
     guardrail hooks, so an edited copy must not be reused."""
@@ -85,9 +94,8 @@ def launch_cmd(cmd: List[str], session: Optional[Mapping[str, Any]]) -> List[str
     messages; raises rather than start one that can be reached."""
     if not session or not is_desk_child(session):
         return cmd
-    found = _cli.version_tuple(_cli.installed_version(cmd[0]))
-    if found is None or found < MIN_CLI:
-        have = '.'.join(map(str, found)) if found else 'unreadable'
+    have = unfenced_version(cmd[0])
+    if have is not None:
         raise DeskPeerFenceError(
             f"Desk dispatch to Claude needs Claude Code {'.'.join(map(str, MIN_CLI))} "
             f"or newer to refuse messages from other sessions; this CLI is {have}.")

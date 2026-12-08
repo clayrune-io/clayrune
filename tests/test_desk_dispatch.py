@@ -1,6 +1,7 @@
 """Desk dispatch limits, existing-route launch and durable notify return path."""
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -8,7 +9,7 @@ from flask import Flask
 
 from mc import agent_runtime, desk, desk_campaign_chat as chat, desk_dispatch as dispatch
 from mc import caller_attribution as ca, desk_dispatch_launch, desk_dispatch_model
-from mc import desk_dispatch_mcp as mcp, desk_research as research, desk_story, state
+from mc import claude_cli_min_version, desk_dispatch_mcp as mcp, desk_research as research, desk_story, state
 from mc.blueprints import agent_routes as ar, desk_routes
 from mc.delegation_delivery import DeliveryBlocked, DeliveryStore, callback_payload, drain_once
 from tests.test_desk_campaign_chat import env, CID, URL  # noqa: F401 (shared isolated Desk fixture)
@@ -248,6 +249,7 @@ def test_cap_reserves_failures_and_never_retries_ambiguous_launch(rig, monkeypat
 
 def fake_runner(rig, monkeypatch, *, fail=False, research_on=True):
     monkeypatch.setattr(research, '_claude_guard_supported', lambda *a: True)
+    monkeypatch.setattr(claude_cli_min_version, 'installed_version', lambda *a, **k: '2.1.337 (Claude Code)')
     monkeypatch.setattr(research, '_register', lambda *a: None)
     monkeypatch.setattr(research, 'capability', lambda *a: {'toolless': not research_on, 'label': 'test'})
     calls = []
@@ -255,6 +257,8 @@ def fake_runner(rig, monkeypatch, *, fail=False, research_on=True):
         pid, returncode = 345, 0
         def __init__(self, cmd, **kw):
             self.cmd, self.env = cmd, kw['env']
+            # the temp folder is gone once the turn ends, so read what Popen was given
+            self.settings = json.loads(Path(cmd[cmd.index('--settings') + 1]).read_text(encoding='utf-8'))
             calls.append(self)
         def communicate(self, body=None, timeout=None):
             self.body = body
@@ -294,6 +298,24 @@ def test_typed_campaign_chat_uses_existing_research_runner_and_independent_switc
     assert set(json.loads(argv[argv.index('--mcp-config') + 1])['mcpServers']) == {'desk'}
     assert calls[0].env['CLAYRUNE_DESK_TURN'] not in ' '.join(argv)
     assert not dispatch._turns and dispatch._current.get() is None
+
+
+@pytest.mark.parametrize('version,offered', [
+    ('2.1.337 (Claude Code)', True), ('2.1.338 (Claude Code)', True),
+    ('2.1.336 (Claude Code)', False), ('2.1.295 (Claude Code)', False), (None, False),
+], ids=['floor', 'newer', 'below', 'research-floor', 'unreadable'])
+def test_dispatch_tool_needs_a_cli_that_can_refuse_peers(rig, monkeypatch, version, offered):
+    calls = fake_runner(rig, monkeypatch)
+    monkeypatch.setattr(claude_cli_min_version, 'installed_version', lambda *a, **k: version)
+    response = rig.client.post(URL, json={'message': 'Dispatch Dave'})
+    assert response.status_code == 200, response.json
+    assert calls[0].settings['crossSessionInbound'] == 'refuse'   # with and without dispatch
+    assert (dispatch.TOOL in ' '.join(calls[0].cmd)) is offered
+    assert ('CLAYRUNE_DESK_TURN' in calls[0].env) is offered
+    assert len(rig.launched) == (2 if offered else 0)
+    reply = response.json['turns'][1]['text']
+    assert ('Claude Code needs updating to 2.1.337' in reply) is not offered
+    assert 'Delegated for review' in reply   # the turn still ran
 
 
 def test_failure_after_dispatch_keeps_visible_cards_and_does_not_claim_no_change(rig, monkeypatch):

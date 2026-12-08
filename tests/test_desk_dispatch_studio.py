@@ -12,7 +12,7 @@ import pytest
 from flask import Flask
 
 from mc import caller_attribution as ca, desk, desk_dispatch as dispatch, desk_dispatch_owner as owners, desk_research as research
-from mc import desk_story, desk_story_chat, state
+from mc import claude_cli_min_version, desk_story, desk_story_chat, state
 from mc.blueprints import agent_routes as ar, desk_article_chat_routes, desk_routes, desk_studio_articles_routes
 from mc.delegation_delivery import DeliveryBlocked, DeliveryDeferred, DeliveryStore, callback_payload, drain_once
 from tests.test_desk_dispatch import install_dispatch_loopback
@@ -96,6 +96,7 @@ ARTICLE = owners.Owner('article', ART)
 
 def fake_runner(rig, monkeypatch, *, fail=False):
     monkeypatch.setattr(research, '_claude_guard_supported', lambda *a: True)
+    monkeypatch.setattr(claude_cli_min_version, 'installed_version', lambda *a, **k: '2.1.337 (Claude Code)')
     monkeypatch.setattr(research, '_register', lambda *a: None)
     monkeypatch.setattr(research, 'capability', lambda *a: {'toolless': False, 'label': 'test'})
     calls = []
