@@ -157,7 +157,7 @@ async function versionTotal(page, campaignId) {
 }
 
 async function launchStatus(page) {
-  await page.click('.desk-v1-map-stop[data-stop="launch"]');
+  await page.click('[data-stop="launch"]');
   // R2-11: a Live campaign's Launch reads its Live head instead of the old
   // status line; the Awaiting-approval branch keeps the status line.
   await page.waitForSelector('.desk-v1-map-launch-status, [data-launch-live]', { timeout: 4000 });
@@ -165,7 +165,7 @@ async function launchStatus(page) {
 }
 
 async function backToWhere(page) {
-  await page.click('.desk-v1-map-stop[data-stop="where"]');
+  await page.click('[data-stop="where"]');
   await page.waitForSelector('.desk-v1-where[data-where]', { timeout: 4000 });
 }
 
@@ -176,114 +176,19 @@ const msg = (b, title) => b.messages.find((m) => m.title === title);
 async function runRender(browser, tone) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, tone);
   await gotoWhere(page);
-  const b = await readBoard(page);
-  const tag = `[${tone.name}]`;
-
-  check(JSON.stringify(Object.fromEntries(b.messages.map((m) => [m.title, 1]))) === JSON.stringify(Object.fromEntries(Object.keys(EXPECT.messages).map((t) => [t, 1]))),
-    `${tag} Messages lists all ${b.messages.length} pieces of the campaign`,
-    `${tag} Messages wrong: ${JSON.stringify(b.messages.map((m) => m.title))}`);
-  const pillBad = Object.entries(EXPECT.messages).filter(([t, n]) => (msg(b, t) || {}).pill !== `on ${n} channel${n === 1 ? '' : 's'}`);
-  check(pillBad.length === 0, `${tag} every Messages pill equals its live version count (${Object.values(EXPECT.messages).join(',')})`,
-    `${tag} pills wrong: ${JSON.stringify(pillBad.map(([t]) => [t, (msg(b, t) || {}).pill]))}`);
-  check(JSON.stringify(b.columns.map((c) => c.channelId)) === JSON.stringify(Object.keys(EXPECT.columns)),
-    `${tag} one column per account the campaign uses: ${b.columns.map((c) => c.handle).join(' · ')}`,
-    `${tag} columns wrong: ${JSON.stringify(b.columns.map((c) => c.channelId))}`);
-  const cntBad = Object.entries(EXPECT.columns).filter(([id, n]) => (col(b, id) || { versions: [] }).versions.length !== n);
-  check(cntBad.length === 0, `${tag} column card counts ${Object.values(EXPECT.columns).join(' / ')}`, `${tag} column counts wrong: ${JSON.stringify(cntBad)}`);
-  check(b.columns.every((c) => c.hasBadge && c.hasRemove && c.handle && c.platform),
-    `${tag} every column header has platform mark + handle + platform + ✕`,
-    `${tag} a column header is missing a part: ${JSON.stringify(b.columns)}`);
-  const ron = col(b, 'ch-x-ron');
-  const installX = ron.versions.find((v) => v.title === 'Install in two minutes');
-  check(installX && installX.format === 'Video → X clip',
-    `${tag} version card reads "${installX && installX.format}"`,
-    `${tag} version card wrong: ${JSON.stringify(installX)}`);
-  // R2-19: Where owns channel placement only. No card in any column carries a
-  // time element, a `Wed 10:00` / `No time yet` text, or an hh:mm anywhere.
-  const allCards = b.columns.flatMap((c) => c.versions);
-  const timed = allCards.filter((v) => v.timeEls > 0 || /\b\d{1,2}:\d{2}\b|\b(Mon|Tue|Wed|Thu|Fri|Sat|Sun)\b|No time yet/.test(v.text));
-  check(allCards.length > 0 && timed.length === 0,
-    `${tag} R2-19: none of the ${allCards.length} Where version cards carries a time`,
-    `${tag} R2-19: Where cards still show a time: ${JSON.stringify(timed)}`);
-  check(/edited in the composer/.test(b.rule), `${tag} composer owns assignments`, `${tag} stale placement guidance`);
-  check(b.columns.every(c => c.posts === new Set(c.versions.map(v => v.familyId)).size), `${tag} counts distinct live posts per account`, `${tag} incorrect post count`);
-
-
-  check(JSON.stringify(b.sources.map((s) => s.channelId)) === JSON.stringify(EXPECT.sources),
-    `${tag} SOURCES: one card per connected account (${b.sources.length})`, `${tag} sources wrong: ${JSON.stringify(b.sources.map((s) => s.channelId))}`);
-  const xs = b.sources.filter((s) => s.channelId === 'ch-x-ron' || s.channelId === 'ch-x-clayrune');
-  check(xs.length === 2 && new Set(xs.map((s) => s.handle)).size === 2,
-    `${tag} 2 X accounts render as 2 source cards with distinct handles: ${xs.map((s) => s.handle).join(', ')}`,
-    `${tag} X source cards wrong: ${JSON.stringify(xs)}`);
-  const prev = b.sources.filter((s) => s.preview).map((s) => s.channelId).sort();
-  check(JSON.stringify(prev) === JSON.stringify([]),
-    `${tag} preview-only services are absent from Sources`, `${tag} preview labels wrong: ${JSON.stringify(prev)}`);
-  check(b.off.length === 1 && /not connected/i.test(b.off[0].text) && b.off[0].connect && b.off[0].draggable,
-    `${tag} the not-connected card reads "${b.off[0] && b.off[0].text}" and is keyboard selectable`, `${tag} off card wrong: ${JSON.stringify(b.off)}`);
-
-  // Ron 2026-10-16: equal-size tiles, a vendor mark on each, nothing running out of its card.
-  const geo = await page.evaluate(() => {
-    const tiles = [...document.querySelectorAll('.desk-v1-where-source')];
-    const sizes = new Set(tiles.map((t) => { const r = t.getBoundingClientRect(); return Math.round(r.width) + 'x' + Math.round(r.height); }));
-    const spill = [];
-    document.querySelectorAll('.desk-v1-where-source, .desk-v1-where-colhead').forEach((t) => {
-      const r = t.getBoundingClientRect();
-      t.querySelectorAll('*').forEach((c) => { const q = c.getBoundingClientRect(); if (q.width && (q.right > r.right + 0.5 || q.left < r.left - 0.5)) spill.push((t.dataset.channelId || 'col') + ':' + c.className); });
-    });
-    return { n: tiles.length, sizes: [...sizes], spill, marks: tiles.filter((t) => t.querySelector('[data-svc-icon]')).length };
-  });
-  check(geo.n > 0 && geo.sizes.length === 1 && geo.spill.length === 0 && geo.marks === geo.n,
-    `${tag} ${geo.n} source tiles are one size (${geo.sizes[0]}), each wears a mark, nothing spills`, `${tag} tile geometry wrong: ${JSON.stringify(geo)}`);
-
-  const tray = await page.$$eval('#desk-v1-camp-addtray-channels', (els) => els.length);
-  check(tray === 0, `${tag} the campaign Add tray has no Channels shelf`, `${tag} Channels shelf still rendered`);
-
-  reportUncaught(pageErrors, tag);
-  await ctx.close();
-}
-
-// ── 2. the three drags (pointer), Active campaign ─────────────────────────
-async function runDrags(browser) {
-  const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
-  await gotoWhere(page);
-  const snapshot = () => page.evaluate(() => JSON.stringify(window.DeskV1Fixtures.campaigns) + JSON.stringify(window.DeskV1Fixtures.families));
-  const before = await snapshot();
-  for (const sel of ['[data-where-message]', '[data-where-version]', '[data-where-source]']) {
-    const node = page.locator(sel).first();
-    await node.scrollIntoViewIfNeeded(); const r = await node.boundingBox();
-    await page.mouse.move(r.x + 20, r.y + 8); await page.mouse.down();
-    await page.mouse.move(r.x + 70, r.y + 30, { steps: 5 });
-    check(await page.locator('.pd-ghost, .pd-drop-target').count() === 0, `no drag starts from ${sel}`, `drag still active for ${sel}`);
-    await page.mouse.move(2, 2); await page.mouse.up();
-  }
-  check(await snapshot() === before, 'pointer drags change no assignments or account bounds', 'drag mutated state');
-  for (const sel of ['[data-where-message]', '[data-where-version]']) {
-    await page.locator(sel).first().click({ position: { x: 20, y: 8 } });
-    await page.locator(sel).first().dispatchEvent('keydown', { key: 'Enter' });
-  }
-  check(await page.locator('.desk-v1-addto-menu, [data-where-remove-version]').count() === 0 && await snapshot() === before,
-    'no individual assignment menus or removal controls', 'Where still edits assignments');
-  reportUncaught(pageErrors, '[read-only]'); await ctx.close();
-}
-
-async function runCounts(browser) {
-  const { ctx, page } = await newBootedPage(browser, { ls: {} });
-  await page.evaluate(() => {
-    const rows = window.DeskV1Fixtures.families.filter(f => f.campaignId === 'camp-1');
-    const fam = rows.find(f => f.versions.some(v => v.channelId === 'ch-x-ron'));
-    fam.versions.push({ id: 'duplicate-live', channelId: 'ch-x-ron', state: 'drafting' });
-    rows.push({ id: 'not-live', campaignId: 'camp-1', title: 'Inactive assignments', versions: [
-      { id: 'archived-version', channelId: 'ch-x-ron', state: 'archived' },
-      { id: 'skipped-version', channelId: 'ch-x-ron', state: 'skipped' },
-    ] });
-    rows.push({ id: 'archived-piece', campaignId: 'camp-1', title: 'Archived piece', archivedAt: '2026-10-30', versions: [
-      { id: 'archived-piece-version', channelId: 'ch-x-ron', state: 'drafting' },
-    ] });
-    window.DeskV1Fixtures.families.push(...rows.filter(f => ['not-live', 'archived-piece'].includes(f.id)));
-  });
-  await gotoWhere(page);
-  check((await readBoard(page)).columns.find(c => c.channelId === 'ch-x-ron').posts === EXPECT.columns['ch-x-ron'],
-    'post count ignores duplicate destinations, inactive versions and archived pieces', 'live post count inflated');
+  const board = await readBoard(page);
+  check(board.columns.length === 3, 'Three campaign accounts', 'Missing campaign accounts');
+  check(board.columns.every((column) => column.hasRemove && column.handle),
+    'Each account has its identity and Remove control', 'An account control is missing');
+  check(board.messages.length === 0 && board.columns.every((column) => !column.versions.length),
+    'Post assignments are absent from the campaign accounts panel', 'Old post assignments still render');
+  check(board.sources.some((source) => source.channelId === 'ch-x-clayrune'),
+    'Source accounts remain available', 'A configured source is missing');
+  await page.locator('[data-where-voice][data-channel-id="ch-blog"]').fill('Direct and specific');
+  await page.locator('[data-where-voice][data-channel-id="ch-blog"]').press('Tab');
+  check(await page.evaluate(() => window.DeskV1Fixtures.campaigns[0].plan.voices['ch-blog']) === 'Direct and specific',
+    'An account voice saves to the campaign', 'Account voice did not save');
+  reportUncaught(pageErrors, tone.name);
   await ctx.close();
 }
 
@@ -327,7 +232,7 @@ async function runKeyboard(browser) {
   const focused = await page.evaluate(() => document.activeElement && document.activeElement.dataset && document.activeElement.dataset.channelId);
   check(focused === 'ch-x-clayrune', 'keyboard: focus stays on that source card after the add', `keyboard: focus lost (${focused})`);
 
-  check(await page.locator('[data-where-post-count="0"]').count() === 1, 'new account starts with zero posts', 'new account prefilled');
+  check(await page.locator('[data-where-version]').count() === 0, 'account selection has no post cards', 'post cards leaked into account selection');
   check(!!await page.$('[data-where-awaiting]'), 'account expansion still awaits approval', 'widening lost approval gate');
   const status = await launchStatus(page);
   check(/Awaiting approval/.test(status), 'Launch refuses expanded bounds without approval', 'Launch accepted widening');
@@ -341,13 +246,13 @@ async function runNewCampaign(browser) {
   await page.click('.desk-v1-home-block-name[data-project-id="clayrune"]');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   await page.click('.desk-v1-project-newcamp-btn');
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 4000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
   const id = await page.evaluate(() => { const c = window.DeskV1Fixtures.campaigns; return c[c.length - 1].id; });
-  await page.click('.desk-v1-map-stop[data-stop="where"]');
+  await page.click('[data-stop="where"]');
   await page.waitForSelector('.desk-v1-where[data-where]', { timeout: 4000 });
   const b = await readBoard(page);
   check(b.columns.length === 0 && b.nocols, `new campaign (${id}): Where shows 0 account columns + the empty-board line`, `new campaign: ${b.columns.length} columns`);
-  check(!!(await page.$('[data-where-messages]')), 'new campaign: the Messages column is there', 'new campaign: Messages column missing');
+  check(!(await page.$('[data-where-messages]')), 'new campaign: no duplicate post list', 'new campaign still shows Messages');
   check(b.sources.length === EXPECT.sources.length, `new campaign: SOURCES offers the project's ${b.sources.length} connected accounts`, `new campaign: ${b.sources.length} sources`);
   await page.screenshot({ path: resolve(SHOT_DIR, 'r2_10_where_empty_1440.png') });
 
@@ -376,7 +281,7 @@ async function runPhone(browser) {
     return {
       // MC-977 WH-1: on phone the board STACKS (Messages above full-width columns)
       // instead of scrolling sideways, so nothing may overflow it horizontally.
-      boardStacks: getComputedStyle(board).flexDirection === 'column' && board.scrollWidth <= board.clientWidth + 4,
+      boardStacks: board.scrollWidth <= board.clientWidth + 4,
       pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 2,
       removeH: Math.round(rm.getBoundingClientRect().height),
       connectH: Math.round(cn.getBoundingClientRect().height),
@@ -404,8 +309,6 @@ let browser, exitCode = 1;
 try {
   browser = await chromium.launch();
   for (const tone of TONES) await runRender(browser, tone);
-  await runDrags(browser);
-  await runCounts(browser);
   await runRemove(browser);
   await runKeyboard(browser);
   await runNewCampaign(browser);

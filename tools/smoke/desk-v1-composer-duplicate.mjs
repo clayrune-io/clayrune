@@ -1,4 +1,5 @@
 // Real SPA + atomic duplicate route + temporary filesystem. No live Desk writes.
+import { calendarHome, calendarPieceCard, openCalendarPiece } from './_desk-campaign-actions.mjs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
@@ -33,12 +34,12 @@ async function boot(page, campaignId = 'source') {
   await page.waitForSelector('.desk-v1-shell');
   await what(page, campaignId);
 }
-async function what(page, campaignId = 'source') {
-  await page.evaluate((campaignId) => window.deskV1GotoCampaignPanel('what', { campaignId }), campaignId);
-  await page.waitForSelector('[data-what-type="post"]');
+async function what(page) {
+  await calendarHome(page, { tray: true });
 }
 async function menu(page, id = 'original') {
-  await page.locator(`[data-what-row][data-family-id="${id}"] [data-more-btn]`).click();
+  const card = await calendarPieceCard(page, id);
+  await card.locator('[data-post-actions]').click();
   await page.waitForSelector('[data-menu-dup-campaign]');
 }
 async function opened(page) {
@@ -87,7 +88,7 @@ try {
     await page.screenshot({ path: resolve(SHOTS, `composer-${width}.png`), fullPage: true });
     assert(await page.locator('[data-composer]').evaluate((e) => e.scrollWidth <= e.clientWidth), 'composer fits');
     await boot(page);
-    await page.locator(`[data-family-id="${copy.id}"] [data-primary-action]`).click();
+    await openCalendarPiece(page, copy.id);
     await page.waitForSelector('[data-composer]');
     assert.equal(await page.inputValue('[data-composer-text]'), source.body, 'reopens persisted text');
     await page.fill('[data-composer-text]', 'Independent copy ' + width);
@@ -95,7 +96,7 @@ try {
     await page.waitForFunction(() => document.querySelector('[data-composer-status]')?.textContent === 'Saved');
     assert.equal((await state(page)).pieces.original.body, source.body);
     await what(page); await menu(page);
-    const anchor = page.locator('[data-family-id="original"] [data-more-btn]');
+    const anchor = page.locator('[data-post-actions="original"]').first();
     const beforePicker = await anchor.boundingBox();
     await page.click('[data-menu-dup-campaign]');
     const picker = page.locator('.desk-v1-addto-menu');

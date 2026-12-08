@@ -10,9 +10,8 @@
 }
 .desk-v1-what-filter[aria-pressed="true"] { background: var(--accent-dim); border-color: var(--accent); color: var(--text); }
 .desk-v1-what-creates { display: flex; flex-direction: column; gap: 10px; }
-/* the piece cards (rows) and the empty state are desk-v1-what-cards.css */
 
-/* piece card text: kind · title / on N channels · per-version status (layout: desk-v1-what-cards.css) */
+/* piece card text: kind · title / on N channels · per-version status */
 .desk-v1-what-kind {
   flex: 0 0 62px; font-size: calc(var(--desk-zoom-font, 13px) * 10.5 / 13); font-weight: 700; letter-spacing: 0.06em; color: var(--text-faint); padding-top: 3px;
 }
@@ -167,3 +166,9 @@
   .desk-v1-what-tray { position: static; }
 }
 
+
+.desk-v1-what-tray { background: var(--bg); border: 2px dashed var(--border2); }
+.desk-v1-what-tray .desk-v1-what-type { background: none; border: 1px dashed var(--border2); }
+.desk-v1-what-tray .desk-v1-what-type:hover, .desk-v1-what-tray .desk-v1-what-type:focus-visible {
+  border-color: var(--accent); background: var(--accent-dim);
+}

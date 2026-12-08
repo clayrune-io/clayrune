@@ -183,7 +183,7 @@ async function newCampaign(browser) {
   await settle(page, () => /Live Project/.test(document.body.innerText));
 
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   const posts = calls(srv, 'POST', /^\/api\/desk\/campaigns$/);
   posts.length === 1 && posts[0].search === '?shape=v1' ? ok('Home "New campaign" POSTs /api/desk/campaigns?shape=v1 once') : fail('POST calls: ' + JSON.stringify(posts));
   const b = posts[0] && posts[0].body || {};
@@ -215,7 +215,7 @@ async function newCampaign(browser) {
 
   // Untouched draft: create, back out -> DELETE.
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   const id2 = calls(srv, 'POST', /^\/api\/desk\/campaigns$/)[1].body.id;
   await page.click('.desk-v1-back');
   await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
@@ -231,7 +231,7 @@ async function newCampaign(browser) {
   await settle(page, () => /was not saved: a campaign with that id already exists/.test(document.body.innerText));
   ok("a refused create toasts the server's own error");
   const nAfter = await page.evaluate(() => window.DeskV1Store.state().campaigns.length);
-  const onHome = await page.evaluate(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table' && !document.querySelector('.desk-v1-campaign'));
+  const onHome = await page.evaluate(() => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table' && !document.querySelector('[data-campaign-drawer]'));
   (nAfter === nBefore && onHome) ? ok('the refused draft is rolled back and the page never opened') : fail(`rollback: ${nBefore} -> ${nAfter}, onHome=${onHome}`);
 
   const real = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
@@ -344,7 +344,7 @@ async function demoCallsNothing(browser) {
   const { ctx, page } = await newPage(browser, { live: false, srv });
   await settle(page, () => window.DeskV1Store.demo());
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.click('.desk-v1-back');
   await settle(page, () => (document.querySelector('.desk-v1-crumb-title') || {}).textContent === 'Campaign table');
   await page.evaluate(() => window.deskV1Nav('project', { projectId: 'clayrune' }));

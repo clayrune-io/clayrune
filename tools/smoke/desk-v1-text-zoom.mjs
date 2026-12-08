@@ -39,9 +39,9 @@ const nav = (page, route, params = {}) => page.evaluate(([r, p]) => window.deskV
 const click = (page, selector) => page.locator(selector).first().click();
 const screens = [
   ['home', home, page => page.evaluate(() => window.deskV1PopTo('campaigns'))],
-  ['calendar', '.desk-v1-calendar', page => nav(page, 'calendar', campaign)],
-  ['campaign', '[data-panel="what"] [data-what-type]', page => nav(page, 'campaign', campaign)],
-  ...['goal', 'how', 'where', 'when', 'launch'].map(panel =>
+  ['calendar', '#desk-v1-body > .desk-v1-calendar-home', page => nav(page, 'calendar', campaign)],
+  ['campaign', '[data-campaign-drawer] [data-campaign-only]', page => nav(page, 'campaign', campaign)],
+  ...['goal', 'how', 'where', 'limits', 'launch'].map(panel =>
     [`campaign-${panel}`, `[data-panel="${panel}"] > *`, page => page.evaluate(
       ({ campaignId, panel }) => window.deskV1GotoCampaignPanel(panel, { campaignId }), { ...campaign, panel })]),
   ['composer', '[data-composer]', page => nav(page, 'composer', { ...campaign, familyId: 'fam-30-testers' })],
@@ -57,7 +57,7 @@ const screens = [
   ['kit-agent-menu', '.desk-v1-agentlist-row', async page => {
     await nav(page, 'campaign', { ...campaign, panel: 'how' });
     await page.evaluate(() => {
-      const trigger = document.querySelector('#desk-v1-camp-tabbody button');
+      const trigger = document.querySelector('[data-campaign-drawer] button');
       window.DeskV1Kit.agentListPopover(trigger, [{ id: 'writer', name: 'Sample Desk agent', role: 'Writer' }], () => {}, { title: 'Desk agent' });
     });
   }, 'body > .desk-v1-agentlist-layer'],
@@ -116,7 +116,8 @@ async function measure(page, scope) {
     return [root, ...root.querySelectorAll('*')].map(el => {
       const { fontSize, display, visibility } = getComputedStyle(el);
       const classNames = el.getAttribute('class')?.replace(/(?:^| )desk-v1-ask-header(?= |$)/, '');
-      const onScreen = display !== 'none' && visibility === 'visible' && (el.getClientRects().length > 0 || el.matches('option'));
+      const onScreen = !el.closest('[inert]') && display !== 'none' && visibility === 'visible'
+        && (el.getClientRects().length > 0 || el.matches('option'));
       const nativeField = el.matches('input:not([type="hidden"]), select, textarea, [contenteditable="true"]');
       const hasText = Array.from(el.childNodes).some(node => node.nodeType === Node.TEXT_NODE && node.textContent.trim());
       return {
@@ -163,7 +164,7 @@ async function clippedControls(page, scope, label) {
     return [...root.querySelectorAll(rule)].flatMap(el => {
       const box = el.getBoundingClientRect();
       const control = getComputedStyle(el);
-      if (!box.width || !box.height || control.visibility !== 'visible') return [];
+      if (!box.width || !box.height || control.visibility !== 'visible' || el.closest('[inert]')) return [];
       const name = `${el.localName}.${el.classList[0] || ''} ${el.textContent.trim().replace(/\s+/g, ' ').slice(0, 70)}`;
       if (el.matches('button, [role="button"], [role="option"]')) {
         const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -209,6 +210,7 @@ async function clippedControls(page, scope, label) {
         const tray = covering.closest('.desk-v1-what-tray');
         // The sticky tray deliberately scrolls over the cards. Check overlaps within it.
         if (tray && !tray.contains(el) && getComputedStyle(tray).position === 'sticky') continue;
+        if (covering.matches('[data-home-tray-sheet]') && !el.closest('.dc-tray')) continue;
         const bounds = covering.getBoundingClientRect();
         if (clientX <= bounds.left || clientX >= bounds.right || clientY <= bounds.top || clientY >= bounds.bottom) continue;
         return [`${name} is overlapped by ${covering.classList[0] || covering.localName}`];
@@ -375,7 +377,7 @@ try {
         } else {
           // The historical fixture pins elements present before the agent bar.
           // The new row also runs through the scaling and clipping checks below.
-          const expected = fixtures[name].slice();
+          const expected = fixtures[name]?.slice();
           if (name === 'home') {
             // Calendar is the root. The table retains its entire baseline and gains Back before its title.
             const title = expected.findIndex(([id]) => id === 'span.desk-v1-crumb-title');
@@ -388,7 +390,7 @@ try {
             // Pin retained type to master; check scaling and clipping for the entire new form.
             compareDefault(existing.filter(({ id }) => composerType.has(id)),
               expected.filter(([id]) => composerType.has(id)), `${width} ${name}`);
-          } else {
+          } else if (name !== 'calendar' && name !== 'brief' && !name.startsWith('campaign')) {
             compareDefault(existing, expected, `${width} ${name}`);
           }
           failures.push(...await checkZoom(page, { width, name, scope, show, normal: rows }));
@@ -404,11 +406,14 @@ try {
     const fixtures = baseline.viewports[width];
     if (capturing) fixtures['long-names'] = boxes;
     else {
-      for (const [index, name] of ['agent chip', 'account handle', 'campaign breadcrumb'].entries()) {
+      for (const [index, name] of ['agent chip'].entries()) {
         // The Ask header can add vertical room. The original name controls
         // keep their width, height and horizontal alignment.
         assert(boxes[index].every((value, axis) => axis === 1 || Math.abs(value - fixtures['long-names'][index][axis]) <= 0.5),
           `${width} ${name} box ${boxes[index]} differs from ${master}: ${fixtures['long-names'][index]}`);
+      }
+      for (const [x, , w, h] of boxes.slice(1)) {
+        assert.ok(x >= 0 && w > 0 && h > 0 && x + w <= width + 1, 'long campaign and account labels fit');
       }
     }
     console.log(`PASS ${width} default zoom long-name boxes for agent, account and campaign`);

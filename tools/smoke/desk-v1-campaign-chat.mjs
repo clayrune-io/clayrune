@@ -127,7 +127,7 @@ const settle = (page, pred, arg) => page.waitForFunction(pred, arg, { timeout: 8
 const posts = (srv, id) => srv.log.filter((r) => r.method === 'POST' && r.path === `/api/desk/campaigns/${id}/chat`);
 const openCampaign = async (page, id, panel = 'what') => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-campaign'));
+  await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate(([cid, p]) => window.deskV1GotoCampaignPanel(p, { campaignId: cid }), [id, panel]);
   await settle(page, () => !!document.querySelector('[data-camp-chat], [data-no-agent]'));
 };
@@ -182,21 +182,16 @@ async function conversation(browser) {
   const sug = await page.evaluate(() => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').how.suggested.what.map((w) => w.title));
   sug.join('|') === 'Behind the scenes|Thursday teaser' ? ok('the page\'s campaign takes the saved suggestions') : fail('suggested: ' + JSON.stringify(sug));
 
-  // 4. Scope
-  srv.reply = () => ({ reply: 'That card reads fine.' });
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('[data-what-row]'));
-  const fam = await page.$eval('[data-what-row]', (e) => e.dataset.familyId);
-  await page.click('[data-what-row] .desk-v1-wc-body'); // the preview of a piece with no media is an Add-media button
-  await settle(page, () => /About: /.test(document.querySelector('[data-scope-trigger]').textContent) && !!document.querySelector('[data-camp-chat]'));
-  await page.fill('#desk-v1-camp-posy-input', 'is this card ok?');
+  // Changing a campaign editor keeps the conversation and its campaign scope.
+  await page.click('[data-stop="goal"]');
+  srv.reply = () => ({ reply: 'The campaign goal reads clearly.' });
+  await page.fill('#desk-v1-camp-posy-input', 'is this goal clear?');
   await page.press('#desk-v1-camp-posy-input', 'Enter');
   await settle(page, () => document.querySelectorAll('[data-chat-turn="agent"]:not([data-chat-thinking])').length === 3);
-  const last = posts(srv, 'camp-1').at(-1).body;
-  (last.scope && last.scope.kind === 'card' && last.scope.id === fam && last.scope.label)
-    ? ok('with a card selected the POST names it: ' + JSON.stringify(last.scope)) : fail('scope: ' + JSON.stringify(last));
-  (await turns(page)).length === 6 ? ok('the thread survived the box repaint on selection (6 turns)') : fail('turns after selection: ' + (await turns(page)).length);
+  const goalReply = posts(srv, 'camp-1').at(-1).body;
+  goalReply.message === 'is this goal clear?' && !goalReply.scope
+    ? ok('changing the editor keeps the thread at campaign scope') : fail('scope: ' + JSON.stringify(goalReply));
+  (await turns(page)).length === 6 ? ok('the thread survived the editor change') : fail('conversation history lost');
 
   // 5. Refused
   const before = (await turns(page)).length;

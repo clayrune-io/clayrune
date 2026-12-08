@@ -39,6 +39,7 @@ import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { calendarHome } from './_desk-campaign-actions.mjs';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 
@@ -139,6 +140,7 @@ const text = async (page, sel) => ((await page.textContent(sel).catch(() => ''))
 // A content type into the create-card, by the keyboard path (the pointer drag is
 // What's own check in desk-v1-piece.mjs).
 async function addCreate(page, typeId) {
+  if (!(await page.locator('[data-what-tray]').evaluate((node) => node.open))) await page.locator('[data-what-tray] summary').click();
   await page.focus(`[data-what-type="${typeId}"]`);
   await page.keyboard.press('Enter');
   await page.waitForSelector('[data-what-create]', { timeout: 4000 });
@@ -512,9 +514,9 @@ async function runStoryboard(browser, tone) {
   check(scenes.length >= 1, `${tag} storyboard opens with ${scenes.length} scene(s) pre-filled`, `${tag} no scenes`);
   const crumb = await text(page, '.desk-v1-crumb-title');
   const back = await text(page, '.desk-v1-back');
-  check(crumb === 'Video1 · Storyboard' && /^‹\s*Back to Posts$/.test(back), `${tag} header reads "${back}" · "${crumb}"`, `${tag} header wrong: ${JSON.stringify([back, crumb])}`);
+  check(crumb === 'Video1 · Storyboard' && /Windows beta testers/.test(back), `${tag} header reads "${back}" · "${crumb}"`, `${tag} header wrong: ${JSON.stringify([back, crumb])}`);
   const strip = await text(page, '[data-returning-to]');
-  check(/Returning to ›/.test(strip) && /Windows beta testers/.test(strip) && /Posts · Video1/.test(strip),
+  check(strip.trim() === 'Windows beta testers · Video1',
     `${tag} strip names campaign + piece: "${strip}"`, `${tag} Returning-to strip wrong: ${JSON.stringify(strip)}`);
   const firstLine = await text(page, '.desk-v1-sb-scene:first-child .desk-v1-sb-line');
   check(firstLine.length > 0, `${tag} scene 1 has a line ("${firstLine}")`, `${tag} scene 1 line empty`);
@@ -563,13 +565,13 @@ async function runStoryboard(browser, tone) {
   await page.waitForSelector('[data-sb-rendering]', { timeout: 4000 });
   check(/Rendering 40%/.test(await text(page, '[data-sb-rendering]')), `${tag} Render shows ⟳ Rendering 40% on the storyboard`, `${tag} no rendering note`);
   await page.click('.desk-v1-back');
-  await page.waitForSelector('[data-what-row]', { timeout: 6000 });
-  const row = page.locator('[data-what-row]', { hasText: 'Video1' }).first();
-  const pb = row.locator('[role="progressbar"]');
-  const now = await pb.getAttribute('aria-valuenow').catch(() => null);
+  const home = await calendarHome(page, { tray: true });
+  const row = home.locator('[data-home-tray-post]', { hasText: 'Video1' }).first();
+  const pb = row.locator('progress');
+  const now = await pb.getAttribute('value').catch(() => null);
   const rowText = ((await row.textContent()) || '').replace(/\s+/g, ' ');
-  check(/⟳ Rendering 40%/.test(rowText) && now === '40', `${tag} What row shows "⟳ Rendering 40%" with progressbar aria-valuenow=${now}`, `${tag} What row not rendering: ${rowText} / ${now}`);
-  const usable = await row.locator('[data-primary-action]').isEnabled();
+  check(/Rendering 40%/.test(rowText) && now === '40', `${tag} What row shows "⟳ Rendering 40%" with progressbar aria-valuenow=${now}`, `${tag} What row not rendering: ${rowText} / ${now}`);
+  const usable = await row.locator('[data-home-tray-edit]').isEnabled();
   check(usable, `${tag} the piece stays usable (title button enabled) while rendering`, `${tag} piece not usable while rendering`);
 
   if (tone.name === 'default/dark') {
@@ -616,10 +618,10 @@ async function runWriter(browser, tone) {
   }
 
   await page.click('[data-writer-save]');
-  await page.waitForSelector('[data-what-row]', { timeout: 6000 });
-  const row = page.locator('[data-what-row]', { hasText: 'Article1' }).first();
+  const home = await calendarHome(page, { tray: true });
+  const row = home.locator('[data-home-tray-post]', { hasText: 'Article1' }).first();
   const rowText = ((await row.textContent()) || '').replace(/\s+/g, ' ');
-  check(/in review/.test(rowText), `${tag} Save to Posts returns with the piece "in review"`, `${tag} row not in review: ${rowText}`);
+  check(/To review/i.test(rowText), `${tag} Save to Posts returns with the piece "in review"`, `${tag} row not in review: ${rowText}`);
   check((await page.$$('[data-writer]')).length === 0, `${tag} the writer is gone after Save`, `${tag} writer still mounted`);
   reportUncaught(pageErrors, tag);
   await ctx.close();
@@ -639,7 +641,8 @@ async function runImageBodies(browser, tone) {
   check(/Abstract visuals only — never the product UI/.test(await text(page, '[data-gen-abstract-only]')), `${tag} Generate body carries the abstract-only rule`, `${tag} abstract-only rule missing`);
   await page.fill('[data-gen-prompt]', 'calm blue waves');
   await page.click('[data-gen-go]');
-  await page.waitForFunction(() => document.querySelectorAll('[data-what-row] [data-wc-preview] img[src^="data:image/svg"]').length >= 1, null, { timeout: 4000 });
+  await calendarHome(page, { tray: true });
+  await page.waitForSelector('[data-home-tray-post] img[src^="data:image/svg"]');
   check(true, `${tag} Generate attaches an abstract image (svg data URI)`, '');
   reportUncaught(pageErrors, tag);
   await ctx.close();

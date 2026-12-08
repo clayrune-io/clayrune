@@ -1,4 +1,4 @@
-// Whole-piece actions shared by Campaign Posts and Calendar Home.
+// Post actions for dated, unscheduled and archived cards.
 (function () {
   const terminal = new Set(['verified_published', 'you_reported', 'failed', 'skipped', 'archived']);
   const restorable = new Set(['drafting', 'needs_review', 'planned']);
@@ -113,6 +113,11 @@
       extra?.(popup, close);
       popup.querySelector('[data-menu-skip]').onclick = () => { close(); skip(family, update); };
       window.DeskV1ComposerDuplicate.menu(popup, close, family, campaign, trigger, update, calendar);
+      const chip = trigger.closest('[data-cal-preview-version]')?.querySelector('[data-chip-version]');
+      const version = family.versions.find((item) => item.id === chip?.dataset.chipVersion);
+      if (version && window.deskV1CalendarVersionWhen(version)) {
+        add('date-time', 'Date and time', () => window.DeskV1CalendarDetail.open(chip, family, version, update));
+      }
     }
     const lifecycle = window.DeskV1PieceLifecycle;
     add('archive', hidden ? 'Restore post' : 'Archive', () => lifecycle.archive(family, Boolean(hidden), update));

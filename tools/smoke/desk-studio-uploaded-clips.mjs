@@ -4,6 +4,7 @@ import { readFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { calendarHome } from './_desk-campaign-actions.mjs';
 import { loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
 
@@ -74,20 +75,19 @@ try {
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await page.evaluate(() => window.sidebarNav('social'));
     await page.waitForSelector('.desk-v1-shell');
-    const what = async () => {
-      await page.evaluate(f => window.deskV1Nav('campaign', { campaignId: f.campaignId, panel: 'what' }), family);
-      await page.waitForSelector(`[data-what-row][data-family-id="${family.id}"]`);
+    const openVideo = async () => {
+      const home = await calendarHome(page, { tray: true });
+      await home.locator('[data-home-tray-edit="' + family.id + '"]').click();
     };
-    const card = () => page.locator(`[data-what-row][data-family-id="${family.id}"]`);
-    await what();
-    // Use What's actual upload menu and file chooser.
-    await card().locator('[data-add-media]').first().click();
+    await openVideo();
+    await page.locator('[data-vo-media]').click();
+    await page.locator('.desk-v1-piece [data-add-media]').click();
     const chooser = page.waitForEvent('filechooser');
     await page.getByRole('menuitem', { name: /From this computer/i }).click();
     await (await chooser).setFiles({ name: 'uploaded.mp4', mimeType: 'video/mp4', buffer: clip });
     await page.waitForFunction(() => window.DeskV1Store.state().families.find(f => f.title === 'Campaign capture')?.assets?.[0]?.path);
     assert.equal(uploads, 1); checks++;
-    await card().locator('[data-primary-action]').click();
+    await openVideo();
     await page.waitForSelector('[data-sb-title] [data-piece-title-edit]:not([disabled])');
     await page.waitForSelector('.desk-v1-sb-scene video[data-scene-clip]');
     await page.waitForFunction(() => document.querySelector('.desk-v1-sb-scene video')?.readyState >= 2);
@@ -113,7 +113,7 @@ try {
     await page.keyboard.press('ArrowLeft');
     await page.waitForFunction(() => document.querySelector('[data-timebar-title]')?.textContent.includes('0:01.4'));
     assert(Math.abs(boards.get(key).scenes[0].duration_sec - 1.4) < 0.02);
-    await what(); await card().locator('[data-primary-action]').click();
+    await openVideo();
     await page.waitForSelector('[data-piece-title-edit]:not([disabled])');
     assert.equal(boards.get(key).scenes.length, 1); checks += 2;
     await page.click('[data-scene-library]');
@@ -137,12 +137,12 @@ try {
     assert.equal(sceneUploads, 1); checks++;
     await page.click('[data-scene-delete]');
     await page.waitForFunction(() => !!document.querySelector('[data-sb-no-scenes]'));
-    await what(); await card().locator('[data-primary-action]').click();
+    await openVideo();
     await page.waitForSelector('[data-piece-title-edit]:not([disabled])');
     assert.equal(await page.locator('.desk-v1-sb-scene').count(), 0); checks++;
     // A stale seed adopts the competing tab rather than retrying or appending.
     boards.delete(key); conflict = true;
-    await what(); await card().locator('[data-primary-action]').click();
+    await openVideo();
     await page.waitForSelector('[data-piece-title-edit]:not([disabled])');
     assert.match(await page.locator('[data-scenes]').innerText(), /Other tab wins/); checks++;
     // Standalone titles use the same control, guarded board PUT and Undo.

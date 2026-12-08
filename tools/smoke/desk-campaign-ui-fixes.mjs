@@ -124,7 +124,7 @@ async function boot(browser, width, height) {
 
 async function openCampaign(page, id, stop) {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   if (stop) {
     await page.evaluate(([cid, s]) => window.deskV1GotoCampaignPanel(s, { campaignId: cid }), [id, stop]);
     await page.waitForSelector('.desk-v1-how', { timeout: 8000 });
@@ -391,7 +391,7 @@ async function run(browser, width, height) {
       c.state = 'active'; c.projectId = null; if (c.how) c.how.agent = null;
     });
     await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-4' }));
-    await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+    await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
     await page.evaluate(([cid, s]) => window.deskV1GotoCampaignPanel(s, { campaignId: cid }), ['camp-4', panel]);
     await page.waitForSelector(panel === 'how' ? '.desk-v1-how' : '.desk-v1-launch', { timeout: 8000 });
     const before6 = await probe();
@@ -413,7 +413,7 @@ async function run(browser, width, height) {
   }
   // A started campaign that HAS a project stays locked (no regression).
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-campaign', { timeout: 8000 });
+  await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
   await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
   await page.waitForSelector('.desk-v1-how', { timeout: 8000 });
   const locked = await probe();

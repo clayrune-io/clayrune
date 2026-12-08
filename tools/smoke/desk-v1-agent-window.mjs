@@ -244,8 +244,8 @@ async function run(width, height) {
     await close();
     await nav('campaign', { campaignId: campaign.id, panel: 'what' });
     await open(crumb);
-    await page.locator('[data-what-type="post"]').scrollIntoViewIfNeeded();
-    await bounds({ action: '[data-what-type="post"]' });
+    await page.locator('[data-campaign-only]').scrollIntoViewIfNeeded();
+    await bounds({ action: '[data-campaign-only]' });
     await popup.getByRole('button', { name: 'Change Desk agent' }).click();
     // The picker's layer covers the screen; on a PC it must not paint over the Desk.
     if (!phone) assert.equal(await page.locator('.desk-v1-agent-bar-picker').evaluate((layer) =>

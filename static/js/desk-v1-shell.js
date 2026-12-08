@@ -29,7 +29,7 @@
     // previous stack entry" rule two comments below — this field is
     // documentation only, never read by the router itself.
     project:       { parent: 'home',    label: _projectLabel,  render: () => window.deskV1RenderProject },
-    campaign:      { parent: 'project', label: _campaignLabel,  render: () => _renderCampaignSkeleton },
+    campaign:      { parent: 'project', label: _campaignLabel,  render: () => _renderCampaign },
     // IA5 (§2.4, §5 row IA5): shell-owned skeleton (header/facet-strip/
     // body/Posy rightcol), same T2 persistent-frame pattern as the campaign
     // route below — desk-v1-piece.js fills the slots via deskV1FillPiece*
@@ -64,29 +64,7 @@
     'studio-create': { parent: 'studio', label: (params) => (window.deskV1StudioCreateLabel ? window.deskV1StudioCreateLabel(params) : 'New'), render: () => window.deskV1RenderStudioCreate },
   };
 
-  // T2 (§2, §8): conversations/results/calendar stop being separate routes —
-  // `deskV1Nav('results'|'conversations'|'calendar', params)` still works
-  // (existing deep links: Home's Needs-you row, the goal button, old smoke
-  // navigation) but now resolves to the persistent `campaign` frame with a
-  // panel switch instead of pushing a whole new stack entry/page.
-  //
-  // R2-3 (IA revision 2 §4.1, §7): the tab strip becomes the ①-⑥ map, so the
-  // three old panel names retire onto the stop that now absorbs them —
-  // `results` -> ① goal (`desk-v1-results.js`), `content` -> ④ what (T2a's
-  // own content list, unchanged), `calendar` -> ⑤ when. `when` now renders
-  // `desk-v1-calendar.js` directly as its own panel (§4.1's "Absorbs" column)
-  // rather than the old content-tab's List/Calendar toggle, so the toggle-once
-  // `calendarView` flag this alias used to set is retired with it — nothing
-  // sets or reads it any more.
-  //
-  // R2-3b: `conversations` is no longer a campaign panel at all — no frame 2 to
-  // 8 has a Conversations tab, and R2-12 (Engagement landing) is deferred, so
-  // the old deep link (Home's Needs-you reply row, old smoke navigation,
-  // `deskV1GotoCampaignPanel('conversations', ...)`) now lands on the
-  // Engagement route with the same params: `{campaignId}` makes Engagement
-  // show that campaign's conversations (desk-v1-engagement.js), exactly the
-  // component the tab used to embed.
-  const PANEL_ALIASES = { results: 'goal', content: 'what', calendar: 'when' };
+  const PANEL_ALIASES = { results: 'goal', content: 'suggestions' };
 
   function _campaignLabel(params) {
     const camps = window.DeskV1Store.state().campaigns || [];
@@ -156,6 +134,13 @@
       window.DeskV1VideoOpen.openStudio(params); return;
     }
     if (route === 'conversations') route = 'engagement';
+    if (route === 'calendar') {
+      if (_held('home', {}, () => deskV1Nav(route, params))) return;
+      const home = _stack.findLast((entry) => entry.route === 'home');
+      if (home && params.campaignId) window.deskV1OnlyCampaignOnCalendar(home.params, params.campaignId);
+      deskV1JumpTo('home');
+      return;
+    }
     if (Object.prototype.hasOwnProperty.call(PANEL_ALIASES, route)) {
       _gotoCampaignPanel(PANEL_ALIASES[route], params);
       return;
@@ -186,7 +171,7 @@
     const nextParams = Object.assign({ campaignId }, params, { panel });
     if (top && top.route === 'campaign' && top.params.campaignId === campaignId) {
       top.params = nextParams;
-      _renderCampaignPanel(nextParams);
+      window.DeskV1CampaignDrawer.select(document.querySelector('[data-campaign-drawer]'), nextParams);
       window.DeskV1AgentBar?.sync(_stack);
       return;
     }
@@ -232,28 +217,13 @@
     }, (projectId) => { deskV1Nav('project', { projectId }); }, { noAppendNew: true });
   }
 
-  // R2-7 (§4.3): a piece is a drill-in under the campaign's ④ Posts stop, so its
-  // Back reads `‹ <campaign> · Posts` — the stop it returns to, taken from the
-  // parent campaign entry's own panel. Every other route keeps the plain parent
-  // title.
-  function _backLabel(entry, parentEntry) {
-    if (entry.route === 'storyboard' && parentEntry.route === 'campaign') return 'Back to Posts';
-    const label = _routeLabel(parentEntry);
-    if (entry.route === 'piece' && parentEntry.route === 'campaign') {
-      const words = (window.DeskV1Kit && window.DeskV1Kit.MAP_STOP_WORDS) || {};
-      const stop = words[parentEntry.params.panel || 'what'];
-      if (stop) return `${label} · ${stop}`;
-    }
-    return label;
-  }
-
   function _renderCrumb(entry) {
     const crumb = document.getElementById('desk-v1-crumb');
     if (!crumb) return false;
     const parentEntry = _stack.length > 1 ? _stack[_stack.length - 2] : null;
     crumb.innerHTML = `
       ${parentEntry
-        ? `<button type="button" class="desk-v1-back" onclick="deskV1Back()">&lsaquo; ${esc(_backLabel(entry, parentEntry))}</button>`
+        ? `<button type="button" class="desk-v1-back" onclick="deskV1Back()">&lsaquo; ${esc(_routeLabel(parentEntry))}</button>`
         : ''}
       <span class="desk-v1-crumb-title">${esc(_routeLabel(entry))}</span>
       ${_projectsPickerHTML(entry.route)}
@@ -362,99 +332,9 @@
     p.then(() => { if (openModals.has(MODAL_ID)) deskV1Render(); });
   }
 
-  // The campaign route is a skeleton with 6 fixed slots (summary / tab strip
-  // / tab body / map foot / right column / add tray), owned by THIS file.
-  // Each slot is filled by a `deskV1FillCampaign*` hook that the surface
-  // owning it (desk-v1-campaign.js, replaced in place ticket by ticket)
-  // provides — the skeleton itself never changes when those hooks grow real
-  // content. `desk-v1-camp-mapfoot` is new (R2-3, IA revision 2 §3): the
-  // Next/Back pair sits "at the foot of each stop" (§4.1's Movement row), so
-  // it lives below the tab body rather than inside the tab strip header.
-  function _renderCampaignSkeleton(el, params) {
-    // §2/R2-3: "route stays campaign with params.panel" — a fresh/full mount
-    // (Home -> campaign, or a different campaign) lands on ④ what (T2a's
-    // content list, the same default the old tab strip always opened on),
-    // unless the caller asked for another panel (an aliased deep link). A
-    // Draft campaign is the one exception (§3 table: "Draft · at <stop> ...
-    // Continue lands on that stop") — it resumes at `camp.map.stop`, or ①
-    // Brief (how) for a campaign that has never touched the map (`deskV1
-    // CreateDraftCampaign` seeds `map.stop: 'how'` (Brief, R2-18), but this falls back the
-    // same way for any older/hand-built draft fixture missing the field).
-    // Non-draft states ignore `map.stop` here on purpose: it is not a resume
-    // cursor for them (Active's own "stage" text is goal pace, not a stop,
-    // per the same table row), so opening camp-1 (map.stop:'launch',
-    // state:'active') from Home must still land on What, not Launch.
-    // Mutating `params` in place (the same object the stack entry holds) so
-    // a later in-place switch reads the same default without a second nav.
-    if (!params.panel) {
-      const camps = window.DeskV1Store.state().campaigns || [];
-      const camp = camps.find((c) => c.id === params.campaignId);
-      params.panel = (camp && camp.state === 'draft')
-        ? ((camp.map && camp.map.stop) || 'how')
-        : 'what';
-    }
-    el.innerHTML = `
-      <div class="desk-v1-campaign">
-        <div class="desk-v1-camp-summary" id="desk-v1-camp-summary"></div>
-        <div class="desk-v1-camp-tabstrip" id="desk-v1-camp-tabstrip"></div>
-        <div class="desk-v1-camp-main">
-          <div class="desk-v1-camp-tabbody" id="desk-v1-camp-tabbody"></div>
-          <div class="desk-v1-camp-rightcol" id="desk-v1-camp-rightcol"></div>
-        </div>
-        <div class="desk-v1-camp-mapfoot" id="desk-v1-camp-mapfoot"></div>
-      </div>`;
-    const slots = [
-      ['desk-v1-camp-summary', window.deskV1FillCampaignSummary],
-      ['desk-v1-camp-rightcol', window.deskV1FillCampaignRightColumn],
-    ];
-    for (const [id, fill] of slots) {
-      const slotEl = document.getElementById(id);
-      if (slotEl && typeof fill === 'function') fill(slotEl, params);
-    }
-    _renderCampaignPanel(params);
-  }
-
-  // Fills ONLY the tab strip + tab body + map foot — never touches
-  // summary/rightcol/addtray, so a same-campaign panel switch
-  // (`_gotoCampaignPanel`'s in-place branch) leaves the header, summary bar
-  // and Posy box as the SAME DOM elements (T2 acceptance: "tab click keeps
-  // header + Posy DOM node").
-  function _renderCampaignPanel(params) {
-    const tabstripEl = document.getElementById('desk-v1-camp-tabstrip');
-    if (tabstripEl && typeof window.deskV1FillCampaignTabStrip === 'function') window.deskV1FillCampaignTabStrip(tabstripEl, params);
-    const mapfootEl = document.getElementById('desk-v1-camp-mapfoot');
-    if (mapfootEl && typeof window.deskV1FillCampaignMapFoot === 'function') window.deskV1FillCampaignMapFoot(mapfootEl, params);
-    const tabbodyEl = document.getElementById('desk-v1-camp-tabbody');
-    if (!tabbodyEl) return;
-    const panel = params.panel || 'what';
-    // Dave's review (2e24880e follow-up): every stop's renderer (What, How,
-    // When, ...) paints into this SAME node — desk-v1-campaign.js's
-    // `_runSuggestTask` used to guard its own repaint on "is `_st.el` still
-    // in the DOM", which is true regardless of which stop currently owns
-    // this element, so a Suggest resolving while parked on How clobbered it
-    // with Content-tab HTML. Stamping the requested panel here gives that
-    // guard something that actually tracks the active stop.
-    tabbodyEl.dataset.panel = panel;
-    // R2-3 (§4.1 Absorbs column): ① reads `desk-v1-results.js`, ② how reads
-    // `desk-v1-how.js`, ③ Channels reads `desk-v1-where.js` and ⑤ When reads
-    // `desk-v1-calendar.js` directly, each a standalone panel — ④ what / ⑥ launch
-    // are desk-v1-campaign.js's own job, so both fall through to the generic hook.
-    if (panel === 'goal' && typeof window.deskV1RenderResults === 'function') {
-      window.deskV1RenderResults(tabbodyEl, params);
-    } else if (panel === 'when' && typeof window.deskV1RenderCalendar === 'function') {
-      window.deskV1RenderCalendar(tabbodyEl, params);
-    } else if (panel === 'how' && typeof window.deskV1RenderHow === 'function') {
-      // R2-18 Brief: project + agent + strategy + angle + budget + the Suggest task.
-      window.deskV1RenderHow(tabbodyEl, params);
-    } else if (panel === 'where' && typeof window.deskV1RenderWhere === 'function') {
-      // R2-10: the Where board (Messages + one column per account the
-      // campaign uses + the SOURCES tray).
-      window.deskV1RenderWhere(tabbodyEl, params);
-    } else if (typeof window.deskV1FillCampaignTabBody === 'function') {
-      window.deskV1FillCampaignTabBody(tabbodyEl, params);
-    } else {
-      tabbodyEl.innerHTML = `<div class="desk-v1-stub-inline">${esc(panel)} is not built yet.</div>`;
-    }
+  function _renderCampaign(el, params) {
+    const home = _stack.findLast((entry) => entry.route === 'home');
+    window.DeskV1CampaignDrawer.render(el, params, home?.params || {});
   }
 
   // IA5 (§2.4, §5 row IA5) + R2-7 (§4.3): piece skeleton — same "shell owns

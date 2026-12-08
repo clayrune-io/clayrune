@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Campaign settings open over the Desk calendar (11b)
+
+- Open a campaign from its rail arrow to see its dates, post counts, brief, goal, accounts, limits, approval and log. It opens as a drawer on desktop and a page on phones. **Show only this on the calendar** filters to that campaign, and **Restore campaign filters** brings back your previous ticks.
+- The calendar shows open and proposed slots in Week, Month and List. Open a slot to start a draft at its reserved time and account, or accept or dismiss a proposed slot. Saving fills the reservation.
+- Use the campaign's **Plan suggestions** section to add slots, accept draft ideas and open article, video, image or post reuse intake. Dated cards offer **Date and time** in **More actions**, and Unscheduled cards offer previews.
+- Restart the server after updating so it can save the account on new reservations.
+
 ## [2026-12-07] - Phone Back closes a Desk confirm or More menu first
 
 - With a confirm (Delete post, Discard text) or a post's **More** menu open, the phone's Back now closes it as **Cancel**; the next Back steps one page.

@@ -208,7 +208,7 @@ async function runCampaignHandoff(browser) {
   // Engagement at R2-12) — it's reachable the same way a piece's "Review"
   // link reaches it, not via a stepper click.
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1' }));
-  await page.waitForSelector('.desk-v1-map-stop', { timeout: 4000 });
+  await page.waitForSelector('[data-stop]', { timeout: 4000 });
   await page.evaluate(() => window.deskV1GotoCampaignPanel('conversations', { campaignId: 'camp-1' }));
   await page.waitForSelector('.desk-v1-conv-layout', { timeout: 4000 });
   const tabRowIds = await page.$$eval('.desk-v1-conv-row', (els) => els.map((e) => e.dataset.convId));

@@ -168,7 +168,7 @@
       e.stopPropagation();
       window.deskV1OpenCampaignMoreMenu(moreBtn, camp.id, {
         onDone: (result) => {
-          if (result === 'deleted') deskV1Nav('home', {});
+          if (result === 'deleted' && el.isConnected) window.deskV1Back();
           else window.deskV1FillCampaignSummary(el, params);
         },
       });
@@ -182,7 +182,8 @@
   // ────────────────────────────────────────────────────────────────────────
   function deskV1FillProposedContent(el, params, camp) {
     const detail = _proposedExtras(camp.id) || {};
-    const fams = _familiesFor(camp.id);
+    const assumptions = detail.assumptions || {};
+    const fams = _familiesFor(camp.id).filter((family) => assumptions[family.id]);
     const agentName = _agentName(camp);
     // R2-11: one question, two places it can be answered (here and on
     // Launch); the answer is a record on the campaign, so neither shows it
@@ -191,7 +192,9 @@
     el.innerHTML = `
       <div class="desk-v1-rules-proposed">
         ${blocker ? _blockerCardHTML(blocker, agentName) : ''}
-        <div class="desk-v1-camp-cards">${fams.map((f) => _proposedCardHTML(f, detail)).join('') || `<div class="desk-v1-camp-empty">${esc(agentName)} hasn’t proposed any pieces yet.</div>`}</div>
+        ${fams.map((family) => `<details class="desk-v1-rules-assumed">
+          <summary>${esc(family.title)}  &middot; Assumed</summary>
+          <p>${esc(assumptions[family.id])}</p></details>`).join('')}
       </div>`;
     if (blocker) _wireBlocker(el, camp, blocker);
   }
@@ -219,21 +222,6 @@
     });
   }
 
-  function _proposedCardHTML(fam, detail) {
-    const assumption = (detail.assumptions || {})[fam.id];
-    const v = fam.versions && fam.versions[0];
-    return `<div class="desk-v1-camp-card desk-v1-rules-proposed-card" data-family-id="${esc(fam.id)}">
-      <div class="desk-v1-camp-card-body">
-        <div class="desk-v1-camp-card-title">${esc(fam.title)}</div>
-        ${v ? `<div class="desk-v1-camp-card-versions">${DeskV1Kit.stateLabelHTML(v.state)}</div>` : ''}
-        ${assumption
-          ? `<details class="desk-v1-rules-assumed"><summary>? Assumed</summary><div class="desk-v1-rules-assumed-body">${esc(assumption)}</div></details>`
-          : ''}
-      </div>
-    </div>`;
-  }
-
-  // ────────────────────────────────────────────────────────────────────────
   // Start sheet (CMP-05): the ongoing authority in plain language, "Starting
   // doesn't approve any piece", Confirm → Active + a policy record. A small
   // self-contained overlay (scrim + panel) appended to the shell itself,

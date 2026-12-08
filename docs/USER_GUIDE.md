@@ -1943,6 +1943,17 @@ Open **More actions** on a calendar or Unscheduled card to **Duplicate**,
 to save a fresh draft in a campaign or under **No campaign**. Delete asks for
 confirmation and lets you cancel.
 
+On a dated card, **More actions → Date and time** opens the time editor.
+On desktop, drag a dated card to another day to retain its time of day, or
+drop it in **Unscheduled** to clear its time. Moving a scheduled version
+outside its approved day asks before withdrawing the approval.
+
+Dashed placeholders mark open and proposed slots in Week, Month and List.
+They follow the campaign and account ticks. Open a slot to fill the date,
+time, campaign and saved account in the composer. An **Any account** slot lets
+you choose an account. Save the draft to fill the slot and show the post in its
+place. Choose **Accept** or **Dismiss** on a proposed slot.
+
 Open **Archived** in the rail, or under **Filters** on a phone, to find archived
 and skipped posts in the selected campaigns. Use **More actions** on a card to
 restore or delete it. Restored skipped versions go back to review with no date.
@@ -2111,12 +2122,12 @@ It shows a pick warning when a campaign has no resolvable agent.
 
 ### Campaign end dates and terms
 
-To extend a campaign, open **Brief > Limits**, move **Ends** later, then open
-**Launch** and choose **Approve the new bounds** with your dashboard passcode.
+To extend a campaign, open **Limits**, move **Ends** later, then open
+**Approval** and choose **Approve the new bounds** with your dashboard passcode.
 The current term follows the new end date, up to 90 days from that term's start.
 Publishing stays blocked until you approve the widened bounds.
 
-If the campaign's end date is still ahead but its term has ended, **Launch >
+If the campaign's end date is still ahead but its term has ended, **Approval →
 Renew term** opens the next term with your passcode. This action is available
 for short campaigns too and becomes enabled when the term ends. The existing
 goal deadline and approval checks still apply; if the goal deadline leaves no
@@ -2124,17 +2135,34 @@ next term, update it in **Goal** before renewing. Changing the end date never
 grants approval by itself. A post already **Held** still needs review and
 approval again after its cause is fixed.
 
-### Campaign posts, archive and placement
+### Campaign settings and plan suggestions
 
-The campaign stops are **Brief, Goal, Channels, Posts, When, Launch**. Choose
-the campaign account set in Channels before making posts; the composer defaults
-to that set. Posts lists the campaign pieces. When opens its calendar.
-Launch names missing settings and links to their current stops.
+Select the arrow beside a campaign name on Calendar Home. The campaign opens
+over the calendar on desktop and fills the Desk on a phone. Back returns to
+the page you came from. The label shows dates and counts for dated posts,
+posts to review and posts with no date. Select **Show only this on the calendar**
+to focus on that campaign, then **Restore campaign filters** to bring back your
+previous ticks.
 
-**Studio → New video**, a campaign's **Posts → Video → Create new**, video
+Use **Brief** to edit the campaign name, brief and strategy, **Goal** to
+view or edit the target and measurement, and **Campaign accounts** to manage
+the allowed accounts and their voices. **Limits** sets frequency, spacing,
+end date, post cap and budget. **Approval** shows the current bounds and
+links to any fields that need attention. Use the state controls to pause or
+resume, and the campaign menu to archive or delete when available.
+
+Under **Plan suggestions**, request or accept suggestions and use **+ Add**
+for article, video, image and post reuse intake. Accepted drafts appear in
+**Unscheduled**. Use **+ New slot** to reserve a date, time and optional
+account. The list shows open, proposed and filled slots with **Accept** and
+**Remove** where applicable.
+
+**Studio → New video**, a campaign's **Plan suggestions → + Add → Video → Create new**, video
 cards, and the Campaign table's video links all open the same Studio storyboard
 editor. Studio's draft has no campaign; its optional Product and title controls stay
-available. Back returns to Studio or Posts according to where you opened it.
+available. Back returns to the page from which you opened the editor.
+For an existing campaign video, **Manage media** in the editor opens its
+attached files and the **Add media** picker.
 
 The editor heading shows the video's own name. Click the name to rename it;
 Enter or leaving the field saves, Escape cancels, and **Undo** restores the
@@ -2230,12 +2258,9 @@ and an open Preview resets to the updated order and timing.
 The video editor stays focused on scenes and rendering. **Review** appears
 when a version is waiting; the former **Copy, media & versions** link is gone.
 
-In **Posts**, click **Post** under **Add a piece**, press Enter or Space on it,
-or drag it onto the campaign's list to open the post composer. A post card's
-**Open** action reopens it. Opening an empty composer creates no piece;
-from the campaign's Posts, the first nonblank text or valid media creates a draft. Use **Save draft** for
-subsequent text edits and check the **Saved** message. A refused write keeps
-your text available for retry.
+Use **New post** on Calendar Home or open a post card to enter the composer.
+Use **Save draft** to keep text edits and check the **Saved** message.
+A refused write keeps your text available for retry.
 
 The line at the top of the composer (**Desk › campaign › post**) is clickable:
 **Desk** goes to Home and the campaign name goes to that campaign's page. Text
@@ -2329,12 +2354,12 @@ beside source cards:
 - **Image:** Upload, From library, Generate.
 
 **Escape**, the close button or the backdrop closes the popup and keeps the
-new draft in Posts. **Discard this draft** removes it. Tab stays inside the popup.
+new draft in **Unscheduled**. **Discard this draft** removes it. Tab stays inside the popup.
 **Change source** returns to the source cards.
 
 Article **Import from file** accepts the same text, Markdown and HTML formats
 and limits as the post editor below. HTML becomes plain text. A successful
-import saves the article in Posts; errors leave the popup open for retry.
+import saves the article in **Unscheduled**. Errors leave the popup open for retry.
 
 On an image or video piece page, click the title to rename it in place. Press
 Enter or click away to save, Esc to cancel; the title also opens from the
@@ -2367,20 +2392,19 @@ page shows the server's reason and keeps your text so you can retry.
 Destination versions and their review controls remain below the editor.
 With no versions yet, the **Versions** section reads **No destinations yet**;
 choose **View campaign channels ›** to open this piece's campaign in **Channels**
-with the piece's card marked in the read-only overview. Open a post in the composer to select its destinations. If the piece has no campaign,
-**Choose a campaign ›** returns to Desk Home; add the piece in the
-campaign's **Posts** before creating a version. Articles continue to use
+to see its allowed accounts. Open a post in the composer to select its destinations.
+If the piece has no campaign, **Choose a campaign ›** returns to Calendar Home.
+Articles continue to use
 **Edit article**. Restore an archived piece before editing it. In demo
 mode, **Saved in demo only** means the change stays in the demo data.
 
-In a campaign's **Posts**, use a post's three-dot menu for **Skip**, **Archive** or
+On Calendar Home or in **Unscheduled**, use a post's three-dot menu for **Skip**, **Archive** or
 **Delete post**. Live **Skip** saves each unfinished version before changing its
 display; a refusal shows the server's reason and leaves that version unchanged.
 Other versions are still attempted. Undo can restore a skipped drafting, planned
 or needs-review version through the server. An approved or scheduled version
 cannot return to its previous state here, so skipping it has no Undo.
-**Move to another channel** and Duplicate for articles, images or videos are
-disabled in live mode until connected. Post duplication remains available.
+Use **Accounts** in the post composer to change an editable post's destinations.
 **Archived** finds existing whole archived posts, including empty
 ones; **Restore post** returns the post and each suspended version to its
 previous state. Published history stays intact. Restore an archived post
@@ -2399,19 +2423,17 @@ reports unsupported because its adapter has no scoped, refreshing sign-in
 for deletion; remove that post on LinkedIn. Drafts and unverified sends have
 no platform-delete action. Archiving only changes the Desk's view.
 
-In **Channels**, select a configured account from **Sources** by clicking it or
+In **Campaign accounts**, select a configured account from **Sources** by clicking it or
 focusing it and pressing Enter or Space. This sets the campaign's allowed
 account set, used as the default in new post composers and as the approval
 bound. Adding an account beyond an approved plan requires approval again at
-Launch; removing one narrows the plan. Disconnected and read-only accounts
+**Approval**. Removing one narrows the plan. Disconnected and read-only accounts
 can be selected for planning without connecting them or granting permission.
 
-The overview shows each campaign account's post count and its existing
-assignments. Hover a post or use its eye button to preview it. Set individual
-post destinations in the **composer**; the overview has no drag-to-place,
-assignment menu or individual assignment removal. The account's **X** removes
-it from this campaign and archives its pending versions; published history
-and the configured connection remain. **Undo** restores the account and its
+Set individual post destinations in the **composer** and open previews from
+calendar or Unscheduled cards. The account's **X** removes it from the
+campaign and archives its pending versions. Published history and the
+configured connection remain. **Undo** restores the account and its
 pending versions, returning approved versions to review when necessary.
 
 Sources lists only accounts configured in **Connections** and saved browser

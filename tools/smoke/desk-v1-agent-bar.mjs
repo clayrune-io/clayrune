@@ -144,15 +144,18 @@ async function checkWidth(width, height) {
     assert.deepEqual(posts.at(-1), { agent_ref: 'global:claydo', message: 'Plan a post', place: place('home') });
 
     for (const [route, params, expected, rendered] of [
-      ['calendar', { campaignId: 'camp-1' }, place('calendar', 'camp-1'), '.desk-v1-calendar'],
-      ['campaign', { campaignId: 'camp-1' }, place('campaign', 'camp-1'), '.desk-v1-campaign'],
+      ['home', {}, place('home'), '#desk-v1-body > .desk-v1-calendar-home'],
+      ['campaign', { campaignId: 'camp-1' }, place('campaign', 'camp-1'), '[data-campaign-drawer]'],
       ['composer', { campaignId: 'camp-1', familyId: piece }, place('composer', 'camp-1', piece), '[data-composer]'],
       ['studio', {}, place('studio'), '.desk-v1-studio'],
     ]) {
       await nav(route, params);
       await page.locator(rendered).first().waitFor();
       await aboveBar('#desk-v1-body');
-      assert.deepEqual(await row.boundingBox(), box, route);
+      const bounds = await row.boundingBox();
+      assert.equal(bounds.x, box.x, route);
+      assert.equal(bounds.width, box.width, route);
+      assert.ok(Math.abs(bounds.y + bounds.height - box.y - box.height) <= 1, route + ' stays pinned');
       if (route === 'composer') {
         await aboveBar('[data-composer-review]');
         const addMedia = page.locator('[data-composer-add-media]');

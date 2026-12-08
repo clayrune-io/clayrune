@@ -46,7 +46,11 @@
       const result = await window.DeskV1CalendarUnschedule.clear(version.id, repaint);
       if (result?.ok) close(); else reportFailure(`Time not cleared: ${result?.error || 'this version cannot be changed'}`);
     };
-    el.querySelector('[data-cal-edit-post]').onclick = () => { close(); window.DeskV1Composer.open(window.DeskV1Store.state().campaigns.find((c) => c.id === fam.campaignId), fam); };
+    el.querySelector('[data-cal-edit-post]').onclick = () => {
+      close();
+      const campaign = window.DeskV1Store.state().campaigns.find((item) => item.id === fam.campaignId);
+      window.DeskV1PostActions.openPiece(fam, campaign);
+    };
     const review = el.querySelector('[data-cal-open-review]');
     if (review) review.onclick = () => window.DeskV1CalendarAttention.openReview(version.id);
     el.querySelector('[data-cal-detail-close]').onclick = close;

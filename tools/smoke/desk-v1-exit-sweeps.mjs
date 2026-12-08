@@ -142,7 +142,7 @@ const SURFACES = [
   // No draft-state campaign exists in the fixtures, so a new draft (R2-3b: the
   // map at ① Brief, no setup steps) is reached the way a real user reaches it:
   // Project -> "+ New campaign".
-  { key: 'setup', label: 'New draft campaign (map at Brief)', wait: '.desk-v1-map-stop[data-stop="how"][data-state="here"]',
+  { key: 'setup', label: 'New draft campaign (map at Brief)', wait: '[data-stop="how"][aria-expanded="true"]',
     nav: async (page) => {
       await page.evaluate(() => window.deskV1Nav('project', { projectId: 'engulfing_scanner' }));
       await page.waitForSelector('.desk-v1-project-newcamp-btn', { timeout: 8000 });

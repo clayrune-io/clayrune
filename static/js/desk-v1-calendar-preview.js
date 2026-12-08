@@ -6,7 +6,8 @@
   function hide() { clearTimeout(timer); if (popup) popup.remove(); popup = null; }
   function button(title) { return `<button type="button" class="desk-v1-cal-info" data-cal-info aria-label="Preview ${esc(title)}" title="Post info">ⓘ</button>`; }
   function show(node) {
-    if (!node.isConnected || document.body.classList.contains('pd-drag-active')) return;
+    if (!node.isConnected || document.body.classList.contains('pd-drag-active') ||
+        node.closest('.desk-v1-calendar').querySelector('[data-cal-detail], .desk-v1-post-actions-menu')) return;
     hide();
     const fx = window.DeskV1Store.state();
     const fam = fx.families.find((f) => f.id === node.dataset.calPreviewFamily || f.versions.some((v) => v.id === node.dataset.calPreviewVersion));
@@ -27,6 +28,7 @@
     popup.innerHTML = `<button type="button" class="desk-v1-cal-detail-close" data-cal-preview-close aria-label="Close preview">×</button>
       <strong>${esc(fam.title)}</strong>
       ${window.DeskV1PostPreview.render({ ...fam, body }, v ? { ...v, body } : null, ch, { literal: true })}
+      <button type="button" class="btn-secondary" data-cal-preview-expand>Expand preview</button>
       <div class="desk-v1-cal-badges">${versions.map((ver) => {
         const channel = fx.channels.find((c) => c.id === ver.channelId);
         return channel ? window.DeskV1Kit.channelBadge(channel) : '';
@@ -34,6 +36,11 @@
       <p>${versions.map((ver) => window.DeskV1Kit.stateLabelHTML(fx.channels.find((c) => c.id === ver.channelId)?.health === 'held' ? 'held' : ver.state)).join(' ') || 'Draft'}</p>`;
     node.closest('.desk-v1-calendar').appendChild(popup);
     popup.querySelector('[data-cal-preview-close]').onclick = hide;
+    popup.querySelector('[data-cal-preview-expand]').onclick = () => {
+      const entries = window.DeskV1ComposerChannels.versions(fam).map((v) => ({ v, ch: fx.channels.find((c) => c.id === v.channelId) }));
+      hide();
+      window.DeskV1PostPreview.open({ fam, versionId: v?.id, entries }, node.querySelector('[data-cal-info]'));
+    };
     window.DeskV1Kit.placePopover(popup, node);
     const panel = popup;
     const place = () => { if (panel.isConnected && node.isConnected) window.DeskV1Kit.placePopover(panel, node); };

@@ -1,5 +1,5 @@
 /* C13a: the calendar and its rail occupy the Desk's scrolling body above the agent bar. */
-.desk-v1-shell:has(.desk-v1-calendar-home) > .desk-v1-crumb { display: none; }
+.desk-v1-shell:has(.desk-v1-body > .desk-v1-calendar-home) > .desk-v1-crumb { display: none; }
 .desk-v1-body:has(> .desk-v1-calendar-home) { container: desk-calendar / size; }
 /* Keep the dashboard launcher underneath the calendar window and its agent controls. */
 body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar-home) #claydo-fab { z-index: 200; }
@@ -63,7 +63,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 }
 .dc-campaign-choice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
 .dc-campaign-choice button { border: 0; background: transparent; padding: .3em .65em; }
-.dc-rail input { accent-color: var(--dc-campaign, var(--accent)); margin: 0; flex-shrink: 0; }
+.dc-rail input { accent-color: var(--dc-campaign, var(--accent)); margin: 0; flex-shrink: 0; font: inherit; }
 .dc-campaign-name, .dc-account-choice > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dc-campaign-paused {
   flex-shrink: 0;
@@ -125,7 +125,8 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 .dc-board { border: 1px solid var(--dc-line); border-radius: .65em; background: var(--surface); }
 .dc-weekdays, .dc-days, .dc-month-weekdays { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .dc-month-weekdays span { padding: .5em; text-align: center; color: var(--text-dim); }
-.dc-weekdays > button { display: flex; align-items: baseline; justify-content: center; gap: .25em; }
+.dc-weekdays > button { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: .25em; overflow-wrap: anywhere; }
+.dc-weekdays > button span { min-width: 0; }
 .dc-weekdays > :is(button, span) { border: 0; border-radius: 0; padding: .58em .35em; }
 .dc-weekdays > :is(button, span) + :is(button, span) { border-inline-start: 1px solid var(--dc-line); }
 .dc-weekdays > button:first-child { border-start-start-radius: .6em; }
@@ -141,6 +142,21 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 [data-home-view-mode="month"] .dc-compact-day { display: inline; }
 [data-home-view-mode="month"] .dc-full-day, [data-home-view-mode="month"] .dc-today-word { display: none; }
 .dc-day-posts { display: grid; gap: .4em; margin-bottom: auto; }
+.dc-slot {
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text);
+  border: 2px dashed var(--dc-campaign);
+  border-radius: .5em;
+  padding: .38em;
+  display: grid;
+  gap: .25em;
+  overflow-wrap: anywhere;
+}
+.dc-slot [data-slot-open] { display: grid; gap: .2em; width: 100%; text-align: left; }
+.dc-slot-title { font-weight: 700; }
+.dc-slot small { color: var(--text-dim); }
+.dc-days .pd-drop-hover, .dc-tray.pd-drop-hover { outline: 2px dashed var(--accent); outline-offset: -2px; }
 .dc-day [data-home-new-post] { background: transparent; border-style: dashed; color: var(--text-dim); padding: .32em .2em; font-size: .87em; }
 .dc-day [data-home-new-post]:hover { color: var(--text); background: var(--surface2); }
 .dc-account-mark {
@@ -213,7 +229,8 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
-.dc-day .desk-v1-cal-entry > [data-chip-version] { grid-column: 1 / -1; }
+.dc-day .desk-v1-cal-entry > [data-chip-version] { grid-column: 1 / -1; grid-row: 1; }
+.dc-day .desk-v1-cal-entry > .desk-v1-cal-attn-actions { grid-column: 1 / -1; grid-row: 3; }
 .dc-day .desk-v1-cal-entry > .desk-v1-cal-info {
   position: static;
   grid-column: 2;
@@ -235,6 +252,10 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-day .dc-status { padding-inline: .32em; font-size: min(.76em, 12cqw); max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
   .dc-day .desk-v1-agent-button { padding-inline: .23em; }
   .dc-day .desk-v1-agent-button-label { display: none; }
+}
+@container desk-calendar-day (width < 48px) {
+  .dc-day [data-home-new-post] { padding-inline: 0; }
+  .dc-day [data-home-new-post] span { display: none; }
 }
 .dc-status {
   display: inline-block;
@@ -289,9 +310,9 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-day [data-home-new-post] { grid-column: 2; grid-row: 1; }
   .dc-month-weekdays { display: none; }
   .dc-legend { padding: .45em .1em; }
-  [data-home-view-mode="week"] .dc-day:not([data-selected], :has([data-home-post])) { display: none; }
+  [data-home-view-mode="week"] .dc-day:not([data-selected], :has([data-home-post], [data-home-slot])) { display: none; }
   .dc-day .desk-v1-cal-chip { padding: .6em; }
-  .dc-day .desk-v1-cal-entry > .desk-v1-cal-info { min-width: 32px; min-height: 32px; }
+  .dc-day .desk-v1-cal-entry > .desk-v1-cal-info { min-width: 44px; min-height: 44px; }
   [data-home-view-mode="week"] .dc-day, [data-home-view-mode="month"] .dc-day { min-height: 0; }
   [data-home-view-mode] .dc-day-heading, [data-home-view-mode] .dc-full-day, [data-home-view-mode] .dc-today-word { display: inline; }
   [data-home-view-mode="month"] .dc-compact-day, .dc-empty-day,

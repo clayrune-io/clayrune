@@ -28,7 +28,6 @@
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
-  const SUGGEST_TEXT = 'Suggest Posts / When / Channels';
 
   function _fx() { return window.DeskV1Store.state(); }
   function _campaign(id) { return (_fx().campaigns || []).find((c) => c.id === id) || null; }
@@ -80,6 +79,12 @@
     how.budget = how.budget || { source: 'none' };
     if (how.budget.source === 'project') how.budget.source = 'own';
     const project = _project(camp.projectId);
+    if (params.panel === 'limits') {
+      el.innerHTML = _limitsHTML(camp);
+      _bind(el, camp, params);
+      window.DeskV1Reapproval.fillSlots(el, camp);
+      return;
+    }
 
     // Not-started campaigns can change project; a started one only when it
     // has none (it was started before a project was required), then it locks.
@@ -102,6 +107,12 @@
           </div>
           <div class="desk-v1-how-card">
             <div class="desk-v1-how-card-title">Strategy</div>
+            <label class="desk-v1-how-field">Campaign name
+              <input type="text" class="desk-v1-rules-textinput" maxlength="200" data-how-plan="title" value="${esc(camp.plan.title || '')}">
+            </label>
+            <label class="desk-v1-how-field">Brief
+              <textarea class="desk-v1-rules-textarea" data-how-plan="brief" rows="3">${esc(camp.plan.brief || '')}</textarea>
+            </label>
             <div class="desk-v1-how-field">
               <label class="desk-v1-how-field-label">Angle</label>
               <textarea class="desk-v1-rules-textarea" data-how-angle rows="2" placeholder="The through-line.">${esc(how.angle || '')}</textarea>
@@ -115,13 +126,6 @@
               <input type="text" class="desk-v1-rules-textinput" data-how-never-claim value="${esc(how.never_claim || '')}" placeholder="What this campaign never asserts.">
             </div>
           </div>
-          ${_limitsHTML(camp)}
-        </div>
-        <div class="desk-v1-how-suggest">
-          ${project
-            ? `<button type="button" class="desk-v1-how-suggest-btn" data-how-suggest>${esc(SUGGEST_TEXT)}</button>
-          <div class="desk-v1-rules-hint">Writes draft suggestions into Posts, When and Channels — nothing is committed until you accept it there.</div>`
-            : '' /* MC-977 S-2: the "No agent yet" note lives once, in the campaign thread head (desk-v1-campaign.js) */}
         </div>
       </div>`;
 
@@ -130,7 +134,7 @@
     if (projectEditable && typeof window.deskV1MountProjectField === 'function') {
       window.deskV1MountProjectField(el.querySelector('[data-how-project-host]'), camp);
     }
-    _bind(el, camp, project);
+    _bind(el, camp, params);
     _paintAgent(el, camp, project);
     if (window.DeskV1HowModel) window.DeskV1HowModel.mount(el.querySelector('[data-how-model-host]'), camp, project);
     window.DeskV1ProductMaterials.mount(el.querySelector('[data-product-materials-host]'), project);
@@ -281,8 +285,26 @@
     });
   }
 
-  function _bind(el, camp, project) {
+  function _bind(el, camp, params) {
     const how = camp.how;
+    const changed = () => params.onChange?.();
+    el.querySelectorAll('[data-how-plan]').forEach((input) => {
+      input.onchange = () => {
+        const key = input.dataset.howPlan;
+        const previous = camp.plan[key];
+        const next = input.value.trim();
+        if (previous === next) return;
+        const touched = camp._touched;
+        window.DeskV1Store.write({
+          label: key === 'title' ? 'Updated campaign name' : 'Updated campaign brief',
+          apply: () => { camp.plan[key] = next; camp._touched = true; changed(); },
+          unapply: () => { camp.plan[key] = previous; camp._touched = touched; input.value = previous || ''; },
+          repaint: changed,
+          request: () => window.deskV1PatchCampaign(camp, ['plan']),
+          undoRequest: () => window.deskV1PatchCampaign(camp, ['plan']),
+        });
+      };
+    });
 
     const stratEl = el.querySelector('[data-how-strategy]');
     if (stratEl) stratEl.addEventListener('change', () => { const prev = how.strategy; how.strategy = stratEl.value.trim(); _persist(camp, 'Strategy', () => { how.strategy = prev; stratEl.value = prev || ''; }); });
@@ -292,7 +314,7 @@
     if (neverClaimEl) neverClaimEl.addEventListener('change', () => { const prev = how.never_claim; how.never_claim = neverClaimEl.value.trim(); _persist(camp, 'Never-claim list', () => { how.never_claim = prev; neverClaimEl.value = prev || ''; }); });
 
     // Every limit edit goes through _applyLimit (see above).
-    const repaint = () => deskV1RenderHow(el, { campaignId: camp.id });
+    const repaint = () => { deskV1RenderHow(el, params); changed(); };
     el.querySelectorAll('[data-how-budget-btn]').forEach((btn) => {
       btn.onclick = () => {
         const source = btn.getAttribute('data-how-budget-btn');
@@ -308,6 +330,7 @@
           const hint = el.querySelector('[data-how-budget-hint]');
           if (hint) hint.textContent = _budgetHint(how);
           window.DeskV1Reapproval.fillSlots(el, camp);
+          changed();
           amountEl.value = String(how.budget.amount || 0);
         });
     });
@@ -325,14 +348,6 @@
       });
     });
 
-    const suggestBtn = el.querySelector('[data-how-suggest]');
-    if (suggestBtn) suggestBtn.onclick = () => {
-      const ta = document.getElementById('desk-v1-camp-posy-input');
-      const sendBtn = document.querySelector('[data-posy-send="desk-v1-camp-posy-input"]');
-      if (!ta || !sendBtn) { DeskV1Kit.toast('Agent box not ready yet.'); return; }
-      ta.value = SUGGEST_TEXT;
-      sendBtn.click();
-    };
   }
 
   window.deskV1RenderHow = deskV1RenderHow;

@@ -38,8 +38,8 @@
       const list = store.state().families;
       if (list.some((f) => f !== fam && f.id === fam.id)) list.splice(list.indexOf(fam), 1);
     }
-    window.deskV1RepaintWhat();
-    window.DeskV1Kit.toast('Saved the suggested pieces in Posts. Open a post in the composer to choose its accounts.');
+    window.DeskV1CampaignDrawer.refreshSuggestions(camp);
+    window.DeskV1Kit.toast('Saved the suggested pieces in Calendar Home → Unscheduled.');
   }
   window.DeskV1SuggestionPieces = { ensure, act, accept };
 })();
