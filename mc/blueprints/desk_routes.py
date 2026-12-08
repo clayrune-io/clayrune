@@ -501,7 +501,7 @@ def _create_campaign_v1(d: dict):
             agenda=body.get('agenda') or '', project_id=body.get('project_id'),
             plan=body.get('plan'), goal=body.get('goal'), term=body.get('term'),
             how=body.get('how'), map_=body.get('map'), subject=body.get('subject'),
-            state=state, campaign_id=cid, voiceless_ok=True)
+            state=state, campaign_id=cid, voiceless_ok=True, color=body.get('color'))
     except _desk.CampaignExists:
         return jsonify({'error': 'a campaign with that id already exists'}), 409
     except ValueError as e:

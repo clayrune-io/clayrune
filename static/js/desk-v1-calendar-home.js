@@ -184,7 +184,8 @@
     el.querySelectorAll('[data-home-open-campaign]').forEach((btn) => {
       btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });
-    el.querySelector('[data-home-new-campaign]').onclick = () => window.deskV1NewCampaignInProject(null);
+    el.querySelector('[data-home-new-campaign]').onclick = () => window.DeskV1CampaignSheet.open({ host: el,
+      created: (campaign) => focusAfter(`[data-home-campaign="${CSS.escape(campaign.id)}"]`) });
     el.querySelector('[data-home-ask-suggestions]').onclick = (event) => window.DeskV1AskSuggestions.open(event.currentTarget, store(), state, repaint);
     el.querySelectorAll('[data-home-shift]').forEach((btn) => btn.onclick = () => {
       const step = Number(btn.dataset.homeShift);

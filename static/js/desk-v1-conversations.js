@@ -533,9 +533,6 @@
           undo: () => { conv.assignedTo = priorAssignee; _render(campaign); },
         });
       });
-      // addToMenu's own "+ New campaign" append doesn't apply to an assignee
-      // picker — opt out via noAppendNew (opts already supported by the
-      // kit's bindAddToTrigger → addToMenu path since T5).
     }
 
     // §6 Take over: "revoke automated sending in that thread immediately,

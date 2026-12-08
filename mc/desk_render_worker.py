@@ -136,6 +136,8 @@ def run(rid: str, *, unattended: bool = False) -> None:
             rec = copy.deepcopy(eng._read_store()['renders'][rid])
         _finish(rid, status='working', submission_state='working')
         plan = eng._plan_render(rec['request'], unattended=unattended, _board=rec['board'])
+        if rec['board'].get('post_id') and (plan['campaign_id'], plan['project_id']) != (rec['campaign_id'], rec['project_id']):
+            raise eng.Refused('post_scope_changed', 'The post moved. Review a new quote before rendering.', 409)
         with eng._lock:
             before = eng._read_store()
             before['renders'][rid]['reserved_usd'] = 0

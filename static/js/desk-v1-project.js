@@ -713,7 +713,7 @@
     const resumeBtn = el.querySelector('[data-resume-project-btn]');
     if (resumeBtn) resumeBtn.onclick = () => _setProjectState(projectId, 'active', el, params);
     const newCampBtn = el.querySelector('.desk-v1-project-newcamp-btn');
-    if (newCampBtn) newCampBtn.onclick = () => window.deskV1NewCampaignInProject(projectId);
+    if (newCampBtn) newCampBtn.onclick = () => window.DeskV1CampaignSheet.open({ host: el, projectId });
   }
 
   window.deskV1RenderProject = deskV1RenderProject;

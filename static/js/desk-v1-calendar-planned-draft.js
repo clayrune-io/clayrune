@@ -1,4 +1,6 @@
 // A draft can have a calendar date before it has a destination version.
+import { cardLine } from './desk-v1-post-missing-card.js';
+
 (function () {
   const esc = (value) => window.esc(String(value ?? ''));
   const dates = window.DeskV1CalendarDates;
@@ -18,6 +20,7 @@
         <span class="desk-v1-cal-chip-title">${esc(family.title)}</span>
         <span class="dc-card-campaign">${esc(campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign'))}</span>
         <span class="dc-status" data-home-status="draft">Draft</span>
+        ${cardLine(family, [{ when: item.when }])}
       </button>
       ${window.DeskV1CalendarPreview.button(family.title)}
       ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: campaign?.id, pieceId: family.id,

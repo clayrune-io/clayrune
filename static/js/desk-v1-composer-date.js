@@ -13,7 +13,7 @@ export function mountDate(host, draft, update) {
   return () => {
     host.hidden = !draft.newDate;
     day.disabled = draft.busy || draft.mediaBusy;
-    hour.disabled = day.disabled || !draft.day;
+    hour.disabled = day.disabled;
   };
 }
 

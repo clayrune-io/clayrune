@@ -1,4 +1,6 @@
 // Window chrome and layout for the thread owned by the persistent agent bar.
+import { appendTurn as appendFill } from './desk-v1-post-fill.js';
+
 (function () {
   const key = 'desk-window:agent-chat';
   const actions = [
@@ -303,6 +305,7 @@
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
         window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
+        appendFill(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
         else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
         fragment.append(message);

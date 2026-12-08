@@ -21,10 +21,10 @@ const campaignRows = ['In their own words', 'Mobile Test campaign'].map((title, 
   id: 'c' + i, projectId: 'p' + i, state: 'active', plan: { title, accounts: ['a1'] },
 }));
 
-export async function eachViewport(run, { oneProject = false, tones = ['warm'], seed, apiFixture } = {}) {
+export async function eachViewport(run, { oneProject = false, setUp, seed, apiFixture, themes = ['warm'] } = {}) {
   const browser = await chromium.launch({ headless: true });
   try {
-    for (const [width, tone] of [1440, 390].flatMap((width) => tones.map((tone) => [width, tone]))) {
+    for (const [width, tone] of [1440, 390].flatMap((width) => themes.map((tone) => [width, tone]))) {
       const context = await browser.newContext({
         viewport: { width, height: width === 390 ? 844 : 900 },
         timezoneId: width === 390 ? 'Asia/Tokyo' : 'America/Los_Angeles',
@@ -39,6 +39,7 @@ export async function eachViewport(run, { oneProject = false, tones = ['warm'], 
         const campaigns = structuredClone(oneProject ? campaignRows.slice(0, 1) : campaignRows);
         const fixture = { projects, campaigns, accounts, pieces };
         seed?.(fixture);
+        const intercept = setUp?.(fixture);
         page.on('pageerror', (error) => errors.push(error.message));
         await page.clock.setFixedTime(new Date('2026-12-07T09:00-08:00'));
         await page.addInitScript((tone) => localStorage.setItem('mc_tone', tone), tone);
@@ -47,6 +48,8 @@ export async function eachViewport(run, { oneProject = false, tones = ['warm'], 
           const path = new URL(req.url()).pathname;
           const method = req.method();
           const json = (body, status = 200) => route.fulfill({ json: body, status });
+          const handled = intercept?.({ path, method, req, json });
+          if (handled) return handled;
           if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
           if (files[path]) return route.fulfill({ contentType: files[path][0], body: files[path][1] });
           if (path === '/api/config') return json({ desk_v1_live: true, user_timezone: 'America/Los_Angeles' });

@@ -1,4 +1,5 @@
 // Calendar Home lists undated posts across the campaigns selected in its rail.
+import { cardLine } from './desk-v1-post-missing-card.js';
 (function () {
   const esc = (value) => window.esc(String(value ?? ''));
   const when = window.DeskV1CalendarDates.versionWhen;
@@ -6,22 +7,10 @@
   const preference = 'desk-v1-calendar-tray-collapsed';
   const kinds = { post: 'Post', article: 'Article', image: 'Image', video: 'Video' };
 
-  function hasText(body) {
-    if (!body?.trim()) return false;
-    const template = document.createElement('template');
-    template.innerHTML = body;
-    return !!template.content.textContent.trim();
-  }
-
   function card(family, campaign, versions, channels) {
-    const attached = versions.filter((version) => channels.has(version.channelId));
     const assets = family.assets || [];
     const image = assets.find((asset) => asset.kind === 'image' && asset.src);
     const kind = kinds[family.kind] || 'Post';
-    const missing = ['date'];
-    if (!attached.length) missing.push('account');
-    if (![family.body, ...versions.map((version) => version.body)].some(hasText)) missing.push('text');
-    if (!assets.length) missing.push('media');
     const states = versions.map((version) => status({ version, when: null }, campaign, channels.get(version.channelId)));
     const state = priority.find((key) => states.includes(key)) || (family.draft?.status === 'in_review' ? 'review' : 'draft');
     const rendering = family.render?.status === 'rendering';
@@ -33,7 +22,7 @@
         <button type="button" class="dc-tray-edit" data-home-tray-edit="${esc(family.id)}">${esc(family.title)}</button>
         <span class="dc-tray-meta">${kind} · ${rendering ? `Rendering ${progress}%` : words[state]}</span>
         ${rendering ? `<progress value="${progress}" max="100" aria-label="Rendering ${esc(family.title)}"></progress>` : ''}
-        <span class="dc-tray-missing">Missing: ${missing.join(', ')}</span>
+        ${cardLine(family, versions.length ? versions.map((version) => ({ version, account: channels.get(version.channelId) })) : [{}])}
         ${versions.length ? `<span class="dc-tray-meta">Undated accounts: ${esc([...new Set(versions.map((version) => {
           const account = channels.get(version.channelId);
           return account?.label || account?.identity || account?.platform || version.channelId || 'No account';

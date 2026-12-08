@@ -18,7 +18,7 @@
 .dc-calendar-sheet h2 { font-size: 1.25em; margin: 0; }
 .dc-calendar-sheet form { display: grid; gap: .75em; }
 .dc-calendar-sheet label, .dc-calendar-sheet p { margin: 0; }
-.dc-calendar-sheet label:not(:has([type="checkbox"])) { display: grid; gap: .25em; }
+.dc-calendar-sheet label:not([hidden], :has([type="checkbox"])) { display: grid; gap: .25em; }
 .dc-calendar-sheet :is(button, input, select):not(.desk-v1-agent-button) {
   font: inherit;
   color: inherit;

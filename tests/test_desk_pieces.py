@@ -443,6 +443,26 @@ def test_claims_state_and_verdicts(env):
 
 # -- assets -------------------------------------------------------------------
 
+@pytest.mark.parametrize('state', ['approved', 'scheduled', 'sending'])
+def test_asset_change_withdraws_approval_or_refuses_in_flight_media(env, state):
+    client, uploads, _ = env
+    path = 'desk/library/image/Shots/new.png'
+    _put_file(uploads, path)
+    piece = _piece(client)
+    store = _desk._read_store()
+    raw = store['pieces'][piece['id']]
+    raw['versions'] = [{'id': 'v1', 'state': state, 'approved': {'by': 'human'}}]
+    _desk._write_store(store)
+    response = client.post(f"/api/desk/pieces/{piece['id']}/assets", json={'path': path})
+    now = _desk._read_store()['pieces'][piece['id']]
+    if state == 'sending':
+        assert response.status_code == 409
+        assert not now['assets'] and now['versions'][0]['state'] == 'sending'
+    else:
+        assert response.status_code == 201
+        assert now['versions'][0]['state'] == 'needs_review'
+        assert now['versions'][0]['approved'] is None
+
 def test_a_piece_carries_several_assets_with_serve_image_src(env):
     client, uploads, _ = env
     _put_file(uploads, 'desk/library/image/Shots/a.png')

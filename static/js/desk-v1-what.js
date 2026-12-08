@@ -506,7 +506,7 @@
       if (!m) return;
       const asset = { id: 'asset-' + _uid(), kind: isVideo ? 'video' : 'image', title: m.title, src: m.thumb };
       _addMedia(fam, asset, onDone);
-    }, { noAppendNew: true });
+    });
   }
 
   function _addMedia(fam, asset, onDone, upload) {
@@ -533,7 +533,7 @@
       const hit = files.find((x) => x.it.path === path);
       if (!hit) return;
       _addMedia(fam, { id: 'asset-' + _uid(), kind: hit.it.kind, title: hit.it.title, path: hit.it.path, src: hit.it.src }, onDone);
-    }, { noAppendNew: true });
+    });
   }
 
   // MC-1024: Studio's `Use in a campaign`. A library item Studio made becomes a

@@ -1,5 +1,6 @@
 // C2 owns Post media ingestion and its single picker. Piece writes share the
 // shell's queue; uploads use M21, whose saved files already live in the library.
+import { mountRender } from './desk-v1-composer-render.js';
 (function () {
   const store = () => window.DeskV1Store;
   const esc = (s) => window.esc(String(s ?? ''));
@@ -12,7 +13,7 @@
     const root = el.querySelector('[data-composer]');
     const host = document.createElement('div');
     host.className = 'desk-v1-composer-media';
-    host.innerHTML = `<div class="desk-v1-cm-heading"><h2>3. Media <small>optional</small></h2><button type="button" class="btn-secondary" data-composer-add-media>Add media</button></div>
+    host.innerHTML = `<div class="desk-v1-cm-heading"><h2>3. Media <small data-composer-media-hint>optional</small></h2><button type="button" class="btn-secondary" data-composer-add-media>Add media</button></div>
       <p class="desk-v1-composer-hint">Drop or paste pictures and videos anywhere on this post.</p>
       <div class="desk-v1-cm-assets" data-composer-media-assets></div><p role="status" aria-live="polite" data-composer-media-status></p>
       <dialog class="desk-v1-cm-picker" data-composer-media-picker aria-labelledby="desk-v1-cm-title">
@@ -187,7 +188,7 @@
     });
     if (d.mediaStatus) message(d.mediaStatus, d.mediaFailed);
     paint();
-    return { copy: (assets) => enqueue(assets.map((asset) => store().live()
+    return { paint: mountRender(root, d, host, paint), copy: (assets) => enqueue(assets.map((asset) => store().live()
       ? { copy: asset } : { item: asset })) };
   }
   window.DeskV1ComposerMedia = { mount };

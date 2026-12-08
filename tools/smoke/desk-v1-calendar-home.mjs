@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded, loadStaticJsCss } from './_static.mjs';
 import { workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
@@ -207,8 +208,9 @@ async function run(viewport) {
     assert.equal(await tray.locator('[data-home-tray-count]:visible').textContent(), '3');
     assert.equal(await group('camp-1').locator('[data-home-tray-post]').count(), 2);
     assert.equal(await group(phoneCampaign).locator('[data-home-tray-post]').count(), 1);
-    assert.equal(await trayPost('no-text').locator('.dc-tray-missing').textContent(), 'Missing: date, text');
-    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').textContent(), 'Missing: date, account, media');
+    assert.equal(await trayPost('no-text').locator('.dc-tray-missing').textContent(), 'Missing: text, date +1');
+    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').textContent(), 'Missing: account, date +1');
+    assert.equal(await trayPost('no-account').locator('.dc-tray-missing').getAttribute('title'), 'Missing: account, date, time');
     assert.equal(await trayPost('messenger').count(), 0);
     if (width === 390) await tray.locator('[data-home-tray-close]').click();
     console.log(`PASS ${width} grouped Unscheduled counts and missing text/account; phone sheet clears agent bar`);
@@ -366,6 +368,15 @@ async function run(viewport) {
     const campaignSetup = calendar.locator('[data-home-new-campaign]');
     if (width < 700 && await filters.getAttribute('aria-expanded') === 'false') await filters.click();
     await campaignSetup.click();
+    // The sheet starts on the project the agent bar is on; with several
+    // projects and none chosen there, the person picks one.
+    assert.equal(await page.locator('[data-campaign-sheet] [data-cs-project]').inputValue(),
+      await page.evaluate(() => window.DeskV1AgentBar.projectId() || ''));
+    const labelId = await createFromSheet(page, { name: 'From the rail', project: workspace.projects[0].id });
+    await calendar.waitFor();
+    assert.equal(await page.locator('[data-campaign-drawer]').count(), 0);
+    assert.ok(await calendar.locator(`[data-home-campaign="${labelId}"]`).isChecked());
+    await calendar.locator(`[data-home-open-campaign="${labelId}"]`).click();
     await page.locator('[data-campaign-drawer]').waitFor();
     const setupAsk = page.locator('#desk-v1-crumb > .desk-v1-agent-button');
     await setupAsk.waitFor();

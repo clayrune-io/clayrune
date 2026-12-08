@@ -40,6 +40,8 @@
     if (document.querySelector('.desk-v1-post-actions-menu')) return () => window.DeskV1PostActions.close();
     const calendarSheet = document.querySelector('dialog.dc-calendar-sheet[open] [data-sheet-close]');
     if (calendarSheet) return () => calendarSheet.click();
+    const sheet = document.querySelector('[data-campaign-sheet] [data-cs-cancel]');
+    if (sheet) return () => sheet.click();
     return null;
   }
 

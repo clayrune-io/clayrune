@@ -81,13 +81,13 @@ async function boot(browser, width, live = true) {
   await deskLoaded(page);
   await page.evaluate(() => window.sidebarNav('social'));
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length);
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' }));
+  await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' }));
   await page.waitForSelector('[data-campaign-drawer]');
   return { ctx, page, fx, campaign, x, li, writes, errors, control };
 }
 const created = (s) => s.writes.filter((w) => w.method === 'POST' && w.path === '/api/desk/pieces');
 const saved = (page) => page.waitForFunction(() => /^Saved/.test(document.querySelector('[data-composer-status]')?.textContent || ''));
-const what = async (page) => { await page.evaluate(() => window.deskV1GotoCampaignPanel('what', { campaignId: 'camp-1' })); };
+const brief = async (page) => { await page.evaluate(() => window.deskV1GotoCampaignPanel('how', { campaignId: 'camp-1' })); };
 const open = openCampaignComposer;
 
 const browser = await chromium.launch({ headless: true });
@@ -100,7 +100,7 @@ try {
     assert.equal(await page.locator('[data-what-add-modal]').count(), 0);
     assert.equal(await page.locator('[data-composer-channel][aria-pressed="true"]').count(), 2);
     assert.equal(await page.locator('[data-composer-review]').isDisabled(), true);
-    await what(page); await open(page);
+    await brief(page); await open(page);
     assert.equal(created(s).length, 0, 'leaving empty composer creates no piece');
     await page.fill('[data-composer-text]', '   ');
     assert.equal(created(s).length, 0, 'whitespace creates no piece');
@@ -197,7 +197,7 @@ try {
   await s.page.click('[data-composer-save]'); await saved(s.page);
   assert.equal(s.fx.families.filter((f) => f.body === 'Retain this failed first draft').length, 1);
   console.log('PASS failed first-content create retains text and retries');
-  await what(s.page); await open(s.page);
+  await brief(s.page); await open(s.page);
   s.control.fail = (path, body) => path.endsWith('/versions') && body.account_id === s.li.id;
   await s.page.fill('[data-composer-text]', 'Partial destination write');
   await s.page.waitForFunction(() => document.querySelector('[data-composer-status]').textContent.includes('injected refusal'));
@@ -209,7 +209,7 @@ try {
   // Breadcrumb: Desk and the campaign are links; the post title is the current page.
   s.control.fail = null;
   const crumbText = (page) => page.evaluate(() => document.querySelector('#desk-v1-crumb')?.innerText);
-  await what(s.page);
+  await brief(s.page);
   const campaignCrumb = await crumbText(s.page);
   await open(s.page);
   assert.equal(await s.page.locator('.desk-v1-composer-breadcrumb [aria-current="page"]').count(), 1);

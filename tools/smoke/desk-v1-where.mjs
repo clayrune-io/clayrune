@@ -8,6 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -246,8 +247,9 @@ async function runNewCampaign(browser) {
   await page.click('.desk-v1-home-block-name[data-project-id="clayrune"]');
   await page.waitForSelector('.desk-v1-project', { timeout: 4000 });
   await page.click('.desk-v1-project-newcamp-btn');
+  const id = await createFromSheet(page);
+  await page.click(`.desk-v1-project-camp-card[data-campaign-id="${id}"]`);
   await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
-  const id = await page.evaluate(() => { const c = window.DeskV1Fixtures.campaigns; return c[c.length - 1].id; });
   await page.click('[data-stop="where"]');
   await page.waitForSelector('.desk-v1-where[data-where]', { timeout: 4000 });
   const b = await readBoard(page);

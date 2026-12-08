@@ -1,0 +1,49 @@
+/* The "New campaign" sheet and the campaign colour palette. */
+.dc-sheet > .desk-v1-popup-content {
+  box-sizing: border-box; width: min(30em, calc(100vw - 24px)); max-height: calc(100dvh - 32px);
+  margin: auto; padding: 1.3em; overflow: auto; border: 1px solid var(--border2); border-radius: 1em;
+  background: var(--surface); color: var(--text); font-family: inherit; box-shadow: 0 24px 90px #0006;
+}
+.dc-sheet::backdrop { background: #17100cc0; }
+.dc-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 1em; }
+.dc-sheet-head h2 { margin: 0; font-size: 1.35em; }
+.dc-sheet form { display: grid; gap: 1em; margin-top: 1em; }
+.dc-sheet-field { display: grid; gap: .4em; min-width: 0; }
+.dc-sheet-field small { color: var(--text-dim); }
+.dc-sheet-field :is(input, select) {
+  box-sizing: border-box; width: 100%; min-width: 0; padding: .55em .65em; font: inherit;
+  color: var(--text); background: var(--surface2); border: 1px solid var(--border2); border-radius: .45em;
+}
+.dc-sheet-dates { display: grid; grid-template-columns: repeat(auto-fit, minmax(11em, 1fr)); gap: .8em; }
+.dc-sheet-note, .dc-sheet-error { margin: 0; line-height: 1.45; }
+.dc-sheet-note { color: var(--text-dim); }
+.dc-sheet-error:empty { display: none; }
+.dc-sheet-error { color: var(--red); }
+.dc-sheet footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .6em; }
+.dc-sheet :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.dc-palette { display: flex; flex-wrap: wrap; gap: .5em; }
+.dc-palette button {
+  width: 2.2em; height: 2.2em; padding: 0; cursor: pointer; font: inherit;
+  background: var(--dc-campaign); border: 0; border-radius: .45em;
+}
+.dc-palette button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--text); }
+
+/* The drawer's swatch is the button that opens the palette. */
+button.dc-campaign-swatch {
+  width: 1.9em; height: 1.9em; padding: 0; cursor: pointer; font: inherit;
+  background: var(--dc-campaign); border: 4px solid var(--surface); border-radius: .5em;
+  outline: 1px solid var(--border2); outline-offset: 0;
+}
+button.dc-campaign-swatch:focus-visible { outline: 2px solid var(--accent); }
+.dc-campaign-palette {
+  flex: none; display: grid; gap: .5em; padding: .7em 1em;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+}
+.dc-campaign-palette[hidden] { display: none; }
+.dc-campaign-palette .dc-palette button { outline-offset: 5px; }
+
+/* Touch targets, square: the phone's 44px button height needs the width too. */
+@media (max-width: 960px) {
+  button.dc-campaign-swatch, .dc-palette button { width: 44px; min-width: 44px; height: 44px; }
+}

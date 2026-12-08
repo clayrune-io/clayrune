@@ -185,4 +185,4 @@ await eachViewport(async ({ width, tone, page, home, editor, dayNew, close, open
   assert.equal(await dated.count(), 0);
   assert.equal(await undated.count(), 0);
   console.log(`PASS Desk suggestions ${width} ${tone}`);
-}, { tones: ['warm', 'dark'], oneProject: true, seed, apiFixture });
+}, { themes: ['warm', 'dark'], oneProject: true, seed, apiFixture });

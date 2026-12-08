@@ -481,21 +481,15 @@
     if (e.key === 'Escape' && _openMenu) { e.stopPropagation(); _closeAddToMenu(); }
   });
 
-  // items: [{id, label}] (e.g. running campaigns). "+ New campaign" is
-  // appended automatically — every Add to… menu offers it (UX-05).
-  // opts.noAppendNew (T5): a plain choice menu (e.g. the Posy scope picker)
-  // has no "+ New campaign" concept — opt out rather than filter it out
-  // after the fact. Defaults to appending, so every existing 3-arg caller is
-  // byte-identical.
-  function addToMenu(triggerEl, items, onPick, opts) {
+  // items: [{id, label}] (e.g. running campaigns). The menu lists exactly
+  // these: a new campaign is made from the calendar rail's own sheet.
+  function addToMenu(triggerEl, items, onPick) {
     if (!triggerEl) return;
-    opts = opts || {};
     _closeAddToMenu();
     const menu = document.createElement('div');
     menu.className = 'desk-v1-addto-menu';
     menu.setAttribute('role', 'menu');
-    const all = opts.noAppendNew ? (items || []) : (items || []).concat([{ id: '__new__', label: '+ New campaign' }]);
-    all.forEach((item, i) => {
+    (items || []).forEach((item, i) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = item.label;
@@ -523,16 +517,10 @@
   // Wires a trigger element (a shelf item's ＋, or the item itself) to open
   // addToMenu() on click OR on Enter/Space while focused — the keyboard path
   // UX-05 requires alongside drag.
-  //
-  // opts (T2a): forwarded to addToMenu() as-is — e.g. `{noAppendNew: true}`
-  // for a caller whose own item list already covers every destination (the
-  // campaign page's Add tray offers "attach to this piece" per family, not
-  // "+ New campaign"). Undefined for every existing 3-arg caller, so
-  // addToMenu sees exactly what it always has.
-  function bindAddToTrigger(triggerEl, getItems, onPick, opts) {
+  function bindAddToTrigger(triggerEl, getItems, onPick) {
     if (!triggerEl) return;
     triggerEl.setAttribute('aria-haspopup', 'menu');
-    const open = (e) => { e.preventDefault(); addToMenu(triggerEl, getItems(), onPick, opts); };
+    const open = (e) => { e.preventDefault(); addToMenu(triggerEl, getItems(), onPick); };
     triggerEl.addEventListener('click', open);
     triggerEl.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') open(e);

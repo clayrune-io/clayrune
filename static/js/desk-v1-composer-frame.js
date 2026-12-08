@@ -47,6 +47,7 @@ export function mountFrame(body, params, draft, campaign) {
       </div>
     </footer>
   </section>`;
+  if (params.calendarHome) body.scrollTop = 0; // The calendar can be scrolled when the overlay opens.
   const root = host.querySelector('[data-composer]');
   const back = () => {
     if (draft.busy || draft.mediaBusy) return;

@@ -294,11 +294,10 @@
         const previous = camp.plan[key];
         const next = input.value.trim();
         if (previous === next) return;
-        const touched = camp._touched;
         window.DeskV1Store.write({
           label: key === 'title' ? 'Updated campaign name' : 'Updated campaign brief',
-          apply: () => { camp.plan[key] = next; camp._touched = true; changed(); },
-          unapply: () => { camp.plan[key] = previous; camp._touched = touched; input.value = previous || ''; },
+          apply: () => { camp.plan[key] = next; changed(); },
+          unapply: () => { camp.plan[key] = previous; input.value = previous || ''; },
           repaint: changed,
           request: () => window.deskV1PatchCampaign(camp, ['plan']),
           undoRequest: () => window.deskV1PatchCampaign(camp, ['plan']),

@@ -40,6 +40,7 @@ import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -142,12 +143,14 @@ const SURFACES = [
     nav: async (page) => page.evaluate(() => window.deskV1Nav('connections', {})) },
   // No draft-state campaign exists in the fixtures, so a new draft (R2-3b: the
   // map at ① Brief, no setup steps) is reached the way a real user reaches it:
-  // Project -> "+ New campaign".
+  // Project -> "+ New campaign" -> the sheet -> the new card.
   { key: 'setup', label: 'New draft campaign (map at Brief)', wait: '[data-stop="how"][aria-expanded="true"]',
     nav: async (page) => {
       await page.evaluate(() => window.deskV1Nav('project', { projectId: 'engulfing_scanner' }));
       await page.waitForSelector('.desk-v1-project-newcamp-btn', { timeout: 8000 });
       await page.click('.desk-v1-project-newcamp-btn');
+      const id = await createFromSheet(page);
+      await page.click(`.desk-v1-project-camp-card[data-campaign-id="${id}"]`);
     } },
   { key: 'piece', label: 'Piece (fam-restore-points)', wait: '.desk-v1-piece',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('piece', { familyId: 'fam-restore-points' })) },

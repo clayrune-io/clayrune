@@ -186,7 +186,10 @@ try {
     await calendar.waitFor();
     const card = calendar.locator('[data-home-post="fam-30-testers"]');
     assert.match(await card.innerText(), /Autumn launch update/);
-    assert.equal(await calendar.locator('[data-home-slot="rename-slot"]').count(), 0);
+    const hold = calendar.locator('[data-home-slot="rename-slot"]');
+    await hold.getByText('Filled slot', { exact: true }).waitFor();
+    await hold.getByRole('button', { name: 'Remove hold' }).waitFor();
+    assert.doesNotMatch(await hold.innerText(), /Old copied title/);
     const sheet = calendar.locator('[data-home-tray-sheet]');
     if (await sheet.isVisible()) await sheet.click();
     assert.match(await calendar.locator('[data-home-tray-post="fam-30-testers"]').innerText(), /Autumn launch update/);

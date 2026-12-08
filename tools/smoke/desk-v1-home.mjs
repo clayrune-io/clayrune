@@ -24,6 +24,7 @@ import { screensDir } from './_screens.mjs';
 import { chromium } from 'playwright';
 import { seedDeskV1Fixtures } from './desk-v1-fixture-api.mjs';
 import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { createFromSheet, seedDraft } from './_desk-new-label.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -368,68 +369,44 @@ async function runNeedsYouDeepLinks(browser) {
 // ── R2-2d/R2-2f: `＋ New campaign` is Home's ONLY entry (the promote box and
 // the Channels/Material shelves are gone; the campaign page's Add tray covers
 // attach - desk-v1-campaign.mjs). R2-2f (Ron 2026-09-30, "we have duality in
-// functionality"): the page-level button no longer opens a project menu - one
-// click starts a Draft on its Brief stop (R2-18; was Goal). R2-2g (Ron
-// 2026-09-30, "two project selectors"): the Project select is on Brief (first
-// field) and Launch, never both at once (desk-v1-campaign.mjs), and the crumb's Projects: All picker is
-// absent on the campaign route (present on Home and project routes). The
-// per-block link still PREFILLS its own project. ─────────────────────────────
+// functionality"): the page-level button opens no project menu - it opens the
+// New campaign sheet (desk-v1-campaign-label.mjs covers the sheet itself).
+// R2-2g (Ron 2026-09-30, "two project selectors"): the crumb's Projects: All
+// picker is present on Home and project routes. The per-block link PREFILLS
+// its own project. ──────────────────────────────────────────────────────────
 async function runNewCampaignEntry(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
 
-  // (a) Crumb-row button, Projects: All -> no menu, lands on the campaign page
-  // at ① Brief with ONE empty project select and NO crumb picker.
+  // (a) Crumb-row button: no menu, the sheet, and nothing made until Create.
   const homePicker = await page.$('#desk-v1-crumb .desk-v1-projects-picker');
   if (homePicker) ok('R2-2g: Home still shows the crumb Projects: All picker');
   else fail('R2-2g: Home lost the crumb Projects: All picker');
   const before = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
-  const menuOpen = await page.$('.desk-v1-addto-menu');
-  if (!menuOpen) ok('R2-2f: page-level "＋ New campaign" opens NO project menu');
-  else fail('R2-2f: page-level "＋ New campaign" still opens a menu');
-  const top = await page.evaluate(() => {
-    const list = window.DeskV1Fixtures.campaigns;
-    const c = list[list.length - 1];
-    const camp = document.querySelector('[data-campaign-drawer]');
-    return {
-      count: list.length, projectId: c.projectId, state: c.state,
-      crumb: (document.querySelector('#desk-v1-crumb .desk-v1-crumb-title') || {}).textContent,
-      briefHere: document.querySelector('[data-stop="how"]')?.getAttribute('aria-expanded'),
-      briefProjectValue: (document.querySelector('select[data-setup-project]') || {}).value,
-      projectSelects: document.querySelectorAll('select[data-setup-project]').length,
-      crumbPicker: !!document.querySelector('#desk-v1-crumb .desk-v1-projects-picker'),
-      pickPill: /Setup\s*[—-]\s*Pick a project/.test(camp ? camp.innerText : ''),
-      step1: !!document.querySelector('[data-setup-title]'),
-      setupText: /Setup\s+\d\s+of\s+3/.test(document.body.innerText),
-    };
-  });
-  if (top.count === before + 1 && top.state === 'draft' && top.projectId === null) ok('R2-2f: page-level New campaign creates ONE Draft with no project');
+  await page.waitForSelector('[data-campaign-sheet]', { timeout: 4000 });
+  const top = await page.evaluate(() => ({
+    count: window.DeskV1Fixtures.campaigns.length,
+    menu: !!document.querySelector('.desk-v1-addto-menu'),
+    drawer: !!document.querySelector('[data-campaign-drawer]'),
+  }));
+  if (top.count === before && !top.menu && !top.drawer) ok('R2-2f: page-level "＋ New campaign" opens the sheet: no project menu, nothing created, no campaign page');
   else fail(`R2-2f: page-level New campaign wrong: ${JSON.stringify({ before, top })}`);
-  if (/New campaign/.test(top.crumb || '') && top.briefHere === 'true') ok(`R2-18: lands on the campaign page at ① Brief (crumb "${(top.crumb || '').trim()}")`);
-  else fail(`R2-18: did not land on Brief: ${JSON.stringify(top)}`);
-  // R2-18: the project select is the first thing on Brief (empty, optional); no crumb picker.
-  if (top.projectSelects === 1 && top.briefProjectValue === '' && !top.crumbPicker) ok('R2-18: a new campaign page has ONE empty project select (on Brief) and no crumb picker');
-  else fail(`R2-18: Brief project select wrong on the new campaign page: ${JSON.stringify(top)}`);
-  // R2-3b: IA4's setup steps are gone — no gate, no "Setup n of 3", no step-1 form.
-  if (!top.pickPill && !top.step1 && !top.setupText) ok('R2-3b: no "Setup — Pick a project" gate and no IA4 setup step; the draft opens straight on the map');
-  else fail(`R2-2g: project-less draft still gated: ${JSON.stringify(top)}`);
+  await page.click('[data-cs-cancel]');
 
-  // (b) Per-block link prefills that block's project (Project select shows it).
-  await page.evaluate(() => window.deskV1Nav('campaigns', {}));
-  await page.waitForSelector('.desk-v1-home-block[data-project-id="engulfing_scanner"]', { timeout: 4000 });
-  const before2 = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
-  await page.click('.desk-v1-home-block[data-project-id="engulfing_scanner"] .desk-v1-home-block-newcamp');
-  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
-  await page.click('[data-stop="launch"]');
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const blk = await page.evaluate(() => {
+  // (b) Per-block link preselects that block's project.
+  const block = '.desk-v1-home-block[data-project-id="engulfing_scanner"]';
+  await page.click(`${block} .desk-v1-home-block-newcamp`);
+  await page.waitForSelector('[data-campaign-sheet]', { timeout: 4000 });
+  const selected = await page.inputValue('[data-cs-project]');
+  const id = await createFromSheet(page, { name: 'From the block' });
+  await page.waitForSelector(`${block} .desk-v1-home-row[data-state="draft"]`, { timeout: 4000 });
+  const blk = await page.evaluate((cid) => {
     const list = window.DeskV1Fixtures.campaigns;
-    const c = list[list.length - 1];
-    return { count: list.length, projectId: c.projectId, state: c.state, selected: document.querySelector('[data-setup-project]').value, crumbPicker: !!document.querySelector('#desk-v1-crumb .desk-v1-projects-picker') };
-  });
-  if (blk.count === before2 + 1 && blk.projectId === 'engulfing_scanner' && blk.state === 'draft' && blk.selected === 'engulfing_scanner' && !blk.crumbPicker) ok('R2-2g: per-block "＋ New campaign" creates a Draft prefilled with that block\'s project (shown on the Launch stop\'s Project select)');
-  else fail(`R2-2f: per-block New campaign wrong: ${JSON.stringify({ before2, blk })}`);
+    const c = list.find((x) => x.id === cid);
+    return { count: list.length, projectId: c.projectId, state: c.state, drawer: !!document.querySelector('[data-campaign-drawer]') };
+  }, id);
+  if (selected === 'engulfing_scanner' && blk.count === before + 1 && blk.projectId === 'engulfing_scanner' && blk.state === 'draft' && !blk.drawer) ok('R2-2g: per-block "＋ New campaign" preselects that project; Create adds the draft row and stays on Home');
+  else fail(`R2-2f: per-block New campaign wrong: ${JSON.stringify({ before, selected, blk })}`);
 
   await page.evaluate(() => window.deskV1Nav('project', { projectId: 'engulfing_scanner' }));
   await page.waitForSelector('#desk-v1-crumb .desk-v1-back', { timeout: 4000 });
@@ -440,10 +417,9 @@ async function runNewCampaignEntry(browser) {
   await ctx.close();
 }
 
-// ── R2-2f: a draft Home starts is never invisible and never litters. A
-// project-less draft the user TOUCHED lists under a "No project yet" block
-// after the project blocks; one left completely untouched is discarded when
-// the user backs out, so a stray click leaves nothing behind. ────────────────
+// ── R2-2f: a campaign is never invisible and a stray click never litters. The
+// sheet makes nothing until Create. A campaign with no project (saved by an
+// older Desk) lists under a "No project yet" block after the project blocks. ──
 async function runNoProjectDrafts(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   const noProjBlock = () => page.$('[data-no-project-block]');
@@ -452,35 +428,16 @@ async function runNoProjectDrafts(browser) {
   if (!(await noProjBlock())) ok('R2-2f: no "No project yet" block while no project-less campaign exists');
   else fail('R2-2f: "No project yet" block shown with nothing to list');
 
-  // Untouched -> Back discards it, no block.
+  // Cancelling the sheet leaves nothing behind.
   const n0 = await campCount();
   await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.waitForSelector('[data-stop="goal"]', { timeout: 4000 });
-  if ((await campCount()) === n0 + 1) ok('R2-2f: New campaign created the draft');
-  else fail('R2-2f: draft not created');
-  await page.click('.desk-v1-back');
-  await page.waitForSelector('.desk-v1-home-block', { timeout: 4000 });
-  if ((await campCount()) === n0 && !(await noProjBlock())) ok('R2-2f: untouched draft + Back leaves nothing behind (campaign removed, no "No project yet" block)');
-  else fail(`R2-2f: untouched draft survived Back: count ${await campCount()} vs ${n0}, block=${!!(await noProjBlock())}`);
+  await page.locator('[data-cs-name]').fill('Thrown away');
+  await page.click('[data-cs-cancel]');
+  await page.locator('[data-campaign-sheet]').waitFor({ state: 'detached' });
+  if ((await campCount()) === n0 && !(await noProjBlock())) ok('R2-2f: a cancelled New campaign sheet leaves nothing behind');
+  else fail(`R2-2f: cancelled sheet left something: count ${await campCount()} vs ${n0}, block=${!!(await noProjBlock())}`);
 
-  // Per-block untouched (project prefilled, nothing changed) -> Back discards too.
-  await page.click('.desk-v1-home-block[data-project-id="engulfing_scanner"] .desk-v1-home-block-newcamp');
-  await page.waitForSelector('[data-campaign-drawer]', { timeout: 4000 });
-  // MC-977 G-4: Home -> campaign pushes only the campaign, so ONE Back lands on Home.
-  await page.click('.desk-v1-back');
-  await page.waitForSelector('.desk-v1-home-block', { timeout: 4000 });
-  if ((await campCount()) === n0) ok('R2-2f: untouched per-block draft + Back (straight to Home) leaves nothing behind');
-  else fail(`R2-2f: untouched per-block draft survived Back: count ${await campCount()} vs ${n0}`);
-
-  // Touched (typed a goal field on the Goal stop) -> Back keeps it, listed
-  // under "No project yet".
-  await page.evaluate(() => { const c = document.getElementById('toast-container'); if (c) c.innerHTML = ''; }); // a lingering toast would cover the button
-  await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.click('[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
-  await page.waitForSelector('[data-goal-field="metric"]', { timeout: 4000 });
-  await page.fill('[data-goal-field="metric"]', 'tester signups');
-  await page.dispatchEvent('[data-goal-field="metric"]', 'change');
-  await page.click('.desk-v1-back');
+  await seedDraft(page);
   await page.waitForSelector('[data-no-project-block]', { timeout: 4000 });
   const listed = await page.evaluate(() => {
     const blocks = Array.from(document.querySelectorAll('.desk-v1-home-block'));
@@ -492,7 +449,7 @@ async function runNoProjectDrafts(browser) {
       hasNewLink: !!blk.querySelector('.desk-v1-home-block-newcamp'),
     };
   });
-  if (listed.last && /No project yet/.test(listed.title) && listed.rows === 1 && !listed.hasNewLink) ok('R2-2f: a touched project-less draft shows in a "No project yet" block, after the project blocks');
+  if (listed.last && /No project yet/.test(listed.title) && listed.rows === 1 && !listed.hasNewLink) ok('R2-2f: a project-less draft shows in a "No project yet" block, after the project blocks');
   else fail(`R2-2f: "No project yet" block wrong: ${JSON.stringify(listed)}`);
 
   // Clicking its row opens the campaign (no project page to push); the
@@ -527,14 +484,9 @@ async function runDraftDelete(browser) {
   if (nonDraft.rows >= 2 && nonDraft.withTrash === 0 && nonDraft.states.includes('active') && nonDraft.states.includes('proposed')) ok(`R2-3b: non-draft rows (${nonDraft.states.join('/')}) have no ⋯ button`);
   else fail(`R2-3b: non-draft rows wrong: ${JSON.stringify(nonDraft)}`);
 
-  // Make a touched draft (typing a goal field) so Back keeps it on Home.
+  // A draft row to delete.
   const n0 = await count();
-  await page.click('.desk-v1-home-newcamp-page-btn');
-  await page.click('[data-stop="goal"]'); // R2-18: New campaign lands on Brief; the goal field is one stop on
-  await page.waitForSelector('[data-goal-field="metric"]', { timeout: 4000 });
-  await page.fill('[data-goal-field="metric"]', 'tester signups');
-  await page.dispatchEvent('[data-goal-field="metric"]', 'change');
-  await page.click('.desk-v1-back');
+  await seedDraft(page);
   await page.waitForSelector('[data-no-project-block] .desk-v1-home-row[data-state="draft"]', { timeout: 4000 });
   const moreInfo = await page.evaluate(() => {
     const row = document.querySelector('.desk-v1-home-row[data-state="draft"]');
