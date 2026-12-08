@@ -170,7 +170,7 @@ async function run(width, height) {
     assert.equal(await popup.locator('.desk-v1-agent-window-content').evaluate((node) => getComputedStyle(node).animationDuration), '0.2s');
     await history.getByText('Now on: Desk', { exact: true }).waitFor();
     await history.getByText('Now on: Studio', { exact: true }).waitFor();
-    await row.locator('[data-bar-message]').focus();
+    assert.equal(await row.locator('form').isVisible(), false);
     assert.equal(await message.evaluate((node) => node === document.activeElement), true);
     await bounds({ action: '[data-home-new-post=""]' });
     await shot('home');
