@@ -9,6 +9,11 @@
 // The choice is kept per place and flow for the browser-tab session, so a poll,
 // a rebuild or a reload never re-expands or re-collapses it.
 
+import { applyThinView, bindThinToggle, duration, el as _el, isExpanded, setExpanded }
+  from './thin-row.js';
+
+export { duration, isExpanded, setExpanded };
+
 const VERDICTS = {
   running: 'Running', passed: 'Passed', failed: 'Failed', error: 'Error',
   timeout: 'Timed out', cancelled: 'Cancelled', no_tests: 'No tests ran',
@@ -18,34 +23,8 @@ const MARKS = { failed: 'Failed', error: 'Error', timeout: 'Timed out', lost: 'L
                 cancelled: 'Cancelled', no_tests: 'No tests ran' };
 const BAD = ['failed', 'error', 'timeout', 'lost'];
 const _open = new Map();   // "place|flow|group" -> the user's open/closed choice
-const STORE = 'mc.testFlowExpanded';
-const MAX_REMEMBERED = 100;
-
-// Storage can be absent or refuse (private mode, sandboxed frame): the choice
-// then lives for this page only.
-function _stored() {
-  try { return JSON.parse(globalThis.sessionStorage?.getItem(STORE) || '[]'); } catch (e) { return []; }
-}
-const _expanded = new Set(_stored());
-
-export const isExpanded = (key) => _expanded.has(key);
-
-export function setExpanded(key, on) {
-  if (on) _expanded.add(key); else _expanded.delete(key);
-  try {
-    globalThis.sessionStorage?.setItem(STORE, JSON.stringify([..._expanded].slice(-MAX_REMEMBERED)));
-  } catch (e) { console.warn('[test-run-flow-row] could not remember the row state', e); }
-}
-
 const _int = (v) => Number.isSafeInteger(v) && v >= 0;
 const _scripts = (n) => (n === 1 ? 'script' : 'scripts');
-
-export function duration(sec) {
-  const s = Math.max(0, Math.round(sec));
-  if (s < 60) return `${s}s`;
-  if (s < 3600) return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, '0')}s`;
-  return `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m`;
-}
 
 /** The flow that holds a run, or null. */
 export const flowForRun = (flows, runId) =>
@@ -86,13 +65,6 @@ export function runningText(unit) {
   return text;
 }
 
-const _el = (tag, cls, text) => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-};
-
 function _group(cls, summaryTag) {
   const box = _el(summaryTag ? 'details' : 'div', `trf-group ${cls}`);
   const head = _el(summaryTag ? 'summary' : 'div', 'trf-group-head');
@@ -118,14 +90,6 @@ function _fill(group, title, count, items) {
 function _remember(details, key) {
   details.open = _open.get(key) === true;
   details.addEventListener('toggle', () => _open.set(key, details.open));
-}
-
-function _applyView(dom) {
-  const full = isExpanded(dom.key);
-  dom.root.dataset.view = full ? 'full' : 'thin';
-  dom.body.hidden = !full;
-  dom.toggle.setAttribute('aria-expanded', full ? 'true' : 'false');
-  dom.chevron.textContent = full ? '\u25be' : '\u25b8';
 }
 
 function _build(root, flowId) {
@@ -174,12 +138,7 @@ function _build(root, flowId) {
   const dom = { root, key, toggle, body, chevron, title, verdict, short, mini, pct, mark,
                 bar, line, passed, failed, now, meta, note, units, bad, running,
                 waiting, notRun, good, live, wasActive: null };
-  toggle.addEventListener('click', () => {
-    setExpanded(key, !isExpanded(key));
-    _applyView(dom);
-    // The row is often the last line of a chat: keep what was just opened in view.
-    root.scrollIntoView?.({ block: 'nearest' });
-  });
+  bindThinToggle(dom);
   return dom;
 }
 
@@ -234,7 +193,7 @@ function _paint(root, flow, status) {
   // The thin line's drawn parts are not read out by a button, so name it.
   d.toggle.setAttribute('aria-label',
     [`Test run ${flow.label}: ${verdict}`, thin.count, thin.percent, thin.mark].filter(Boolean).join(', '));
-  _applyView(d);
+  applyThinView(d);
   d.line.textContent = [progressText(flow), partsText(flow)].filter(Boolean).join(' · ');
   d.passed.textContent = `${flow.passed} passed`;
   d.failed.textContent = `${flow.failed} failed`;

@@ -30,7 +30,10 @@ project panel and supplies the Floor's wording.
   line is the toggle. Expanded keys (`place|flow_id`) live in `sessionStorage`
   under `mc.testFlowExpanded`; place is the chat session id, `panel`, `floor` or
   `floor-room`. Finished flows stay thin too. Touch and phone widths get a 44px
-  target. Nothing pins the row: it is an ordinary line of its chat.
+  target. While a flow runs it is docked above its chat's composer and the
+  thread line is hidden; when it ends the thread line shows again
+  (`BACKGROUND_JOB_ROWS.md`). The expand memory moved to
+  `static/js/thin-row.js`, shared with background-job rows.
 
 - Children post no chat anchor (`mc/test_run_anchor.py`).
 - A run belonging to a flow renders the flow row. A chat view shows each flow

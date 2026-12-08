@@ -179,8 +179,7 @@ function computeLiveStatus(projectId) {
       // Prefer the client's own (fresher when modal-open) task string,
       // fall back to the server-provided task so closed projects still
       // get a meaningful line instead of a generic placeholder.
-      const task = (runningSess && runningSess.task) || la.task || 'Working...';
-      currentTask = task.length > 60 ? task.slice(0, 57) + '...' : task;
+      let task = (runningSess && runningSess.task) || la.task || 'Working...';
       // la.state is the /api/projects poll (coarse, lags a live turn). The
       // client SSE is the freshest per-moment signal: turn_start sets the
       // session cache/history status to 'running', turn_complete to 'idle'
@@ -194,6 +193,8 @@ function computeLiveStatus(projectId) {
       const clientRunning = cache.status === 'running'
         || (runningSess && runningSess.status === 'running');
       currentTaskClass = (la.state === 'idle' && !clientRunning) ? 'idle-agent' : 'running';
+      if (la.job && !clientRunning) task = la.job;   // MC-1236: no turn, a server job
+      currentTask = task.length > 60 ? task.slice(0, 57) + '...' : task;
     }
   } else if (runningSess) {
     // No server signal (old backend, or genuinely no live agent) but this
@@ -335,6 +336,9 @@ function friendlySummary(p) {
   const activeHm = hmData && hmData.hiveminds && hmData.hiveminds.find(h => h.status === 'running' || h.status === 'active');
 
   if (fs === 'working') {
+    // MC-1236: say it is a background job, not that an agent is working on a task.
+    const job = !(runningSess && runningSess.status === 'running') && p.live_agent && p.live_agent.job;
+    if (job && !activeHm) return `${job}.`;
     if (activeHm) {
       const ws = activeHm._workstreams || [];
       const done = ws.filter(w => w.status === 'completed').length;
@@ -399,7 +403,7 @@ function tileHTML(p, slotIndex) {
   const summaryText = esc(friendlySummary(p));
   const techLine = p.blocked
     ? `<div class="tile-task blocked-text">${esc(p.blocked_reason||'Blocked')}</div>`
-    : (live.currentTask && live.currentTask !== 'Idle'
+    : (live.currentTask && live.currentTask !== 'Idle' && `${esc(live.currentTask)}.` !== summaryText
         ? `<div class="tile-task ${live.currentTaskClass}">${esc(live.currentTask)}</div>`
         : '');
 
@@ -421,6 +425,7 @@ function tileHTML(p, slotIndex) {
     <div class="tile-body">
       ${summaryText ? `<div class="tile-summary">${summaryText}</div>` : ''}
       ${techLine}
+      ${window.backgroundJobTileSlot?.(p.id) || ''}
       ${live.nextAction !== '\u2014' ? `<div class="tile-next ${live.nextActionClass}">${esc(live.nextAction)}</div>` : ''}
     </div>
     <div class="tile-footer">

@@ -8,7 +8,7 @@ from typing import Any
 from flask import Flask
 import pytest
 
-from mc import state, test_run_floor as projection
+from mc import agent_jobs, state, test_run_floor as projection
 from mc import test_run_lost_sweep as lost_sweep
 from mc.blueprints import floor_routes as floor, test_run_routes as routes
 from mc.test_run_store import OUTCOMES, TERMINAL_STATES, TestRunStore as RunStore
@@ -18,6 +18,9 @@ from mc.test_run_store import OUTCOMES, TERMINAL_STATES, TestRunStore as RunStor
 def env(tmp_path, monkeypatch):
     store = RunStore(tmp_path)
     sessions = {}
+    # A job another test file left under session 's' would keep an ended owner
+    # on the Floor (mc/job_view.recently_active).
+    monkeypatch.setattr(agent_jobs, '_jobs', {})
     projects = [{'id': 'a', 'name': 'Alpha'}, {'id': 'b', 'name': 'Beta'}]
     monkeypatch.setattr(state, 'CONFIG', {projection.FLAG: True})
     # The fixtures' runs are dated seconds after epoch 0; pin the SF29 sweep's

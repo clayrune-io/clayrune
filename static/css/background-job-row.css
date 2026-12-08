@@ -1,0 +1,37 @@
+/* One background job as one row (static/js/background-job-row.js). The frame,
+   head line and verdict colours are the test-flow row's (test-run-flow-row.css);
+   only what a job adds is here. */
+background-job-row[data-view="thin"] :is(.trf-kicker, .trf-title) { display: none; }
+background-job-row[data-view="full"] :is(.bjr-short, .bjr-time) { display: none; }
+background-job-row .trf-verdict { white-space: nowrap; }
+.bjr-short {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-family: var(--mono, ui-monospace, monospace); font-size: 11px;
+}
+.bjr-time { white-space: nowrap; color: var(--text-dim); }
+.bjr-command {
+  display: block; max-height: 8em; overflow: auto; margin: 0; padding: 4px 6px; border-radius: 4px;
+  background: var(--bg); color: var(--text); font-size: 11px; white-space: pre-wrap;
+  overflow-wrap: anywhere; word-break: break-word;
+}
+.bjr-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 10px; margin: 0; }
+.bjr-label { color: var(--text-dim); }
+.bjr-value { margin: 0; color: var(--text); overflow-wrap: anywhere; word-break: break-word; }
+.bjr-facts, .bjr-command { user-select: text; }
+
+/* The line the job leaves in the thread. */
+.background-job-mount { font-size: 12px; color: var(--text-dim); }
+.background-job-mount:empty { display: none; }
+
+/* The same job on the Floor figure and the project tile (background-job-lines.js).
+   Layout and toggle are the Floor's test-flow line (test-run-floor.css). */
+.bg-tile:empty { display: none; }
+.bg-tile { min-width: 0; }
+.bg-line-name {
+  flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left;
+  font-family: var(--mono, ui-monospace, monospace);
+}
+.fl-test .bg-line-command {
+  flex-basis: 100%; max-height: 6em; overflow: auto; white-space: pre-wrap;
+  overflow-wrap: anywhere; word-break: break-word; font-size: 11px;
+}

@@ -1595,6 +1595,15 @@ function agentPanelHTML(p) {
           result += window.testRunCardPlaceholderHTML(_trcId, p.id, activeSessionId);
           continue;
         }
+        // Background-job line (MC-1236, static/js/background-job-thread.js).
+        const _bjId = window.backgroundJobMarkerId?.(line);
+        if (_bjId) {
+          flushTable();
+          result += planBlock;
+          planBlock = ''; planRawLines = [];
+          result += window.backgroundJobPlaceholderHTML(_bjId);
+          continue;
+        }
         // Stop-hook block/resend boundary (see agent_runtime.stop_hook_marker):
         // collapse the draft accumulated since the last tool/prompt line into
         // a native <details> toggle ONLY when the follow-up (the narration up
@@ -5047,6 +5056,11 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
   }
   // Test-run card (MC-1148 P10): the server's `[test-run:<id>]` line.
   if (typeof window._handleTestRunLine === 'function' && window._handleTestRunLine(sessionId, text, el)) {
+    if (wasPinned) _scheduleAgentPinScroll(sessionId, el, freshMount);
+    return;
+  }
+  // Background-job line (MC-1236): the server's `[background-job:<id>]`.
+  if (window._handleBackgroundJobLine?.(sessionId, text, el)) {
     if (wasPinned) _scheduleAgentPinScroll(sessionId, el, freshMount);
     return;
   }

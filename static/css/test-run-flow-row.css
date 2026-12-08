@@ -1,6 +1,7 @@
 /* One test flow as one row (static/js/test-run-flow-row.js), in the chat card
-   and the project panel. Same palette and sizes as the single-run card. */
-test-run-flow { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; }
+   and the project panel. Same palette and sizes as the single-run card. The
+   background-job row (static/js/background-job-row.js) shares the frame. */
+:is(test-run-flow, background-job-row) { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 12px; }
 .trf-toggle {
   display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 22px;
   margin: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit;
@@ -13,14 +14,14 @@ test-run-flow { display: flex; flex-direction: column; gap: 6px; min-width: 0; f
 .trf-body[hidden] { display: none; }
 test-run-flow[data-view="thin"] :is(.trf-kicker, .trf-title, .trf-verdict) { display: none; }
 test-run-flow[data-view="full"] :is(.trf-short, .trf-mini, .trf-pct, .trf-mark) { display: none; }
-test-run-flow.test-run-card[data-view="thin"] { padding-top: 2px; padding-bottom: 2px; margin-top: 4px; margin-bottom: 4px; }
-test-run-flow[data-tone="ok"] .trf-mark { color: var(--green, #34d399); }
+:is(test-run-flow, background-job-row).test-run-card[data-view="thin"] { padding-top: 2px; padding-bottom: 2px; margin-top: 4px; margin-bottom: 4px; }
+:is(test-run-flow, background-job-row)[data-tone="ok"] .trf-mark { color: var(--green, #34d399); }
 test-run-flow[data-tone="bad"] .trf-mark { color: var(--danger, #e5645a); }
 .trf-kicker { font-size: 10px; color: var(--accent); font-weight: 700; text-transform: uppercase; letter-spacing: 0.6px; }
 .trf-title { font-size: 13px; color: var(--text); font-weight: 600; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .trf-verdict { font-weight: 700; color: var(--text-dim); }
-test-run-flow[data-tone="ok"] .trf-verdict { color: var(--green, #34d399); }
-test-run-flow[data-tone="bad"] .trf-verdict { color: var(--danger, #e5645a); }
+:is(test-run-flow, background-job-row)[data-tone="ok"] .trf-verdict { color: var(--green, #34d399); }
+:is(test-run-flow, background-job-row)[data-tone="bad"] .trf-verdict { color: var(--danger, #e5645a); }
 .trf-bar { display: flex; gap: 3px; height: 8px; }
 .trf-mini { display: flex; gap: 2px; height: 4px; flex: 1; min-width: 24px; }
 .trf-seg { display: flex; flex-basis: 0; min-width: 4px; background: var(--border); border-radius: 3px; overflow: hidden; }
@@ -44,7 +45,7 @@ test-run-flow[data-tone="bad"] .trf-verdict { color: var(--danger, #e5645a); }
 /* A thumb-sized target on touch and phone widths. */
 @media (pointer: coarse), (max-width: 960px) {
   .trf-toggle { min-height: 44px; }
-  test-run-flow.test-run-card[data-view="thin"] { padding-top: 0; padding-bottom: 0; }
+  :is(test-run-flow, background-job-row).test-run-card[data-view="thin"] { padding-top: 0; padding-bottom: 0; }
 }
 /* Screen-reader-only: announces the verdict once. */
 .trf-live { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

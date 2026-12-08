@@ -1,5 +1,6 @@
 import './floor-preferences.js';
 import { testRunFloorLine, testRunFloorHTML } from './test-run-floor.js';
+import { floorJobsHTML } from './background-job-lines.js';
 
 // ── The Floor ────────────────────────────────────────────────────────────────
 // MC-897 phase 1. docs/AGENT_FLOOR_DESIGN.md.
@@ -113,6 +114,7 @@ function _floorLine(f, helperActive) {
   }
   const testing = testRunFloorLine(f.test_runs);
   if (testing) return testing;
+  if (f.job_wait) return f.job_wait;     // MC-1236: no turn, a server job
   // Ron: a figure between turns with a live helper reads as "nothing is
   // happening on the project's floor". It IS between its own turns — that
   // part of `idle` is true — but the room is not quiet, so the second line
@@ -309,6 +311,7 @@ function _floorFigure(pid, f) {
       ${f.allowance_exhausted ? `<div class="fl-allowance">${esc(f.allowance_exhausted)}</div>` : ''}
       <div class="fl-act">${esc(_floorLine(f, helperActive))}</div>
       ${testRunFloorHTML(f.test_runs, { secondary: f.state === 'asking' })}
+      ${floorJobsHTML(f)}
       ${f.report_waiting ? `<div class="fl-report">${esc(f.report_waiting)}</div>` : ''}
       <div class="fl-task">${esc(f.task || '')}</div>
       <div class="fl-cta">Open this chat &#8594;</div>

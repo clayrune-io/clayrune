@@ -33,6 +33,7 @@ from mc import background_tasks as _bg_tasks
 from mc import delegation_waiting as _delegation_waiting
 from mc import identity as _identity
 from mc import state
+from mc import job_view as _job_view
 from mc import test_run_floor as _test_runs
 from mc.characters import MAX_EMOJI_LEN, clean_avatar
 from mc.core import _atomic_write_text, _log, time_ago
@@ -334,6 +335,10 @@ def _figure_model(s, proj_default):
 def _figure(s, proj_default='', labels=None, projects=None, reports_waiting=None, test_runs=None):
     _fig_model, _fig_model_from = _figure_model(s, proj_default)
     st, reason = _figure_state(s)
+    # MC-1236: no turn running, but a server job is. The session is working.
+    job_wait = _job_view.running_label(s.get('session_id', '')) if st == 'idle' else ''
+    if job_wait:
+        st = 'working'
     ch = _character_of(s)
     name, name_from = _figure_name(s, labels or {})
     return {
@@ -346,7 +351,8 @@ def _figure(s, proj_default='', labels=None, projects=None, reports_waiting=None
         'reason': reason,
         # 'thinking' | 'writing' | 'tool' | '' — only present while a turn is
         # actually streaming, and only when activity_states_enabled is on.
-        'activity': s.get('activity_state', '') if st == 'working' else '',
+        'activity': s.get('activity_state', '') if st == 'working' and not job_wait else '',
+        'job_wait': job_wait,
         # MC-946: between turns with the spawner callback held on a genuine
         # background task — "idle" alone reads as nothing running.
         'bg_wait': _bg_tasks.waiting_label(s) if st == 'idle' else '',
@@ -446,7 +452,9 @@ def _live_sessions(defaults=None, labels=None, projects=None, test_runs=None):
             continue
         if s.get('housekeeping') and not s.get('hivemind_id'):
             continue
-        if s.get('status') not in ('running', 'idle', 'waiting_for_reset') and not _test_runs.retain_owner(test_runs, s):
+        if (s.get('status') not in ('running', 'idle', 'waiting_for_reset')
+                and not _test_runs.retain_owner(test_runs, s)
+                and not _job_view.recently_active(s.get('session_id', ''))):
             continue
         pid = s.get('project_id')
         if not pid:

@@ -93,7 +93,7 @@ const _wnNoneHTML = () => `<p class="wn-none">${_wnUnreadable
 
 function _wnRowHTML(f) {
   const avatar = typeof window.avatarHTML === 'function' ? window.avatarHTML(f.avatar || '', 28) : '';
-  const meta = [_WN_ACTIVITY[f.activity] || 'working…', f.age].filter(Boolean).join(' · ');
+  const meta = [f.job_wait || _WN_ACTIVITY[f.activity] || 'working…', f.age].filter(Boolean).join(' · ');
   return `<button type="button" class="wn-row" data-sid="${esc(f.session_id)}">` +
     `<span class="wn-avatar" aria-hidden="true">${avatar || '&#9679;'}</span><span class="wn-body">` +
     `<span class="wn-who">${esc(f.name || 'Agent')} <span class="wn-project">· ${esc(f.projectName)}</span></span>` +

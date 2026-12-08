@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Background work always shows (MC-1236)
+
+- A command running as a Clayrune background job now shows above its chat's message box, on the agent's Floor figure and on the project tile, as a thin line you can tap for the command, times, state and log. The agent reads as working on a background job.
+- The line above the message box stays put while the job or a test suite runs. Afterwards it stays in the chat as Finished, Failed with the exit code, or Timed out.
+
 ## [2026-12-07] - Phone chat header on one line
 
 - On a phone, an open chat now starts with a one-line header: title, status mark, agent face, model, a count of agents working for the chat, Stop while a run is live, Back and Close. Tap the line for the full header; tap the ▴ button or empty header space to collapse it again. The choice is remembered on that device. Desktop is unchanged.

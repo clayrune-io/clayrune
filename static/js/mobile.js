@@ -610,6 +610,7 @@ function projectRowHTML(p) {
         <span class="cr-sub">${esc(friendlySummary(p))}</span>
         ${badge}
       </div>
+      ${window.backgroundJobTileSlot?.(p.id) || ''}
     </div>
   </div>`;
 }

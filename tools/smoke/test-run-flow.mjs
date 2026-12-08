@@ -138,16 +138,21 @@ try {
       openConversation(pid, 'native-suite', sid, true);   // 390px starts on the list
     }, { pid: PID, sid: SID, ids: fx.ids });
     const modal = page.locator(`.modal-window[data-modal-id="${PID}"]`);
-    const card = modal.locator('test-run-flow.test-run-card');
+    // A running flow is docked above the composer (MC-1236); the thread's one
+    // card is hidden until it ends.
+    const card = modal.locator('.bg-strip test-run-flow');
     await card.first().waitFor();
     await check(`chat: ${fx.ids.length} markers are one card with one bar`, async () => {
       await page.waitForTimeout(300);
       assert.equal(await modal.locator('.test-run-card').count(), 1);
+      assert.equal(await modal.locator('test-run-flow:visible').count(), 1, 'one row on screen');
+      assert.equal(await modal.locator('.test-run-card').isVisible(), false, 'thread copy hidden');
       assert.equal(await modal.locator('.test-run-card-gone').count(), 0);
       await thinRow(card, 'chat');
       await page.evaluate(pid => { refreshModalById(pid); refreshModalById(pid); }, PID);
       await page.waitForTimeout(300);
       assert.equal(await modal.locator('.test-run-card').count(), 1, 'one card after rebuilds');
+      assert.equal(await modal.locator('test-run-flow:visible').count(), 1, 'one row after rebuilds');
     });
     await card.scrollIntoViewIfNeeded();
     await modal.screenshot({ path: resolve(shots, `chat-thin-${width}.png`) });
@@ -234,9 +239,16 @@ try {
   // ── all 163 scripts finished: 163 child runs under two parents ───────────
   for (const width of [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
-    await page.setContent('<main></main>');
-    await page.addStyleTag({ content: assets['/static/css/test-run-flow-row.css'][1].toString() });
-    await page.addScriptTag({ type: 'module', content: assets['/static/js/test-run-flow-row.js'][1].toString() });
+    // Served from an origin: the row module imports thin-row.js.
+    await page.route('**/*', route => {
+      const path = new URL(route.request().url()).pathname;
+      if (!assets[path]) return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
+      const [contentType, body] = assets[path];
+      return route.fulfill({ contentType, body });
+    });
+    await page.goto('http://test-run-flow.smoke/', { waitUntil: 'domcontentloaded' });
+    await page.addStyleTag({ url: '/static/css/test-run-flow-row.css' });
+    await page.addScriptTag({ type: 'module', url: '/static/js/test-run-flow-row.js' });
     await page.waitForFunction(() => customElements.get('test-run-flow'));
     await page.evaluate(flow => {
       const el = document.createElement('test-run-flow');
@@ -247,7 +259,7 @@ try {
     assert.equal(await row.count(), 1);
     assert.equal(await row.getAttribute('data-view'), 'thin');
     assert.match((await row.innerText()).replace(/\s+/g, ' '), /163\/163 scripts .*100% ✕ 1 failed/);
-    await row.locator('.trf-toggle').click();     // no storage on this page: still works
+    await row.locator('.trf-toggle').click();
     assert.equal(await row.locator('[role="progressbar"]').count(), 1);
     assert.match(await row.innerText(), /100% · 163 of 163 scripts · 2 parts/);
     assert.match(await row.innerText(), /162 passed/);

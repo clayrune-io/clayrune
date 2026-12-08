@@ -2181,6 +2181,8 @@ _bp_floor.wire(
     labels_path=_DATA_ROOT / 'data' / 'agent_labels.json',
 )
 app.register_blueprint(_bp_floor.bp)
+from mc.blueprints import job_view_routes as _bp_job_view  # noqa: E402
+app.register_blueprint(_bp_job_view.bp)
 
 
 # ── Run history (recent-runs/search-chats/conversations/plans/usage) ──

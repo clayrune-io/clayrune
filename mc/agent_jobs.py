@@ -28,7 +28,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 from mc.core import _log
 from mc.test_run_capture import RunCapture, finish_capture, start_capture
-from mc import test_run_anchor
+from mc import job_anchor, test_run_anchor
 
 # Matches background_tasks.DEFAULT_WAIT_MAX_MINUTES -- the existing cap for
 # "how long may a spawner wait on a background job before Clayrune reports
@@ -257,8 +257,10 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     }
     with _lock:
         _jobs[job_id] = job
-
-    if capture is not None:
+    # One chat line per piece of work: an enrolled test run leaves its own.
+    if capture is None:
+        job_anchor.post(job)
+    else:
         test_run_anchor.post(capture.store, capture.project_id, capture.run_id)
     observer = start_capture(capture, log_path, suppressed=direct_argv is not None)
 
@@ -311,6 +313,12 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
 
     threading.Thread(target=_watch, daemon=True, name=f'agent-job-{job_id[:8]}').start()
     return job
+
+
+def all_jobs() -> List[Dict[str, Any]]:
+    """Plain-dict snapshots of every job of this server life (mc/job_view.py)."""
+    with _lock:
+        return [{k: v for k, v in j.items() if k != 'proc'} for j in _jobs.values()]
 
 
 def job_for_process(pid: int, session_id: str) -> Optional[str]:

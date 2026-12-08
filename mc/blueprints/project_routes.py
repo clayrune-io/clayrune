@@ -50,6 +50,7 @@ from flask import Blueprint, abort, jsonify, request, send_file
 
 import mc.agent_runtime as _agent_runtime
 from mc import engine_selection
+from mc import job_view
 from mc import provider_preferences
 from mc import state
 from mc.human_only_gate import human_only
@@ -595,15 +596,17 @@ def _project_live_agent(project_id):
     whose modal this client has open — the same staleness this helper exists
     to defeat).
     """
-    best = None  # 0=idle, 1=working, 2=asking
-    rank = {'idle': 0, 'working': 1, 'asking': 2}
-    for s in agent_sessions.values():
+    best, best_rank = None, -1
+    # A turn outranks a background job; a job outranks a quiet process.
+    rank = {'idle': 0, 'working': 2, 'asking': 3}
+    for s in list(agent_sessions.values()):
         if s.get('project_id') != project_id:
             continue
         if s.get('housekeeping') or s.get('incognito'):
             continue
         st = s.get('status')
-        if st not in ('running', 'idle'):
+        job = job_view.running_label(s.get('session_id', '')) if st != 'running' else ''
+        if st not in ('running', 'idle') and not job:
             continue
         reason = None
         if s.get('waiting_for_plan_approval'):
@@ -614,9 +617,14 @@ def _project_live_agent(project_id):
             state = 'working'  # a turn is actively running
         else:
             state = 'idle'     # process alive, between turns, not waiting
-        if best is None or rank[state] > rank[best['state']]:
-            best = {'state': state, 'reason': reason,
+        job = job if state == 'idle' else ''
+        order = 1 if job else rank[state]
+        if order > best_rank:
+            best_rank = order
+            best = {'state': 'working' if job else state, 'reason': reason,
                     'task': (s.get('task') or '').strip()[:80]}
+            if job:
+                best['job'] = job
     return best
 
 

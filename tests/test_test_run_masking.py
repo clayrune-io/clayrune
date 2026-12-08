@@ -434,6 +434,12 @@ def _finish_job(job_client, command, shell=None):
     return ar._agent_jobs.get_job(job_id), json.loads(row['payload'])['payload']['message']
 
 
+def _job_lines(session):
+    """The log without the job's own chat line (MC-1236, mc/job_anchor.py)."""
+    return [str(line) for line in session['log_lines']
+            if not str(line).startswith('[background-job:')]
+
+
 def _fake_pytest(path):
     """A `pytest` on PATH for the job's shell that fails with exit 3."""
     script = path / 'pytest'
@@ -452,7 +458,7 @@ def test_job_ending_in_true_reports_unverified_and_keeps_its_exit_code(job_clien
     assert job['exit_code'] == 0             # the masked code is reported as it is
     expected = masking.status_line(masking.classify(command, 'bash'))
     assert expected and 'true runs after the test command' in expected
-    assert [str(line) for line in session['log_lines']] == [expected]
+    assert _job_lines(session) == [expected]
     assert rlk.is_status_line(expected)
     assert expected in message
     assert '(exit code 0)' in message and f'Command: {command}' in message
@@ -469,13 +475,13 @@ def test_job_pipe_inside_a_script_is_reported_and_a_top_level_pipe_is_not(job_cl
     if job['shell'] != 'bash':
         pytest.skip('no bash on this host')
     assert job['exit_code'] == 0             # tail's exit, which is the point
-    lines = [str(line) for line in session['log_lines']]
+    lines = _job_lines(session)
     assert len(lines) == 1 and 'piped into tail' in lines[0] and ' in run_tests.sh' in lines[0]
     assert lines[0] in message
     # The route itself runs bash under -o pipefail: the real exit arrives.
     job, message = _finish_job(job_client, 'PATH="$PWD:$PATH" pytest tests | tail -15')
     assert job['exit_code'] == 3 and '(exit code 3)' in message
-    assert len(session['log_lines']) == 1
+    assert len(_job_lines(session)) == 1
     assert masking.LABEL not in message
 
 
@@ -486,7 +492,7 @@ def test_job_setting_off_means_no_line_and_no_sentence(job_client, monkeypatch):
     job, message = _finish_job(job_client, 'PATH="$PWD:$PATH"; pytest tests; true')
     if job['shell'] != 'bash':
         pytest.skip('no bash on this host')
-    assert list(session['log_lines']) == []
+    assert _job_lines(session) == []
     assert masking.LABEL not in message and 'UNVERIFIED' not in message
 
 
@@ -495,7 +501,7 @@ def test_clean_and_non_test_jobs_add_nothing(job_client, monkeypatch):
     monkeypatch.setitem(state.CONFIG, masking.SETTING, True)
     code = "print('hi')"
     _job, message = _finish_job(job_client, f'"{sys.executable}" -c "{code}"; echo done')
-    assert list(session['log_lines']) == []
+    assert _job_lines(session) == []
     assert masking.LABEL not in message
 
 
