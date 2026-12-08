@@ -1938,9 +1938,20 @@ week or month to get to that day's posts and **New post** button.
 Choose **+ Connect** beside **Accounts** to open **Add service** in Connections.
 On a phone, the same button is under **Filters**.
 
-**Unscheduled** groups posts with no date by campaign, with a **No campaign**
-group for standalone posts. Select a post's title to open the composer. Each card shows which
-of its date, account, text and media are missing. Drag it onto a day to place
+Open **More actions** on a calendar or Unscheduled card to **Duplicate**,
+**Skip**, **Archive**, or **Delete post**. Choose **Duplicate to campaign…**
+to save a fresh draft in a campaign or under **No campaign**. Delete asks for
+confirmation and lets you cancel.
+
+Open **Archived** in the rail, or under **Filters** on a phone, to find archived
+and skipped posts in the selected campaigns. Use **More actions** on a card to
+restore or delete it. Restored skipped versions go back to review with no date.
+
+**Unscheduled** includes a post if any destination is undated, even if another
+destination appears on the calendar. It lists the undated accounts and groups
+standalone posts under **No campaign**. Select the title to open the composer
+for a post, the video editor for a video, or the piece page for an article or
+image. Each card lists missing date, account, text and media. Drag it onto a day to place
 it at noon in the calendar's time zone, or choose **Place…** to pick a campaign
 account and an exact time in your device's time zone.
 Dragging uses a compatible account already on the post when available and can

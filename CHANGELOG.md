@@ -4,6 +4,12 @@
 
 - The Forget / Undo dialog now reads its state with a POST, so it opens in the Android app; agents and unattended runs are still refused. Restart the server after updating.
 
+## [2026-12-07] - Manage whole posts from the Desk calendar (11a)
+
+- Use a card's **More actions** menu to duplicate, skip, archive or delete a post. Copies are drafts and can go to another campaign or **No campaign**.
+- Open **Archived** in the calendar rail, or under **Filters** on a phone, to restore or delete archived and skipped posts. Delete asks for confirmation.
+- **Unscheduled** keeps posts with any undated destination and lists those accounts. Video, article and image cards open their editors or piece pages from the calendar and tray.
+
 ## [2026-12-07] - Phone Back stays in the Desk
 
 - The phone's Back button or gesture now goes back one Desk page. It closes the Desk only from its first page. The PC view is unchanged.

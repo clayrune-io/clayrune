@@ -82,6 +82,45 @@ def test_mixed_post_history_can_advance_while_archived(env):
     assert versions[1]['state'] == 'verified_published' and versions[1]['receipt']['url']
 
 
+def test_restore_skipped_post_is_guarded_and_leaves_sent_history(env, monkeypatch):
+    client, _ = env
+    pid = make()['id']
+    with desk._store_lock:
+        store = desk._read_store()
+        store['pieces'][pid]['versions'] = [
+            {'id': 'skip', 'state': 'skipped', 'scheduled_at': '2026-12-07T10:00:00Z'},
+            {'id': 'removed', 'state': 'archived'},
+            {'id': 'sent', 'state': 'verified_published', 'receipt': {'url': 'https://example.com/post'}},
+        ]
+        desk._write_store(store)
+    route = f'/api/desk/pieces/{pid}/unarchive'
+    monkeypatch.setattr(desk_piece_lifecycle_routes, 'is_unattended_caller', lambda: True)
+    assert client.post(route).status_code == 403
+    assert pieces.get_stored_piece(pid)['versions'][0]['state'] == 'skipped'
+    monkeypatch.setattr(desk_piece_lifecycle_routes, 'is_unattended_caller', lambda: False)
+    assert client.post(route).status_code == 200
+    before = pieces.get_stored_piece(pid)['versions']
+    assert before == [
+        {'id': 'skip', 'state': 'needs_review', 'scheduled_at': None, 'approved': None, 'slot_id': None},
+        {'id': 'removed', 'state': 'archived'},
+        {'id': 'sent', 'state': 'verified_published', 'receipt': {'url': 'https://example.com/post'}},
+    ]
+    assert client.post(route).status_code == 200
+    assert pieces.get_stored_piece(pid)['versions'] == before
+
+
+def test_unarchive_does_not_restore_skipped_destination_on_an_active_post(env):
+    client, _ = env
+    pid = make()['id']
+    versions = [{'id': 'skip', 'state': 'skipped'}, {'id': 'draft', 'state': 'drafting'}]
+    with desk._store_lock:
+        store = desk._read_store()
+        store['pieces'][pid]['versions'] = versions
+        desk._write_store(store)
+    assert client.post(f'/api/desk/pieces/{pid}/unarchive').status_code == 200
+    assert pieces.get_stored_piece(pid)['versions'] == versions
+
+
 def test_delete_undo_uses_existing_trash_and_restores_all_piece_data(env):
     client, uploads = env
     pid = make()['id']

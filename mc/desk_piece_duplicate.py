@@ -9,7 +9,7 @@ from mc import desk, desk_pieces as pieces
 from mc.core import now_iso
 
 
-def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
+def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None, without_campaign=False) -> dict:
     if new_id is not None and not (isinstance(new_id, str) and pieces._CLIENT_ID.fullmatch(new_id)):
         raise pieces.PieceError('piece id must be 1-80 letters, digits, - or _')
     with desk._store_lock:
@@ -17,10 +17,16 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
         source = pieces._find(store, piece_id)
         if source.get('kind') != 'post':
             raise pieces.PieceError('only posts can be duplicated in the composer')
-        target_id = source.get('campaign_id') if campaign_id is None else campaign_id
+        target_id = campaign_id
+        if campaign_id is None and not without_campaign:
+            target_id = source.get('campaign_id')
         target = pieces._campaign_of(store, target_id) if target_id is not None else {}
         if target.get('state') == 'dropped':
             raise pieces.PieceError('restore this campaign before adding a post', 409)
+        project_id = target.get('project_id') if target_id is not None else source.get('project_id')
+        if target_id is None and project_id is None:
+            source_campaign = (store.get('campaigns') or {}).get(source.get('campaign_id')) or {}
+            project_id = source_campaign.get('project_id')
         all_pieces = pieces._pieces(store)
         if new_id is not None and new_id in all_pieces:
             raise pieces.PieceError('a piece with that id already exists', 409)
@@ -51,7 +57,7 @@ def duplicate_post(piece_id: str, campaign_id=None, *, new_id=None) -> dict:
                                                 fmt=version.get('format')))
         post = {
             'id': new_id or desk._new_id('piece'), 'campaign_id': target_id,
-            'project_id': target.get('project_id') if target_id is not None else source.get('project_id'),
+            'project_id': project_id,
             'kind': 'post',
             'title': (source.get('title') or 'New post')[:pieces.MAX_TITLE - 7] + ' (copy)',
             'body': source.get('body') or '', 'word_count': source.get('word_count'),
