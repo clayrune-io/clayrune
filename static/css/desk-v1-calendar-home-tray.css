@@ -99,8 +99,9 @@
       grid-template-columns: minmax(10em, 13.5em) minmax(0, 1fr) var(--dc-tray-width);
     }
     .desk-v1-calendar-home[data-tray-collapsed] { --dc-tray-width: 3em; }
-    .dc-tray-heading:has(> .desk-v1-agent-button) { display: flex; align-items: center; gap: .25em; }
-    .dc-tray-heading > .desk-v1-agent-button { display: inline-flex; margin-inline-end: .35em; }
+    .dc-tray-heading:has(> .desk-v1-agent-button) { display: flex; flex-wrap: wrap; align-items: center; gap: .25em; padding: .6em .65em; }
+    .dc-tray-heading > .desk-v1-agent-button { display: inline-flex; margin-inline-start: auto; }
+    [data-tray-collapsed] .dc-tray-heading { padding: 0; }
     [data-tray-collapsed] .dc-tray-heading > .desk-v1-agent-button { display: none; }
     .dc-calendar-main { padding-inline-end: .8em; }
     .dc-tray {
@@ -127,16 +128,16 @@
       display: flex;
       align-items: center;
       gap: .4em;
-      margin: .6em;
+      margin: 0;
       padding: .35em;
-      width: calc(100% - 1.2em);
+      flex: 1 0 auto;
     }
     .dc-tray-chevron { margin-inline-start: auto; }
     [data-tray-collapsed] .dc-tray-toggle { width: 100%; margin: .6em 0 0; flex-direction: column; padding: .45em .15em; }
     [data-tray-collapsed] .dc-tray-toggle strong { writing-mode: vertical-rl; }
     [data-tray-collapsed] .dc-tray-chevron { margin: 0; order: -1; }
     [data-tray-collapsed] .dc-tray-groups { display: none; }
-    .dc-tray-card > button { min-height: 1.85em; }
+    .dc-tray-actions > button[data-unsched-family] { min-height: 1.85em; }
     .pd-drag-active .dc-tray-panel { opacity: 1; }
   }
 }

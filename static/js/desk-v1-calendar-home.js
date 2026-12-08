@@ -28,9 +28,11 @@
   }
   function card(item, colors) {
     const { campaign, family, accounts, status } = item;
+    const names = accounts.map(accountName).join(', ');
+    const extra = accounts.length > 2 ? `<span class="dc-account-overflow" aria-hidden="true">+${accounts.length - 1}</span>` : '';
     return postChip(item, item.channel, {
       state: status, statusHTML: statusPill(status, true),
-      accountsHTML: `<span class="dc-account-marks">${accounts.map(mark).join('')}</span>`,
+      accountsHTML: `<span class="dc-account-marks" role="group" aria-label="${esc(names)}" title="${esc(names)}">${accounts.map(mark).join('')}${extra}</span>`,
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
       detail: `${family.title} · ${title(campaign)}`,
       attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}"`,

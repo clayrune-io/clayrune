@@ -39,7 +39,7 @@
   function placeLabel(place) {
     const { campaigns, families } = store().state();
     const title = families.find((row) => row.id === place.piece_id)?.title ||
-      campaigns.find((row) => row.id === place.campaign_id)?.title;
+      campaigns.find((row) => row.id === place.campaign_id)?.plan?.title;
     return title ? `${labels[place.surface]} · ${title}` : labels[place.surface];
   }
 
@@ -49,16 +49,15 @@
     bar.className = 'desk-v1-agent-bar';
     bar.setAttribute('aria-label', 'Desk agent');
     bar.innerHTML = `
-      <div class="desk-v1-agent-bar-history" id="desk-agent-history" role="region" aria-label="Conversation history" tabindex="0" hidden></div>
       <div class="desk-v1-agent-bar-row">
         <div class="desk-v1-agent-bar-identity">
-          <button type="button" data-bar-identity aria-controls="desk-agent-history" aria-expanded="false">
+          <button type="button" data-bar-identity aria-haspopup="dialog" aria-expanded="false">
             <span data-bar-face aria-hidden="true"></span><span data-bar-name>Desk agent</span>
           </button>
           <button type="button" data-bar-change aria-label="Change Desk agent" aria-haspopup="listbox" aria-expanded="false" hidden>Change</button>
         </div>
         <div class="desk-v1-agent-bar-preview">
-          <button type="button" data-bar-latest aria-controls="desk-agent-history" aria-expanded="false" aria-live="polite"></button>
+          <button type="button" data-bar-latest aria-haspopup="dialog" aria-expanded="false" aria-live="polite"></button>
           <button type="button" data-bar-read hidden>Retry</button>
         </div>
         <form class="desk-v1-agent-bar-form" hidden>
@@ -68,19 +67,30 @@
         <button type="button" data-bar-pick hidden>Choose an agent</button>
         <select data-bar-project aria-label="Project for this conversation" hidden></select>
       </div>
-      <div class="desk-v1-agent-bar-status" role="status" hidden></div>`;
+      <div class="desk-v1-agent-bar-feedback">
+        <div data-bar-about hidden><span data-bar-about-title></span><button type="button" data-bar-clear aria-label="Clear message context">×</button></div>
+        <div class="desk-v1-agent-bar-status" role="status" hidden></div>
+      </div>`;
     shell.append(bar);
     const modal = shell.closest('.modal-window');
     const el = (name) => bar.querySelector(`[data-bar-${name}]`);
-    const history = bar.querySelector('.desk-v1-agent-bar-history');
     const form = bar.querySelector('form');
     const status = bar.querySelector('[role="status"]');
     const input = el('message');
     const projectSelect = el('project');
     const threads = new Map();
+    const characters = new Map();
     let stack, project, ref, state;
     let projectChoice = null;
-    let picker, picking = false, closed = false;
+    let picker, picking = false, closed = false, about = null;
+    const listeners = new AbortController();
+    const listen = { signal: listeners.signal };
+    const chat = window.DeskV1AgentWindow.mount(shell, bar, {
+      placeLabel, send, draft, pick: openPicker, clear: clearAbout,
+      retry: () => read(state, { force: true }),
+      closed: () => { closePicker(); paint(); },
+    });
+    const paintButtons = window.DeskV1AgentButton.mount(open, agentFor, listeners.signal);
 
     function active(st) { return !closed && bar.isConnected && state === st; }
     function closePicker() {
@@ -88,29 +98,25 @@
       picker = null;
     }
 
-    function paintHistory() {
-      history.replaceChildren();
-      let lastPlace;
-      for (const turn of state?.turns || []) {
-        if (turn.place && JSON.stringify(turn.place) !== lastPlace) {
-          const divider = document.createElement('p');
-          divider.className = 'desk-v1-agent-bar-place';
-          divider.textContent = `Now on: ${placeLabel(turn.place)}`;
-          history.append(divider);
-          lastPlace = JSON.stringify(turn.place);
-        }
-        const line = document.createElement('p');
-        const speaker = document.createElement('strong');
-        speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
-        line.append(speaker, ` ${turn.text}`);
-        history.append(line);
+    function agentFor(projectId) {
+      const target = projectId && projectId !== project?.id
+        ? store().state().projects.find((row) => row.id === projectId) : project;
+      const targetRef = kit().deskAgentRef({ project: target });
+      const key = targetRef && `${target.id}/${targetRef}`;
+      const resolved = kit().resolveDeskAgent(targetRef);
+      if (targetRef?.startsWith('project:') && !resolved.name && !characters.has(key)) {
+        characters.set(key, null);
+        kit().projectAgentChoices(target, { hiredOnly: true }).then((choices) => {
+          characters.set(key, choices.find((choice) => choice.ref === targetRef) || null);
+          if (!closed) paint();
+        });
       }
-      if (!history.childElementCount) history.textContent = el('latest').textContent;
-      history.scrollTop = history.scrollHeight;
+      const agent = characters.get(key) || resolved;
+      return { ...agent, name: agent.name || threads.get(key)?.name };
     }
 
     function paint() {
-      const agent = state?.character || kit().resolveDeskAgent(ref);
+      const agent = agentFor();
       const demo = store().demo();
       const usable = !!(ref && project && !demo);
       el('name').textContent = agent.name || state?.name || 'Desk agent';
@@ -136,18 +142,20 @@
       el('pick').hidden = !project || !!ref;
       el('change').disabled = el('pick').disabled = picking;
       form.hidden = !usable;
-      input.readOnly = !!(state?.sending || picking);
+      if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
+      const raised = chat.isOpen();
+      input.readOnly = !!(state?.sending || picking || raised);
+      input.placeholder = raised ? 'Type in the chat above' : 'Ask your Desk agent…';
       el('send').disabled = !state?.loaded || !!(state.sending || picking) || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
-      status.textContent = state?.notice || state?.readError || '';
+      const notice = state?.notice || state?.readError || '';
+      if (status.textContent !== notice) status.textContent = notice;
       status.hidden = !status.textContent;
-      if (!history.hidden) paintHistory();
-    }
-
-    function expand(open) {
-      history.hidden = !open;
-      for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(open));
-      if (open) paintHistory();
+      el('about').hidden = !about || raised;
+      el('about-title').textContent = about ? `About: ${about.title}` : '';
+      for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
+      chat.paint({ agent, state, about, line, notice, picking });
+      paintButtons();
     }
 
     async function read(st, { force = false } = {}) {
@@ -175,14 +183,14 @@
       const projects = store().state().projects;
       const scope = placeFor(entries).projectId;
       if (scope) projectChoice = scope;
-      project = projects.find((row) => row.id === (scope || projectChoice)) || (projects.length === 1 ? projects[0] : null);
+      project = projects.find((row) => row.id === (about?.projectId || scope || projectChoice)) || (projects.length === 1 ? projects[0] : null);
       const projectOptions = [{ id: '', name: 'Choose a project' }, ...projects];
       const optionsKey = JSON.stringify(projectOptions.map(({ id, name }) => [id, name]));
       if (projectSelect.dataset.options !== optionsKey) {
         projectSelect.dataset.options = optionsKey;
         projectSelect.replaceChildren(...projectOptions.map(({ id, name }) => new Option(name, id)));
       }
-      projectSelect.hidden = !!scope || !projects.length || (projects.length === 1 && !!project);
+      projectSelect.hidden = (!!scope && (!about?.projectId || about.projectId === scope)) || !projects.length || (projects.length === 1 && !!project);
       projectSelect.value = project?.id || '';
       ref = kit().deskAgentRef({ project });
       const key = ref && `${project.id}/${ref}`;
@@ -195,26 +203,19 @@
         state = next;
         input.value = state?.draft || '';
         if (!picking) read(state, { force: true });
-        if (state && !state.character && ref.startsWith('project:')) {
-          const st = state;
-          kit().projectAgentChoices(project, { hiredOnly: true }).then((choices) => {
-            st.character = choices.find((choice) => choice.ref === st.ref);
-            if (active(st)) paint();
-          });
-        }
-        if (!state) expand(false);
+        if (!state) chat.close(false);
       }
       paint();
     }
 
-    async function openPicker(trigger) {
+    async function openPicker(trigger, raise = false) {
       if (!project || picking) return;
       const target = project;
       picking = true;
       paint();
       const choices = await kit().projectAgentChoices(target, { hiredOnly: true });
       picking = false;
-      if (closed || project?.id !== target.id) { if (!closed) paint(); return; }
+      if (closed || project?.id !== target.id || !trigger.isConnected) { if (!closed) paint(); return; }
       paint();
       const items = choices.map((choice) => ({ ...choice, id: choice.ref }));
       if (!items.length) {
@@ -226,23 +227,70 @@
         picking = true;
         await store().setDeskAgent(target, id, choices.find((choice) => choice.ref === id)?.name, window.deskV1Render);
         picking = false;
-        if (!closed) { sync(stack); read(state, { force: true }); }
+        if (!closed) {
+          sync(stack);
+          read(state, { force: true });
+          if (raise) open(trigger.isConnected ? trigger : el('identity'), about);
+        }
       }, {
         selectedId: ref, label: 'Desk agent', title: 'Choose the Desk agent',
-        place(layer, list) {
-          layer.classList.add('desk-v1-agent-bar-picker');
-          list.style.setProperty('--desk-picker-left', `${trigger.getBoundingClientRect().left}px`);
-        },
+        place: placePicker(trigger),
       });
+    }
+
+    function open(trigger, context = null) {
+      if (!stack) return;
+      if (context) {
+        about = { ...context, title: context.title || placeLabel(context.place) };
+        sync(stack);
+        if (state?.retry) state.retry = null;
+      }
+      if (!project) {
+        const projects = store().state().projects;
+        if (!projects.length) kit().toast('Open a Desk project to choose an agent.');
+        else picker = kit().agentListPopover(trigger, projects, (id) => {
+          projectChoice = id;
+          sync(stack);
+          open(trigger.isConnected ? trigger : el('identity'));
+        }, { label: 'Project for this conversation', title: 'Choose a project', place: placePicker(trigger) });
+        return;
+      }
+      if (!ref) { openPicker(trigger, true); return; }
+      if (store().demo()) { kit().toast('Open your workspace to message this agent.'); return; }
+      chat.open(trigger);
+      paint();
+      chat.focus();
+    }
+
+    function placePicker(trigger) {
+      return (layer, list) => {
+        layer.classList.add('desk-v1-agent-bar-picker');
+        list.style.setProperty('--desk-picker-left', `${trigger.getBoundingClientRect().left}px`);
+        window.DeskV1AgentWindow.layer(layer, trigger);
+      };
+    }
+
+    function clearAbout() {
+      about = null;
+      sync(stack);
+    }
+
+    function draft(value) {
+      if (!state) return;
+      state.draft = value;
+      state.retry = null;
+      state.notice = '';
+      paint();
     }
 
     async function send(event) {
       event.preventDefault();
-      if (!state?.loaded || picking || state.sending || !input.value.trim()) return;
+      if (!state?.loaded || picking || state.sending || !state.draft.trim()) return;
       const st = state;
-      const message = input.value.trim();
+      const message = st.draft.trim();
       const retry = st.retry;
-      const place = retry?.place || (document.querySelector(library)
+      const scoped = about;
+      const place = retry?.place || scoped?.place || (document.querySelector(library)
         ? { surface: 'library', campaign_id: null, piece_id: null }
         : placeFor(stack).place);
       const known = new Set(st.turns.map((turn) => turn.id));
@@ -264,7 +312,7 @@
             st.draft = '';
             st.retry = null;
             st.notice = 'Your message was saved. Open the conversation to see it.';
-            if (active(st)) input.value = '';
+            if (active(st) && about === scoped) about = null;
             return;
           }
         }
@@ -273,7 +321,7 @@
         st.draft = '';
         st.retry = null;
         st.notice = response.turns.findLast((turn) => turn.suggest_error)?.suggest_error || '';
-        if (active(st)) input.value = '';
+        if (active(st) && about === scoped) about = null;
       } catch (error) {
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
@@ -284,17 +332,26 @@
       }
     }
 
-    el('identity').onclick = el('latest').onclick = () => expand(history.hidden);
+    el('identity').onclick = el('latest').onclick = (event) => open(event.currentTarget);
     el('change').onclick = (event) => openPicker(event.currentTarget);
     el('pick').onclick = (event) => openPicker(event.currentTarget);
     el('read').onclick = () => read(state, { force: true });
-    projectSelect.onchange = () => { projectChoice = projectSelect.value; sync(stack); };
-    input.oninput = () => { state.draft = input.value; state.retry = null; state.notice = ''; paint(); };
-    form.onsubmit = send;
-    const listeners = new AbortController();
-    const listen = { signal: listeners.signal };
+    el('clear').onclick = clearAbout;
+    projectSelect.onchange = () => {
+      about = null;
+      projectChoice = projectSelect.value;
+      sync(stack);
+    };
+    input.onfocus = () => { if (chat.isOpen()) chat.focus(); };
+    input.oninput = () => draft(input.value);
+    form.onsubmit = (event) => {
+      if (!chat.isOpen()) return send(event);
+      event.preventDefault();
+      chat.focus();
+    };
     window.addEventListener('desk-agent-changed', (event) => {
       if (event.detail === project?.id && !picking) { sync(stack); read(state, { force: true }); }
+      else paintButtons();
     }, listen);
     kit().onAgentsReady(() => { if (!closed && stack) paint(); });
 
@@ -304,9 +361,11 @@
       const body = document.body.style;
       if (!rect.height || modal.classList.contains('minimized')) {
         body.removeProperty('--desk-bar-edge');
+        chat.close(false);
         return;
       }
       if (body.getPropertyValue('--desk-bar-edge') !== `${edge}px`) body.setProperty('--desk-bar-edge', `${edge}px`);
+      chat.layout();
       // A positioned window can outlive a bar resize (history, send status,
       // or the keyboard). Keep its existing horizontal position and size.
       document.querySelectorAll('.desk-v1-popup-window.is-positioned, .desk-v1-chat.is-popped').forEach((popup) => {
@@ -328,6 +387,7 @@
 
     current = { sync, dispose() {
       closed = true;
+      chat.dispose();
       closePicker();
       listeners.abort();
       resize.disconnect();

@@ -67,13 +67,24 @@ The card reads date, account, text and media from the existing workspace.
 noon in the calendar's time zone and prefers a compatible existing destination,
 with any added account restricted to the campaign's plan. The desktop tray
 collapses to a count strip and remembers that state in the browser. On phones
-it opens as a sheet above the agent bar. Calendar titles clamp to two lines and
-reveal the full title on hover or keyboard focus.
+it opens as a sheet above the agent bar. Calendar titles clamp to two lines.
+Narrow day columns keep time and account marks on one line and give the status
+chip its own line. The stripe identifies the campaign, which also appears with
+the full post title on hover or keyboard focus.
 
 The desktop rail holds the calendar filters and links to Studio, Connections,
 Engagement and the Campaign table. On a phone, the calendar stays first, with a
 compact day strip and a **Filters** control. The agent bar sits below the
 scrolling calendar body at both sizes.
+
+**Ask [name]** sits before the window controls. The same filled button appears
+in post and campaign rows, the Unscheduled tray and held notices. Its compact
+calendar version can show just the face, with the name in its accessible label.
+The button sets an optional **About** context for one message. The raised
+window uses the existing project conversation and stays above the bar. It
+shares the bar's draft and redirects focus from the bar to its composer.
+The desktop window remembers size and position. When it meets a primary action,
+it finds room beside the action on desktop or reduces its height on a phone.
 
 Post cards reuse the When post detail, preview, review and time-change actions.
 The header and day **New post** buttons use the campaign picker and existing

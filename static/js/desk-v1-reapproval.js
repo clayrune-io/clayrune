@@ -156,7 +156,7 @@
   function ask(campaignId) {
     const camp = window.DeskV1Store.state().campaigns.find((row) => row.id === campaignId);
     return window.DeskV1AgentButton.html({ surface: 'campaign', campaignId,
-      projectId: camp?.projectId, title: camp?.plan.title, compact: true });
+      projectId: camp?.projectId, title: camp?.plan?.title, compact: true });
   }
 
   window.DeskV1Reapproval = {

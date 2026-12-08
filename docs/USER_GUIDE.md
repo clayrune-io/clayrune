@@ -1983,12 +1983,20 @@ the large view stays inset from the screen edges and does not move.
 
 Type in the bar at the bottom of the Desk and choose **Send**. On screens shared
 by several projects, use the project selector to choose which conversation to
-open. The latest reply stays in the bar. Select the agent's face, name, or reply
-to expand the conversation, then select it again to collapse it. **Now on**
-dividers show where you were in the Desk when you sent each message.
+open. The latest reply stays in the bar. Choose **Ask [name]**, or select the
+agent's face, name, or reply in the bar, to raise the conversation into a window.
+Both boxes share a draft. While the window is open, selecting the bar's box
+focuses the window's box. **Now on** dividers show where each message was sent.
 
-Use **Change** to pick a hired agent and open that agent's conversation. If the
-project has no Desk agent yet, use **Choose an agent**. A failed send keeps your
+Ask from a calendar post, Unscheduled card, campaign row or held notice to set
+**About** for your next message. Use **Clear message context** to go back to the
+current screen's context. Opening the window leaves the draft ready for you
+to send. Resize from an edge, use **A−** or **A+** to zoom, and drag the title
+bar to move it on a computer. **Close Desk chat** returns focus to the Desk.
+
+Use **Change** in the bar or the window to pick a hired agent and open their
+conversation. If the project has no Desk agent yet, use **Ask the Desk agent**
+or **Choose an agent**. A failed send keeps your
 message and offers **Retry**. If the Desk refuses it, the bar shows the reason.
 The bar follows the Desk's text zoom and stays above the phone keyboard.
 

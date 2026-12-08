@@ -4,7 +4,7 @@
   const headers = [
     '[data-modal-id="__desk"] > .modal-content > .modal-header',
     '#desk-v1-crumb', '.dc-tray-heading .dc-tray-mobile-title',
-    '.desk-v1-popup-content [data-modal-drag-handle]', '.desk-v1-pv-bar',
+    '.desk-v1-popup-content [data-modal-drag-handle]', '.desk-v1-pv-bar', '.desk-v1-chat [data-chat-chrome]',
   ].join(', ');
   const escape = (value) => window.esc(String(value ?? ''));
 
