@@ -31,7 +31,7 @@
       <div class="desk-v1-cal-entry" data-cal-preview-version="${esc(item.version.id)}"${display.attributes || ''}><button type="button" class="desk-v1-cal-chip${dashed}" data-chip-version="${esc(item.version.id)}"
           data-state="${esc(state)}" title="${esc(item.family.title)}">
         <span class="desk-v1-cal-chip-line1">
-          <span class="desk-v1-cal-chip-time">${esc(_fmtTime(item.when))}</span>
+          <span class="desk-v1-cal-chip-time">${item.when ? esc(_fmtTime(item.when)) : 'Unscheduled'}</span>
           ${display.accountsHTML || stateHTML}
         </span>
         <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>

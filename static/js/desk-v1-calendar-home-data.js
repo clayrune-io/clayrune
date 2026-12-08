@@ -15,10 +15,28 @@
   };
   const palette = ['#aa5618', '#236f94', '#7753a3', '#28775f', '#a44e69', '#586f28'];
 
-  function color(id) {
-    let hash = 0;
-    for (const letter of id) hash = (Math.imul(hash, 31) + letter.codePointAt(0)) >>> 0;
-    return palette[hash % palette.length];
+  function campaignColors(campaigns) {
+    const colors = new Map();
+    const used = new Set();
+    let extra = 0;
+    // Assign across the whole workspace so changing filters or views keeps the colours.
+    for (const id of campaigns.map((campaign) => campaign.id).sort()) {
+      let hash = 0;
+      for (const letter of id) hash = (Math.imul(hash, 31) + letter.codePointAt(0)) >>> 0;
+      const preferred = hash % palette.length;
+      let color;
+      if (used.size < palette.length) {
+        let slot = preferred;
+        while (used.has(palette[slot])) slot = (slot + 1) % palette.length;
+        color = palette[slot];
+        used.add(color);
+      } else {
+        color = `hsl(${extra * 137.507764 % 360} 56% 34%)`;
+        extra += 1;
+      }
+      colors.set(id, color);
+    }
+    return colors;
   }
 
   function status(item, campaign, channel) {
@@ -41,45 +59,55 @@
     });
   }
 
-  function select(workspace, first, last, { excludedCampaigns, excludedAccounts, filter }) {
+  function oldestFirst(a, b) {
+    return (a.when?.getTime() ?? Infinity) - (b.when?.getTime() ?? Infinity)
+      || String(a.family.createdAt || '').localeCompare(String(b.family.createdAt || ''))
+      || a.family.id.localeCompare(b.family.id);
+  }
+
+  function select(workspace, first, last, { excludedCampaigns, excludedAccounts }) {
     const campaigns = new Map(workspace.campaigns.map((campaign) => [campaign.id, campaign]));
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));
     const posts = new Map();
-    const counts = { review: 0, passed: 0 };
+    const attentionPosts = { review: [], passed: [] };
 
     for (const family of workspace.families) {
       const campaign = campaigns.get(family.campaignId);
       if (family.archivedAt || !campaign || excludedCampaigns.has(campaign.id)) continue;
       const byDay = new Map();
-      for (const version of family.versions || []) {
-        if (['archived', 'skipped'].includes(version.state) || excludedAccounts.has(version.channelId)) continue;
+      const matches = { review: [], passed: [] };
+      for (const version of window.DeskV1ComposerChannels.versions(family)) {
+        if (excludedAccounts.has(version.channelId)) continue;
         const when = dates.versionWhen(version);
+        const channel = channels.get(version.channelId);
+        const item = { family, version, when, channel, campaign };
+        item.status = status(item, campaign, channel);
+        if (version.state === 'needs_review') matches.review.push(item);
+        if (item.status === 'passed') matches.passed.push(item);
         if (!when) continue;
         const day = dates.dayKey(when);
         if (day < first || day > last) continue;
-        const channel = channels.get(version.channelId);
-        const item = { family, version, when, channel };
-        item.status = status(item, campaign, channel);
         if (!byDay.has(day)) byDay.set(day, []);
         byDay.get(day).push(item);
       }
+      for (const [filter, entries] of Object.entries(matches)) {
+        if (!entries.length) continue;
+        entries.sort(oldestFirst);
+        const accounts = [...new Set(entries.map((item) => item.channel).filter(Boolean))];
+        attentionPosts[filter].push({ ...entries[0], accounts });
+      }
       for (const [day, versions] of byDay) {
-        const review = versions.filter((item) => item.version.state === 'needs_review');
-        const passed = versions.filter((item) => item.status === 'passed');
-        counts.review += Number(review.length > 0);
-        counts.passed += Number(passed.length > 0);
-        const candidates = filter === 'review' ? review : filter === 'passed' ? passed : versions;
-        const item = candidates.slice().sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status) || a.when - b.when)[0];
-        if (!item) continue;
+        const item = versions.sort((a, b) => priority.indexOf(a.status) - priority.indexOf(b.status) || a.when - b.when)[0];
         const accounts = [...new Set(versions.map((v) => v.channel).filter(Boolean))];
         if (!posts.has(day)) posts.set(day, []);
-        posts.get(day).push({ ...item, campaign, accounts });
+        posts.get(day).push({ ...item, accounts });
       }
     }
     for (const entries of posts.values()) entries.sort((a, b) => a.when - b.when);
+    for (const entries of Object.values(attentionPosts)) entries.sort(oldestFirst);
     const banners = liveBanners(workspace.campaigns.filter((campaign) => !excludedCampaigns.has(campaign.id)), first, last);
-    return { posts, counts, banners };
+    return { posts, attentionPosts, banners };
   }
 
-  window.DeskV1CalendarHomeData = { select, color, words };
+  window.DeskV1CalendarHomeData = { select, campaignColors, status, priority, words };
 })();

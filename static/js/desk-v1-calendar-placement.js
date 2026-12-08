@@ -68,7 +68,8 @@
     if (!channel.value) {
       submit.disabled = true;
       pop.querySelector('[role="status"]').textContent = 'This post has no available campaign account.';
-    } window.DeskV1Kit.placePopover(pop, card);
+    }
+    window.DeskV1Kit.placePopover(pop, card);
     pop.querySelector('[data-cal-tray-cancel]').onclick = () => { pop.remove(); card.focus(); };
     pop.onkeydown = (e) => { if (e.key === 'Escape') { e.stopPropagation(); pop.remove(); card.focus(); } };
     pop.querySelector('[data-cal-tray-save]').onclick = async (e) => {
@@ -81,7 +82,10 @@
     };
     channel.focus({ preventScroll: true });
   }
-  function bind(root, repaint, { targetSelector, channelFor, focusAfterPlace, dragSourceSelector = 'button' }) {
+  function bind(root, repaint, {
+    targetSelector, channelFor, focusAfterPlace, dragSourceSelector = 'button',
+    timeForDay = (day) => new Date(day + 'T12:00:00'),
+  }) {
     root.querySelectorAll('[data-unsched-family]').forEach((card) => {
       const fam = state().families.find((f) => f.id === card.dataset.unschedFamily);
       card.onclick = () => {
@@ -129,7 +133,7 @@
           afterDrop: (s, target) => {
             if (!target) return;
             const channelId = targets.get(target);
-            if (channelId) schedule(fam, channelId, new Date(target.dataset.dayKey + 'T12:00:00'), repaint);
+            if (channelId) schedule(fam, channelId, timeForDay(target.dataset.dayKey), repaint);
             else window.DeskV1Kit.toast('This post has no available campaign account.');
           },
           onTeardown: () => {

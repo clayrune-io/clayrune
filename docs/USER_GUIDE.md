@@ -1922,14 +1922,25 @@ an old saved `desk_v1: false` is ignored.
 The Desk opens on a calendar of dated posts across all campaigns. Choose
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the
 date range. A post with several account versions on the same day gets one card.
-The status shows the version that needs attention first. Open the card to see
-its time and editing controls. Select a campaign banner or the arrow beside a
-campaign name to open its page.
+The status shows the version that needs attention first. Hover or focus a card
+to read its full title, and open it for time and editing controls. Select a
+campaign banner or the arrow beside a campaign name to open its page.
 
 Untick campaigns or accounts to hide them. **To review** and **Time passed**
-filter the dated cards, and their counts follow the current range and selections.
+count matching posts across all dates in the selected campaigns and accounts.
+Select either count to open its oldest-first list. Undated reviews follow the
+dated posts. Choose **Calendar** to return to the previous date range.
 On a phone, tap **Filters** for the ticks and Desk links. Tap a day above the
 week or month to get to that day's posts and **New post** button.
+
+**Unscheduled** groups posts with no date by campaign. Each card shows which
+of its date, account, text and media are missing. Drag it onto a day to place
+it at noon in the calendar's time zone, or choose **Place…** to pick a campaign
+account and an exact time in your device's time zone.
+Dragging uses a compatible account already on the post when available and can
+add a compatible account from the campaign. On desktop, click the tray heading
+to collapse it to a count strip. The browser remembers that choice. On a phone,
+tap the **Unscheduled** chip to open the sheet above the Desk agent bar.
 
 Choose **New post** above the calendar or on a day, then pick the campaign to
 open its composer. Set the posting time under **When**. **New campaign** opens

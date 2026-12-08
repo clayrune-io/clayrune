@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Place undated Desk posts from Calendar Home (C13b)
+
+- **Unscheduled** shows undated posts grouped by campaign and names any missing account, text or media. Drag a card to a day or choose **Place…** for a date and time. On a phone, open the tray from its count chip.
+- **To review** and **Time passed** count posts across all dates and open oldest-first lists. Campaign colours stay consistent across the calendar, filters and tray.
+- Calendar card titles fit two lines, with the full title on hover or keyboard focus. The desktop tray's collapsed state stays set across reloads.
+
 ## [2026-12-07] - The Desk opens on the calendar (C13a)
 
 - See dated posts across campaigns in Week, Month and List. Filter by campaign, account, To review or Time passed. On a phone, open **Filters** for the campaign and account lists.
