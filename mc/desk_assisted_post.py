@@ -29,7 +29,7 @@ from mc import desk_assisted_instagram as _instagram
 from mc import desk_assisted_youtube as _youtube
 from mc import desk_pieces as _pieces
 from mc.core import _log
-from mc.desk_release_stamp import APPROVE_AGAIN_FOR_MEDIA, NOT_APPROVED, stamp_refusal
+from mc.desk_release_stamp import NOT_APPROVED, SAYS_APPROVE_AGAIN, stamp_refusal
 from mc.desk_withdrawal import withdraw_stale
 
 # Words that publish. Compared casefolded against a whole label.
@@ -116,12 +116,12 @@ def approved_post(piece_id: str, version_id: str) -> dict:
     if ver.get('state') not in _pieces.APPROVED_STATES:
         raise AssistedError(f"this version is {ver.get('state')}: only an approved version can be "
                             'opened for posting', 'not_approved')
-    unstamped = stamp_refusal(piece, ver)
+    unstamped = stamp_refusal(piece, ver, store.get('accounts') or {})
     if unstamped == NOT_APPROVED:
         raise AssistedError(unstamped, 'not_approved')
     if unstamped:
         withdraw_stale(piece_id, version_id)
-        again = unstamped if unstamped == APPROVE_AGAIN_FOR_MEDIA else f'{unstamped}: approve it again'
+        again = unstamped if unstamped in SAYS_APPROVE_AGAIN else f'{unstamped}: approve it again'
         raise AssistedError(again, 'changed_after_approval')
     body = _pieces._effective_body(piece, ver)
     acc = (store.get('accounts') or {}).get(ver.get('account_id'))

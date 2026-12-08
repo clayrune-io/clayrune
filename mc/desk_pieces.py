@@ -256,13 +256,16 @@ def _claim_verdict(piece: dict, ver: dict, claim: dict) -> str:
     return 'ok' if status in ('accepted', 'removed', 'edited') else 'blocked'
 
 
-def v1_piece(piece: dict) -> dict:
+def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
     """A stored piece in the shape the v1 surfaces read (the fixture's `family`):
     camelCase, a version's account as `channelId`, `scheduled_at` as `publishAt`,
     a receipt's `posted_at` as `publishedAt`, each asset carrying a `src`. A
-    fresh dict: nothing the caller does to it reaches the store."""
+    fresh dict: nothing the caller does to it reaches the store. A caller listing
+    many pieces passes the store's `accounts`; otherwise they are read here."""
     from mc import desk_release_stamp as release_stamp    # lazy: it imports this module
     from mc.desk_spend_guard import post_cost
+    if accounts is None:
+        accounts = _desk._read_store().get('accounts') or {}
     out = {
         'id': piece['id'], 'campaignId': piece.get('campaign_id'), 'projectId': piece.get('project_id'),
         'kind': piece.get('kind'), 'title': piece.get('title') or '',
@@ -283,7 +286,7 @@ def v1_piece(piece: dict) -> dict:
         out['draft'] = {'status': piece['draft_status']}
     claims = piece.get('claims') or []
     for v in piece.get('versions') or []:
-        parts = release_stamp.shown_parts(piece, v)
+        parts = release_stamp.shown_parts(piece, v, accounts)
         ver = {
             'id': v['id'], 'channelId': v.get('account_id'), 'state': v.get('state'),
             'revision': v.get('revision') or 0, 'body': v.get('body') or '',
@@ -292,6 +295,7 @@ def v1_piece(piece: dict) -> dict:
             # What an approve request must name, and what X charges to send this text.
             'approvalDigest': release_stamp.digest(parts),
             'mediaKey': release_stamp.digest(parts['media']),     # a file swapped in place keeps its src
+            'signInKey': release_stamp.digest([parts['sign_in']]),
             'xPostPrice': post_cost('x', _effective_body(piece, v)),
         }
         if v.get('format'):
@@ -365,7 +369,8 @@ def list_pieces(campaign_id: str | None = None) -> list[dict]:
     rows = [p for p in _pieces(store).values()
             if campaign_id is None or p.get('campaign_id') == campaign_id]
     rows.sort(key=lambda p: (p.get('created_at') or '', p['id']))
-    return [v1_piece(p) for p in rows]
+    accounts = store.get('accounts') or {}
+    return [v1_piece(p, accounts) for p in rows]
 
 
 def get_piece(piece_id: str) -> dict:
@@ -462,7 +467,7 @@ def update_piece(piece_id: str, patch: dict, *, person: bool = False) -> dict:
         piece.update(clean)
         if 'body' in clean:
             for ver in piece.get('versions') or []:
-                desk_withdrawal.withdraw_changed(piece, ver)
+                desk_withdrawal.withdraw_changed(piece, ver, store.get('accounts') or {})
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -624,7 +629,7 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
-            desk_withdrawal.withdraw_changed(piece, ver)
+            desk_withdrawal.withdraw_changed(piece, ver, store.get('accounts') or {})
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -742,7 +747,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
-        parts = release_stamp.shown_parts(piece, ver, fresh=True)      # hashed once: compared, then stamped
+        parts = release_stamp.shown_parts(piece, ver, store.get('accounts') or {},
+                                          fresh=True)      # hashed once: compared, then stamped
         if shown is not None and release_stamp.digest(parts) != shown:
             raise PieceError('this post changed since you looked: review it again', 409,
                              code=CODE_CHANGED_SINCE_SHOWN)
@@ -802,7 +808,7 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
             return None
         if to in ('sending', 'approved'):
             from mc.desk_release_stamp import stamp_refusal
-            unstamped = stamp_refusal(piece, ver)
+            unstamped = stamp_refusal(piece, ver, store.get('accounts') or {})
             if unstamped:
                 raise PieceError(unstamped, 409)
         ver['state'] = to

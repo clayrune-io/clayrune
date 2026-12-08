@@ -145,7 +145,7 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     if camp is not None:
         rows = [p for p in store['pieces'].values() if p.get('campaign_id') == camp['id']]
         rows.sort(key=lambda p: (p.get('created_at') or '', p['id']))
-        pieces = [desk_pieces.v1_piece(p) for p in rows]
+        pieces = [desk_pieces.v1_piece(p, store.get('accounts') or {}) for p in rows]
         scope = reply._scope(scope, {p['id'] for p in pieces})
         payload = reply.campaign_context(camp, project, pieces, history, message, scope)
         owner = desk_dispatch_owner.Owner('agent', ref, project_id, place)

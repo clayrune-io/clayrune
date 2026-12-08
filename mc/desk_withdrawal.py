@@ -47,14 +47,26 @@ def withdraw_because(version: dict, reason: str) -> bool:
     return True
 
 
-def withdraw_changed(piece: dict, version: dict) -> bool:
+def withdraw_account(store: dict, account_id: str) -> int:
+    """Where this account posts has changed: no version for it is approved now."""
+    from mc.desk_release_stamp import SIGN_IN_CHANGED
+    n = 0
+    for piece in (store.get('pieces') or {}).values():
+        for version in piece.get('versions') or []:
+            if version.get('account_id') == account_id and withdraw_because(version, SIGN_IN_CHANGED):
+                piece['updated_at'] = now_iso()
+                n += 1
+    return n
+
+
+def withdraw_changed(piece: dict, version: dict, accounts: dict) -> bool:
     """After a save: an approved or scheduled version its stamp no longer covers
     goes back to review. A save that changes nothing covered keeps the approval."""
     from mc import desk_pieces as pieces
     from mc.desk_release_stamp import stamp_refusal
     if version.get('state') not in pieces.APPROVED_STATES:
         return False
-    reason = stamp_refusal(piece, version, fresh=False)
+    reason = stamp_refusal(piece, version, accounts, fresh=False)
     return reason is not None and withdraw_because(version, reason)
 
 
@@ -89,7 +101,7 @@ def withdraw_stale(piece_id: str, version_id: str, *, fresh: bool = True) -> str
         version = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
         if version is None or version.get('state') not in pieces.APPROVED_STATES:
             return None
-        reason = stamp_refusal(piece, version, fresh=fresh)
+        reason = stamp_refusal(piece, version, store.get('accounts') or {}, fresh=fresh)
         if reason is None or reason == NOT_APPROVED:
             return None
         withdraw_because(version, reason)
@@ -110,7 +122,7 @@ def sweep(store: dict) -> list[str]:
         for version in piece.get('versions') or []:
             if version.get('state') not in pieces.APPROVED_STATES:
                 continue
-            if stamp_refusal(piece, version, fresh=False) in (None, NOT_APPROVED):
+            if stamp_refusal(piece, version, store.get('accounts') or {}, fresh=False) in (None, NOT_APPROVED):
                 continue
             if withdraw_stale(piece['id'], version['id'], fresh=False):
                 moved.append(version['id'])

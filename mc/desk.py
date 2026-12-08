@@ -504,7 +504,10 @@ def set_account_read_settings(project_id: str, channel_id: str, *, platform: str
                 'identity': channel_id, 'label': channel_id,
                 'capability': 'none' if plat in PANE_ONLY_PLATFORMS else 'manual',
                 'voice': '', 'created_at': rec['updated_at']}
+        from mc import desk_sign_in    # lazy: it imports desk_oauth
+        signed_in = desk_sign_in.where(ws)
         apply_read_settings(ws, read_via, browser_profile)
+        desk_sign_in.record_change(store, channel_id, signed_in)
         _write_store(store)
         return dict(acc)
 
@@ -2287,7 +2290,8 @@ def _v1_pieces(store: dict) -> list[dict]:
     from mc import desk_pieces  # lazy: desk_pieces imports this module
     rows = sorted((store.get('pieces') or {}).values(), key=lambda p: (p.get('created_at') or '', p['id']))
     from mc import desk_suggestion_pieces
-    return [desk_pieces.v1_piece(p) for p in rows] + desk_suggestion_pieces.projected(store)
+    accounts = store.get('accounts') or {}
+    return [desk_pieces.v1_piece(p, accounts) for p in rows] + desk_suggestion_pieces.projected(store)
 
 
 def v1_workspace(projects: Iterable[dict]) -> dict:

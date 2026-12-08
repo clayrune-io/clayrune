@@ -1,8 +1,9 @@
 """The release stamp (gate G1): what a person's approval covers.
 
-"What was shown" is five things: the effective text, the account, the scheduled
-time, the campaign, and the media (ordered attachment ids with each file's
-content hash). `shown_parts` is the one place that is built. The list sends its
+"What was shown" is six things: the effective text, the account, where that
+account posts (`desk_sign_in.where`), the scheduled time, the campaign, and the
+media (ordered attachment ids with each file's content hash). `shown_parts` is
+the one place that is built. The list sends its
 `digest`, the approve routes refuse unless the stored version still matches it,
 the stamp records it, and everything that sends compares the stored version with
 the stamp.
@@ -15,7 +16,8 @@ with no campaign has this stamp and the account checks, and nothing else.
 
 A stamp written before the media were covered has no `shown`. It is never
 rewritten: with attachments it no longer releases anything, without them it
-still covers the same text on the same account.
+still covers the same text on the same account. Where that account posted was
+not recorded then, so there is nothing to compare it with.
 """
 from __future__ import annotations
 
@@ -25,11 +27,15 @@ from datetime import timezone
 
 from mc import desk as _desk
 from mc import desk_pieces as _pieces
+from mc import desk_sign_in as _sign_in
 from mc.core import _log
 
 NOT_APPROVED = 'there is no human approval on this version'
 APPROVE_AGAIN_FOR_MEDIA = ('approved before pictures and video were part of approval; '
                            'approve it again')
+SIGN_IN_CHANGED = 'this account now signs in as something else; approve the post again'
+# Reasons that already tell the person to approve again.
+SAYS_APPROVE_AGAIN = (APPROVE_AGAIN_FOR_MEDIA, SIGN_IN_CHANGED)
 UNREADABLE = 'unreadable'
 
 
@@ -79,10 +85,12 @@ def instant(value) -> str | None:
     return when.astimezone(timezone.utc).isoformat()
 
 
-def shown_parts(piece: dict, ver: dict, *, fresh: bool = False) -> dict:
+def shown_parts(piece: dict, ver: dict, accounts: dict, *, fresh: bool = False) -> dict:
+    """`accounts` is the store's account map."""
     return {
         'text': _pieces._body_sha(_pieces._effective_body(piece, ver)),
         'account': ver.get('account_id'),
+        'sign_in': _sign_in.where(accounts.get(ver.get('account_id'))),
         'time': instant(ver.get('scheduled_at')),
         'campaign': piece.get('campaign_id') or None,
         'media': [[a.get('id'), _file_sha(a.get('path'), fresh)] for a in piece.get('assets') or []],
@@ -99,7 +107,7 @@ def make_stamp(parts: dict, *, by: str, at: str) -> dict:
             'shown': parts, 'digest': digest(parts)}
 
 
-def stamp_refusal(piece: dict, ver: dict, *, fresh: bool = True) -> str | None:
+def stamp_refusal(piece: dict, ver: dict, accounts: dict, *, fresh: bool = True) -> str | None:
     """Why the stamp on this version does not cover it as it stands, or None."""
     stamp = ver.get('approved')
     if not isinstance(stamp, dict) or stamp.get('by') != 'human':
@@ -111,7 +119,15 @@ def stamp_refusal(piece: dict, ver: dict, *, fresh: bool = True) -> str | None:
     shown = stamp.get('shown')
     if shown is None:
         return APPROVE_AGAIN_FOR_MEDIA if piece.get('assets') else None
-    now = shown_parts(piece, ver, fresh=fresh)
+    now = shown_parts(piece, ver, accounts, fresh=fresh)
+    # Not recorded (nothing to compare), or no such account at all (the account
+    # checks say that and hold the post): the recorded value stands.
+    if 'sign_in' not in shown:
+        now.pop('sign_in')
+    elif now['sign_in'] is None:
+        now['sign_in'] = shown['sign_in']
+    elif shown['sign_in'] != now['sign_in']:
+        return SIGN_IN_CHANGED
     if shown.get('time') != now['time']:
         return TIME_CHANGED
     if shown.get('campaign') != now['campaign']:
@@ -148,9 +164,12 @@ def item_refusal(item: dict, *, required: bool) -> str | None:
             continue
         if piece.get('campaign_id') and not item.get('campaign_id'):
             return 'this post belongs to a campaign, so it cannot be sent without it'
-        reason = stamp_refusal(piece, ver)
+        accounts = store.get('accounts') or {}
+        reason = stamp_refusal(piece, ver, accounts)
         if reason:
             return reason
+        if ver.get('account_id') not in accounts:
+            return 'the account this post is for is not in the workspace'
         if (item.get('campaign_id') or None) != (piece.get('campaign_id') or None):
             return 'the campaign being posted under is not the approved one'
         if item.get('account_id') != ver.get('account_id'):

@@ -61,6 +61,7 @@ from mc import desk as _desk
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_read_pages as _read_pages
+from mc import desk_sign_in as _sign_in
 from mc import desk_pane_activity_scope as _activity_scope
 from mc import desk_vault_lock as _vault_lock
 from mc import secrets_store
@@ -445,11 +446,13 @@ def update_account(account_id: str, patch: dict) -> dict:
             linkedin_destination.validate_pages(rec, org, pages)
         except ValueError as e:
             raise AccountError(str(e)) from e
+        signed_in = _sign_in.where(rec)
         if org is not None:
             linkedin_destination.apply(rec, org)
         rec.update(clean)
         if reading:
             apply_read_to_store(store, rec, read_via, profile, project_id, pages)
+        _sign_in.record_change(store, account_id, signed_in)
         _desk._write_store(store)
     return v1_account(rec)
 

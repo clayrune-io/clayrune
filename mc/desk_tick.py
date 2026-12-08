@@ -199,7 +199,7 @@ def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict |
              now: datetime, *, attended: bool) -> str | None:
     """The reason this version must NOT go out right now, or None. See the module
     docstring for the order; it is the order plan §4 gives."""
-    unstamped = _stamp.stamp_refusal(piece, ver)
+    unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
     if unstamped:
         return unstamped
     if piece.get('campaign_id'):      # a post with no campaign has no campaign checks
@@ -420,10 +420,10 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         snap = _snapshot(piece_id, version_id)
         if snap is None:
             raise _pieces.PieceError('version not found', 404)
-        _, piece, ver, camp, acc = snap
+        store, piece, ver, camp, acc = snap
         state = ver.get('state')
         if not piece.get('campaign_id') and state in _pieces.APPROVED_STATES:
-            unstamped = _stamp.stamp_refusal(piece, ver)
+            unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
             if unstamped:
                 raise _pieces.PieceError(unstamped, 409)
         if state not in ('approved', 'scheduled', 'unknown_outcome') or (
