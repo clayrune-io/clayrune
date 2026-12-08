@@ -20,8 +20,10 @@
 ## 1. Information architecture
 
 ```
-Desk Home (C13a)
+Desk Home (C13a–b)
  ├─ Calendar                  → dated posts across campaigns, Week · Month · List
+ ├─ Unscheduled               → undated posts grouped by campaign, with Place…
+ ├─ To review / Time passed   → oldest-first lists across all dates
  ├─ Campaign banners and rail → existing campaign page
  ├─ New post / New campaign  → existing composer chooser / setup
  └─ Campaign table           → campaign status, progress and actions
@@ -44,7 +46,7 @@ Conversation thread (12c) ← Conversations tab, or Needs you
 
 ---
 
-## 2. Desk Home (C13a)
+## 2. Desk Home (C13a–b)
 
 The calendar reads campaigns, account identities and dated versions from the
 existing Desk workspace. The week starts on Sunday. Week and List show the same
@@ -53,9 +55,20 @@ recorded dates for running or paused campaigns that overlap the range.
 
 A post has one card per calendar day with the accounts posting that day. When
 the versions differ, the card uses the one that needs attention first. Dates
-use the configured Desk time zone. **To review** and **Time passed** filter the
-visible range and count matching cards after applying the campaign and account
-ticks. Undated posts remain in the campaign's Posts and When views.
+use the configured Desk time zone. **To review** and **Time passed** count
+matching posts after applying the campaign and account ticks, across all dates.
+Both open List, ordered by the earliest matching date for each post, with
+undated reviews at the end. Campaign colours are assigned across the full
+workspace and shared by the banner, rail tick, card stripe and tray group.
+
+**Unscheduled** shows one card per undated post in the selected campaigns.
+The card reads date, account, text and media from the existing workspace.
+**Place…** and drag use the same placement controls as When. A day drop uses
+noon in the calendar's time zone and prefers a compatible existing destination,
+with any added account restricted to the campaign's plan. The desktop tray
+collapses to a count strip and remembers that state in the browser. On phones
+it opens as a sheet above the agent bar. Calendar titles clamp to two lines and
+reveal the full title on hover or keyboard focus.
 
 The desktop rail holds the calendar filters and links to Studio, Connections,
 Engagement and the Campaign table. On a phone, the calendar stays first, with a

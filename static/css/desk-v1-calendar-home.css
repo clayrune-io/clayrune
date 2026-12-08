@@ -1,6 +1,6 @@
 /* C13a: the calendar and its rail occupy the Desk's scrolling body above the agent bar. */
 .desk-v1-shell:has(.desk-v1-calendar-home) > .desk-v1-crumb { display: none; }
-.desk-v1-body:has(> .desk-v1-calendar-home) { container: desk-calendar / inline-size; }
+.desk-v1-body:has(> .desk-v1-calendar-home) { container: desk-calendar / size; }
 /* Keep the dashboard launcher underneath the calendar window and its agent controls. */
 body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar-home) #claydo-fab { z-index: 200; }
 .desk-v1-calendar-home {
@@ -158,7 +158,32 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 .dc-day .desk-v1-cal-chip:hover { background: var(--surface2); }
 .dc-day .desk-v1-cal-chip-line1 { width: 100%; align-items: center; justify-content: space-between; padding-inline-end: 1.1em; gap: .2em; }
 .dc-day .desk-v1-cal-chip-time { font-size: .88em; }
-.dc-day .desk-v1-cal-chip-title { font-size: .95em; font-weight: 650; white-space: normal; overflow-wrap: anywhere; }
+.dc-day .desk-v1-cal-chip-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: .95em;
+  line-height: 1.24;
+  font-weight: 650;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dc-day .desk-v1-cal-chip:focus-visible::after {
+  content: attr(title);
+  position: absolute;
+  z-index: 2;
+  inset: 100% 0 auto auto;
+  width: max-content;
+  max-width: min(18em, 68cqw);
+  border: 1px solid var(--dc-line);
+  border-radius: .38em;
+  padding: .35em .55em;
+  background: var(--surface);
+  color: var(--text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .dc-card-campaign {
   color: color-mix(in srgb, var(--dc-campaign) 66%, var(--text));
   font-size: .82em;
@@ -196,6 +221,8 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
 [data-home-view-mode="list"] .dc-day-heading { display: block; }
 [data-home-view-mode="list"] .dc-day-posts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 14em), 1fr)); }
 [data-home-view-mode="list"] .dc-day [data-home-new-post] { align-self: start; padding-inline: .65em; }
+.dc-day > h3.dc-day-heading { margin: .1em 0 .15em; font: inherit; font-weight: 650; }
+.dc-attention-empty { margin: .8em; color: var(--text-dim); }
 
 @container desk-calendar (max-width: 699px) {
   .desk-v1-calendar-home { display: flex; flex-direction: column; }
@@ -225,7 +252,7 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-day-posts:empty { display: none; }
   .dc-day [data-home-new-post] { grid-column: 2; grid-row: 1; }
   .dc-month-weekdays { display: none; }
-  .dc-legend { position: sticky; bottom: 0; z-index: 1; padding: .45em .1em; background: var(--surface); }
+  .dc-legend { padding: .45em .1em; }
   [data-home-view-mode="week"] .dc-day:not([data-selected], :has([data-home-post])) { display: none; }
   .dc-day .desk-v1-cal-chip { padding: .6em; }
   .dc-day .desk-v1-cal-entry > .desk-v1-cal-info { min-width: 32px; min-height: 32px; }

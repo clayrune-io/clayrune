@@ -48,6 +48,25 @@
       return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
     }
   }
+  function noonOn(day) {
+    const localNoon = new Date(day + 'T12:00:00');
+    const timeZone = _userTz();
+    if (!timeZone) return localNoon;
+    try {
+      const format = new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'shortOffset' });
+      const utcNoon = new Date(day + 'T12:00:00Z');
+      const atNoon = (instant) => {
+        const offset = format.formatToParts(instant).find((part) => part.type === 'timeZoneName').value;
+        if (offset === 'GMT') return utcNoon;
+        const [, sign, hours, minutes = '00'] = offset.match(/^GMT([+-])(\d{1,2})(?::(\d{2}))?$/);
+        return new Date(`${day}T12:00:00${sign}${hours.padStart(2, '0')}:${minutes}`);
+      };
+      // Check the offset at the resulting instant, including DST transition days.
+      return atNoon(atNoon(utcNoon));
+    } catch {
+      return localNoon;
+    }
+  }
   function _weekdayShort(d) {
     try { return new Intl.DateTimeFormat(undefined, { timeZone: _userTz(), weekday: 'short' }).format(d); }
     catch (e) { return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()]; }
@@ -108,7 +127,7 @@
   }
 
   window.DeskV1CalendarDates = {
-    versionWhen: _versionWhen, userTz: _userTz, fmtTime: _fmtTime, dayKey: _dayKey,
+    versionWhen: _versionWhen, userTz: _userTz, fmtTime: _fmtTime, dayKey: _dayKey, noonOn,
     weekdayShort: _weekdayShort, isWeekend: _isWeekend, rangeDays: _rangeDays,
     rangeLabel: _rangeLabel, monthCells: _monthCellsFlat,
   };
