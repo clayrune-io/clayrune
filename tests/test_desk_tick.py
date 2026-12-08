@@ -211,6 +211,35 @@ def ledger():
     return _desk.list_ledger(limit=1000)
 
 
+def test_unattended_caller_can_pause_but_cannot_resume_project(world):
+    campaign(world)
+    piece, vid = version(world)
+    when = NOW + timedelta(minutes=2)
+    _pieces.update_version(piece, vid, {'scheduled_at': when.isoformat()})
+    _tick.approve_and_send(piece, vid, now=NOW)
+    assert stored(piece, vid)['state'] == 'scheduled'
+    url = '/api/desk/presence/alpha'
+    paused = world.client.patch(url, json={'state': 'paused'},
+                                headers={'Origin': 'http://localhost:5199'})
+    assert paused.status_code == 200
+
+    world.caller['unattended'] = True
+    resume = world.client.patch(url, json={'state': 'active'})
+
+    assert resume.status_code == 403
+    assert world.client.get(url).get_json()['state'] == 'paused'
+    assert _desk.list_campaigns()[0]['state'] == 'paused'
+    assert _tick.run_once(when)['sent'] == []
+    assert world.wire.posts == []
+    assert world.client.patch(url, json={'state': 'paused'}).status_code == 200
+
+    world.caller['unattended'] = False
+    resumed = world.client.patch(url, json={'state': 'active'})
+    assert resumed.status_code == 200
+    assert resumed.get_json()['cascade']['changed'] == 1
+    assert _desk.list_campaigns()[0]['state'] == 'running'
+
+
 def go(w, *a, now=NOW, **k):
     """Approve now (attended) and return the resulting version."""
     piece, vid = a[:2]

@@ -185,6 +185,9 @@ def patch_presence(project_id):
     # elsewhere — this route must not become a way around them.
     if not isinstance(d, dict) or set(d) - {'desk_agent', 'state', 'product_docs'}:
         return jsonify({'error': 'only desk_agent, state and product_docs may be set here'}), 400
+    if d.get('state') == 'active' and is_unattended_caller():
+        return jsonify({'error': 'an unattended agent session cannot resume this project; only a person '
+                                 'or an attended session can resume it'}), 403
     from mc.desk_product_context import presence_materials, validate_product_docs
     if 'product_docs' in d:
         try:
