@@ -277,6 +277,7 @@
 <link rel="stylesheet" href="/static/css/documents-search.css">
 <link rel="stylesheet" href="/static/css/report-waiting.css">
 <link rel="stylesheet" href="/static/css/children-running.css">
+<link rel="stylesheet" href="/static/css/mobile-chat-header.css">
 <link rel="stylesheet" href="/static/css/conversation-forget.css">
 <link rel="stylesheet" href="/static/css/working-now.css">
 <link rel="stylesheet" href="/static/css/agent-mail-hold-notice.css">
@@ -2076,7 +2077,10 @@ function sizeAgentChat(win, sessionId) {
     inputH = Math.max(offset, scroll, rowH + padV, 80);
   }
   if (out) {
-    const desiredOutH = Math.max(40, chatHeight - sepH - inputH - searchBarH);
+    // The 8px held back above is the status row's margin. With the phone header
+    // collapsed there is no row, so the thread gets what the chat box really has.
+    const spare = win.classList.contains('mch-collapsed') ? Math.max(0, chat.clientHeight - chatHeight) : 0;
+    const desiredOutH = Math.max(40, chatHeight + spare - sepH - inputH - searchBarH);
     // Guard: skip the write (and the forced layout it triggers) when the
     // computed height hasn't changed. The ResizeObserver fires on every
     // DOM write even if the value is identical, so unnecessary writes
@@ -2448,6 +2452,7 @@ function refreshModalById(modalId) {
   // Re-apply the 3-pane rail search filter after the rebuild (the input value +
   // focus are already restored above; this re-hides the non-matching rows).
   if (typeof _applyRailFilter === 'function') { try { _applyRailFilter(entry.projectId); } catch (_) {} }
+  window.syncMobileChatHeader?.(entry.element);   // before the thread is measured
   if (sid && curTab === 'agent') {
     sizeAgentChat(entry.element, sid);
     // The rebuild creates a fresh agent-output unless the node was preserved;
@@ -4272,6 +4277,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/bg-wait-status.js"></script>
 <script type="module" src="/static/js/report-waiting.js"></script>
 <script type="module" src="/static/js/children-running.js"></script>
+<script type="module" src="/static/js/mobile-chat-header.js"></script>
 <script type="module" src="/static/js/conversation-forget.js"></script>
 <script type="module" src="/static/js/working-now.js"></script>
 <script type="module" src="/static/js/agent-mail-hold-notice.js"></script>

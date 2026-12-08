@@ -62,6 +62,8 @@ const browser = await chromium.launch();
 async function openPage(viewport) {
   const ctx = await browser.newContext({ viewport, hasTouch: viewport.width <= 960 });
   const page = await ctx.newPage();
+  // Checks the full phone header; collapsed Stop is covered by mobile-chat-header.mjs.
+  await page.addInitScript(() => localStorage.setItem('mc_chat_header', 'expanded'));
   page.__errors = [];
   page.on('pageerror', (e) => {
     const m = e.message || String(e);

@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-07] - Phone chat header on one line
+
+- On a phone, an open chat now starts with a one-line header: title, status mark, agent face, model, a count of agents working for the chat, Stop while a run is live, Back and Close. Tap the line for the full header; tap the ▴ button or empty header space to collapse it again. The choice is remembered on that device. Desktop is unchanged.
+
 ## [2026-12-07] - Permanent Desk agent bar (B2)
 
 - Message your Desk agent from the bottom of any Desk screen. The bar shows the latest reply and opens the conversation in place when you select the agent or reply. It follows Desk text zoom and stays within reach on a phone with the keyboard open.
