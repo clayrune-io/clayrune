@@ -83,6 +83,8 @@ async function runOnce(viewport, label) {
   try {
     browser = await chromium.launch();
     const page = await (await browser.newContext({ viewport })).newPage();
+    // The pill lives in the full phone header; collapsed is the default (mobile-chat-header.mjs).
+    await page.addInitScript(() => localStorage.setItem('mc_chat_header', 'expanded'));
     const pageErrors = [];
     page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
 

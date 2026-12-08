@@ -1,0 +1,70 @@
+/* The phone chat header's one-line form (static/js/mobile-chat-header.js).
+   Everything here is inside the phone breakpoint; desktop never sees it. */
+.mch-bar, .mch-collapse { display: none; }
+
+@media (max-width: 960px) {
+  .modal-window.mch-collapsed .modal-header,
+  .modal-window.mch-collapsed .agent-panel-header,
+  .modal-window.mch-collapsed .agent-chat-statusrow,
+  .modal-window.mch-collapsed .children-running-notice { display: none !important; }
+
+  .mch-bar {
+    display: flex; align-items: center; gap: 4px; flex-shrink: 0;
+    min-width: 0; height: 44px; padding: 0 6px 0 8px;
+    background: var(--surface2); border-bottom: 1px solid var(--border);
+    border-left: 4px solid var(--modal-accent, var(--accent));
+  }
+  .mch-bar [hidden] { display: none !important; }
+  .mch-bar button { font-family: inherit; cursor: pointer; }
+
+  .mch-expand {
+    flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 6px;
+    margin: 0; padding: 0; border: 0; background: none; color: var(--text); text-align: left;
+  }
+  .mch-title {
+    flex: 0 1 auto; min-width: 0; font-size: 14px; font-weight: 700;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  /* Takes the slack, so the tickers sit together at the right. */
+  .mch-chevron { flex: 1 0 auto; font-size: 10px; color: var(--text-faint); margin-left: -3px; }
+
+  .mch-status {
+    flex-shrink: 0; display: flex; align-items: center; gap: 3px;
+    font-size: 12px; font-weight: 700; color: var(--accent);
+  }
+  .mch-dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  .mch-status[data-tone="running"] { color: var(--green-text); }
+  .mch-status[data-tone="running"] .mch-dot { animation: pulse 2s infinite; }
+  .mch-status[data-tone="error"] { color: var(--red-text); }
+  .mch-status[data-tone="stopped"],
+  .mch-status[data-tone="recovering"] { color: var(--amber-text); }
+  .mch-status[data-tone="needs-attention"] { color: #f97316; }
+
+  .mch-avatar {
+    flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    background: var(--surface3); font-size: 12px; font-weight: 700;
+  }
+  .mch-avatar .av { margin: 0; }
+  .mch-model, .mch-bg {
+    flex-shrink: 0; padding: 1px 5px; border-radius: 6px; font-size: 11px; font-weight: 700;
+    border: 1px solid var(--border2); color: var(--text-dim);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .mch-model { max-width: 56px; }
+  .mch-bg { color: var(--green-text); }
+  .mch-bg[data-asking="true"] { color: #f97316; border-color: #f97316; }
+  .mch-unlocked { flex-shrink: 0; font-size: 12px; }
+
+  .mch-stop, .mch-back, .mch-close, .mch-collapse {
+    flex-shrink: 0; display: flex; align-items: center; justify-content: center;
+    width: 32px; height: 32px; margin: 0; padding: 0; border-radius: 6px;
+    background: var(--surface3); border: 1px solid var(--border);
+    color: var(--text-dim); font-size: 16px; line-height: 1;
+  }
+  /* Set apart from Back and Close so a thumb aimed at those does not stop a run. */
+  .mch-bar .mch-stop {
+    margin-right: 8px; color: var(--red-text); background: var(--red-dim); border-color: var(--red);
+  }
+  .mch-collapse { cursor: pointer; font-family: inherit; }
+}
