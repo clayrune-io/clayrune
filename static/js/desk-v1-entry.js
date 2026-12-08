@@ -55,7 +55,7 @@ const MODULES = [
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece', 'desk-v1-rules',
   'desk-v1-review-video', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
-  'desk-v1-calendar-detail', 'desk-v1-calendar-tray', 'desk-v1-calendar-attention',
+  'desk-v1-calendar-detail', 'desk-v1-calendar-placement', 'desk-v1-calendar-tray', 'desk-v1-calendar-attention',
   'desk-v1-calendar-chip-actions', 'desk-v1-calendar-dates', 'desk-v1-calendar-card', 'desk-v1-calendar',
   'desk-v1-calendar-home-data', 'desk-v1-calendar-home',
   'desk-v1-how-model', 'desk-v1-how', 'desk-v1-suggestion-pieces', 'desk-v1-piece-lifecycle',
