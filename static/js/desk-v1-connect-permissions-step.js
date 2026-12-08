@@ -345,7 +345,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     const items = [];
     const mode = _mode(api.sel, api.info);
     if (mode === 'mcp') {
-      items.push({ head: 'No Read or Post switch', text: 'A server\'s tools cannot be made read-only by filtering their names, so approval covers the whole server. Campaign approval and LinkedIn\'s closed posting gate are unchanged.' });
+      items.push({ head: 'No Read or Post switch', text: 'A server\'s tools cannot be made read-only by filtering their names, so approval covers the whole server. Posting permissions still apply, including LinkedIn\'s closed posting gate.' });
       return items;
     }
     if (mode === 'none' && !_target) return [{ head: 'Permissions', text: window.DeskV1ConnectCopy.words.noPermission }];
@@ -401,7 +401,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     copy: (api) => {
       const m = _mode(api.sel, api.info);
       if (m === 'mcp') return 'Choose who can use this server. Its tools may read or change data.';
-      if (m === 'account') return 'Choose what agents may do with this account. Posting still needs campaign approval.';
+      if (m === 'account') return 'Choose what agents may do with this account. Posts still need approval.';
       return 'Saving information grants no connection permissions. Credential access follows its existing vault policy.';
     },
     body: _bodyHTML,

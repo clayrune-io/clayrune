@@ -5,6 +5,7 @@
   const dates = window.DeskV1CalendarDates;
   const { select, campaignColors, words } = window.DeskV1CalendarHomeData;
   const tray = window.DeskV1CalendarHomeTray;
+  const firstRun = window.DeskV1CalendarFirstRun;
   const actions = window.DeskV1PostActions;
   const { html: postChip, bindChips } = window.DeskV1CalendarCard;
   const slotChips = window.DeskV1CalendarSlotChip;
@@ -175,12 +176,7 @@
       });
     }
     el.querySelectorAll('[data-home-route]').forEach((btn) => btn.onclick = () => window.deskV1Nav(btn.dataset.homeRoute));
-    el.querySelector('[data-home-connect]').onclick = () => {
-      window.DeskV1AddService.reset();
-      window.DeskV1ConnTiles.select('add');
-      window.deskV1Nav('connections');
-      el.querySelector('[data-conn-detail="add"]')?.scrollIntoView({ block: 'nearest' });
-    };
+    el.querySelector('[data-home-connect]').onclick = () => firstRun.openConnect(firstRun.step(store())?.action === 'connect');
     el.querySelectorAll('[data-home-open-campaign]').forEach((btn) => {
       btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });
@@ -265,6 +261,7 @@
       model.slots = slotChips.byDay(workspace, state);
       model.suggestions = suggestions.select(workspace, state);
       const attention = state.filter !== 'all';
+      const next = el.id === 'desk-v1-body' && !attention ? firstRun.step(workspace) : null;
       const hasSuggestions = !attention && [...model.suggestions.keys()].some((day) => !day || day >= dayKey(first) && day <= dayKey(last));
       const view = attention ? 'list' : state.view;
       const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
@@ -280,6 +277,7 @@
             <button type="button" class="dc-new-post" data-home-new-post="" aria-haspopup="dialog">+ New post</button>
             ${hasSuggestions ? '<button type="button" data-suggestion-accept-all>Accept all suggestions</button>' : ''}
           </header>
+          ${firstRun.html(next)}
           ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.attentionPosts.review.length) : ''}
           <div class="dc-board">${board}</div>
           <footer class="dc-legend" aria-label="Post statuses">${Object.keys(words).map((status) => statusPill(status)).join('')}</footer>
@@ -289,6 +287,7 @@
       const active = el.querySelector(`[data-home-day="${state.selectedDay}"]`);
       if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';
       bind(el, state, repaint);
+      firstRun.bind(el, next, state);
     }
     repaint();
   }

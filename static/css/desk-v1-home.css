@@ -104,11 +104,6 @@
 }
 .desk-v1-home-block-newcamp:hover { text-decoration: underline; }
 .desk-v1-home-block-rows { display: flex; flex-direction: column; }
-.desk-v1-home-empty-newcamp {
-  display: block; margin: 10px auto 0; background: none; border: none; color: var(--accent);
-  font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600; cursor: pointer; padding: 0; font-family: inherit;
-}
-.desk-v1-home-empty-newcamp:hover { text-decoration: underline; }
 /* "Ended (N)": a quiet link under the board, not a section header. */
 .desk-v1-home-ended { margin-top: 14px; }
 .desk-v1-home-ended-toggle {
