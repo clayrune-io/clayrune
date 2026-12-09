@@ -106,12 +106,14 @@
     if (_cur && _cur.el.isConnected) { const s = _cur.el.querySelector('[data-sa-status]'); if (s) s.textContent = text; }
   }
   function _put(a) {
+    a._unsaved = false;   // what this request sends; set again by a failure or a later edit
     return window.DeskV1Store.api('PUT', `/api/desk/studio/articles/${encodeURIComponent(a.id)}`, {
       rev: a.rev, topic: a.title, project_id: a.projectId || '', campaign_id: a.campaignId || '', tabs: a.draft.tabs,
       engine: a.engine || null,
     }).then((out) => { _merge(a, out); _status('Saved'); return true; })
       .catch((e) => {
         const msg = e && e.message ? e.message : String(e);
+        a._unsaved = true;
         _status('Not saved');
         window.DeskV1Kit.toast(`The article was not saved: ${msg}`);
         return false;
@@ -132,6 +134,7 @@
   function _later() {
     if (!_cur || !_isLive()) return;
     _status('Saving…');
+    if (_cur.a) _cur.a._unsaved = true;
     clearTimeout(_cur.timer);
     const mine = _cur;
     mine.timer = setTimeout(() => { mine.timer = null; _save(mine.a); }, SAVE_DELAY_MS);
@@ -380,12 +383,15 @@
   // An accepted proposal and its Undo: save what was typed, now. With nothing typed
   // there is nothing to save, and the cached record (its project and campaign) must
   // not be written back over what the server holds: wait for any save in flight.
+  // Work that a failed save left unsaved is sent again: what is pending is tracked
+  // on `_unsaved`, not read off the last request's result.
   function save(a) {
     if (_cur && _cur.a === a && _cur.timer) {
       clearTimeout(_cur.timer);
       _cur.timer = null;
       return _save(a);
     }
+    if (a._unsaved) return _save(a);
     return a._chain || Promise.resolve(true);
   }
   function repaint(id) {

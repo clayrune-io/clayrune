@@ -162,6 +162,14 @@ async function run(browser, width) {
     assert.equal(await editor.textContent(), 'Manual edits after asking');
     assert.equal(articles[id].tabs[0].body, 'Manual edits after asking');
 
+    // 5a. Storage recovers: pressing Accept again saves again, then applies. The failed
+    // save left work unsaved, and that is tracked apart from the last request's result.
+    const putsRefused = puts;
+    await accept.last().click();
+    await note.filter({ hasText: 'This text is in Draft.' }).waitFor();
+    assert.ok(puts > putsRefused, 'Accept after a failed save sent the save again');
+    assert.equal(articles[id].tabs[0].body, PROPOSED, 'and the proposal was applied');
+
     // 5b. A failing save still pending: the draft is locked, and text that reaches
     // the editor meanwhile is never thrown away.
     const SENTENCE = 'Manual edits after asking. A sentence typed while saving.';
