@@ -4,6 +4,7 @@
 
 - The project's default agent sees what's open and who owns it when Clayrune builds its chat context. The ledger shows recent work, pending results and mail still awaiting a reply. Off-the-record conversations stay out of the ledger.
 - Sending from **New Chat** with the project's default agent reopens its existing conversation. Incognito starts a separate chat.
+- A fresh chat with the default agent follows weekly pace routing and shows the reason for any swap. Reopening the conversation keeps its engine.
 
 ## [2026-12-09] - Read the project ledger (MC-1248)
 

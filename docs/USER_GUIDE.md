@@ -99,8 +99,10 @@ leaves out off-the-record conversations. The project's other agents can keep
 their own chats.
 
 When you send a message from **New Chat** with the default agent, Clayrune
-opens its existing project conversation and sends the message there. Turn on
-incognito to start a separate off-the-record conversation with that agent.
+opens its existing project conversation and sends the message there using
+its current engine. When Clayrune starts a fresh conversation, weekly pace
+routing can pick a configured alternate and show the reason in the task.
+Turn on incognito to start a separate off-the-record conversation.
 
 ### Starter experts on the Floor
 

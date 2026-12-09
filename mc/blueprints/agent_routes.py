@@ -13996,49 +13996,39 @@ def agent_dispatch(project_id):
         if is_lead_character(lead_project, candidate):
             lead_character = candidate
     pace_record = {}
-    if not lead_character:
-        character, pace_record = _engine_pace_dispatch.prepare(
+
+    def dispatch(reuse_session_id: str = '') -> str:
+        nonlocal pace_record
+        selected_character, pace_record = _engine_pace_dispatch.prepare(
             project_id, character, resume_id=resume_id,
             provider_override=provider_override, model_override=model_override,
             effort_override=effort_override, config=state.CONFIG,
             load_project=load_project, resolve_character=_resolve_character)
-    display_task = task
-    if pace_record:
-        display_task = _engine_pace_dispatch.disclosure(character, pace_record) + task
-        _log(f'[engine_pace] {_engine_pace_dispatch.disclosure(character, pace_record)}', flush=True)
+        display_task = task
+        if pace_record:
+            disclosure = _engine_pace_dispatch.disclosure(selected_character, pace_record)
+            display_task = disclosure + task
+            _log(f'[engine_pace] {disclosure}', flush=True)
+        return _dispatch_agent_internal(
+            project_id, claude_task, resume_id,
+            incognito=incognito, provider_override=provider_override,
+            display_task=display_task, character=selected_character, source=source,
+            trigger_type=trigger_type, trigger_id=desk_launch,
+            model_override=model_override, effort_override=effort_override,
+            # Refuse an unresolvable fresh persona pick here (MC-925).
+            # Scheduler and hivemind replay a saved persona best-effort.
+            strict_character=True, notify_session=notify_session, spawned_by=spawned_by,
+            tier_fallback_once=data.get('tier_fallback_once') is True,
+            cross_provider_handoff=cross_provider_handoff, reuse_session_id=reuse_session_id)
+
     try:
-        from functools import partial
-        dispatch = partial(_dispatch_agent_internal, project_id, claude_task, resume_id,
-                                              incognito=incognito,
-                                              provider_override=provider_override,
-                                              display_task=display_task, character=character,
-                                              source=source,
-                                              trigger_type=trigger_type,
-                                              trigger_id=desk_launch,
-                                              model_override=model_override,
-                                              effort_override=effort_override,
-                                              # A fresh, explicit ask this turn
-                                              # (character is '' on a resume,
-                                              # above) — the one call site
-                                              # where an unresolvable pick
-                                              # should refuse rather than
-                                              # silently run personaless
-                                              # (MC-925). Scheduler/hivemind
-                                              # replay a persona pinned once
-                                              # at write time and must stay
-                                              # best-effort; they don't set this.
-                                              strict_character=True,
-                                              notify_session=notify_session,
-                                              spawned_by=spawned_by,
-                                              tier_fallback_once=data.get('tier_fallback_once') is True,
-                                              cross_provider_handoff=cross_provider_handoff)
         if lead_project and lead_character:
             result = _lead_conversation.open_or_continue(
                 DATA_DIR, lead_project, lead_character,
                 load_rows=lambda: _load_agent_log(project_id, strict=True),
                 live_rows=lambda: [row for row in agent_sessions.copy().values()
                                    if row.get('project_id') == project_id],
-                start=lambda sid: dispatch(reuse_session_id=sid),
+                start=dispatch,
                 send=lambda sid: _lead_conversation.send_existing(project_id, sid, data, task, agent_send))
             if not isinstance(result, str):
                 return result
