@@ -39,15 +39,18 @@ writing a marker or overwriting the file.
 - `python -m pytest -o addopts= -q tests/test_desk_v1_default.py tests/test_settings_routes.py`: 48 passed.
 - `pyright mc/desk_v1_default.py`: zero errors or warnings.
 - `node tools/smoke/desk.mjs`: explicit legacy opt-out, plus existing read-only coverage when enabled.
-- `node tools/smoke/desk-v1-default.mjs`: requires `MC_SMOKE_BASE_URL` naming a disposable loopback server on a port other than 5199/5200 and its `MC_DATA_DIR`. Reads real config and workspace endpoints, checks the durable marker, completes onboarding on that disposable server, and opens the default Desk and Settings at desktop and phone widths. No mocks, Desk-setting writes, sign-ins or publishing.
+- `node tools/smoke/desk-v1-default.mjs`: launches its own disposable server (new `MC_DATA_DIR`, free loopback port, isolated vault: `CLAYRUNE_HOME` in a temp dir and `CLAYRUNE_SECRETS_KEY_BACKEND=file`, so it never touches the real `~/.clayrune` or OS keyring) and removes it afterwards. To attach to a server you started yourself, set `MC_SMOKE_BASE_URL` (disposable loopback, not 5199/5200) and its `MC_DATA_DIR`. Reads real config and workspace endpoints, checks the durable marker, completes onboarding on that disposable server, and opens the default Desk and Settings at desktop and phone widths. No mocks, Desk-setting writes, sign-ins or publishing.
 
-The default smoke requires a server started from this checkout with its own
-`MC_DATA_DIR` and `MC_REMOTE_ENABLED=0`. A route-only Flask test server can
+When you start the server yourself (attach mode), it needs its own
+`MC_DATA_DIR`, `MC_REMOTE_ENABLED=0` and an isolated vault. Without the vault
+variables the server mints a master key in the real OS keyring (this happened
+2026-12-09 with a disposable server). A route-only Flask test server can
 serve it without starting scheduled/background application subsystems:
 
 ```powershell
-# Set MC_DATA_DIR to a new scratch directory and MC_PORT to a free port first.
+# Set MC_DATA_DIR and CLAYRUNE_HOME to new scratch directories and MC_PORT to a free port first.
 $env:MC_REMOTE_ENABLED = '0'
+$env:CLAYRUNE_SECRETS_KEY_BACKEND = 'file'
 python -u -c "from server import app, PORT; app.run(host='127.0.0.1', port=PORT, use_reloader=False, threaded=True)"
 # In the calling test environment, set MC_SMOKE_BASE_URL to that loopback URL.
 node tools/smoke/desk-v1-default.mjs
