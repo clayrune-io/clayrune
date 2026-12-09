@@ -354,8 +354,10 @@ async function run(browser, width) {
     await passInput.waitFor();
     check((await stateOf(LEGACY)).term.ends === legacy.term.ends,
       `the term still ends ${legacy.term.ends} on the server while the first passcode is asked for`);
+    // The second passcode box can open before the first is gone: wait for this one by its id.
+    const firstBox = await passInput.getAttribute('id');
     await typePasscode(PASS);
-    await passInput.waitFor({ state: 'detached' });
+    await page.locator(`[id="${firstBox}"]`).waitFor({ state: 'detached' });
     await typePasscode(PASS);
     await until(async () => ((await stateOf(LEGACY)).terms || []).length === 2, 'the second term to be opened');
     const renewed = await stateOf(LEGACY);
