@@ -174,8 +174,10 @@ async function run(width, height) {
     assert.equal(box.width, phone ? width : 420);
     assert.ok(Math.abs(box.height - height * (phone ? .55 : .58)) <= 1);
     assert.equal(await popup.locator('.desk-v1-agent-window-content').evaluate((node) => getComputedStyle(node).animationDuration), '0.2s');
-    await history.getByText('Now on: Desk', { exact: true }).waitFor();
     await history.getByText('Now on: Studio', { exact: true }).waitFor();
+    // The saved places, then a closing line for the screen the person is on now.
+    assert.deepEqual(await history.locator('.desk-v1-agent-window-place').allTextContents(),
+      ['Now on: Desk', 'Now on: Studio', 'Now on: Desk']);
     assert.equal(await row.locator('form').isVisible(), false);
     assert.equal(await message.evaluate((node) => node === document.activeElement), true);
     await bounds({ action: '[data-home-new-post=""]' });

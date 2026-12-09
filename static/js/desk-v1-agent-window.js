@@ -4,7 +4,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
 (function () {
   const key = 'desk-window:agent-chat';
   const actions = [
-    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-act-primary]',
+    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-composer-storyboard]', '[data-act-primary]',
     '[data-approve-bounds]', '[data-writer-save]', '[data-campaign-only]',
     '.desk-v1-popup-content :is(.btn-add, button[type="submit"])',
     '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]',
@@ -66,7 +66,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousDrawn, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousDrawn, previousHere, lastLayout, reservedFor;
     let savedFocus;
     win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
@@ -278,7 +278,14 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       close();
     });
 
-    function paint({ agent, state, about, line, notice, picking }) {
+    function placeLine(label) {
+      const divider = document.createElement('p');
+      divider.className = 'desk-v1-agent-window-place';
+      divider.textContent = `Now on: ${label}`;
+      return divider;
+    }
+
+    function paint({ agent, state, about, line, notice, picking, here }) {
       if (!opened) return;
       el('name').textContent = agent.name || 'Desk agent';
       if (el('face').dataset.avatar !== agent.avatar) {
@@ -300,22 +307,26 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
       const drawn = window.DeskV1AgentPlaces.drawn();
-      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousDrawn === drawn) return;
+      const hereLabel = here ? callbacks.placeLabel(here) : '';
+      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousDrawn === drawn
+        && previousHere === hereLabel) return;
+      previousHere = hereLabel;
       previousDrawn = drawn;
       previousThread = state?.turns;
       previousPending = state?.pending;
       previousLine = line;
       const fragment = document.createDocumentFragment();
       let lastPlace;
+      let lastLabel;
       let askedForAccounts = false;
       for (const turn of [...(state?.turns || []), ...(state?.pending ? [state.pending] : [])]) {
         // A different scene of the same storyboard is the same place.
-        const place = turn.place && JSON.stringify([turn.place.surface, turn.place.campaign_id, turn.place.piece_id, turn.place.board, turn.place.article]);
+        // Board fields by name: the server's saved copy orders its keys its own way.
+        const place = turn.place && JSON.stringify([turn.place.surface, turn.place.campaign_id, turn.place.piece_id,
+          turn.place.board?.kind, turn.place.board?.id, turn.place.article]);
         if (turn.place && place !== lastPlace) {
-          const divider = document.createElement('p');
-          divider.className = 'desk-v1-agent-window-place';
-          divider.textContent = `Now on: ${callbacks.placeLabel(turn.place)}`;
-          fragment.append(divider);
+          lastLabel = callbacks.placeLabel(turn.place);
+          fragment.append(placeLine(lastLabel));
           lastPlace = place;
         }
         const message = document.createElement('p');
@@ -335,6 +346,8 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         }
         fragment.append(message);
       }
+      // The conversation follows the person: the last line says where they are now.
+      if (fragment.childNodes.length && hereLabel && hereLabel !== lastLabel) fragment.append(placeLine(hereLabel));
       history.replaceChildren(fragment.childNodes.length ? fragment : line);
       history.scrollTop = history.scrollHeight;
     }

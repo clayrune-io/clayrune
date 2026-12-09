@@ -120,6 +120,11 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       return { ...agent, name: agent.name || threads.get(key)?.name };
     }
 
+    // Where the next message is typed from. The window's last line reads the same two.
+    const placeBase = () => about?.place || (document.querySelector(library)
+      ? { surface: 'library', campaign_id: null, piece_id: null } : placeFor(stack).place);
+    const screenNow = () => (about || document.querySelector(library) ? null : places().screen(stack));
+
     function paint() {
       const agent = agentFor();
       const demo = store().demo();
@@ -160,7 +165,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       el('about').hidden = !topic || raised;
       el('about-title').textContent = topic ? `About: ${topic.title}` : '';
       for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
-      chat.paint({ agent, state, about: topic, line, notice, picking });
+      chat.paint({ agent, state, about: topic, line, notice, picking,
+        here: stack && { ...placeBase(), ...screenNow()?.place } });
       paintButtons();
       const followed = state;
       window.DeskV1AgentDispatch.follow(followed, () => !closed && active(followed), paint);
@@ -318,11 +324,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       const message = typed.trim();
       const retry = st.retry;
       const scoped = about;
-      let place = retry?.place || scoped?.place || (document.querySelector(library)
-        ? { surface: 'library', campaign_id: null, piece_id: null }
-        : placeFor(stack).place);
-      const screen = retry ? places().again(stack, retry.screen)
-        : scoped || document.querySelector(library) ? null : places().screen(stack);
+      let place = retry?.place || placeBase();
+      const screen = retry ? places().again(stack, retry.screen) : screenNow();
       if (screen) place = { ...place, ...screen.place };
       let release;
       const known = new Set(st.turns.map((turn) => turn.id));
