@@ -119,7 +119,8 @@ def test_ids_that_exist_in_data_projects_today_are_accepted():
                 '_skill_stats.json', '_skill_stats_summary.json',
                 '_topics.json', '_topic_state.json')
     stems = [f.stem for f in real.glob('*.json') if not f.name.endswith(suffixes)]
-    assert stems, 'expected at least one record'
+    if not stems:
+        pytest.skip('no installed project records to check')
     refused = [s for s in stems if prp.project_record_path(real, s) is None]
     assert refused == []
 

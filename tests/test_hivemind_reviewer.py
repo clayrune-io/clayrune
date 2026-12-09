@@ -659,7 +659,8 @@ def test_real_claude_bridge_keeps_candidate_cwd_identity_and_guard_once(
                         lambda *a, **kw: allowance.append(a) or ('fixture quota exhausted' if quota_block else ''))
     monkeypatch.setattr(ar, '_model_quota_blocked', lambda *a: '')
     monkeypatch.setattr(ar, '_register_process', lambda *a, **kw: registrations.append(a))
-    monkeypatch.setattr(ar._launch_marker, 'launch_cmd', lambda cmd, *a: guards.append(a) or cmd)
+    monkeypatch.setattr(ar._launch_marker, 'launch_cmd',
+                        lambda cmd, *a, session=None: guards.append(a) or cmd)
     monkeypatch.setattr(ar, '_build_agent_context', lambda p, **kw: kw['character_body'])
     monkeypatch.setattr(reviewer, 'threading', SimpleNamespace(Timer=FakeTimer))
     kwargs = dict(review_cwd=str(env['repo']), verdict_url='/trusted-review-fixture')

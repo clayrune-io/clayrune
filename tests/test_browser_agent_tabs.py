@@ -27,6 +27,8 @@ def client():
     app.register_blueprint(br.bp)
     client = app.test_client()
     client.environ_base['HTTP_ORIGIN'] = _DASHBOARD['Origin']
+    # A dashboard peer on the network has no local process to attribute.
+    client.environ_base['REMOTE_ADDR'] = '192.0.2.9'
     return client
 
 
