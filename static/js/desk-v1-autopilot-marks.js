@@ -220,7 +220,14 @@
   // account says its own outcome. A post held by a budget says so whether or not
   // the campaign ever had Autopilot; the "sends" line needs a row that says so.
   function cardHTML(versions) {
-    const marked = versions.map((version) => ({ version, mark: markFor(version) })).filter((entry) => entry.mark);
+    const entries = versions.map((version) => ({ version, mark: markFor(version) }));
+    // Beside a mark, an account the person approved by hand says that it sends, and when.
+    const mixed = versions.length > 1 && entries.some((entry) => entry.mark);
+    const marked = entries.map((entry) => {
+      const row = mixed && !entry.mark ? current(entry.version) : null;
+      return row && row.status === 'will_send' && row.via !== 'autopilot'
+        ? { version: entry.version, mark: { kind: 'approved', text: `Approved by you, sends ${whenText(row.send_at)}` } } : entry;
+    }).filter((entry) => entry.mark);
     return marked.map(({ version, mark }) => {
       const text = versions.length > 1 ? `${accountOf(version)}: ${mark.text}` : mark.text;
       return `<span class="dc-ap-mark" data-ap-mark="${mark.kind}" title="${esc(text)}">${esc(text)}</span>`;
