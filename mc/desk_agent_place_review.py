@@ -42,6 +42,10 @@ class ReviewTurn(_place_turn.PlaceTurn):
     def __init__(self, shown: dict, version_id: str):
         self.shown, self.version_id = shown, version_id
 
+    def dispatch_owner(self, owner):
+        # Only the person's click on "Send to the writer" sends anything to a writer.
+        return None
+
     @contextmanager
     def call(self, payload: dict, engine, project: dict) -> Iterator[tuple[str, dict]]:
         payload['in_review'] = self.shown

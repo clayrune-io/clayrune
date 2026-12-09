@@ -7,6 +7,7 @@ the revise route's own length limit; a version of another post is refused.
 from __future__ import annotations
 
 import json
+from types import SimpleNamespace
 
 import pytest
 
@@ -53,3 +54,69 @@ def test_a_version_that_is_not_on_this_post_is_refused(post):
     (client, calls, _, _), piece, _version = post
     assert _say(client, piece, 'nope').status_code == 404
     assert not calls
+
+
+@pytest.fixture()
+def writer_launches(post, monkeypatch, tmp_path):
+    """The real hand-off path: dispatch enabled, a supported Claude engine, hired
+    agents, the real tool route and the real dispatch entry. Only the CLI process is
+    fake, and it uses the dispatch tool whenever it is given one."""
+    from mc import claude_cli_min_version, desk_dispatch, desk_research as research, desk_story, state
+    from mc.blueprints import agent_routes
+    from tests.test_desk_dispatch import install_dispatch_loopback
+    (client, _, _, _), _, _ = post
+    launched, runs = [], []
+    install_dispatch_loopback(monkeypatch, client, [])
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', tmp_path)
+    monkeypatch.setattr(agent_routes._engine_pace_dispatch, 'prepare', lambda pid, ref, **kw: (ref, {}))
+    monkeypatch.setattr(agent_routes, '_dispatch_agent_internal',
+                        lambda pid, task, resume='', **kw: launched.append(task) or 'child-1')
+    monkeypatch.setattr(desk_story, '_resolve_engine', lambda *a: SimpleNamespace(provider='claude', model='pinned'))
+    monkeypatch.setattr(research, '_claude_guard_supported', lambda *a: True)
+    monkeypatch.setattr(claude_cli_min_version, 'installed_version', lambda *a, **k: '2.1.337 (Claude Code)')
+    monkeypatch.setattr(research, '_register', lambda *a: None)
+    monkeypatch.setattr(research, 'capability', lambda *a: {'toolless': False, 'label': 'test'})
+    assert state.CONFIG.get(desk_dispatch.CONFIG_KEY, True) is True
+
+    class Proc:
+        pid, returncode = 345, 0
+
+        def __init__(self, cmd, **kw):
+            self.cmd, self.env = cmd, kw['env']
+            runs.append(self)
+
+        def communicate(self, body=None, timeout=None):
+            tools, servers = list(research.TOOLS[:2]), []
+            token = self.env.get('CLAYRUNE_DESK_TURN')
+            if token:
+                sent = client.post('/api/desk/dispatch-tool', headers={'X-Desk-Turn': token},
+                                   json={'agent': 'global:posy', 'task': 'Shorten the second paragraph'})
+                assert sent.status_code == 200, sent.get_json()
+                tools.append(desk_dispatch.TOOL)
+                servers = [{'name': 'desk', 'status': 'connected'}]
+            return '\n'.join(json.dumps(e) for e in [
+                {'type': 'system', 'subtype': 'init', 'tools': tools, 'mcp_servers': servers},
+                {'type': 'result', 'result': '{"reply":"Done.","revise":"Shorten it."}'}]), ''
+
+    monkeypatch.setattr(research.subprocess, 'Popen', Proc)
+    monkeypatch.setattr(desk_story, '_call_model', lambda provider, **kw: research.run(provider, **kw))
+    return launched, runs
+
+
+def test_a_review_turn_hands_nothing_to_a_writer(post, writer_launches):
+    (client, _, _, _), piece, version = post
+    launched, runs = writer_launches
+    response = _say(client, piece, version, 'have the writer shorten it')
+    assert response.status_code == 200, response.get_json()
+    assert launched == []
+    assert 'CLAYRUNE_DESK_TURN' not in runs[0].env
+    assert [t['role'] for t in response.get_json()['turns']] == ['user', 'agent']
+
+
+def test_the_same_setup_does_hand_work_on_from_the_campaign_itself(post, writer_launches):
+    # Without this the test above would pass with a rig that can never launch.
+    (client, _, _, _), _, _ = post
+    launched, _ = writer_launches
+    response = _send(client, 'have the writer shorten it', place={'surface': 'campaign', 'campaign_id': CID})
+    assert response.status_code == 200, response.get_json()
+    assert len(launched) == 1

@@ -1,6 +1,6 @@
 """What one Desk screen may add to a single turn of the one Desk conversation.
 
-`desk_chat_reply.run_reply` calls these four hooks; this base does what a turn with
+`desk_chat_reply.run_reply` calls these hooks; this base does what a turn with
 no screen extension does. A screen's own handler subclasses it
 (`desk_agent_place_story.py`) and is registered in `desk_agent_places.py`."""
 from __future__ import annotations
@@ -17,6 +17,11 @@ KEPT_FIELDS = ('proposal', 'revise')
 
 class PlaceTurn:
     instruction = ''   # appended to the system prompt of this call
+
+    def dispatch_owner(self, owner):
+        """Who may hand work on from this turn: `owner` is what an ordinary turn
+        gets (None: nobody)."""
+        return owner
 
     def engine(self, camp, project, rec, default_engine):
         """(engine, effort) for the call."""
