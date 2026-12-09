@@ -56,6 +56,7 @@ data/schedules.json
 # machine state, not source (see mc/slash_commands.py).
 data/slash_commands.json
 data/restart_log.json
+data/project_ledgers/
 data/memory/
 data/beacon/
 /beacon/*.json

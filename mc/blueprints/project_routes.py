@@ -51,6 +51,7 @@ from flask import Blueprint, abort, jsonify, request, send_file
 import mc.agent_runtime as _agent_runtime
 from mc import engine_selection
 from mc import job_view
+from mc import project_ledger as _ledger
 from mc import provider_preferences
 from mc import state
 from mc.human_only_gate import human_only
@@ -303,6 +304,7 @@ def _record_load_baseline(project_id, record, fingerprint=None):
         return
     store[project_id] = {
         'fingerprint': fingerprint,
+        'ledger_backlog_heads': _ledger.backlog_heads(record),
         'collections': {c: _collection_ids(record, c, key)
                         for c, key in _MERGE_TRACKED_COLLECTIONS.items()},
     }
@@ -449,6 +451,8 @@ def save_project(project_id, data):
         # project vanish from the dashboard — load_projects skips what it cannot
         # parse — so it must never be observable half-written.
         write_json_atomic(filepath, data, indent=2, ensure_ascii=False)
+        if isinstance(data, dict):
+            _ledger.observe_backlog(project_id, data, (base or {}).get('ledger_backlog_heads', {}))
         _project_write_seq[project_id] = _project_write_seq.get(project_id, 0) + 1
         # The record this thread just wrote is now its baseline: a second
         # save in the same request must not re-rescue what it deliberately

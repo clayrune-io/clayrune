@@ -32,6 +32,7 @@ from mc.agent_mail_target import validate
 from mc.agent_mail_wake import MailWake
 from mc.secrets_store import peek_passphrase_key
 from mc.core import _log
+from mc.project_ledger_sources import observe_mail
 
 
 # A note draft only ever moves forward in the call that created it. The note
@@ -527,4 +528,6 @@ class Outbound:
                            (message_id, intent_id, attempt))
                 db.execute("UPDATE mail_outbound_intents SET payload=NULL WHERE intent_id=? AND state='accepted'",
                            (intent_id,))
+        if accepted_expires_ms is not None:
+            observe_mail(self.store.path, intent_id=intent_id)
         return self.status(intent_id)

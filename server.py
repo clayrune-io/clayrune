@@ -1967,6 +1967,10 @@ _bp_agent.wire(
     runtime_lifecycle_service=_runtime_lifecycle_service,
 )
 app.register_blueprint(_bp_agent.bp)
+from mc import project_ledger as _project_ledger, project_ledger_git as _project_ledger_git
+from mc.blueprints import project_ledger_routes as _bp_project_ledger
+_project_ledger.configure(DATA_DIR)
+app.register_blueprint(_bp_project_ledger.bp)
 # Inbound shims — stayer call sites keep their bare names: the reaper
 # (_pid_is_alive/_kill_pid), _dispatch_condense (+hooks) spawn path
 # (get_manager/_register_process/_read_agent_stream/_hide_windows_delayed/
@@ -3758,6 +3762,7 @@ def boot(check_port=True):
     # takes a file over; a no-op when they are not files in that directory.
     from mc import server_log_rotation as _server_log_rotation
     _server_log_rotation.install_std_logs(DATA_DIR.parent / 'logs')
+    _boot_phase('project ledger restart', lambda: _project_ledger_git.observe_restart(load_projects()))
     # MC-979/MC-981: mint the per-boot /api/secrets/exec token NOW, not lazily
     # on first request — a locked-vault CLI's with-secret.py fallback reads
     # this file to build its very first request to that route, so the file

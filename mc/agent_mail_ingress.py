@@ -16,6 +16,7 @@ from mc.agent_mail_envelope import MAX_REQUEST_BYTES, parse_envelope
 from mc.agent_mail_signing import (ID, IngressRefused, ServicePin, SKEW_MS,
                                    VerifiedRequest, verify)
 from mc.agent_mail_store import MailStore, hash_thread_token
+from mc.project_ledger_sources import observe_mail
 
 
 class MailIngress:
@@ -132,6 +133,8 @@ class MailIngress:
         signed.check_fresh(self.clock_ms)
         if env['expires_at'] <= self.clock_ms():
             raise IngressRefused('event_expired')
+        if env['version'] != 2:
+            observe_mail(self.store.path, reply_id=env['event_id'])
         return {'custody': 'durable', 'event_id': env['event_id'],
                 'body_digest': env['body_digest'], 'install_id': install,
                 'generation': pin.generation}

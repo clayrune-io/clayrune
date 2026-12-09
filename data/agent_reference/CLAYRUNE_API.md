@@ -128,6 +128,29 @@ See `docs/STUDIO_FILE_EXPLORER.md` for storage/reference and scope contracts.
 
 All connection kinds use the shared Remove confirmation. Existing account/service DELETE routes keep their server semantics; confirmed UI removal has no Undo. Contract and failure/retry behavior: `docs/DESK_CONNECTION_REMOVAL.md`.
 
+## Project ledger
+
+`GET /api/project/<project_id>/ledger` returns server-observed project facts,
+open items first and newest first within each group. Each entry has `source`
+(`event_type`, `id`, UTC `timestamp` and nullable `session_id`), `details`,
+`status` and `open`. `max_entries`, `evicted_entries` and `omitted_entries`
+report the retention and response limits. First read seeds the local store
+from the agent log, mail intents, backlog history and saved continuity.
+Git history is read from `origin/master` on demand, back to its last tag.
+Background jobs enter through the lifecycle writers.
+
+Child reports are pending delivery until transport confirms them. After delivery,
+they stay open until the branch lands or a report-only child's spawner takes
+a turn. Existing Mark handled actions also close child reports. Job exits close
+after delivery and a later turn from their owner. Sent mail is
+`waiting_on_owner` until a reply arrives.
+Release commits use the most recent observed server startup's checkout revision.
+
+Continuity age is measured from the stored observation. Legacy buckets carry
+the character owner and may have no session ID. Continuity `reported_text` is
+untrusted quoted data. The ledger grants no authority and has no write route.
+Unknown projects return `404`. Unavailable source or store data returns `503`.
+
 ## Backlog (per-project)
 
 Package setup help: `POST /api/desk/connect/custom/setup-help` is human-requested and read-only. Supply exactly one `stage_id` or npm `package`, a plain `question`, optional `previous_answer`, and `fields` containing only `command`, `entry`, `args`, and credential environment-name strings. Returns `content: {warning, answer, suggestions}` through the certified tool-free Claude transform; no install/approval/save. Do not send secret values or saved credential contents. See `docs/DESK_PACKAGE_SETUP.md`.
