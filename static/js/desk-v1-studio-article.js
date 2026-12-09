@@ -250,7 +250,7 @@
         extraHTML: `${window.DeskV1LibraryPicker ? window.DeskV1LibraryPicker.buttonHTML('data-sa-library', 'btn-secondary') : ''}<button type="button" class="btn-secondary" data-sa-use>${esc(_useLabel(a))}</button><span class="desk-v1-sa-status" role="status" aria-live="polite" data-sa-status></span>`,
       })}
       <div class="desk-v1-sa-pictures" data-sa-pictures></div>
-      </div><aside class="desk-v1-sa-agent" data-sa-agent aria-label="Article agent conversation"></aside></div>
+      </div><aside class="desk-v1-sa-agent" data-sa-agent aria-label="Article model"></aside></div>
     </div>`;
     const root = el.querySelector('[data-writer]');
     _studio().wireWriter(root, a, null, tab, {
@@ -268,26 +268,8 @@
       if (lib) lib.onclick = () => window.DeskV1ArticlePictures.pick(bodyEl, lib);
     }
     el.querySelector('[data-sa-use]').onclick = (ev) => _use(a, ev.currentTarget);
-    if (window.DeskV1ArticleChat) window.DeskV1ArticleChat.mount(el.querySelector('[data-sa-agent]'), {
-      article: a, tab: () => a.draft.tabs[tab],
-      save: () => {
-        if (mine.timer) { clearTimeout(mine.timer); mine.timer = null; }
-        return _save(a);
-      },
-      lock: (busy) => {
-        if (_cur !== mine || !el.querySelector('[data-sa-agent]')) return;
-        el.querySelector('[data-writer-body]').contentEditable = busy ? 'false' : 'true';
-        el.querySelectorAll('[data-writer] button').forEach((b) => { b.disabled = busy; });
-      },
-      adopt: (server) => {
-        // A library reload may have replaced this draft's cached object while
-        // its Undo command was off-screen. Keep every retained copy in sync.
-        const copies = new Set([a, find(a.id), _cur && _cur.a].filter((x) => x && x.id === a.id));
-        copies.forEach((copy) => { _merge(copy, server); copy.draft.tabs = server.tabs.map((t) => ({ ...t })); });
-        if (_cur && _cur.a && _cur.a.id === a.id && _cur.el.isConnected) _paintWriter(_cur.el);
-      },
-    });
-    // The model the conversation runs on: this article's own pick, or its campaign's (read-only).
+    mine.shown = tab;
+    // The model the Desk agent writes this on: this article's own pick, or its campaign's (read-only).
     if (window.DeskV1StudioEngine) window.DeskV1StudioEngine.mountArticle(el.querySelector('[data-sa-agent]'), a, {
       save: () => _flush().then(() => _save(a)),
       repaint: () => { if (_cur === mine && el.isConnected) _paintWriter(el); },
@@ -363,5 +345,22 @@
     });
   }
 
-  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load };
+  // The article in the writer right now and the tab it shows, or null (what the
+  // Desk agent is told, desk-v1-agent-place-article.js).
+  function writing() {
+    const a = _cur && _cur.a;
+    if (!a || !_cur.el.querySelector(`[data-view="writer"][data-item-id="${CSS.escape(a.id)}"]`) || !_cur.el.isConnected) return null;
+    const mine = _cur;
+    return { article: a, tab: () => a.draft.tabs[Math.min(mine.shown || 0, a.draft.tabs.length - 1)] };
+  }
+  // An accepted proposal and its Undo: save now, over any save still waiting.
+  function save(a) {
+    if (_cur && _cur.a === a && _cur.timer) { clearTimeout(_cur.timer); _cur.timer = null; }
+    return _save(a);
+  }
+  function repaint(id) {
+    if (writing()?.article.id === id) _paintWriter(_cur.el);
+  }
+
+  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load, writing, save, repaint };
 })();

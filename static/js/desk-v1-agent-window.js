@@ -66,7 +66,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousDrawn, lastLayout, reservedFor;
     let savedFocus;
     win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
@@ -299,7 +299,9 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       grow();
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
-      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line) return;
+      const drawn = window.DeskV1AgentPlaces.drawn();
+      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousDrawn === drawn) return;
+      previousDrawn = drawn;
       previousThread = state?.turns;
       previousPending = state?.pending;
       previousLine = line;

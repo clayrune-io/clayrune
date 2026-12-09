@@ -78,6 +78,7 @@ def _turn_out(t: dict) -> dict:
             'suggest_error': t.get('suggest_error') or None}
     if 'place' in t:
         out['place'] = dict(t['place'])
+    out.update({k: dict(t[k]) for k in _place_turn.KEPT_FIELDS if isinstance(t.get(k), dict)})
     return out
 
 
@@ -329,6 +330,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
                       'agent': who, 'suggested': suggested, 'suggest_error': suggest_error}
         if place is not None:
             agent_turn['place'] = place
+        agent_turn.update({k: v for k, v in page_fields.items() if k in _place_turn.KEPT_FIELDS})
         append([agent_turn] if dispatch_turn.get('user_saved') else [user_turn, agent_turn])
     out: dict = {'agent': {'ref': ref, 'name': who}, 'provider': engine.provider, 'model': engine.model,
                  'turns': [_turn_out(user_turn), _turn_out(agent_turn)]}

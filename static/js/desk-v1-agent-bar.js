@@ -440,7 +440,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       chat.layout();
       // A positioned window can outlive a bar resize (history, send status,
       // or the keyboard). Keep its existing horizontal position and size.
-      document.querySelectorAll('.desk-v1-popup-window.is-positioned, .desk-v1-chat.is-popped').forEach((popup) => {
+      document.querySelectorAll('.desk-v1-popup-window.is-positioned').forEach((popup) => {
         const top = parseFloat(popup.style.top);
         if (!Number.isFinite(top)) return;
         const rect = popup.getBoundingClientRect();

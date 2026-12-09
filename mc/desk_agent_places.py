@@ -5,11 +5,11 @@ and `open(...) -> PlaceTurn`, and may add its own keys to the validated `place`
 that is saved with the turns."""
 from __future__ import annotations
 
-from mc import desk_agent_place_story
+from mc import desk_agent_place_article, desk_agent_place_story
 from mc.desk_pieces import PieceError
 from mc.desk_place_turn import PlaceTurn
 
-HANDLERS = (desk_agent_place_story,)
+HANDLERS = (desk_agent_place_story, desk_agent_place_article)
 
 
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, body: dict,

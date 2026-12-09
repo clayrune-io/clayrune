@@ -9,15 +9,31 @@
 //     context  what the page shows right now, sent with the message
 //     about    {title} when part of the screen is selected, with clear()
 //     begin()  holds the screen for one turn; returns release(). Throws when it cannot
-//     receive(response) -> null, or {ok, text}: what the page did with the answer. It may
-//                          add `detail` (proposed text) and `action` {label, run} for a
-//                          change that waits for the person; run() returns the next note
+//     receive(response) -> null, or {ok, text}: what the page did with the answer
 //
 // `receive` runs the screen's own applier. What it says is written under that reply,
 // because the reply itself was written before anything was applied.
+//
+//   registerTurn(fn)    fn(turn) -> null, or the note for a change saved on a reply
+//                       that waits for the person: {ok, text}, plus `detail` (the
+//                       proposed text) and `action` {label, run}. run() returns the
+//                       next note, or null to read the note from the turn again
 (function () {
   const handlers = [];
+  const savedNotes = [];
   const notes = new WeakMap(); // thread state -> turn id -> {ok, text}
+  let drawnAt = 0;             // moves when a note changed under an unchanged thread
+
+  function keep(state, id, note) {
+    let records = notes.get(state);
+    if (!records) notes.set(state, records = new Map());
+    if (!note) { records.delete(id); return; }
+    records.set(id, note);
+    if (records.size > 100) records.delete(records.keys().next().value);
+  }
+
+  const changed = () => window.dispatchEvent(new Event('desk-agent-place-changed'));
+  const redraw = () => { drawnAt++; changed(); };
 
   function screen(stack) {
     if (!stack) return null;
@@ -40,10 +56,7 @@
     const note = await here.receive(response);
     const turn = response.turns.at(-1);
     if (!note || !turn) return '';
-    let records = notes.get(state);
-    if (!records) notes.set(state, records = new Map());
-    records.set(turn.id, note);
-    if (records.size > 100) records.delete(records.keys().next().value);
+    keep(state, turn.id, note);
     state.turns = state.turns.slice(); // the window may have drawn this reply while the change was being applied
     return note.ok ? '' : note.text;
   }
@@ -57,7 +70,7 @@
       saved.textContent = turn.suggested.summary;
       message.append(saved);
     }
-    const note = notes.get(state)?.get(turn.id);
+    const note = notes.get(state)?.get(turn.id) || savedNotes.map((fn) => fn(turn)).find(Boolean);
     if (!note) return;
     const line = document.createElement('small');
     line.dataset.placeNote = note.ok ? 'ok' : 'error';
@@ -81,9 +94,8 @@
       button.textContent = note.action.label;
       button.onclick = async () => {
         button.disabled = true;
-        notes.get(state).set(turn.id, await note.action.run());
-        state.turns = state.turns.slice(); // the window redraws a thread it has not seen
-        window.dispatchEvent(new Event('desk-agent-place-changed'));
+        keep(state, turn.id, await note.action.run());
+        redraw();
       };
       message.append(button);
     }
@@ -91,8 +103,9 @@
 
   window.DeskV1AgentPlaces = {
     register: (handler) => { handlers.push(handler); },
-    // The bar repaints what the conversation is about.
-    changed: () => window.dispatchEvent(new Event('desk-agent-place-changed')),
+    registerTurn: (fn) => { savedNotes.push(fn); },
+    // The bar repaints what the conversation is about; `redraw` repaints the thread too.
+    changed, redraw, drawn: () => drawnAt,
     screen, again, receive, appendTurn,
   };
 })();
