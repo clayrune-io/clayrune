@@ -261,10 +261,12 @@
   // Autopilot is on a raise asks first; Cancel puts the old value back.
   function _applyLimit(camp, label, get, set, next, repaint) {
     const prev = get();
+    // The bounds as saved, copied before this edit changes the objects they point at.
+    const saved = JSON.parse(JSON.stringify(window.deskV1CampaignBounds(camp)));
     set(next);
     const keep = () => { repaint(); _persist(camp, label, () => set(prev), repaint); };
     const edited = { ...camp, plan: { ...camp.plan, how: camp.how } };
-    window.DeskV1LimitsDiff.guard(camp, edited, keep, () => { set(prev); repaint(); });
+    window.DeskV1LimitsDiff.guard(camp, edited, keep, () => { set(prev); repaint(); }, saved);
   }
 
   function _bind(el, camp, params) {

@@ -69,9 +69,13 @@
   const text = (rows) => rows.map((r) => `${r.label} ${r.from} to ${r.to}`).join(', ');
 
   // For an editor outside the Autopilot block: `next` is the campaign as it
-  // would be saved. While Autopilot is on, a raise asks before `go` runs.
-  function guard(camp, next, go, back) {
-    const base = camp.autopilot?.enabled && camp.approval?.bounds;
+  // would be saved, `saved` the bounds as they were just before this edit (an
+  // editor that has already changed the campaign passes what it held). The server
+  // measures a raise against what is saved, not against the first approval: 5 a
+  // week, lowered to 1, then set to 3 is a raise. While Autopilot is on, a raise
+  // asks before `go` runs.
+  function guard(camp, next, go, back, saved) {
+    const base = camp.autopilot?.enabled ? (saved || window.deskV1CampaignBounds(camp)) : null;
     const rows = base ? diff(base, window.deskV1CampaignBounds(next), _channelName) : [];
     if (!rows.length) return go();
     window.DeskV1Kit.openConfirmSheet({
