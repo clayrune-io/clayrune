@@ -11,8 +11,8 @@ from typing import Iterator
 from mc import desk_campaign_engine as _campaign_engine
 
 # Page fields from `finish` that stay saved on the agent's turn, because they wait
-# there for the person's click (a proposed text).
-KEPT_FIELDS = ('proposal',)
+# there for the person's click (a proposed text, an instruction to send).
+KEPT_FIELDS = ('proposal', 'revise')
 
 
 class PlaceTurn:
