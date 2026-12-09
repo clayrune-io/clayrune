@@ -373,8 +373,8 @@ async function runStudioReview(browser, tone) {
   check(opts.join() === ',global:claydo,global:dave', `${tag} the picker lists the default + global agents only: ${opts.join(' | ')}`, `${tag} picker options wrong: ${JSON.stringify(opts)}`);
   await page.selectOption('[data-sb-agent-pick]', 'global:dave');
   await page.waitForTimeout(60);
-  check((await text(page, '[data-sb-agent-head] strong')) === 'Dave' && /Ask Dave/.test((await page.getAttribute('[data-sb-ask]', 'placeholder')) || ''),
-    `${tag} the box takes the picked agent's name`, `${tag} agent box did not follow the pick: ${await text(page, '[data-sb-agent-head]')}`);
+  check((await text(page, '[data-sb-agent-head] strong')) === 'Dave' && (await page.locator('[data-sb-agent] textarea, [data-sb-ask]').count()) === 0,
+    `${tag} the box takes the picked agent's name and has no message box of its own`, `${tag} agent box did not follow the pick: ${await text(page, '[data-sb-agent-head]')}`);
   if (shot) { await clearToasts(page); await page.waitForTimeout(150); await page.screenshot({ path: resolve(SHOT_DIR, 'studio_review_4_agent_1440.png') }); }
   const itemId = await page.evaluate(() => window.DeskV1Store.state().studio.items[0].id);
   const stored = await page.evaluate(() => window.DeskV1Store.state().studio.items[0].agent);
@@ -519,8 +519,9 @@ async function runStoryboard(browser, tone) {
     `${tag} strip names campaign + piece: "${strip}"`, `${tag} Returning-to strip wrong: ${JSON.stringify(strip)}`);
   const firstLine = await text(page, '.desk-v1-sb-scene:first-child .desk-v1-sb-line');
   check(firstLine.length > 0, `${tag} scene 1 has a line ("${firstLine}")`, `${tag} scene 1 line empty`);
-  const agent = await page.getAttribute('[data-sb-ask]', 'placeholder');
-  check(/Ask Claydo about the storyboard/.test(agent || ''), `${tag} agent panel placeholder "${agent}"`, `${tag} agent placeholder wrong: ${JSON.stringify(agent)}`);
+  const agent = await text(page, '[data-sb-agent-head] strong');
+  check(agent === 'Claydo' && (await page.locator('[data-sb-agent] textarea, [data-sb-ask]').count()) === 0,
+    `${tag} the agent column names ${agent} and has no message box`, `${tag} agent column wrong: ${JSON.stringify(agent)}`);
 
   // scene 3 above 2: by drag
   const before = await sceneLabels(page);

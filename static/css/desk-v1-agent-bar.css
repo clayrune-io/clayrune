@@ -109,11 +109,6 @@ body:has(.desk-v1-agent-bar) dialog.modal-window.desk-v1-popup-window:not(.is-po
 body:has(.desk-v1-agent-bar) dialog.desk-v1-popup-window::backdrop {
   clip-path: inset(0 0 var(--desk-popup-bottom) 0);
 }
-body:has(.desk-v1-agent-bar) .desk-v1-chat.is-popped {
-  bottom: calc(var(--desk-popup-bottom) + max(8px, 4vh));
-  max-height: max(0px, calc(var(--desk-bar-edge, 100dvh) - 8px));
-  min-height: min(240px, max(0px, calc(var(--desk-bar-edge, 100dvh) - 8px)));
-}
 body:has(.desk-v1-agent-bar) .desk-v1-rules-pop {
   max-height: max(0px, calc(var(--desk-bar-edge, 100dvh) - 90px));
   overflow-y: auto;
@@ -137,7 +132,6 @@ body:has(.desk-v1-agent-bar) .desk-v1-rules-pop {
   .desk-v1-agent-bar [data-bar-project] { grid-row: 1; grid-column: 2; max-width: min(12em, 41vw); }
   .desk-v1-agent-bar [data-bar-pick] { grid-column: 1 / -1; justify-self: start; }
   .desk-v1-agent-bar [data-bar-message] { font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); }
-  body:has(.desk-v1-agent-bar) .desk-v1-chat.is-popped { bottom: calc(var(--desk-popup-bottom) + 8px); }
   .desk-v1-shell .desk-v1-agent-bar [data-bar-latest] { min-height: max(30px, 1.7em); }
   .desk-v1-agent-bar-picker .desk-v1-agentlist {
     left: 8px;

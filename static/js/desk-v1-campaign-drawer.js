@@ -48,6 +48,12 @@
       launch: window.DeskV1Autopilot.summary(campaign),
     };
     for (const [key, value] of Object.entries(summary)) drawer.querySelector(`[data-campaign-preview="${key}"]`).textContent = value;
+    const advice = campaign.how?.suggested?.where?.label;
+    if (advice) {
+      const where = drawer.querySelector('[data-campaign-preview="where"]');
+      where.append(` Suggested account: ${advice}.`);
+      window.DeskV1AskSuggestions.connectLink(where);
+    }
     const start = campaign.startedAt || campaign.term?.starts || plan.start?.date;
     const end = plan.end?.date || campaign.term?.ends;
     drawer.querySelector('[data-campaign-dates]').textContent = [date(start), date(end)].filter(Boolean).join(' → ') || 'No dates set';
@@ -113,10 +119,10 @@
             <div id="dc-campaign-${key}" data-campaign-editor="${key}" hidden></div>
           </section>`).join('')}
           <section class="dc-campaign-card" data-campaign-section="log"><h3>Log</h3><div data-launch-log></div></section>
-          <section class="dc-campaign-card" data-campaign-section="conversation">
+          ${window.DeskV1Store.live() ? '' : `<section class="dc-campaign-card" data-campaign-section="conversation">
             <details class="dc-campaign-conversation" open><summary>Campaign conversation</summary>
               <div id="desk-v1-camp-rightcol"></div></details>
-          </section>
+          </section>`}
         </div>
       </section>
     </div>`;
@@ -125,7 +131,17 @@
     paintCalendar();
     window.DeskV1CampaignPalette.mountSwatch(drawer.querySelector('[data-campaign-colour]'), campaign, paintCalendar);
     window.deskV1FillCampaignSummary(drawer.querySelector('#desk-v1-camp-summary'), params);
-    window.deskV1FillCampaignRightColumn(drawer.querySelector('#desk-v1-camp-rightcol'), params);
+    // What the campaign's agent reads before it answers (the line the old chat box carried).
+    if (window.DeskV1Store.live()) {
+      const project = window.DeskV1Store.state().projects.find((row) => row.id === campaign.projectId);
+      if (project) {
+        drawer.querySelector('[data-campaign-preview="how"]').insertAdjacentHTML('afterend',
+          window.DeskV1ProductMaterials.readsHTML(project, window.DeskV1Kit.deskAgentRef({ project, campaign }), campaign.id));
+      }
+    }
+    // Live, the one Desk conversation is the campaign's chat; only the sample board keeps its own box.
+    const sample = drawer.querySelector('#desk-v1-camp-rightcol');
+    if (sample) window.deskV1FillCampaignRightColumn(sample, params);
     drawer.querySelector('[data-campaign-close]').onclick = window.deskV1Back;
     el.querySelector('.dc-campaign-scrim').onclick = window.deskV1Back;
     drawer.querySelector('[data-campaign-edit-dates]').onclick = () => {
@@ -145,5 +161,5 @@
     if (!params.panel) drawer.querySelector('[data-campaign-close]').focus({ preventScroll: true });
   }
 
-  window.DeskV1CampaignDrawer = { render, select };
+  window.DeskV1CampaignDrawer = { render, select, previews };
 })();

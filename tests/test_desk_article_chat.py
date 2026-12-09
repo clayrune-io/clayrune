@@ -9,6 +9,7 @@ from mc import desk, desk_article_chat as chat, desk_story, desk_studio_articles
 from mc.blueprints import desk_routes, desk_studio_articles_routes, desk_article_chat_routes
 
 BASE = '/api/desk/studio/articles/artd-one'
+PAGE = {'Origin': 'http://localhost:5199'}   # the dashboard page's own request
 TABS = [{'id': 'draft', 'label': 'Draft', 'body': 'Original [[claim|fact]]'},
         {'id': 'other', 'label': 'Other', 'body': 'Leave this version alone.'}]
 
@@ -47,7 +48,7 @@ def say(client, **kw):
 def apply(client, turn, action='accept', rev=None):
     if rev is None:
         rev = client.get(BASE).json['rev']
-    return client.post(BASE + '/chat/' + turn['id'], json={'action': action, 'rev': rev})
+    return client.post(BASE + '/chat/' + turn['id'], json={'action': action, 'rev': rev}, headers=PAGE)
 
 
 def test_context_current_unsaved_text_and_proposal_never_writes(env):
@@ -202,3 +203,17 @@ def test_deleted_draft_while_model_works_is_not_recreated(env):
     answer['text'] = remove
     assert say(c).status_code == 404
     assert c.get(BASE).status_code == 404
+
+
+def test_only_a_person_can_accept_or_undo_a_proposal(env):
+    c, _, _, _ = env
+    turn = say(c).json['turns'][-1]
+    before = c.get(BASE).json
+    # No browser Origin: the caller is an agent's curl or an unattended session.
+    refused = c.post(BASE + '/chat/' + turn['id'], json={'action': 'accept', 'rev': before['rev']})
+    assert refused.status_code == 403 and refused.json['error'] == 'human_only'
+    assert c.get(BASE).json == before
+    assert apply(c, turn).status_code == 200
+    assert c.get(BASE).json['tabs'][0]['body'] == 'Proposed text'
+    assert c.post(BASE + '/chat/' + turn['id'], json={'action': 'undo', 'rev': c.get(BASE).json['rev']}).status_code == 403
+    assert c.get(BASE).json['tabs'][0]['body'] == 'Proposed text'

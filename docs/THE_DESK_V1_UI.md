@@ -32,7 +32,7 @@ Desk Home (C13a–b)
 Campaign drawer (11b)
  +-- Label, dates, counts and campaign lifecycle
  +-- Brief, Goal, Campaign accounts, Limits, Autopilot and Log
- +-- Campaign conversation
+ +-- (talk about it in the Desk agent conversation)
 
 Full-width review (12b)   ← from Calendar Home or Needs you
 Video intake + director (11d / 12d)   ← from shelf, Add tray, or ＋ New piece
@@ -121,6 +121,18 @@ shows in the conversation, marked Sending, until the server answers; a failed
 or refused send puts the text back.
 The desktop window remembers size and position. When it meets a primary action,
 it finds room beside the action on desktop or reduces its height on a phone.
+
+**One agent to type to.** No Desk screen has its own agent field or thread. The
+bar and window are one conversation that follows the person, and its last line
+is **Now on:** the screen the next message carries. A screen that needs more
+than that registers a place handler on both sides:
+`static/js/desk-v1-agent-places.js` with `desk-v1-agent-place-<screen>.js`, and
+`mc/desk_agent_places.py` with `desk_agent_place_<screen>.py`. A handler adds
+data to the turn and returns what the page applies through that screen's own
+applier. Storyboard: a change is one undoable scene command. Article: a rewrite
+waits for **Accept proposal**. Review: the instruction waits for **Send to the
+writer**. Campaign needs no handler. The sample board (no live Desk) keeps its
+simulated campaign and review boxes.
 
 Post cards and Unscheduled post titles open the composer over the calendar.
 Video posts open there too. `desk-v1-composer-version-text.js` edits one
@@ -286,14 +298,14 @@ Opens **full width** (replaces the page; no drawer over an inactive board). Head
 - For manual-handoff destinations, first: `✋ You publish this one. Clayrune can't post to <destination>. Approving creates a task with the text, images and link ready to paste.`
 - Where · When (dropdown, user timezone) · Link · (Why: goal), kept short.
 - Claims list with state glyphs.
-- Posy box scoped `About: This article ▾`.
+- No agent box here: the Desk agent carries the version on screen.
 - **Actions**, at the bottom:
   - Primary label depends on capability × schedule:
     - Direct publish + time set → `Approve and schedule`
     - Manual handoff → `Approve and create publishing task`
     - No time → `Approve`
   - **Disabled while any claim is blocked or a revision is waiting**, with the reason shown under the button ("Accept or edit the restore-time revision first").
-  - Secondary: `Request changes` (opens the Posy box) · `Skip` · `Archive`. `Publish now…` sits in `⋯`, never next to the primary button (CNT-05).
+  - Secondary: `Request changes` (opens the Desk agent) · `Skip` · `Archive`. `Publish now…` sits in `⋯`, never next to the primary button (CNT-05).
 - Approval binds revision + destination + link + schedule scope + policy version (§5 binding). Say this once in an ⓘ tooltip; don't print it permanently.
 
 **Video review** uses the same layout, with a player in place of the article. The primary button is only available on a **rendered** output (MED-05). A storyboard can't be approved for publication.
@@ -311,7 +323,7 @@ Opens **full width** (replaces the page; no drawer over an inactive board). Head
 - A segmented control shows what's in view: `Source · Storyboard · Renders` (and `Channel exports` when more than one exists).
 - The player carries a **status label whenever what's shown differs from current edits**: `Previous render · r2 · 0:48 — edits not rendered yet`.
 - Scene strip: widths proportional to duration. Drag to reorder, drag an edge to trim, drop a screenshot between scenes to insert. Edited scenes show a `•`.
-- Posy box scoped `Scene 3 ▾ | Whole video | <version>` (MED-03). Replies state which versions are affected.
+- The Desk agent carries the board and the selected scene (`About: scene 3`) (MED-03). Replies state which versions are affected.
 - **Pending edits** card: each change plus the new total length.
 - **Render card** (MED-04, ADS production costs):
   - `Rate` (unit + price) · `Estimate` (units × rate = total) · `Maximum`.

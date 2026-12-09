@@ -4,7 +4,7 @@
   const selector = '.desk-v1-agent-button';
   const headers = [
     '[data-modal-id="__desk"] > .modal-content > .modal-header',
-    '.desk-v1-popup-content [data-modal-drag-handle]', '.desk-v1-pv-bar', '.desk-v1-chat [data-chat-chrome]',
+    '.desk-v1-popup-content [data-modal-drag-handle]', '.desk-v1-pv-bar',
   ].join(', ');
   const escape = (value) => window.esc(String(value ?? ''));
 
@@ -22,8 +22,7 @@
       document.querySelectorAll(headers).forEach((header) => {
         // A sheet that marks itself data-no-ask is the person's alone to answer.
         if (header.querySelector(selector) || header.closest('[data-no-ask]')) return;
-        const controls = header.matches('[data-chat-chrome]') ? header.firstElementChild
-          : header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > button:last-child');
+        const controls = header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > button:last-child');
         header.classList.add('desk-v1-ask-header');
         if (controls) controls.insertAdjacentHTML('beforebegin', html());
         else header.insertAdjacentHTML('beforeend', html());

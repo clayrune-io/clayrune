@@ -128,9 +128,11 @@ async function run(browser, width, tone) {
     await openCampaign();
     assert.equal(await page.locator('.dc-campaign-backdrop').isVisible(), width === 1440);
     assert.equal(await drawer.locator('[data-campaign-name]').textContent(), 'In their own words');
-    for (const section of ['label', 'how', 'goal', 'where', 'limits', 'launch', 'log', 'conversation']) {
+    for (const section of ['label', 'how', 'goal', 'where', 'limits', 'launch', 'log']) {
       assert.equal(await drawer.locator(`[data-campaign-section="${section}"]`).count(), 1, section);
     }
+    // A live campaign has no conversation of its own: the Desk agent window is it (Unit 17).
+    assert.equal(await drawer.locator('[data-campaign-section="conversation"]').count(), 0);
     assert.match(await drawer.locator('[data-campaign-counts]').textContent(), /2 dated posts · 1 to review · 1 with no date/);
     assert.match(await drawer.locator('[data-campaign-preview="goal"]').textContent(), /3 \/ 10/);
     assert.equal(await drawer.locator('[data-what-row], [data-what-filter], [data-stop="when"], [data-stop="what"], .desk-v1-calendar, [data-home-new-post], [data-home-filter="review"]').count(), 0);

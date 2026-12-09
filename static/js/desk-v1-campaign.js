@@ -481,12 +481,6 @@
         setTimeout(focusCard, 60);
       }
     };
-    // Live: the box is a conversation with the campaign's agent (desk-v1-campaign-chat.js
-    // takes the box over; the Suggest button's fixed line goes to it as a message).
-    if (window.DeskV1CampaignChat && window.DeskV1CampaignChat.mount(el.querySelector('.desk-v1-posy-box'), {
-      campaign: camp, agentRef, agentName: DeskV1Kit.deskAgentName({ project, campaign: camp }),
-      selection: st.selection, onScopeClick: () => _setSelection('campaign', null, null),
-    })) return;
     DeskV1Kit.bindPosyBox(el.querySelector('.desk-v1-camp-posy'), 'desk-v1-camp-posy-input', (text) => {
       DeskV1Kit.toast('Sent to ' + DeskV1Kit.deskAgentName({ project, campaign: camp }) + ': “' + text + '”');
       DeskV1Kit.paintPosyReadyNoDiff(el.querySelector('.desk-v1-camp-posy'));

@@ -106,12 +106,14 @@
     if (_cur && _cur.el.isConnected) { const s = _cur.el.querySelector('[data-sa-status]'); if (s) s.textContent = text; }
   }
   function _put(a) {
+    a._unsaved = false;   // what this request sends; set again by a failure or a later edit
     return window.DeskV1Store.api('PUT', `/api/desk/studio/articles/${encodeURIComponent(a.id)}`, {
       rev: a.rev, topic: a.title, project_id: a.projectId || '', campaign_id: a.campaignId || '', tabs: a.draft.tabs,
       engine: a.engine || null,
     }).then((out) => { _merge(a, out); _status('Saved'); return true; })
       .catch((e) => {
         const msg = e && e.message ? e.message : String(e);
+        a._unsaved = true;
         _status('Not saved');
         window.DeskV1Kit.toast(`The article was not saved: ${msg}`);
         return false;
@@ -132,6 +134,7 @@
   function _later() {
     if (!_cur || !_isLive()) return;
     _status('Saving…');
+    if (_cur.a) _cur.a._unsaved = true;
     clearTimeout(_cur.timer);
     const mine = _cur;
     mine.timer = setTimeout(() => { mine.timer = null; _save(mine.a); }, SAVE_DELAY_MS);
@@ -250,7 +253,7 @@
         extraHTML: `${window.DeskV1LibraryPicker ? window.DeskV1LibraryPicker.buttonHTML('data-sa-library', 'btn-secondary') : ''}<button type="button" class="btn-secondary" data-sa-use>${esc(_useLabel(a))}</button><span class="desk-v1-sa-status" role="status" aria-live="polite" data-sa-status></span>`,
       })}
       <div class="desk-v1-sa-pictures" data-sa-pictures></div>
-      </div><aside class="desk-v1-sa-agent" data-sa-agent aria-label="Article agent conversation"></aside></div>
+      </div><aside class="desk-v1-sa-agent" data-sa-agent aria-label="Article model"></aside></div>
     </div>`;
     const root = el.querySelector('[data-writer]');
     _studio().wireWriter(root, a, null, tab, {
@@ -268,26 +271,9 @@
       if (lib) lib.onclick = () => window.DeskV1ArticlePictures.pick(bodyEl, lib);
     }
     el.querySelector('[data-sa-use]').onclick = (ev) => _use(a, ev.currentTarget);
-    if (window.DeskV1ArticleChat) window.DeskV1ArticleChat.mount(el.querySelector('[data-sa-agent]'), {
-      article: a, tab: () => a.draft.tabs[tab],
-      save: () => {
-        if (mine.timer) { clearTimeout(mine.timer); mine.timer = null; }
-        return _save(a);
-      },
-      lock: (busy) => {
-        if (_cur !== mine || !el.querySelector('[data-sa-agent]')) return;
-        el.querySelector('[data-writer-body]').contentEditable = busy ? 'false' : 'true';
-        el.querySelectorAll('[data-writer] button').forEach((b) => { b.disabled = busy; });
-      },
-      adopt: (server) => {
-        // A library reload may have replaced this draft's cached object while
-        // its Undo command was off-screen. Keep every retained copy in sync.
-        const copies = new Set([a, find(a.id), _cur && _cur.a].filter((x) => x && x.id === a.id));
-        copies.forEach((copy) => { _merge(copy, server); copy.draft.tabs = server.tabs.map((t) => ({ ...t })); });
-        if (_cur && _cur.a && _cur.a.id === a.id && _cur.el.isConnected) _paintWriter(_cur.el);
-      },
-    });
-    // The model the conversation runs on: this article's own pick, or its campaign's (read-only).
+    mine.shown = tab;
+    _paintLock();
+    // The model the Desk agent writes this on: this article's own pick, or its campaign's (read-only).
     if (window.DeskV1StudioEngine) window.DeskV1StudioEngine.mountArticle(el.querySelector('[data-sa-agent]'), a, {
       save: () => _flush().then(() => _save(a)),
       repaint: () => { if (_cur === mine && el.isConnected) _paintWriter(el); },
@@ -363,5 +349,54 @@
     });
   }
 
-  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load };
+  // The article in the writer right now and the tab it shows, or null (what the
+  // Desk agent is told, desk-v1-agent-place-article.js).
+  function writing() {
+    const a = _cur && _cur.a;
+    if (!a || !_cur.el.querySelector(`[data-view="writer"][data-item-id="${CSS.escape(a.id)}"]`) || !_cur.el.isConnected) return null;
+    const mine = _cur;
+    return { article: a, tab: () => a.draft.tabs[Math.min(mine.shown || 0, a.draft.tabs.length - 1)] };
+  }
+  // While a proposal is being accepted or undone the draft takes no typing, also
+  // after a repaint. `adopt` then shows what the server wrote.
+  const _locked = new Set();
+  const locked = (id) => _locked.has(id);
+  function _paintLock() {
+    const root = _cur && _cur.a && _cur.el.querySelector('[data-writer]');
+    if (!root) return;
+    const busy = locked(_cur.a.id);
+    root.querySelector('[data-writer-body]').contentEditable = busy ? 'false' : 'true';
+    root.querySelectorAll('button').forEach((b) => { b.disabled = busy; });
+  }
+  function lock(id, busy) {
+    if (busy) _locked.add(id); else _locked.delete(id);
+    if (_cur && _cur.a && _cur.a.id === id) _paintLock();
+  }
+  function adopt(server) {
+    // A library reload may have replaced this draft's cached object while its Undo
+    // command was off-screen. Keep every retained copy in sync.
+    const copies = new Set([find(server.id), _cur && _cur.a].filter((x) => x && x.id === server.id));
+    copies.forEach((a) => { _merge(a, server); a.draft.tabs = server.tabs.map((t) => ({ ...t })); });
+    repaint(server.id);
+    if (writing()?.article.id === server.id) _status('Saved');
+  }
+  // An accepted proposal and its Undo: save what was typed, now. With nothing typed
+  // there is nothing to save, and the cached record (its project and campaign) must
+  // not be written back over what the server holds: wait for any save in flight.
+  // Work that a failed save left unsaved is sent again: what is pending is tracked
+  // on `_unsaved`, not read off the last request's result.
+  function save(a) {
+    if (_cur && _cur.a === a && _cur.timer) {
+      clearTimeout(_cur.timer);
+      _cur.timer = null;
+      return _save(a);
+    }
+    if (a._unsaved) return _save(a);
+    return a._chain || Promise.resolve(true);
+  }
+  function repaint(id) {
+    if (writing()?.article.id === id) _paintWriter(_cur.el);
+  }
+
+  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load, writing, save, repaint, lock, locked, adopt };
 })();

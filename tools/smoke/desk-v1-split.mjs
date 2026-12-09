@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
  * Desk split (Ron 2026-10-15): the vertical edge between a screen's form and its
- * agent chat column is draggable (static/js/desk-v1-split.js). A fake server stands
+ * agent column is draggable (static/js/desk-v1-split.js). A fake server stands
  * in for /api/desk/*; what is under test is the browser's layout and storage.
  *
  * Exercises the Studio storyboard splitter's pointer and keyboard resizing,
- * saved width, clamps and phone layout, plus the campaign drawer's inline chat.
+ * saved width, clamps and phone layout, and that the campaign drawer has no chat.
  *
  * RUN   cd tools/smoke && node desk-v1-split.mjs
  */
@@ -173,25 +173,19 @@ async function exercise(browser, srv, S) {
   await dragBy(page, S, -3000);
   g = await geo(page, S);
   check(g.main >= S.minMain - 1, `dragged far left, the form stops at ${g.main}px (floor ${S.minMain})`, `form ${g.main} below ${S.minMain}`);
-  const ui = await page.evaluate((s) => {
+  const column = () => page.evaluate((s) => {
     const side = document.querySelector(s.side).getBoundingClientRect();
-    const send = document.querySelector(s.side + ' [data-posy-send], ' + s.side + ' .btn-dispatch');
-    const ask = document.querySelector(s.side + ' [data-sb-ask]');
-    const inside = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
-    return { send: inside(send), ask: inside(ask) };
+    const parts = [...document.querySelectorAll(s.side + ' [data-sb-agent-head], ' + s.side + ' [data-sb-agent-pick], ' + s.side + ' [data-studio-model-host]')];
+    const inside = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
+    return { count: parts.length, out: parts.filter((e) => !inside(e)).length };
   }, pl(S));
-  check(ui.ask === true && (ui.send === true || ui.send === null), 'at the widest chat the composer and Send are inside the column', 'composer: ' + JSON.stringify(ui));
+  const ui = await column();
+  check(ui.count >= 2 && ui.out === 0, 'at the widest column the agent picker and Model row are inside it', 'column: ' + JSON.stringify(ui));
   await dragBy(page, S, 3000);
   g = await geo(page, S);
   check(near(g.side, 260, 1), `dragged far right, the chat stops at ${g.side}px (floor 260)`, `chat ${g.side}`);
-  const ui2 = await page.evaluate((s) => {
-    const side = document.querySelector(s.side).getBoundingClientRect();
-    const send = document.querySelector(s.side + ' [data-posy-send], ' + s.side + ' .btn-dispatch');
-    const ask = document.querySelector(s.side + ' [data-sb-ask]');
-    const inside = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
-    return { send: inside(send), ask: inside(ask), askW: ask.getBoundingClientRect().width };
-  }, pl(S));
-  check(ui2.ask === true && (ui2.send === true || ui2.send === null) && ui2.askW > 100, 'at the narrowest chat the composer and Send are still inside the column', 'composer: ' + JSON.stringify(ui2));
+  const ui2 = await column();
+  check(ui2.count >= 2 && ui2.out === 0, 'at the narrowest column they are still inside it', 'column: ' + JSON.stringify(ui2));
 
   // 5. Keyboard
   await page.focus(S.sep);
@@ -267,18 +261,14 @@ async function exercise(browser, srv, S) {
   await ctx.close();
 }
 
-async function drawerChat(browser, srv) {
+// Unit 17: the campaign is talked about in the one Desk conversation.
+async function drawerNoChat(browser, srv) {
   const { ctx, page, pageErrors } = await newPage(browser, srv, { width: 1440, height: 950 });
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'suggestions' }));
   const drawer = page.locator('[data-campaign-drawer]');
-  const chat = drawer.locator('[data-camp-chat]');
-  await chat.waitFor();
-  check(await drawer.locator('[data-split-sep]').count() === 0, 'campaign chat is inline', 'campaign still has a splitter');
-  await chat.locator('[data-chat-pop]').click();
-  await settle(page, () => document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
-  check((await chat.boundingBox()).width > 500, 'inline campaign chat still pops out', 'pop-out too narrow');
-  await page.keyboard.press('Escape');
-  await settle(page, () => !document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
+  await drawer.waitFor();
+  check(await drawer.locator('[data-split-sep]').count() === 0, 'the campaign drawer has no splitter', 'campaign still has a splitter');
+  check(await drawer.locator('[data-camp-chat], [data-chat-pop]').count() === 0, 'the campaign drawer has no chat of its own', 'campaign still has its chat');
   check(realErrors(pageErrors).length === 0, 'no campaign page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
   await ctx.close();
 }
@@ -287,7 +277,7 @@ const browser = await chromium.launch();
 try {
   const srv = makeServer();
   await exercise(browser, srv, STORY);
-  await drawerChat(browser, srv);
+  await drawerNoChat(browser, srv);
 } finally {
   await browser.close();
 }
