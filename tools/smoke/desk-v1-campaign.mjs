@@ -638,8 +638,10 @@ async function runProjectSelect(browser) {
 
   const clay = await pick('clayrune');
   const clayAgent = await page.evaluate(() => window.DeskV1Fixtures.projects.find((p) => p.id === 'clayrune').presence.desk_agent || null);
-  (await pid()) === 'clayrune' && clay.held === !clayAgent
-    ? ok(`R2-2g: picking Clayrune ${clayAgent ? 'opens Preview' : 'still asks for a Desk agent'}`)
+  // Demo mode holds Preview whatever the project (it cannot be previewed there), so the
+  // agent question is read from the stated reason, not from the button.
+  (await pid()) === 'clayrune' && clay.held && (clayAgent ? clay.need === '' : /Choose a Desk agent for Clayrune/.test(clay.need))
+    ? ok(`R2-2g: picking Clayrune ${clayAgent ? 'asks for nothing more' : 'still asks for a Desk agent'}; Preview stays held in demo`)
     : fail(`R2-2g: Clayrune pick wrong: ${JSON.stringify({ pid: await pid(), clayAgent, clay })}`);
 
   // Once the campaign has started, its project is read-only here.
