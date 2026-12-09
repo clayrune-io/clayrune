@@ -484,6 +484,8 @@ def app_client():
     browser_sessions.clear()
     with app.test_client() as c:
         c.environ_base['HTTP_ORIGIN'] = 'http://localhost:5199'
+        # A dashboard peer on the network has no local process to attribute.
+        c.environ_base['REMOTE_ADDR'] = '192.0.2.9'
         yield c
     browser_sessions.clear()
 
