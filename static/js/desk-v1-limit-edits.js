@@ -57,6 +57,8 @@
     const snap = saves().snapshot(camp);
     apply(camp);
     if (camp.how && camp.plan) camp.plan.how = camp.how;
+    // The demo store has no server: the edit stays on the client, as it always did.
+    if (!window.DeskV1Store.live()) { repaint(); return; }
     try {
       await window.deskV1PatchCampaign(camp, ['plan', 'how']);
       marks().wrote(camp.id);
