@@ -147,3 +147,12 @@
   .desk-v1-agent-window .mc-resize-n { touch-action: none; }
   .desk-v1-agent-window[data-desk-chat-compact="true"] .desk-v1-agent-window-thread { padding-block: 0; }
 }
+
+/* Handoff cards, and a proposal waiting for the person (desk-v1-agent-places.js). */
+.desk-v1-agent-window-thread { --chat-k: 1; }
+.desk-v1-agent-window-thread [data-place-note] { display: block; margin-top: 4px; opacity: 0.8; }
+.desk-v1-agent-window-thread [data-place-note="error"] { opacity: 1; font-weight: 600; }
+.desk-v1-agent-window-thread [data-place-detail] { margin-top: 6px; max-height: 240px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.desk-v1-agent-window-thread summary { cursor: pointer; }
+.desk-v1-agent-window-thread [data-place-action] { display: block; margin-top: 6px; padding: 6px 12px; border: 1px solid var(--accent); border-radius: 8px; background: var(--accent); color: var(--bg); cursor: pointer; }
+@media (max-width: 960px) { .desk-v1-agent-window-thread [data-place-action] { min-height: 44px; } }

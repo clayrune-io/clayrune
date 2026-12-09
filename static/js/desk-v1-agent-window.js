@@ -295,7 +295,8 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       let lastPlace;
       let askedForAccounts = false;
       for (const turn of [...(state?.turns || []), ...(state?.pending ? [state.pending] : [])]) {
-        const place = JSON.stringify(turn.place);
+        // A different scene of the same storyboard is the same place.
+        const place = turn.place && JSON.stringify([turn.place.surface, turn.place.campaign_id, turn.place.piece_id, turn.place.board, turn.place.article]);
         if (turn.place && place !== lastPlace) {
           const divider = document.createElement('p');
           divider.className = 'desk-v1-agent-window-place';
@@ -307,8 +308,9 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         message.dataset.role = turn.role;
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
-        window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
+        if (!window.DeskV1AgentDispatch.appendTurn(message, turn)) window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
         appendFill(message, state, turn);
+        window.DeskV1AgentPlaces.appendTurn(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
         else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
         if (turn === state.pending) {

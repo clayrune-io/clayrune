@@ -9,10 +9,10 @@ import uuid
 
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
-from mc import desk_campaign_engine as _campaign_engine
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_engines as _engines
+from mc import desk_place_turn as _place_turn
 from mc import desk_post_text_edit as _text_edit
 from mc import desk_product_context as _product
 from mc import desk_story as _story
@@ -258,14 +258,15 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
               scope: dict | None, owner: _owners.Owner | None,
               edit: ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]],
               read_thread: Callable[[], list[dict]], *, place: dict | None = None,
-              post_title: str | None = None) -> dict:
+              post_title: str | None = None, turn: _place_turn.PlaceTurn | None = None) -> dict:
     message = payload['message']
     product = _product.product_context(project)
     if product is not None:
         payload['product'] = product
     who = agent_name(rec)
     persona = f'You are {who}. Your character:\n{rec["body"].strip()}\n\n{_PERSONA_TAIL}'
-    engine, effort = _campaign_engine.apply(camp, project, rec, _story._resolve_engine(project, rec))
+    turn = turn or _place_turn.PlaceTurn()
+    engine, effort = turn.engine(camp, project, rec, _story._resolve_engine(project, rec))
     user_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'user', 'text': message, 'at': now_iso(), 'scope': scope}
     prompt = _INSTR_CHAT if camp is not None else _INSTR_DESK
     if place is not None:
@@ -273,14 +274,16 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         prompt += _PLACE_INSTRUCTION
         if post_title is not None:
             prompt += _text_edit.INSTRUCTION
+    prompt += turn.instruction
     dispatch_turn: dict = {'attempts': 0, 'dispatches': []}
     turn_context = (_dispatch.typed_turn(owner, project, who, user_turn) if owner
                     else nullcontext(dispatch_turn))
     where = 'the campaign thread' if place is None else 'the Desk conversation'
     try:
-        with turn_context as dispatch_turn:
-            text = _story._call_model(engine.provider, prompt=prompt + _product.PRODUCT_INSTRUCTION, system_prompt=persona, model=engine.model,
-                                      effort=effort, stdin_text=json.dumps(payload, ensure_ascii=False), project=project)
+        with turn_context as dispatch_turn, turn.call(payload, engine, project) as (more, extra):
+            text = _story._call_model(engine.provider, prompt=prompt + more + _product.PRODUCT_INSTRUCTION, system_prompt=persona,
+                                      model=engine.model, effort=effort, stdin_text=json.dumps(payload, ensure_ascii=False),
+                                      project=project, **extra)
     except Exception as e:  # A tool may already have dispatched before the model failed.
         _log(f'[desk] chat failed: {e}', flush=True)
         suffix = (f'Check {where} for dispatched sessions before retrying.' if dispatch_turn['attempts']
@@ -295,6 +298,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     proposed = _text_edit.validate(data, post_title) if place is not None else None
     if proposed is not None and proposed['field'] == 'text' and post_title is not None:
         reply = _text_edit.summary(post_title)
+    reply, page_fields = turn.finish(data, reply)
     suggested = None
     suggest_error = None
     saved_campaign = None
@@ -328,6 +332,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         append([agent_turn] if dispatch_turn.get('user_saved') else [user_turn, agent_turn])
     out: dict = {'agent': {'ref': ref, 'name': who}, 'provider': engine.provider, 'model': engine.model,
                  'turns': [_turn_out(user_turn), _turn_out(agent_turn)]}
+    out.update(page_fields)
     if proposed is not None:
         out['edit'] = proposed
     if dispatch_turn['dispatches']:

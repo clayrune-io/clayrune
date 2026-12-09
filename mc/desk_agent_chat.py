@@ -7,7 +7,7 @@ from functools import partial
 import re
 from typing import Callable, Iterator
 
-from mc import desk, desk_agent_thread_store as threads, desk_chat_reply as reply
+from mc import desk, desk_agent_places, desk_agent_thread_store as threads, desk_chat_reply as reply
 from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
@@ -127,8 +127,8 @@ def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
 
 def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> dict:
     message = reply.message_from(body)
-    if set(body) - {'message', 'place', 'scope', 'agent_ref'}:
-        raise PieceError('send only message, place, scope, and agent_ref', 400)
+    if set(body) - {'message', 'place', 'scope', 'agent_ref', 'context'}:
+        raise PieceError('send only message, place, scope, agent_ref, and context', 400)
     project = _project(project_id, load_project)
     with desk_turn_guard.project_turn(project_id):
         with desk._store_lock:
@@ -141,6 +141,7 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     project_id = project['id']
     history = _turns(store, project_id, ref)
     place, camp, piece = _context_place(store, project_id, body.get('place'))
+    turn = desk_agent_places.open_turn(store, project, ref, camp, body, place)
     scope = body.get('scope')
     if piece is not None and scope is None:
         scope = {'kind': 'card', 'id': piece['id'], 'label': reply._clip(piece.get('title'), reply.MAX_SCOPE_LABEL)}
@@ -166,4 +167,4 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     post_title = reply._clip(piece.get('title'), desk_pieces.MAX_TITLE) if piece and piece.get('kind') == 'post' else None
     return reply.run_reply(ref, rec, project, camp, payload, scope, owner,
                            _edit(project_id, ref, place['campaign_id']),
-                           partial(_read_thread, project_id, ref), place=place, post_title=post_title)
+                           partial(_read_thread, project_id, ref), place=place, post_title=post_title, turn=turn)

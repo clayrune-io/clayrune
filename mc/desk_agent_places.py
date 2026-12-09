@@ -1,0 +1,25 @@
+"""The screens that give the one Desk conversation more to work with.
+
+One module per screen; this file only lists them. A handler has `claims(raw_place)`
+and `open(...) -> PlaceTurn`, and may add its own keys to the validated `place`
+that is saved with the turns."""
+from __future__ import annotations
+
+from mc.desk_pieces import PieceError
+from mc.desk_place_turn import PlaceTurn
+
+HANDLERS: tuple = ()
+
+
+def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, body: dict,
+              place: dict) -> PlaceTurn | None:
+    """The screen's extension of this turn, or None for an ordinary one. Raises
+    PieceError before the model is called when what the page sent is not usable."""
+    raw = body.get('place')
+    context = body.get('context')
+    for handler in HANDLERS:
+        if handler.claims(raw):
+            return handler.open_turn(store, project, agent_ref, camp, raw, context, body.get('message'), place)
+    if context is not None:
+        raise PieceError('this screen sends no context with a message', 400)
+    return None
