@@ -251,8 +251,10 @@
 
   function render(el, params) {
     const state = stateFor(params);
+    let paints = 0;
     function repaint() {
       if (!el.isConnected || (el.firstElementChild && !el.firstElementChild.matches('.desk-v1-calendar-home'))) return;
+      paints += 1;
       window.DeskV1CalendarDetail.close();
       actions.close();
       const days = dates.rangeDays(state, 0);
@@ -294,7 +296,12 @@
       bind(el, state, repaint);
       firstRun.bind(el, next, state);
       window.DeskV1AutopilotMarks.bindBanner(el, repaint);
-      window.DeskV1AutopilotMarks.load(repaint);
+      // An answer that arrives while a post's sheet is open waits for it: a repaint closes the sheet.
+      window.DeskV1AutopilotMarks.load(() => {
+        const seen = paints;
+        if (window.DeskV1CalendarDetail.isOpen()) window.DeskV1CalendarDetail.whenClosed(() => { if (paints === seen) repaint(); });
+        else repaint();
+      });
     }
     repaint();
   }

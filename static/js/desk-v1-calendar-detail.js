@@ -2,7 +2,12 @@
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
   let mounted = null;
-  function close() { if (mounted) { const { el, trigger } = mounted; mounted = null; el.remove(); if (trigger.isConnected) trigger.focus({ preventScroll: true }); } }
+  // Work that waits for this sheet to be put away (a repaint a background read asked for).
+  const waiting = [];
+  function close() {
+    if (mounted) { const { el, trigger } = mounted; mounted = null; el.remove(); if (trigger.isConnected) trigger.focus({ preventScroll: true }); }
+    waiting.splice(0).forEach((fn) => fn());
+  }
   // `proposed`: a time a drop asked for that has passed, filled in to be changed.
   function open(trigger, fam, version, repaint, proposed) {
     close(); window.DeskV1CalendarPreview.hide();
@@ -73,5 +78,5 @@
   }
   document.addEventListener('pointerdown', (e) => { if (mounted && !mounted.el.contains(e.target) && !mounted.trigger.contains(e.target)) close(); }, true);
   document.addEventListener('keydown', (e) => { if (mounted && e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } }, true);
-  window.DeskV1CalendarDetail = { open, close };
+  window.DeskV1CalendarDetail = { open, close, isOpen: () => !!mounted, whenClosed: (fn) => waiting.push(fn) };
 })();
