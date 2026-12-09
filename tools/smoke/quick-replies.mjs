@@ -312,6 +312,8 @@ try {
       const dialog = page.locator('#quick-replies-overlay');
       await dialog.waitFor();
       await dialog.locator('#qr-project-list').fill('Run the smokes\n\nCommit it');
+      // Settings inputs are right-aligned; a list of replies must start where the text starts.
+      assert.equal(await dialog.locator('#qr-project-list').evaluate(el => getComputedStyle(el).textAlign), 'start');
       await dialog.locator('.qr-global', { hasText: 'Continue' }).locator('input').uncheck();
       await page.screenshot({ path: resolve(shots, `${name}-project-dialog.png`) });
       await dialog.locator('.btn-add').click();
@@ -358,6 +360,7 @@ try {
       await field.waitFor();
       assert.equal(await field.inputValue(), api.global.join('\n'));
       await field.fill('Ship it\nContinue');
+      assert.equal(await field.evaluate(el => getComputedStyle(el).textAlign), 'start');
       await field.scrollIntoViewIfNeeded();
       await page.screenshot({ path: resolve(shots, `${name}-settings.png`) });
       await page.locator('.floor-preferences-footer .btn-add').click();
