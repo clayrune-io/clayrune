@@ -15,7 +15,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from werkzeug.serving import make_server
 from mc import claude_cli_min_version, desk, desk_dispatch, desk_research as research, desk_story
 from mc.blueprints import agent_routes, desk_agent_chat_routes, desk_routes
@@ -75,10 +75,14 @@ with tempfile.TemporaryDirectory(prefix='desk-handoff-') as directory:
 
     research.subprocess.Popen = Cli
 
+    @app.get('/__launched')
+    def launched_children():
+        return jsonify({'launched': [f'child-{n}' for n in range(1, len(launched) + 1)]})
+
     @app.post('/__finish')
     def finish():
-        """The newest child reports back, through the sink it was launched with."""
-        child = f'child-{len(launched)}'
+        """The named child (default: the newest) reports back, through the sink it was launched with."""
+        child = (request.get_json(silent=True) or {}).get('child') or f'child-{len(launched)}'
         with desk._store_lock:
             sessions = desk._read_store()['agent_threads']['clayrune']['global:dave']['dispatch_sessions']
         desk_dispatch.deliver({'parent_session_id': sessions[child]['sink'], 'project_id': 'clayrune',

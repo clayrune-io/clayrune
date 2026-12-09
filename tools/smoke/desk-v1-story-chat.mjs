@@ -153,6 +153,8 @@ async function newVideo(page) {
   await page.waitForSelector('[data-sb-story]:not([disabled])');
 }
 
+const handedChildren = []; // the children each viewport's own step 8 launched
+
 async function run(browser, viewport, real) {
   const phone = viewport.width === 390;
   const { context, page, srv } = await boot(browser, viewport);
@@ -300,13 +302,20 @@ async function run(browser, viewport, real) {
 
     // 8. Work handed to another agent, by the real routes: this storyboard has no campaign.
     srv.real = real;
+    const launchedNow = async () => (await (await fetch(`${real}/__launched`)).json()).launched;
+    const already = await launchedNow();
     const handed = await send('build me a page for it');
     assert.equal(handed.place.surface, 'storyboard');
     assert.equal(handed.place.campaign_id, null);
-    const cards = win.locator('[data-dispatch-card]');
-    await cards.first().waitFor();
-    const { child } = await (await fetch(`${real}/__finish`, { method: 'POST' })).json();
-    // This viewport's own child reported back: the result is inside that child's card, not an earlier child's.
+    // This turn's own launch: one more child than before, and not one an earlier viewport made.
+    const child = `child-${already.length + 1}`;
+    await win.locator(`[data-dispatch-card="${child}"]`).waitFor({ timeout: 9000 });
+    const after = await launchedNow();
+    assert.equal(after.length, already.length + 1, 'this turn launched exactly one more child');
+    assert.ok(!handedChildren.includes(child), `${child} was already made by an earlier viewport`);
+    handedChildren.push(child);
+    await fetch(`${real}/__finish`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ child }) });
+    // This turn's own child reported back: the result is inside that child's card, not an earlier child's.
     await win.locator(`[data-dispatch-card="${child}"]`, { hasText: 'The page is built.' }).waitFor({ timeout: 9000 });
     srv.real = null;
 
