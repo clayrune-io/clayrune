@@ -125,3 +125,25 @@ def test_a_reply_send_with_extra_directives_is_refused_not_answered_as_a_repeat(
     again = ask(style='shorter', selection='another passage')
     assert again.status_code == 400 and 'repeat' not in again.get_json()
     assert len(launched) == 1
+
+
+def test_a_refused_repeat_leaves_the_other_versions_alone(sendable):
+    """Fenn 3, finding 2: the live reservation is checked before the piece is touched,
+    so a repeat that starts no work cannot withdraw a sibling version's approval."""
+    from mc import desk_accounts as _accounts, desk_revise_turn
+    from mc import desk
+    client, launched, turn, ask, piece, version = sendable
+    _accounts.create_account('x', '@second', account_id='ch-in')
+    _pieces.add_version(piece['id'], 'ch-in', body='A second voice.')
+    sibling = next(v for v in _pieces.get_stored_piece(piece['id'])['versions'] if v['account_id'] == 'ch-in')['id']
+    with desk._store_lock:   # an approved version on another account, as the approval left it
+        store = desk._read_store()
+        v = next(v for v in store['pieces'][piece['id']]['versions'] if v['id'] == sibling)
+        v.update(state='approved', approved={'at': '2026-12-08T10:00:00+00:00'}, slot_id='slot-1')
+        desk._write_store(store)
+    stored = lambda: next(v for v in _pieces.get_stored_piece(piece['id'])['versions'] if v['id'] == sibling)  # noqa: E731
+    assert stored()['state'] == 'approved' and stored()['approved'] and stored()['slot_id'] == 'slot-1'
+    ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
+    desk_revise_turn.reserve(ref, version, NOTE)           # a send is already live
+    assert ask().status_code == 409 and launched == []
+    assert stored()['state'] == 'approved' and stored()['approved'] and stored()['slot_id'] == 'slot-1'

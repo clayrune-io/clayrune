@@ -885,10 +885,6 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
-    try:
-        _pieces.hold_for_revision(piece, ver)
-    except _pieces.PieceError as e:
-        return jsonify({'error': str(e)}), e.status
     pid = piece.get('project_id')
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
@@ -907,11 +903,22 @@ def revise_piece_version(piece_id, version_id):
         piece, ver, account=acc, style=None if style == 'custom' else style, claim=claim,
         selection=selection, note=note, voice=(acc or {}).get('voice') or None,
         project_name=project.get('name'))
-    try:
+    try:   # reserve first: a repeat that starts no work must not touch the piece
         if desk_turn:
             _revise_turn.reserve(desk_turn, version_id, note)
     except _pieces.PieceError as e:
         return jsonify({'error': str(e)}), e.status
+    try:
+        _pieces.hold_for_revision(piece, ver)
+    except Exception as e:
+        if desk_turn:
+            try:
+                _revise_turn.settle(desk_turn, version_id, note, None)
+            except Exception as settle_error:
+                _log(f'[desk] revise reservation was not released: {settle_error}')
+        if isinstance(e, _pieces.PieceError):
+            return jsonify({'error': str(e)}), e.status
+        raise
     try:
         session_id = dispatch_agent(
             pid, brief, '',
