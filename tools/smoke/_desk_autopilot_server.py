@@ -25,6 +25,7 @@ from mc.blueprints import desk_agent_chat_routes, desk_routes, local_auth
 logging.getLogger('werkzeug').setLevel(logging.ERROR)
 PASSCODE = 'smoke-pass'
 CID = 'camp-live'
+LEGACY = 'camp-legacy'
 PROJECTS = [dict(id='alpha', name='Alpha', status='active', domain='general', description='', summary='',
                  current_task='Idle', activity_log=[], backlog=[], project_path='/isolated', roster=[],
                  live_agent=None)]
@@ -87,6 +88,25 @@ with tempfile.TemporaryDirectory(prefix='autopilot-live-') as directory:
         pieces.add_version(pid, 'ch-x', body=body, version_id=pid + '-v')
         pieces.update_version(pid, pid + '-v', {'state': 'needs_review', 'scheduled_at': at(days)})
 
+    @app.post('/__seed_legacy')
+    def seed_legacy():
+        """A campaign started under the old flow: running, never approved by a person, its
+        30-day first term over for five days, the plan's own end still sixty days out."""
+        made_legacy = seeder.post('/api/desk/campaigns?shape=v1', json={
+            'id': LEGACY, 'state': 'draft', 'projectId': 'alpha', 'rules': {}, 'map': {'stop': 'what', 'done': []},
+            'how': {'budget': {'source': 'none'}},
+            'plan': {'brief': 'b', 'title': 'Legacy term', 'accounts': ['ch-x'], 'cadence': {'per_week': 2},
+                     'end': {'date': (datetime.now(timezone.utc) + timedelta(days=60)).date().isoformat(), 'post_cap': 10}}})
+        assert made_legacy.status_code == 201, made_legacy.get_json()
+        day = lambda days: (datetime.now(timezone.utc) + timedelta(days=days)).date().isoformat()
+        term = {'index': 1, 'starts': day(-35), 'ends': day(-5), 'post_cap': None}
+        with desk._store_lock:
+            store = desk._read_store()
+            legacy = store['campaigns'][LEGACY]
+            legacy.update(state='running', started_at=at(-35), term=term, terms=[dict(term)])
+            desk._write_store(store)
+        return jsonify({'id': LEGACY, 'term': term})
+
     @app.get('/')
     def index(): return send_file(ROOT / 'static/index.html')
 
@@ -115,5 +135,5 @@ with tempfile.TemporaryDirectory(prefix='autopilot-live-') as directory:
 
     server = make_server('127.0.0.1', 0, app, threaded=True)
     threading.Timer(900, server.shutdown).start()           # never outlive a lost smoke
-    print(json.dumps({'port': server.server_port, 'campaign': CID, 'passcode': PASSCODE}), flush=True)
+    print(json.dumps({'port': server.server_port, 'campaign': CID, 'legacy': LEGACY, 'passcode': PASSCODE}), flush=True)
     server.serve_forever()

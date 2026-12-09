@@ -32,6 +32,8 @@ const APPROVED = ['approved', 'scheduled'];
 const APPROVABLE = ['needs_review', 'held', 'failed'];
 const GRANT_STATES = ['drafting', 'needs_review'];
 const DAY = 86400000;
+// desk_engagement.X_READ_UNIT_COST
+const READ_COST = 0.005;
 const copy = (value) => JSON.parse(JSON.stringify(value));
 
 export const version = (id, channelId, state, publishAt, extra = {}) => ({
@@ -125,7 +127,8 @@ export function server(mutate) {
   // fault: name -> 'lose' (commit, then drop the reply) | 'down' (never commits).
   // hold: name -> a promise the reply waits for.
   // drift: seconds the server's clock moves on each review read.
-  const srv = { workspace, camp, log, ledger: [], fault: {}, hold: {}, agentCaller: false, drift: 0, reads: 0 };
+  // prior: what each campaign already spent before this run (desk_spend_guard budget `spent` + `reads`).
+  const srv = { workspace, camp, log, ledger: [], prior: {}, fault: {}, hold: {}, agentCaller: false, drift: 0, reads: 0 };
   const clock = () => new Date(NOW).getTime() + srv.reads * srv.drift * 1000;
   const accounts = () => Object.fromEntries(workspace.accounts.map((a) => [a.id, a]));
   const campaignOf = (id) => workspace.campaigns.find((c) => c.id === id);
@@ -145,6 +148,8 @@ export function server(mutate) {
     const spent = {};
     const list = [];
     for (const piece of workspace.pieces) {
+      // mc/desk_autopilot_preview.py _rows: an archived piece is not read.
+      if (piece.archivedAt) continue;
       for (const v of piece.versions) {
         if (![...WAITING, ...APPROVED, 'unknown_outcome'].includes(v.state)) continue;
         if (trial && piece.campaignId !== trial.id) continue;
@@ -196,10 +201,15 @@ export function server(mutate) {
         const budget = target?.how?.budget || {};
         const unset = (budget.source || 'none') === 'none';
         if (target && !(byHand && unset)) {
-          const left = Number(budget.amount || 0) - (spent[target.id] || 0);
+          // desk_spend_guard.campaign_budget: what the campaign already spent comes off first.
+          const left = Number(budget.amount || 0) - (srv.prior[target.id] || 0) - (spent[target.id] || 0);
           if (unset) no(`the campaign "${target.plan.title}" has no budget, so it cannot make paid calls (posting to x costs $${cost.toFixed(3)}): set a budget in its brief`, 'campaign_budget');
           else if (cost > left + 1e-9) no(`posting to x costs $${cost.toFixed(3)} but the campaign "${target.plan.title}" has $${left.toFixed(3)} left of its $${Number(budget.amount || 0).toFixed(2)} budget: raise it in the campaign's brief`, 'campaign_budget');
-          else spent[target.id] = (spent[target.id] || 0) + cost;
+          else {
+            spent[target.id] = (spent[target.id] || 0) + cost;
+            // _account_send: the tick verifies a sent X post with a paid read when the budget has room for it.
+            if (READ_COST <= left - cost + 1e-9) spent[target.id] += READ_COST;
+          }
         }
         if (reason) status = 'waiting_for_you';
       }
@@ -228,7 +238,9 @@ export function server(mutate) {
     for (const target of workspace.campaigns) {
       const view = v1(target).autopilot;
       if (view.enabled) {
-        view.weekly_count = srv.ledger.filter((r) => r.campaign_id === target.id).length;
+        // desk_autopilot.weekly_count: sends in the last seven days only.
+        view.weekly_count = srv.ledger.filter((r) => r.campaign_id === target.id
+          && new Date(r.published_at).getTime() > clock() - 7 * DAY).length;
         view.per_week = target.plan.cadence?.per_week ?? null;
       }
       campaigns[target.id] = view;
@@ -250,7 +262,7 @@ export function server(mutate) {
     const trial = copy(target);
     trial.plan = { ...trial.plan, accounts: body.accounts, cadence: { ...trial.plan.cadence, per_week: body.per_week },
       end: { date: body.end_date, post_cap: body.post_cap } };
-    const waiting = workspace.pieces.filter((p) => p.campaignId === target.id)
+    const waiting = workspace.pieces.filter((p) => p.campaignId === target.id && !p.archivedAt)
       .flatMap((p) => p.versions.filter((v) => WAITING.includes(v.state)).map((v) => v.id));
     const destinations = Object.fromEntries(body.accounts.map((id) => [id, where(known[id])]));
     trial.approved = { by: 'human', at: ACTIVATED, bounds: boundsOf(trial),
