@@ -171,7 +171,7 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
         }
     payload['place'] = place
     if turn is not None:
-        owner = turn.dispatch_owner(owner)
+        owner = turn.dispatch_owner(owner, desk_dispatch_owner.Owner('agent', ref, project_id, place))
     post_title = reply._clip(piece.get('title'), desk_pieces.MAX_TITLE) if piece and piece.get('kind') == 'post' else None
     return reply.run_reply(ref, rec, project, camp, payload, scope, owner,
                            partial(_edit, project_id, ref, place),

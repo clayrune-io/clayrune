@@ -28,11 +28,13 @@
     return extra.length > 0;
   }
 
-  // Only a campaign's message can hand work on, so only it is watched while out.
-  const out = (st) => !!(st.sending && st.pending?.place?.campaign_id);
+  // Which messages can hand work on: a campaign's, a storyboard's or an article's.
+  const canHandOn = (p) => !!(p && !p.revise && (p.campaign_id || p.board || p.article));
+  const out = (st) => !!(st.sending && canHandOn(st.pending?.place));
 
   // A turn can fail after it handed work on. Never throws.
-  async function recover(st) {
+  async function recover(st, place) {
+    if (!canHandOn(place)) return;
     try { await collect(st); } catch (error) { st.notice += ` Saved handoffs could not be read: ${error.message}`; }
   }
 

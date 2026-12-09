@@ -31,9 +31,9 @@ class PlaceTurn:
         kept = {k: v for k, v in data.items() if k not in OPERATIONS or k in self.operations}
         return kept, (f'Not done from this screen: {", ".join(extra)}.' if extra else '')
 
-    def dispatch_owner(self, owner):
+    def dispatch_owner(self, owner, standalone):
         """Who may hand work on from this turn: `owner` is what an ordinary turn
-        gets (None: nobody)."""
+        gets (None: nobody), `standalone` the owner for work with no campaign."""
         return owner
 
     def engine(self, camp, project, rec, default_engine):

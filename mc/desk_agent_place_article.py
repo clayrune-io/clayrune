@@ -38,6 +38,14 @@ def stored_campaign(store: dict, art: dict, project_id: str) -> dict | None:
     return camp
 
 
+def check_handoff(store: dict, place: dict, project_id: str) -> None:
+    """At the moment work is handed on: the article is still this project's."""
+    art = _arts._articles(store).get(place['article'])
+    if not isinstance(art, dict) or art.get('project_id') != project_id:
+        raise PieceError('that article is not on this project', 404)
+    stored_campaign(store, art, project_id)
+
+
 def find_proposal(store: dict, article_id: str, turn_id: str) -> dict | None:
     """The reply of a Desk conversation that proposes text for this article, within
     the caller's Desk lock. Its project must still own the article."""
@@ -84,15 +92,21 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     place['tab'] = tab['id']
     shown = {'topic': art['topic'], 'tab': {'id': tab['id'], 'label': tab['label'], 'body': body},
              'latest_proposal': latest}
-    return ArticleTurn(article_id, shown, own if own is not None else camp, _studio_engine.pick_of(art))
+    return ArticleTurn(article_id, shown, own if own is not None else camp, _studio_engine.pick_of(art),
+                       art.get('project_id') == project['id'])
 
 
 class ArticleTurn(_place_turn.PlaceTurn):
     instruction = _INSTRUCTION
     operations = ('proposal',)
 
-    def __init__(self, article_id: str, shown: dict, camp: dict | None, pick):
+    def __init__(self, article_id: str, shown: dict, camp: dict | None, pick, project_backed: bool):
         self.article_id, self.shown, self.camp, self.pick = article_id, shown, camp, pick
+        self.project_backed = project_backed
+
+    def dispatch_owner(self, owner, standalone):
+        # An article hands on by itself only when it is stored under this project.
+        return owner or (standalone if self.project_backed else None)
 
     def engine(self, camp, project, rec, default_engine):
         # The article's campaign decides the model, else the article's own pick.

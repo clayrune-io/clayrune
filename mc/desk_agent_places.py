@@ -24,3 +24,13 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, bod
     if context is not None:
         raise PieceError('this screen sends no context with a message', 400)
     return None
+
+
+def check_handoff(store: dict, place: dict, project_id: str) -> None:
+    """A hand-off with no campaign is checked by its screen again when the tool runs.
+    Raises PieceError."""
+    for handler in HANDLERS:
+        if handler.claims(place) and hasattr(handler, 'check_handoff'):
+            handler.check_handoff(store, place, project_id)
+            return
+    raise PieceError('this screen cannot hand work on without a campaign', 409)

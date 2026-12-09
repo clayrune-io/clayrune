@@ -5,7 +5,8 @@
  * Desk agent window is where a person asks, and a scene change is applied to the page.
  * A fake server stands in for /api/desk/* (the server half is pinned by
  * tests/test_desk_agent_place_story.py); what is under test is what the browser sends
- * and what it applies.
+ * and what it applies. Step 8 alone sends the chat to the real routes
+ * (_desk_agent_handoff_server.py; set MC_PYTHON if `python` lacks Flask).
  *
  *   1. No panel   -> no thread or message box beside the storyboard; the Model row stays.
  *   2. Question   -> POSTs {place: storyboard + board + scene, context}; changes nothing.
@@ -14,13 +15,15 @@
  *   5. Board      -> with no scene selected a whole-board change is applied; Undo restores it.
  *   6. Moved      -> a change for a scene removed while the agent worked is not applied, and says so.
  *   7. Failed     -> the text is back in the box and nothing changed.
- *   8. Handoff    -> a dispatched child shows as a card and its result arrives by itself.
+ *   8. Handoff    -> a storyboard with no campaign hands work on for real; the card shows
+ *                    and the child's result arrives by itself.
  *   9. Sample     -> the demo storyboard works with no agent and no chat of its own.
  *  10. Shots      -> 1440 and 390 with the window open, into SMOKE_SCREENSHOT_DIR or docs/desk_v1/screens/.
  *
  * RUN   cd tools/smoke && node desk-v1-story-chat.mjs
  */
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -70,6 +73,10 @@ async function boot(browser, viewport, live = true) {
     if (path === '/api/desk/materials') return json({ library: { video: [], image: [] }, articles: [], online: { video: [], image: [] }, recent: [] });
     if (path === '/api/desk/studio/storyboards') return json({ storyboards: [] });
     if (path.startsWith('/api/desk/storyboard/chat')) { srv.oldChat.push(path); return json({ error: 'gone' }, 410); }
+    if (srv.real && (path === chatPath || path === `${chatPath}/read`)) {
+      if (path === chatPath) srv.posts.push(request.postDataJSON());
+      return route.fulfill({ response: await route.fetch({ url: srv.real + path }) });
+    }
     if (path === `${chatPath}/read`) {
       const extra = srv.later.splice(0);
       srv.thread.push(...extra);
@@ -83,10 +90,8 @@ async function boot(browser, viewport, live = true) {
       if (r.status) return json({ error: r.error }, r.status);
       const mk = (role, text) => ({ id: `tn-${++srv.n}`, role, text, agent: role === 'agent' ? 'Dave' : null, place: body.place });
       const turns = [mk('user', body.message), mk('agent', r.reply)];
-      const cards = r.card ? [{ id: `card-${++srv.n}`, role: 'dispatch', agent: 'Dave', text: 'Build the HTML page', dispatch: r.card }] : [];
-      srv.thread.push(turns[0], ...cards, turns[1]);
-      return json({ agent: { ref: 'global:dave', name: 'Dave' }, turns,
-        ...(cards.length ? { thread: srv.thread } : {}), ...(r.change ? { change: r.change } : {}) });
+      srv.thread.push(...turns);
+      return json({ agent: { ref: 'global:dave', name: 'Dave' }, turns, ...(r.change ? { change: r.change } : {}) });
     }
     if (path === '/api/desk/storyboard/generate') {
       return json({ agent: null, provider: 'claude', model: 'sonnet', mode: 'board',
@@ -115,6 +120,25 @@ async function boot(browser, viewport, live = true) {
   return { context, page, srv };
 }
 
+const register = (pid, name, command) => fetch('http://localhost:5199/api/processes/register', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ pid, name, command, project_id: 'mission_control' }),
+}).catch(() => {}); // no Clayrune server on this machine: nothing to register with
+
+async function handoffServer() {
+  const script = resolve(root, 'tools/smoke/_desk_agent_handoff_server.py');
+  const child = spawn(process.env.MC_PYTHON || 'python', [script], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', (data) => { stderr += data; });
+  await register(child.pid, 'Storyboard hand-off smoke server', 'python tools/smoke/_desk_agent_handoff_server.py');
+  const port = await new Promise((done, fail) => {
+    child.stdout.once('data', (data) => done(JSON.parse(String(data).split('\n')[0]).port));
+    child.once('exit', (code) => fail(new Error(`hand-off server exited ${code}: ${stderr}`)));
+  });
+  const origin = `http://127.0.0.1:${port}`;
+  return { origin, stop: () => fetch(`${origin}/__shutdown`, { method: 'POST' }).catch(() => child.kill()) };
+}
+
 const labels = (page) => page.$$eval(`[data-storyboard] ${SCENE}`, (els) => els.map((e) => e.dataset.sceneLabel));
 const select = (page, label) => page.locator(`${SCENE}[data-scene-label="${label}"] [data-scene-title]`).click();
 
@@ -124,7 +148,7 @@ async function newVideo(page) {
   await page.waitForSelector('[data-sb-story]:not([disabled])');
 }
 
-async function run(browser, viewport) {
+async function run(browser, viewport, real) {
   const phone = viewport.width === 390;
   const { context, page, srv } = await boot(browser, viewport);
   try {
@@ -269,13 +293,17 @@ async function run(browser, viewport) {
     assert.deepEqual(srv.posts.at(-1).context.scenes, first.context.scenes);
     assert.deepEqual(await labels(page), ['The click, short', 'Done']);
 
-    // 8. Work handed to another agent.
-    const card = { session_id: 'child-1', project_id: 'clayrune', agent: 'global:dave', status: 'dispatched', model: 'claude-haiku-5-5', effort: 'high' };
-    srv.reply = () => ({ reply: 'I handed the page to a builder.', card });
-    await send('build me a page for it');
-    await win.locator('[data-dispatch-card="child-1"]').waitFor();
-    srv.later.push({ id: 'result-1', role: 'dispatch_result', agent: 'Dave', text: 'The page is built.', dispatch: { ...card, status: 'completed' } });
-    await win.locator('.desk-v1-agent-window-thread', { hasText: 'The page is built.' }).waitFor({ timeout: 9000 });
+    // 8. Work handed to another agent, by the real routes: this storyboard has no campaign.
+    srv.real = real;
+    const handed = await send('build me a page for it');
+    assert.equal(handed.place.surface, 'storyboard');
+    assert.equal(handed.place.campaign_id, null);
+    const cards = win.locator('[data-dispatch-card]');
+    await cards.first().waitFor();
+    const { child } = await (await fetch(`${real}/__finish`, { method: 'POST' })).json();
+    await win.locator(`[data-dispatch-card="${child}"]`).first().waitFor();
+    await win.locator('.desk-v1-agent-window-thread', { hasText: 'The page is built.' }).last().waitFor({ timeout: 9000 });
+    srv.real = null;
 
     assert.deepEqual(srv.oldChat, [], 'the old storyboard thread is not read');
     assert.deepEqual(srv.errors, []);
@@ -300,12 +328,14 @@ async function sample(browser) {
   }
 }
 
+const handoff = await handoffServer();
 const browser = await chromium.launch();
 try {
-  await run(browser, { width: 1440, height: 950 });
-  await run(browser, { width: 390, height: 844 });
+  await run(browser, { width: 1440, height: 950 }, handoff.origin);
+  await run(browser, { width: 390, height: 844 }, handoff.origin);
   await sample(browser);
   console.log('PASS: desk-v1-story-chat');
 } finally {
   await browser.close();
+  await handoff.stop();
 }

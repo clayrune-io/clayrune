@@ -55,7 +55,9 @@ class Owner:
     @property
     def origin_label(self) -> str:
         if self.kind == 'agent' and self.place:
-            return f'Desk campaign {self.place["campaign_id"]} (Desk conversation)'
+            where = (f'campaign {self.place["campaign_id"]}' if self.place.get('campaign_id')
+                     else self.place.get('surface'))
+            return f'Desk {where} (Desk conversation)'
         return f'Desk {self.kind} {self.ref}'
 
     @property
@@ -104,7 +106,10 @@ def from_sink(sink: str) -> Owner | None:
             return None
         if (isinstance(project_id, str) and project_id and isinstance(agent_ref, str)
                 and agent_ref.startswith(('global:', 'project:')) and isinstance(place, dict)
-                and isinstance(place.get('surface'), str) and isinstance(place.get('campaign_id'), str)):
+                and isinstance(place.get('surface'), str)
+                # Only a storyboard or an article hands work on without a campaign.
+                and (isinstance(place.get('campaign_id'), str)
+                     or (place.get('campaign_id') is None and (place.get('board') or place.get('article'))))):
             return Owner('agent', agent_ref, project_id, place)
     return None
 
@@ -132,7 +137,8 @@ def request_names(owner: Owner, req) -> bool:
         campaign_id = place.get('campaign_id')
         return (place.get('piece_id') == owner.place.get('piece_id')
                 and (campaign_id == owner.place.get('campaign_id')
-                     if campaign_id is not None else bool(place.get('piece_id'))))
+                     if campaign_id is not None
+                     else bool(place.get('piece_id')) or owner.place.get('campaign_id') is None))
     body = req.get_json(silent=True)
     named = body.get('owner') if isinstance(body, dict) else None
     return (isinstance(named, dict) and isinstance(named.get('kind'), str) and isinstance(named.get('id'), str)

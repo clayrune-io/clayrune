@@ -44,7 +44,7 @@ class ReviewTurn(_place_turn.PlaceTurn):
     def __init__(self, shown: dict, version_id: str):
         self.shown, self.version_id = shown, version_id
 
-    def dispatch_owner(self, owner):
+    def dispatch_owner(self, owner, standalone):
         # Only the person's click on "Send to the writer" sends anything to a writer.
         return None
 

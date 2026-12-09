@@ -378,7 +378,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
         st.retry = refused || !prepared ? null : { place, screen, known: retry?.known || known };
-        if (!refused && place.campaign_id) await window.DeskV1AgentDispatch.recover(st);
+        if (!refused) await window.DeskV1AgentDispatch.recover(st, place);
       } finally {
         release?.();
         st.sending = false;

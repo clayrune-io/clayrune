@@ -48,6 +48,15 @@ def _check_parent(store: dict, board: dict | None, project_id: str) -> None:
         raise PieceError('that storyboard is not on this project', 404)
 
 
+def check_handoff(store: dict, place: dict, project_id: str) -> None:
+    """At the moment work is handed on: the board is still this project's."""
+    kind, oid = place['board']['kind'], place['board']['id']
+    _sb._check_owner(store, kind, oid)
+    if kind == 'piece' and ((store.get('pieces') or {}).get(oid) or {}).get('project_id') != project_id:
+        raise PieceError('that storyboard is not on this project', 404)
+    _check_parent(store, _sb._boards(store).get(f'{kind}:{oid}'), project_id)
+
+
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw_place: dict, context,
               message, place: dict) -> 'StoryboardTurn':
     kind, oid, key = _chat._owner(raw_place.get('board'))
@@ -84,6 +93,10 @@ class StoryboardTurn(PlaceTurn):
         self.story, self.scenes, self.raw_scenes = story, scenes, raw_scenes
         self.saved, self.focus, self.pick, self.message = saved, focus, pick, message
         self.cut: set = set()
+
+    def dispatch_owner(self, owner, standalone):
+        # The draft is open under this project, so work for it goes to its hires.
+        return owner or standalone
 
     def engine(self, camp, project, rec, default_engine):
         return _studio_engine.apply(camp, self.pick, project, rec, default_engine)
