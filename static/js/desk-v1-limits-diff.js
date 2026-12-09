@@ -82,6 +82,9 @@
       onConfirm: go,
       onDecline: back,
     });
+    // Saving a raise takes a person's click or tap (desk-v1-pointer-only.js).
+    const accept = [...document.querySelectorAll('[data-confirm-accept]')].pop();
+    window.DeskV1PointerOnly.bind(accept, accept.onclick);
     return undefined;
   }
 

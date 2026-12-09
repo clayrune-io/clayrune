@@ -187,16 +187,9 @@
       <div class="dc-ap-actions"><button type="button" class="btn-secondary" data-ap-turn-off ${form.busy ? 'disabled' : ''}>Turn off</button></div>`;
   }
 
-  // Activate and Confirm answer to a pointer only. A keyboard "click" has no
-  // click count; the keys are also stopped so nothing else picks them up.
-  function pointerOnly(button, act) {
-    const stop = (event) => {
-      if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); }
-    };
-    button.addEventListener('keydown', stop);
-    button.addEventListener('keyup', stop);
-    button.onclick = (event) => { if (event.detail) act(); };
-  }
+  // Activate, Confirm, the waiting box and the raise confirmation take a person's
+  // click or tap and nothing else (desk-v1-pointer-only.js).
+  const pointerOnly = (control, act) => window.DeskV1PointerOnly.bind(control, act);
 
   function adopt(camp, server) {
     ['state', 'plan', 'approval', 'approvals', 'autopilot', 'log'].forEach((key) => {
@@ -362,13 +355,13 @@
       paint();
     };
     const include = host.querySelector('[data-ap-include]');
-    if (include) include.onchange = async () => {
+    if (include) pointerOnly(include, async () => {
       form.include = include.checked;
       const waiting = readPreview(camp, form);
       paint();
       await waiting;
       paint();
-    };
+    });
     const back = host.querySelector('[data-ap-back]');
     if (back) back.onclick = () => { form.preview = null; form.include = false; form.error = ''; paint(); };
     const go = host.querySelector('[data-ap-activate]');
@@ -378,7 +371,11 @@
     const keep = host.querySelector('[data-ap-raise-keep]');
     if (keep) keep.onclick = () => { forms.delete(camp.id); paint(); };
     const raise = host.querySelector('[data-ap-raise-save]');
-    if (raise) raise.onclick = () => save(camp, form, form.raise.plan, paint);
+    if (raise) pointerOnly(raise, () => {
+      if (!form.raise) return;
+      raise.disabled = true;
+      save(camp, form, form.raise.plan, paint);
+    });
     const review = host.querySelector('[data-ap-review]');
     if (review) review.onclick = () => window.deskV1JumpTo('home', { filter: 'review' });
     const brief = host.querySelector('[data-ap-brief]');
