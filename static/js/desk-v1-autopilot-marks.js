@@ -51,7 +51,7 @@
       families.map((f) => [f.id, f.campaignId, f.archivedAt, f.body, (f.assets || []).map((a) => a.id),
         (f.versions || []).map((v) => [v.id, v.state, v.publishAt, v.body, v.channelId, !!v.approved,
           v.signInKey, v.mediaKey, v.approvalDigest])]),
-      (channels || []).map((c) => [c.id, c.connected, c.capability, c.identity, c.publish]),
+      (channels || []).map((c) => [c.id, c.connected, c.capability, c.identity, c.publish, c.post_permission]),
     ]);
   }
 
