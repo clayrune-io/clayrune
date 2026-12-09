@@ -138,7 +138,7 @@
     if (route === 'calendar') {
       if (_held('home', {}, () => deskV1Nav(route, params))) return;
       const home = _stack.findLast((entry) => entry.route === 'home');
-      if (home && params.campaignId) window.deskV1OnlyCampaignOnCalendar(home.params, params.campaignId);
+      if (home && params.campaignId) window.deskV1OnlyCampaignOnCalendar(home.params, params.campaignId, params.filter);
       deskV1JumpTo('home');
       return;
     }

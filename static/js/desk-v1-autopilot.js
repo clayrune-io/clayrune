@@ -555,7 +555,8 @@
 
   function bindReadout(host, camp) {
     const review = host.querySelector('[data-ap-review]');
-    if (review) review.onclick = () => window.deskV1JumpTo('home', { filter: 'review' });
+    // Home keeps its filter in its own state, not in the route's params.
+    if (review) review.onclick = () => window.deskV1Nav('calendar', { campaignId: camp.id, filter: 'review' });
     const retry = host.querySelector('[data-ap-retry]');
     if (retry) retry.onclick = () => { retry.disabled = true; marks().refresh(); };
   }

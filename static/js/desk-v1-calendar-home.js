@@ -241,11 +241,11 @@
     };
   }
 
-  function onlyCampaign(params, campaignId) {
+  function onlyCampaign(params, campaignId, filter = 'all') {
     const state = stateFor(params);
     state.previousCampaignTicks ??= new Set(state.excludedCampaigns);
     state.excludedCampaigns = new Set(['', ...store().campaigns.map((item) => item.id)].filter((id) => id !== campaignId));
-    state.filter = 'all';
+    state.filter = filter;
     state.filtersOpen = true;
   }
 
