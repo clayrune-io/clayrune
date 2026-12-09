@@ -2168,7 +2168,28 @@ agent's face, name, or reply in the bar, to raise the conversation into a window
 While the window is open, you type in the window and the bar hides its box and
 **Send**. Closing the window brings them back with what you had typed. A sent
 message shows in the conversation, marked **Sending…**, until the reply
-arrives. **Now on** dividers show where each message was sent.
+arrives. **Now on** dividers show where each message was sent, and the last one
+names the screen your next message will be about.
+
+This is the only agent you type to in the Desk. The conversation stays with you
+as you move between the calendar, a post, its storyboard, a campaign, an article
+and a review.
+
+- **Storyboard:** ask why a scene works, brainstorm, or ask for a change. A
+  question changes nothing. A change is applied to the scenes, the reply says
+  what happened, and **Undo** takes it back. Select a scene to set **About** to
+  that scene; **Clear message context** returns to the whole video.
+- **Article:** the message includes the text of the tab you are on, including
+  unsaved edits. A rewrite appears as proposed text under the reply. **Accept
+  proposal** puts it in the draft and saves it; **Undo** in the Desk header
+  restores the earlier text. Neither replaces text you have changed since.
+- **Review:** ask for a change, or choose **Request changes**. The agent writes
+  the instruction for the writer; **Send to the writer** sends it. You can also
+  ask it to write the text itself.
+- **Campaign:** the message is about that campaign.
+
+Chats held before this change on a storyboard, campaign or article stay saved
+and are not shown.
 
 Ask from a calendar post, Unscheduled card, campaign row or held notice to set
 **About** for your next message. Use **Clear message context** to go back to the
@@ -2217,14 +2238,14 @@ campaigns for that project. With no custom list, agents read `README.md` when
 available; removing every file disables starting excerpts, and **Use README
 default** restores it. Up to six `.md`, `.markdown`, `.txt` or `.rst` files are
 allowed, inside the project folder only; secret-shaped and gitignored paths are refused.
-The campaign conversation's muted **Reads:** line names files successfully
+The muted **Reads:** line under **How** on a campaign names files successfully
 loaded, and the control explains skipped files. Each call receives fresh
 excerpts (up to 8 KiB per file, 24 KiB total) plus the project description,
 including storyboard and article calls with a selected project.
 
 With **Settings → Providers → Advanced → Desk research** on (the default),
 supported Claude agents can also search/fetch web pages and read their project's
-folder. This covers campaign chat, storyboard generation/chat and article chat.
+folder. This covers the Desk agent conversation and storyboard generation.
 The **Reads:** line also shows the resolved Desk agent's research capabilities.
 Other providers remain toolless with an explicit notice, or show a refusal if
 their adapter cannot enforce even a toolless call. No provider is silently changed.
@@ -2239,7 +2260,7 @@ calls can take up to eight minutes; the chat's pending state stays visible.
 
 With **Settings → Providers → Advanced → Desk agent dispatch** on (the default),
 a supported Claude planner can start agents already hired on the project's
-Floor. Ask in campaign, storyboard, or article chat. Each message allows up to
+Floor. Ask the Desk agent. Each message allows up to
 two launch attempts. You can ask for a model or reasoning effort offered by
 the hired agent's provider. Research and dispatch have separate switches. If the
 provider cannot enforce the dispatch boundary, or dispatch is off, the planner
@@ -2330,8 +2351,8 @@ the same text, **20,000** character counter and **Make storyboard from story**
 button. **Close** or Escape returns to the card with the text intact. Drag the
 card's bottom edge to change its height; focus the edge and use Up/Down for
 keyboard resizing (Shift changes the height in larger steps). Preview stays
-below the story. On desktop the conversation fills the space beside both;
-long conversations scroll inside it. On phones these panels stack in one column.
+below the story. The agent choice and **Model** sit beside them on a computer
+and below them on a phone. To talk about the video, use the Desk agent.
 
 When a video piece has uploaded clips and its storyboard is empty, opening it
 imports those clips as scenes in asset order. This is saved once; deleting the
@@ -2348,7 +2369,7 @@ yet**. A render containing one is refused before engine pricing or submission;
 it is never sent to a paid generator. Mixed local/generated assembly is pending.
 
 The video storyboard has a horizontal **Timeline** spanning the full editor
-width below the story, preview and conversation, above the scene list, both
+width below the story and preview, above the scene list, both
 in a campaign and in standalone Studio. The ruler shows minutes and seconds;
 **Timeline · m:ss total** names the full length. On open it fits the video to
 the available width and keeps fitting as scenes are added, replaced or trimmed.
@@ -2609,20 +2630,17 @@ Read or Post permission. After Save, returning to Channels shows the account as 
 selectable account without reloading. **Retry**
 retries a failed list load. Generation and storage services stay in Connections.
 
-In **Studio → New article**, start a draft to open its agent conversation beside
-the writer (below it on a small screen). **About** shows this draft's title.
-The project's Desk agent answers. You can choose one on the project's Desk
-page. With **No project**, Studio uses its default engine.
-Messages include the current Draft tab's complete text, including unsaved edits.
-The conversation belongs to this draft and returns when you reopen it.
+In **Studio → New article**, start a draft and write. To get help, ask the Desk
+agent: your message includes the current tab's complete text, including unsaved
+edits. The **Model** choice sits beside the writer. Choose the project's Desk
+agent on the project's Desk page.
 
-Ask for advice or a rewrite, then read any **Proposed draft** in the conversation.
+Ask for advice or a rewrite, then read any **Proposed text** under the reply.
 **Accept proposal** replaces that tab's text and saves it. **Undo** in the Desk
 header restores the earlier text. If the draft has changed since the proposal
 or acceptance, the change is refused so newer edits stay intact. Asking the
-agent never replaces text by itself. A failed message returns to the input
-with the error so you can retry. The conversation's **A−**, **A+** and large-view
-button work as on other Desk pages. Sample drafts show a disabled conversation.
+agent never replaces text by itself. A failed message keeps your text and offers
+**Retry**.
 
 Open an article and choose **Edit article**, or write an article in Studio.
 **Pick from library** inserts images, videos, audio or file links in the

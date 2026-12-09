@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - One Desk agent on every screen
+
+- The storyboard, campaign, article and review screens no longer have their own chat box or **Tell your agent** box. You type to the Desk agent everywhere, and it is the same conversation as you move between screens.
+- The conversation ends with **Now on:** and the screen your next message is about.
+- On a storyboard, ask a question or ask for a change. A change is applied to the scenes and **Undo** takes it back. Select a scene to talk about that one.
+- On an article, a proposed rewrite waits in the conversation until you choose **Accept proposal**.
+- On a review, ask for a change and the agent writes the instruction for the writer. Nothing is sent until you choose **Send to the writer**.
+- Earlier storyboard, campaign and article chats are still saved but are no longer shown.
+- Restart the server and reload the page after updating.
+
 ## [2026-12-08] - Write a video post's text; delete one day or all of them
 
 - A video post on the calendar now opens in the composer, where each account has its own text. A card that says text is missing opens on the empty field.
