@@ -1,9 +1,0 @@
-/* The conversation in a campaign's agent box (static/js/desk-v1-campaign-chat.js).
-   The turns reuse the Studio thread's classes (desk-v1-story-chat.css); only the
-   status line under the thread is new. */
-.desk-v1-camp-chat-status { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13 * var(--chat-k, 1)); line-height: 1.4; color: var(--text-dim); overflow-wrap: anywhere; }
-.desk-v1-camp-chat-status:empty { display: none; }
-.desk-v1-camp-chat-status[data-kind="ok"] { color: var(--green-text); }
-.desk-v1-camp-chat-status[data-kind="error"] { color: var(--amber-text, var(--amber)); }
-.desk-v1-camp-chat .desk-v1-posy-input { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13 * var(--chat-k, 1)); }
-.desk-v1-chat.is-popped .agent-input-row { flex: 0 0 auto; }

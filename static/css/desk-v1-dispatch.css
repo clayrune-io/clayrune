@@ -2,5 +2,5 @@
 .desk-v1-dispatch-card > div:first-child { font-weight: 600; }
 .desk-v1-dispatch-card span { font-weight: 400; color: var(--text-dim); margin-left: 6px; }
 .desk-v1-dispatch-engine { display: block; color: var(--text-dim); margin-top: 3px; }
-.desk-v1-dispatch-card .desk-v1-chat-text { margin: 6px 0; white-space: pre-wrap; }
+.desk-v1-dispatch-card .desk-v1-chat-text { margin: 6px 0; color: var(--text); white-space: pre-wrap; }
 .desk-v1-dispatch-card a { color: var(--accent); }

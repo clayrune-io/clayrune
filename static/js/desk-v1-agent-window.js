@@ -4,7 +4,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
 (function () {
   const key = 'desk-window:agent-chat';
   const actions = [
-    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-act-primary]',
+    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-composer-storyboard]', '[data-act-primary]',
     '[data-approve-bounds]', '[data-writer-save]', '[data-campaign-only]',
     '.desk-v1-popup-content :is(.btn-add, button[type="submit"])',
     '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]',
@@ -47,7 +47,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         <div class="desk-v1-agent-window-about" data-chat-about hidden><span data-chat-topic></span><button type="button" data-chat-clear aria-label="Clear message context">×</button></div>
         <div class="desk-v1-agent-window-status" data-chat-feedback hidden><span role="status" data-chat-status></span><button type="button" data-chat-retry hidden>Retry</button></div>
         <form class="desk-v1-agent-window-form">
-          <input type="text" maxlength="2000" autocomplete="off" data-chat-input aria-label="Message the Desk agent">
+          <textarea rows="1" maxlength="2000" autocomplete="off" data-chat-input aria-label="Message the Desk agent"></textarea>
           <button type="submit" data-chat-send>Send</button>
         </form>
       </div>`;
@@ -55,13 +55,14 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     const history = content.querySelector('[role="region"]');
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
+    const grow = window.DeskV1AgentField.mount(input, (value) => callbacks.draft(value));
     const listeners = new AbortController();
     const listen = { signal: listeners.signal };
     let geometry = window._getModalPref(key) || {};
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousStamp, lastLayout, reservedFor;
     let savedFocus;
     win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
@@ -176,7 +177,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     // The desktop gestures write inline geometry through Clayrune's shared
     // handlers. Capture only user gestures so avoidance never replaces a pref.
     win.addEventListener('mousedown', (event) => {
-      if (innerWidth <= 960 || event.button !== 0 || event.target.closest('button, input')) return;
+      if (innerWidth <= 960 || event.button !== 0 || event.target.closest('button, input, textarea')) return;
       if (event.target.closest('[data-modal-drag-handle], .mc-resize-handle')) gesture = lastLayout;
     });
     const dragBounds = new MutationObserver(() => {
@@ -258,7 +259,6 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     el('change').onclick = (event) => callbacks.pick(event.currentTarget);
     el('clear').onclick = () => { callbacks.clear(); input.focus({ preventScroll: true }); };
     el('retry').onclick = callbacks.retry;
-    input.oninput = () => callbacks.draft(input.value);
     win.querySelector('form').onsubmit = callbacks.send;
     win.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -267,7 +267,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       close();
     });
 
-    function paint({ agent, state, about, line, notice, picking }) {
+    function paint({ agent, state, about, line, notice, picking, here }) {
       if (!opened) return;
       el('name').textContent = agent.name || 'Desk agent';
       if (el('face').dataset.avatar !== agent.avatar) {
@@ -285,30 +285,26 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       input.readOnly = !!(state?.sending || picking);
       input.placeholder = agent.name ? `Ask ${agent.name}…` : 'Ask your Desk agent…';
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
+      grow();
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
-      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line) return;
+      const nowOn = window.DeskV1AgentNowOn.start(callbacks.placeLabel, here);
+      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousStamp === nowOn.stamp) return;
+      previousStamp = nowOn.stamp;
       previousThread = state?.turns;
       previousPending = state?.pending;
       previousLine = line;
       const fragment = document.createDocumentFragment();
-      let lastPlace;
       let askedForAccounts = false;
       for (const turn of [...(state?.turns || []), ...(state?.pending ? [state.pending] : [])]) {
-        const place = JSON.stringify(turn.place);
-        if (turn.place && place !== lastPlace) {
-          const divider = document.createElement('p');
-          divider.className = 'desk-v1-agent-window-place';
-          divider.textContent = `Now on: ${callbacks.placeLabel(turn.place)}`;
-          fragment.append(divider);
-          lastPlace = place;
-        }
+        nowOn.before(fragment, turn);
         const message = document.createElement('p');
         message.dataset.role = turn.role;
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
-        window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
+        if (!window.DeskV1AgentDispatch.appendTurn(message, turn)) window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
         appendFill(message, state, turn);
+        window.DeskV1AgentPlaces.appendTurn(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
         else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
         if (turn === state.pending) {
@@ -319,7 +315,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         }
         fragment.append(message);
       }
-      history.replaceChildren(fragment.childNodes.length ? fragment : line);
+      history.replaceChildren(...nowOn.finish(fragment, !!state, line));
       history.scrollTop = history.scrollHeight;
     }
 

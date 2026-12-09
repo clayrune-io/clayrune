@@ -713,6 +713,9 @@
   // roster fetch above landed. No ref (nothing chosen) or an unrecognised one
   // both render UNRESOLVED_AGENT_LABEL, never a guessed or hardcoded name.
   function posyBoxHTML(opts) {
+    // Live, a person types to the one Desk agent (desk-v1-agent-bar.js); this box
+    // is only the sample board's simulation.
+    if (window.DeskV1Store?.live()) return '';
     opts = opts || {};
     const inputId = opts.inputId || ('desk-v1-posy-input-' + Math.random().toString(36).slice(2));
     const compact = !!opts.compact;
@@ -860,14 +863,6 @@
     if (!output) return;
     const name = resolveDeskAgent(_refFromContainer(boxEl)).name || 'Your agent';
     output.innerHTML = `<div class="desk-v1-posy-status" aria-live="polite">${esc(name)} answered; nothing changed.</div>`;
-  }
-
-  // Live mode (R1-W S10): a box whose agent path is not wired says so and ends
-  // the lifecycle, instead of a simulated reply claiming the agent answered.
-  function paintPosyNotConnected(boxEl) {
-    const output = boxEl && boxEl.querySelector('.desk-v1-posy-output');
-    if (!output) return;
-    output.innerHTML = '<div class="desk-v1-posy-status" data-posy-not-connected aria-live="polite">Not connected to the agent yet. Nothing was sent or changed.</div>';
   }
 
   // The box's own ref lives on posyBoxHTML()'s `data-agent-ref` — read it
@@ -1019,15 +1014,10 @@
   // that doesn't (there are none left) stays byte-identical to before T3:
   // instant onSend, no ask, no lifecycle, no footer.
   function bindPosyBox(containerEl, inputId, onSend, opts) {
-    if (!containerEl) return;
+    if (!containerEl || window.DeskV1Store?.live()) return; // live: there is no box to wire
     opts = opts || {};
     const key = opts.draftKey || null;
-    // Live (R1-W S10): `taskLifecycle` boxes are the R0 simulation, a canned
-    // "Working on it" then a made-up answer. A box whose agent route is wired
-    // passes taskLifecycle off in live (Review); every other one says it is not
-    // connected rather than pretend the agent answered.
-    const unwired = !!opts.taskLifecycle && !!window.DeskV1Store && window.DeskV1Store.live();
-    const simulate = !!opts.taskLifecycle && !unwired;
+    const simulate = !!opts.taskLifecycle;
     containerEl.querySelectorAll('.desk-v1-posy-chips .agent-question-chip').forEach((btn) => {
       btn.onclick = () => {
         const ta = document.getElementById(inputId);
@@ -1076,11 +1066,6 @@
     const send = () => {
       const text = (ta && ta.value.trim()) || '';
       if (!text) return;
-      if (unwired) {
-        toast('This box is not connected to the agent yet. Nothing was sent or changed.');
-        paintPosyNotConnected(containerEl);
-        return;
-      }
       if (!simulate) {
         if (ta) { ta.value = ''; ta.dispatchEvent(new Event('input')); }
         if (key) _entryFor(key).draftText = '';
@@ -1441,7 +1426,7 @@
     infoIconHTML, bindInfoIcons,
     posyBoxHTML, bindPosyBox,
     deskAgentRef, accountVoice, projectAgentChoices, resolveDeskAgent, deskAgentName, UNRESOLVED_AGENT_LABEL, UNRESOLVED_CAMPAIGN_AGENT_LABEL, UNRESOLVED_CAMPAIGN_AGENT_HERE_LABEL, setAgentPickerHere, onAgentsReady,
-    anyPosyWorking, deskAgentWorkingLabel, paintPosyReadyNoDiff, paintPosyNotConnected,
+    anyPosyWorking, deskAgentWorkingLabel, paintPosyReadyNoDiff,
     openConfirmSheet,
     validatePlan, MAX_TERM_DAYS: _MAX_TERM_DAYS,
     computeBoundsHash, boundsWiden, nextBoundsHash,

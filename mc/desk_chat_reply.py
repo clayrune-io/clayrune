@@ -9,10 +9,11 @@ import uuid
 
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
-from mc import desk_campaign_engine as _campaign_engine
+from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_engines as _engines
+from mc import desk_place_turn as _place_turn
 from mc import desk_post_text_edit as _text_edit
 from mc import desk_product_context as _product
 from mc import desk_story as _story
@@ -78,6 +79,9 @@ def _turn_out(t: dict) -> dict:
             'suggest_error': t.get('suggest_error') or None}
     if 'place' in t:
         out['place'] = dict(t['place'])
+    if t.get('refused'):
+        out['refused'] = str(t['refused'])
+    out.update({k: dict(t[k]) for k in _place_turn.KEPT_FIELDS if isinstance(t.get(k), dict)})
     return out
 
 
@@ -88,6 +92,9 @@ def conversation(thread: list[dict], *, limit: int = CONTEXT_TURNS, chars: int =
         sg = t.get('suggested')
         if isinstance(sg, dict) and sg.get('summary'):
             text += f' [saved as suggestions: {sg["summary"]}]'
+        if t.get('refused'):
+            text += f' [{t["refused"]}]'   # so the agent does not believe it happened
+        text += _outcome.history_suffix(t)
         role = t.get('role')
         entry = {'from': _owners.speaker(role, 'user' if role == 'user' else 'you'), 'text': text}
         if 'place' in t:
@@ -258,29 +265,34 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
               scope: dict | None, owner: _owners.Owner | None,
               edit: Callable[[bool], ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]]],
               read_thread: Callable[[], list[dict]], *, place: dict | None = None,
-              post_title: str | None = None) -> dict:
+              post_title: str | None = None, turn: _place_turn.PlaceTurn | None = None) -> dict:
     message = payload['message']
     product = _product.product_context(project)
     if product is not None:
         payload['product'] = product
     who = agent_name(rec)
     persona = f'You are {who}. Your character:\n{rec["body"].strip()}\n\n{_PERSONA_TAIL}'
-    engine, effort = _campaign_engine.apply(camp, project, rec, _story._resolve_engine(project, rec))
+    turn = turn or _place_turn.PlaceTurn()
+    engine, effort = turn.engine(camp, project, rec, _story._resolve_engine(project, rec))
     user_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'user', 'text': message, 'at': now_iso(), 'scope': scope}
     prompt = _INSTR_CHAT if camp is not None else _INSTR_DESK
     if place is not None:
         user_turn['place'] = place
         prompt += _PLACE_INSTRUCTION
-        if post_title is not None:
+        if post_title is not None and 'edit' in turn.operations:
             prompt += _text_edit.INSTRUCTION
+    if camp is not None and 'suggest' not in turn.operations:
+        prompt += '\nOn this screen set "suggest" to null: nothing is saved as a suggestion from here.'
+    prompt += turn.instruction
     dispatch_turn: dict = {'attempts': 0, 'dispatches': []}
     turn_context = (_dispatch.typed_turn(owner, project, who, user_turn) if owner
                     else nullcontext(dispatch_turn))
     where = 'the campaign thread' if place is None else 'the Desk conversation'
     try:
-        with turn_context as dispatch_turn:
-            text = _story._call_model(engine.provider, prompt=prompt + _product.PRODUCT_INSTRUCTION, system_prompt=persona, model=engine.model,
-                                      effort=effort, stdin_text=json.dumps(payload, ensure_ascii=False), project=project)
+        with turn_context as dispatch_turn, turn.call(payload, engine, project) as (more, extra):
+            text = _story._call_model(engine.provider, prompt=prompt + more + _product.PRODUCT_INSTRUCTION, system_prompt=persona,
+                                      model=engine.model, effort=effort, stdin_text=json.dumps(payload, ensure_ascii=False),
+                                      project=project, **extra)
     except Exception as e:  # A tool may already have dispatched before the model failed.
         _log(f'[desk] chat failed: {e}', flush=True)
         suffix = (f'Check {where} for dispatched sessions before retrying.' if dispatch_turn['attempts']
@@ -291,11 +303,15 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         if '{' in (text or ''):
             raise PieceError(f"the agent's answer could not be read; check {where} for any dispatched sessions", 502)
         data = {'reply': text, 'suggest': None}   # plain prose: an answer, nothing proposed
+    data, refused = turn.allow(data)
     reply = str(data.get('reply') or '').strip()[:MAX_REPLY]
     proposed = _text_edit.validate(data, post_title) if place is not None else None
     text_proposed = proposed is not None and proposed['field'] == 'text'
     if text_proposed and post_title is not None:
         reply = _text_edit.summary(post_title)
+    reply, page_fields = turn.finish(data, reply)
+    if refused and not reply:
+        reply = 'Nothing was changed.'
     suggested = None
     suggest_error = None
     saved_campaign = None
@@ -303,7 +319,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         if proposed is None and camp is not None and data.get('suggest'):
             try:
                 sbody = _suggest_body(data['suggest'], (camp.get('plan') or {}).get('accounts') or [], datetime.now(timezone.utc))
-                if place is not None:
+                if place is not None and not turn.saves_where:
                     sbody.pop('where', None)
                 if sbody:
                     saved_campaign = save_suggestions(sbody)
@@ -324,11 +340,15 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         at = now_iso()
         agent_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'agent', 'text': reply, 'at': at, 'scope': scope,
                       'agent': who, 'suggested': suggested, 'suggest_error': suggest_error}
+        if refused:
+            agent_turn['refused'] = refused
         if place is not None:
             agent_turn['place'] = place
+        agent_turn.update({k: v for k, v in page_fields.items() if k in _place_turn.KEPT_FIELDS})
         append([agent_turn] if dispatch_turn.get('user_saved') else [user_turn, agent_turn])
     out: dict = {'agent': {'ref': ref, 'name': who}, 'provider': engine.provider, 'model': engine.model,
                  'turns': [_turn_out(user_turn), _turn_out(agent_turn)]}
+    out.update(page_fields)
     if proposed is not None:
         out['edit'] = proposed
     if dispatch_turn['dispatches']:

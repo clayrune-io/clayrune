@@ -56,6 +56,7 @@ from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
 from mc import desk_review_queue as _review_queue
+from mc import desk_revise_turn as _revise_turn
 from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
@@ -862,10 +863,17 @@ def revise_piece_version(piece_id, version_id):
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if ver is None:
         return jsonify({'error': 'version not found'}), 404
+    note = _clip(d.get('note'), 1000)
+    try:   # sent from a Desk reply: the server, not the page, records that it was sent
+        desk_turn = _revise_turn.parse(d, piece.get('project_id'))
+        if desk_turn and (first := _revise_turn.first_result(desk_turn, version_id, note)):
+            return jsonify(first), 202
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
     if ver.get('state') not in _pieces.REVISION_FROM:
         return jsonify({'error': f"this version is {ver.get('state')}: send it back to review before asking for a revision"}), 409
     style, claim_id = d.get('style'), d.get('claim_id')
-    note, selection = _clip(d.get('note'), 1000), _clip(d.get('selection'), 2000)
+    selection = _clip(d.get('selection'), 2000)
     if style is not None and style not in _REVISE_STYLES and style != 'custom':
         return jsonify({'error': f'style must be one of {", ".join(_REVISE_STYLES)}, or custom with a note'}), 400
     if style == 'custom' and not note:
@@ -900,16 +908,31 @@ def revise_piece_version(piece_id, version_id):
         selection=selection, note=note, voice=(acc or {}).get('voice') or None,
         project_name=project.get('name'))
     try:
+        if desk_turn:
+            _revise_turn.reserve(desk_turn, version_id, note)
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
+    try:
         session_id = dispatch_agent(
             pid, brief, '',
             display_task=f'Revise "{piece.get("title") or piece_id}"',
             character=agent_ref,
             source='agent', strict_character=True, **eng)
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
     except Exception as e:
+        if desk_turn:
+            try:
+                _revise_turn.settle(desk_turn, version_id, note, None)
+            except Exception as settle_error:
+                _log(f'[desk] revise reservation was not released: {settle_error}')
+        if isinstance(e, ValueError):
+            return jsonify({'error': str(e)}), 400
         _log(f'[desk] revise dispatch failed for {piece_id}/{version_id}: {e}')
         return jsonify({'error': f'dispatch failed: {e}'}), 502
+    if desk_turn:
+        try:
+            _revise_turn.settle(desk_turn, version_id, note, session_id)
+        except Exception as e:
+            _log(f'[desk] revise {session_id} launched but the reply was not marked sent: {e}')
     return jsonify({'ok': True, 'session_id': session_id}), 202
 
 

@@ -642,7 +642,10 @@
     const primary = el.querySelector('[data-act-primary]');
     if (primary) primary.onclick = () => _approve(family, version, channel, detail);
     const req = el.querySelector('[data-act-request]');
-    if (req) req.onclick = () => { const ta = document.getElementById('desk-v1-review-posy-input'); if (ta) ta.focus(); };
+    if (req) req.onclick = () => {
+      if (_live()) { window.DeskV1AgentBar.openDraft(req); return; }
+      const ta = document.getElementById('desk-v1-review-posy-input'); if (ta) ta.focus();
+    };
     const skip = el.querySelector('[data-act-skip]');
     if (skip) skip.onclick = () => _dispose(family, version, 'skipped', 'Skipped');
     const arch = el.querySelector('[data-act-archive]');
@@ -653,15 +656,10 @@
     if (more) more.onclick = (e) => _openMoreMenu(e.currentTarget, family, version, channel, detail, isVideo);
 
     if (window.DeskV1Kit) {
-      const live = _live();
       window.DeskV1Kit.bindPosyBox(el.querySelector('#desk-v1-review-posy'), 'desk-v1-review-posy-input', (text) => {
-        // Live: the real agent (M20), and the box is not the R0 simulation. It
-        // answers by saving a revision back to this version, which the watcher
-        // below picks up. Demo: the simulated task, unchanged.
-        if (live) { _reviseRequest(family, version, { note: text }); return; }
         window.DeskV1Kit.toast('Sent to ' + _agentName(_campaign(family.campaignId)) + ': "' + text + '"', {});
         window.DeskV1Kit.paintPosyReadyNoDiff(el.querySelector('#desk-v1-review-posy'));
-      }, { draftKey: `project:${(_campaign(family.campaignId) || {}).projectId}:review:${version.id}`, taskLifecycle: !live });
+      }, { draftKey: `project:${(_campaign(family.campaignId) || {}).projectId}:review:${version.id}`, taskLifecycle: true });
       // §4: "Say this once in an ⓘ tooltip; don't print it permanently."
       window.DeskV1Kit.bindInfoIcons(el, {
         'review-approve-binding': 'Approving binds this revision, destination, link, schedule and policy version together — changing any of them invalidates the approval.',
@@ -1364,5 +1362,17 @@
     };
   }
 
+  // The version under review on screen right now, or null; and the ask for its
+  // revision. Both are for the Desk agent (desk-v1-agent-place-review.js).
+  function reviewing() {
+    return _st && !_st.result && _st.el.querySelector('.desk-v1-review') ? _pair() : null;
+  }
+  // `reply` ({agent_ref, turn_id}) names the Desk reply the note came from, so the server records the send.
+  const revise = (note, reply) => {
+    const here = reviewing();
+    return _reviseRequest(here.family, here.version, reply ? { note, desk_turn: reply } : { note });
+  };
+
   window.deskV1RenderReview = deskV1RenderReview;
+  window.DeskV1Review = { reviewing, revise };
 })();

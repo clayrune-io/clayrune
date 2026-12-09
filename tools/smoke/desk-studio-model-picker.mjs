@@ -238,11 +238,13 @@ async function run(browser, width) {
   await page.waitForSelector('[data-sa-agent] [data-studio-model-host]', { timeout: 8000 });
   await settle(page, () => { const s = document.querySelector('[data-sa-agent] [data-how-model-select]'); return s && !s.disabled && s.options.length > 1; });
   const art = await page.evaluate(() => {
-    const head = document.querySelector('[data-sa-agent] .desk-thread-head').getBoundingClientRect();
+    // The article has no agent box of its own: its right column is the Model row alone.
+    const aside = document.querySelector('[data-sa-agent]').getBoundingClientRect();
     const m = document.querySelector('[data-sa-agent] [data-how-model-select]').getBoundingClientRect();
-    return { below: m.top >= head.bottom - 1, inView: m.left >= 0 && m.right <= window.innerWidth, h: m.height };
+    return { inside: m.top >= aside.top - 1 && m.bottom <= aside.bottom + 1, boxes: document.querySelectorAll('[data-sa-agent] .desk-v1-posy-box').length,
+      inView: m.left >= 0 && m.right <= window.innerWidth, h: m.height };
   });
-  check(art.below && art.inView && (width > 960 || art.h >= 44), `${tag} 6 the article's Model picker sits under the agent's name, inside the viewport`, `${tag} 6 article picker misplaced: ${JSON.stringify(art)}`);
+  check(art.inside && art.boxes === 0 && art.inView && (width > 960 || art.h >= 44), `${tag} 6 the article's Model picker is alone in its column, inside the viewport`, `${tag} 6 article picker misplaced: ${JSON.stringify(art)}`);
   await page.selectOption('[data-sa-agent] [data-how-model-select]', 'codex|gpt-6.2-sol');
   await page.waitForFunction(() => { const s = document.querySelector('[data-sa-agent] [data-how-model-select]'); return s && !s.disabled && s.value === 'codex|gpt-6.2-sol'; }, null, { timeout: 8000 });
   const put = srv.log.filter((r) => r.method === 'PUT' && /studio\/articles\//.test(r.path)).at(-1);

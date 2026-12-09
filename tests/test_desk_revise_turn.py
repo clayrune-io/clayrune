@@ -1,0 +1,99 @@
+"""A writer instruction from a Desk reply is recorded as sent by the server, at
+dispatch, against its reply (unit 17, fix round 2; `mc/desk_revise_turn.py`).
+
+Pinned: the first send launches once and marks the reply sent with the session; a
+repeat for the same reply answers the first result and launches nothing, also after
+the page's own report was lost; the page can no longer report a send itself; a send
+that names another version or another instruction is refused; a dispatch that fails
+gives the reply back."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from mc import desk_pieces as _pieces
+from mc.blueprints import desk_routes
+from tests.test_desk_agent_chat import DASHBOARD_POST, URL, _thread, rig  # noqa: F401
+from tests.test_desk_agent_place_review import _say as _review, post  # noqa: F401
+from tests.test_desk_campaign_chat import env  # noqa: F401
+
+NOTE = 'Cut the second sentence.'
+
+
+@pytest.fixture
+def sendable(post, monkeypatch):  # noqa: F811
+    (client, _, answer, _), piece, version = post
+    launched = []
+
+    def launch(pid, task, resume='', **kw):
+        launched.append(task)
+        return f'sess-{len(launched)}'
+
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', launch)
+    _pieces.update_version(piece['id'], version, {'state': 'needs_review'})
+    answer['text'] = json.dumps({'reply': 'Here is the instruction.', 'revise': NOTE})
+    turn = _review(client, piece, version, 'shorter').get_json()['turns'][1]
+    url = f"/api/desk/pieces/{piece['id']}/versions/{version}/revise"
+    ask = lambda **over: client.post(  # noqa: E731
+        url, json={'note': NOTE, 'desk_turn': {'agent_ref': 'global:dave', 'turn_id': turn['id']}, **over})
+    return client, launched, turn, ask, piece, version
+
+
+def _saved(client):
+    return _thread(client)[-1]['outcome']
+
+
+def test_the_first_send_marks_the_reply_sent_and_a_repeat_launches_nothing(sendable):
+    client, launched, turn, ask, _, _ = sendable
+    first = ask()
+    assert first.status_code == 202, first.get_json()
+    assert first.get_json()['session_id'] == 'sess-1' and len(launched) == 1
+    assert _saved(client) == {'kind': 'revise', 'status': 'sent', 'session_id': 'sess-1'}
+    again = ask()
+    assert again.status_code == 202
+    assert again.get_json() == {'ok': True, 'session_id': 'sess-1', 'repeat': True}
+    assert len(launched) == 1
+
+
+def test_a_send_is_remembered_whatever_the_page_reported(sendable):
+    client, launched, turn, ask, _, _ = sendable
+    ask()
+    failed = client.post(f'{URL}/outcome', headers=DASHBOARD_POST,
+                         json={'agent_ref': 'global:dave', 'turn_id': turn['id'], 'status': 'failed'})
+    assert failed.get_json()['outcome']['status'] == 'sent'
+    assert _saved(client)['status'] == 'sent'
+
+
+def test_the_page_cannot_report_a_send_itself(sendable):
+    client, _, turn, _, _, _ = sendable
+    refused = client.post(f'{URL}/outcome', headers=DASHBOARD_POST,
+                          json={'agent_ref': 'global:dave', 'turn_id': turn['id'], 'status': 'sent'})
+    assert refused.status_code == 400
+    assert _saved(client)['status'] == 'proposed'
+
+
+def test_a_send_that_does_not_match_its_reply_is_refused(sendable):
+    client, launched, turn, ask, piece, _ = sendable
+    assert ask(note='Something else.').status_code == 409
+    assert ask(desk_turn={'agent_ref': 'global:dave', 'turn_id': 'tn-nope'}).status_code == 404
+    assert ask(desk_turn={'agent_ref': 'global:dave'}).status_code == 400
+    assert launched == [] and _saved(client)['status'] == 'proposed'
+
+
+def test_a_failed_dispatch_gives_the_reply_back(sendable, monkeypatch):
+    client, launched, turn, ask, _, _ = sendable
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('down')))
+    assert ask().status_code == 502
+    assert _saved(client)['status'] == 'proposed'
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', lambda *a, **k: launched.append(1) or 'sess-2')
+    assert ask().status_code == 202 and len(launched) == 1
+
+
+def test_a_reply_being_sent_is_not_launched_twice(sendable):
+    from mc import desk_revise_turn
+    client, launched, turn, ask, piece, version = sendable
+    ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
+    desk_revise_turn.reserve(ref, version, NOTE)
+    assert ask().status_code == 409
+    assert launched == []

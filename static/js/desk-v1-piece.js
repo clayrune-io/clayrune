@@ -190,6 +190,7 @@
   // (stable, never a label — same reasoning desk-v1-campaign.js's own comment
   // gives for its card-selection draft key). ──────────────────────────────
   function deskV1FillPieceRightColumn(el, params) {
+    if (window.DeskV1Store.live()) { el.remove(); return; } // the one Desk agent is the box
     const fam = _resolveFamily(params);
     if (!fam) { el.innerHTML = ''; return; }
     const camp = _campaign(fam.campaignId);
