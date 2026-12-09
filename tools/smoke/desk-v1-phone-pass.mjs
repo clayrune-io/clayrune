@@ -170,6 +170,7 @@ await demo('Composer', async ({ page }) => nav(page, 'composer', await family(pa
 await demo('Post piece', async ({ page }) => nav(page, 'piece', await family(page, 'fam-30-testers')), { back: 'page' });
 await demo('Storyboard', async ({ page }) => nav(page, 'storyboard', await family(page, 'fam-install-video')), { back: 'page' });
 await demo('Story Expand', async ({ page }) => { await nav(page, 'storyboard', await family(page, 'fam-install-video')); await page.waitForTimeout(500); await tap(page, '[data-story-expand]'); }, { gone: 'dialog[data-story-dialog][open]' });
+await demo('Library picker', async ({ page }) => { await nav(page, 'storyboard', await family(page, 'fam-install-video')); await page.waitForTimeout(500); await tap(page, '[data-timeline-material]'); }, { gone: '[data-lp]' });
 await demo('Article', async ({ page }) => nav(page, 'piece', await family(page, 'fam-restore-points')), { back: 'page' });
 await demo('Video', async ({ page }) => nav(page, 'video', await family(page, 'fam-install-video')), { back: 'page' });
 await demo('Review', async ({ page }) => nav(page, 'review', await family(page, 'fam-30-testers')), { back: 'page' });
