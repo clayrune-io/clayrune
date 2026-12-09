@@ -55,6 +55,12 @@ class Decision(NamedTuple):
     launch_id: str | None    # set: this request takes the reply and launches under this id
 
 
+def _live(session_id: str) -> dict | None:
+    from mc.blueprints import agent_routes
+    session = agent_routes.agent_sessions.get(session_id)
+    return session if isinstance(session, dict) else None
+
+
 def find_session(project_id: str, launch_id: str) -> str | None:
     """The session started under `launch_id`, from live sessions then the agent log.
     Raises when the log cannot be read: an unreadable log is not proof of no launch."""
@@ -72,8 +78,21 @@ def find_session(project_id: str, launch_id: str) -> str | None:
     return None
 
 
-# Replaced by tests; the agent log is the default source of truth.
+def find_start_state(_project_id: str, session_id: str) -> str:
+    """'not_started' when the registered session is in error with no process and no
+    conversation id (the dispatcher registers the session first, then can fail before
+    any process exists); 'started' otherwise, including when the session is not live."""
+    session = _live(session_id)
+    if (session and session.get('status') == 'error' and not session.get('proc')
+            and not session.get('process_alive')
+            and not (session.get('provider_session_id') or session.get('claude_session_id'))):
+        return 'not_started'
+    return 'started'
+
+
+# Replaced by tests; the agent log and the live registry are the default sources of truth.
 lookup: Callable[[str, str], str | None] = find_session
+start_state: Callable[[str, str], str] = find_start_state
 
 
 def _record(**fields) -> dict:
@@ -112,7 +131,7 @@ def begin(ref: Ref, version_id: str, note) -> Decision:
                     found = lookup(ref.project_id, old)
                 except Exception as e:
                     raise PieceError(f'could not confirm whether that instruction was already sent: {e}', 409)
-                if found:
+                if found and start_state(ref.project_id, found) != 'not_started':
                     _set(store, outcome, status='sent', session_id=found,
                          resent_from=outcome.get('resent_from'))
                     return Decision(found, None)
@@ -157,30 +176,32 @@ def give_back(ref: Ref, version_id: str, note, launch_id: str) -> None:
             _launching.discard(launch_id)
 
 
-def settle(ref: Ref, version_id: str, note, launch_id: str, session_id: str | None) -> None:
-    """Mark the reply sent with the launched session, or give it back when nothing launched."""
+def settle(ref: Ref, version_id: str, note, launch_id: str, session_id: str, state: str) -> None:
+    """Close the record with the dispatcher's real result: `sent` with the session, or
+    `failed` when `state` is 'not_started'."""
     try:
         with desk._store_lock:
             store = desk._read_store(strict=True)
             outcome = turn_outcome(store, ref, version_id, note)
-            if session_id:
-                _set(store, outcome, status='sent', session_id=session_id, resent_from=outcome.get('resent_from'))
+            if state == 'not_started':
+                _set(store, outcome, status='failed', launch_id=launch_id, note='the writer did not start')
             else:
-                _set(store, outcome, status='proposed')
+                _set(store, outcome, status='sent', session_id=session_id, resent_from=outcome.get('resent_from'))
     finally:
         with _launching_lock:
             _launching.discard(launch_id)
 
 
 def release(ref: Ref, version_id: str, note, launch_id: str) -> str | None:
-    """After a launch call raised: the session when one did start (the reply is marked
-    sent with it), else the reply is given back. When what started cannot be read the
-    record stays `launching`, and the next request reconciles it."""
+    """After the launch call raised: the session when one did start (the reply is marked
+    sent with it), else the reply is `failed`. When what started cannot be read the record
+    stays `launching` and the next request treats it as unconfirmed."""
     try:
         found = lookup(ref.project_id, launch_id)
     except Exception:
         with _launching_lock:
             _launching.discard(launch_id)
         raise
-    settle(ref, version_id, note, launch_id, found)
-    return found
+    started = found if found and start_state(ref.project_id, found) != 'not_started' else None
+    settle(ref, version_id, note, launch_id, started or '', 'started' if started else 'not_started')
+    return started

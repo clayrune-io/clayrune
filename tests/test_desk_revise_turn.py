@@ -9,7 +9,8 @@ gives the reply back.
 
 Fix round 4: a missing session row is ambiguous, never proof of no launch (only a
 `reserved` record relaunches on its own; a `launching` one waits for a person's Send
-again)."""
+again); the dispatcher's real result settles the record (`failed` when no process
+started); a repeat changes nothing on the piece whatever setup error follows."""
 from __future__ import annotations
 
 import json
@@ -91,11 +92,11 @@ def test_a_send_that_does_not_match_its_reply_is_refused(sendable):
     assert launched == [] and _saved(client)['status'] == 'proposed'
 
 
-def test_a_failed_dispatch_gives_the_reply_back(sendable, monkeypatch):
+def test_a_failed_dispatch_settles_the_reply_as_failed_and_a_press_sends_again(sendable, monkeypatch):
     client, launched, turn, ask, _, _ = sendable
     monkeypatch.setattr(desk_routes, 'dispatch_agent', lambda *a, **k: (_ for _ in ()).throw(RuntimeError('down')))
     assert ask().status_code == 502
-    assert _saved(client)['status'] == 'proposed'
+    assert _saved(client)['status'] == 'failed'
     monkeypatch.setattr(desk_routes, 'dispatch_agent', lambda *a, **k: launched.append(1) or 'sess-2')
     assert ask().status_code == 202 and len(launched) == 1
 
@@ -314,3 +315,69 @@ def test_a_plain_request_never_sends_again_by_itself(sendable):
     assert launched == []
     assert ask.again().status_code == 202 and len(launched) == 1
     assert _saved(client)['resent_from'] == lid
+
+
+def _registered_but_never_started(monkeypatch, *, raises):
+    """The dispatcher registers the session, then fails before any process exists."""
+    from mc.blueprints import agent_routes
+    sessions, processes = {}, []
+    monkeypatch.setattr(agent_routes, 'agent_sessions', sessions)
+    monkeypatch.setattr(agent_routes, '_load_agent_log', lambda pid, strict=False: [])
+    monkeypatch.setattr(desk_revise_launch, 'lookup', desk_revise_launch.find_session)
+    monkeypatch.setattr(desk_revise_launch, 'start_state', desk_revise_launch.find_start_state)
+
+    def dispatcher(pid, task, resume='', **kw):
+        sessions['s-err'] = {'session_id': 's-err', 'trigger_id': kw['trigger_id'], 'status': 'error',
+                             'proc': None, 'process_alive': False}
+        if raises:
+            raise FileNotFoundError('codex is not installed')
+        return 's-err'
+
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', dispatcher)
+    return sessions, processes
+
+
+@pytest.mark.parametrize('raises', [True, False])
+def test_a_dispatcher_that_starts_no_process_settles_failed_and_never_answers_success(sendable, monkeypatch, raises):
+    """Fenn 4, blocker 2: the session is registered, in error, with zero writers started.
+    The record is `failed`, the page is told so, and a repeat is not success."""
+    client, launched, turn, ask, _, _ = sendable
+    _, processes = _registered_but_never_started(monkeypatch, raises=raises)
+    first = ask()
+    assert first.status_code == 502 and 'session_id' not in first.get_json()
+    assert _saved(client)['status'] == 'failed' and processes == [] and launched == []
+    again = ask()
+    assert again.status_code == 502 and 'repeat' not in again.get_json() and 'session_id' not in again.get_json()
+    assert _saved(client)['status'] == 'failed'
+
+
+def test_a_failed_send_is_sent_again_by_a_plain_press_once_the_dispatcher_works(sendable, monkeypatch):
+    client, launched, turn, ask, _, _ = sendable
+    _registered_but_never_started(monkeypatch, raises=True)
+    assert ask().status_code == 502
+    failed_id = _saved(client)['launch_id']
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', lambda *a, **k: launched.append(1) or 'sess-ok')
+    monkeypatch.setattr(desk_revise_launch, 'lookup', lambda pid, lid: None)
+    good = ask()
+    assert good.status_code == 202 and good.get_json()['session_id'] == 'sess-ok' and len(launched) == 1
+    assert _saved(client)['resent_from'] == failed_id
+
+
+def test_a_launch_that_raised_after_a_process_started_is_still_sent(sendable, monkeypatch):
+    from mc.blueprints import agent_routes
+    client, launched, turn, ask, _, _ = sendable
+    sessions = {}
+    monkeypatch.setattr(agent_routes, 'agent_sessions', sessions)
+    monkeypatch.setattr(agent_routes, '_load_agent_log', lambda pid, strict=False: [])
+    monkeypatch.setattr(desk_revise_launch, 'lookup', desk_revise_launch.find_session)
+    monkeypatch.setattr(desk_revise_launch, 'start_state', desk_revise_launch.find_start_state)
+
+    def dispatcher(pid, task, resume='', **kw):
+        sessions['s-run'] = {'session_id': 's-run', 'trigger_id': kw['trigger_id'], 'status': 'running',
+                             'proc': object(), 'process_alive': True}
+        raise RuntimeError('after the process started')
+
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', dispatcher)
+    sent = ask()
+    assert sent.status_code == 202 and sent.get_json()['session_id'] == 's-run'
+    assert _saved(client) == {'kind': 'revise', 'status': 'sent', 'session_id': 's-run'}

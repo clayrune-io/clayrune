@@ -970,10 +970,13 @@ def revise_piece_version(piece_id, version_id):
         _log(f'[desk] revise dispatch failed for {piece_id}/{version_id}: {e}')
         return jsonify({'error': f'dispatch failed: {e}'}), 502
     if desk_turn:
+        state = _revise_launch.start_state(pid, session_id)   # the dispatcher can register a session and still not start it
         try:
-            _revise_launch.settle(desk_turn, version_id, note, launch_id, session_id)
+            _revise_launch.settle(desk_turn, version_id, note, launch_id, session_id, state)
         except Exception as e:
-            _log(f'[desk] revise {session_id} launched but the reply was not marked sent: {e}')
+            _log(f'[desk] revise {session_id} launched but the reply was not marked: {e}')
+        if state == 'not_started':
+            return jsonify({'error': 'the writer did not start: nothing was sent'}), 502
     return jsonify({'ok': True, 'session_id': session_id}), 202
 
 
