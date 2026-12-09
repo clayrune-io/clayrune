@@ -28,13 +28,25 @@ class Ref(NamedTuple):
     turn_id: str
 
 
+NOTE_LIMIT = 1000   # the revise route's limit on `note`
+
+
+def normalize_note(value, limit: int = NOTE_LIMIT) -> str | None:
+    """The one form of an instruction, at save and at receipt: trimmed, cut to the
+    limit, trimmed again (the cut can leave a space at the end), None when empty."""
+    if not isinstance(value, str):
+        return None
+    out = value.strip()[:limit].strip()
+    return out or None
+
+
 def _turn(store: dict, ref: Ref, version_id: str, note) -> dict:
     thread = threads.record(store, ref.project_id, ref.agent_ref)
     turn = next((t for t in thread['chat'] if t['id'] == ref.turn_id), None) if thread else None
     revise = turn.get('revise') if turn else None
     if not isinstance(revise, dict) or revise.get('version_id') != version_id:
         raise PieceError('that reply holds no instruction for this version', 404)
-    if note != revise.get('note'):
+    if note != normalize_note(revise.get('note')):
         raise PieceError('that is not the instruction on that reply', 409)
     if not isinstance(turn.get('outcome'), dict):
         turn['outcome'] = {'kind': 'revise', 'status': 'proposed'}

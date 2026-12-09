@@ -97,3 +97,18 @@ def test_a_reply_being_sent_is_not_launched_twice(sendable):
     desk_revise_turn.reserve(ref, version, NOTE)
     assert ask().status_code == 409
     assert launched == []
+
+
+def test_an_instruction_cut_at_a_space_is_still_sent(sendable, post):  # noqa: F811
+    """Fenn 3, finding 6: the saved note and the received note are one canonical form,
+    so the page's own verbatim note is never refused."""
+    client, launched, _, _, piece, version = sendable
+    answer = post[0][2]
+    long_note = ('x' * 999) + ' ' + 'y' * 40            # character 1000 is a space
+    answer['text'] = json.dumps({'reply': 'Here.', 'revise': long_note})
+    turn = _review(client, piece, version, 'shorter').get_json()['turns'][1]
+    saved = turn['revise']['note']
+    sent = client.post(f"/api/desk/pieces/{piece['id']}/versions/{version}/revise",
+                       json={'note': saved, 'desk_turn': {'agent_ref': 'global:dave', 'turn_id': turn['id']}})
+    assert sent.status_code == 202, sent.get_json()
+    assert len(launched) == 1

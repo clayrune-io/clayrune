@@ -863,7 +863,7 @@ def revise_piece_version(piece_id, version_id):
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if ver is None:
         return jsonify({'error': 'version not found'}), 404
-    note = _clip(d.get('note'), 1000)
+    note = _revise_turn.normalize_note(d.get('note'))
     try:   # sent from a Desk reply: the server, not the page, records that it was sent
         desk_turn = _revise_turn.parse(d, piece.get('project_id'))
         if desk_turn and (first := _revise_turn.first_result(desk_turn, version_id, note)):

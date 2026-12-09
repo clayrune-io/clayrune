@@ -11,9 +11,10 @@ from typing import Iterator
 
 from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_place_turn as _place_turn
+from mc.desk_revise_turn import NOTE_LIMIT, normalize_note
 from mc.desk_pieces import PieceError
 
-MAX_NOTE = 1000   # the revise route's own limit on `note`
+MAX_NOTE = NOTE_LIMIT   # the revise route's own limit on `note`
 MAX_SHOWN = 12000
 
 _INSTRUCTION = f"""
@@ -67,9 +68,8 @@ class ReviewTurn(_place_turn.PlaceTurn):
         yield '', {}
 
     def finish(self, data: dict, reply: str) -> tuple[str, dict]:
-        note = data.get('revise')
-        if not isinstance(note, str) or not note.strip():
+        note = normalize_note(data.get('revise'), MAX_NOTE)
+        if not note:
             return reply, {}
-        note = note.strip()[:MAX_NOTE]
         return (reply or note), {'revise': {'version_id': self.version_id, 'note': note},
                                  'outcome': _outcome.proposed('revise')}
