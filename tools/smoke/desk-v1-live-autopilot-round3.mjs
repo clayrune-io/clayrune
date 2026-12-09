@@ -139,6 +139,20 @@ const scenarios = {
     await t.panel('limits');
     check((await t.limits('per_week').inputValue()) === '4' && (await t.limits('post_cap').inputValue()) === '10',
       'the Limits editor shows what the server holds: 4 and 10');
+    // A new edit made while the first is still out is refused, and says so plainly.
+    const stillOut = t.limits('post_cap');
+    await stillOut.fill('8');
+    await stillOut.blur();
+    await page.waitForTimeout(600);
+    check(hold.sent === 0 && (await t.state()).plan.end.post_cap === 10, 'an edit made in the Limits editor now is not sent');
+    check(/earlier save is still not confirmed/.test(await page.locator('body').innerText()),
+      'the Limits editor says an earlier save is still not confirmed');
+    await t.panel('launch');
+    await t.field('post_cap', '7');
+    await page.waitForTimeout(600);
+    check(hold.sent === 0, `the new edit in the Autopilot block was not sent: ${hold.sent} saves reached the server`);
+    check(/earlier save is still not confirmed/.test(await t.$('[data-ap-error]').innerText().catch(() => '')),
+      'the Autopilot block says an earlier save is still not confirmed');
     release();
     await t.until(async () => (await t.state()).plan.cadence.per_week === 2, 'the held save to commit');
     await page.waitForTimeout(800);
@@ -147,6 +161,11 @@ const scenarios = {
       `released later it commits alone: 2 a week, cap still 10, still on, ${hold.sent} save in all`);
     await t.panel('launch');
     check((await t.$('[data-ap-field="per_week"]').inputValue()) === '2', 'and the next panel opened shows the 2 it committed');
+    await t.field('per_week', '1');
+    await t.until(async () => (await t.state()).plan.cadence.per_week === 1, 'a further edit to save once the held one settled');
+    const last = await t.state();
+    check(hold.sent === 2 && last.plan.end.post_cap === 10 && await t.grantOn(),
+      `a further edit saves normally: ${hold.sent} saves in all, 1 a week, cap 10, still on`);
   },
 
   async closingAndReopeningTheDesk(t) {

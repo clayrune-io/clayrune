@@ -9,6 +9,9 @@
   // A write that ran out its time; and one that was never sent because of it.
   const UNCERTAIN = 'uncertain';
   const UNSENT = 'unsent';
+  // An edit made while a write that ran out its time is still out: not sent, and
+  // saving again cannot work until that write has settled.
+  const HELD = 'held';
   // campaign id -> its line of writes: { tail, open, hung, halted, last }.
   const lines = new Map();
   const store = () => window.DeskV1Store;
@@ -31,8 +34,8 @@
   // One job's turn. `turn.fresh`: the job comes from a different workspace than the
   // one before it, so what its campaign object holds may be older than the server's.
   // `turn.expired` flips when the deadline passes: the job must then touch nothing.
-  async function take(campaignId, line, job, turn, onLate) {
-    if (line.halted) return UNSENT;
+  async function take(campaignId, line, job, turn, onLate, held) {
+    if (line.halted) return held ? HELD : UNSENT;
     const running = Promise.resolve().then(() => job(turn));
     const settled = running.then((value) => ({ value }), (error) => ({ error }));
     const first = await within(settled, limits.DEADLINE_MS, null);
@@ -55,18 +58,20 @@
 
   // Runs `job` after every earlier job for this campaign has settled. With none out,
   // it starts now. `owner` is the campaign object the job was made from. Resolves
-  // what the job returns, UNCERTAIN when it did not finish in time, or UNSENT when an
-  // earlier one did not and this one was dropped without being run.
+  // what the job returns, UNCERTAIN when it did not finish in time, UNSENT when an
+  // earlier one did not and this one was dropped without being run, or HELD when it
+  // was made after that and the earlier write is still out.
   function queue(campaignId, job, owner, onLate) {
     let line = lines.get(campaignId);
     if (!line) {
       line = { tail: Promise.resolve(), open: 0, hung: 0, halted: false, last: undefined };
       lines.set(campaignId, line);
     }
+    const held = line.hung > 0;
     const turn = { fresh: line.last !== undefined && line.last !== owner, expired: false };
     line.last = owner;
     line.open += 1;
-    const run = line.tail.then(() => take(campaignId, line, job, turn, onLate));
+    const run = line.tail.then(() => take(campaignId, line, job, turn, onLate, held));
     line.tail = run;
     const mine = line;
     run.then(() => { mine.open -= 1; drained(campaignId, mine); });
@@ -118,5 +123,5 @@
     return (await reread(camp)) ? 'read' : 'unknown';
   }
 
-  window.DeskV1LimitSave = { queue, busy, snapshot, restore, adopt, reread, settle, refused, copy, limits, UNCERTAIN, UNSENT };
+  window.DeskV1LimitSave = { queue, busy, snapshot, restore, adopt, reread, settle, refused, copy, limits, UNCERTAIN, UNSENT, HELD };
 })();

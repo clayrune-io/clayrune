@@ -520,6 +520,10 @@
         keys.forEach((key) => now.unsaved.add(key));
         tell(edits().NOT_SENT);
       }
+      if (result === saves().HELD) {
+        keys.forEach((key) => now.unsaved.add(key));
+        tell(edits().STILL_OUT);
+      }
       // Nothing else waits and no raise is pending.
       if (!now.jobs && !now.raise) showSaved();
       update(campaignOf(camp.id) || camp, { fields: !now.jobs });

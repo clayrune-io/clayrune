@@ -23,6 +23,7 @@
   const NOT_READ = 'Not saved: the campaign could not be read from the server first. Reload.';
   const TOOK_TOO_LONG = 'The server did not confirm the save in time. The fields show what it has saved; enter the change again if it is missing.';
   const NOT_SENT = 'Not saved: an earlier change was not confirmed, so this one was not sent. Save it again.';
+  const STILL_OUT = 'Not saved: an earlier save is still not confirmed. Wait a moment and save again, or reload the Desk.';
   const current = (camp) => window.DeskV1Store.state().campaigns.find((row) => row.id === camp.id) || null;
 
   // Runs `job(campaign, turn)` after every earlier edit of this campaign has settled,
@@ -30,7 +31,7 @@
   // the campaign's saved state is unknown; saves().UNCERTAIN when the job did not
   // finish in time (the campaign has been read again by then); saves().UNSENT when it
   // was not run because an earlier one did not finish, or was made from a workspace
-  // that has since been replaced. `repaint` draws the editor again when a write
+  // that has since been replaced; saves().HELD when an earlier one is still out. `repaint` draws the editor again when a write
   // that ran out its time finally settles.
   function edit(camp, job, { repaint } = {}) {
     const reread = () => { const now = current(camp); return now ? saves().reread(now) : Promise.resolve(false); };
@@ -62,6 +63,7 @@
     if (result === SKIPPED) toast(NOT_READ);
     else if (result === saves().UNCERTAIN) toast(`${label}: ${TOOK_TOO_LONG}`);
     else if (result === saves().UNSENT) toast(`${label}: ${NOT_SENT}`);
+    else if (result === saves().HELD) toast(`${label}: ${STILL_OUT}`);
     else return;
     repaint();
   }
@@ -108,5 +110,5 @@
     repaint();
   }
 
-  window.DeskV1LimitEdits = { edit, limit, SKIPPED, NOT_READ, TOOK_TOO_LONG, NOT_SENT };
+  window.DeskV1LimitEdits = { edit, limit, SKIPPED, NOT_READ, TOOK_TOO_LONG, NOT_SENT, STILL_OUT };
 })();
