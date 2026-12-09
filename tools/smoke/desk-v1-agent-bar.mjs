@@ -145,7 +145,8 @@ async function checkWidth(width, height) {
 
     for (const [route, params, expected, rendered] of [
       ['home', {}, place('home'), '#desk-v1-body > .desk-v1-calendar-home'],
-      ['campaign', { campaignId: 'camp-1' }, place('campaign', 'camp-1'), '[data-campaign-drawer]'],
+      // A message typed over the drawer says so: only that turn may save an account recommendation.
+      ['campaign', { campaignId: 'camp-1' }, { ...place('campaign', 'camp-1'), drawer: true }, '[data-campaign-drawer]'],
       ['composer', { campaignId: 'camp-1', familyId: piece }, place('composer', 'camp-1', piece), '[data-composer]'],
       ['studio', {}, place('studio'), '.desk-v1-studio'],
     ]) {
