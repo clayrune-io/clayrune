@@ -398,6 +398,25 @@ async function run(browser) {
     : fail(`Home: row stage wrong: ${JSON.stringify(rowStage)}`);
   await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_home_draft_1440.png') });
 
+  // ── Active term: the row reads Active · on track ──────────────────────────
+  // Nothing in the UI opens a term now (Autopilot turns on in desk-v1-autopilot.mjs,
+  // against the server), so the running term the old Start left is seeded.
+  await page.evaluate(({ id, starts, ends }) => {
+    const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === id);
+    c.state = 'active';
+    c.term = { index: 1, starts, ends };
+    c.approval = { at: starts, by: 'human', term: 1, bounds: JSON.parse(JSON.stringify(window.deskV1CampaignBounds(c))) };
+    c.approvals = [c.approval];
+  }, { id: campA, starts: iso(new Date()), ends: iso(new Date(Date.now() + 30 * DAY)) });
+  await gotoHome();
+  await page.waitForSelector(rowSel, { timeout: 4000 });
+  const activeStage = await text(page, `${rowSel} .desk-v1-home-row-stage`);
+  const activePace = await text(page, `${rowSel} .desk-v1-home-row-pace`);
+  /Active/.test(activeStage) && /on track/i.test(activePace)
+    ? ok(`Home: the active campaign's row reads "${activeStage}" · "${activePace}"`)
+    : fail(`Home: row not Active · on track: stage=${JSON.stringify(activeStage)} pace=${JSON.stringify(activePace)}`);
+  await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_home_active_1440.png') });
+
   // ── Term end (fixture clock) -> Needs-you `Retro ready` ───────────────────
   // The product has no clock of its own and the backend retro run is not wired
   // to the Desk fixtures, so "the term ended and the retro ran" is stood in by

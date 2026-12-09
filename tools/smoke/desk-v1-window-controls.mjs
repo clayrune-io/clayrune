@@ -60,6 +60,10 @@ const cases = [
         project.presence = { ...project.presence, desk_agent: 'global:posy' };
         camp.autopilot = null;
         camp.plan = { ...camp.plan, accounts: [f.channels[0].id], cadence: { per_week: 2 }, end: { date: '2031-01-31' } };
+        // Demo data disables Preview. This case boots in demo mode (the other cases need
+        // the fixtures), so the block alone is told the Desk is live; its one read is the
+        // routed preview above and nothing else changes.
+        window.DeskV1Store.live = () => true;
       });
       await campaign(page, 'brief', 'camp-2');
       await campaign(page, 'launch', 'camp-2');

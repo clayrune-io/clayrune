@@ -115,8 +115,10 @@ async function runDrawerNavigation(browser, width) {
     const block = drawer.locator('[data-ap]');
     assert.equal(await block.locator('[data-ap-state="off"]').count(), 1, 'a new campaign reads Off');
     assert.equal(await drawer.getByRole('button', { name: /Start campaign/ }).count(), 0, 'there is no Start step');
-    await block.locator('[data-ap-preview]').click();
-    assert.match(await block.locator('[data-ap-error]').innerText(), /Tick at least one account[\s\S]*Pick an end date/);
+    // Demo data cannot be previewed: the button is disabled and says why. Settings
+    // validation is read against the server's rules in desk-v1-autopilot.mjs.
+    assert.equal(await block.locator('[data-ap-preview]').isDisabled(), true, 'demo mode disables Preview');
+    assert.equal(await block.locator('[data-ap-demo]').count(), 1, 'demo mode says Autopilot cannot be previewed here');
     await edit('where').click();
     await drawer.locator('[data-where-source][data-channel-id="ch-x-ron"]').click();
     await edit('limits').click();

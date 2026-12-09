@@ -59,6 +59,9 @@ function makeServer() {
   const long = campaigns.find((c) => c.id === 'camp-4');
   long.goal = { ...long.goal, horizon: 'long', deadline: '2031-12-31' };
   long.term = { index: 1, starts: '2020-01-01', ends: '2020-03-01', post_cap: null };
+  // A campaign that ran a term was approved to run it; a plain Renew assumes that approval
+  // (the legacy one with none is desk-v1-autopilot-followups.mjs's scenario 13).
+  long.approval = SRV_APPROVAL(boundsOf(long), 1); long.approvals = [long.approval];
   // camp-2 (proposed) is made startable: its goal needs a target and a source.
   const prop = campaigns.find((c) => c.id === 'camp-2');
   prop.goal = { current: 0, metric: 'signups', target: 10, source: 'manual', baseline: 0, unit: 'signups', horizon: 'short', deadline: '2026-10-20' };
@@ -354,6 +357,9 @@ async function demoCallsNothing(browser) {
     const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-4');
     c.goal = { ...c.goal, horizon: 'long', deadline: '2031-12-31' };
     c.term = { index: 1, starts: '2020-01-01', ends: '2020-03-01', post_cap: null };
+    // A campaign that ran a term was approved to run it; a plain Renew assumes that.
+    c.approval = { bounds: structuredClone(window.deskV1CampaignBounds(c)), bounds_hash: 'demo', at: '2020-01-01T00:00:00Z', term: 1 };
+    c.approvals = [c.approval];
   });
   await openLaunch(page, 'camp-4');
   await page.click('[data-renew-term]');
@@ -367,8 +373,7 @@ async function demoCallsNothing(browser) {
   await page.fill('[data-how-limit="per_week"]', '1');
   await page.press('[data-how-limit="per_week"]', 'Tab');
   await page.waitForTimeout(300);
-  const writes = srv.log.filter((r) => r.method !== 'GET');
-  writes.length === 0 ? ok('flag OFF: Renew, Pause, Resume and a Brief edit made 0 /api/desk/* writes') : fail('demo mode called the server: ' + JSON.stringify(writes.map((r) => r.method + ' ' + r.path)));
+  srv.log.length === 0 ? ok('flag OFF: Renew, Pause, Resume and a Brief edit made 0 /api/desk/* requests') : fail('demo mode called the server: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
   await ctx.close();
 }
 
