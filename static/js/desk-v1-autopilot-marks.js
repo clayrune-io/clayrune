@@ -148,12 +148,14 @@
     return flying && flying.sig === signature() ? flying.answer : refresh();
   }
 
-  // Called from a paint; reads only when the page changed or the answer is old,
-  // and repaints only if the answer differs.
-  function load(repaint) {
+  // Called from a paint; reads only when the page changed or the answer is old.
+  // The answer, when it differs, reaches every screen that is watching (a calendar
+  // follows it through desk-v1-calendar-settle.js), including one painted while the
+  // read was already out.
+  function load() {
     if (!store().live()) return;
     if (signature() === stamp && (flying || Date.now() - at < TTL)) return;
-    refresh().then((changed) => { if (changed) repaint(); });
+    refresh();
   }
 
   // A screen that wants to know whenever an answer arrives. Returns its stop.
@@ -252,12 +254,13 @@
       </div>`).join('');
   }
 
-  function bindBanner(root, repaint) {
+  function bindBanner(root) {
     root.querySelectorAll('[data-ap-open]').forEach((button) => {
       button.onclick = () => window.deskV1Nav('campaign', { campaignId: button.dataset.apOpen, panel: 'launch' });
     });
     root.querySelectorAll('[data-ap-retry]').forEach((button) => {
-      button.onclick = () => { refresh().then((changed) => { if (changed && repaint) repaint(); }); };
+      // The answer repaints every calendar that follows it (desk-v1-calendar-settle.js).
+      button.onclick = () => { refresh(); };
     });
   }
 

@@ -251,10 +251,8 @@
 
   function render(el, params) {
     const state = stateFor(params);
-    let paints = 0;
     function repaint() {
       if (!el.isConnected || (el.firstElementChild && !el.firstElementChild.matches('.desk-v1-calendar-home'))) return;
-      paints += 1;
       window.DeskV1CalendarDetail.close();
       actions.close();
       const days = dates.rangeDays(state, 0);
@@ -295,14 +293,12 @@
       if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';
       bind(el, state, repaint);
       firstRun.bind(el, next, state);
-      window.DeskV1AutopilotMarks.bindBanner(el, repaint);
-      // An answer that arrives while a post's sheet is open waits for it: a repaint closes the sheet.
-      window.DeskV1AutopilotMarks.load(() => {
-        const seen = paints;
-        if (window.DeskV1CalendarDetail.isOpen()) window.DeskV1CalendarDetail.whenClosed(() => { if (paints === seen) repaint(); });
-        else repaint();
-      });
+      window.DeskV1AutopilotMarks.bindBanner(el);
+      window.DeskV1AutopilotMarks.load();
     }
+    // Every answer to the Autopilot read, one asked before this calendar was drawn
+    // included, repaints it once nothing of the person's is open (a repaint closes it).
+    window.DeskV1CalendarSettle.follow(el, repaint);
     repaint();
   }
   window.deskV1RenderCalendarHome = render;

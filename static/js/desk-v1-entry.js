@@ -60,7 +60,7 @@ const MODULES = [
   'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-calendar-suggestion-card', 'desk-v1-calendar-planned-draft', 'desk-v1-calendar-sheet',
   'desk-v1-ask-suggestions', 'desk-v1-hold-time', 'desk-v1-new-post-menu', 'desk-v1-calendar-intake',
   'desk-v1-campaign-palette', 'desk-v1-calendar-home-data', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-resubmit', 'desk-v1-calendar-home-drag',
-  'desk-v1-calendar-first-run', 'desk-v1-calendar-home',
+  'desk-v1-calendar-first-run', 'desk-v1-calendar-settle', 'desk-v1-calendar-home',
   'desk-v1-campaign-term', 'desk-v1-autopilot', 'desk-v1-campaign-drawer', 'desk-v1-campaign-sheet',
   'desk-v1-how-model', 'desk-v1-how', 'desk-v1-suggestion-pieces', 'desk-v1-piece-lifecycle',
   'desk-v1-article-media', 'desk-v1-where-tiles', 'desk-v1-where-services',
