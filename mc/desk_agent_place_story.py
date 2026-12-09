@@ -78,6 +78,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
 
 class StoryboardTurn(PlaceTurn):
     instruction = _INSTRUCTION
+    operations = ('change',)
 
     def __init__(self, story, scenes, raw_scenes, saved, focus, pick, message):
         self.story, self.scenes, self.raw_scenes = story, scenes, raw_scenes

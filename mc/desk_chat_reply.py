@@ -78,6 +78,8 @@ def _turn_out(t: dict) -> dict:
             'suggest_error': t.get('suggest_error') or None}
     if 'place' in t:
         out['place'] = dict(t['place'])
+    if t.get('refused'):
+        out['refused'] = str(t['refused'])
     out.update({k: dict(t[k]) for k in _place_turn.KEPT_FIELDS if isinstance(t.get(k), dict)})
     return out
 
@@ -89,6 +91,8 @@ def conversation(thread: list[dict], *, limit: int = CONTEXT_TURNS, chars: int =
         sg = t.get('suggested')
         if isinstance(sg, dict) and sg.get('summary'):
             text += f' [saved as suggestions: {sg["summary"]}]'
+        if t.get('refused'):
+            text += f' [{t["refused"]}]'   # so the agent does not believe it happened
         role = t.get('role')
         entry = {'from': _owners.speaker(role, 'user' if role == 'user' else 'you'), 'text': text}
         if 'place' in t:
@@ -273,8 +277,10 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     if place is not None:
         user_turn['place'] = place
         prompt += _PLACE_INSTRUCTION
-        if post_title is not None:
+        if post_title is not None and 'edit' in turn.operations:
             prompt += _text_edit.INSTRUCTION
+    if camp is not None and 'suggest' not in turn.operations:
+        prompt += '\nOn this screen set "suggest" to null: nothing is saved as a suggestion from here.'
     prompt += turn.instruction
     dispatch_turn: dict = {'attempts': 0, 'dispatches': []}
     turn_context = (_dispatch.typed_turn(owner, project, who, user_turn) if owner
@@ -295,12 +301,15 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         if '{' in (text or ''):
             raise PieceError(f"the agent's answer could not be read; check {where} for any dispatched sessions", 502)
         data = {'reply': text, 'suggest': None}   # plain prose: an answer, nothing proposed
+    data, refused = turn.allow(data)
     reply = str(data.get('reply') or '').strip()[:MAX_REPLY]
     proposed = _text_edit.validate(data, post_title) if place is not None else None
     text_proposed = proposed is not None and proposed['field'] == 'text'
     if text_proposed and post_title is not None:
         reply = _text_edit.summary(post_title)
     reply, page_fields = turn.finish(data, reply)
+    if refused and not reply:
+        reply = 'Nothing was changed.'
     suggested = None
     suggest_error = None
     saved_campaign = None
@@ -329,6 +338,8 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         at = now_iso()
         agent_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'agent', 'text': reply, 'at': at, 'scope': scope,
                       'agent': who, 'suggested': suggested, 'suggest_error': suggest_error}
+        if refused:
+            agent_turn['refused'] = refused
         if place is not None:
             agent_turn['place'] = place
         agent_turn.update({k: v for k, v in page_fields.items() if k in _place_turn.KEPT_FIELDS})

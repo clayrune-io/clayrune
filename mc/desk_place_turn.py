@@ -14,9 +14,22 @@ from mc import desk_campaign_engine as _campaign_engine
 # there for the person's click (a proposed text, an instruction to send).
 KEPT_FIELDS = ('proposal', 'revise')
 
+# Everything a reply object can ask for beyond its prose. A screen names the ones it
+# takes (`PlaceTurn.operations`); the rest are removed before anything is written.
+OPERATIONS = {'suggest': 'campaign suggestions', 'edit': 'a post text edit', 'change': 'a storyboard change',
+              'proposal': 'a draft proposal', 'revise': 'an instruction for the writer'}
+
 
 class PlaceTurn:
     instruction = ''   # appended to the system prompt of this call
+    operations: tuple = ('suggest', 'edit')
+
+    def allow(self, data: dict) -> tuple[dict, str]:
+        """The answer with only this screen's operations in it, and a sentence naming
+        what was taken out ('' when nothing was)."""
+        extra = [label for key, label in OPERATIONS.items() if key not in self.operations and data.get(key)]
+        kept = {k: v for k, v in data.items() if k not in OPERATIONS or k in self.operations}
+        return kept, (f'Not done from this screen: {", ".join(extra)}.' if extra else '')
 
     def dispatch_owner(self, owner):
         """Who may hand work on from this turn: `owner` is what an ordinary turn

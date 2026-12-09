@@ -62,6 +62,14 @@
   }
 
   function appendTurn(message, state, turn) {
+    // What the reply asked for and the server did not do.
+    if (turn.refused) {
+      const refused = document.createElement('small');
+      refused.dataset.placeNote = 'error';
+      refused.dataset.placeRefused = '';
+      refused.textContent = turn.refused;
+      message.append(refused);
+    }
     // What the server saved from this reply, in its own words.
     if (turn.suggested?.summary) {
       const saved = document.createElement('small');

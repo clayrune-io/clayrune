@@ -88,6 +88,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
 
 class ArticleTurn(_place_turn.PlaceTurn):
     instruction = _INSTRUCTION
+    operations = ('proposal',)
 
     def __init__(self, article_id: str, shown: dict, camp: dict | None, pick):
         self.article_id, self.shown, self.camp, self.pick = article_id, shown, camp, pick

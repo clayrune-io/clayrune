@@ -38,6 +38,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
 
 class ReviewTurn(_place_turn.PlaceTurn):
     instruction = _INSTRUCTION
+    operations = ('revise', 'edit')
 
     def __init__(self, shown: dict, version_id: str):
         self.shown, self.version_id = shown, version_id
