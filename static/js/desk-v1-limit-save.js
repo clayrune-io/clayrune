@@ -9,7 +9,7 @@
   // A write that ran out its time; and one that was never sent because of it.
   const UNCERTAIN = 'uncertain';
   const UNSENT = 'unsent';
-  // campaign id -> its line of writes: { tail, open, hung, halted }.
+  // campaign id -> its line of writes: { tail, open, hung, halted, last }.
   const lines = new Map();
   const store = () => window.DeskV1Store;
   const marks = () => window.DeskV1AutopilotMarks;
@@ -28,7 +28,9 @@
     if (!line.open && !line.hung && lines.get(campaignId) === line) lines.delete(campaignId);
   }
 
-  // One job's turn. `turn.expired` flips when the deadline passes: the job must then touch nothing.
+  // One job's turn. `turn.fresh`: the job comes from a different workspace than the
+  // one before it, so what its campaign object holds may be older than the server's.
+  // `turn.expired` flips when the deadline passes: the job must then touch nothing.
   async function take(campaignId, line, job, turn, onLate) {
     if (line.halted) return UNSENT;
     const running = Promise.resolve().then(() => job(turn));
@@ -52,15 +54,17 @@
   }
 
   // Runs `job` after every earlier job for this campaign has settled. With none out,
-  // it starts now. Resolves what the job returns, UNCERTAIN when it did not finish in time, or UNSENT when an
+  // it starts now. `owner` is the campaign object the job was made from. Resolves
+  // what the job returns, UNCERTAIN when it did not finish in time, or UNSENT when an
   // earlier one did not and this one was dropped without being run.
-  function queue(campaignId, job, onLate) {
+  function queue(campaignId, job, owner, onLate) {
     let line = lines.get(campaignId);
     if (!line) {
-      line = { tail: Promise.resolve(), open: 0, hung: 0, halted: false };
+      line = { tail: Promise.resolve(), open: 0, hung: 0, halted: false, last: undefined };
       lines.set(campaignId, line);
     }
-    const turn = { expired: false };
+    const turn = { fresh: line.last !== undefined && line.last !== owner, expired: false };
+    line.last = owner;
     line.open += 1;
     const run = line.tail.then(() => take(campaignId, line, job, turn, onLate));
     line.tail = run;

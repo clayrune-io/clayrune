@@ -9,8 +9,12 @@
 // (desk-v1-limit-save.js) before the next edit is accepted; when even that read
 // fails, the next edit is dropped rather than built on a guess.
 //
-// A write that does not finish within the deadline has an unknown outcome: the
-// campaign is read again, and the edits still waiting behind it are not sent.
+// An edit is applied to the campaign the store holds when its turn comes, never to
+// the object it was made from: closing and reopening the Desk replaces every
+// campaign object, and an object that was loaded before an earlier write landed
+// would send that write's old values back. A write that does not finish within the
+// deadline has an unknown outcome: the campaign is read again, and the edits still
+// waiting behind it are not sent.
 (function () {
   const saves = () => window.DeskV1LimitSave;
   const marks = () => window.DeskV1AutopilotMarks;
@@ -19,19 +23,27 @@
   const NOT_READ = 'Not saved: the campaign could not be read from the server first. Reload.';
   const TOOK_TOO_LONG = 'The server did not confirm the save in time. The fields show what it has saved; enter the change again if it is missing.';
   const NOT_SENT = 'Not saved: an earlier change was not confirmed, so this one was not sent. Save it again.';
+  const current = (camp) => window.DeskV1Store.state().campaigns.find((row) => row.id === camp.id) || null;
 
-  // Runs `job(campaign, turn)` after every earlier edit of this campaign has settled.
-  // Resolves what the job returns; SKIPPED when the campaign's saved state is unknown;
-  // saves().UNCERTAIN when the job did not finish in time (the campaign has been read
-  // again by then); saves().UNSENT when it was not run because an earlier one did not
-  // finish. `repaint` draws the editor again when a write that ran out its time
-  // finally settles.
+  // Runs `job(campaign, turn)` after every earlier edit of this campaign has settled,
+  // on the campaign the store holds then. Resolves what the job returns; SKIPPED when
+  // the campaign's saved state is unknown; saves().UNCERTAIN when the job did not
+  // finish in time (the campaign has been read again by then); saves().UNSENT when it
+  // was not run because an earlier one did not finish, or was made from a workspace
+  // that has since been replaced. `repaint` draws the editor again when a write
+  // that ran out its time finally settles.
   function edit(camp, job, { repaint } = {}) {
-    const reread = () => saves().reread(camp);
+    const reread = () => { const now = current(camp); return now ? saves().reread(now) : Promise.resolve(false); };
     return saves().queue(camp.id, async (turn) => {
-      if (marks().unconfirmed(camp.id) && !(await saves().reread(camp))) return SKIPPED;
-      return job(camp, turn);
-    }, () => reread().then(() => repaint?.())).then(async (result) => {
+      const now = window.DeskV1Store.live() ? current(camp) : camp;
+      if (now !== camp) {
+        // Made from a workspace that has been reloaded since: nothing is sent from it.
+        if (now) await saves().reread(now);
+        return saves().UNSENT;
+      }
+      if ((turn.fresh || marks().unconfirmed(camp.id)) && !(await saves().reread(now))) return SKIPPED;
+      return job(now, turn);
+    }, camp, () => reread().then(() => repaint?.())).then(async (result) => {
       if (result === saves().UNCERTAIN) await reread();
       return result;
     });

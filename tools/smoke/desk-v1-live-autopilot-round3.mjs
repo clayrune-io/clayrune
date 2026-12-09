@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Desk v1 (unit 14b), fix round 3, finding 1 (Fenn's third review, 2026-12-09)
+ * Desk v1 (unit 14b), fix round 3, findings 1 and 2 (Fenn's third review, 2026-12-09)
  * against the REAL routes: the same Flask fixture as desk-v1-live-autopilot.mjs
  * (`_desk_autopilot_server.py`, real Desk store and Autopilot routes, fixture passcode,
  * nothing is ever sent to a platform). Finding 3 runs in desk-v1-autopilot-round3.mjs.
@@ -10,6 +10,11 @@
  *      the server keeps what it had, both panels show it, the second edit is shown as
  *      not saved, and nothing else is sent. Releasing the first request later lets it
  *      commit and reorders nothing: the second edit never goes out.
+ *   2. Closing and reopening the Desk. A reduction (4 to 2 a week) is held in flight,
+ *      the workspace is loaded again (new campaign objects, still showing 4 a week),
+ *      and another limit is lowered. Once the first lands, the second is written on
+ *      top of what the server holds: the reduction survives and Autopilot stays on.
+ *   2b. An edit made from the old workspace, queued behind the held one, is not sent.
  *
  * Runs at 1440 and 390, each scenario against its own server.
  *
@@ -143,6 +148,41 @@ const scenarios = {
     await t.panel('launch');
     check((await t.$('[data-ap-field="per_week"]').inputValue()) === '2', 'and the next panel opened shows the 2 it committed');
   },
+
+  async closingAndReopeningTheDesk(t) {
+    const { page, hold } = t;
+    const release = t.holdNext();
+    await t.field('per_week', '2');
+    await t.until(() => hold.held, 'the reduction to be held');
+    await t.reload();
+    await t.panel('limits');
+    check((await t.limits('per_week').inputValue()) === '4', 'the reopened Desk still shows 4 a week: the reduction has not landed');
+    const cap = t.limits('post_cap');
+    await cap.fill('6');
+    await cap.blur();
+    await page.waitForTimeout(300);
+    release();
+    await t.until(async () => (await t.state()).plan.end.post_cap === 6, 'the second limit to be saved');
+    await page.waitForTimeout(500);
+    const now = await t.state();
+    check(now.plan.cadence.per_week === 2, `the earlier reduction survived: ${now.plan.cadence.per_week} a week`);
+    check(now.plan.end.post_cap === 6 && await t.grantOn(), 'the cap is 6 and Autopilot stays on');
+  },
+
+  async anEditQueuedFromTheOldWorkspace(t) {
+    const { page, hold } = t;
+    const release = t.holdNext();
+    await t.field('per_week', '2');
+    await t.until(() => hold.held, 'the reduction to be held');
+    await t.field('post_cap', '6');          // queued behind it, made from the objects about to be replaced
+    await t.reload();
+    release();
+    await t.until(async () => (await t.state()).plan.cadence.per_week === 2, 'the held save to commit');
+    await page.waitForTimeout(800);
+    const now = await t.state();
+    check(now.plan.cadence.per_week === 2 && now.plan.end.post_cap === 10 && await t.grantOn() && hold.sent === 1,
+      `the old workspace's second edit was not sent: 2 a week, cap ${now.plan.end.post_cap}, still on, ${hold.sent} save`);
+  },
 };
 
 const browser = await chromium.launch();
@@ -163,4 +203,4 @@ try {
 } catch (e) { fail('harness error: ' + (e && e.stack || e)); }
 await browser.close();
 if (bad) { console.error(`\n❌ FAIL: ${bad} case(s)`); process.exit(1); }
-console.log('\n✅ PASS: a save that never finishes, against the real Desk routes at 1440 and 390.');
+console.log('\n✅ PASS: a save that never finishes, closing and reopening the Desk, and an edit queued from the old workspace, against the real Desk routes at 1440 and 390.');
