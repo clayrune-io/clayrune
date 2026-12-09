@@ -379,7 +379,7 @@ for (const [blocker, list] of Object.entries(scenarios)) {
       console.log(`  ok   ${blocker} ${scenario.name}`);
     } catch (error) {
       failed += 1;
-      console.log(`  FAIL ${blocker} ${scenario.name}: ${String(error.message).split('\n')[0]}`);
+      console.log(`  FAIL ${blocker} ${scenario.name}: ${String(error.message).split('\n').slice(0, 6).join(' | ')}`);
     } finally {
       for (const t of open.splice(0)) await t.context.close().catch(() => {});
     }

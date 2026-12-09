@@ -21,7 +21,7 @@
       const hasDate = versions.length ? versions.map(window.DeskV1CalendarDates.versionWhen) : [family.plannedAt];
       if (hasDate.some(Boolean)) dated += 1;
       if (!hasDate.length || hasDate.some((value) => !value)) undated += 1;
-      if (versions.some((version) => version.state === 'needs_review')) review += 1;
+      if (versions.some((version) => window.DeskV1AutopilotMarks.queued(version))) review += 1;
     }
     return `${dated} dated posts · ${review} to review · ${undated} with no date`;
   }

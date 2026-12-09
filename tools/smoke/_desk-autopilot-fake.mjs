@@ -211,7 +211,7 @@ export function server(mutate) {
         piece_id: piece.id, version_id: v.id, campaign_id: piece.campaignId, account_id: v.channelId, text,
         state: v.state, scheduled_at: v.publishAt, status,
         via: status === 'waiting_for_you' ? null : byHand ? 'per_post' : 'autopilot',
-        send_at: status === 'will_send' ? new Date(send).toISOString() : null,
+        send_at: status === 'will_send' ? (srv.sendAtOf ? srv.sendAtOf(piece.id, send) : new Date(send).toISOString()) : null,
         reason: reason?.message ?? null, code: reason?.code ?? null,
         in_queue: status === 'waiting_for_you' && (APPROVABLE.includes(v.state)
           || ['blocked', 'unknown_outcome'].includes(v.state)
@@ -341,6 +341,7 @@ export function server(mutate) {
       return reply(v1(camp));
     }
     if (path === base && method === 'PATCH' && url.searchParams.get('shape') === 'v1') {
+      if (srv.fault.patch === 'error') return reply({}, 500);   // refused: nothing committed
       const out = patch(camp, copy(body));
       return out.error ? reply({ error: out.error }, out.status) : reply(v1(camp));
     }

@@ -293,7 +293,7 @@
       if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';
       bind(el, state, repaint);
       firstRun.bind(el, next, state);
-      window.DeskV1AutopilotMarks.bindBanner(el);
+      window.DeskV1AutopilotMarks.bindBanner(el, repaint);
       window.DeskV1AutopilotMarks.load(repaint);
     }
     repaint();
