@@ -38,6 +38,11 @@ class Proc:
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     routes.close()
+    # wire() replaces module globals the server set at import; restore them
+    # afterwards so later files see the server's data root, not this tmp_path.
+    for name in ('_data_root', '_load_project', '_load_agent_log',
+                 '_session_cwd', '_proc_identity', '_store'):
+        monkeypatch.setattr(routes, name, getattr(routes, name))
     projects = {p: {'id': p, 'project_path': str(tmp_path / p)} for p in ('a', 'b')}
     sessions = {
         's1': dict(session_id='s1', project_id='a', proc=Proc(1111),

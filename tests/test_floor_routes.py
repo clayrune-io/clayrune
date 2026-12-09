@@ -19,6 +19,19 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 
+@pytest.fixture(autouse=True)
+def _restore_floor_wiring(monkeypatch):
+    """wire() and direct LABELS_PATH writes replace module globals the server
+    wired at import; put them back so later files see the server's wiring.
+    Import server first: several tests here import it, and a first import
+    mid-test would wire after the snapshot and then be undone."""
+    import server  # noqa: F401
+    from mc.blueprints import floor_routes as fr
+    for name in ('agent_sessions', 'load_projects', 'list_characters',
+                 'LABELS_PATH'):
+        monkeypatch.setattr(fr, name, getattr(fr, name))
+
+
 def _session(pid, sid, **kw):
     s = {'project_id': pid, 'session_id': sid, 'status': 'running',
          'task': f'task for {sid}', 'started_at': '2026-08-24T10:00:00Z'}
