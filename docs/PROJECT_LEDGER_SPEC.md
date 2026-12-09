@@ -99,17 +99,27 @@ generic enough to fit any running project any user might engage with."
 - **Promises are project-neutral text** from continuity, not shaped by this
   repo's conventions.
 
-## One view, no new buttons
+## One conversation, not a reporting view (Ron, 2026-12-09 10:02)
 
-Every chat in a project, whoever started it, is a SOURCE; the ledger is the
-one list they feed. The user sees it in the place that already exists: the
-project's **Activity** tab gets an "Open loops" section at the top, grouped
-as *waiting on you*, *in flight*, *finished, not landed*. Each line names the
-chat that owns it and opens that chat. The activity log below stays as is.
+"I don't want this feature to be yet another reporting tool. I want it to be
+an all knowing agent which I can converse with on every aspect of a project
+and can independently follow up with me."
 
-The FLOW is the lead agent's chat: the check-in posts there, one message per
-check-in that has something to say, so follow-ups arrive as one thread
-instead of scattered across the chats that produced them.
+- **The lead agent has ONE continuous conversation per project.** Not a new
+  chat per topic or per context rollover: a rollover swaps context behind the
+  scenes and the conversation carries on. Every topic, every follow-up and
+  every check-in lives in that one thread. Same shape as the Desk ruling
+  (2026-12-08): one agent that walks with the user, no isolated windows.
+- **The ledger is the agent's memory, not a screen.** It is what lets the one
+  conversation answer "what's going on with X" about any chat, agent, job or
+  email in the project. There is NO "Open loops" view (dropped from the
+  previous revision of this spec).
+- **Other chats stay.** Dispatched agents and side chats with other agents
+  are sources that feed the ledger; only the lead agent's conversation is
+  single.
+- **The check-in posts into that one conversation**, one message when there
+  is something to say, so proactive follow-ups arrive where the user already
+  talks to the agent.
 
 ## Guardrails
 
@@ -123,5 +133,5 @@ instead of scattered across the chats that produced them.
 ## Build order
 
 1. `mc/project_ledger.py` store and event writers, plus backfill. Tests.
-2. CONTINUITY block reads the project section.
+2. The lead agent's single conversation: one thread per project, rollover continues it, and its context reads the ledger.
 3. Check-in schedule and nudge routing (chat, then agent-mail escalation).
