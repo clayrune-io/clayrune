@@ -1201,7 +1201,8 @@ def _fresh_context_for(project, session, task=''):
         character_skills=sk, source=(session or {}).get('source', ''),
         job_shape=(session or {}).get('job_shape', ''),
         provider=(session or {}).get('provider', ''),
-        model=_requested_model_snapshot(session or {}))
+        model=_requested_model_snapshot(session or {}),
+        character_meta=(session or {}).get('character'))
 
 
 def _respawn_sysprompt_args(session, project, task=''):
@@ -1251,7 +1252,8 @@ def _respawn_sysprompt_args(session, project, task=''):
             character_skills=sk, source=(session or {}).get('source', ''),
             job_shape=(session or {}).get('job_shape', ''),
             provider=(session or {}).get('provider', ''),
-            model=_requested_model_snapshot(session or {}))
+            model=_requested_model_snapshot(session or {}),
+            character_meta=(session or {}).get('character'))
     except Exception as e:
         _log(f"[respawn] sysprompt rebuild failed: {e}")
         # A stale context beats no context: the alternative is a turn with no
@@ -5202,7 +5204,7 @@ def _roster_block(project, port, session_id=''):
 def _build_agent_context(project, incognito=False, task='', character_body='',
                          character_name='', session_id='', character_skills=None,
                          source='', provider='', model='', job_shape='', consumer_unattended=None,
-                         trigger_type=None):
+                         trigger_type=None, character_meta=None, resumed_from=''):
     """Build system prompt context for the agent.
 
     `job_shape` ('conversation' | 'task', backlog 8ead5755) is the caller's
@@ -5574,6 +5576,16 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
                 parts.append(_cont)
         except Exception as e:
             _log(f"[continuity] render failed for {project.get('id')}: {e}")
+
+        from mc.project_ledger_context import render_project_context
+        _ledger_context = render_project_context(
+            project, character_meta, session_id=session_id, reader=agent_sessions.get(session_id),
+            resumed_from=resumed_from, trigger_type=trigger_type, source=source,
+            unattended=consumer_unattended is True,
+            project_dir=DATA_DIR, app_dir=_APP_DIR,
+            load_rows=lambda pid: _load_agent_log(pid, strict=True))
+        if _ledger_context:
+            parts.append(_ledger_context)
 
     # Positions had storage, retrieval and a route but no caller. Capture stays
     # explicit (mining transcripts buries the twenty that matter under every
@@ -8083,7 +8095,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                        source=_revive_source, job_shape=_revive_job_shape,
                                        provider=entry.get('provider') or '',
                                        model=revive_model,
-                                       trigger_type=entry.get('trigger_type') or '')
+                                       trigger_type=entry.get('trigger_type') or '',
+                                       character_meta=_revive_character, resumed_from=claude_sid)
         _handoff_text, _log_line, _activity_line = _auto_fresh_handoff(
             pp, 'claude', claude_sid, project_id, session_id,
             reason=_af_reason, detail=_af_detail)
@@ -8110,7 +8123,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                            source=_revive_source, job_shape=_revive_job_shape,
                                            provider=entry.get('provider') or '',
                                            model=revive_model,
-                                           trigger_type=entry.get('trigger_type') or '')
+                                           trigger_type=entry.get('trigger_type') or '',
+                                           character_meta=_revive_character, resumed_from=claude_sid)
         except Exception as e:
             _log(f"[revive] {project_id}: context rebuild failed: {e}")
 
@@ -11694,7 +11708,9 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                                              session_id=session_id,
                                              character_skills=(character_meta or {}).get('skills') or [],
                                              source=source, job_shape=_job_shape,
-                                             provider=provider_name, model=model)
+                                             provider=provider_name, model=model,
+                                             character_meta=character_meta,
+                                             resumed_from=resume_id)
         if role_context is not None:
             from mc.steward_role_dispatch import begin_native_delivery
             system_prompt = role_context.system_prompt
@@ -13405,7 +13421,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             character_body=character_body, character_name=_char_agent_name,
             session_id=_planned_sid, character_skills=_char_skills,
             source=source, job_shape=_job_shape, provider=provider_name, model='',
-            trigger_type=trigger_type)
+            trigger_type=trigger_type, character_meta=character_meta, resumed_from=original_resume)
     elif model_override or preselected is not None:
         # Keep the explicit pin or the router choice already checked for allowance.
         routed_model, routed_source = preselected or (
@@ -13422,7 +13438,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                        character_skills=_char_skills,
                                        source=source, job_shape=_job_shape,
                                        provider=provider_name, model=routed_model,
-                                       trigger_type=trigger_type)
+                                       trigger_type=trigger_type, character_meta=character_meta,
+                                       resumed_from=original_resume)
     else:
         # context_builder runs IN PARALLEL with the auto-router's classifier
         # (_dispatch_with_routing_parallel, RC-2 latency constraint) — the
@@ -13440,7 +13457,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                     character_body=character_body, character_name=_char_agent_name,
                     session_id=_planned_sid, character_skills=_char_skills,
                     source=source, job_shape=_job_shape, provider=provider_name, model='',
-                    trigger_type=trigger_type),
+                    trigger_type=trigger_type, character_meta=character_meta, resumed_from=original_resume),
                 streaming=use_streaming, effort_override=_char_effort,
                 character_skills=_char_skills))
         if max_turns_override is not None:

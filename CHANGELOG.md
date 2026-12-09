@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - Give the project lead context from other chats (MC-1248)
+
+- The project's default agent can see open work, pending results and replies it is waiting for when Clayrune builds its chat context. Each fact names its source. Off-the-record conversations stay out of the ledger context.
+
 ## [2026-12-09] - Read the project ledger (MC-1248)
 
 - Added a read-only project API for dispatches, background jobs, mail replies, backlog changes, continuity and releases. Open items appear first, with their source and age.

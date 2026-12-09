@@ -54,11 +54,19 @@ ledger is not empty on day one.
 no artifact. Those still go through positions (`/memory/positions`) and the
 journal, as today.
 
-### 2. Every chat of the project's main agent reads the same ledger
+### 2. The project lead reads the ledger in its chat context
 
-The CONTINUITY block in the system prompt gets a project section ("other
-chats: …, open promises: …, waiting on Ron: …"), so two Dave chats see each
-other's loops. A thread owned by another chat is shown as theirs, not adopted.
+The system prompt gets a project ledger section beside CONTINUITY. Each line
+attributes open work, pending results or replies to its source.
+
+The prompt uses the existing **Default agent type** setting and matches the
+resolved character's scope and name. On a lead conversation's normal context
+build or rebuild, `mc/project_ledger_context.py` renders up to 4,096 UTF-8 bytes
+from the same projection as the ledger API. The cap includes source references
+and the omission notice. Each category gets space before the renderer adds more
+items from that category. The projection excludes off-the-record sources. The
+prompt omits historical continuity with no source chat and quotes report text
+only from known manual chats. Automated events contribute source metadata.
 
 ### 3. Scheduled check-in
 

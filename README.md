@@ -49,6 +49,7 @@ The Desk opens on the calendar, where you can connect an account and write a fir
 - Long-term memory that adapts and keeps learning.
 - Agents learn not only from what worked, but from what did not — lessons learned.
 - Per-project memory agents read before starting, instead of beginning cold.
+- The project's default agent sees open work, pending results and outstanding replies from the project ledger when its chat context is built.
 - Standing positions, so settled decisions don't get re-proposed.
 - Continuous inspection scripts that score how effective your memory files and index actually are.
 

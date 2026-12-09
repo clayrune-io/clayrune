@@ -25,6 +25,22 @@ def _continuity(project: dict[str, Any]) -> dict[str, tuple[ledger.Fact, str]]:
     return facts
 
 
+def current_ledger(project_dir: Path, project: dict[str, Any], *,
+                   agent_log: list[dict[str, Any]]) -> dict[str, Any]:
+    """Collect current runtime sources for both the API and the lead prompt."""
+    from mc import agent_jobs, agent_mail_factory, state
+    from mc.agent_mail_store import DB_FILENAME
+
+    project_id = project['id']
+    return public_ledger(
+        project_dir, project_id, project, agent_log=agent_log,
+        live=[row for row in state.agent_sessions.copy().values()
+              if row.get('project_id') == project_id],
+        active_jobs=frozenset(f"job:{row['job_id']}" for row in agent_jobs.list_open_jobs()
+                              if row.get('project_id') == project_id),
+        mail_path=agent_mail_factory.default_root() / DB_FILENAME)
+
+
 def public_ledger(project_dir: Path, project_id: str, project: dict[str, Any], *,
                   agent_log: list[dict[str, Any]], live: list[dict[str, Any]],
                   mail_path: Path, active_jobs: frozenset[str] = frozenset()) -> dict[str, Any]:
