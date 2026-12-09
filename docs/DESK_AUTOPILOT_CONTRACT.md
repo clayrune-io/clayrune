@@ -2,6 +2,10 @@
 
 Autopilot starts off everywhere, including campaigns with an old approval. A person can approve a post on its own, with or without a campaign. A new draft campaign works as an active label. Paused, completed, archived and trashed campaigns hold their posts. Both the plan's end date and a legacy term end hold posts with Autopilot on or off. A campaign restored from trash comes back with Autopilot off.
 
+## Carry-over of an older store
+
+The first start on a store with campaigns and no sign of Autopilot (`mc/desk_autopilot_carry_over.py`, called from `server.boot()`) writes `desk.json.pre-autopilot-<UTC time>` beside the store, byte for byte, then adds one top-level `autopilot_carry_over` record: `at`, `copy` and, per campaign, `state`, `had_approval` and `approved_at`. Nothing else is written. Autopilot is off because an old `approved` record has no `autopilot` mark; `autopilot_off` stays unset, so the campaign reads `off: null`. A store with the record, a grant or an `autopilot_off` record is left alone. If the copy or the write fails the store stays as it was and the next start tries again.
+
 ## Campaign settings
 
 All campaign routes below start at `/api/desk/campaigns/<campaign_id>/autopilot`. Send JSON.

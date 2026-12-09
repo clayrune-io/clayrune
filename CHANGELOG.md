@@ -20,6 +20,11 @@
 
 - Floor reads active test runs of any age and the records for their launcher flows. The background job view checks only the jobs it displays. Both use an in-memory index built once per project.
 - A failed Floor read marks the previous progress unavailable and reapplies current owner privacy. The index takes effect after restarting Clayrune.
+## [2026-12-09] - Existing campaigns carry over with Autopilot off
+
+- The first time Clayrune starts on a Desk store from before Autopilot, it saves a dated copy of the store (`data/desk.json.pre-autopilot-<time>`, beside `desk.json`) and notes in the store that its campaigns carried over. Autopilot stays off on all of them, including ones you approved before, because under the old rules each post still needed its own approval.
+- No campaign, post, date, account, text or approval changes. A paused campaign stays paused and keeps holding its posts. Starting Clayrune again does nothing more.
+- Server only: `mc/desk_autopilot_carry_over.py`, called from start-up.
 
 ## [2026-12-08] - Turn Autopilot on from the campaign
 

@@ -3806,6 +3806,11 @@ def boot(check_port=True):
     _boot_phase('reap prior strays', lambda: process_ledger._reap_prior_instance_strays(
         protected=_agent_shim_adopt.protected_pids()))
     _boot_phase('adopt surviving agents', _agent_shim_adopt.start_all)
+    # Unit 15A: a Desk store that predates Autopilot gets a dated copy and one
+    # record that its campaigns carried over with Autopilot off. Changes nothing
+    # else; once per store. Before the scheduler and the Desk tick start.
+    from mc import desk_autopilot_carry_over as _desk_carry_over
+    _boot_phase('desk autopilot carry-over', _desk_carry_over.run)
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _start_hivemind_orchestrator()
