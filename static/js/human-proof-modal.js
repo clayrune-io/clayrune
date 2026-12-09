@@ -112,6 +112,8 @@ function _hpShow(modalId) {
     win = document.createElement('div');
     win.className = 'modal-window';
     win.dataset.modalId = modalId;
+    // A passcode is typed by the person: no agent control is drawn on this window.
+    win.dataset.noAsk = '';
     const content = document.createElement('div');
     content.className = 'modal-content modal-compact';
     _clampModalSize(content, 420);
