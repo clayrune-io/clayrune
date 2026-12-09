@@ -1777,50 +1777,42 @@ class _StubCodexRuntime:
         )
 
 
-def _dispatch_via_runtime_with_stub(monkeypatch, *, trigger_type,
-                                    codex_unattended_sandbox_config):
-    from mc import state as mc_state
+def _dispatch_via_runtime_with_stub(monkeypatch, *, trigger_type):
     from mc.blueprints import agent_routes as ar
     stub = _StubCodexRuntime()
     monkeypatch.setattr(ar._agent_runtime, 'get_runtime', lambda name: stub)
     monkeypatch.setattr(ar, '_recent_claude_transcripts', lambda *a, **k: [])
-    before = mc_state.CONFIG.get('codex_unattended_sandbox')
-    mc_state.CONFIG['codex_unattended_sandbox'] = codex_unattended_sandbox_config
-    try:
-        ar._dispatch_via_runtime(
-            {'id': 'proj-stub', 'project_path': str(Path(__file__).parent)},
-            'do a thing', provider_name='codex', trigger_type=trigger_type)
-    finally:
-        mc_state.CONFIG['codex_unattended_sandbox'] = before
-        mc_state.agent_sessions.clear()
+    ar._dispatch_via_runtime(
+        {'id': 'proj-stub', 'project_path': str(Path(__file__).parent)},
+        'do a thing', provider_name='codex', trigger_type=trigger_type)
     return stub
 
 
 def test_dispatch_via_runtime_passes_config_flag_true_to_codex(monkeypatch, client):
-    stub = _dispatch_via_runtime_with_stub(
-        monkeypatch, trigger_type='schedule', codex_unattended_sandbox_config=True)
+    from mc import state as mc_state
+    monkeypatch.setitem(mc_state.CONFIG, 'codex_unattended_sandbox', True)
+    stub = _dispatch_via_runtime_with_stub(monkeypatch, trigger_type='schedule')
     assert stub.dispatch_kwargs['unattended_sandbox_enabled'] is True
 
 
 def test_dispatch_via_runtime_passes_config_flag_false_to_codex(monkeypatch, client):
-    stub = _dispatch_via_runtime_with_stub(
-        monkeypatch, trigger_type='schedule', codex_unattended_sandbox_config=False)
+    from mc import state as mc_state
+    monkeypatch.setitem(mc_state.CONFIG, 'codex_unattended_sandbox', False)
+    stub = _dispatch_via_runtime_with_stub(monkeypatch, trigger_type='schedule')
     assert stub.dispatch_kwargs['unattended_sandbox_enabled'] is False
 
 
 def test_dispatch_via_runtime_defaults_flag_true_when_unset(monkeypatch, client):
     from mc import state as mc_state
-    mc_state.CONFIG.pop('codex_unattended_sandbox', None)
-    stub = _dispatch_via_runtime_with_stub(
-        monkeypatch, trigger_type='workflow', codex_unattended_sandbox_config=True)
+    monkeypatch.delitem(mc_state.CONFIG, 'codex_unattended_sandbox', raising=False)
+    stub = _dispatch_via_runtime_with_stub(monkeypatch, trigger_type='workflow')
     # Config key absent entirely (fresh install pre-migration) still resolves
     # to the documented default (True) via state.CONFIG.get(..., True).
     assert stub.dispatch_kwargs['unattended_sandbox_enabled'] is True
 
 
 def test_dispatch_via_runtime_carries_trigger_type_onto_session_dict(monkeypatch, client):
-    stub = _dispatch_via_runtime_with_stub(
-        monkeypatch, trigger_type='hivemind_worker', codex_unattended_sandbox_config=True)
+    stub = _dispatch_via_runtime_with_stub(monkeypatch, trigger_type='hivemind_worker')
     assert stub.dispatch_kwargs['session_dict']['trigger_type'] == 'hivemind_worker'
 
 
