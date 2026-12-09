@@ -1,0 +1,35 @@
+diff --git a/steward/fence.py b/steward/fence.py
+--- a/steward/fence.py
++++ b/steward/fence.py
+@@ -3694,6 +3694,11 @@
+     """'scratch', 'dud' (names nothing that exists) or 'bad' for one reading."""
+     nt = os.name == 'nt'
+     s = value.replace('\\', '/')
++    # Registry locations are provider paths with no filesystem cwd.
++    if shell == 'ps' and re.match(
++            r'^(?:HKCU:|HKLM:|(?:Microsoft\.PowerShell\.Core/)?Registry::)',
++            s, re.IGNORECASE):
++        return 'bad'
+     if not s.strip() or s.startswith('//'):
+         return 'bad'                     # empty, UNC or device path
+     if nt and shell == 'bash':
+diff --git a/tests/test_steward_fence.py b/tests/test_steward_fence.py
+--- a/tests/test_steward_fence.py
++++ b/tests/test_steward_fence.py
+@@ -1430,6 +1430,16 @@
+     assert classify_action(tool, {'command': cmd}, cwd=NON_SCRATCH_CWD).blocked, (tool, cmd)
+
+
++@pytest.mark.parametrize('tool', _SHELL_TOOLS)
++@pytest.mark.parametrize('cmd', [
++    cmd for cmd in DISK_WIPE_FOLLOWUP_BLOCK_CASES
++    if any(drive in cmd for drive in ('HKCU:', 'HKLM:', 'Registry::'))
++])
++def test_registry_deletes_stay_blocked_from_scratch(tool, cmd):
++    scratch_cwd = str(Path(NON_SCRATCH_CWD) / '_scratch')
++    assert classify_action(tool, {'command': cmd}, cwd=scratch_cwd).blocked
++
++
+ DISK_WIPE_FOLLOWUP_ALLOW_CASES = [
+     # dd with no operand, and the letters in other words
+     'dd --help',
