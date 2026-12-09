@@ -29,7 +29,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
               message, place: dict) -> 'ArticleTurn':
     if place['surface'] != 'article':
         raise PieceError('an article is sent from the article surface', 400)
-    article_id = raw_place.get('article')
+    article_id = raw_place['article']  # claims() saw it
     _arts._check_id(article_id)
     art = _arts._articles(store).get(article_id)
     if not isinstance(art, dict) or art.get('project_id') not in (None, project['id']):
