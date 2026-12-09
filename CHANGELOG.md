@@ -8,6 +8,7 @@
 - On an article, a proposed rewrite waits in the conversation until you choose **Accept proposal**.
 - On a review, ask for a change and the agent writes the instruction for the writer. Nothing is sent until you choose **Send to the writer**.
 - Earlier storyboard, campaign and article chats are still saved but are no longer shown.
+- The old chat boxes' large-view button went with them. The Desk agent window resizes, moves and zooms.
 - Restart the server and reload the page after updating.
 
 ## [2026-12-08] - Write a video post's text; delete one day or all of them

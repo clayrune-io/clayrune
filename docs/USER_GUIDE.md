@@ -2148,17 +2148,6 @@ and confirmation sheets dock to the bottom. Pinch the title bar to change text
 zoom. The library image viewer also has separate controls for zooming the
 picture.
 
-### Conversation large view
-
-Desk conversations have **A−** / **A+** text-size buttons and a **large-view**
-button above their messages. In the large view, drag the empty part of that
-strip to move the window, or drag its edges and corners with a mouse to resize it. Movement
-supports a mouse or a single touch on screens wider than 960px; the strip stays
-within reach at the screen edges. Buttons keep their normal actions.
-Choose **Close** or press Escape to return to the page. Opening the large view
-again restores its default position and size. On screens 960px wide or less,
-the large view stays inset from the screen edges and does not move.
-
 ### Desk agent
 
 Type in the bar at the bottom of the Desk and choose **Send**. On screens shared
