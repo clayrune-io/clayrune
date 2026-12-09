@@ -11,7 +11,7 @@ from mc import agent_mail_spawner_fallback as spawner_fallback
 from mc.agent_mail_questions import consume, matching
 from mc.agent_mail_store import (EXPIRED, REVOKED, MailStore, SUBMITTED, SUBMITTING, TURN_COMPLETED,
                                  UNCERTAIN, hash_thread_token)
-from mc.agent_mail_target import MailHeld, resolve, snapshot, validate
+from mc.agent_mail_target import MailHeld, outbound_source, resolve, snapshot, validate
 from mc.agent_mail_transient_holds import is_retryable_hold
 from mc.core import _log
 
@@ -25,7 +25,8 @@ class MailWake:
         self.store = store
         self.enabled = enabled
 
-    def bind(self, thread_token: str, *, question: dict[str, Any] | None = None) -> None:
+    def bind(self, thread_token: str, *, question: dict[str, Any] | None = None,
+             durable_lead: bool = False) -> None:
         """Trusted pre-send seam. Never infer missing legacy identity at receipt."""
         from mc.blueprints import agent_routes as ar
         thread = self.store.get_thread(thread_token)
@@ -34,8 +35,8 @@ class MailWake:
         pid, sid = thread['project_id'], thread['session_id']
         with ar.get_manager(pid).lock:
             project = ar.load_project(pid)
-            session = ar.agent_sessions.get(sid)
-            if not project or not session or session.get('project_id') != pid:
+            session = outbound_source(pid, sid, durable_lead=durable_lead)
+            if not project or not session:
                 raise MailHeld('session_unavailable')
             if thread['kind'] == 'question':
                 if not question or matching(session, question) is None:

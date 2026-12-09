@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - Schedule project lead check-ins (MC-1248)
+
+- Turn on **Lead check-ins** in Project Profile. The lead checks overdue work during the selected hours and asks for decisions in its existing conversation.
+- Choose chat, email, or chat followed by email. The profile explains when the selected lead cannot use a channel yet.
+
 ## [2026-12-09] - Give the project lead context from other chats (MC-1248)
 
 - The project's default agent sees what's open and who owns it when Clayrune builds its chat context. The ledger shows recent work, pending results and mail still awaiting a reply. Off-the-record conversations stay out of the ledger.

@@ -29,6 +29,11 @@ def track_human_send(handler: Callable[..., Any]) -> Callable[..., Any]:
             trigger, _ = caller_attribution.resolve_send(request, routes.agent_sessions, routes.tracked_processes)
             if trigger == 'manual' and not off_record.is_off_record(session):
                 project_ledger.observe_user_turn(project_id, sid, at)
+                from mc.lead_checkin_store import Checkins
+                if routes.DATA_DIR is not None:
+                    store = Checkins(routes.DATA_DIR, project_id)
+                    if store.path.is_file():
+                        store.seen(sid, at)
             return result
         except Exception as exc:
             _log(f'[project-ledger] {project_id}: could not observe human send ({type(exc).__name__})')

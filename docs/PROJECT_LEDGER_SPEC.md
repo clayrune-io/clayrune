@@ -92,6 +92,16 @@ ledger and:
 - does reversible follow-up itself;
 - messages Ron only when something needs him. Nothing new means no message.
 
+Project Profile owns the opt-in switch, interval, waking hours, channel and
+email limit. The local scheduler uses the host's local time for cadence and
+the daily email cap. A scheduled turn keeps the lead chat's Clayrune
+conversation and native provider, launches with unattended provenance, and
+publishes a chat message only when a decision is needed. A busy chat skips
+that slot. An empty overdue projection leaves the lead asleep. A dashboard
+open of the lead chat and an acknowledged human send in the same chat
+provide the read evidence. The profile explains temporary engine and
+transport gaps.
+
 ### 4. Nudge channel (DECIDED WITHOUT RON, 2026-12-09)
 
 Ron answered "both maybe". Pick: **chat first, email as the escalation.** The

@@ -60,6 +60,7 @@ from mc import off_record as _off_record  # which conversations memory may never
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
+from mc import lead_checkin as _lead_checkin
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
@@ -5978,7 +5979,8 @@ def _question_channel_notify(session):
     """
     try:
         from mc import question_channel
-        question_channel.on_question_raised(session)
+        if not session.get(_lead_checkin.TURN):
+            question_channel.on_question_raised(session)
     except Exception as e:
         _log(f"[question-channel] notify failed: {e}", flush=True)
 
@@ -7826,15 +7828,14 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
         # Uncapped, then strip, then cap: the strip anchors on the handoff
         # FOOTER, which a pre-strip 5000-char cap cuts off (see
         # parse_transcript_file's user_text_cap).
-        parse_limit = max(max_messages, 100000) if show_cutoff else max_messages
+        parse_limit = max(max_messages, 100000) if show_cutoff else max_messages + 128
         msgs = _parse_transcript_messages(f, max_messages=parse_limit, user_text_cap=None)
-        notice = _buffer_truncation_notice(min(len(msgs), 100000), max_messages) if show_cutoff else None
-        if len(msgs) > max_messages:
-            msgs = msgs[-max_messages:]
+        visible = list(_lead_checkin.display_turns(
+            (m.get('role'), m.get('text') or m.get('kind') or '', m.get('timestamp')) for m in msgs))
+        notice = _buffer_truncation_notice(min(len(visible), 100000), max_messages) if show_cutoff else None
         lines = []
         ts = []
-        for m in msgs:
-            role = m.get('role')
+        for role, text, timestamp in visible[-max_messages:]:
             if role == 'user':
                 # Harness-injected user turns are NOT something the user typed:
                 # a <task-notification> from a finished background agent, a
@@ -7846,22 +7847,22 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
                 # Same two helpers the conversation-label path already uses:
                 # strip closed blocks, then drop a turn that is nothing but an
                 # unclosed/truncated one.
-                txt = _agent_runtime.strip_injected_preamble(m.get('text') or '')[:5000]
+                txt = _agent_runtime.strip_injected_preamble(text)[:5000]
                 if txt and not _agent_runtime.is_nonuser_message(txt):
                     lines.append(_triggered_turns.user_turn_line(user_label, txt))
-                    ts.append(m.get('timestamp') or None)
+                    ts.append(timestamp or None)
             elif role == 'assistant':
-                txt = (m.get('text') or '').strip()
+                txt = text.strip()
                 if txt:
                     lines.append(txt)
-                    ts.append(m.get('timestamp') or None)
+                    ts.append(timestamp or None)
             elif role == 'stop_hook_redo':
                 # A blocked Stop hook's synthetic re-ask (see
                 # agent_runtime.is_stop_hook_feedback) — not a real user turn.
                 # The renderer collapses the assistant text just appended above
                 # into a "show earlier draft" toggle when it sees this marker,
                 # same convention the live stream reader uses.
-                lines.append(_agent_runtime.stop_hook_marker(m.get('kind') or ''))
+                lines.append(_agent_runtime.stop_hook_marker(text))
                 ts.append(None)
         if lines and notice:
             lines.insert(0, notice)
@@ -8139,6 +8140,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     # Skipped when the transcript was too large to resume directly (we started
     # fresh, so there's no coherent -r history to show anyway).
     history_lines, history_ts = ([], []) if _af_reason else _revive_history_lines(pp, claude_sid, user_label)
+    _lead_checkin.restore_nudges(DATA_DIR, project_id, session_id, history_lines, history_ts)
     seed_lines = history_lines + [revive_note, _triggered_turns.user_turn_line(user_label, message)]
     # MC-954: the revive_note/new-message lines are genuinely happening NOW
     # (revival time), unlike the restored history above them which carries
@@ -10395,6 +10397,11 @@ def _log_agent_completion(session):
     `_maybe_notify_spawner` is latched, so the normal path's own call inside
     the body makes this a no-op.
     """
+    if session.get(_lead_checkin.TURN):
+        try:
+            _lead_checkin.complete(session, _last_reply_text(session), DATA_DIR, datetime.now(timezone.utc))
+        except Exception as exc:
+            _log(f'[lead-checkin] completion failed: {type(exc).__name__}: {exc}')
     _mail_continuation.completed(session)
     # MC-1150 P4: checkpoint (offset past the stream's end) before any completion
     # side effect, so a restart in the middle of them cannot run them twice, and
@@ -10666,7 +10673,7 @@ def _log_agent_completion_body(session):
         # Fix B marker: whether this session's memory was captured. Presence of
         # this key on ANY entry means the log was written by Fix-B-aware code
         # (used by the reconciler to distinguish first-boot baseline).
-        'scribed': False,
+        'scribed': bool(session.get('_lead_checkin_completed')),
         # Token telemetry from transcript (indicative; populated going forward).
         'model': _requested_model_snapshot(session),
         'agent_model': _requested_model_snapshot(session),
@@ -10814,7 +10821,8 @@ def _log_agent_completion_body(session):
     # MC-kill case (this function never runs) is closed by the startup
     # scribe-reconciliation pass, not here. SPEC §3 Leg A.
     status = session.get('status')
-    if status in ('completed', 'error', 'stopped') and not (_done_row is not None and entry['scribed']):
+    if (not session.pop('_lead_checkin_completed', False)
+            and status in ('completed', 'error', 'stopped') and not (_done_row is not None and entry['scribed'])):
         def _scribe_step():
             try:
                 p = load_project(project_id)
@@ -10955,6 +10963,8 @@ def _runtime_note_init(_event, session):
 
 
 def _persist_runtime_start_failure(session, attempt=None):
+    if session.get(_lead_checkin.TURN):
+        _lead_checkin.complete(session, '', DATA_DIR, datetime.now(timezone.utc))
     if session.get('incognito') or session.get('housekeeping'):
         return
     if not isinstance(attempt, _delivery_attempt.DeliveryAttempt):
@@ -11473,7 +11483,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                           lifecycle_bridge_factory=None,
                           agent_cwd='', isolated=False, planned_session_id='',
                           engine_fallback=None, role_context=None,
-                          outgoing_task=None, turn_owner=None):
+                          outgoing_task=None, turn_owner=None, lead_turn=None):
     """Dispatch a session through the AgentRuntime abstraction (non-claude).
 
     `outgoing_task` is the text actually written to the CLI (`task` plus the
@@ -11680,6 +11690,9 @@ def _dispatch_via_runtime(p, task, *, provider_name,
             # an error before the CLI emits thread.started). A real INIT
             # event overwrites it — see _mode_a_reader.
             session['provider_session_id'] = resume_id
+        if lead_turn:
+            session[_lead_checkin.TURN] = lead_turn
+            session['task'] = lead_turn['title']
         _allocate_delegation_turn(session)
         pending_written = _log_agent_dispatch_pending(
             session, strict=bool((session.get('_notify_session') or '').strip()), record_usage=False)
@@ -13069,7 +13082,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     tier_mode = _tier_fallback.get_mode(state.CONFIG)
     if tier_fallback_once and tier_mode == 'auto':
         tier_mode = 'ask'  # A one-time choice applies to the selected model only.
-    tier_allowed = prepared_context is None and not desk_engine_pick
+    lead_turn = (session_metadata or {}).get(_lead_checkin.TURN)
+    tier_allowed = prepared_context is None and not desk_engine_pick and not lead_turn
     tier_model = allowance_model or ''
     if tier_allowed and tier_mode != 'off' and provider_name in ('claude', 'codex'):
         if tier_model.startswith('tier:') or (not tier_model and not resume_id):
@@ -13079,7 +13093,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                      and not (spawned_by or notify_session or notify_workflow))
     _engine_fallback_record = None
     if _allowance_block:
-        if prepared_context is not None:
+        if prepared_context is not None or lead_turn:
             raise ValueError(_allowance_block)
         # MC-961: opt-in only (empty `engine_fallback_order` is a no-op, and
         # this never fires on any refusal but the allowance one checked
@@ -13195,6 +13209,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                            else uuid.uuid4().hex[:12])
         if getattr(prepared_context, 'steward_role', False) and reuse_session_id:
             _rt_planned_sid = reuse_session_id
+        if lead_turn:
+            _rt_planned_sid = reuse_session_id
         if isolated_override and reuse_session_id:
             # MC-1165 r9: a resume that carries a worktree keeps the id that names
             # it. A retained dead dict is replaced, a live one refused; never a
@@ -13227,6 +13243,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                          notify_workflow=notify_workflow,
                                          spawned_by=spawned_by,
                                          turn_owner=(session_metadata or {}).get('_turn_owner'),
+                                         **({'lead_turn': lead_turn} if lead_turn else {}),
                                          project_generation=canonical_project_generation,
                                          agent_cwd=_rt_agent_cwd,
                                          isolated=_rt_isolated,
@@ -13599,7 +13616,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             pending_launches[session_id] = _time.time()
             _pending_session = {
                 'project_id': project_id, 'session_id': session_id,
-                'task': task, 'provider': provider_name,
+                'task': lead_turn['title'] if lead_turn else task, 'provider': provider_name,
                 'model': routed_model, 'agent_model': routed_model,
                 'pinned_model': model_override or routed_model,
                 'requested_effort': _char_effort,
@@ -14257,7 +14274,8 @@ def agent_send(project_id):
 
     # A human typing into a scheduled/steward thread makes it a chat they own:
     # flag it so it keeps its place in the Chats list (display-only).
-    _mark_human_joined(project_id, session_id)
+    if not _lead_checkin.holds_send(agent_sessions.get(session_id)):
+        _mark_human_joined(project_id, session_id)
     if not incognito:
         _observe_habit_cue(project_id, session_id, message)
 
@@ -14267,6 +14285,8 @@ def agent_send(project_id):
         session = agent_sessions.get(session_id) if session_id else None
         if session and session.get('project_id') != project_id:
             session = None  # session belongs to a different project — ignore
+        if _lead_checkin.holds_send(session):
+            return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if session and session.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
         # A limited Claude chat must reach the follow-up allowance gate even
@@ -14651,7 +14671,7 @@ def agent_stream(project_id):
         emitted_qids = set()  # per-stream: don't re-emit same question_id
         while True:
             session['_last_sse_poll_time'] = _time.time()
-            lines = session['log_lines']
+            lines = _lead_checkin.visible_lines(session)
             # MC-954: `lines` is a TimestampedLines (mc/core.py) — every
             # append/extend call site across the codebase already stamped
             # `.ts` at PRODUCTION time, not observation time. This loop only
@@ -14693,7 +14713,7 @@ def agent_stream(project_id):
             # SSE dropped mid-emit, modal not yet built) can still see the
             # question on reconnect. Within one stream we dedupe by question_id
             # so the 0.3s poll doesn't spam the same form. Client also dedupes.
-            for pq in (session.get('pending_questions') or []):
+            for pq in (() if session.get(_lead_checkin.TURN) else session.get('pending_questions') or []):
                 qid = pq.get('question_id', '')
                 if qid and qid in emitted_qids:
                     continue
@@ -14847,7 +14867,8 @@ def agent_followup(project_id):
     _explicit_notify_session = (data.get('notify_session') or '').strip()
     if _desk_dispatch_launch.is_desk_sink(_explicit_notify_session):
         return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
-    if not request.environ.get('clayrune.api_credits_retry'):
+    if not (request.environ.get('clayrune.api_credits_retry')
+            or _lead_checkin.holds_send(agent_sessions.get(session_id))):
         _mark_human_joined(project_id, session_id)   # marks human ownership; no-op for agent callers
     _observe_habit_cue(project_id, session_id, message)
     # MC-970: this endpoint is answered by a human (chat form, plan-approval
@@ -14990,6 +15011,8 @@ def agent_followup(project_id):
         existing = agent_sessions.get(session_id)
         if not existing or existing['project_id'] != project_id:
             return jsonify({'error': 'session not found'}), 404
+        if _lead_checkin.holds_send(existing):
+            return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if existing.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
 
@@ -16805,7 +16828,7 @@ def agent_status(project_id):
             # (MC-954) in lock-step — a plain list-comp on log_lines alone
             # would desync log_line_ts's indices from the lines the client
             # actually receives.
-            _raw_lines = s['log_lines']
+            _raw_lines = _lead_checkin.visible_lines(s)
             _raw_ts = getattr(_raw_lines, 'ts', None) or []
             _kept_lines = []
             _kept_ts = []
@@ -16822,7 +16845,7 @@ def agent_status(project_id):
                 # same optimistic row with this id once the runtime emits it.
                 'provider_session_id': s.get('provider_session_id', ''),
                 'status': s['status'],
-                'task': s['task'],
+                'task': (s.get(_lead_checkin.TURN) or {}).get('title') or s['task'],
                 'log_lines': _kept_lines,
                 'log_line_ts': _kept_ts,
                 # Backlog 7aeb4922: 0 for a session whose log_lines has only
@@ -16864,13 +16887,14 @@ def agent_status(project_id):
                 # fence hook itself shows up here on the next poll.
                 'attend_once_pass': _attend_once_pass.view(s),
                 'waiting_for_plan_approval': s.get('waiting_for_plan_approval', False),
-                'waiting_for_question': s.get('waiting_for_question', False),
+                'waiting_for_question': not s.get(_lead_checkin.TURN) and s.get('waiting_for_question', False),
                 'limit_resume': _limit_resume.view(s),
                 # Mirror pending_questions so the FE can re-render the form on
                 # reconcile even when SSE silently buffered the question event
                 # (mobile WebView / CF Tunnel). Dedupe is by question_id on
                 # the client, so re-delivery is safe.
-                'pending_questions': s.get('pending_questions', []) if s.get('waiting_for_question') else [],
+                'pending_questions': (s.get('pending_questions', []) if s.get('waiting_for_question')
+                                      and not s.get(_lead_checkin.TURN) else []),
                 'guardian_state': s.get('guardian_state'),
                 'circuit_breaker_tripped': s.get('circuit_breaker_tripped', False),
                 'incognito': s.get('incognito', False),
@@ -17126,8 +17150,9 @@ def resolve_transcript_messages(p, claude_session_id, provider='claude'):
         if native_id != claude_session_id or not _agent_runtime._codex_same_path(cwd, p.get('project_path', '')):
             return {'error': 'transcript not found'}, 404
         try:
-            messages = [{'role': role, 'text': text}
-                        for role, text in runtime.extract_chat_turns(f)]  # pyright: ignore[reportAttributeAccessIssue]
+            native_turns = runtime.extract_chat_turns(f)  # pyright: ignore[reportAttributeAccessIssue]
+            messages = [{'role': role, 'text': text} for role, text, _ in
+                        _lead_checkin.display_turns((role, text, None) for role, text in native_turns)]
             size = f.stat().st_size
         except OSError as e:
             _log(f'[transcript] Codex read failed: {e}')
@@ -17143,7 +17168,9 @@ def resolve_transcript_messages(p, claude_session_id, provider='claude'):
         size = f.stat().st_size
     except OSError:
         size = 0
-    messages = _parse_transcript_messages(f)
+    raw_messages = _parse_transcript_messages(f)
+    messages = [message for _, _, message in _lead_checkin.display_turns(
+        (m.get('role'), m.get('text') or '', m) for m in raw_messages)]
     return {'size': size, 'message_count': len(messages), 'messages': messages}, 200
 
 
@@ -17355,6 +17382,7 @@ def reconstruct_dead_session(project_id, session_id):
         user_label = state.CONFIG.get('user_name') or 'User'
         lines, ts = _transcript_buffer_lines_and_ts(p.get('project_path', ''), claude_sid,
                                                     user_label, max_messages=300)
+        _lead_checkin.restore_nudges(DATA_DIR, project_id, session_id, lines, ts)
         if not lines:
             return jsonify({'error': 'transcript not found or empty'}), 404
         lines.append('[— read-only history; send a message to resume this session —]')
@@ -17431,12 +17459,13 @@ def reconstruct_dead_session(project_id, session_id):
         if turns:
             lines = []
             ts = []
-            for role, text, turn_ts in turns:
+            for role, text, turn_ts in _lead_checkin.display_turns(turns):
                 if role == 'user':
                     lines.append(_triggered_turns.user_turn_line(user_label, text))
                 else:
                     lines.append(text)
                 ts.append(turn_ts)
+            _lead_checkin.restore_nudges(DATA_DIR, project_id, session_id, lines, ts)
             lines.append('[— read-only history; send a message to resume this session —]')
             ts.append(None)
             return jsonify({

@@ -9,6 +9,7 @@ import { browserChatControlHTML } from './browser-chat-marker.js';
 import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
+import { noteLeadChatOpened } from './lead-checkin-settings.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -4239,6 +4240,7 @@ function switchAgentTab(projectId, sessionId) {
   fetchAgentStatus(projectId).then(() => {
     if (activeAgentTab[projectId] !== sessionId) return;
     _repaintAgentOutput(sessionId);
+    noteLeadChatOpened(projectId, sessionId, agentOutputTimestamps[sessionId]);
     // _repaintAgentOutput clears the whole output node and rebuilds it from the
     // buffer — but the "Thinking/Working" typing indicator lives INSIDE that
     // node (agentPanelHTML bakes it in as a child), so the repaint drops it.

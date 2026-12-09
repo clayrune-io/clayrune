@@ -318,6 +318,11 @@ async function runDispatchGuard(browser, reopenedLead = false) {
         { session_id: SESS, status: 'idle', task: '', log_lines: ['Prior lead conversation'] },
       ] }) });
     }
+    if (reopenedLead && path === `/api/project/${PID}/lead-checkin`) {
+      return route.fulfill({ status: 200, contentType: 'application/json',
+        body: JSON.stringify({ provider: 'gemini', checkin_reason: '', mail_supported: false,
+          email_reason: 'Email follow-up unavailable because Gemini chats cannot be woken by a mail reply yet.' }) });
+    }
     // The shared fixture has project_path="" (agentPanelHTML then shows the
     // "set project_path" notice, not the composer). Patch a non-empty path for
     // the guard only — the boot scenarios keep the byte-identical fixture.
@@ -378,6 +383,25 @@ async function runDispatchGuard(browser, reopenedLead = false) {
     }
     return out;
   }, { pid: PID, sid: SESS, reopenedLead });
+
+  if (reopenedLead && !result.err) {
+    try {
+      await page.evaluate(pid => window.openProjectProfileDialog(pid), PID);
+      const settings = page.locator('#pfd-lead-checkin');
+      await settings.getByText('Email follow-up unavailable', { exact: false }).waitFor();
+      await settings.getByRole('checkbox', { name: 'Lead check-ins' }).check();
+      const channel = settings.locator('[name=checkin_channel]');
+      const channelValue = await channel.inputValue();
+      const emailDisabled = await channel.locator('option[value=email]').evaluate(option => option.disabled);
+      const interval = await settings.locator('[name=checkin_interval_minutes]').inputValue();
+      if (channelValue !== 'chat' || !emailDisabled || interval !== '180') {
+        throw new Error(`Project Profile check-ins: channel=${channelValue}, emailDisabled=${emailDisabled}, interval=${interval}`);
+      }
+      console.log('✅ lead check-ins: Project Profile explained the mail gap and offered chat.');
+    } catch (e) {
+      result.err = e.message;
+    }
+  }
 
   await ctx.close();
 

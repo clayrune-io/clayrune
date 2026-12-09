@@ -5,11 +5,12 @@ from flask import Response
 
 from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.human_only_gate import refuse_non_human
+from mc.lead_checkin_settings import KEYS as CHECKIN_KEYS
 
 
 PROJECT_ROUTING_KEYS = frozenset({'id', 'project_path'})
 
-_PROTECTED_KEYS = PROJECT_ROUTING_KEYS | {
+_PROTECTED_KEYS = PROJECT_ROUTING_KEYS | CHECKIN_KEYS | {
     # Workspace aliases and internal records that change dispatch context.
     'workspace_path', 'workspace_dir', 'workspace_root', 'worktree_path',
     'cwd', 'agent_cwd', '_agent_cwd', 'working_dir', 'working_directory',
