@@ -3039,7 +3039,7 @@ class ClaudeRuntime(AgentRuntime):
         return out
 
     def parse_transcript_file(self, path: Path,
-                              max_messages: int = 2000,
+                              max_messages: Optional[int] = 2000,
                               user_text_cap: Optional[int] = 5000) -> List[Dict[str, Any]]:
         """Parse a Claude JSONL transcript file into message dicts for display.
 
@@ -3055,6 +3055,7 @@ class ClaudeRuntime(AgentRuntime):
         TAIL — most-recent messages are what users care about for read-only
         display of a finished conversation; head-truncation would hide the
         actual work product behind the opening prompt.
+        Pass None when the caller needs to filter before applying its window.
 
         `user_text_cap=None` returns user turns uncapped. The chat renderer
         needs that: a rollover/handoff turn is routinely longer than 5000
@@ -3115,7 +3116,7 @@ class ClaudeRuntime(AgentRuntime):
                                                  'timestamp': ts})
         except Exception as e:
             return [{'role': 'error', 'text': f'Failed to parse transcript: {e}'}]
-        if len(messages) > max_messages:
+        if max_messages is not None and len(messages) > max_messages:
             return messages[-max_messages:]
         return messages
 

@@ -155,6 +155,11 @@ and can independently follow up with me."
 - **The check-in posts into that one conversation**, one message when there
   is something to say, so proactive follow-ups arrive where the user already
   talks to the agent.
+- An attended send takes over the conversation immediately. A preparing
+  check-in is canceled and a running one is stopped before the attended
+  turn starts. The scheduler records the preempted slot and sends no nudge
+  for it. Reopened history counts visible messages after hiding check-in
+  prompts and their private output.
 
 ## Guardrails
 

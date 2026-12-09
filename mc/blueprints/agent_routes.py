@@ -51,6 +51,7 @@ _get_mem_write_lock or writes MEMORY.md.
 import concurrent.futures
 import contextlib
 import functools
+from collections import deque
 from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as the failure summary
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
@@ -7828,14 +7829,12 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
         # Uncapped, then strip, then cap: the strip anchors on the handoff
         # FOOTER, which a pre-strip 5000-char cap cuts off (see
         # parse_transcript_file's user_text_cap).
-        parse_limit = max(max_messages, 100000) if show_cutoff else max_messages + 128
-        msgs = _parse_transcript_messages(f, max_messages=parse_limit, user_text_cap=None)
-        visible = list(_lead_checkin.display_turns(
-            (m.get('role'), m.get('text') or m.get('kind') or '', m.get('timestamp')) for m in msgs))
-        notice = _buffer_truncation_notice(min(len(visible), 100000), max_messages) if show_cutoff else None
-        lines = []
-        ts = []
-        for role, text, timestamp in visible[-max_messages:]:
+        msgs = _parse_transcript_messages(f, max_messages=None, user_text_cap=None)
+        visible = _lead_checkin.display_turns(
+            (m.get('role'), m.get('text') or m.get('kind') or '', m.get('timestamp')) for m in msgs)
+        window = deque(maxlen=max_messages)
+        total = 0
+        for role, text, timestamp in visible:
             if role == 'user':
                 # Harness-injected user turns are NOT something the user typed:
                 # a <task-notification> from a finished background agent, a
@@ -7848,22 +7847,28 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
                 # strip closed blocks, then drop a turn that is nothing but an
                 # unclosed/truncated one.
                 txt = _agent_runtime.strip_injected_preamble(text)[:5000]
-                if txt and not _agent_runtime.is_nonuser_message(txt):
-                    lines.append(_triggered_turns.user_turn_line(user_label, txt))
-                    ts.append(timestamp or None)
+                if not txt or _agent_runtime.is_nonuser_message(txt):
+                    continue
+                line = _triggered_turns.user_turn_line(user_label, txt)
             elif role == 'assistant':
-                txt = text.strip()
-                if txt:
-                    lines.append(txt)
-                    ts.append(timestamp or None)
+                line = text.strip()
+                if not line:
+                    continue
             elif role == 'stop_hook_redo':
                 # A blocked Stop hook's synthetic re-ask (see
                 # agent_runtime.is_stop_hook_feedback) — not a real user turn.
                 # The renderer collapses the assistant text just appended above
                 # into a "show earlier draft" toggle when it sees this marker,
                 # same convention the live stream reader uses.
-                lines.append(_agent_runtime.stop_hook_marker(text))
-                ts.append(None)
+                line = _agent_runtime.stop_hook_marker(text)
+                timestamp = None
+            else:
+                continue
+            window.append((line, timestamp or None))
+            total += 1
+        lines = [line for line, _ in window]
+        ts = [timestamp for _, timestamp in window]
+        notice = _buffer_truncation_notice(min(total, 100000), max_messages) if show_cutoff else None
         if lines and notice:
             lines.insert(0, notice)
             ts.insert(0, None)
@@ -14286,7 +14291,9 @@ def agent_send(project_id):
         if session and session.get('project_id') != project_id:
             session = None  # session belongs to a different project — ignore
         if _lead_checkin.holds_send(session):
-            return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
+            session = _lead_checkin.preempt_for_send(session, DATA_DIR)
+            if session is None:
+                return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if session and session.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
         # A limited Claude chat must reach the follow-up allowance gate even
@@ -14670,6 +14677,10 @@ def agent_stream(project_id):
         last_emitted_context_tokens = None  # int | None — see the `context` event below
         emitted_qids = set()  # per-stream: don't re-emit same question_id
         while True:
+            current = agent_sessions.get(session_id)
+            if current is not None and current is not session and current['project_id'] == project_id:
+                session = current
+                is_mode_b = session.get('mode') == 'B'
             session['_last_sse_poll_time'] = _time.time()
             lines = _lead_checkin.visible_lines(session)
             # MC-954: `lines` is a TimestampedLines (mc/core.py) — every
@@ -15012,7 +15023,9 @@ def agent_followup(project_id):
         if not existing or existing['project_id'] != project_id:
             return jsonify({'error': 'session not found'}), 404
         if _lead_checkin.holds_send(existing):
-            return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
+            existing = _lead_checkin.preempt_for_send(existing, DATA_DIR)
+            if existing is None:
+                return jsonify({'error': 'A lead check-in is preparing or running. Try again when it finishes.'}), 409
         if existing.get('_native_context_pending'):
             return jsonify(_native_context_refusal(session_id)), 409
 
@@ -15701,6 +15714,9 @@ def agent_followup(project_id):
                     _mark_context_rolled(existing, claude_sid)
                 else:
                     resume_flags = ['-r', claude_sid]
+            elif existing.get(_lead_checkin.NEEDS_FRESH_START):
+                resume_flags = []
+                context = _fresh_context_for(p, existing, message)
             else:
                 resume_flags = ['--continue']
             # Mobile-brief applied here so log_lines + telemetry use the
@@ -15735,6 +15751,7 @@ def agent_followup(project_id):
             if old_proc:
                 _unregister_process(old_proc.pid)
             existing['proc'] = proc
+            existing.pop(_lead_checkin.NEEDS_FRESH_START, None)
             existing['pending_recovery_message'] = None
             # MC-1002: handoff window over — the new process is up. Force
             # 'running' even if Guardian raced in on the old (already-exited)
@@ -15768,13 +15785,14 @@ def agent_followup(project_id):
                     **({'submission_pending': True} if _limit_internal else {})})
 
 
-def _stop_session(session, session_id):
+def _stop_session(session, session_id, *, announce=True):
     """Internal helper: stop a session and kill its process.
     Must be called with the project's manager lock held. Returns the proc to kill outside the lock."""
     proc = session['proc']
     session['status'] = 'stopped'
     session['last_status_change_time'] = _time.time()
-    session['log_lines'].append('[Agent stopped by user]')
+    if announce:
+        session['log_lines'].append('[Agent stopped by user]')
     # Clear any pending followups — they're stale after a user-initiated stop
     session.pop('pending_followups', None)
     session.pop('_dispatching_followup', None)
@@ -15789,19 +15807,23 @@ def _stop_session(session, session_id):
     return proc
 
 
-def _kill_proc_background(proc):
-    """Kill a process and its tree in a background thread."""
-    def _do_kill():
-        _kill_pid(proc.pid, tree=True)
+def _kill_agent_proc(proc):
+    """Kill an agent's process tree and wait for the child to exit."""
+    _kill_pid(proc.pid, tree=True)
+    if proc.poll() is None:
         try:
             proc.kill()
-        except Exception:
-            pass
-        try:
-            proc.wait(timeout=10)
-        except Exception:
-            pass
-    threading.Thread(target=_do_kill, daemon=True).start()
+        except Exception as exc:
+            _log(f'[process] could not kill PID {proc.pid}: {exc}')
+    try:
+        proc.wait(timeout=10)
+    except Exception as exc:
+        _log(f'[process] could not wait for PID {proc.pid}: {exc}')
+
+
+def _kill_proc_background(proc):
+    """Kill a process and its tree in a background thread."""
+    threading.Thread(target=_kill_agent_proc, args=(proc,), daemon=True).start()
 
 
 # Default bound for a stdin write/close on a claude child process before we
@@ -17168,9 +17190,13 @@ def resolve_transcript_messages(p, claude_session_id, provider='claude'):
         size = f.stat().st_size
     except OSError:
         size = 0
-    raw_messages = _parse_transcript_messages(f)
-    messages = [message for _, _, message in _lead_checkin.display_turns(
-        (m.get('role'), m.get('text') or '', m) for m in raw_messages)]
+    raw_messages = _parse_transcript_messages(f, max_messages=None, user_text_cap=None)
+    visible = _lead_checkin.display_turns(
+        (m.get('role'), m.get('text') or '', m) for m in raw_messages)
+    messages = list(deque((message for _, _, message in visible), maxlen=2000))
+    for message in messages:
+        if message['role'] == 'user':
+            message['text'] = message['text'][:5000]
     return {'size': size, 'message_count': len(messages), 'messages': messages}, 200
 
 

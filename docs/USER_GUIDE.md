@@ -109,7 +109,9 @@ Turn on incognito to start a separate off-the-record conversation.
 In **Edit Profile…**, set **Default agent type** and turn on **Lead check-ins**.
 The local scheduler checks every three hours between 08:00 and 20:00 by
 default. Set the interval and waking hours for each project. Busy chats
-skip that check-in.
+skip that check-in. Sending a message while a check-in is preparing or
+running cancels that check-in and starts your turn in the same conversation.
+The canceled check-in sends no nudge. The next scheduled check-in can run as usual.
 
 Choose **Chat**, **Email**, or **Chat, then email**. With both, opening the
 lead conversation or sending an accepted message after the nudge records

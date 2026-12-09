@@ -352,7 +352,7 @@ def test_revive_parses_history_once_and_preserves_cutoff(monkeypatch):
 
     def parse(path, max_messages, **kwargs):
         reads.append(path)
-        return messages[-max_messages:]
+        return messages if max_messages is None else messages[-max_messages:]
 
     monkeypatch.setattr(routes, '_find_transcript_file', lambda *args: 'fixture.jsonl')
     monkeypatch.setattr(routes, '_parse_transcript_messages', parse)

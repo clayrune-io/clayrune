@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import sqlite3
 import time
-from typing import Any, Iterable
+from typing import Any, Iterable, Iterator
 import uuid
 
 from mc import lead_checkin_settings as prefs, lead_conversation, off_record, project_ledger, state
@@ -18,6 +18,8 @@ from mc.project_ledger_view import current_ledger
 MARKER = '[Project lead check-in]'
 DIRECTIVE = 'This is an unattended scheduled turn of the project lead chat.'
 TURN = '_project_lead_checkin'
+PREPARING = '_closing_for_lead_checkin'
+NEEDS_FRESH_START = '_lead_checkin_needs_fresh_start'
 HOUR = 3600
 THRESHOLD = {
     'pending_delivery': 3 * HOUR,
@@ -41,9 +43,52 @@ def busy(row: dict[str, Any]) -> bool:
 
 
 def holds_send(row: dict[str, Any] | None) -> bool:
+    return bool(row and (row.get(TURN) or row.get(PREPARING)))
+
+
+def preempt_for_send(row: dict[str, Any], project_dir: Path) -> dict[str, Any] | None:
+    """Replace the retiring child under the project lock before accepting a human turn."""
+    from flask import request
     from mc.blueprints import agent_routes as ar
-    return bool(row and (row.get(TURN) or row.get('_closing_for_lead_checkin')
-                         and ar._session_proc_alive(row)))
+    from mc.human_only_gate import refuse_non_human
+
+    if refuse_non_human('preempt a lead check-in') is not None:
+        return None
+    request.environ['clayrune.human_continuation'] = True
+
+    turn = row.get(TURN)
+    signature, due = turn['slot'] if turn else row[PREPARING]
+    pid, sid = row['project_id'], row['session_id']
+    try:
+        Checkins(project_dir, pid).preempt(signature, due)
+    except (OSError, sqlite3.Error) as exc:
+        _log(f'[lead-checkin] {pid}: could not record preemption for {due}: {exc}')
+
+    # A reader may already be parsing a line. Give the human turn its own
+    # session dict and buffer so that even that last line stays private.
+    resumed = row.copy()
+    lines = turn['history'] if turn else row['log_lines']
+    resumed.update(
+        status='stopped', process_alive=False, proc=None,
+        log_lines=TimestampedLines(lines, ts=getattr(lines, 'ts', None)),
+        trigger_type='manual', trigger_id='', task=turn['title'] if turn else row['task'])
+    for key in (TURN, PREPARING, 'pending_recovery_message', 'pending_followups',
+                'waiting_for_question', 'waiting_for_plan_approval', 'pending_questions'):
+        resumed.pop(key, None)
+    if turn and (row.get('provider') or 'claude') == 'claude':
+        # An interrupted first turn may not have produced its native ID yet.
+        # Existing resumes have an exact target even before their first event.
+        native = row.get('claude_session_id') or row.get('_resume_id')
+        if native:
+            resumed['claude_session_id'] = native
+        else:
+            resumed[NEEDS_FRESH_START] = True
+    proc = ar._stop_session(row, sid, announce=False)
+    row['proc'] = None  # The previous reader has lost authority to finalize.
+    ar.agent_sessions[sid] = resumed
+    if proc is not None and proc.poll() is None:
+        ar._kill_agent_proc(proc)
+    return resumed
 
 
 def _mail_window(project_dir: Path, project: dict[str, Any], now: datetime) -> None:
@@ -232,7 +277,7 @@ def _history(live: dict[str, Any], project: dict[str, Any], row: dict[str, Any],
     path = runtime.transcript_path(project['project_path'], native)
     if path and provider in ('codex', 'qwen'):
         from mc.triggered_turns import user_turn_line
-        turns = display_turns(runtime.extract_chat_turns_with_ts(path))
+        turns = list(display_turns(runtime.extract_chat_turns_with_ts(path)))
         return TimestampedLines([user_turn_line(state.CONFIG.get('user_name') or 'User', text)
                                  if role == 'user' else text for role, text, _ in turns],
                                 ts=[ts for _, _, ts in turns])
@@ -262,11 +307,10 @@ def restore_nudges(project_dir: Path, pid: str, sid: str, lines: list[str],
         timestamps.insert(index, datetime.fromtimestamp(at).astimezone().isoformat())
 
 
-def display_turns(turns: Iterable[tuple[str, str, Any]]) -> list[tuple[str, str, Any]]:
+def display_turns(turns: Iterable[tuple[str, str, Any]]) -> Iterator[tuple[str, str, Any]]:
     """Hide private maintenance prompts and responses when rebuilding history."""
     from mc.agent_runtime import is_nonuser_message, strip_injected_preamble
     active = False
-    visible = []
     for role, text, ts in turns:
         if role == 'user':
             clean = strip_injected_preamble(text)
@@ -276,8 +320,7 @@ def display_turns(turns: Iterable[tuple[str, str, Any]]) -> list[tuple[str, str,
             if clean and not is_nonuser_message(clean):
                 active = False
         if not active:
-            visible.append((role, text, ts))
-    return visible
+            yield role, text, ts
 
 
 def fire(project: dict[str, Any], now: datetime, project_dir: Path) -> str:
@@ -315,6 +358,8 @@ def fire(project: dict[str, Any], now: datetime, project_dir: Path) -> str:
             busy(s) for s in ar.agent_sessions.copy().values())
         loops = stale(facts, now, server_idle=server_idle)
         if not loops:
+            if not ar._session_proc_alive(live):
+                live.pop(PREPARING, None)
             store.claim(signature, due)
             return 'quiet'
         if previous and not native:
@@ -322,18 +367,20 @@ def fire(project: dict[str, Any], now: datetime, project_dir: Path) -> str:
         if live and ar._session_proc_alive(live):
             if live.get('mode') != 'B' or not live.get('process_alive'):
                 return 'busy'
-            if not live.get('_closing_for_lead_checkin'):
-                live['_closing_for_lead_checkin'] = True
+            was_preparing = live.get(PREPARING)
+            live[PREPARING] = (signature, due)
+            if not was_preparing:
                 ar._bounded_stdin_close(live['proc'], context='lead-checkin')
             return 'closing-idle-child'
         if not store.claim(signature, due):
             return 'not-due'
+        live.pop(PREPARING, None)
         visible = {s['session_id']: s for s in active + log
                    if s.get('session_id') and not off_record.is_off_record(s)}
         context = render_projection(facts, sid, manual_ids=set(), rows=visible,
                                     server_project=server_idle, now=now.timestamp())
         task, keys = prompt(loops.items(), context)
-        turn = dict(loops=keys, channel=settings.channel,
+        turn = dict(loops=keys, channel=settings.channel, slot=(signature, due),
                     history=_history(live, project, row, native), title=row.get('task') or 'Project lead')
         cwd_kwargs = ar._isolated_resume_kwargs(pid, sid, project, logged=bool(
             row.get('_worktree_isolated') or row.get('worktree_isolated')), who='lead check-in', entry=row) if previous else {}

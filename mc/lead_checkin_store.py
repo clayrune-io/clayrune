@@ -22,6 +22,8 @@ class Checkins:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS cadence (
                     id INTEGER PRIMARY KEY CHECK(id=1), signature TEXT, slot TEXT);
+                CREATE TABLE IF NOT EXISTS preempted_slots (
+                    signature TEXT, slot TEXT, PRIMARY KEY (signature, slot));
                 CREATE TABLE IF NOT EXISTS views (
                     sid TEXT PRIMARY KEY, seen REAL NOT NULL);
                 CREATE TABLE IF NOT EXISTS nudges (
@@ -36,15 +38,23 @@ class Checkins:
     def claim(self, signature: str, slot: str) -> bool:
         with self._open() as db:
             return bool(db.execute(
-                'INSERT INTO cadence VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE '
+                'INSERT INTO cadence SELECT 1, ?, ? WHERE NOT EXISTS '
+                '(SELECT 1 FROM preempted_slots WHERE signature=? AND slot=?) '
+                'ON CONFLICT(id) DO UPDATE '
                 'SET signature=excluded.signature, slot=excluded.slot '
                 'WHERE cadence.signature<>excluded.signature OR cadence.slot<excluded.slot',
-                (signature, slot)).rowcount)
+                (signature, slot, signature, slot)).rowcount)
+
+    def preempt(self, signature: str, slot: str) -> None:
+        with self._open() as db:
+            db.execute('INSERT OR IGNORE INTO preempted_slots VALUES (?, ?)', (signature, slot))
 
     def claimed(self, signature: str, slot: str) -> bool:
         with self._open() as db:
-            return db.execute('SELECT 1 FROM cadence WHERE id=1 AND signature=? AND slot>=?',
-                              (signature, slot)).fetchone() is not None
+            return db.execute(
+                'SELECT 1 FROM cadence WHERE id=1 AND signature=? AND slot>=? '
+                'UNION ALL SELECT 1 FROM preempted_slots WHERE signature=? AND slot=?',
+                (signature, slot, signature, slot)).fetchone() is not None
 
     def seen(self, sid: str, at: float) -> None:
         with self._open() as db:
