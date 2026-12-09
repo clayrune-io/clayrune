@@ -54,6 +54,8 @@ def check_still_here(store: dict, place: dict, project_id: str) -> None:
     if not isinstance(art, dict):
         raise PieceError('that article is not on this project', 404)
     stored_campaign(store, art, project_id)
+    if art.get('campaign_id') not in (None, place.get('campaign_id')):
+        raise PieceError('that article now belongs to another campaign; send a new message', 409)
 
 
 def find_proposal(store: dict, article_id: str, turn_id: str) -> dict | None:
