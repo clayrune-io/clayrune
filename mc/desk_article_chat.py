@@ -168,7 +168,8 @@ def apply_proposal(article_id: str, turn_id: str, body) -> dict:
         if not isinstance(proposal, dict):
             raise PieceError('that proposal no longer exists', 404)
         expected = 'applied' if undo else 'proposed'
-        if proposal['status'] != expected:
+        # A proposal saved before status existed was waiting to be accepted.
+        if proposal.get('status', 'proposed') != expected:
             raise PieceError('that proposal has already changed; reopen the conversation', 409)
         tab = next((t for t in art['tabs'] if t['id'] == proposal['tab_id']), None)
         before, after = (proposal['body'], proposal['before']) if undo else (proposal['before'], proposal['body'])

@@ -41,3 +41,17 @@ def test_a_project_article_with_a_missing_campaign_takes_no_other_campaign(artic
     with pytest.raises(place_article.PieceError) as refused:
         place_article.check_handoff(store, {'article': 'art1'}, 'alpha')
     assert refused.value.status == 404
+
+
+def test_a_proposal_saved_without_a_status_can_be_accepted(article):
+    client, _, answer, _ = article
+    turn = _proposed(client, answer)
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        saved = place_article.find_proposal(store, 'art1', turn['id'])
+        del saved['proposal']['status']
+        desk._write_store(store)
+    out = desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'accept', 'rev': 3})
+    assert out['article']['tabs'][0]['body'] == 'Tighter.'
+    assert out['turn']['proposal']['status'] == 'applied'
+    assert _stored()['rev'] == 4
