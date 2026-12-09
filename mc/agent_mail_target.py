@@ -13,6 +13,31 @@ class MailHeld(OSError):
     _mc_prechild_refusal = True
 
 
+def outbound_source(project_id: str, session_id: str, *, durable_lead: bool = False) -> dict[str, Any] | None:
+    """The internal check-in sender may bind a closed-process lead from its log."""
+    from mc import lead_conversation, off_record
+    from mc.blueprints import agent_routes as ar
+
+    live = ar.agent_sessions.get(session_id)
+    if not durable_lead:
+        if live and live.get('project_id') == project_id and not lead_conversation.is_checkin(live):
+            return live
+        return None
+    project = ar.load_project(project_id)
+    if not project or project.get('checkin_enabled') is not True or not project.get('default_character'):
+        return None
+    if live is not None and (live.get('project_id') != project_id or off_record.is_off_record(live)
+                             or lead_conversation.is_checkin(live)):
+        return None
+    path = lead_conversation.link_path(ar.DATA_DIR, project_id)
+    rows = ([live] if live else []) + ar._load_agent_log(project_id, strict=True)
+    linked, source = lead_conversation.select(path, project, rows)
+    if (linked == session_id and source and source['session_id'] == session_id
+            and source.get('status') in ('completed', 'idle') and not lead_conversation.is_checkin(source)):
+        return source
+    return None
+
+
 def native(source: dict[str, Any]) -> str:
     return str((source.get('claude_session_id') if (source.get('provider') or 'claude') == 'claude'
                 else source.get('provider_session_id')) or '')

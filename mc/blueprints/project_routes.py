@@ -65,6 +65,7 @@ from mc.project_record_path import is_plain_project_id, project_record_path
 from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
+from mc import lead_checkin_settings
 from mc.project_publish_gate import require_human_publish
 from mc.core import _atomic_write_text, _log, file_type, now_iso, path_is_within, record_backlog_status_change, time_ago
 from mc.state import (
@@ -893,6 +894,12 @@ def update_project(project_id):
                 except engine_selection.EngineSelectionError as exc:
                     return Unchanged((jsonify({'error': str(exc)}), 400))
             changes['provider'] = provider
+
+        if lead_checkin_settings.KEYS.intersection(changes):
+            try:
+                lead_checkin_settings.validate(existing, changes)
+            except ValueError as exc:
+                return Unchanged((jsonify({'error': str(exc)}), 400))
 
         for k, v in changes.items():
             if k not in ('log_msg', 'backlog'):

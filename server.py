@@ -1969,8 +1969,10 @@ _bp_agent.wire(
 app.register_blueprint(_bp_agent.bp)
 from mc import project_ledger as _project_ledger, project_ledger_git as _project_ledger_git
 from mc.blueprints import project_ledger_routes as _bp_project_ledger
+from mc.blueprints import lead_checkin_routes as _bp_lead_checkin
 _project_ledger.configure(DATA_DIR)
 app.register_blueprint(_bp_project_ledger.bp)
+app.register_blueprint(_bp_lead_checkin.bp)
 # Inbound shims — stayer call sites keep their bare names: the reaper
 # (_pid_is_alive/_kill_pid), _dispatch_condense (+hooks) spawn path
 # (get_manager/_register_process/_read_agent_stream/_hide_windows_delayed/

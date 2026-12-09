@@ -29,7 +29,7 @@ from mc.agent_mail_outbound_state import initialize, metadata, seal, unseal
 from mc.agent_mail_questions import matching, revision
 from mc.agent_mail_signing import ID
 from mc.agent_mail_store import MailStore, hash_thread_token
-from mc.agent_mail_target import validate
+from mc.agent_mail_target import outbound_source, validate
 from mc.agent_mail_wake import MailWake
 from mc.secrets_store import peek_passphrase_key
 from mc.core import _log
@@ -258,7 +258,7 @@ class Outbound:
             raise _refused('outbound_payload_unavailable') from None
 
     def prepare(self, project_id: str, session_id: str, request: dict[str, Any], *,
-                question: dict[str, Any] | None = None) -> dict[str, str]:
+                question: dict[str, Any] | None = None, durable_lead: bool = False) -> dict[str, str]:
         self._enabled()
         validate_request(request)
         if (request['kind'] == 'question') != (question is not None):
@@ -287,8 +287,8 @@ class Outbound:
                 intent, token = secrets.token_hex(16), secrets.token_hex(16)
                 from mc.blueprints import agent_routes as ar
                 project = ar.load_project(project_id)
-                session = ar.agent_sessions.get(session_id)
-                if not project or not session or session.get('project_id') != project_id:
+                session = outbound_source(project_id, session_id, durable_lead=durable_lead)
+                if not project or not session:
                     raise _refused('session_unavailable')
                 context = (sender_line(project, session) + '\n'
                            f"Project: {project.get('name') or project_id}\n"
@@ -318,7 +318,8 @@ class Outbound:
             # the caller's fallback) is never resumed here. cleanup() abandons it.
             return metadata(row)
         try:
-            return self._bind(row, project_id, session_id, request['kind'], question)
+            return self._bind(row, project_id, session_id, request['kind'], question,
+                              durable_lead=durable_lead)
         except BaseException as exc:
             if not row['question_revision']:
                 self._abandon(row, _held_reason(exc))
@@ -342,12 +343,12 @@ class Outbound:
             _log(f'[agent-mail] outbound abandon failed ({reason}): {type(e).__name__}', flush=True)
 
     def _bind(self, row: dict[str, Any], project_id: str, session_id: str, kind: str,
-              question: dict[str, Any] | None) -> dict[str, str]:
+              question: dict[str, Any] | None, *, durable_lead: bool = False) -> dict[str, str]:
         value, _ = self._payload(row)
         token = value['reply_token']
         self.store.bind_thread(row['install'], token, project_id, session_id,
                                kind=kind, expires_at=row['expires'])
-        MailWake(self.store).bind(token, question=question)
+        MailWake(self.store).bind(token, question=question, durable_lead=durable_lead)
         review = self._review()
         with self.store._tx() as db:
             auth = self._authority(db, review, row)
@@ -391,7 +392,8 @@ class Outbound:
             return metadata(db.execute('SELECT * FROM mail_outbound_intents WHERE intent_id=?', (intent_id,)).fetchone())
 
     def send(self, intent_id: str, *, deadline: float | None = None,
-             clock: Callable[[], float] = time.monotonic) -> dict[str, str]:
+             clock: Callable[[], float] = time.monotonic,
+             durable_lead: bool = False) -> dict[str, str]:
         self._enabled()
         status = self.status(intent_id)
         if status['state'] not in ('ready', 'retryable'):
@@ -427,7 +429,7 @@ class Outbound:
                 project = ar.load_project(row['project_id'])
                 if not project:
                     raise _refused('project_unavailable')
-                session = ar.agent_sessions.get(row['session_id'])
+                session = outbound_source(row['project_id'], row['session_id'], durable_lead=durable_lead)
                 if session is None:
                     raise _refused('session_unavailable')
                 validate(project, session, snapshot, busy=False, wake=False)

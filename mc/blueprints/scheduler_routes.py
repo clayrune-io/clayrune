@@ -49,6 +49,7 @@ from flask import Blueprint, jsonify, request
 
 from mc import obs
 from mc import state
+from mc.lead_checkin import tick as _lead_checkin_tick
 from mc.atomic_json import write_json_atomic
 from mc.core import _log, now_iso
 from mc.state import (
@@ -895,6 +896,8 @@ def _scheduler_loop():
                 schedules = [s for s in schedules if s.get('id') not in to_delete]
             if changed:
                 _role_writes.save_runtime_schedules(schedules)
+            if not paused:
+                _lead_checkin_tick(load_projects(), now)
         except Exception as e:
             _log(f"[scheduler] Error: {e}")
 

@@ -1,4 +1,5 @@
 // ── Multi-modal window manager ──────────────────────────────────────────────
+import { bindCheckinSettings, checkinChanges, checkinSettingsMarkup } from './lead-checkin-settings.js';
 
 
 // ── Persistent modal prefs (per-project size+zoom) and open-list snapshot ───
@@ -817,6 +818,7 @@ function _renderProfileDialog() {
         ${_pfdCharacterOptions(p)}
       </select>
     </div>
+    ${checkinSettingsMarkup(p)}
     <div class="settings-row">
       <div><div class="settings-label">Backlog key</div><div class="settings-hint">Prefix for item handles &mdash; ${esc(p.backlog_key || 'MC')}-01, ${esc(p.backlog_key || 'MC')}-02. Must be unique across projects; blank re-derives it from the name.</div></div>
       <input id="pfd-key" type="text" maxlength="8" value="${esc(p.backlog_key || '')}"
@@ -836,6 +838,7 @@ function _renderProfileDialog() {
       <button class="btn-dispatch" style="background:var(--surface3);border-color:var(--border2);color:var(--text)" onclick="closeProfileDialog()">Cancel</button>
       <button class="btn-add" onclick="saveProfileDialog()">Save</button>
     </div>`;
+  bindCheckinSettings(p, box);
 }
 
 async function saveProfileDialog() {
@@ -852,9 +855,11 @@ async function saveProfileDialog() {
   const charEl = document.getElementById('pfd-character');
   const character = charEl ? charEl.value : null;
   const charChanged = character !== null && character !== ((p && p.default_character) || '');
+  const checkin = checkinChanges(p || {});
+  if (checkin === null) return;
   closeProfileDialog();
   if (!projectId || description === null) return;
-  const body = { description };
+  const body = { description, ...checkin };
   if (keyChanged) body.backlog_key = key;
   if (charChanged) body.default_character = character;
   try {

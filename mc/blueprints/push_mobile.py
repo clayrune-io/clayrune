@@ -631,7 +631,7 @@ def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:
         # scribe, condense, hivemind workers/orchestrator all set
         # housekeeping=True; incognito sessions opt out of all signals.
         s = agent_sessions.get(session_id) or {}
-        if s.get('housekeeping') or s.get('incognito'):
+        if s.get('housekeeping') or s.get('incognito') or s.get('_project_lead_checkin'):
             return
         msg_type = msg.get('type', '')
         if msg_type == 'assistant' and 'message' in msg:
