@@ -252,13 +252,13 @@ def test_private_projects_are_not_read(env, monkeypatch):
     env[2].extend([dict(id='_incognito', name='Private'),
                    dict(id='secret', _is_incognito_project=True)])
     called = []
-    original = env[0].active_snapshots
+    original = env[0].runtime_active_snapshots
 
     def listing(pid, **kw):
         called.append(pid)
         return original(pid, **kw)
 
-    monkeypatch.setattr(env[0], 'active_snapshots', listing)
+    monkeypatch.setattr(env[0], 'runtime_active_snapshots', listing)
     assert board(env)['rooms'] == [], 'empty rooms must not become unavailable on a read error'
     assert called == ['a', 'b']
 
@@ -300,14 +300,14 @@ def test_older_active_run_is_found_after_more_than_one_page_of_history(env):
 def test_floor_scans_each_project_once_without_paging(env, monkeypatch):
     for at in range(102):
         env[0].create('a', observed_at=at, owner_session_id=None)
-    original = env[0].active_snapshots
+    original = env[0].runtime_active_snapshots
     calls = []
 
     def read(pid):
         calls.append(pid)
         return original(pid)
 
-    monkeypatch.setattr(env[0], 'active_snapshots', read)
+    monkeypatch.setattr(env[0], 'runtime_active_snapshots', read)
     monkeypatch.setattr(env[0], 'list_runs', lambda *a, **kw: pytest.fail('Floor paged history'))
     assert room(env)['test_runs']['active_count'] == 102
     assert calls == ['a', 'b']
@@ -357,6 +357,25 @@ def test_corrupt_storage_is_unavailable_and_does_not_break_other_rooms(env, monk
     assert rooms['a']['test_runs']['error'] == 'test_runs_unavailable'
     assert rooms['b']['test_runs']['active_count'] == 1
     assert len(messages) == 1 and 'project read failed' in messages[0]
+
+
+def test_read_failure_keeps_last_progress_with_current_privacy_and_recovers(env):
+    session = owner(env)
+    snapshot = run(env)
+    assert room(env)['test_runs']['completed'] == 2
+    path = env[0]._path('a', snapshot['run_id'])
+    original = path.read_bytes()
+    path.write_text('broken', encoding='utf-8')
+
+    unavailable = room(env)['test_runs']
+    assert unavailable['available'] is False
+    assert unavailable['completed'] == 2
+    session['incognito'] = True
+    assert room(env)['test_runs']['runs'] == []
+
+    path.write_bytes(original)
+    session['incognito'] = False
+    assert room(env)['test_runs']['available'] is True
 
 
 def test_testing_rooms_sort_with_work_above_idle_and_below_questions(env):

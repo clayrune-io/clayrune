@@ -5,6 +5,8 @@ flagged storage adapter; all grouping/counting/ordering stays in this module.
 """
 from __future__ import annotations
 
+import threading
+import time
 from collections.abc import Iterable, Mapping
 from typing import Any
 
@@ -12,10 +14,13 @@ from mc import state
 from mc import test_run_flows as flows
 from mc import test_run_lost_sweep as lost_sweep
 from mc.core import _log
-from mc.test_run_store import OUTCOMES, TERMINAL_STATES, TestRunStore
+from mc.test_run_store import OUTCOMES, TERMINAL_STATES
 
 FLAG = 'test_run_progress_enabled'
 MAX_RUNS = 100
+
+_guard = threading.Lock()
+_last_good: dict[tuple[str, str], tuple[float, list[dict[str, Any]], list[dict[str, Any]]]] = {}
 
 
 def hidden_owner(session: Mapping[str, Any]) -> bool:
@@ -114,20 +119,13 @@ def project(project_id: str, snapshots: Iterable[Mapping[str, Any]],
                        for sid, runs in owners.items()}}
 
 
-def _all_runs(store: TestRunStore, project_id: str) -> Iterable[dict[str, Any]]:
-    return store.active_snapshots(project_id)
-
-
 def read_projects(projects: Iterable[Mapping[str, Any]],
                   sessions: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]] | None:
-    """Scan the canonical store once per room, without caching route projections.
-
-    The store skips unchanged terminal files using fingerprint-only markers.
-    Active snapshots use the bounded cache; changed records replay before reuse.
-    Owner/privacy classification and room summaries use current sessions.
+    """Read active runs and their launcher flows without walking history.
 
     Disabled means no import of the routes/storage adapter and no added fields.
-    A failed read is explicitly unavailable, never an invented empty success.
+    On a read error, project the last good values using current owner privacy
+    and mark the result unavailable.
     """
     if state.CONFIG.get(FLAG) is not True:
         return None
@@ -139,20 +137,27 @@ def read_projects(projects: Iterable[Mapping[str, Any]],
         pid = room.get('id')
         if not pid or pid == '_incognito' or room.get('_is_incognito_project'):
             continue
+        key = None
         try:
             store = _storage()
-            snapshots = lost_sweep.maybe_sweep(store, pid, _all_runs(store, pid), owners)
-            # Finished units are not in ``snapshots``; read them only while a
-            # launcher suite is live.
+            key = str(store.root), pid
+            started = time.monotonic()
+            snapshots = lost_sweep.maybe_sweep(store, pid, store.runtime_active_snapshots(pid), owners)
             live = any(s.get('runner') == flows.PARENT_RUNNER for s in snapshots)
-            result[pid] = project(pid, snapshots, owners,
-                                  flows.read(store, pid) if live else ())
+            rolled = flows.read_floor(store, pid, snapshots) if live else []
+            result[pid] = project(pid, snapshots, owners, rolled)
+            with _guard:
+                previous = _last_good.get(key)
+                if previous is None or previous[0] <= started:
+                    _last_good[key] = started, snapshots, rolled
         except Exception as exc:
             _log(f'[test-run-floor] project read failed ({pid}): {exc}', flush=True)
-            result[pid] = {'summary': {**summarize([]), 'available': False,
-                                      'error': 'test_runs_unavailable',
-                                      'ownerless_count': 0, 'unavailable_owner_count': 0},
-                           'owners': {}}
+            with _guard:
+                previous = _last_good.get(key) if key is not None else None
+            _, snapshots, rolled = previous if previous is not None else (0, [], [])
+            projection = result[pid] = project(pid, snapshots, owners, rolled)
+            for summary in [projection['summary'], *projection['owners'].values()]:
+                summary.update(available=False, error='test_runs_unavailable')
     return result
 
 

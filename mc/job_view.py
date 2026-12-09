@@ -116,12 +116,14 @@ def coverage(jobs: Collection[Mapping[str, Any]]) -> set[str]:
     if not unknown:
         return known
     try:
-        from mc import test_run_flows
         from mc.blueprints.test_run_routes import _storage
         store = _storage()
+        requested: dict[str, set[str]] = {}
+        for job in unknown:
+            requested.setdefault(job['project_id'], set()).add(job['job_id'])
         found: set[str] = set()
-        for project_id in {j['project_id'] for j in unknown}:
-            found |= test_run_flows.job_ids(store, project_id)
+        for project_id, job_ids in requested.items():
+            found |= store.runtime_covered_jobs(project_id, job_ids)
     except Exception as e:
         # Unreadable test runs: show the job row. Twice beats not at all.
         _log(f'[job-view] test-run lookup failed: {e}', flush=True)
