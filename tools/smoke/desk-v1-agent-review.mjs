@@ -30,7 +30,12 @@ async function run(browser, width) {
   const routes = (request, path, json, srv) => {
     const m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/revise$/);
     if (m) {
-      revises.push({ piece: m[1], version: m[2], body: request.postDataJSON() });
+      // mc/desk_revise_turn.py: the server marks the named reply sent, and answers a repeat with the first result.
+      const body = request.postDataJSON();
+      const turn = srv.thread.find((row) => row.id === body.desk_turn?.turn_id);
+      if (turn?.outcome?.status === 'sent') return json({ ok: true, session_id: turn.outcome.session_id, repeat: true }, 202);
+      revises.push({ piece: m[1], version: m[2], body });
+      if (turn?.outcome) turn.outcome = { kind: 'revise', status: 'sent', session_id: 's-1' };
       return json({ session_id: 's-1' }, 202);
     }
     if (path === '/api/desk/pieces') return json(srv.workspace.pieces || []);
@@ -90,8 +95,14 @@ async function run(browser, width) {
     await page.screenshot({ path: resolve(shots, `offered_${width}.png`) });
     await action.click();
     await agent.win.locator('[data-place-note]').last().filter({ hasText: 'Sent.' }).waitFor();
-    assert.deepEqual(revises, [{ piece: target.familyId, version: target.versionId, body: { note: NOTE } }]);
+    const reply = { agent_ref: 'global:dave', turn_id: srv.thread.findLast((row) => row.revise).id };
+    assert.deepEqual(revises, [{ piece: target.familyId, version: target.versionId, body: { note: NOTE, desk_turn: reply } }]);
     assert.equal(await action.count(), 0);
+    // The server, not the page, says it was sent: the same reply sent again launches nothing.
+    const again = await page.evaluate(([url, body]) => window.DeskV1Store.api('POST', url, body),
+      [`/api/desk/pieces/${target.familyId}/versions/${target.versionId}/revise`, { note: NOTE, desk_turn: reply }]);
+    assert.equal(again.repeat, true);
+    assert.equal(revises.length, 1, 'a repeat send for the same reply is answered, not sent');
 
     // 5. From another screen the press sends nothing.
     await agent.send('and again');

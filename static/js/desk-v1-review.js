@@ -1367,7 +1367,11 @@
   function reviewing() {
     return _st && !_st.result && _st.el.querySelector('.desk-v1-review') ? _pair() : null;
   }
-  const revise = (note) => { const here = reviewing(); return _reviseRequest(here.family, here.version, { note }); };
+  // `reply` ({agent_ref, turn_id}) names the Desk reply the note came from, so the server records the send.
+  const revise = (note, reply) => {
+    const here = reviewing();
+    return _reviseRequest(here.family, here.version, reply ? { note, desk_turn: reply } : { note });
+  };
 
   window.deskV1RenderReview = deskV1RenderReview;
   window.DeskV1Review = { reviewing, revise };

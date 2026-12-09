@@ -51,14 +51,16 @@ def test_the_page_report_survives_a_reread_and_is_taken_once(changed, status, no
     assert _thread(client)[1]['outcome']['status'] == status
 
 
-def test_a_writer_instruction_can_be_retried_and_stays_sent(post):  # noqa: F811
+def test_a_writer_instruction_failure_can_be_reported_again_but_never_a_send(post):  # noqa: F811
     (client, _, answer, _), piece, version = post
     answer['text'] = json.dumps({'reply': 'Here is the instruction.', 'revise': 'Cut the second sentence.'})
     turn = _review(client, piece, version, 'shorter').get_json()['turns'][1]
     assert turn['outcome'] == {'kind': 'revise', 'status': 'proposed'}
-    for status, kept in (('failed', 'failed'), ('sent', 'sent'), ('failed', 'sent')):
-        assert _report(client, turn, status).get_json()['outcome']['status'] == kept
-    assert _thread(client)[-1]['outcome']['status'] == 'sent'
+    assert _report(client, turn, 'failed').get_json()['outcome']['status'] == 'failed'
+    assert _report(client, turn, 'failed').get_json()['outcome']['status'] == 'failed'
+    # The server records a send (tests/test_desk_revise_turn.py), the page cannot.
+    assert _report(client, turn, 'sent').status_code == 400
+    assert _thread(client)[-1]['outcome']['status'] == 'failed'
 
 
 @pytest.mark.parametrize('over,code', [

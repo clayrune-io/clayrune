@@ -1,7 +1,9 @@
 // The version under review as a place of the one Desk conversation (server side:
 // mc/desk_agent_place_review.py). A message carries the version on screen. When the
 // person asks for a change, the reply holds an instruction for the writer; nothing
-// is sent until they press the button, which uses the review's own revise request.
+// is sent until they press the button, which uses the review's own revise request
+// and names the reply: the server records the send, so a repeat press, or a page that
+// lost its report, cannot send the same instruction twice.
 // Window-bridged, no `import`.
 (function () {
   const here = () => window.DeskV1Review?.reviewing();
@@ -32,19 +34,18 @@
     return {
       ok: !failed,
       text: failed ? `Not sent: “${r.note}”` : `Instruction for the writer: “${r.note}” Nothing is sent until you press the button.`,
-      action: { label: 'Send to the writer', run: (report) => send(r, report) },
+      action: { label: 'Send to the writer', run: (report, reply) => send(r, report, reply) },
     };
   }
 
-  async function send(r, report) {
+  async function send(r, report, reply) {
     if (here()?.version.id !== r.version_id) {
       return { ...note(r), ok: false, text: `Open that version to send this: “${r.note}”` };
     }
-    if (!(await window.DeskV1Review.revise(r.note))) {
+    if (!(await window.DeskV1Review.revise(r.note, reply))) {
       await report('failed');
       return note(r, { status: 'failed' });
     }
-    await report('sent');
     return SENT;
   }
 

@@ -3,11 +3,13 @@
 Saved on the agent's turn as `outcome`, so a reload still says what happened:
 
   {'kind': 'change', 'status': 'proposed' | 'applied' | 'failed', 'summary', 'note'}
-  {'kind': 'revise', 'status': 'proposed' | 'sent' | 'failed'}
+  {'kind': 'revise', 'status': 'proposed' | 'sending' | 'sent' | 'failed', 'session_id'?}
 
-The page applies a scene change and sends a writer instruction through their own
-routes, so only the page knows the result and reports it here (the successor of
-the old storyboard box's `/api/desk/storyboard/chat/status`). A report changes
+The page applies a scene change through its own routes, so only the page knows the
+result and reports it here (the successor of the old storyboard box's
+`/api/desk/storyboard/chat/status`). A writer instruction is different: the
+server records that it was sent, at dispatch (`desk_revise_turn`), so the page can
+report only that its send failed, and never moves a reply to `sent`. A report changes
 this record and nothing else. A change the server refused is `failed` from the
 start. An article proposal keeps its status on `proposal` (`desk_article_chat`)."""
 from __future__ import annotations
@@ -23,7 +25,7 @@ MAX_NOTE = 300
 # kind -> (what a report may say, the states a report may move from)
 _MOVES = {
     'change': (('applied', 'failed'), ('proposed',)),   # applied or not once, as the old box
-    'revise': (('sent', 'failed'), ('proposed', 'failed')),   # the button stays after a failure
+    'revise': (('failed',), ('proposed', 'failed')),   # the button stays after a failure
 }
 
 

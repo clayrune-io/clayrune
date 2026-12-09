@@ -19,8 +19,9 @@
 //
 //   registerTurn(fn)    fn(turn) -> null, or the note for a change saved on a reply
 //                       that waits for the person: {ok, text}, plus `detail` (the
-//                       proposed text) and `action` {label, run}. run(report) returns the
-//                       next note, or null to read the note from the turn again
+//                       proposed text) and `action` {label, run}. run(report, turn) returns the
+//                       next note, or null to read the note from the turn again; `turn` is
+//                       {agent_ref, turn_id}, the reply the action belongs to
 (function () {
   const handlers = [];
   const savedNotes = [];
@@ -122,7 +123,7 @@
       button.textContent = note.action.label;
       button.onclick = async () => {
         button.disabled = true;
-        keep(state, turn.id, await note.action.run(reporter(state, turn)));
+        keep(state, turn.id, await note.action.run(reporter(state, turn), { agent_ref: state.ref, turn_id: turn.id }));
         redraw();
       };
       message.append(button);
