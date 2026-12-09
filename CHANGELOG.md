@@ -1,6 +1,6 @@
 # Clayrune — Changelog
 
-## [2026-12-09] - One Desk agent on every screen
+## [2026-12-08] - One Desk agent on every screen
 
 - The storyboard, campaign, article and review screens no longer have their own chat box or **Tell your agent** box. You type to the Desk agent everywhere, and it is the same conversation as you move between screens.
 - The conversation ends with **Now on:** and the screen your next message is about.
