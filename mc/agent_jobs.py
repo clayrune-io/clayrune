@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from mc.core import _log
+from mc import project_ledger
 from mc.test_run_capture import RunCapture, finish_capture, start_capture
 from mc import job_anchor, test_run_anchor
 
@@ -257,6 +258,7 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     }
     with _lock:
         _jobs[job_id] = job
+    project_ledger.record_job(job)
     # One chat line per piece of work: an enrolled test run leaves its own.
     if capture is None:
         job_anchor.post(job)
@@ -304,6 +306,7 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
             'duration_s': finished - started, 'log_path': str(log_path),
             'tail': _tail(log_path),
         }
+        project_ledger.record_job({**result, 'finished_at': finished}, finished=True)
         finish_capture(observer, exit_code=exit_code, timed_out=timed_out, observed_at=finished)
         if on_complete is not None:
             try:

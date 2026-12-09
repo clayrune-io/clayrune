@@ -40,6 +40,7 @@ from contextvars import ContextVar
 
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
 from mc import off_record as _off_record   # which conversations memory may never ingest
+from mc import project_ledger as _ledger
 from mc import continuity_threads as _cont_threads
 from mc import continuity_authority as _cont_authority  # S2.5: authority screen on extracted lines
 from mc import scribe_user_turn as _scribe_user_turn
@@ -2148,7 +2149,7 @@ _SCRIBE_CONTINUITY = (
 
 
 def _extract_continuity(project, delta, model, owner=None, *, provider=None,
-                        cwd=None):
+                        cwd=None, session_id=''):
     """One cheap call: fold a transcript slice into the record. Never raises.
 
     `owner` scopes the write to ONE agent's slots — the model is shown that
@@ -2184,12 +2185,15 @@ def _extract_continuity(project, delta, model, owner=None, *, provider=None,
             _scribe_stat(project_id, 'continuity_line_refused_authority')
             _log(f'[continuity] {slot} line refused (authority guard hit '
                  f'{phrase!r}): {line[:120]!r}')
-        return write_continuity(
+        record = write_continuity(
             project,
             threads=d['threads'],
             commitments=d['commitments'],
             understanding=d['understanding'],
             owner=owner, confirmed_threads=d['confirmed_threads'])
+        if record is not None and session_id and owner is not None:
+            _ledger.record_continuity(project, owner, session_id, record)
+        return record
     except Exception as e:
         _log(f"[continuity] extraction failed: {e}")
         return None
@@ -5565,7 +5569,7 @@ def _checkpoint_worker(snap):
         if state.CONFIG.get('continuity_enabled', True) and snap.get('owner') is not None:
             if _extract_continuity(p, delta, model,
                                    owner=snap.get('owner'), provider=provider,
-                                   cwd=p.get('project_path') or None) is not None:
+                                   cwd=p.get('project_path') or None, session_id=sid) is not None:
                 _scribe_stat(pid, 'continuity_updated')
         return True
     except Exception as e:

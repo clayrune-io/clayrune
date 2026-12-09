@@ -57,6 +57,7 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import off_record as _off_record  # which conversations memory may never ingest
+from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
@@ -9246,6 +9247,8 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
         try:
             if not skip_history:
                 _update_agent_log(project_id, upsert)
+                if not identity_only and not superseded:
+                    _ledger.record_dispatch(project_id, entry)
         except Exception as e:
             if self_started or postlaunch:
                 if had_attempt:
@@ -9926,10 +9929,11 @@ def _process_inbox_locked(row):
         from_child = (payload.get('child_session_id')
                       or row['event_id'].rsplit(':turn:', 1)[0])
         if parent is None:
-            return _revive_parent_for_delegation(
+            handoff_at = store.clock()
+            return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
                 row['project_id'], row['parent_session_id'], payload['message'],
                 (load_project(row['project_id']) if callable(load_project) else None) or {},
-                from_session_id=from_child)
+                from_session_id=from_child)}
         if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
             raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
         if parent.get('status') == 'running':
@@ -9953,6 +9957,7 @@ def _process_inbox_locked(row):
             # cleared by a callback delivery (no `notify_session` in the
             # followup), so this only matters if it was re-armed and unspent.
             parent['_notify_session_sent'] = True
+        handoff_at = store.clock()
         store.record_handoff(row, parent)
         with _delegation_app.test_request_context(
                 json={'message': payload['message'],
@@ -9995,6 +10000,7 @@ def _process_inbox_locked(row):
             if body.get('queued'):
                 raise DeliveryUncertain('parent submission entered an in-memory queue')
             return {'http_status': final_status, 'parent_session_id': row['parent_session_id'],
+                    'handoff_at': handoff_at,
                     'stdin_write_ack': ('written' if needs_write_ack else 'legacy'),
                     'provider': parent.get('provider', 'claude'),
                     'model': parent.get('pinned_model') or parent.get('agent_model') or parent.get('model') or ''}
@@ -10471,6 +10477,8 @@ def _log_agent_completion_body(session):
             _code_delta = _compute_code_delta(session)
         except Exception as e:
             _code_delta = {'status': 'unavailable', 'reason': f'LOC computation failed: {e}'}
+    _ledger_git.capture_tip(load_project(project_id) if _code_delta.get('head_commits') else None,
+                            session.get('session_id', ''), _code_delta)
 
     # Worktree isolation (b264200a): merge this agent's committed work back
     # into the base branch before anything else. Runs FIRST and outside the
@@ -10714,6 +10722,8 @@ def _log_agent_completion_body(session):
     else:
         if _update_agent_log(project_id, complete) is False:
             return
+    if not is_housekeeping:
+        _ledger.record_dispatch(project_id, entry, completed=True, code=_code_delta)
 
     # MC-998 Phase 2: durable session_fact for the Usage Breakdown dashboard.
     # Written for every completed/errored/stopped session INCLUDING housekeeping

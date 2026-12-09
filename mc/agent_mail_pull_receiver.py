@@ -25,6 +25,7 @@ from mc.agent_mail_envelope import MAX_TEXT_BYTES, _MID, _RESULT
 from mc.agent_mail_pull_schema import _base, _validate
 from mc.agent_mail_service_manifest import ServiceKeyCandidate
 from mc.agent_mail_signing import HEX, ID, IngressRefused, SKEW_MS, unbase64url
+from mc.project_ledger_sources import observe_mail
 from mc.agent_mail_store import (BLOCKED, LOCAL_RECEIVED, SUBMITTED, TERMINAL_STATES,
                                  MailStore, _bounded_digest)
 
@@ -309,6 +310,8 @@ class PullReceiver:
             _need(old is not None or self._now() < e['expires_ms'], 'event_expired')
         # No ack construction or transmission is reachable before COMMIT.
         self._fresh(frame, pin)  # A slow fsync may age out the original proof.
+        if e['kind'] != 'held':
+            observe_mail(self.store.path, reply_id=e['event_id'])
         return {'v': 1, 'type': 'custody_ack', 'install_id': self.install_id,
                 'generation': self.generation, 'owner_generation': self.owner_generation,
                 'epoch': self.epoch, 'request_id': local_receipt,

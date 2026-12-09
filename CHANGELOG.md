@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - Read the project ledger (MC-1248)
+
+- Added a read-only project API for dispatches, background jobs, mail replies, backlog changes, continuity and releases. Open items appear first, with their source and age.
+
 ## [2026-12-09] - Keep test history off the Floor polling path (MC-1225)
 
 - Floor reads active test runs of any age and the records for their launcher flows. The background job view checks only the jobs it displays. Both use an in-memory index built once per project.
