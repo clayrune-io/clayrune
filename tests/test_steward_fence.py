@@ -19,6 +19,9 @@ from steward.fence import (
 
 REPO = Path(__file__).resolve().parents[1]
 FENCE = REPO / 'steward' / 'fence.py'
+# The delete classifier treats scratch and temporary directories as disposable.
+# Give the non-scratch policy cases a cwd outside either, independent of checkout.
+NON_SCRATCH_CWD = str(Path(REPO.anchor) / 'clayrune-fence-test')
 
 
 # ── Must BLOCK — irreversible / mutating ──────────────────────────────────────
@@ -76,7 +79,7 @@ BLOCK_CASES = [
 
 @pytest.mark.parametrize('cmd', BLOCK_CASES)
 def test_blocks_irreversible(cmd):
-    d = classify_bash(cmd)
+    d = classify_bash(cmd, cwd=NON_SCRATCH_CWD)
     assert d.blocked, f"fence FAILED to block catastrophic command: {cmd!r}"
     assert d.reason
 
@@ -141,8 +144,8 @@ def test_classify_action_powershell_routes_to_classify_bash():
 
 def test_classify_action_powershell_and_bash_agree_on_the_same_command():
     cmd = 'Remove-Item -Recurse -Force C:\\Users\\me\\docs'
-    assert classify_action('PowerShell', {'command': cmd}).blocked
-    assert classify_action('Bash', {'command': cmd}).blocked
+    assert classify_action('PowerShell', {'command': cmd}, cwd=NON_SCRATCH_CWD).blocked
+    assert classify_action('Bash', {'command': cmd}, cwd=NON_SCRATCH_CWD).blocked
 
 
 def test_classify_action_non_bash_default_allow():
@@ -1424,7 +1427,7 @@ DISK_WIPE_FOLLOWUP_BLOCK_CASES = [
 @pytest.mark.parametrize('tool', _SHELL_TOOLS)
 @pytest.mark.parametrize('cmd', DISK_WIPE_FOLLOWUP_BLOCK_CASES)
 def test_disk_wipe_followup_forms_are_blocked(tool, cmd):
-    assert classify_action(tool, {'command': cmd}).blocked, (tool, cmd)
+    assert classify_action(tool, {'command': cmd}, cwd=NON_SCRATCH_CWD).blocked, (tool, cmd)
 
 
 DISK_WIPE_FOLLOWUP_ALLOW_CASES = [
