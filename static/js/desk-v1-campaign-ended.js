@@ -1,6 +1,6 @@
 // A campaign whose plan end date has passed. Renew opens the next TERM, but the plan's end
 // date gates posting first (mc/desk_tick.py), so Renew cannot get a post out. The fix is the
-// existing control: Brief > Limits > Ends, then Launch > Approve the new bounds. This module
+// existing control: Limits > Ends, then approve the posts or turn Autopilot on. This module
 // only says that and takes the person to that field; it extends nothing and approves nothing.
 // Server twin: mc/desk_campaign_hold.py (same words, same cutoff: the end of the end date, UTC).
 (function () {

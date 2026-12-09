@@ -1,10 +1,10 @@
-"""The Launch panel's "what changed" list (static/js/desk-v1-reapproval.js `diff`)
+"""The "this raises a limit" list (static/js/desk-v1-limits-diff.js `diff`)
 must agree with the server's widening rule (mc/desk.py `bounds_widen`).
 
 The server decides what holds the publisher; the client decides what the person
-is TOLD is waiting for approval. If they disagree, either a hold is invisible (the
-server holds, Launch shows nothing to approve) or Launch asks for an approval the
-server never needed. This runs the same corpus through both, dimension by
+is TOLD before saving. If they disagree, either Autopilot goes off with no warning
+(the server stops it, the editor said nothing) or the editor warns about a change
+the server never minded. This runs the same corpus through both, dimension by
 dimension, so a change to one without the other fails here.
 
 A shorter or removed `cadence.min_gap_h` is a widening on both sides: the
@@ -25,7 +25,7 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from mc import desk  # noqa: E402
 
-MODULE = PROJECT_ROOT / 'static' / 'js' / 'desk-v1-reapproval.js'
+MODULE = PROJECT_ROOT / 'static' / 'js' / 'desk-v1-limits-diff.js'
 
 BASE = {
     'accounts': ['a'],
@@ -92,7 +92,7 @@ const fs = require('fs'), vm = require('vm');
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 const win = {};
 vm.runInNewContext(fs.readFileSync(process.argv[1], 'utf8'), { window: win, document: {} });
-process.stdout.write(JSON.stringify(cases.map((c) => win.DeskV1Reapproval.diff(c.prev, c.next).map((r) => r.key))));
+process.stdout.write(JSON.stringify(cases.map((c) => win.DeskV1LimitsDiff.diff(c.prev, c.next).map((r) => r.key))));
 """
 
 

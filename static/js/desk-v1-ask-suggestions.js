@@ -70,7 +70,6 @@
       projectField.parentElement.hidden = !!camp;
       const notes = form.querySelector('[data-suggestion-notes]');
       notes.replaceChildren();
-      if (camp?.state === 'proposed') window.deskV1FillProposedContent(notes, {}, camp);
       if (!camp) notes.textContent = 'Without a campaign, suggestions come back as advice in the chat.';
       const project = workspace.projects.find((item) => item.id === (camp?.projectId || projectField.value));
       form.querySelector('button[type="submit"]').textContent = name(project) ? `Ask ${name(project)}` : 'Ask';

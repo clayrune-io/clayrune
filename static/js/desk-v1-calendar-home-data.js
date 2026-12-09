@@ -53,7 +53,8 @@
     const known = Object.hasOwn(states, state) ? states[state] : 'draft';
     if (['published', 'failed'].includes(known) || ['sending', 'submitted'].includes(state)) return known;
     if (attention.passed(item.version, item.when)) return 'passed';
-    if (card.effectiveState(item, channel) === 'held' || window.DeskV1Reapproval.awaiting(campaign)) return 'held';
+    if (card.effectiveState(item, channel) === 'held') return 'held';
+    if (window.DeskV1AutopilotMarks.covered(item.version)) return 'scheduled';
     return known;
   }
 
@@ -94,7 +95,7 @@
         const channel = channels.get(version.channelId);
         const item = { family, version, when, channel, campaign };
         item.status = status(item, campaign, channel);
-        if (version.state === 'needs_review') {
+        if (window.DeskV1AutopilotMarks.queued(version)) {
           matches.review.push(item);
           reviewVersions.push(item);
         }

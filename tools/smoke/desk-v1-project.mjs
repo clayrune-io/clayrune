@@ -387,6 +387,9 @@ async function runDraftDiscoverability(browser) {
     const mine = cs.filter((c) => c.projectId === 'clayrune' && c.state !== 'archived');
     const d = mine.find((c) => c.state === 'active') || mine[0];
     d.state = 'draft';
+    // A draft that has posted is in use and archives instead; this one never did.
+    window.DeskV1Fixtures.families.filter((f) => f.campaignId === d.id)
+      .forEach((f) => (f.versions || []).forEach((v) => { v.state = 'drafting'; delete v.publishedAt; }));
     const other = mine.find((c) => c !== d);
     return { draftId: d.id, otherId: other && other.id, otherState: other && other.state, n: cs.length };
   });
@@ -414,6 +417,17 @@ async function runDraftDiscoverability(browser) {
   const restored = await page.evaluate(() => window.DeskV1Fixtures.campaigns.length);
   if (restored === pick.n) ok('Batch 2: Undo restores the deleted draft card');
   else fail(`Batch 2: Undo did not restore: ${restored} vs ${pick.n}`);
+
+  // A draft that is on Autopilot posts by itself, so it archives, never deletes.
+  await page.evaluate((id) => { window.DeskV1Fixtures.campaigns.find((c) => c.id === id).autopilot = { enabled: true }; window.deskV1Render(); }, pick.draftId);
+  await page.click(`.desk-v1-project-camp-card[data-campaign-id="${pick.draftId}"] [data-draft-more]`);
+  await page.waitForSelector('.desk-v1-camp-cardmenu button', { timeout: 4000 });
+  const inUseMenu = (await page.locator('.desk-v1-camp-cardmenu').innerText()).trim();
+  /Archive/.test(inUseMenu) && !/Delete draft/.test(inUseMenu)
+    ? ok(`a draft on Autopilot offers "${inUseMenu.replace(/\s+/g, ' ')}", not Delete draft`)
+    : fail(`a draft on Autopilot still offers delete: ${inUseMenu}`);
+  await page.evaluate(() => document.querySelector('.desk-v1-camp-cardmenu').remove());
+  await page.evaluate((id) => { delete window.DeskV1Fixtures.campaigns.find((c) => c.id === id).autopilot; window.deskV1Render(); }, pick.draftId);
 
   // Campaign page: 'Discard draft' beside the state chip.
   await page.evaluate((id) => window.deskV1Nav('campaign', { campaignId: id, projectId: 'clayrune', panel: 'what' }), pick.draftId);

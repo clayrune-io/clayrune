@@ -39,8 +39,8 @@
   // `source: 'project'` (the retired earmark) reads as the same amount.
   function _budgetHint(how) {
     return how.budget.source !== 'none'
-      ? `Up to $${how.budget.amount || 0} for this campaign. A raise widens what's approved; a lower amount does not restore an already-widened approval.`
-      : 'No budget set. Spend is capped only by the derived ceiling (posts × link rate).';
+      ? `Up to $${how.budget.amount || 0} for this campaign. Raising it while Autopilot is on turns Autopilot off.`
+      : 'No budget set. Posts you approve yourself are not held by a budget; Autopilot needs one for posts that cost money.';
   }
 
   function _limitsHTML(camp) {
@@ -53,13 +53,9 @@
           <div class="desk-v1-how-card" data-how-limits-card>
             <div class="desk-v1-how-card-title">Limits</div>
             <div class="desk-v1-rules-inlinerow">Up to <input type="number" min="0" max="30" class="desk-v1-rules-numinput" data-how-limit="per_week" value="${esc(cad.per_week != null ? cad.per_week : '')}" placeholder="—"> posts a week</div>
-            ${window.DeskV1Reapproval.noteHTML('per_week')}
             <div class="desk-v1-rules-inlinerow">At least <input type="number" min="0" max="72" class="desk-v1-rules-numinput" data-how-limit="min_gap_h" value="${esc(cad.min_gap_h != null ? cad.min_gap_h : '')}" placeholder="—"> hours apart</div>
-            ${window.DeskV1Reapproval.noteHTML('min_gap_h')}
             <div class="desk-v1-rules-inlinerow">Ends <input type="date" class="desk-v1-rules-textinput" data-how-limit="end_date" value="${esc(endDate)}"></div>
-            ${window.DeskV1Reapproval.noteHTML('end_date')}
             <div class="desk-v1-rules-inlinerow">Or after <input type="number" min="0" class="desk-v1-rules-numinput" data-how-limit="post_cap" value="${esc(end.post_cap != null ? end.post_cap : '')}" placeholder="none"> posts</div>
-            ${window.DeskV1Reapproval.noteHTML('post_cap')}
             <div class="desk-v1-how-field-label">Budget (optional)</div>
             <div class="desk-v1-how-budget-toggle" role="group" aria-label="Budget">
               <button type="button" data-how-budget-btn="none" aria-pressed="${how.budget.source === 'none'}">None</button>
@@ -67,7 +63,6 @@
             </div>
             ${how.budget.source !== 'none' ? `<div class="desk-v1-rules-inlinerow">$<input type="number" min="0" class="desk-v1-rules-numinput" data-how-budget-amount value="${esc(how.budget.amount || 0)}"></div>` : ''}
             <div class="desk-v1-rules-hint" data-how-budget-hint>${esc(_budgetHint(how))}</div>
-            ${window.DeskV1Reapproval.noteHTML('budget')}
           </div>`;
   }
 
@@ -82,7 +77,6 @@
     if (params.panel === 'limits') {
       el.innerHTML = _limitsHTML(camp);
       _bind(el, camp, params);
-      window.DeskV1Reapproval.fillSlots(el, camp);
       return;
     }
 
@@ -138,7 +132,6 @@
     _paintAgent(el, camp, project);
     if (window.DeskV1HowModel) window.DeskV1HowModel.mount(el.querySelector('[data-how-model-host]'), camp, project);
     window.DeskV1ProductMaterials.mount(el.querySelector('[data-product-materials-host]'), project);
-    window.DeskV1Reapproval.fillSlots(el, camp);
   }
 
   // Last successful choices per project id, so a re-render (every budget
@@ -253,9 +246,8 @@
 
   // R1-W S2: a Brief edit saved to the server (live only; the demo store has
   // none). The whole `plan` and `how` go up (the server replaces each key). A
-  // refusal puts the old value back through `rollback` and says why. A widening
-  // is saved like any other edit: the server then reports the campaign as
-  // awaiting approval until a human approves it on Launch.
+  // refusal puts the old value back through `rollback` and says why. A raise is
+  // saved like any other edit: the server then switches Autopilot off.
   function _persist(camp, label, rollback, repaint) {
     if (!window.DeskV1Store.live()) return;
     window.deskV1PatchCampaign(camp, ['plan', 'how']).catch((e) => {
@@ -265,24 +257,16 @@
     });
   }
 
-  // Apply a limit edit. `get`/`set` read and write the one field; after `set`
-  // a started campaign with an approval on file asks first if the edit WIDENS
-  // it (the rule Launch's "Awaiting approval" applies, surfaced where the edit
-  // happens). Cancel puts the old value back. `repaint` re-reads the model.
+  // Apply a limit edit. `get`/`set` read and write the one field. While
+  // Autopilot is on a raise asks first; Cancel puts the old value back.
   function _applyLimit(camp, label, get, set, next, repaint) {
     const prev = get();
+    // The bounds as saved, copied before this edit changes the objects they point at.
+    const saved = JSON.parse(JSON.stringify(window.deskV1CampaignBounds(camp)));
     set(next);
-    const bounds = window.deskV1CampaignBounds;
-    const live = camp.state !== 'draft' && camp.state !== 'proposed' && camp.approval && camp.approval.bounds && typeof bounds === 'function';
     const keep = () => { repaint(); _persist(camp, label, () => set(prev), repaint); };
-    if (!live || !DeskV1Kit.boundsWiden(camp.approval.bounds, bounds(camp))) { keep(); return; }
-    DeskV1Kit.openConfirmSheet({
-      title: `This widens what “${(camp.plan && camp.plan.title) || 'the campaign'}” can do`,
-      body: `${label} goes beyond what was approved. Open the campaign's Approval section to approve the new limits before it can post again.`,
-      note: 'An authorized user must confirm. Continue?',
-      onConfirm: keep,
-      onDecline: () => { set(prev); repaint(); },
-    });
+    const edited = { ...camp, plan: { ...camp.plan, how: camp.how } };
+    window.DeskV1LimitsDiff.guard(camp, edited, keep, () => { set(prev); repaint(); }, saved);
   }
 
   function _bind(el, camp, params) {
@@ -328,7 +312,6 @@
         parseInt(amountEl.value, 10) || 0, () => {
           const hint = el.querySelector('[data-how-budget-hint]');
           if (hint) hint.textContent = _budgetHint(how);
-          window.DeskV1Reapproval.fillSlots(el, camp);
           changed();
           amountEl.value = String(how.budget.amount || 0);
         });

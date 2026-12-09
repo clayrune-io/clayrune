@@ -398,7 +398,7 @@ async function run(browser, width, height) {
     await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-4' }));
     await page.waitForSelector('[data-campaign-drawer]', { timeout: 8000 });
     await page.evaluate(([cid, s]) => window.deskV1GotoCampaignPanel(s, { campaignId: cid }), ['camp-4', panel]);
-    await page.waitForSelector(panel === 'how' ? '.desk-v1-how' : '.desk-v1-launch', { timeout: 8000 });
+    await page.waitForSelector(panel === 'how' ? '.desk-v1-how' : '[data-campaign-editor="launch"] [data-ap]', { timeout: 8000 });
     const before6 = await probe();
     check(before6.pick && !before6.ro && /started without a project/.test(before6.hint) && (panel !== 'how' || before6.agentDisabled),
       `${tag} 6 ${panel}: started campaign with no project shows the project picker (hint: "${before6.hint.slice(0, 40)}…")`,

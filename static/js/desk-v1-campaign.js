@@ -69,24 +69,17 @@
   function deskV1FillCampaignSummary(el, params) {
     const camp = _campaign(params.campaignId);
     if (!camp) { el.innerHTML = '<div class="desk-v1-stub-inline">Campaign not found.</div>'; return; }
-    // §3.5: "Same page, with state ◇ Proposed" — T2b owns that whole variant
-    // (editable goal sentence, Start campaign button) rather than this file
-    // branching internally on every group below. Backward-compatible seam:
-    // undefined until desk-v1-rules.js loads, at which point every proposed
-    // campaign uses it.
-    if (camp.state === 'proposed' && typeof window.deskV1FillProposedSummary === 'function') {
-      window.deskV1FillProposedSummary(el, params, camp);
-      return;
-    }
-    const stateHTML = DeskV1Kit.stateLabelHTML(camp.state, { className: 'desk-v1-camp-state-pill' });
+    // Start is gone: a draft that posts is an active campaign to the person.
+    const inUse = _inUse(camp);
+    const prePost = _isPrePublish(camp);
+    const stateHTML = DeskV1Kit.stateLabelHTML(prePost && inUse ? 'active' : camp.state, { className: 'desk-v1-camp-state-pill' });
     el.innerHTML = `
       <div class="desk-v1-camp-summary-top">
         <div class="desk-v1-camp-statuscontrol" data-status-control data-state="${esc(camp.state)}">
           ${stateHTML}
-          ${window.DeskV1Reapproval.badgeHTML(camp)}
           ${camp.state === 'paused'
             ? `<button type="button" class="desk-v1-camp-pause-btn desk-v1-camp-status-action" data-resume-btn>▶ Resume</button>`
-            : camp.state === 'active'
+            : camp.state === 'active' || (prePost && inUse)
               ? `<button type="button" class="desk-v1-camp-pause-btn desk-v1-camp-status-action" data-pause-btn>⏸ Pause</button>`
               : ''}
         </div>
@@ -95,11 +88,10 @@
             <button type="button" class="desk-v1-camp-card-morebtn" data-camp-more-btn aria-haspopup="menu" aria-label="More actions">⋯</button>
           </div>` : ''}
         </div>
-        ${camp.state === 'draft' ? '<button type="button" class="desk-v1-map-discard" data-discard-draft>Discard draft</button>' : ''}
+        ${camp.state === 'draft' && !inUse ? '<button type="button" class="desk-v1-map-discard" data-discard-draft>Discard draft</button>' : ''}
         ${camp.state === 'archived' ? '<button type="button" class="desk-v1-camp-status-action" data-camp-restore>Restore campaign</button>' : ''}
       </div>`;
 
-    window.DeskV1Reapproval.bindLinks(el);
     const discard = el.querySelector('[data-discard-draft]');
     if (discard) discard.onclick = () => deskV1DeleteDraftCampaign(camp.id, (result) => {
       if (result === 'deleted' && el.isConnected) window.deskV1Back();
@@ -118,7 +110,6 @@
     };
     const pauseBtn = el.querySelector('[data-pause-btn]');
     if (pauseBtn) pauseBtn.onclick = () => {
-      if (camp.state !== 'active') return;
       _writeState(camp, `Paused “${camp.plan.title}”`, 'paused', camp.state,
         { repaint: () => deskV1FillCampaignSummary(el, params) });
     };
@@ -193,27 +184,24 @@
 
   // `after` (R2-11): the Launch page's own Resume also has to repaint the
   // panel it sits on, not just the summary bar.
-  function _openResumeSheet(camp, summaryEl, params, after) {
-    const repaint = () => { if (summaryEl) deskV1FillCampaignSummary(summaryEl, params); if (after) after(); };
+  function _openResumeSheet(camp, summaryEl, params) {
+    const repaint = () => { if (summaryEl) deskV1FillCampaignSummary(summaryEl, params); params.onChange?.(); };
     DeskV1Kit.openConfirmSheet({
       title: `Resume “${camp.plan.title}”?`,
       body: _upcomingResumeText(camp),
       confirmLabel: 'Resume', cancelLabel: 'Cancel',
       onConfirm: () => {
-        const validity = DeskV1Kit.validatePlan(camp.plan);
+        // A campaign that was never started has no required limits to re-check.
+        const validity = camp.startedAt ? DeskV1Kit.validatePlan(camp.plan) : { ok: true };
         const expiryReason = _planExpiryReason(camp.plan);
         if (!validity.ok || expiryReason) {
           const reason = expiryReason || `it's missing ${validity.missing.map((m) => m.label).join(', ')}`;
-          // §6.2: "Resume routes to step 4 with only the changed terms, not
-          // a silent restart." R2-3b retired the rules popover that used to
-          // stand in for that page; ⑥ Launch is where the missing terms are
-          // listed, each linking to the stop that fixes it, so Resume lands
-          // there and the toast says exactly why it didn't happen.
-          window.deskV1GotoCampaignPanel('launch', { campaignId: camp.id });
+          // Resume doesn't restart silently: open Limits and say why.
+          window.deskV1GotoCampaignPanel('limits', { campaignId: camp.id });
           DeskV1Kit.toast(`Can’t resume “${camp.plan.title}” — ${reason}. Fix it, then resume.`);
           return;
         }
-        _writeState(camp, `Resumed “${camp.plan.title}”`, 'active', camp.state, { repaint });
+        _writeState(camp, `Resumed “${camp.plan.title}”`, _resumeState(camp), camp.state, { repaint });
       },
     });
   }
@@ -229,6 +217,10 @@
   // duplicated in desk-v1-home.js) so Home's card menu and the campaign
   // page's header menu can never drift on the draft/published boundary.
   function _isPrePublish(camp) { return camp.state === 'proposed' || camp.state === 'draft'; }
+  // A draft posts what a person approves, and on Autopilot posts by itself.
+  function _inUse(camp) { return !_isPrePublish(camp) || !!camp.autopilot?.enabled || !!camp.autopilot?.off || _hasPublished(camp.id); }
+  function _resumeState(camp) { return camp.startedAt ? 'active' : 'draft'; }
+  window.deskV1CampaignInUse = _inUse;
 
   // Cascades to the campaign's own families/versions and conversations —
   // Home's _needsYouItems() iterates ALL families/conversations with no
@@ -291,7 +283,7 @@
   // other state: proposed/active/... keep the confirm-sheet/Archive paths.
   function deskV1DeleteDraftCampaign(campaignId, onDone) {
     const camp = _campaign(campaignId);
-    if (!camp || camp.state !== 'draft') return false;
+    if (!camp || camp.state !== 'draft' || _inUse(camp)) return false;
     _deleteCampaignCascade(camp, onDone);
     return true;
   }
@@ -319,7 +311,7 @@
   // whatever state Archive found it in (`_preArchiveState` above) rather than
   // assuming "active" — an archived Paused campaign restores to Paused.
   function _restoreCampaign(camp, onDone) {
-    const restoredState = camp._preArchiveState || 'active';
+    const restoredState = camp._preArchiveState || _resumeState(camp);
     _writeState(camp, `Restored “${camp.plan.title}”`, restoredState, 'archived', {
       apply: () => { delete camp._preArchiveState; },
       unapply: () => { camp._preArchiveState = restoredState; },
@@ -345,11 +337,11 @@
     // Only anchor a static host: a host the caller already positioned (Home's
     // absolute ⋯ wrapper) must stay where it is or the button jumps.
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
-    const prePublish = _isPrePublish(camp);
+    const prePublish = !_inUse(camp);
     const menu = document.createElement('div');
     menu.className = 'desk-v1-camp-cardmenu';
     menu.setAttribute('role', 'menu');
-    menu.innerHTML = camp.state === 'draft'
+    menu.innerHTML = camp.state === 'draft' && prePublish
       ? `<button type="button" data-menu-delete-draft>Delete draft</button>`
       : prePublish
         ? `<button type="button" data-menu-delete>Delete campaign</button>`
@@ -399,19 +391,6 @@
   }
   window.deskV1OpenCampaignMoreMenu = deskV1OpenCampaignMoreMenu;
 
-  // Dave's review (2026-09-28): `new Date('2026-10-20')` parses a bare
-  // YYYY-MM-DD as UTC midnight, which rolls back to the previous local day
-  // in a host timezone behind UTC ("Oct 19"). Calendar days, not instants —
-  // parse as a LOCAL date (same fix as desk-v1-rules.js's own copy).
-  function _localDateFromISO(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
-    return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(iso);
-  }
-  function _gotoMapStop(camp, stop) {
-    (camp.map ??= { done: [] }).stop = stop;
-    window.deskV1GotoCampaignPanel(stop, { campaignId: camp.id });
-  }
-
   // R2-6: the bounds shape `DeskV1Kit.boundsWiden`/`nextBoundsHash` compare —
   // pulled from wherever each dimension actually lives on a campaign today
   // (`plan.accounts`/`plan.cadence`/`plan.end`, the top-level `term`, and
@@ -431,150 +410,6 @@
     };
   }
 
-  // R2-2g: the project is required to start and can change until then.
-  function _projectEditable(camp) { return camp.state === 'draft' || camp.state === 'proposed'; }
-  // The project FIELD shows for a not-started campaign (it can change until
-  // Start), and for a started one that has no project at all (Ron 2026-10-02,
-  // 'Clayrune promotion': started before a project was required, then stuck
-  // on 'Project: none'). Once a started campaign has a project it locks again.
-  function _projectPickable(camp) { return _projectEditable(camp) || !camp.projectId; }
-
-  // validatePlan's bounds plus the two that only exist once a project does
-  // (R2-2g, Ron 2026-09-30: the project is picked at Launch): no project at
-  // all, and a plan that doesn't fit the picked project — cadence over its
-  // per-account ceiling, or an account it hasn't connected. Only for a
-  // not-yet-started campaign; a running one keeps validatePlan's clamp.
-  //
-  // R2-11 adds the two bounds the kit's own gate never saw on a real
-  // campaign: the kit reads `plan.term`, but a term lives on `camp.term`, so
-  // it is overlaid here (and its fix is the When stop's Term field, not
-  // Launch itself); and the goal's target + measurement source (§9 Q1) are
-  // read off `camp.goal`, falling back to the legacy `plan.goal` the R0
-  // fixtures still carry (`outcome`/`target`/`tracked`). A goal nobody has
-  // started (a fresh draft) is not gated, same as the kit and the server
-  // mirror (`mc/desk.py::_start_gate_problems`).
-  function _goalReading(camp) {
-    const g = camp.goal || {};
-    const pg = (camp.plan && camp.plan.goal) || {};
-    const metric = g.metric || pg.outcome || '';
-    const target = g.target != null ? g.target : (pg.target != null ? pg.target : null);
-    const source = g.source || (pg.tracked ? 'manual' : '');
-    return { metric, target, source, started: !!(metric || target != null) };
-  }
-  function _goalPhrase(r) {
-    return [r.target != null ? r.target : '', r.metric].filter((x) => x !== '').join(' ');
-  }
-  function _launchMissing(camp, project) {
-    // A campaign that has not started has no term yet: Start will open one
-    // from today to `plan.end.date`, so that is the span the 90-day cap judges.
-    const prospective = camp.term || (camp.plan && camp.plan.end && camp.plan.end.date ? { starts: _isoToday(), ends: camp.plan.end.date } : undefined);
-    const plan = Object.assign({}, camp.plan, { term: prospective });
-    const planResult = DeskV1Kit.validatePlan(plan, project) || { ok: true, missing: [] };
-    if (!_projectEditable(camp)) return planResult;
-    const extra = [];
-    const goal = _goalReading(camp);
-    if (goal.started && goal.target == null) {
-      extra.push({ bound: 'goal', stop: 'goal', label: 'target for the goal', detail: 'no target', inline: `${goal.metric || 'goal'}, no target` });
-    } else if (goal.started && !goal.source) {
-      extra.push({ bound: 'goal', stop: 'goal', label: 'measurement source for the goal', detail: 'not tracked', inline: `${_goalPhrase(goal)}, not tracked`, action: 'Set a source' });
-    }
-    if (!project) {
-      extra.push({ bound: 'project', stop: 'launch', label: 'Project', detail: 'pick one' });
-    } else {
-      // Accounts are the workspace's (Connections screen), not a per-project
-      // list: the only thing that can be wrong with a placed account is that
-      // it is not connected.
-      const plan = camp.plan || {};
-      const offline = (plan.accounts || []).filter((id) => (_channel(id) || {}).connected === false);
-      if (offline.length) {
-        extra.push({ bound: 'accounts', stop: 'where', label: 'accounts', detail: `${offline.map((id) => (_channel(id) || {}).label || id).join(', ')} not connected` });
-      }
-    }
-    const missing = extra.concat(planResult.missing.filter((m) => !extra.some((x) => x.bound === m.bound)));
-    return { ok: missing.length === 0, missing, effective: planResult.effective };
-  }
-
-  // ⑥ Launch (§4.1 row): validatePlan gates Start, each missing bound links
-  // to the stop that fixes it (`missing[].stop`, kit.js R2-1). Reuses
-  // desk-v1-rules.js's existing Start sheet (`deskV1OpenStartSheet`) rather
-  // than a second Start flow.
-  //
-  // R2-11 (frame 8): the page IS the review. A Bounds table with exactly the
-  // eight rows the approval covers; a missing item shows inline on its own
-  // row AND in the sentence under the disabled Start; a waiting agent
-  // question is a `Needs your answer` card in the panel's right column. Once
-  // the campaign has started the same table stays (same bounds shown) under
-  // a Live block: Live since, the term, the approval on file, Pause/Resume
-  // and `Renew term` for every campaign that has a term.
-  //
-  // The Awaiting-approval branch is R2-6's: `camp.approval.bounds` vs the live
-  // plan, so a How-stop budget widen on a running campaign is visible here. A
-  // campaign with no `approval` recorded yet (draft, or a fixture that
-  // predates it) skips the check exactly as before.
-  const _BOUND_ROW = { accounts: 'accounts', cadence: 'cadence', end: 'term', term: 'term', goal: 'goal', how_budget: 'budget' };
-  const _DERIVED_COST_PER_POST = 0.2; // §5.2: post cap × $0.20 (the link-post rate, the dearest case)
-  const _MS_DAY = 86400000;
-
-  function _fmtDateLong(iso) {
-    try { return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(_localDateFromISO(iso)); }
-    catch (e) { return iso; }
-  }
-  function _money(n) { return `$${(Math.round(n * 100) / 100).toFixed(2).replace(/\.00$/, '')}`; }
-
-  function _launchRows(camp, project) {
-    const plan = camp.plan || {};
-    const accounts = plan.accounts || [];
-    const accountsText = accounts.length
-      ? accounts.map((id) => {
-        const ch = _channel(id);
-        const label = ch ? ch.label : id;
-        const voice = DeskV1Kit.accountVoice(plan, ch);
-        return voice ? `${label} (${voice})` : label;
-      }).join(' · ')
-      : '—';
-    const eff = (DeskV1Kit.validatePlan(plan, project) || {}).effective || {};
-    const gap = plan.cadence && plan.cadence.min_gap_h;
-    const cadenceText = `${eff.cadence_per_week != null ? eff.cadence_per_week : '—'} / wk${gap != null ? ` · ${gap}h` : ''}`;
-    const ends = (camp.term && camp.term.ends) || (plan.end && plan.end.date) || null;
-    const cap = plan.end && plan.end.post_cap;
-    const termText = ends
-      ? `${camp.term && camp.term.index > 1 ? `term ${camp.term.index} · ` : ''}ends ${_fmtDateLong(ends)} (${cap ? `${cap} post cap` : 'no post cap'})`
-      : (cap ? `${cap} post cap (no end date)` : '—');
-    // Derived ceiling: the post cap, else cadence × the weeks the term covers.
-    const perWeek = eff.cadence_per_week;
-    const startMs = camp.term && camp.term.starts ? _localDateFromISO(camp.term.starts).getTime() : Date.now();
-    const weeks = ends ? Math.max(0, (_localDateFromISO(ends).getTime() - startMs) / (7 * _MS_DAY)) : 0;
-    const posts = cap || (perWeek != null && ends ? Math.ceil(perWeek * weeks) : null);
-    const derived = posts != null ? posts * _DERIVED_COST_PER_POST : null;
-    const spendText = derived != null ? `derived · up to ${_money(derived)} (${posts} posts × ${_money(_DERIVED_COST_PER_POST)} link rate)` : 'derived · needs a cadence and an end date';
-    const budget = (plan.how && plan.how.budget) || (camp.how && camp.how.budget) || { source: 'none' };
-    let budgetText = 'none set · spend ceiling is the derived one';
-    // 'project' is the retired pool source (MC-977): a stored one reads as the
-    // campaign's own amount, which is what it always was.
-    if (budget.source === 'own' || budget.source === 'project') budgetText = `${_money(budget.amount || 0)} budget`;
-    if (budget.source !== 'none' && derived != null && (budget.amount || 0) < derived) budgetText += ` · below the derived ${_money(derived)}, publishing would stop early`;
-    const goal = _goalReading(camp);
-    const goalText = goal.started
-      ? `${_goalPhrase(goal)} · ${goal.source ? (goal.source === 'manual' ? 'manual entry' : goal.source) : 'not tracked'}`
-      : 'no goal set';
-    const stopText = ends ? `Ends ${_fmtDateLong(ends)} · Pause stops it at any time` : (cap ? `Ends after ${cap} posts · Pause stops it at any time` : 'Pause stops it at any time');
-    return [
-      ['accounts', 'Accounts + voices', accountsText],
-      ['cadence', 'Cadence / min gap', cadenceText],
-      ['term', 'Term', termText],
-      ['scope', 'Source scope', plan.audience || (camp.subject && camp.subject.label) || '—'],
-      ['spend', 'Spend ceiling', spendText],
-      ['budget', 'Budget', budgetText],
-      ['goal', 'Goal / measurement', goalText],
-      ['stop', 'Stop conditions', stopText],
-    ];
-  }
-
-  function _launchNeedsSentence(missing) {
-    const names = missing.map((m) => (m.bound === 'project' ? 'a project' : m.label));
-    return `Set ${missing.length} thing${missing.length === 1 ? '' : 's'} first: ${names.join(', ')}.`;
-  }
-
   // The agent's one waiting question (fixtures: `proposedExtras[camp].blocker`).
   // "Answered" is a record on the campaign (`camp.answers`), not DOM state, so
   // it survives a repaint and the What stop's own blocker card reads it too.
@@ -590,219 +425,8 @@
       undo: () => { camp.answers = (camp.answers || []).filter((a) => a.id !== blocker.id); repaint(); },
     });
   }
-  // The Start sheet (desk-v1-rules.js) judges with the SAME gate as this page,
-  // so the Proposed summary's own Start button cannot walk past it.
-  window.deskV1LaunchMissing = _launchMissing;
   window.deskV1CampaignPendingQuestion = _pendingQuestion;
   window.deskV1CampaignAnswerQuestion = _answerQuestion;
-
-  function _approvalLine(camp) {
-    const a = camp.approval;
-    if (!a || !a.bounds) return '';
-    const hash = a.bounds_hash || DeskV1Kit.computeBoundsHash(a.bounds);
-    const term = (camp.term && camp.term.index) || 1;
-    return `Approval on file: term ${term}${a.at ? `, approved ${_fmtDateLong(String(a.at).slice(0, 10))}` : ''} · bounds ${hash}`;
-  }
-
-  // Renew (§9 Q2: a long-horizon goal renews; it never holds one open-ended
-  // approval). The next term starts where this one ended and runs to the goal
-  // deadline or 90 days, whichever is sooner; the bounds shown are unchanged
-  // but the approval is a NEW record (`camp.approvals[]`, `camp.approval`).
-  function _termEnded(camp) {
-    return !!(camp.term && camp.term.ends && _localDateFromISO(camp.term.ends).getTime() <= Date.now());
-  }
-  function _renewTerm(camp, repaint) {
-    const prevTerm = camp.term;
-    const prevTerms = camp.terms;
-    const prevApproval = camp.approval;
-    const prevApprovals = camp.approvals;
-    const deadline = camp.goal && camp.goal.deadline;
-    const startsMs = _localDateFromISO(prevTerm.ends).getTime();
-    const capMs = startsMs + DeskV1Kit.MAX_TERM_DAYS * _MS_DAY;
-    const endMs = deadline ? Math.min(capMs, _localDateFromISO(deadline).getTime()) : capMs;
-    if (!(endMs > startsMs)) { DeskV1Kit.toast('The goal deadline has passed, so there is no next term to renew.'); return; }
-    const iso = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-    const next = { index: (prevTerm.index || 1) + 1, starts: iso(startsMs), ends: iso(endMs), post_cap: prevTerm.post_cap != null ? prevTerm.post_cap : null };
-    // R1-W S2: Renew is a human action with its own route; the server opens the
-    // term and records the new approval, and its answer replaces the optimistic
-    // values. No inverse route, so no Undo toast.
-    DeskV1Store.write({
-      label: `Renewed “${camp.plan.title}”: term ${next.index}`,
-      irreversible: true,
-      apply: () => {
-        camp.terms = (prevTerms && prevTerms.length ? prevTerms : [prevTerm]).concat([next]);
-        camp.term = next;
-        const bounds = _currentBounds(camp);
-        // Same bounds, new approval: the record is what a new term needs, the
-        // bounds it holds are exactly what the campaign already runs on.
-        camp.approval = { bounds, bounds_hash: DeskV1Kit.computeBoundsHash(bounds), at: new Date().toISOString(), term: next.index };
-        camp.approvals = (prevApprovals || (prevApproval ? [prevApproval] : [])).concat([camp.approval]);
-        repaint();
-      },
-      unapply: () => { camp.term = prevTerm; camp.terms = prevTerms; camp.approval = prevApproval; camp.approvals = prevApprovals; },
-      repaint,
-      request: async () => { const out = await window.deskV1CampaignAction(camp, 'renew'); repaint(); return out; },
-    });
-  }
-
-  // R1-W S2: the human re-approves what a campaign now holds after a widening
-  // (the Launch panel's "Awaiting approval" state). The server snapshots the
-  // bounds it has, so the client's are saved first; nothing but this button (and
-  // Start / Renew) writes the approval the publisher checks. No inverse route.
-  function _approveBounds(camp, repaint) {
-    const prevApproval = camp.approval;
-    const prevApprovals = camp.approvals;
-    DeskV1Store.write({
-      label: `Approved “${camp.plan.title}”`,
-      irreversible: true,
-      apply: () => {
-        const bounds = _currentBounds(camp);
-        camp.approval = { bounds, bounds_hash: DeskV1Kit.computeBoundsHash(bounds), at: new Date().toISOString(), term: (camp.term && camp.term.index) || 1 };
-        camp.approvals = (prevApprovals || (prevApproval ? [prevApproval] : [])).concat([camp.approval]);
-        repaint();
-      },
-      unapply: () => { camp.approval = prevApproval; camp.approvals = prevApprovals; },
-      repaint,
-      request: async () => {
-        const out = await window.deskV1CampaignAction(camp, 'approve', ['plan', 'how', 'goal']);
-        repaint();
-        return out;
-      },
-    });
-  }
-
-  function _renderLaunchPanel(el, params, camp) {
-    if (!camp) { el.innerHTML = '<div class="desk-v1-stub-inline">Campaign not found.</div>'; return; }
-    if (camp.state !== 'draft' && window.DeskV1Reapproval.changes(camp).length) {
-      el.innerHTML = `
-        <div class="desk-v1-map-launch">
-          <div class="desk-v1-map-launch-status desk-v1-map-launch-awaiting">⚠ Awaiting approval ${window.DeskV1Reapproval.ask(camp.id)}</div>
-          <div class="desk-v1-stub-inline">These changes since the last approval widen what this campaign can do. An authorized user needs to approve them again before they take effect.</div>
-          ${window.DeskV1Reapproval.changesListHTML(camp)}
-          <button type="button" class="desk-v1-map-launch-start" data-approve-bounds>Approve the new bounds</button>
-        </div>`;
-      const approveBtn = el.querySelector('[data-approve-bounds]');
-      if (approveBtn) approveBtn.onclick = () => _approveBounds(camp, () => {
-        _renderLaunchPanel(el, params, camp);
-        const summaryEl = document.getElementById('desk-v1-camp-summary');
-        if (summaryEl) deskV1FillCampaignSummary(summaryEl, params);
-        params.onChange?.();
-      });
-      return;
-    }
-    const project = _project(camp.projectId);
-    const result = _launchMissing(camp, project);
-    // R2-2g: the project is chosen HERE, not up front. Missing "project" has
-    // no row in the table (the select right above it is the fix); every other
-    // missing bound shows inline on its own row. The select is editable while
-    // the campaign hasn't started (draft / proposed), a read-only line after.
-    const projectEditable = _projectEditable(camp);
-    const projectPickable = _projectPickable(camp);
-    const missingByRow = {};
-    result.missing.forEach((m) => { if (_BOUND_ROW[m.bound]) missingByRow[_BOUND_ROW[m.bound]] = m; });
-    const rowsHTML = _launchRows(camp, project).map(([key, label, text]) => {
-      const m = missingByRow[key];
-      const valHTML = m
-        ? `<span class="desk-v1-launch-warn">⚠ ${esc(m.inline || `${m.label}${m.detail ? `, ${m.detail}` : ''}`)}</span> · <button type="button" class="desk-v1-launch-fix" data-missing-stop="${esc(m.stop)}">${esc(m.action || `Fix in ${DeskV1Kit.MAP_STOP_WORDS[m.stop]}`)} ›</button>`
-        : esc(text);
-      return `<div class="desk-v1-launch-row" data-launch-row="${esc(key)}"${m ? ' data-missing="true"' : ''}><span class="desk-v1-launch-label">${esc(label)}</span><span class="desk-v1-launch-val">${valHTML}</span></div>`;
-    }).join('');
-    const projectMissing = result.missing.find((m) => m.bound === 'project');
-    const projectHTML = projectMissing
-      ? `<ul class="desk-v1-map-launch-missing"><li class="desk-v1-map-launch-missing-project" data-missing-project>${esc(projectMissing.label)} — ${esc(projectMissing.detail)}</li></ul>`
-      : '';
-
-    const question = projectEditable ? _pendingQuestion(camp) : null;
-    const questionHTML = question
-      ? `<aside class="desk-v1-launch-side"><div class="desk-v1-launch-question" data-needs-answer data-blocker-id="${esc(question.id)}">
-          <div class="desk-v1-launch-question-head">⛔ Needs your answer</div>
-          <div class="desk-v1-launch-question-q">${esc(question.question)}</div>
-          <div class="desk-v1-launch-question-answers">${question.answers.map((a) => `<button type="button" class="desk-v1-launch-answer" data-answer-id="${esc(a.id)}">${esc(a.label)}</button>`).join('')}</div>
-        </div></aside>`
-      : '';
-
-    let footHTML;
-    if (projectEditable) {
-      footHTML = `
-        <button type="button" class="desk-v1-map-launch-start" data-map-start-btn ${result.ok ? '' : 'disabled'}>Start campaign</button>
-        <div class="desk-v1-launch-need" data-launch-need${result.ok ? ' hidden' : ''}>${result.ok ? '' : esc(_launchNeedsSentence(result.missing))}</div>`;
-    } else {
-      const since = camp.startedAt ? String(camp.startedAt).slice(0, 10) : (camp.term && camp.term.starts) || null;
-      const hasTerm = !!camp.term;
-      const ended = hasTerm && _termEnded(camp);
-      // A passed plan end holds every post whatever the term says, so Renew would
-      // change nothing: say the real fix and offer the way to the Ends field.
-      const CE = window.DeskV1CampaignEnded;
-      const planEnded = CE ? CE.endedOn(camp) : null;
-      const live = camp.state === 'paused' ? '⏸ Paused' : (camp.state === 'active' ? '● Live' : DeskV1Kit.stateLabel(camp.state).word);
-      footHTML = `
-        <div class="desk-v1-launch-live" data-launch-live>
-          <div class="desk-v1-launch-live-head">${esc(live)}${since ? `${camp.state === 'paused' ? ' · live' : ''} since ${esc(_fmtDateLong(since))}` : ''}</div>
-          ${camp.term ? `<div class="desk-v1-rules-hint" data-launch-term>Term ${esc(camp.term.index || 1)}: ${esc(_fmtDateLong(camp.term.starts))} to ${esc(_fmtDateLong(camp.term.ends))}</div>` : ''}
-          ${_approvalLine(camp) ? `<div class="desk-v1-rules-hint" data-launch-approval>${esc(_approvalLine(camp))}</div>` : ''}
-          <div class="desk-v1-launch-live-actions">
-            ${camp.state === 'paused'
-              ? '<button type="button" class="desk-v1-camp-pause-btn" data-launch-resume>▶ Resume</button>'
-              : `<button type="button" class="desk-v1-camp-pause-btn" data-launch-pause ${camp.state !== 'active' ? 'disabled' : ''}>⏸ Pause</button>`}
-            ${planEnded ? CE.buttonHTML(camp.id) : (hasTerm ? `<button type="button" class="desk-v1-camp-pause-btn" data-renew-term ${ended ? '' : 'disabled'}>Renew term</button>` : '')}
-          </div>
-          ${planEnded ? `<div class="desk-v1-rules-hint" data-launch-ended>${esc(CE.message(planEnded))}</div>` : ''}
-          ${!planEnded && hasTerm && !ended ? `<div class="desk-v1-rules-hint">Renew opens when this term ends, ${esc(_fmtDateLong(camp.term.ends))}.</div>` : ''}
-        </div>`;
-    }
-
-    el.innerHTML = `
-      <div class="desk-v1-launch${question ? ' desk-v1-launch-has-side' : ''}">
-        <div class="desk-v1-launch-main">
-          ${projectPickable ? '' : `<div class="desk-v1-rules-hint" data-launch-project-ro>Project: ${esc(project ? project.name : 'none')}</div>`}
-          ${projectHTML}
-          <div class="desk-v1-launch-bounds" role="table" aria-label="Bounds">
-            <div class="desk-v1-launch-bounds-title">Bounds</div>
-            ${rowsHTML}
-          </div>
-          ${footHTML}
-        </div>
-        ${questionHTML}
-      </div>`;
-    if (projectPickable && typeof window.deskV1MountProjectField === 'function') {
-      window.deskV1MountProjectField(el.querySelector('.desk-v1-launch-main'), camp);
-    }
-    const repaint = () => {
-      _renderLaunchPanel(el, params, camp);
-      const summaryEl = document.getElementById('desk-v1-camp-summary');
-      if (summaryEl) deskV1FillCampaignSummary(summaryEl, params);
-      params.onChange?.();
-    };
-    el.querySelectorAll('[data-missing-stop]').forEach((btn) => {
-      btn.onclick = () => {
-        const stop = btn.getAttribute('data-missing-stop');
-        _gotoMapStop(camp, stop);
-        // "Set a source ›" lands ON the field, not just on the stop.
-        if (stop === 'goal') {
-          const field = document.querySelector('[data-goal-field="source"]');
-          if (field) field.focus();
-        }
-      };
-    });
-    const startBtn = el.querySelector('[data-map-start-btn]');
-    if (startBtn && result.ok) startBtn.onclick = () => window.deskV1OpenStartSheet(camp.id);
-    el.querySelectorAll('[data-answer-id]').forEach((btn) => {
-      btn.onclick = () => _answerQuestion(camp, question, question.answers.find((a) => a.id === btn.dataset.answerId), repaint);
-    });
-    const pauseBtn = el.querySelector('[data-launch-pause]');
-    if (pauseBtn) pauseBtn.onclick = () => {
-      if (camp.state !== 'active') return;
-      _writeState(camp, `Paused “${camp.plan.title}”`, 'paused', camp.state, { repaint });
-    };
-    const resumeBtn = el.querySelector('[data-launch-resume]');
-    if (resumeBtn) resumeBtn.onclick = () => _openResumeSheet(camp, document.getElementById('desk-v1-camp-summary'), params, repaint);
-    if (window.DeskV1CampaignEnded) window.DeskV1CampaignEnded.bind(el);
-    const renewBtn = el.querySelector('[data-renew-term]');
-    if (renewBtn && !renewBtn.disabled) renewBtn.onclick = () => _renewTerm(camp, repaint);
-  }
-
-  window.deskV1RenderCampaignApproval = (el, params) => _renderLaunchPanel(el, params, _campaign(params.campaignId));
-  window.deskV1CampaignApprovalLine = _approvalLine;
 
   // ────────────────────────────────────────────────────────────────────────
   // Posy box (§3.4, right column). Scope label follows `_st.selection`,
@@ -862,17 +486,9 @@
       campaign: camp, agentRef, agentName: DeskV1Kit.deskAgentName({ project, campaign: camp }),
       selection: st.selection, onScopeClick: () => _setSelection('campaign', null, null),
     })) return;
-    // §3.4 INS-01/02/03/04 (before → after, widening confirm, durable rule
-    // chips) is T2b's Posy-instruction handler — backward-compatible seam,
-    // same shape as the two hooks above: falls back to the plain toast T2a
-    // shipped with until desk-v1-rules.js defines the real handler.
     DeskV1Kit.bindPosyBox(el.querySelector('.desk-v1-camp-posy'), 'desk-v1-camp-posy-input', (text) => {
-      if (typeof window.deskV1HandlePosyInstruction === 'function') {
-        window.deskV1HandlePosyInstruction(camp, text, el.querySelector('.desk-v1-camp-posy'), st.selection);
-      } else {
-        DeskV1Kit.toast('Sent to ' + DeskV1Kit.deskAgentName({ project, campaign: camp }) + ': “' + text + '”');
-        DeskV1Kit.paintPosyReadyNoDiff(el.querySelector('.desk-v1-camp-posy'));
-      }
+      DeskV1Kit.toast('Sent to ' + DeskV1Kit.deskAgentName({ project, campaign: camp }) + ': “' + text + '”');
+      DeskV1Kit.paintPosyReadyNoDiff(el.querySelector('.desk-v1-camp-posy'));
     }, {
       onScopeClick: () => _setSelection('campaign', null, null),
       // §5/T3: the key must be a stable id, never a label — two cards can
@@ -888,6 +504,6 @@
 
   window.deskV1FillCampaignSummary = deskV1FillCampaignSummary;
   window.deskV1FillCampaignRightColumn = deskV1FillCampaignRightColumn;
-  // R2-10: the Where board shows the same Awaiting-approval notice Launch does.
+  // The Autopilot block and the limit editors compare against these.
   window.deskV1CampaignBounds = _currentBounds;
 })();

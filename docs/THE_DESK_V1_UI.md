@@ -31,7 +31,7 @@ Desk Home (C13a–b)
 
 Campaign drawer (11b)
  +-- Label, dates, counts and campaign lifecycle
- +-- Brief, Goal, Campaign accounts, Limits, Approval and Log
+ +-- Brief, Goal, Campaign accounts, Limits, Autopilot and Log
  +-- Campaign conversation
 
 Full-width review (12b)   ← from Calendar Home or Needs you
@@ -225,6 +225,20 @@ paths. Posts default to per-post review, including on new labels.
 The Autopilot drawer and review marks use the server contract. **Log** shows
 campaign events, including who activated the grant for an Autopilot send and
 when. [Desk Autopilot contract](DESK_AUTOPILOT_CONTRACT.md)
+
+**Autopilot block** (`desk-v1-autopilot.js`, `desk-v1-autopilot.css`). It
+replaces Start and the Approval page. Off: settings, then Preview, then Activate,
+Confirm and the passcode. Activate and Confirm take a pointer only. On: who and
+when, the week's count, the next three sends, Turn off, and the limits, where a
+raise waits for a second press. No Ask button acts on it; the agent bar only
+says where the switch is. Demo data cannot preview or activate.
+
+- `desk-v1-autopilot-marks.js` reads `GET /api/desk/review` and draws the card
+  line, the rail mark, the limits-raised banner and the To review reasons.
+- `desk-v1-campaign-term.js` keeps the end-date notice and Renew term under the
+  block.
+- `desk-v1-limits-diff.js` names what a change raises, for the block and the
+  Limits editor (parity test: `tests/test_desk_reapproval_parity.py`).
 
 Calendar Home owns suggestions and reservations across Week, Month and List.
 Dated suggestions appear on the proposed day and undated suggestions appear in

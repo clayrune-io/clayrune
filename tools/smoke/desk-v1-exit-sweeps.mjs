@@ -9,8 +9,8 @@
  * 120 s.
  *
  * Every route that needs EVERY surface, INCLUDING the two surfaces no ticket
- * smoke drives end-to-end together with the rest (Proposed campaign + Start
- * sheet; the rules popover retired in R2-3b):
+ * smoke drives end-to-end together with the rest (Autopilot with a waiting
+ * question, and Autopilot on; the rules popover retired in R2-3b):
  *   - A1 (no node graph / connector paths), re-asserted on every route in
  *     this file's own list, across all 3 tones.
  *   - A12 (copy lint) run over the FULL rendered text of every route, via
@@ -184,7 +184,7 @@ const SURFACES = [
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'where' })) },
   { key: 'campaign-limits', label: 'Limits (camp-1)', wait: '[data-campaign-editor="limits"] [data-how-limit]',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'limits' })) },
-  { key: 'map-launch', label: 'Approval (camp-1)', wait: '.desk-v1-launch-row',
+  { key: 'map-launch', label: 'Autopilot, off (camp-1)', wait: '[data-ap-state="off"]',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'launch' })) },
   { key: 'retro', label: 'Retro, closed term (camp-archived-1)', wait: '[data-retro-section]',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-archived-1', panel: 'goal' })) },
@@ -192,12 +192,18 @@ const SURFACES = [
     nav: async (page) => page.evaluate(() => window.deskV1Nav('studio', {})) },
   { key: 'playbook', label: 'Project Playbook (clayrune)', wait: '.desk-v1-playbook-camplink',
     nav: async (page) => page.evaluate(() => window.deskV1Nav('project', { projectId: 'clayrune' })) },
-  { key: 'campaign-proposed', label: 'Proposed campaign notes (camp-2)', wait: '.desk-v1-rules-proposed',
+  { key: 'suggestions-proposed', label: 'Ask for suggestions, proposed campaign (camp-2)', wait: '[data-calendar-sheet="ask-suggestions"]',
     nav: async (page) => { await openAskSuggestions(page, 'camp-2'); },
     teardown: async (page) => { await page.locator('[data-calendar-sheet] [data-sheet-close]').click(); } },
-  { key: 'start-sheet', label: 'Start sheet (camp-2)', wait: '.desk-v1-rules-sheet',
-    nav: async (page) => page.evaluate(() => window.deskV1OpenStartSheet('camp-2')),
-    teardown: async (page) => { await page.keyboard.press('Escape'); } },
+  { key: 'campaign-proposed', label: 'Autopilot with a waiting question (camp-2)', wait: '[data-ap-state="off"] ~ [data-needs-answer]',
+    nav: async (page) => page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-2', panel: 'launch' })) },
+  { key: 'autopilot-on', label: 'Autopilot, on (camp-1)', wait: '[data-ap-state="on"]',
+    nav: async (page) => page.evaluate(() => {
+      window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').autopilot = {
+        enabled: true, by: 'human', at: '2026-09-09T10:00:00Z', agent: 'global:social-media-strategist' };
+      window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'launch' });
+    }),
+    teardown: async (page) => page.evaluate(() => { delete window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').autopilot; }) },
 ];
 
 // A1 + A12, all 3 tones (cheap: text/DOM queries only, no screenshot).

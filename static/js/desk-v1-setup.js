@@ -32,7 +32,13 @@
     const body = {};
     (keys || []).forEach((k) => { if (camp[k] !== undefined) body[k] = camp[k]; });
     return deskV1AfterCampaignSaved(camp.id).then(() => window.DeskV1Store.api(
-      'PATCH', '/api/desk/campaigns/' + encodeURIComponent(camp.id) + '?shape=v1', body));
+      'PATCH', '/api/desk/campaigns/' + encodeURIComponent(camp.id) + '?shape=v1', body)).then((server) => {
+      // A save can switch Autopilot off (a raised limit), and a changed plan end
+      // moves the running term: take the server's word on what it decided.
+      if (server?.autopilot !== undefined) camp.autopilot = server.autopilot;
+      ['approval', 'term', 'terms'].forEach((k) => { if (server?.[k]) camp[k] = server[k]; });
+      return server;
+    });
   }
 
   // The state the SERVER decides, copied onto the client's own campaign object

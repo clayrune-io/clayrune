@@ -32,10 +32,6 @@
 .desk-v1-camp-statuscontrol[data-state="active"] .desk-v1-camp-status-action { border-color: var(--green-text); }
 .desk-v1-camp-statuscontrol[data-state="paused"] .desk-v1-camp-status-action { border-color: var(--amber-text); }
 
-.desk-v1-camp-summary-groups { display: flex; gap: 32px; flex-wrap: wrap; }
-.desk-v1-camp-summary-group { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.desk-v1-camp-summary-label { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); font-weight: 700; color: var(--text-faint); letter-spacing: 0.04em; }
-.desk-v1-camp-summary-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
 
 .desk-v1-camp-summary-goal {
   display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
@@ -186,7 +182,6 @@
 .desk-v1-camp-addtray-shelf { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 
 @media (max-width: 960px) {
-  .desk-v1-camp-summary-groups { gap: 18px; }
   .desk-v1-camp-summary-goalbar { width: 120px; }
   .desk-v1-camp-toolbar { flex-direction: column; align-items: stretch; }
   .desk-v1-camp-toolbar-left { flex-wrap: wrap; }
@@ -198,12 +193,6 @@
   .desk-v1-camp-tab, .desk-v1-camp-filter-btn, .desk-v1-camp-newpiece, .desk-v1-camp-card-primary,
   .desk-v1-camp-card-morebtn, .desk-v1-camp-rules-edit, .desk-v1-camp-group-show, .desk-v1-camp-pause-btn,
   .desk-v1-camp-viewtoggle button, .desk-v1-camp-addtray-summary { min-height: 44px; }
-
-  /* §11 phone: "summary collapses to name + goal line + state" — name
-     already lives in the crumb (not duplicated here per the comment above
-     _ruleChips), so drop the Channels/Rules groups and keep state+goal. */
-  .desk-v1-camp-summary-group[data-summary-group="channels"],
-  .desk-v1-camp-summary-group[data-summary-group="rules"] { display: none; }
 
   /* T0a's own phone rule (top of file) makes .desk-v1-camp-main a column
      flex box, but leaves BOTH children flex:1 1 auto (tabbody) / 0 0 auto
@@ -233,36 +222,8 @@
    .desk-v1-camp-summary-* (reused, not restyled) plus the state-row/button
    and the editable goal sentence this variant owns. */
 .desk-v1-camp-summary-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.desk-v1-rules-start-btn {
-  background: var(--accent); color: var(--bg); border: none; border-radius: 8px;
-  font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 700; padding: 7px 14px; cursor: pointer;
-}
-.desk-v1-rules-start-btn:hover { opacity: 0.9; }
-.desk-v1-rules-goal-sentence { font-size: calc(var(--desk-zoom-font, 13px) * 14.5 / 13); color: var(--text); line-height: 1.6; }
-.desk-v1-rules-dashed {
-  display: inline-block; min-width: 24px; padding: 0 2px; border-bottom: 1px dashed var(--border2);
-  color: var(--text); cursor: text;
-}
-.desk-v1-rules-dashed:focus { outline: none; border-bottom-color: var(--accent); }
-.desk-v1-rules-goal-warning { display: inline-block; margin-left: 8px; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--amber-text); font-weight: 600; }
 
-/* §3.5 Proposed content — blocker card + Posy's proposed pieces. */
-.desk-v1-rules-proposed { display: flex; flex-direction: column; gap: 14px; }
-.desk-v1-rules-blocker {
-  background: var(--amber-dim); border: 1px solid var(--amber-text); border-radius: 10px; padding: 12px 14px;
-  display: flex; flex-direction: column; gap: 8px;
-}
-.desk-v1-rules-blocker-head { font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 700; color: var(--amber-text); }
-.desk-v1-rules-blocker-q { font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); color: var(--text); }
-.desk-v1-rules-blocker-answers { display: flex; gap: 8px; flex-wrap: wrap; }
-.desk-v1-rules-blocker-answer {
-  background: var(--bg); border: 1px solid var(--border2); border-radius: 7px; color: var(--text);
-  font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600; padding: 6px 12px; cursor: pointer;
-}
-.desk-v1-rules-blocker-answer:hover { background: var(--accent-dim); }
 .desk-v1-rules-proposed-card { position: relative; }
-.desk-v1-rules-assumed { margin-top: 6px; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
-.desk-v1-rules-assumed summary { color: var(--text-dim); cursor: pointer; font-weight: 600; }
 .desk-v1-rules-assumed-body { margin-top: 4px; color: var(--text-dim); line-height: 1.5; }
 
 /* Start sheet (CMP-05) — a scrim + panel appended to the shell itself
@@ -279,10 +240,6 @@
 }
 .desk-v1-rules-sheet-title { font-size: calc(var(--desk-zoom-font, 13px) * 17 / 13); font-weight: 800; color: var(--text); }
 .desk-v1-rules-sheet-body { display: flex; flex-direction: column; gap: 8px; }
-.desk-v1-rules-authrow { display: flex; justify-content: space-between; gap: 12px; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); padding: 6px 0; border-bottom: 1px solid var(--border2); }
-.desk-v1-rules-authrow:last-child { border-bottom: none; }
-.desk-v1-rules-authrow-label { color: var(--text-dim); font-weight: 600; }
-.desk-v1-rules-authrow-val { color: var(--text); text-align: right; }
 .desk-v1-rules-sheet-note { font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); color: var(--text-faint); font-style: italic; }
 .desk-v1-rules-sheet-actions { display: flex; justify-content: flex-end; gap: 10px; }
 .desk-v1-rules-sheet-cancel {
@@ -372,23 +329,13 @@
 }
 .desk-v1-rules-textinput { resize: none; }
 
-/* §3.4 Posy instruction reply — before/after + affected, in the Posy box's
-   own output slot (kit's posyBoxHTML), not a new bubble type. */
-.desk-v1-rules-posyreply { display: flex; flex-direction: column; gap: 4px; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text); }
-.desk-v1-rules-posyreply-row { line-height: 1.5; }
-.desk-v1-rules-posyreply-label { color: var(--text-dim); font-weight: 700; margin-right: 6px; }
-.desk-v1-rules-posyreply-affected { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-faint); margin-top: 2px; }
-
 @media (max-width: 960px) {
   /* §11: phone sheets dock to the bottom edge full-width rather than
      floating centered (same "pin to the edge" rule the rest of Desk v1
      mobile CSS already follows for its own overlays). */
   .desk-v1-rules-overlay, .desk-v1-rules-confirm-overlay { align-items: flex-end; }
   .desk-v1-rules-sheet { width: 100%; max-width: 100%; max-height: 80vh; border-radius: 14px 14px 0 0; }
-  .desk-v1-rules-authrow { flex-direction: column; gap: 2px; }
-  .desk-v1-rules-authrow-val { text-align: left; }
-  .desk-v1-rules-sheet-cancel, .desk-v1-rules-sheet-confirm, .desk-v1-rules-blocker-answer,
-  .desk-v1-rules-start-btn { min-height: 44px; }
+  .desk-v1-rules-sheet-cancel, .desk-v1-rules-sheet-confirm { min-height: 44px; }
 
   /* §8 + §11: the same anchored-popover markup re-docks as a full-width
      bottom sheet, scrim restored (a bottom sheet needs one; a desktop
