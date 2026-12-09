@@ -12,14 +12,24 @@
   const NO_CLICK = 400;
   let pressed = false;
   let timer = 0;
+  // Repaints that are waiting for a press to finish.
+  let waiting = [];
 
-  const release = () => { clearTimeout(timer); pressed = false; };
+  const release = () => {
+    clearTimeout(timer);
+    pressed = false;
+    const run = waiting;
+    waiting = [];
+    run.forEach((look) => look());
+  };
   const letGoSoon = () => { clearTimeout(timer); timer = setTimeout(release, NO_CLICK); };
   document.addEventListener('pointerdown', () => { clearTimeout(timer); pressed = true; }, true);
   document.addEventListener('pointerup', letGoSoon, true);
   document.addEventListener('pointercancel', release, true);
-  // Bubbled to the document, so the clicked control's own handler has run first.
-  document.addEventListener('click', () => setTimeout(release, 0));
+  // Bubbled to the document, so the clicked control's own handler has run first: a
+  // repaint that waited for this click draws before the click returns, as it would
+  // had nothing been waiting.
+  document.addEventListener('click', release);
 
   // Anything the person opened over the calendar: a post's sheet, a short form, the
   // post actions menu, the place picker.
@@ -28,21 +38,32 @@
 
   // Runs `fn` once nothing is open and no press is half done.
   function whenFree(fn) {
-    const look = () => { if (pressed || open()) setTimeout(look, LOOK); else fn(); };
+    const look = () => {
+      if (pressed) { waiting.push(look); return; }
+      // A post's sheet draws the calendar the moment it closes: the next thing the
+      // person does may be a drag, which a repaint under it would cancel.
+      const detail = window.DeskV1CalendarDetail;
+      if (detail?.isOpen()) { detail.whenClosed(look); return; }
+      if (open()) setTimeout(look, LOOK); else fn();
+    };
     // After this tick: every pointerdown listener, a sheet closing itself included, has run.
     setTimeout(look, 0);
   }
 
   // `repaint` draws the calendar in `el`; it runs after every answer that changed
   // something, as soon as nothing is open. Stops by itself once `el` leaves the page.
+  const following = new WeakMap();
   function follow(el, repaint) {
-    let waiting = false;
+    // Drawing the calendar again in the same element replaces its watcher: one answer, one repaint.
+    following.get(el)?.();
+    let queued = false;
     const stop = window.DeskV1AutopilotMarks.watch(() => {
       if (!el.isConnected) { stop(); return; }
-      if (waiting) return;
-      waiting = true;
-      whenFree(() => { waiting = false; if (el.isConnected) repaint(); });
+      if (queued) return;
+      queued = true;
+      whenFree(() => { queued = false; if (el.isConnected) repaint(); });
     });
+    following.set(el, stop);
     return stop;
   }
 
