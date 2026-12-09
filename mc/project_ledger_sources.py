@@ -45,6 +45,37 @@ def mail_facts(path: Path, project_id: str, *, intent_id: str = '',
                                   intent_id=row['intent_id'])
 
 
+def mail_intents(path: Path, project_id: str, hidden: set[str], *,
+                 include_subject: bool = False) -> dict[str, dict[str, Any]]:
+    """Resolve current expiry and, for eligible prompt rows, the sealed subject."""
+    from mc.agent_mail_ledger_subject import read as read_subject
+    from mc.secrets_store import peek_passphrase_key
+
+    with read_database(path) as db:
+        if db is None or not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                        "AND name='mail_outbound_intents'").fetchone():
+            return {}
+        key = peek_passphrase_key() if include_subject else None
+        intents = {}
+        subject_table = key and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
+                                          "AND name='mail_ledger_subjects'").fetchone()
+        query = ("SELECT i.intent_id,i.session_id,i.project_id,i.expires,s.sealed_subject "
+                 "FROM mail_outbound_intents i LEFT JOIN mail_ledger_subjects s ON i.intent_id=s.intent_id "
+                 "AND i.state='accepted' WHERE i.project_id=? AND i.message_id<>''" if subject_table else
+                 "SELECT intent_id,session_id,expires,NULL AS sealed_subject FROM mail_outbound_intents "
+                 "WHERE project_id=? AND message_id<>''")
+        for row in db.execute(query, (project_id,)):
+            if row['session_id'] in hidden:
+                continue
+            data = {'expires': row['expires']}
+            if key and row['sealed_subject'] is not None:
+                subject = read_subject(dict(row), key)
+                if subject:
+                    data['subject'] = subject
+            intents[row['intent_id']] = data
+        return intents
+
+
 def observe_mail(path: Path, *, intent_id: str = '', reply_id: str = '') -> None:
     """Mirror only successful, committed send or verified reply custody."""
     if not (intent_id or reply_id):

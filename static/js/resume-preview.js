@@ -463,6 +463,19 @@ async function dispatchAgent(projectId) {
         return;
       }
       const sessionId = data.session_id;
+      if (data.reopened_lead) {
+        // A resumed lead may not be in this browser's tab list yet. Load its
+        // status before switching so the modal recognizes the existing tab.
+        if (!agentHistory.some(h => h.sessionId === sessionId)) await window.fetchAgentStatus(projectId);
+        delete agentOutputBuffers[tempSessionId];
+        delete agentServerLines[tempSessionId];
+        delete agentStatusCache[tempSessionId];
+        const index = agentHistory.findIndex(h => h.sessionId === tempSessionId);
+        if (index >= 0) agentHistory.splice(index, 1);
+        if (activeAgentTab[projectId] === tempSessionId) window.switchAgentTab(projectId, sessionId);
+        renderAgentConsole();
+        return;
+      }
 
       // Promote temp → real session ID
       const savedBuf = agentOutputBuffers[tempSessionId] || [prefix];

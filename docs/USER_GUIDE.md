@@ -98,6 +98,10 @@ the agent what is still open and which chat owns the work. The ledger section
 leaves out off-the-record conversations. The project's other agents can keep
 their own chats.
 
+When you send a message from **New Chat** with the default agent, Clayrune
+opens its existing project conversation and sends the message there. Turn on
+incognito to start a separate off-the-record conversation with that agent.
+
 ### Starter experts on the Floor
 
 A fresh install includes nine agent types. Hire Claydo from the Floor's Bench

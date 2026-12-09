@@ -8,6 +8,7 @@ from typing import Any
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from mc.agent_mail_enrollment_keys import EnrollmentRefused
+from mc.agent_mail_ledger_subject import initialize as initialize_ledger_subjects
 from mc.agent_mail_store import MailStore
 
 
@@ -48,6 +49,7 @@ def initialize(store: MailStore) -> None:
                        'FROM mail_outbound_intents LIMIT 0')
             if version == [1]:
                 _expiry_receipt_schema(db)
+            initialize_ledger_subjects(db)
             return
         db.execute('CREATE TABLE mail_outbound_version(version INTEGER NOT NULL)')
         db.execute('INSERT INTO mail_outbound_version VALUES(1)')
@@ -73,6 +75,7 @@ def initialize(store: MailStore) -> None:
             ON mail_outbound_intents WHEN NEW.payload IS NOT NULL
             BEGIN SELECT RAISE(ABORT,'immutable outbound payload'); END''')
         _expiry_receipt_schema(db)
+        initialize_ledger_subjects(db)
 
 
 def aad(row: dict[str, Any]) -> bytes:

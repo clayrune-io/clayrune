@@ -291,7 +291,7 @@ async function runScenario(browser, sc) {
 // the composer. A clean dispatch must (a) raise no uncaught exception and (b)
 // promote the optimistic tab to the server session id — proving the whole
 // read + clear cross-module persona path executed.
-async function runDispatchGuard(browser) {
+async function runDispatchGuard(browser, reopenedLead = false) {
   const PID = 'smoke_alpha';
   const SESS = 'smoke_sess_1';
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -311,7 +311,12 @@ async function runDispatchGuard(browser) {
     if (/\/agent\/dispatch$/.test(path)) {
       dispatchHit = true;
       return route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ ok: true, session_id: SESS }) });
+        body: JSON.stringify({ ok: true, session_id: SESS, reopened_lead: reopenedLead }) });
+    }
+    if (reopenedLead && dispatchHit && /\/agent\/status$/.test(path)) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ sessions: [
+        { session_id: SESS, status: 'idle', task: '', log_lines: ['Prior lead conversation'] },
+      ] }) });
     }
     // The shared fixture has project_path="" (agentPanelHTML then shows the
     // "set project_path" notice, not the composer). Patch a non-empty path for
@@ -334,7 +339,7 @@ async function runDispatchGuard(browser) {
     return false;
   }
 
-  const result = await page.evaluate(async ({ pid }) => {
+  const result = await page.evaluate(async ({ pid, sid, reopenedLead }) => {
     const out = { err: null, finalTab: null };
     try {
       if (typeof openProjectModal !== 'function') throw new Error('openProjectModal not defined');
@@ -361,14 +366,18 @@ async function runDispatchGuard(browser) {
         throw new Error('composer textarea (#agent-task-' + pid + ') not rendered');
       }
       ta.value = 'smoke dispatch ping';
+      if (reopenedLead) agentOutputBuffers[sid] = ['Prior lead conversation'];
       await dispatchAgent(pid);
       await new Promise((r) => setTimeout(r, 300));
-      out.finalTab = (window.activeAgentTab || {})[pid] || null;
+      out.finalTab = activeAgentTab[pid] || null;
+      if (reopenedLead && (out.finalTab !== sid || agentOutputBuffers[sid]?.[0] !== 'Prior lead conversation')) {
+        throw new Error('New Chat failed to reopen the lead or replaced its existing chat buffer');
+      }
     } catch (e) {
       out.err = e.message + ' | ' + ((e.stack || '').split('\n')[1] || '').trim();
     }
     return out;
-  }, { pid: PID });
+  }, { pid: PID, sid: SESS, reopenedLead });
 
   await ctx.close();
 
@@ -387,7 +396,8 @@ async function runDispatchGuard(browser) {
     console.error('❌ dispatch guard: dispatchAgent never reached the POST — it aborted mid-path ' +
       '(the cross-module persona code throws before the fetch in the regression this guards).');
   }
-  if (ok) console.log('✅ dispatch guard: +New composer dispatched cleanly to the server (persona path, no cross-module throw).');
+  if (ok) console.log(reopenedLead ? '✅ lead chat: New Chat reopened its existing tab and kept its buffer.'
+    : '✅ dispatch guard: +New composer dispatched cleanly to the server (persona path, no cross-module throw).');
   return ok;
 }
 
@@ -2627,6 +2637,7 @@ try {
   // Cross-module dispatch guard — runs after the boot scenarios so a boot
   // regression is reported on its own first.
   results.push(await runDispatchGuard(browser));
+  results.push(await runDispatchGuard(browser, true));
   results.push(await runFirstRunMigrationNoWriteGuard(browser));
   results.push(await runModelPickerGuard(browser));
   results.push(await runClaydoRestoreGuard(browser));

@@ -37,7 +37,7 @@ def test_prompt_and_fresh_rebuild_follow_resolved_project_default(project, monke
     session = {'session_id': 'reader', 'character': char, 'trigger_type': 'manual'}
     routes.agent_sessions['reader'] = session
     monkeypatch.setattr(routes, '_session_character_parts', lambda *_: ('', 'Librarian', []))
-    expected = 'Waiting on the user [event=mail_intent_sent; id=request-1; '
+    expected = 'Waiting on the user (1)'
     prompt = routes._build_agent_context(project, character_meta=char, session_id='reader')
     assert expected in _block(prompt)
     assert expected in _block(routes._fresh_context_for(project, session))
@@ -56,8 +56,10 @@ def test_prompt_and_fresh_rebuild_follow_resolved_project_default(project, monke
 
 
 def test_projection_filters_private_sources_and_resumed_readers(project, monkeypatch):
-    rows = [{'session_id': 'marked', 'incognito': True},
-            {'session_id': 'forgotten', 'provider_session_id': 'forgotten-native'}]
+    rows = [{'session_id': 'marked', 'incognito': True, 'task': 'Private task text'},
+            {'session_id': 'forgotten', 'provider_session_id': 'forgotten-native', 'task': 'Forgotten task text'},
+            {'session_id': 'another', 'character': {'display_name': 'Librarian'},
+             'task': '[Now 2026-12-09 10:15 PST]\n\nOrder a book\nprivate continuation'}]
     monkeypatch.setattr(routes, '_load_agent_log', lambda pid, **kwargs: rows)
     store = ledger.Ledger(routes.DATA_DIR, project['id'])
     store.write([_mail('visible', 'another'), _mail('private-intent', 'marked'),
@@ -65,8 +67,9 @@ def test_projection_filters_private_sources_and_resumed_readers(project, monkeyp
                  ledger.fact('child_turn_ended', 'private-parent', 2, 'child', parent_session_id='marked')])
     char = {'scope': 'project', 'name': 'guide'}
     prompt = _block(routes._build_agent_context(project, character_meta=char, session_id='reader'))
-    assert 'id=visible' in prompt
-    assert not any(value in prompt for value in ('private-intent', 'forgotten-intent', 'private-parent'))
+    assert '"Librarian" · "Mail from the chat about Order a book"' in prompt and 'visible' in prompt
+    assert not any(value in prompt for value in ('private-intent', 'forgotten-intent', 'private-parent',
+                                                  'Private task text', 'Forgotten task text', 'private continuation'))
     for sid, native in [('marked', ''), ('new-id', 'forgotten-native'), ('forgotten', '')]:
         assert not _block(routes._build_agent_context(project, character_meta=char, session_id=sid,
                                                       resumed_from=native))
@@ -92,12 +95,12 @@ def test_whole_attributed_lines_fit_byte_budget_and_keep_each_category():
     ]
     entries.extend(_entry('continuity_promise', str(i), 'other-chat', '猫' * 200) for i in range(100))
     block = render_projection({'entries': entries}, 'lead', manual_ids={'other-chat'}, server_project=True)
-    assert len(block.encode('utf-8')) <= PROMPT_MAX_BYTES < len(block.encode('utf-8')) + 600
-    assert block.endswith('More project facts exceed this prompt budget.')
+    assert len(block.encode('utf-8')) <= PROMPT_MAX_BYTES
+    assert 'Other chat made a commitment (100)' in block and block.endswith('+97 more')
     assert 'Shipped, awaiting server restart' in block
     assert 'Waiting on the user' in block and 'Finished, landing unconfirmed' in block
-    assert 'id=manual' in block and r'report="quoted \"report\" 猫' in block
-    assert 'id=automated' in block
-    assert not any(value in block for value in ('id=own', 'id=unattributed', 'AUTOMATED TEXT', 'id=closed'))
+    assert r'"quoted \"report\""' in block and 'other-chat]' in block
+    assert 'schedule]' in block
+    assert not any(value in block for value in ('own promise', 'legacy prose', 'AUTOMATED TEXT', 'closed]'))
     nonserver = render_projection({'entries': entries}, 'lead', manual_ids=set(), server_project=False)
     assert 'awaiting server restart' not in nonserver

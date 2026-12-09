@@ -57,6 +57,8 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import off_record as _off_record  # which conversations memory may never ingest
+from mc import lead_conversation as _lead_conversation
+from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
@@ -13985,17 +13987,28 @@ def agent_dispatch(project_id):
     spawned_by = _dispatch_lineage.spawner_of_record(attributed_caller, notify_session)
     # MC-1155: omit notify_session and the attributed caller is woken anyway.
     notify_session = _dispatch_lineage.callback_target(attributed_caller, notify_session)
-    character, pace_record = _engine_pace_dispatch.prepare(
-        project_id, character, resume_id=resume_id,
-        provider_override=provider_override, model_override=model_override,
-        effort_override=effort_override, config=state.CONFIG,
-        load_project=load_project, resolve_character=_resolve_character)
+    lead_project = load_project(project_id) if (trigger_type == 'manual' and source != 'agent'
+                  and not (incognito or resume_id or notify_session or desk_launch)) else None
+    lead_character = None
+    if lead_project and lead_project.get('default_character') and not lead_project.get('_is_incognito_project'):
+        from mc.project_ledger_context import is_lead_character
+        candidate, _ = _resolve_character(lead_project.get('project_path', ''), character, lead_project)
+        if is_lead_character(lead_project, candidate):
+            lead_character = candidate
+    pace_record = {}
+    if not lead_character:
+        character, pace_record = _engine_pace_dispatch.prepare(
+            project_id, character, resume_id=resume_id,
+            provider_override=provider_override, model_override=model_override,
+            effort_override=effort_override, config=state.CONFIG,
+            load_project=load_project, resolve_character=_resolve_character)
     display_task = task
     if pace_record:
         display_task = _engine_pace_dispatch.disclosure(character, pace_record) + task
         _log(f'[engine_pace] {_engine_pace_dispatch.disclosure(character, pace_record)}', flush=True)
     try:
-        session_id = _dispatch_agent_internal(project_id, claude_task, resume_id,
+        from functools import partial
+        dispatch = partial(_dispatch_agent_internal, project_id, claude_task, resume_id,
                                               incognito=incognito,
                                               provider_override=provider_override,
                                               display_task=display_task, character=character,
@@ -14019,6 +14032,19 @@ def agent_dispatch(project_id):
                                               spawned_by=spawned_by,
                                               tier_fallback_once=data.get('tier_fallback_once') is True,
                                               cross_provider_handoff=cross_provider_handoff)
+        if lead_project and lead_character:
+            result = _lead_conversation.open_or_continue(
+                DATA_DIR, lead_project, lead_character,
+                load_rows=lambda: _load_agent_log(project_id, strict=True),
+                live_rows=lambda: [row for row in agent_sessions.copy().values()
+                                   if row.get('project_id') == project_id],
+                start=lambda sid: dispatch(reuse_session_id=sid),
+                send=lambda sid: _lead_conversation.send_existing(project_id, sid, data, task, agent_send))
+            if not isinstance(result, str):
+                return result
+            session_id = result
+        else:
+            session_id = dispatch()
     except _resume_cwd.ResumeCwdMissing as e:
         return jsonify(_resume_cwd.refusal(
             e, data, project_id, _update_agent_log, _log, now_iso())), 409
@@ -14134,6 +14160,7 @@ def agent_set_model(project_id, session_id):
 
 @bp.route('/api/project/<project_id>/agent/send', methods=['POST'])
 @delivery_response
+@_track_ledger_human_send
 def agent_send(project_id):
     """Single user-intent endpoint. The server reads live session state
     under the per-project lock and routes to the correct internal handler:
@@ -14444,6 +14471,9 @@ def agent_send(project_id):
         # miss — and dispatching fresh here silently drops the whole conversation
         # and answers in an empty chat. If the id resolves to a real transcript,
         # resume it instead.
+        if request.environ.get(_lead_conversation.REOPENING):
+            return jsonify({'ok': False, 'error': 'The existing lead conversation could not be reopened',
+                            'session_id': session_id}), 409
         resume_from = ''
         if session_id and not session_id.startswith('_pending_'):
             try:
