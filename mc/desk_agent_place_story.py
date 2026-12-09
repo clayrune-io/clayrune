@@ -16,6 +16,7 @@ from typing import Iterator
 from mc import desk_story as _story
 from mc import desk_story_chat as _chat
 from mc import desk_story_media as _media
+from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_storyboard as _sb
 from mc import desk_studio_engine as _studio_engine
 from mc.desk_pieces import PieceError
@@ -119,9 +120,11 @@ class StoryboardTurn(PlaceTurn):
                       else _chat._board_change(data['change'], self.scenes, self.cut))
         except PieceError as e:
             why = str(e) + (': ' + '; '.join(e.problems[:3]) if e.problems else '')
-            # The reply may say something changed, so the saved turn says it did not.
-            return f'{reply}\n\nNot applied: {why}.'.strip()[:_chat.MAX_REPLY], {}
+            # The reply may say something changed, so the saved turn says it did not,
+            # in its own field: prose of any length cannot push it out.
+            return reply or 'Nothing was changed.', {'outcome': _outcome.rejected(why)}
         if change is None:
             return reply, {}
         kept = ('mode', 'scene', 'scene_number', 'scenes', 'summary', 'numbers')
-        return reply or change['summary'], {'change': {k: v for k, v in change.items() if k in kept}}
+        return reply or change['summary'], {'change': {k: v for k, v in change.items() if k in kept},
+                                            'outcome': _outcome.proposed('change', summary=change['summary'])}

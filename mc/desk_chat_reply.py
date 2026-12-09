@@ -9,6 +9,7 @@ import uuid
 
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
+from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_engines as _engines
@@ -93,6 +94,7 @@ def conversation(thread: list[dict], *, limit: int = CONTEXT_TURNS, chars: int =
             text += f' [saved as suggestions: {sg["summary"]}]'
         if t.get('refused'):
             text += f' [{t["refused"]}]'   # so the agent does not believe it happened
+        text += _outcome.history_suffix(t)
         role = t.get('role')
         entry = {'from': _owners.speaker(role, 'user' if role == 'user' else 'you'), 'text': text}
         if 'place' in t:

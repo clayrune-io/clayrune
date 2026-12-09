@@ -52,6 +52,7 @@ export async function boot(browser, { viewport = { width: 1440, height: 900 }, l
       srv.thread.push(...srv.later.splice(0));
       return json({ agent: { ref: 'global:dave', name: 'Dave' }, thread: srv.thread });
     }
+    if (path === `${chatPath}/outcome`) return json({ outcome: reportOutcome(srv, request.postDataJSON()) });
     if (path === chatPath) {
       const body = request.postDataJSON();
       srv.posts.push(body);
@@ -77,6 +78,24 @@ export async function boot(browser, { viewport = { width: 1440, height: 900 }, l
   await page.waitForSelector('.desk-v1-agent-bar');
   await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0);
   return { context, page, srv };
+}
+
+export function reportOutcome(srv, { turn_id: id, status, note }) {
+  const turn = srv.thread.find((row) => row.id === id);
+  if (turn?.outcome) turn.outcome = { ...turn.outcome, status, ...(note ? { note } : {}) };
+  return turn?.outcome;
+}
+
+// A fresh page on the same fake server: only what was saved can still be on screen.
+export async function reloadDesk(page) {
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await deskLoaded(page);
+  await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
+  await page.evaluate(() => window.sidebarNav('social'));
+  await page.waitForSelector('.desk-v1-agent-bar');
+  await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0);
+  const project = page.locator('.desk-v1-agent-bar [data-bar-project]');
+  if (await project.isVisible()) await project.selectOption('clayrune');
 }
 
 export function agentWindow(page, srv) {

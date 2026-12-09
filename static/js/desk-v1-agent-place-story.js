@@ -22,6 +22,13 @@
     A.done(await A.applyRevision(bridge, sent.real, change.scenes));
   }
 
+  // What a saved reply says about its change.
+  function note(record) {
+    if (record.status === 'applied') return { ok: true, text: `Applied: ${record.summary}` };
+    if (record.status === 'failed') return { ok: false, text: `The change was not applied: ${record.note || 'the page could not apply it'}.` };
+    return { ok: false, text: `Not confirmed as applied, check the scenes: ${record.summary}` };
+  }
+
   function screen(stack, want) {
     if (!ROUTES.includes(stack.at(-1).route)) return null;
     // Null for the sample storyboard too: it has no agent behind it. A board that
@@ -56,18 +63,22 @@
         A.setBusy(true);
         return () => A.setBusy(false);
       },
-      async receive(response) {
+      async receive(response, report) {
         const change = response.change;
-        if (!change) return null;
+        // A change the server refused comes with no `change`, only its reason.
+        if (!change) return response.outcome?.status === 'failed' ? note(response.outcome) : null;
         try {
           await apply(change, board, sent);
-          return { ok: true, text: `${change.summary} Undo takes it back.` };
         } catch (error) {
-          return { ok: false, text: `The change was not applied: ${error.message}.` };
+          await report('failed', error.message);
+          return note({ status: 'failed', note: error.message });
         }
+        await report('applied');
+        return { ok: true, text: `${change.summary} Undo takes it back.` };
       },
     };
   }
 
   window.DeskV1AgentPlaces.register(screen);
+  window.DeskV1AgentPlaces.registerTurn((turn) => (turn.outcome?.kind === 'change' ? note(turn.outcome) : null));
 })();

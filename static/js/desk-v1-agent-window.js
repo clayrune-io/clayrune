@@ -348,7 +348,8 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       }
       // The conversation follows the person: the last line says where they are now.
       if (fragment.childNodes.length && hereLabel && hereLabel !== lastLabel) fragment.append(placeLine(hereLabel));
-      history.replaceChildren(fragment.childNodes.length ? fragment : line);
+      history.replaceChildren(...(fragment.childNodes.length ? [fragment]
+        : [...(state && hereLabel ? [placeLine(hereLabel)] : []), line]));
       history.scrollTop = history.scrollHeight;
     }
 

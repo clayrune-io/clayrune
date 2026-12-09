@@ -28,6 +28,7 @@ import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { reloadDesk, reportOutcome } from './_desk-one-agent.mjs';
 import { screensDir } from './_screens.mjs';
 import { deskLoaded, loadStaticJsCss } from './_static.mjs';
 import { installDemoFixtures, loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
@@ -82,16 +83,20 @@ async function boot(browser, viewport, live = true) {
       srv.thread.push(...extra);
       return json({ agent: { ref: 'global:dave', name: 'Dave' }, thread: srv.thread });
     }
+    if (path === `${chatPath}/outcome`) return json({ outcome: reportOutcome(srv, request.postDataJSON()) });
     if (path === chatPath) {
       const body = request.postDataJSON();
       srv.posts.push(body);
       if (srv.gate) await srv.gate;
       const r = srv.reply(body);
       if (r.status) return json({ error: r.error }, r.status);
-      const mk = (role, text) => ({ id: `tn-${++srv.n}`, role, text, agent: role === 'agent' ? 'Dave' : null, place: body.place });
-      const turns = [mk('user', body.message), mk('agent', r.reply)];
+      // What the server saves beside a proposed change, or beside one it refused.
+      const outcome = r.change ? { kind: 'change', status: 'proposed', summary: r.change.summary }
+        : r.rejected ? { kind: 'change', status: 'failed', note: r.rejected } : null;
+      const mk = (role, text, more) => ({ id: `tn-${++srv.n}`, role, text, agent: role === 'agent' ? 'Dave' : null, place: body.place, ...more });
+      const turns = [mk('user', body.message), mk('agent', r.reply, outcome && { outcome })];
       srv.thread.push(...turns);
-      return json({ agent: { ref: 'global:dave', name: 'Dave' }, turns, ...(r.change ? { change: r.change } : {}) });
+      return json({ agent: { ref: 'global:dave', name: 'Dave' }, turns, ...(r.change ? { change: r.change } : {}), ...(outcome ? { outcome } : {}) });
     }
     if (path === '/api/desk/storyboard/generate') {
       return json({ agent: null, provider: 'claude', model: 'sonnet', mode: 'board',
@@ -304,6 +309,19 @@ async function run(browser, viewport, real) {
     await win.locator(`[data-dispatch-card="${child}"]`).first().waitFor();
     await win.locator('.desk-v1-agent-window-thread', { hasText: 'The page is built.' }).last().waitFor({ timeout: 9000 });
     srv.real = null;
+
+    // 9. A change the server refused says so beside the reply; a reload still says
+    // what became of each change.
+    const refused = 'The change was not applied: there is no scene 9.';
+    srv.reply = () => ({ reply: 'Dropped scene 9.', rejected: 'there is no scene 9' });
+    await send('drop scene 9');
+    await lastNote.filter({ hasText: refused }).waitFor();
+    await reloadDesk(page);
+    await openWindow();
+    const saved = win.locator('[data-place-note]');
+    await saved.filter({ hasText: 'Applied: Changed scene 2.' }).waitFor();
+    await saved.filter({ hasText: 'The change was not applied: the storyboard changed while the agent was working.' }).waitFor();
+    await saved.filter({ hasText: refused }).waitFor();
 
     assert.deepEqual(srv.oldChat, [], 'the old storyboard thread is not read');
     assert.deepEqual(srv.errors, []);

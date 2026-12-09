@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium } from 'playwright';
-import { agentFields, agentWindow, boot, root } from './_desk-one-agent.mjs';
+import { agentFields, agentWindow, boot, root, reloadDesk } from './_desk-one-agent.mjs';
 
 const shots = resolve(root, '_scratch/agent-review');
 mkdirSync(shots, { recursive: true });
@@ -81,7 +81,7 @@ async function run(browser, width) {
     // 4. A change waits for the press.
     const revise = (versionId) => () => {
       const out = { version_id: versionId, note: NOTE };
-      return { reply: 'I can ask for that.', turn: { revise: out }, fields: { revise: out } };
+      return { reply: 'I can ask for that.', turn: { revise: out, outcome: { kind: 'revise', status: 'proposed' } }, fields: { revise: out } };
     };
     srv.reply = revise(target.versionId);
     await agent.send('start with the restore point');
@@ -117,6 +117,15 @@ async function run(browser, width) {
     const lone = await agent.send('is this one fine?');
     assert.deepEqual([lone.place.surface, lone.place.revise, lone.place.piece_id, lone.place.campaign_id],
       ['piece', 'v-alone', 'p-alone', null]);
+
+    // 7. After a reload a sent instruction stays sent; the one never sent is still offered.
+    await agent.close();
+    await reloadDesk(page);
+    await agent.open();
+    await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).waitFor();
+    assert.equal(await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).count(), 1);
+    assert.equal(await action.count(), 1);
+    assert.equal(revises.length, 1);
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     assert.deepEqual(srv.errors.filter((m) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(m)), []);

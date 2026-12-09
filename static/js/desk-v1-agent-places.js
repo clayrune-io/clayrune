@@ -11,14 +11,15 @@
 //     context  what the page shows right now, sent with the message
 //     about    {title} when part of the screen is selected, with clear()
 //     begin()  holds the screen for one turn; returns release(). Throws when it cannot
-//     receive(response) -> null, or {ok, text}: what the page did with the answer
+//     receive(response, report) -> null, or {ok, text}: what the page did with the answer.
+//              report(status, why) saves that on the reply (mc/desk_agent_turn_outcome.py)
 //
 // `receive` runs the screen's own applier. What it says is written under that reply,
 // because the reply itself was written before anything was applied.
 //
 //   registerTurn(fn)    fn(turn) -> null, or the note for a change saved on a reply
 //                       that waits for the person: {ok, text}, plus `detail` (the
-//                       proposed text) and `action` {label, run}. run() returns the
+//                       proposed text) and `action` {label, run}. run(report) returns the
 //                       next note, or null to read the note from the turn again
 (function () {
   const handlers = [];
@@ -58,10 +59,22 @@
     p?.scene, p?.article, p?.tab, p?.revise].map((value) => value ?? null));
   const same = (a, b) => targetOf(a) === targetOf(b);
 
+  // Saves on the reply what became of its change, so a reload says the same. The
+  // line on screen is already true if this fails; the reply then reads unconfirmed.
+  const reporter = (state, turn) => async (status, why) => {
+    try {
+      const answer = await window.DeskV1Store.api('POST', `${state.url}/outcome`,
+        { agent_ref: state.ref, turn_id: turn.id, status, note: why || '' });
+      turn.outcome = answer.outcome;
+    } catch (error) {
+      console.warn('[desk] the result of a change was not saved:', error.message);
+    }
+  };
+
   // Returns the line for the status row: only a change that did not happen needs one.
   async function receive(state, response, here) {
-    const note = await here.receive(response);
     const turn = response.turns.at(-1);
+    const note = await here.receive(response, reporter(state, turn));
     if (!note || !turn) return '';
     keep(state, turn.id, note);
     state.turns = state.turns.slice(); // the window may have drawn this reply while the change was being applied
@@ -109,7 +122,7 @@
       button.textContent = note.action.label;
       button.onclick = async () => {
         button.disabled = true;
-        keep(state, turn.id, await note.action.run());
+        keep(state, turn.id, await note.action.run(reporter(state, turn)));
         redraw();
       };
       message.append(button);

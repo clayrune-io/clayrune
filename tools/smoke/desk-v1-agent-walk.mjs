@@ -82,8 +82,8 @@ async function run(browser, width, tone) {
   };
   let said = [];
   async function arrive(where, label) {
-    await page.waitForFunction((text) => [...document.querySelectorAll('.desk-v1-agent-window-place')].at(-1)?.textContent === text
-      || !document.querySelector('.desk-v1-agent-window-thread [data-role]'), `Now on: ${label}`);
+    await page.waitForFunction((text) => [...document.querySelectorAll('.desk-v1-agent-window-place')].at(-1)?.textContent === text,
+      `Now on: ${label}`);
     assert.equal(await win.isVisible(), true, `${where}: the window is still open`);
     assert.equal(await page.evaluate(() => document.querySelector('.desk-v1-agent-window') === window.__walk.win
       && document.querySelector('.desk-v1-agent-window-thread') === window.__walk.thread
@@ -107,8 +107,32 @@ async function run(browser, width, tone) {
     return posts.at(-1).place;
   }
 
+  // Nothing has been said yet: each screen still names itself.
+  const goBack = () => press(page.locator('.desk-v1-back:visible, [data-modal-id="__desk"] .modal-back:visible').first());
+  const openCampaign = async () => {
+    const control = calendar.locator('[data-home-open-campaign="camp-1"]');
+    if (phone && !await control.isVisible()) await reach(calendar.locator('[data-home-filters]'));
+    await reach(control);
+    await page.locator('[data-campaign-drawer]').waitFor();
+    return page.locator('[data-campaign-name]').innerText();
+  };
+  await arrive('calendar, nothing said', 'Desk');
+  await reach(dayCard('film', '08').locator('[data-chip-version]'));
+  await page.locator('[data-composer]').waitFor();
+  await arrive('post, nothing said', 'Post composer · film');
+  await reach(page.locator('[data-composer-storyboard]'));
+  await page.locator('[data-video-editor-body] [data-storyboard]').waitFor();
+  await arrive('storyboard, nothing said', 'Storyboard · film');
+  await goBack();
+  await page.locator('[data-composer]').waitFor();
+  await reach(page.locator('[data-composer-close]'));
+  await calendar.waitFor();
+  await arrive('campaign, nothing said', `Campaign · ${await openCampaign()}`);
+  await reach(page.locator('[data-campaign-close]'));
+  await calendar.waitFor();
+
   await arrive('calendar', 'Desk');
-  let place = await say('calendar', 'what is next week?', 'Desk');
+  let place= await say('calendar', 'what is next week?', 'Desk');
   assert.deepEqual(place, { surface: 'home', campaign_id: null, piece_id: null });
 
   await reach(dayCard('film', '08').locator('[data-chip-version]'));
@@ -125,19 +149,14 @@ async function run(browser, width, tone) {
   assert.deepEqual([place.surface, place.piece_id, place.board], ['storyboard', 'film', { kind: 'piece', id: 'film' }]);
   assert.ok(posts.at(-1).context, 'the storyboard sends what it shows');
 
-  const back = () => press(page.locator('.desk-v1-back:visible, [data-modal-id="__desk"] .modal-back:visible').first());
-  await back();
+  await goBack();
   await page.locator('[data-composer]').waitFor();
   await arrive('back on the post', 'Post composer · film');
   await reach(page.locator('[data-composer-close]'));
   await calendar.waitFor();
   await arrive('back on the calendar', 'Desk');
 
-  const open = calendar.locator('[data-home-open-campaign="camp-1"]');
-  if (phone && !await open.isVisible()) await reach(calendar.locator('[data-home-filters]'));
-  await reach(open);
-  await page.locator('[data-campaign-drawer]').waitFor();
-  const title = await page.locator('[data-campaign-name]').innerText();
+  const title = await openCampaign();
   await arrive('campaign', `Campaign · ${title}`);
   place = await say('campaign', 'how is it going?', `Campaign · ${title}`);
   assert.deepEqual([place.surface, place.campaign_id, place.piece_id], ['campaign', 'camp-1', null]);

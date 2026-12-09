@@ -2,7 +2,8 @@
 
 Pinned: one model call per message; a question carries no change; a change comes
 back validated by the storyboard's own rules and is limited to the selected scene
-when there is one; an unusable change keeps the reply and says it was not applied;
+when there is one; an unusable change keeps the reply and says beside it that it
+was not applied;
 bad input is refused before the model is called; the old storyboard thread is
 neither read nor written.
 """
@@ -75,8 +76,21 @@ def test_an_unusable_change_keeps_the_reply_and_says_it_was_not_applied(rig):
     answer['text'] = _answer('I removed scene 9.', {'remove': [9]})
     out = _say(client, 'drop scene 9').get_json()
     assert 'change' not in out
-    assert 'Not applied:' in out['turns'][1]['text']
-    assert 'Not applied:' in _thread(client)[1]['text']
+    for turn in (out['turns'][1], _thread(client)[1]):
+        assert turn['outcome']['status'] == 'failed' and turn['outcome']['note']
+        assert turn['text'] == 'I removed scene 9.'
+
+
+def test_a_long_reply_cannot_push_the_rejection_out(rig):
+    client, calls, answer, _ = rig
+    answer['text'] = _answer('x' * 6000, {'remove': [9]})
+    out = _say(client, 'drop scene 9').get_json()
+    note = out['turns'][1]['outcome']['note']
+    assert note and _thread(client)[1]['outcome'] == {'kind': 'change', 'status': 'failed', 'note': note}
+    # The next turn tells the model it did not happen.
+    answer['text'] = _answer('Right.')
+    assert _say(client, 'did you?').status_code == 200
+    assert f'[change not applied: {note}]' in json.loads(calls[-1]['stdin_text'])['conversation'][-1]['text']
 
 
 @pytest.mark.parametrize('over,status', [
@@ -105,14 +119,14 @@ def test_the_old_storyboard_thread_is_neither_read_nor_written(rig):
     old = [{'id': 'old-1', 'role': 'user', 'text': 'OLD BOARD TALK', 'at': '2026-01-01T00:00:00Z'}]
     with desk._store_lock:
         store = desk._read_store(strict=True)
-        store.setdefault('storyboards', {})['studio:draft1'] = {'rev': 1, 'scenes': [], 'chat': old}
+        store.setdefault('storyboards', {})['studio:draft1'] = {'rev': 1, 'scenes': [], 'thread': old}
         desk._write_store(store)
     answer['text'] = _answer('Hello.')
     assert _say(client).status_code == 200
     assert 'OLD BOARD TALK' not in calls[0]['stdin_text']
     with desk._store_lock:
         store = desk._read_store(strict=True)
-    assert store['storyboards']['studio:draft1']['chat'] == old
+    assert store['storyboards']['studio:draft1']['thread'] == old
 
 
 def test_the_media_of_the_turn_reach_the_one_call(rig, monkeypatch):

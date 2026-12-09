@@ -9,6 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from typing import Iterator
 
+from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_place_turn as _place_turn
 from mc.desk_pieces import PieceError
 
@@ -58,4 +59,5 @@ class ReviewTurn(_place_turn.PlaceTurn):
         if not isinstance(note, str) or not note.strip():
             return reply, {}
         note = note.strip()[:MAX_NOTE]
-        return (reply or note), {'revise': {'version_id': self.version_id, 'note': note}}
+        return (reply or note), {'revise': {'version_id': self.version_id, 'note': note},
+                                 'outcome': _outcome.proposed('revise')}

@@ -23,24 +23,31 @@
     };
   }
 
-  function note(r) {
+  const SENT = { ok: true, text: 'Sent. The revision lands on this version for you to review.' };
+
+  // `record` is what the saved reply says became of the instruction.
+  function note(r, record) {
+    if (record?.status === 'sent') return SENT;
+    const failed = record?.status === 'failed';
     return {
-      ok: true,
-      text: `Instruction for the writer: “${r.note}” Nothing is sent until you press the button.`,
-      action: { label: 'Send to the writer', run: () => send(r) },
+      ok: !failed,
+      text: failed ? `Not sent: “${r.note}”` : `Instruction for the writer: “${r.note}” Nothing is sent until you press the button.`,
+      action: { label: 'Send to the writer', run: (report) => send(r, report) },
     };
   }
 
-  async function send(r) {
+  async function send(r, report) {
     if (here()?.version.id !== r.version_id) {
       return { ...note(r), ok: false, text: `Open that version to send this: “${r.note}”` };
     }
     if (!(await window.DeskV1Review.revise(r.note))) {
-      return { ...note(r), ok: false, text: `Not sent: “${r.note}”` };
+      await report('failed');
+      return note(r, { status: 'failed' });
     }
-    return { ok: true, text: 'Sent. The revision lands on this version for you to review.' };
+    await report('sent');
+    return SENT;
   }
 
   places().register(screen);
-  places().registerTurn((turn) => (turn.revise ? note(turn.revise) : null));
+  places().registerTurn((turn) => (turn.revise ? note(turn.revise, turn.outcome) : null));
 })();

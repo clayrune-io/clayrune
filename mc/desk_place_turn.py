@@ -10,9 +10,10 @@ from typing import Iterator
 
 from mc import desk_campaign_engine as _campaign_engine
 
-# Page fields from `finish` that stay saved on the agent's turn, because they wait
-# there for the person's click (a proposed text, an instruction to send).
-KEPT_FIELDS = ('proposal', 'revise')
+# Page fields from `finish` that stay saved on the agent's turn: what waits there
+# for the person's click (a proposed text, an instruction to send), and what
+# became of a change (`desk_agent_turn_outcome`).
+KEPT_FIELDS = ('proposal', 'revise', 'outcome')
 
 # Everything a reply object can ask for beyond its prose. A screen names the ones it
 # takes (`PlaceTurn.operations`); the rest are removed before anything is written.
