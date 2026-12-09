@@ -23,6 +23,15 @@ def _repo(path: str) -> bool:
 
 
 def capture_tip(project: dict[str, Any] | None, session_id: str, code: dict[str, Any]) -> None:
+    # Runs ahead of worktree merge-back on the completion path: a ledger
+    # failure must never cost the merge or the completion entry.
+    try:
+        _capture_tip(project, session_id, code)
+    except Exception as exc:
+        _log(f'[project-ledger] {session_id}: tip capture failed: {exc}', flush=True)
+
+
+def _capture_tip(project: dict[str, Any] | None, session_id: str, code: dict[str, Any]) -> None:
     if project is None or code.get('status') != 'ok' or not code.get('head_commits'):
         return
     worktree = agent_worktree.worktree_path(project, session_id)

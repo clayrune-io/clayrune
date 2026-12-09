@@ -176,6 +176,14 @@ def record_dispatch(project_id: str, row: dict[str, Any], *, completed: bool = F
 
 
 def record_job(job: dict[str, Any], *, finished: bool = False) -> None:
+    # Called from the job watcher ahead of the finish follow-up: never raise.
+    try:
+        _record_job(job, finished=finished)
+    except Exception as exc:
+        _log(f"[project-ledger] job {str(job.get('job_id'))[:8]}: record failed: {exc}", flush=True)
+
+
+def _record_job(job: dict[str, Any], *, finished: bool = False) -> None:
     sid = job['session_id']
     if _project_dir is None or off_record.is_off_record({'session_id': sid}):
         return
@@ -198,6 +206,15 @@ def backlog_facts(record: dict[str, Any]) -> Iterator[Fact]:
 
 def observe_backlog(project_id: str, project: dict[str, Any],
                     prior: dict[str, str]) -> None:
+    # Runs inside save_project after the write lands: never raise.
+    try:
+        _observe_backlog(project_id, project, prior)
+    except Exception as exc:
+        _log(f'[project-ledger] {project_id}: backlog observation failed: {exc}', flush=True)
+
+
+def _observe_backlog(project_id: str, project: dict[str, Any],
+                     prior: dict[str, str]) -> None:
     if _project_dir is None:
         return
     latest = backlog_heads(project)
