@@ -28,12 +28,14 @@ def claims(raw_place) -> bool:
 
 def stored_campaign(store: dict, art: dict, project_id: str) -> dict | None:
     """The article's stored campaign, once its stored project and that campaign are
-    both found to be on this project. A draft with neither has no owner and passes."""
+    both found to be on this project. A draft with neither has no owner and passes;
+    one whose stored campaign is gone is refused, whatever its project, since a
+    request must not give it another campaign."""
     owner = art.get('project_id')
     camp = _studio_engine.article_campaign(store, art)
     if (owner not in (None, project_id)
             or (camp is not None and camp.get('project_id') != project_id)
-            or (camp is None and art.get('campaign_id') and owner is None)):
+            or (camp is None and art.get('campaign_id'))):
         raise PieceError('that article is not on this project', 404)
     return camp
 

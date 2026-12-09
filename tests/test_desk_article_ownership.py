@@ -27,3 +27,17 @@ def test_attach_advances_the_article_revision(studio_client):
     stale = _put(client, rev=before, campaign_id=None)
     assert stale.status_code == 409
     assert client.get('/api/desk/studio/articles/art-1').get_json()['campaign_id'] == CID
+
+
+def test_a_project_article_with_a_missing_campaign_takes_no_other_campaign(article):
+    client, calls, _, _ = article
+    _owned(project_id='alpha', campaign_id='camp-gone')
+    place = {'surface': 'article', 'campaign_id': 'camp-a2', 'piece_id': None, 'article': 'art1'}
+    response = _say(client, place=place)
+    assert response.status_code == 404, response.get_json()
+    assert not calls
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+    with pytest.raises(place_article.PieceError) as refused:
+        place_article.check_handoff(store, {'article': 'art1'}, 'alpha')
+    assert refused.value.status == 404
