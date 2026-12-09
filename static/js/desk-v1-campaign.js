@@ -406,7 +406,8 @@
       cadence: plan.cadence || {},
       end: plan.end || {},
       term: { ends: camp.term && camp.term.ends },
-      budget: (plan.how && plan.how.budget) || { source: 'none' },
+      // The campaign's own budget is the top-level one; plan.how is a copy that a reload may not carry.
+      budget: (camp.how && camp.how.budget) || (plan.how && plan.how.budget) || { source: 'none' },
     };
   }
 
