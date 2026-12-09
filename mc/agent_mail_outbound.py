@@ -17,6 +17,7 @@ from mc import agent_mail_display_name as display_name
 from mc.agent_mail_sender_line import sender_line
 from mc.agent_mail_enrollment import Enrollment
 from mc.agent_mail_enrollment_keys import EnrollmentRefused, SealReference
+from mc.agent_mail_ledger_subject import remember as remember_ledger_subject
 # Keep the separate compatibility signer reachable to frozen-app analysis;
 # pull sends below never call it or select its retired route.
 from mc.agent_mail_outbound_signing import SEND_PATH as _LEGACY_SEND_PATH
@@ -526,6 +527,7 @@ class Outbound:
                 # write completes. Retain its positive receipt without reopening.
                 db.execute('UPDATE mail_outbound_intents SET message_id=? WHERE intent_id=? AND attempt=?',
                            (message_id, intent_id, attempt))
+                remember_ledger_subject(db, row, value['subject'], self.key)
                 db.execute("UPDATE mail_outbound_intents SET payload=NULL WHERE intent_id=? AND state='accepted'",
                            (intent_id,))
         if accepted_expires_ms is not None:

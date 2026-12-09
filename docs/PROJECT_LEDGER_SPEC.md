@@ -54,11 +54,32 @@ ledger is not empty on day one.
 no artifact. Those still go through positions (`/memory/positions`) and the
 journal, as today.
 
-### 2. Every chat of the project's main agent reads the same ledger
+### 2. The project lead reads the ledger in its chat context
 
-The CONTINUITY block in the system prompt gets a project section ("other
-chats: …, open promises: …, waiting on Ron: …"), so two Dave chats see each
-other's loops. A thread owned by another chat is shown as theirs, not adopted.
+The system prompt gets a project ledger section beside CONTINUITY. Each line
+attributes open work, pending results or replies to its source.
+
+The prompt uses the existing **Default agent type** setting and matches the
+resolved character's scope and name. On a lead conversation's normal context
+build or rebuild, `mc/project_ledger_context.py` renders up to 4,096 UTF-8 bytes
+from the same projection as the ledger API. The cap includes source references
+and the omission notice. Each category gets space before the renderer adds more
+items from that category. The projection excludes off-the-record sources. The
+prompt omits historical continuity with no source chat and quotes report text
+only from known manual chats. Task titles, agent display names, backlog titles
+and mail subjects come from their owning records at read time. For new accepted
+mail, the store retains the subject only, encrypted until the intent closes.
+The prompt uses it while the vault is unlocked. For older mail or a locked
+vault, the prompt identifies the sending chat by its task. Each state shows
+its count and up to three recent items, with a count of the remaining items.
+
+Mail closes on a recorded reply, intent expiry or an acknowledged human send
+in the same Clayrune session after the mail was sent. Clayrune records only the
+time of the human send. Older replies in chat may lack this evidence. Agent-log
+completion timestamps and automated follow-ups do not serve as human responses.
+Git checks origin/HEAD, the current branch's upstream, then the current commit.
+A recorded tip, a merged live branch, reachable usage-attributed commits or a
+dated merge naming the deleted branch can prove landing.
 
 ### 3. Scheduled check-in
 
@@ -117,6 +138,10 @@ and can independently follow up with me."
 - **Other chats stay.** Dispatched agents and side chats with other agents
   are sources that feed the ledger; only the lead agent's conversation is
   single.
+- **New Chat opens the existing lead chat on send.** A project stores the
+  selected character's chat ID outside the project records directory. The
+  server serializes lead creation and adopts an eligible existing chat when
+  there is no current link. Incognito uses the separate chat path.
 - **The check-in posts into that one conversation**, one message when there
   is something to say, so proactive follow-ups arrive where the user already
   talks to the agent.

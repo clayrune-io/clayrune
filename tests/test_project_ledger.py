@@ -110,6 +110,25 @@ def test_mail_hooks_record_accepted_send_and_verified_reply_only(out, store, tmp
     assert 'Friday works' not in repr(facts)
 
 
+def test_mail_subject_is_read_from_sealed_intent_without_exposing_body(out, monkeypatch):
+    from mc.project_ledger_sources import mail_intents
+
+    key = out.outbound._key()
+    monkeypatch.setattr('mc.secrets_store.peek_passphrase_key', lambda: key)
+    intent = prepare(out, subject='Library hours', body='PRIVATE BODY')
+    assert out.outbound.send(intent['intent_id'])['state'] == 'accepted'
+    projected = mail_intents(out.store.path, 'proj1', set(), include_subject=True)
+    assert projected[intent['intent_id']]['subject'] == 'Library hours'
+    assert 'PRIVATE BODY' not in repr(projected)
+    assert not mail_intents(out.store.path, 'proj1', {out.session['session_id']}, include_subject=True)
+    with out.store._tx() as db:
+        assert db.execute('SELECT payload FROM mail_outbound_intents').fetchone()[0] is None
+        encrypted, = db.execute('SELECT sealed_subject FROM mail_ledger_subjects').fetchone()
+        assert b'Library hours' not in encrypted
+        db.execute("UPDATE mail_outbound_intents SET state='expired' WHERE intent_id=?", (intent['intent_id'],))
+        assert not db.execute('SELECT 1 FROM mail_ledger_subjects').fetchone()
+
+
 def test_legacy_mail_ingress_hook_observes_committed_reply(store, monkeypatch, tmp_path):
     from test_agent_mail_ingress import envelope, signed
     from mc.agent_mail_ingress import MailIngress
@@ -161,7 +180,7 @@ def _git(repo, *args):
 def test_restart_and_git_release_use_observed_head_and_remote_ancestry(store, tmp_path):
     repo = tmp_path / 'repo'
     repo.mkdir()
-    _git(repo, 'init', '-b', 'master')
+    _git(repo, 'init', '-b', 'main')
     _git(repo, 'config', 'user.email', 'test@example.test')
     _git(repo, 'config', 'user.name', 'Test')
     _git(repo, 'commit', '--allow-empty', '-m', 'tagged')
@@ -172,10 +191,11 @@ def test_restart_and_git_release_use_observed_head_and_remote_ancestry(store, tm
     _git(repo, 'checkout', '-b', 'clayrune/agent/child')
     _git(repo, 'commit', '--allow-empty', '-m', 'unpublished')
     tip = _git(repo, 'rev-parse', 'HEAD')
-    _git(repo, 'update-ref', 'refs/remotes/origin/master', first)
+    _git(repo, 'update-ref', 'refs/remotes/origin/main', first)
+    _git(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
     evidence = ledger_git.GitEvidence(str(repo))
     assert not evidence.landed('child', '') and evidence.released(first) == ([], 0)
-    _git(repo, 'update-ref', 'refs/remotes/origin/master', tip)
+    _git(repo, 'update-ref', 'refs/remotes/origin/main', tip)
     evidence = ledger_git.GitEvidence(str(repo))
     assert evidence.landed('child', '')
     rows, _ = evidence.released(first)
@@ -183,6 +203,30 @@ def test_restart_and_git_release_use_observed_head_and_remote_ancestry(store, tm
     ledger_git.observe_restart([project])
     head = max(store.snapshot()[0], key=lambda r: r['source']['timestamp'])['details']['head']
     assert evidence.released(head)[0][0][1] is True
+    _git(repo, 'checkout', 'main')
+    _git(repo, 'branch', '-D', 'clayrune/agent/child')
+    assert ledger_git.GitEvidence(str(repo)).landed('child', '', commits=tip)
+    _git(repo, 'symbolic-ref', '--delete', 'refs/remotes/origin/HEAD')
+    _git(repo, 'remote', 'add', 'origin', str(repo))
+    _git(repo, 'branch', '--set-upstream-to=origin/main', 'main')
+    assert ledger_git.GitEvidence(str(repo)).default == tip
+    _git(repo, 'branch', '--unset-upstream', 'main')
+    assert ledger_git.GitEvidence(str(repo)).default == first
+
+
+def test_named_deleted_branch_merge_is_positive_evidence(tmp_path):
+    _git(tmp_path, 'init', '-b', 'main')
+    _git(tmp_path, 'config', 'user.email', 'test@example.test')
+    _git(tmp_path, 'config', 'user.name', 'Test')
+    _git(tmp_path, 'commit', '--allow-empty', '-m', 'base')
+    _git(tmp_path, 'checkout', '-b', 'clayrune/agent/child')
+    _git(tmp_path, 'commit', '--allow-empty', '-m', 'work')
+    _git(tmp_path, 'checkout', 'main')
+    _git(tmp_path, 'merge', '--no-ff', '--no-edit', 'clayrune/agent/child')
+    _git(tmp_path, 'branch', '-D', 'clayrune/agent/child')
+    evidence = ledger_git.GitEvidence(str(tmp_path))
+    assert evidence.landed('child', '', started=1.)
+    assert not evidence.landed('other-child', '', started=1.)
 
 
 def test_backfill_and_open_first_dispositions(store, tmp_path):
@@ -245,3 +289,22 @@ def test_read_only_endpoint_uses_production_registration(store, monkeypatch, tmp
     response = client.get('/api/project/p/ledger')
     assert response.status_code == 200
     assert response.get_json()['backfilled'] is True
+
+
+def test_mail_wait_closes_on_expiry_or_human_send_and_prompt_only_reads_subject(store, monkeypatch, tmp_path):
+    monkeypatch.setattr('mc.project_ledger_view.time.time', lambda: 100.)
+    intents = {'expired': {'expires': 99.}, 'open': {'expires': 101., 'subject': 'Order a book'}}
+    monkeypatch.setattr('mc.project_ledger_view.mail_intents', lambda *a, include_subject: {
+        key: data if include_subject else {'expires': data['expires']} for key, data in intents.items()})
+    store.write([ledger.fact('mail_intent_sent', key, 40, sid)
+                 for key, sid in [('expired', 'one'), ('open', 'two'), ('answered', 'three')]])
+    ledger.observe_user_turn('p', 'three', 20.)
+    ledger.observe_user_turn('p', 'three', 45.)
+    ledger.observe_user_turn('p', 'three', 30.)
+    kwargs = dict(agent_log=[], live=[], mail_path=tmp_path / 'missing')
+    for_prompt = public_ledger(tmp_path / 'projects', 'p', {'id': 'p'}, for_prompt=True, **kwargs)
+    entries = {f['source']['id']: f for f in for_prompt['entries']}
+    assert entries['expired']['status'] == 'mail_expired'
+    assert entries['answered']['status'] == 'mail_answered_in_chat'
+    assert entries['open']['details']['subject'] == 'Order a book'
+    assert 'Order a book' not in repr(public_ledger(tmp_path / 'projects', 'p', {'id': 'p'}, **kwargs))

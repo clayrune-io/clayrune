@@ -49,6 +49,7 @@ on a wall-clock deadline.
 | Worker reply payload | Removed when the installation acknowledges durable custody, or when reconciliation observes revocation/thread expiry or the 30-day queue deadline. |
 | Worker routing/event metadata | Threads default to 90 days; terminal event/rejection metadata defaults to 30 days. Expired thread metadata remains for the additional metadata window. Intent cleanup uses the thread plus metadata windows, with in-flight uncertainty handled separately. |
 | Local inbox | Queue/hold expiry defaults to 30 days, threads to 90 days and terminal/deduplication metadata to 30 days. Terminal transitions clear content. A submitted event lacking turn-completion evidence expires after the one-day completion window. |
+| Local outbound subjects | After acceptance, the mail store keeps an encrypted subject for the owning project's ledger until intent expiry or revocation. The outbound payload is cleared on acceptance. |
 | Ownership and revocation evidence | Compact question ownership records have no age-only eviction; session/project deletion releases them. Service address reservations and cancellation/revocation tombstones prevent stale access and address reassignment. No blanket 30-day deletion claim applies to these records. |
 | Existing email and conversation history | Copies in the owner's mailbox and previously created conversation transcripts follow those systems' own deletion controls. |
 

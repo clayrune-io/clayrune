@@ -89,6 +89,21 @@ Clayrune finishes recording it without resending the task. Interrupted submissio
 without a saved successful result still require manual review. A cancellation or
 human takeover still wins.
 
+### Give a project agent context from other chats
+
+In the project menu, open **Edit Profile…** and set **Default agent type**.
+When Clayrune builds or rebuilds a chat's context for this agent, it includes
+recent open work, pending results and replies the project is waiting for. Ask
+the agent what is still open and which chat owns the work. The ledger section
+leaves out off-the-record conversations. The project's other agents can keep
+their own chats.
+
+When you send a message from **New Chat** with the default agent, Clayrune
+opens its existing project conversation and sends the message there using
+its current engine. When Clayrune starts a fresh conversation, weekly pace
+routing can pick a configured alternate and show the reason in the task.
+Turn on incognito to start a separate off-the-record conversation.
+
 ### Starter experts on the Floor
 
 A fresh install includes nine agent types. Hire Claydo from the Floor's Bench

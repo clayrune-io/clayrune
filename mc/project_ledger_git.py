@@ -9,9 +9,9 @@ from typing import Any, Iterable
 from mc import agent_worktree, project_ledger as ledger, project_sync
 from mc.core import _log
 
-_MASTER = 'refs/remotes/origin/master'
 _BRANCHES = 'refs/heads/clayrune/agent/'
 _SHA = re.compile(r'[0-9a-f]{40}(?:[0-9a-f]{24})?\Z')
+_MERGE_BRANCH = re.compile(r"^Merge (?:remote-tracking )?branch 'clayrune/agent/([a-zA-Z0-9-]+)'")
 
 
 def _git(path: str, *args: str) -> tuple[bool, str]:
@@ -68,55 +68,79 @@ def observe_restart(projects: Iterable[dict[str, Any]]) -> None:
 class GitEvidence:
     def __init__(self, path: str):
         self.path = path
-        self.master = ''
+        self.default = ''
         self.branches: dict[str, str] = {}
         self.merged: set[str] = set()
-        self.ancestry: dict[tuple[str, str], bool] = {}
+        self.ancestors: set[str] | None = None
+        self.merge_times: dict[str, float] | None = None
         if _repo(path):
-            ok, refs = _git(path, 'for-each-ref', '--format=%(refname) %(objectname)', _MASTER, _BRANCHES)
+            for candidate in ('refs/remotes/origin/HEAD', '@{upstream}', 'HEAD'):
+                ok, sha = _git(path, 'rev-parse', '--verify', f'{candidate}^{{commit}}')
+                if ok and _SHA.fullmatch(sha):
+                    self.default = sha
+                    break
+            ok, refs = _git(path, 'for-each-ref', '--format=%(refname) %(objectname)', _BRANCHES)
             if not ok:
                 raise OSError('Git refs unavailable')
             for line in refs.splitlines():
                 ref, _, sha = line.partition(' ')
-                if ref == _MASTER:
-                    self.master = sha
-                elif ref.startswith(_BRANCHES):
+                if ref.startswith(_BRANCHES):
                     self.branches[ref[len(_BRANCHES):]] = sha
-            if self.master and self.branches:
-                ok, merged = _git(path, 'for-each-ref', f'--merged={self.master}',
+            if self.default and self.branches:
+                ok, merged = _git(path, 'for-each-ref', f'--merged={self.default}',
                                   '--format=%(refname)', _BRANCHES)
                 if not ok:
                     raise OSError('Git merged branches unavailable')
                 self.merged.update(ref[len(_BRANCHES):] for ref in merged.splitlines())
 
-    def contains(self, ancestor: str, head: str) -> bool:
-        if not _SHA.fullmatch(ancestor) or not _SHA.fullmatch(head):
+    def contains(self, ancestor: str) -> bool:
+        if not _SHA.fullmatch(ancestor) or not self.default:
             return False
-        key = ancestor, head
-        if key not in self.ancestry:
-            self.ancestry[key] = _git(self.path, 'merge-base', '--is-ancestor', ancestor, head)[0]
-        return self.ancestry[key]
+        if self.ancestors is None:
+            ok, revisions = _git(self.path, 'rev-list', self.default)
+            if not ok:
+                _log('[project-ledger] default branch ancestry unavailable', flush=True)
+            self.ancestors = set(revisions.splitlines()) if ok else set()
+        return ancestor in self.ancestors
 
-    def landed(self, session_id: str, tip: str) -> bool:
+    def landed(self, session_id: str, tip: str, *, commits: str = '', started: float = 0.) -> bool:
+        if tip:
+            return self.contains(tip)
         if session_id in self.branches:
             return session_id in self.merged
-        return self.contains(tip, self.master)
+        known = [sha.strip() for sha in commits.split(',') if sha.strip()]
+        if known:
+            return all(self.contains(sha) for sha in known)
+        if not self.default or not started:
+            return False
+        if self.merge_times is None:
+            ok, log = _git(self.path, 'log', '--merges', '--format=%ct%x09%s', self.default)
+            if not ok:
+                raise OSError('Git merge history unavailable')
+            self.merge_times = {}
+            for line in log.splitlines():
+                stamp, _, subject = line.partition('\t')
+                match = _MERGE_BRANCH.match(subject)
+                if match and stamp.isdigit():
+                    sid = match[1]
+                    self.merge_times[sid] = max(float(stamp), self.merge_times.get(sid, 0.))
+        return self.merge_times.get(session_id, 0.) >= started
 
-    def released(self, boot_head: str) -> tuple[list[tuple[ledger.Fact, bool]], int]:
-        if not self.master:
+    def released(self, boot_head: str, *, include_subject: bool = False) -> tuple[list[tuple[ledger.Fact, bool]], int]:
+        if not self.default:
             return [], 0
-        has_tag, tag = _git(self.path, 'describe', '--first-parent', '--tags', '--abbrev=0', self.master)
-        revision = self.master
+        has_tag, tag = _git(self.path, 'describe', '--first-parent', '--tags', '--abbrev=0', self.default)
+        revision = self.default
         if has_tag:
             ok, base = _git(self.path, 'rev-parse', '--verify', f'refs/tags/{tag}^{{commit}}')
             if not ok or not _SHA.fullmatch(base):
                 raise OSError('Git release tag could not be resolved')
-            revision = f'{base}..{self.master}'
+            revision = f'{base}..{self.default}'
         ok, number = _git(self.path, 'rev-list', '--first-parent', '--count', revision)
         if not ok:
             raise OSError('Git release commit count unavailable')
         ok, log = _git(self.path, 'log', '--first-parent', f'--max-count={ledger.MAX_ENTRIES}',
-                       '--format=%H %cI', revision)
+                       '--format=%H %cI %s' if include_subject else '--format=%H %cI', revision)
         if not ok:
             raise OSError('Git release history unavailable')
         pending: set[str] = set()
@@ -127,6 +151,10 @@ class GitEvidence:
             if not ok:
                 raise OSError('Git startup ancestry unavailable')
             pending.update(unbooted.splitlines())
-        values = [(ledger.fact('master_commit', sha, at), have_boot and sha not in pending)
-                  for sha, at in (line.split(' ', 1) for line in log.splitlines())]
+        values = []
+        for line in log.splitlines():
+            sha, _, rest = line.partition(' ')
+            at, _, subject = rest.partition(' ')
+            details = {'subject': subject} if subject else {}
+            values.append((ledger.fact('master_commit', sha, at, **details), have_boot and sha not in pending))
         return values, int(number) - len(values)

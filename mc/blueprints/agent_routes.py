@@ -57,6 +57,8 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import off_record as _off_record  # which conversations memory may never ingest
+from mc import lead_conversation as _lead_conversation
+from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
@@ -1201,7 +1203,8 @@ def _fresh_context_for(project, session, task=''):
         character_skills=sk, source=(session or {}).get('source', ''),
         job_shape=(session or {}).get('job_shape', ''),
         provider=(session or {}).get('provider', ''),
-        model=_requested_model_snapshot(session or {}))
+        model=_requested_model_snapshot(session or {}),
+        character_meta=(session or {}).get('character'))
 
 
 def _respawn_sysprompt_args(session, project, task=''):
@@ -1251,7 +1254,8 @@ def _respawn_sysprompt_args(session, project, task=''):
             character_skills=sk, source=(session or {}).get('source', ''),
             job_shape=(session or {}).get('job_shape', ''),
             provider=(session or {}).get('provider', ''),
-            model=_requested_model_snapshot(session or {}))
+            model=_requested_model_snapshot(session or {}),
+            character_meta=(session or {}).get('character'))
     except Exception as e:
         _log(f"[respawn] sysprompt rebuild failed: {e}")
         # A stale context beats no context: the alternative is a turn with no
@@ -5202,7 +5206,7 @@ def _roster_block(project, port, session_id=''):
 def _build_agent_context(project, incognito=False, task='', character_body='',
                          character_name='', session_id='', character_skills=None,
                          source='', provider='', model='', job_shape='', consumer_unattended=None,
-                         trigger_type=None):
+                         trigger_type=None, character_meta=None, resumed_from=''):
     """Build system prompt context for the agent.
 
     `job_shape` ('conversation' | 'task', backlog 8ead5755) is the caller's
@@ -5574,6 +5578,16 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
                 parts.append(_cont)
         except Exception as e:
             _log(f"[continuity] render failed for {project.get('id')}: {e}")
+
+        from mc.project_ledger_context import render_project_context
+        _ledger_context = render_project_context(
+            project, character_meta, session_id=session_id, reader=agent_sessions.get(session_id),
+            resumed_from=resumed_from, trigger_type=trigger_type, source=source,
+            unattended=consumer_unattended is True,
+            project_dir=DATA_DIR, app_dir=_APP_DIR,
+            load_rows=lambda pid: _load_agent_log(pid, strict=True))
+        if _ledger_context:
+            parts.append(_ledger_context)
 
     # Positions had storage, retrieval and a route but no caller. Capture stays
     # explicit (mining transcripts buries the twenty that matter under every
@@ -8083,7 +8097,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                        source=_revive_source, job_shape=_revive_job_shape,
                                        provider=entry.get('provider') or '',
                                        model=revive_model,
-                                       trigger_type=entry.get('trigger_type') or '')
+                                       trigger_type=entry.get('trigger_type') or '',
+                                       character_meta=_revive_character, resumed_from=claude_sid)
         _handoff_text, _log_line, _activity_line = _auto_fresh_handoff(
             pp, 'claude', claude_sid, project_id, session_id,
             reason=_af_reason, detail=_af_detail)
@@ -8110,7 +8125,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                                            source=_revive_source, job_shape=_revive_job_shape,
                                            provider=entry.get('provider') or '',
                                            model=revive_model,
-                                           trigger_type=entry.get('trigger_type') or '')
+                                           trigger_type=entry.get('trigger_type') or '',
+                                           character_meta=_revive_character, resumed_from=claude_sid)
         except Exception as e:
             _log(f"[revive] {project_id}: context rebuild failed: {e}")
 
@@ -11694,7 +11710,9 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                                              session_id=session_id,
                                              character_skills=(character_meta or {}).get('skills') or [],
                                              source=source, job_shape=_job_shape,
-                                             provider=provider_name, model=model)
+                                             provider=provider_name, model=model,
+                                             character_meta=character_meta,
+                                             resumed_from=resume_id)
         if role_context is not None:
             from mc.steward_role_dispatch import begin_native_delivery
             system_prompt = role_context.system_prompt
@@ -13405,7 +13423,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             character_body=character_body, character_name=_char_agent_name,
             session_id=_planned_sid, character_skills=_char_skills,
             source=source, job_shape=_job_shape, provider=provider_name, model='',
-            trigger_type=trigger_type)
+            trigger_type=trigger_type, character_meta=character_meta, resumed_from=original_resume)
     elif model_override or preselected is not None:
         # Keep the explicit pin or the router choice already checked for allowance.
         routed_model, routed_source = preselected or (
@@ -13422,7 +13440,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                        character_skills=_char_skills,
                                        source=source, job_shape=_job_shape,
                                        provider=provider_name, model=routed_model,
-                                       trigger_type=trigger_type)
+                                       trigger_type=trigger_type, character_meta=character_meta,
+                                       resumed_from=original_resume)
     else:
         # context_builder runs IN PARALLEL with the auto-router's classifier
         # (_dispatch_with_routing_parallel, RC-2 latency constraint) — the
@@ -13440,7 +13459,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                     character_body=character_body, character_name=_char_agent_name,
                     session_id=_planned_sid, character_skills=_char_skills,
                     source=source, job_shape=_job_shape, provider=provider_name, model='',
-                    trigger_type=trigger_type),
+                    trigger_type=trigger_type, character_meta=character_meta, resumed_from=original_resume),
                 streaming=use_streaming, effort_override=_char_effort,
                 character_skills=_char_skills))
         if max_turns_override is not None:
@@ -13968,40 +13987,54 @@ def agent_dispatch(project_id):
     spawned_by = _dispatch_lineage.spawner_of_record(attributed_caller, notify_session)
     # MC-1155: omit notify_session and the attributed caller is woken anyway.
     notify_session = _dispatch_lineage.callback_target(attributed_caller, notify_session)
-    character, pace_record = _engine_pace_dispatch.prepare(
-        project_id, character, resume_id=resume_id,
-        provider_override=provider_override, model_override=model_override,
-        effort_override=effort_override, config=state.CONFIG,
-        load_project=load_project, resolve_character=_resolve_character)
-    display_task = task
-    if pace_record:
-        display_task = _engine_pace_dispatch.disclosure(character, pace_record) + task
-        _log(f'[engine_pace] {_engine_pace_dispatch.disclosure(character, pace_record)}', flush=True)
+    lead_project = load_project(project_id) if (trigger_type == 'manual' and source != 'agent'
+                  and not (incognito or resume_id or notify_session or desk_launch)) else None
+    lead_character = None
+    if lead_project and lead_project.get('default_character') and not lead_project.get('_is_incognito_project'):
+        from mc.project_ledger_context import is_lead_character
+        candidate, _ = _resolve_character(lead_project.get('project_path', ''), character, lead_project)
+        if is_lead_character(lead_project, candidate):
+            lead_character = candidate
+    pace_record = {}
+
+    def dispatch(reuse_session_id: str = '') -> str:
+        nonlocal pace_record
+        selected_character, pace_record = _engine_pace_dispatch.prepare(
+            project_id, character, resume_id=resume_id,
+            provider_override=provider_override, model_override=model_override,
+            effort_override=effort_override, config=state.CONFIG,
+            load_project=load_project, resolve_character=_resolve_character)
+        display_task = task
+        if pace_record:
+            disclosure = _engine_pace_dispatch.disclosure(selected_character, pace_record)
+            display_task = disclosure + task
+            _log(f'[engine_pace] {disclosure}', flush=True)
+        return _dispatch_agent_internal(
+            project_id, claude_task, resume_id,
+            incognito=incognito, provider_override=provider_override,
+            display_task=display_task, character=selected_character, source=source,
+            trigger_type=trigger_type, trigger_id=desk_launch,
+            model_override=model_override, effort_override=effort_override,
+            # Refuse an unresolvable fresh persona pick here (MC-925).
+            # Scheduler and hivemind replay a saved persona best-effort.
+            strict_character=True, notify_session=notify_session, spawned_by=spawned_by,
+            tier_fallback_once=data.get('tier_fallback_once') is True,
+            cross_provider_handoff=cross_provider_handoff, reuse_session_id=reuse_session_id)
+
     try:
-        session_id = _dispatch_agent_internal(project_id, claude_task, resume_id,
-                                              incognito=incognito,
-                                              provider_override=provider_override,
-                                              display_task=display_task, character=character,
-                                              source=source,
-                                              trigger_type=trigger_type,
-                                              trigger_id=desk_launch,
-                                              model_override=model_override,
-                                              effort_override=effort_override,
-                                              # A fresh, explicit ask this turn
-                                              # (character is '' on a resume,
-                                              # above) — the one call site
-                                              # where an unresolvable pick
-                                              # should refuse rather than
-                                              # silently run personaless
-                                              # (MC-925). Scheduler/hivemind
-                                              # replay a persona pinned once
-                                              # at write time and must stay
-                                              # best-effort; they don't set this.
-                                              strict_character=True,
-                                              notify_session=notify_session,
-                                              spawned_by=spawned_by,
-                                              tier_fallback_once=data.get('tier_fallback_once') is True,
-                                              cross_provider_handoff=cross_provider_handoff)
+        if lead_project and lead_character:
+            result = _lead_conversation.open_or_continue(
+                DATA_DIR, lead_project, lead_character,
+                load_rows=lambda: _load_agent_log(project_id, strict=True),
+                live_rows=lambda: [row for row in agent_sessions.copy().values()
+                                   if row.get('project_id') == project_id],
+                start=dispatch,
+                send=lambda sid: _lead_conversation.send_existing(project_id, sid, data, task, agent_send))
+            if not isinstance(result, str):
+                return result
+            session_id = result
+        else:
+            session_id = dispatch()
     except _resume_cwd.ResumeCwdMissing as e:
         return jsonify(_resume_cwd.refusal(
             e, data, project_id, _update_agent_log, _log, now_iso())), 409
@@ -14117,6 +14150,7 @@ def agent_set_model(project_id, session_id):
 
 @bp.route('/api/project/<project_id>/agent/send', methods=['POST'])
 @delivery_response
+@_track_ledger_human_send
 def agent_send(project_id):
     """Single user-intent endpoint. The server reads live session state
     under the per-project lock and routes to the correct internal handler:
@@ -14427,6 +14461,9 @@ def agent_send(project_id):
         # miss — and dispatching fresh here silently drops the whole conversation
         # and answers in an empty chat. If the id resolves to a real transcript,
         # resume it instead.
+        if request.environ.get(_lead_conversation.REOPENING):
+            return jsonify({'ok': False, 'error': 'The existing lead conversation could not be reopened',
+                            'session_id': session_id}), 409
         resume_from = ''
         if session_id and not session_id.startswith('_pending_'):
             try:

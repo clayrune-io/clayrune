@@ -111,7 +111,9 @@ class Ledger:
                                key=lambda row: row[2], reverse=True)
                 omitted = max(0, len(fresh) - MAX_ENTRIES)
                 rows = fresh[:MAX_ENTRIES]
-            db.executemany('INSERT OR IGNORE INTO facts VALUES(?,?,?,?)', rows)
+            db.executemany('INSERT INTO facts VALUES(?,?,?,?) ON CONFLICT(kind,id) DO UPDATE '
+                           "SET at=excluded.at,value=excluded.value WHERE facts.kind='user_turn' "
+                           'AND excluded.at>facts.at', rows)
             if backfill:
                 db.execute("INSERT INTO meta VALUES('backfilled',1)")
             evicted = omitted + db.execute(
@@ -173,6 +175,15 @@ def record_dispatch(project_id: str, row: dict[str, Any], *, completed: bool = F
         values = tuple(dispatch_facts(row, completed=completed, code=code))
         if values:
             record(project_id, *values)
+
+
+def observe_user_turn(project_id: str, session_id: str, at: float) -> None:
+    """Record only a server-acknowledged human send. No message text is stored."""
+    try:
+        if session_id and not off_record.id_off_record(session_id):
+            record(project_id, fact('user_turn', session_id, at, session_id))
+    except Exception as exc:
+        _log(f'[project-ledger] {project_id}: user turn observation failed: {exc}', flush=True)
 
 
 def record_job(job: dict[str, Any], *, finished: bool = False) -> None:
