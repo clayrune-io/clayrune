@@ -92,7 +92,10 @@ def restore(store: dict, campaign_id: str) -> dict:
     if clash:
         raise RestoreError(f'pieces with these ids exist again: {clash}', 409)
     campaigns[campaign_id] = entry['campaign']
+    from mc import desk_autopilot
     from mc import desk_withdrawal  # lazy: desk_withdrawal -> desk_pieces -> desk -> this module
+    desk_autopilot.stop_in_store(entry['campaign'], 'Restoring a deleted campaign keeps Autopilot off.',
+                                 'campaign_restored')
     for piece in (entry.get('pieces') or {}).values():
         if isinstance(piece, dict):
             desk_withdrawal.withdraw_piece(piece)       # MC-1187 DK1: deleted = withdrawn

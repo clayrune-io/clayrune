@@ -1309,7 +1309,7 @@ def _num(v: Any) -> float:
     try:
         f = float(v)
         return f if f == f and f not in (float('inf'), float('-inf')) else 0.0
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return 0.0
 
 

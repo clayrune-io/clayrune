@@ -156,25 +156,33 @@ def item_refusal(item: dict, *, required: bool) -> str | None:
     stored version, its stamp and the item's text, account and campaign must all
     agree. `required`: the caller says this is a Desk post, so one that cannot be
     found is refused; otherwise (a reply, the legacy queue) it is not ours."""
+    store, piece, ver, reason = item_binding(item)
+    if reason:
+        return reason
+    if piece is None or ver is None:
+        return NOT_APPROVED if required else None
+    return stamp_refusal(piece, ver, store.get('accounts') or {})
+
+
+def item_binding(item: dict) -> tuple[dict, dict | None, dict | None, str | None]:
+    """Take one snapshot and bind the publisher's immutable send arguments to it."""
     with _desk._store_lock:
         store = _desk._read_store()
     for piece in (store.get('pieces') or {}).values():
         ver = next((v for v in piece.get('versions') or [] if v.get('id') == item.get('id')), None)
         if ver is None:
             continue
-        if piece.get('campaign_id') and not item.get('campaign_id'):
-            return 'this post belongs to a campaign, so it cannot be sent without it'
+        reason = None
         accounts = store.get('accounts') or {}
-        reason = stamp_refusal(piece, ver, accounts)
-        if reason:
-            return reason
-        if ver.get('account_id') not in accounts:
-            return 'the account this post is for is not in the workspace'
-        if (item.get('campaign_id') or None) != (piece.get('campaign_id') or None):
-            return 'the campaign being posted under is not the approved one'
-        if item.get('account_id') != ver.get('account_id'):
-            return 'the account being posted to is not the approved one'
-        if (item.get('body') or '').strip() != _pieces._effective_body(piece, ver):
-            return 'the text being posted is not the approved text'
-        return None
-    return NOT_APPROVED if required else None
+        if piece.get('campaign_id') and not item.get('campaign_id'):
+            reason = 'this post belongs to a campaign, so it cannot be sent without it'
+        elif ver.get('account_id') not in accounts:
+            reason = 'the account this post is for is not in the workspace'
+        elif (item.get('campaign_id') or None) != (piece.get('campaign_id') or None):
+            reason = 'the campaign being posted under is not the approved one'
+        elif item.get('account_id') != ver.get('account_id'):
+            reason = 'the account being posted to is not the approved one'
+        elif (item.get('body') or '').strip() != _pieces._effective_body(piece, ver):
+            reason = 'the text being posted is not the approved text'
+        return store, piece, ver, reason
+    return store, None, None, None

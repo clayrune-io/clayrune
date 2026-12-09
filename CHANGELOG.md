@@ -21,6 +21,14 @@
 - While the chat window is open, the bar at the bottom hides its text box and **Send**. Closing the window brings them back with what you had typed.
 - Each Desk screen now has one **Ask** button, in the Desk window's title bar. The second one in the page header and in the **Unscheduled** tray is gone. **Ask** on a post, row or notice stays.
 - Reload the page after updating.
+## [2026-12-08] - Desk campaign labels and Autopilot server
+
+- You can approve a post on its own, including a post on a campaign label you just created. Pausing, ending, archiving or deleting the campaign still holds its posts.
+- Campaign Autopilot starts off. The server supports a 14-day preview and a separate human activation. The campaign drawer controls follow in the UI update.
+- Revisions, copies and posts moved into a campaign need their own approval. New versions on a held-back post inherit that requirement. Campaign end dates apply with Autopilot on or off.
+- Your approval covers sending and verifying a post on a campaign with no budget. A set budget applies to every paid post, and Autopilot needs a set budget for paid posts.
+- Only you can remove or raise a budget you set. Sending a new account draft to review in an Autopilot campaign preserves the other accounts' approvals.
+- Sending a draft to review also holds other unapproved drafts and planned versions of the same post. Invalid campaign budget fields return a clear error, and an amount too large to read is treated as zero.
 
 ## [2026-12-08] - A clock marks chats nobody typed
 

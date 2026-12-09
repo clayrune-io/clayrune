@@ -111,6 +111,7 @@ from typing import Any
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
+from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
@@ -357,7 +358,8 @@ def _get_tweet(token: str, post_id: str) -> dict[str, Any]:
 
 def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
                 project_id: str | None = None, unattended: bool = False,
-                account_id: str | None = None, campaign_id: str | None = None) -> bool | None:
+                account_id: str | None = None, campaign_id: str | None = None,
+                per_post: bool = False) -> bool | None:
     """Does the platform itself say this post exists? True = it does. False =
     the platform answered and the post is not there. None = this module has no
     way to ask (LinkedIn: reading a post back needs `r_organization_social`,
@@ -374,7 +376,8 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
     With a `campaign_id` that read is charged to the campaign's budget
     (`mc/desk_spend_guard.py`): refused with `ReadSpendRefused` before any token
     or network use when it does not fit, recorded in the read ledger once the
-    platform answers, released when it does not."""
+    platform answers, released when it does not. A per-post approval can use
+    the campaignless verification path if the campaign has no budget set."""
     if platform != 'x':
         return None
     # Read consent, on the original workspace id before OAuth's legacy-name
@@ -388,7 +391,8 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
     except _permissions.PermissionDenied as e:
         raise ReadConsentDenied(str(e)) from e
     try:
-        held = _spend.reserve(campaign_id, _spend.read_cost('x', 1), what='checking that the post is live')
+        held = _spend.reserve(campaign_id, _spend.read_cost('x', 1),
+                              what='checking that the post is live', per_post=per_post)
     except _spend.SpendRefused as e:
         raise ReadSpendRefused(str(e)) from e
     try:
@@ -424,7 +428,7 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
 
 def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             project_id: str | None = None, unattended: bool = False,
-            ledger_context: dict | None = None) -> dict[str, Any]:
+            ledger_context: dict | None = None, now=None) -> dict[str, Any]:
     """POST one queue item to X and return its receipt.
 
     `item` is a `social_queue` row (`mc.blueprints.project_routes`): only
@@ -444,14 +448,6 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     if not item_id:
         raise PublishError("item has no 'id' -- cannot key idempotency")
     campaign_id = item.get('campaign_id')
-    # A Desk post, with or without a campaign, goes out only while its stored
-    # approval stamp still covers it. Replies and the legacy queue are not ours.
-    from mc.desk_release_stamp import item_refusal
-    unstamped = item_refusal(item, required=ledger_context is not None
-                             or (not campaign_id and 'campaign_id' in item))
-    if unstamped:
-        raise PublishError(unstamped, code='not_approved')
-
     platform = item.get('platform')
     if platform not in ('x', 'linkedin'):
         raise PublishError(
@@ -473,17 +469,45 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 'Company Page admin URL): set it on the account before publishing')
 
     with _lock:
+        from mc.desk_release_stamp import NOT_APPROVED, item_binding, stamp_refusal
+        store, piece, version, mismatch = item_binding(item)
+        camp = (store.get('campaigns') or {}).get((piece or {}).get('campaign_id'))
+        if piece is not None and version is not None and (version.get('approved') or not _autopilot.grant(camp)):
+            # Check a human stamp before receipt access or route errors. A
+            # changed stamp must report what needs reviewing again.
+            if unstamped := stamp_refusal(piece, version, store.get('accounts') or {}):
+                raise PublishError(unstamped, code='not_approved')
+        if mismatch:
+            raise PublishError(mismatch, code='not_approved')
+        if piece is None and (ledger_context is not None or (not campaign_id and 'campaign_id' in item)):
+            raise PublishError(NOT_APPROVED, code='not_approved')
         existing = _read_store(strict=True)['receipts'].get(item_id)
         if existing is not None:
             return existing
 
-        # A Desk item names its campaign. The campaign must be running and its
-        # CURRENT bounds must still sit inside what a human approved (Start /
-        # Approve / Renew wrote that snapshot; a PATCH cannot). Checked after the
-        # receipt lookup, which is a fact about a post that already went out, and
-        # before any credential or network use. The legacy queue and engagement
-        # replies omit the campaign field and the piece ledger context entirely.
-        if campaign_id:
+        account = None
+        per_post = False
+        if piece is not None and version is not None:
+            from datetime import datetime, timezone
+            account = (store.get('accounts') or {}).get(version.get('account_id'))
+            if (not account or platform != account.get('platform') or account.get('capability') in ('manual', 'assisted')
+                    or (platform == 'linkedin' and organization_id != str(account.get('organization_id') or ''))
+                    or 'in_reply_to' in item):
+                raise PublishError('this publisher route does not match the stored account', code='not_approved')
+            decision = _autopilot.decide(store, piece, version, camp, account,
+                                         now or datetime.now(timezone.utc), attended=not unattended,
+                                         sending=ledger_context is not None)
+            if decision.reason:
+                raise PublishError(decision.reason, code=getattr(decision.reason, 'code', 'not_approved'))
+            if decision.autopilot and (ledger_context is None or version.get('state') != 'sending'):
+                raise PublishError('the Autopilot tick has not started this send', code='not_approved')
+            ledger_context = _post_ledger.fields(piece, version, camp, account)
+            if decision.autopilot:
+                ledger_context['autopilot'] = decision.autopilot
+            else:
+                per_post = True
+        elif campaign_id:
+            # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
             if blockers:
                 raise PublishError(
@@ -502,14 +526,20 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             _permissions.require_publish(item)
         except _permissions.PermissionDenied as e:
             raise PublishError(str(e), code='post_permission') from e
-        x_account = _refs.oauth_arg_for(item.get('account_id')) if platform == 'x' else None
+        x_account = None
+        if platform == 'x':
+            # Bind OAuth to the same account snapshot that cleared the grant.
+            x_account = _refs.oauth_arg(account) if account is not None else _refs.oauth_arg_for(item.get('account_id'))
 
         # Reserve before sending. A confirmed campaign post transfers the
         # reservation to its receipt until the tick settles it in the ledger.
+        cost = _spend.post_cost(platform, body)
         try:
-            held = _spend.reserve(campaign_id, _spend.post_cost(platform, body), what=f'posting to {platform}')
+            held = _spend.reserve(campaign_id, cost, what=f'posting to {platform}', per_post=per_post)
         except _spend.SpendRefused as e:
-            raise PublishError(str(e)) from e
+            raise PublishError(str(e), code='campaign_budget') from e
+        if ledger_context is not None:
+            ledger_context['cost'] = None if campaign_id and cost and held is None else cost
         try:
             try:
                 if platform == 'x':

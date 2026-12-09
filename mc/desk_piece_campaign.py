@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Callable
 
-from mc import desk_withdrawal
+from mc import desk_autopilot, desk_withdrawal
 
 
 NO_CAMPAIGN_HANDOFF = 'This post has no campaign yet; add it to one before handing work to another agent.'
@@ -42,6 +42,10 @@ def move(store: dict, piece: dict, campaign_id: str | None) -> None:
     from mc.desk_release_stamp import CAMPAIGN_CHANGED
     for version in versions:
         desk_withdrawal.withdraw_because(version, CAMPAIGN_CHANGED)
+        if campaign_id is not None:
+            desk_autopilot.require_review(version)
+    if campaign_id is not None:
+        piece['autopilot_review_required'] = True
     desk_withdrawal.withdraw_piece(piece)       # and the copies held in an archive
     for version in versions:
         for key in ('approved', 'manual', 'slot_id'):

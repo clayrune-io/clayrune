@@ -78,6 +78,8 @@ try {
     const openVideo = async () => {
       const home = await calendarHome(page, { tray: true });
       await home.locator('[data-home-tray-edit="' + family.id + '"]').click();
+      // The calendar opens the composer; the Studio is reached from inside it.
+      await page.locator('[data-composer-storyboard]').click();
     };
     await openVideo();
     await page.locator('[data-vo-media]').click();

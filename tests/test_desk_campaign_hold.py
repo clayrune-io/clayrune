@@ -46,11 +46,11 @@ def test_the_end_day_itself_still_posts():
     assert _cadence_refusal(camp, [], datetime(2026, 10, 28, 23, 0, tzinfo=timezone.utc)) is None
 
 
-def test_capped_term_with_plan_end_ahead_still_says_renew_and_has_no_code():
+def test_capped_term_with_plan_end_ahead_says_renew_with_term_code():
     camp = _started('2027-02-28', '2027-01-13', horizon='long')
     reason = _cadence_refusal(camp, [], datetime(2027, 1, 14, tzinfo=timezone.utc))
     assert 'choose Renew term' in reason
-    assert getattr(reason, 'code', None) is None
+    assert getattr(reason, 'code', None) == 'term_ended'
 
 
 def test_a_renewed_short_campaign_stays_held_with_the_ended_message():
