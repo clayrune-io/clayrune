@@ -100,3 +100,8 @@ body.desk-v1-tray-dragging, body.desk-v1-tray-dragging * {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
+
+/* The grip narrows the card's text column. A render-progress bar defaults to
+   10em wide and would hold the column open past the card, pushing the title
+   out of it at large text zoom. */
+.dc-tray .dc-tray-card .dc-tray-copy progress { width: 100%; min-width: 0; }
