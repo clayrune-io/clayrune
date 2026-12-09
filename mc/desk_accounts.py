@@ -221,7 +221,7 @@ def v1_account(acc: dict, vault: dict | None = None) -> dict:
     if setup is not None:
         out['browser_setup'] = {k: setup[k] for k in ('service', 'route_id', 'account_kind', 'refs', 'saved_at', 'signin_method') if k in setup}
         from mc.desk_connect.browser_check import account_status
-        out['browser_setup'].update(account_status(acc.get('platform'), setup['refs'].get('browser_profile')))
+        out['browser_setup'].update(account_status(str(acc.get('platform') or ''), setup['refs'].get('browser_profile')))
     if acc.get('preview'):
         out['preview'] = True
     pc = _post_consent.view(acc)         # MC-1114: connected, but Approve would be refused for want of Post consent
