@@ -5,7 +5,7 @@
  * in for /api/desk/*; what is under test is the browser's layout and storage.
  *
  * Exercises the Studio storyboard splitter's pointer and keyboard resizing,
- * saved width, clamps and phone layout, plus the campaign drawer's inline chat.
+ * saved width, clamps and phone layout, and that the campaign drawer has no chat.
  *
  * RUN   cd tools/smoke && node desk-v1-split.mjs
  */
@@ -261,18 +261,14 @@ async function exercise(browser, srv, S) {
   await ctx.close();
 }
 
-async function drawerChat(browser, srv) {
+// Unit 17: the campaign is talked about in the one Desk conversation.
+async function drawerNoChat(browser, srv) {
   const { ctx, page, pageErrors } = await newPage(browser, srv, { width: 1440, height: 950 });
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-1', panel: 'suggestions' }));
   const drawer = page.locator('[data-campaign-drawer]');
-  const chat = drawer.locator('[data-camp-chat]');
-  await chat.waitFor();
-  check(await drawer.locator('[data-split-sep]').count() === 0, 'campaign chat is inline', 'campaign still has a splitter');
-  await chat.locator('[data-chat-pop]').click();
-  await settle(page, () => document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
-  check((await chat.boundingBox()).width > 500, 'inline campaign chat still pops out', 'pop-out too narrow');
-  await page.keyboard.press('Escape');
-  await settle(page, () => !document.querySelector('[data-camp-chat]').classList.contains('is-popped'));
+  await drawer.waitFor();
+  check(await drawer.locator('[data-split-sep]').count() === 0, 'the campaign drawer has no splitter', 'campaign still has a splitter');
+  check(await drawer.locator('[data-camp-chat], [data-chat-pop]').count() === 0, 'the campaign drawer has no chat of its own', 'campaign still has its chat');
   check(realErrors(pageErrors).length === 0, 'no campaign page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
   await ctx.close();
 }
@@ -281,7 +277,7 @@ const browser = await chromium.launch();
 try {
   const srv = makeServer();
   await exercise(browser, srv, STORY);
-  await drawerChat(browser, srv);
+  await drawerNoChat(browser, srv);
 } finally {
   await browser.close();
 }
