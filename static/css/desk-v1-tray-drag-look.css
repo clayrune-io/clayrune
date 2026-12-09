@@ -1,0 +1,102 @@
+/* Unscheduled tray cards read as draggable, and the drag shows a block.
+   JS: static/js/desk-v1-tray-drag-look.js. */
+
+/* At rest: a grip, a grab cursor, and no text selection. Buttons inside keep
+   their own cursor (they set one, or the browser's button default applies). */
+.dc-tray .dc-tray-card {
+  position: relative;
+  padding-inline-start: 1.25em;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.dc-tray .dc-tray-card::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: .3em;
+  width: .5em;
+  margin-block: auto;
+  height: 1.4em;
+  background: radial-gradient(circle, var(--text-faint, #8b8378) 1.1px, transparent 1.6px) 0 0 / .5em .46em repeat-y;
+  opacity: .8;
+  pointer-events: none;
+}
+.dc-tray .dc-tray-card:hover { border-color: var(--accent); }
+.dc-tray .dc-tray-card:active { cursor: grabbing; }
+.dc-tray .dc-tray-card :is(button, select, input, a) { cursor: pointer; }
+.dc-tray .dc-tray-card .dc-tray-edit { user-select: none; -webkit-user-select: none; }
+
+/* The card the person picked up stays in the tray, dimmed, with a dashed edge. */
+.dc-tray .dc-tray-card.desk-v1-cal-unscheduled-dragging { opacity: .45; border-style: dashed; }
+
+/* While dragging: no selection anywhere, grabbing cursor everywhere. */
+body.desk-v1-tray-dragging, body.desk-v1-tray-dragging * {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing !important;
+}
+
+/* The block under the pointer: a calendar chip's size and look. */
+.desk-v1-tray-drag-ghost {
+  --dtd-campaign: var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: .35em;
+  box-sizing: border-box;
+  width: 12em;
+  max-width: 62vw;
+  padding: .44em;
+  border: 1px solid var(--border2);
+  border-inline-start: .27em solid var(--dtd-campaign);
+  border-radius: .5em;
+  background: var(--surface);
+  color: var(--text);
+  opacity: 1;
+  box-shadow: 0 .7em 1.6em rgba(0, 0, 0, .32), 0 0 0 2px var(--accent);
+  /* Hold it by its top-left corner, so the day under the pointer stays visible. */
+  transform: translate(-1.4em, -1.1em) rotate(var(--pd-rotate, -2deg));
+  line-height: 1.24;
+  text-align: start;
+}
+.desk-v1-tray-drag-ghost .dtd-type {
+  display: inline-block;
+  padding: .06em .4em;
+  border: 1px solid var(--border2);
+  border-radius: .35em;
+  background: var(--surface2);
+  color: var(--text-dim);
+  font-size: .82em;
+}
+.desk-v1-tray-drag-ghost .dtd-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: .95em;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.desk-v1-tray-drag-ghost .dtd-thumb {
+  display: block;
+  width: 100%;
+  height: 4.2em;
+  border-radius: .32em;
+  object-fit: cover;
+}
+.desk-v1-tray-drag-ghost .dtd-where {
+  padding-top: .3em;
+  border-top: 1px solid var(--border2);
+  color: var(--text-dim);
+  font-size: .82em;
+  font-weight: 650;
+}
+.desk-v1-tray-drag-ghost[data-target="ok"] .dtd-where { color: var(--accent-soft, var(--accent)); }
+.desk-v1-tray-drag-ghost[data-target="refused"] { box-shadow: 0 .7em 1.6em rgba(0, 0, 0, .32), 0 0 0 2px var(--text-faint); }
+
+/* The day the block would land on: a solid edge, not only a tint. */
+.desk-v1-calendar-home :is(.dc-day, [data-home-day-pick]).pd-drop-hover.desk-v1-cal-target-ok {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
