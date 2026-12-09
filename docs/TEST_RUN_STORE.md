@@ -79,8 +79,8 @@ reads and write validation continue to read/replay canonical events.
 The cache holds at most 4096 entries and 32 MiB of recursively measured snapshot
 objects (entry/path metadata is separately entry-bounded). Oversized snapshots
 are returned after validation but not cached. Events are never cached; entries
-and returns are defensive copies. Every request still enumerates/stat-checks
-files and rebuilds owner/privacy projections. As with any metadata cache,
+and returns are defensive copies. Full history reads enumerate and stat-check
+the record files. As with any metadata cache,
 external edits preserving both nanosecond mtime and size cannot be detected;
 normal store writes invalidate explicitly. This is neither a route cache nor
 a project-record cache, and adds no on-disk index or retention policy.
@@ -96,7 +96,7 @@ process-local `TerminalIndex`. Each validated terminal path retains only its
 `(mtime_ns, size)`, with no snapshot/event copy and no LRU/byte cap. Unchanged
 terminal files cost enumeration/stat, with no validation, snapshot copying or
 projection. Active files use the snapshot LRU and can evict history snapshots;
-Floor does not admit terminal snapshots into that cache. Changed terminal
+the full active scan does not admit terminal snapshots into that cache. Changed terminal
 fingerprints invalidate markers and require canonical validation again.
 Creates/appends invalidate both structures before persistence, even if a
 fingerprint is reused. A small module-level guard protects both indexes.
@@ -106,14 +106,28 @@ lifetime (one absolute path and two integers per path); this is an intentional
 metadata budget independent of the bounded snapshot heap. Missing paths are forgotten on direct read;
 paths absent from subsequent enumerations may retain a small marker until
 restart. The in-memory caches are rebuilt after restart, but a terminal file
-validated once is trusted across restarts by `mc/test_run_ledger.py`: a
-`_validated.jsonl` per project folder records `(path, mtime_ns, size)` of each
-validated terminal file, so the first Floor read after boot stats the files
-instead of replaying them. It is a cache only: missing, truncated or stale, it
-costs a re-validation and nothing else. Warm Floor validation/copying
-and projection scale with active/changed files, but enumeration and stat still
-scale with all files. If active snapshots themselves exceed the LRU bounds,
-active validation may recur; terminal history still requires no replay.
+validated once is trusted across restarts by `mc/test_run_ledger.py`. The
+`_validated.jsonl` in each project folder lets canonical reads skip replay for
+unchanged terminal records. A missing, truncated or stale entry triggers
+revalidation.
+
+### Floor and background-job reads
+
+`mc/test_run_runtime_index.py` tracks active run IDs, launcher parents by job
+ID, and children by parent ID. The orphan sweep primes it from canonical
+records in its startup thread. A project's first reader loads it if it has
+yet to be initialized. Enrollment, terminal compaction and retention update
+membership under the same per-run lock as the disk change. The index is
+process-local and stores identifiers and links. Ordinary history reads still
+check disk directly. Restart the server after restoring or editing historical
+records outside the store to rebuild runtime membership.
+
+Once the index is loaded, Floor reads every active run regardless of age,
+plus the siblings and children of its active launcher flows. Coverage looks
+up only the jobs in the current view. Unreadable records found while loading
+are retried individually. If Floor cannot complete a read, it marks the last
+successful values unavailable and recomputes owner visibility from current
+sessions.
 
 ## Events and reduction
 

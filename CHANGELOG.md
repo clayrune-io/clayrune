@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - Keep test history off the Floor polling path (MC-1225)
+
+- Floor reads active test runs of any age and the records for their launcher flows. The background job view checks only the jobs it displays. Both use an in-memory index built once per project.
+- A failed Floor read marks the previous progress unavailable and reapplies current owner privacy. The index takes effect after restarting Clayrune.
+
 ## [2026-12-08] - Turn Autopilot on from the campaign
 
 - Each campaign has an **Autopilot** block, off until you turn it on. Preview shows what would go out and what would wait for you, then **Activate**, **Confirm** and your passcode.

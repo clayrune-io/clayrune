@@ -19,7 +19,7 @@ import json
 import math
 import re
 import uuid
-from collections.abc import Generator
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any, Iterable
@@ -29,6 +29,7 @@ from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.test_run_ledger import ValidatedLedger
 from mc.test_run_listing import ListEntry, ListIndex
 from mc.test_run_open import OpenRegistry, OpenRun, RunLocks
+from mc.test_run_runtime_index import RuntimeRunIndex, RuntimeRunIndexes
 from mc.test_run_snapshots import Fingerprint, SnapshotCache
 from mc.test_run_terminal import TerminalIndex
 
@@ -48,6 +49,7 @@ _LEDGER = ValidatedLedger()
 _SNAPSHOTS = SnapshotCache()
 _TERMINAL = TerminalIndex()
 _LIST = ListIndex()
+_RUNTIME = RuntimeRunIndexes()
 _PROCESS_PRODUCER = '_store_process'
 
 
@@ -588,6 +590,7 @@ class TestRunStore:
                 # The run ended: fold the tail into the record, so a finished
                 # run is one self-contained file, as it always was.
                 tail_log.compact(path, run.snapshot)
+                _RUNTIME.for_folder(path.parent).observe(run.snapshot, active=False)
                 _OPEN.discard(path)
                 version = self._peek(path)
                 if version is not None:
@@ -697,6 +700,7 @@ class TestRunStore:
             _OPEN.discard(path)
             write_json_atomic(path, {'schema': SCHEMA, 'enrollment': enrollment,
                                     'events': [], 'snapshot': snapshot}, allow_nan=False)
+            _RUNTIME.for_folder(path.parent).observe(snapshot, active=True)
             # The first batch finds its reducer waiting; nothing is replayed.
             _OPEN.put(path, OpenRun(enrollment, reducer, snapshot,
                                     self._peek(path) or (0, -1)))
@@ -786,6 +790,7 @@ class TestRunStore:
                 except FileNotFoundError:
                     pass
             self._forget(path)
+            _RUNTIME.for_folder(path.parent).discard(path.stem)
             _OPEN.discard(path)
             _LEDGER.forget(path)
             return freed
@@ -817,6 +822,72 @@ class TestRunStore:
             version = self._peek(path)
             if version is not None:
                 yield path.stem, version
+
+    def _runtime_snapshot(self, project_id: str, path: Path,
+                          index: RuntimeRunIndex, *, bootstrap: bool = False) -> dict[str, Any] | None:
+        with _LOCKS.hold(path):
+            try:
+                snapshot = self._snapshot(project_id, path.stem, evict=not bootstrap,
+                                          cache_terminal=not bootstrap)
+            except KeyError:
+                index.discard(path.stem)
+                return None
+            except StoreError:
+                if not bootstrap:
+                    raise
+                index.retry(path.stem)
+                return None
+            index.observe(snapshot, active=snapshot['state'] not in TERMINAL_STATES)
+            return snapshot
+
+    def _runtime_index(self, project_id: str) -> tuple[Path, RuntimeRunIndex]:
+        folder = self._path(project_id, '0' * 32).parent
+        index = _RUNTIME.for_folder(folder)
+
+        def scan() -> None:
+            try:
+                for path in folder.iterdir():
+                    if path.suffix == '.json':
+                        self._runtime_snapshot(project_id, path, index, bootstrap=True)
+            except FileNotFoundError:
+                return  # the project has never enrolled a run
+            finally:
+                _LEDGER.flush()
+
+        index.load(scan)
+        return folder, index
+
+    def runtime_active_snapshots(self, project_id: str) -> list[dict[str, Any]]:
+        """Current Floor runs, including runs that predate this server."""
+        folder, index = self._runtime_index(project_id)
+        try:
+            snapshots = [snapshot for run_id in index.active_ids()
+                         if (snapshot := self._runtime_snapshot(
+                             project_id, folder / (run_id + '.json'), index)) is not None
+                         and snapshot['state'] not in TERMINAL_STATES]
+        finally:
+            _LEDGER.flush()
+        return sorted(snapshots, key=lambda s: (s['created_at'], s['run_id']), reverse=True)
+
+    def runtime_flow_snapshots(self, project_id: str,
+                               active: Collection[dict[str, Any]]) -> list[dict[str, Any]]:
+        folder, index = self._runtime_index(project_id)
+        snapshots = {snapshot['run_id']: snapshot for snapshot in active}
+        try:
+            return [snapshot for run_id in index.flow_ids(active)
+                    if (snapshot := snapshots.get(run_id) or self._runtime_snapshot(
+                        project_id, folder / (run_id + '.json'), index)) is not None]
+        finally:
+            _LEDGER.flush()
+
+    def runtime_covered_jobs(self, project_id: str, job_ids: Collection[str]) -> set[str]:
+        folder, index = self._runtime_index(project_id)
+        try:
+            for run_id in index.unreadable_ids():
+                self._runtime_snapshot(project_id, folder / (run_id + '.json'), index)
+        finally:
+            _LEDGER.flush()
+        return index.covered_jobs(job_ids)
 
     def list_runs(self, project_id: str, *, owner_session_id: str | None = None,
                   limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
@@ -874,7 +945,7 @@ class TestRunStore:
             _LEDGER.flush()
 
     def active_snapshots(self, project_id: str) -> list[dict[str, Any]]:
-        """Floor-only view: unchanged terminal files require only a stat.
+        """Full active scan: unchanged terminal files require only a stat.
 
         Fingerprint markers have no LRU cap and retain no snapshot copies.
         Validation, copying and projection scale with active/changed files;

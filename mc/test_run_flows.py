@@ -17,9 +17,9 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from mc import agent_jobs
+from mc.test_run_runtime_index import PARENT_RUNNER
 from mc.test_run_store import TERMINAL_STATES, TestRunStore
 
-PARENT_RUNNER = 'launcher'
 FAILED_STATES = frozenset({'failed', 'error', 'timeout', 'cancelled'})
 MAX_FLOWS = 50               # plus every active one
 MAX_TEST_NAMES = 5           # failing test ids listed under one failed unit
@@ -191,6 +191,12 @@ def _recorded_name(store: TestRunStore, project_id: str, run: Mapping[str, Any])
     return name
 
 
+def _with_unit_name(store: TestRunStore, project_id: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+    if snapshot.get('parent_run_id') and snapshot.get('runner') == 'node-script':
+        return {**snapshot, 'unit_name': _recorded_name(store, project_id, snapshot)}
+    return snapshot
+
+
 def _snapshots(store: TestRunStore, project_id: str) -> list[dict[str, Any]]:
     """Every run of the project. An unchanged file costs one stat."""
     key = (str(store.root), project_id)
@@ -203,9 +209,7 @@ def _snapshots(store: TestRunStore, project_id: str) -> list[dict[str, Any]]:
             after[run_id] = held
             continue
         try:
-            snapshot = store.get(project_id, run_id)
-            if snapshot.get('parent_run_id') and snapshot.get('runner') == 'node-script':
-                snapshot['unit_name'] = _recorded_name(store, project_id, snapshot)
+            snapshot = _with_unit_name(store, project_id, store.get(project_id, run_id))
         except KeyError:
             continue  # expired between the listing and the read
         after[run_id] = (version, snapshot)
@@ -216,11 +220,17 @@ def _snapshots(store: TestRunStore, project_id: str) -> list[dict[str, Any]]:
     return [snapshot for _, snapshot in after.values()]
 
 
-def job_ids(store: TestRunStore, project_id: str) -> set[str]:
-    """Jobs that a launcher flow of this project stands for (mc/job_view.py)."""
-    return {r['job_id'] for r in _snapshots(store, project_id)
-            if r.get('job_id') and r.get('runner') == PARENT_RUNNER
-            and r.get('parent_run_id') is None}
+def _build_live(runs: list[dict[str, Any]], now: float) -> list[dict[str, Any]]:
+    jobs = {r['job_id'] for r in runs if r.get('job_id') and r.get('runner') == PARENT_RUNNER}
+    return build(runs, now=now, live_jobs={j for j in jobs if agent_jobs.is_running(j)})
+
+
+def read_floor(store: TestRunStore, project_id: str,
+               active: Collection[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Roll up only the flows of the launcher roots already read by Floor."""
+    runs = [_with_unit_name(store, project_id, snapshot)
+            for snapshot in store.runtime_flow_snapshots(project_id, active)]
+    return _build_live(runs, time.time())
 
 
 def read(store: TestRunStore, project_id: str, *, owner_session_id: str | None = None,
@@ -228,7 +238,5 @@ def read(store: TestRunStore, project_id: str, *, owner_session_id: str | None =
     """Flows for one project: every active one and the newest finished ones."""
     runs = [r for r in _snapshots(store, project_id)
             if owner_session_id is None or r['owner_session_id'] == owner_session_id]
-    jobs = {r['job_id'] for r in runs if r.get('job_id') and r.get('runner') == PARENT_RUNNER}
-    flows = build(runs, now=time.time() if now is None else now,
-                  live_jobs={j for j in jobs if agent_jobs.is_running(j)})
+    flows = _build_live(runs, time.time() if now is None else now)
     return [f for i, f in enumerate(flows) if i < MAX_FLOWS or f['active']]

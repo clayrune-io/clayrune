@@ -9,8 +9,9 @@ import pytest
 from flask import Flask
 
 import mc.agent_jobs as aj
-from mc import job_view, state, test_run_flows
+from mc import job_view, state
 from mc.blueprints import floor_routes, job_view_routes, project_routes, test_run_routes
+from mc.test_run_store import TestRunStore
 
 SID = 'job-session'
 PID = 'p-job'
@@ -129,25 +130,25 @@ def test_ended_session_with_a_running_job_still_shows(session):
     assert job_view.recently_active(SID)
 
 
-def test_job_with_a_test_flow_gets_no_job_row(session, monkeypatch):
+def test_job_with_a_test_flow_gets_no_job_row(session, monkeypatch, tmp_path):
     aj._jobs['tests'] = _record('tests')
     aj._jobs['build'] = _record('build')
     monkeypatch.setitem(state.CONFIG, job_view.TEST_RUN_FLAG, True)
-    monkeypatch.setattr(test_run_routes, '_storage', lambda: object())
-    monkeypatch.setattr(test_run_flows, 'job_ids', lambda _store, _pid: {'tests'})
+    store = TestRunStore(tmp_path)
+    monkeypatch.setattr(test_run_routes, '_storage', lambda: store)
+    store.create(PID, observed_at=1, job_id='tests', runner='launcher')
     view = job_view.view(state.agent_sessions)
     assert [r['job_id'] for r in view['jobs']] == ['build']
     assert [r['job_id'] for r in view['covered']] == ['tests']
 
 
-def test_job_ids_are_the_launcher_parents_only(monkeypatch):
-    records = [
-        {'job_id': 'a', 'runner': test_run_flows.PARENT_RUNNER, 'parent_run_id': None},
-        {'job_id': 'b', 'runner': 'pytest', 'parent_run_id': None},
-        {'job_id': None, 'runner': test_run_flows.PARENT_RUNNER, 'parent_run_id': None},
-    ]
-    monkeypatch.setattr(test_run_flows, '_snapshots', lambda _s, _p: records)
-    assert test_run_flows.job_ids(object(), PID) == {'a'}
+def test_job_ids_are_the_launcher_parents_only(tmp_path):
+    store = TestRunStore(tmp_path)
+    parent = store.create(PID, observed_at=1, job_id='a', runner='launcher')
+    store.create(PID, observed_at=2, job_id='b', runner='pytest')
+    store.create(PID, observed_at=3, job_id='c', runner='launcher', parent_run_id=parent['run_id'])
+    assert store.runtime_covered_jobs(PID, {'a', 'b', 'c'}) == {'a'}
+    assert store.runtime_covered_jobs(PID, {'b'}) == set()
 
 
 def test_incognito_work_is_not_listed(session):

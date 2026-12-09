@@ -101,7 +101,7 @@ def startup_sweep(store: TestRunStore, projects: Iterable[Mapping[str, Any]],
         try:
             now = _now()
             _due(store, pid, now)
-            total += len(sweep_snapshots(store, pid, store.active_snapshots(pid), sessions, now))
+            total += len(sweep_snapshots(store, pid, store.runtime_active_snapshots(pid), sessions, now))
         except Exception as exc:
             _log(f'[test-run-sweep] startup sweep failed ({pid}): {exc}', flush=True)
     return total
