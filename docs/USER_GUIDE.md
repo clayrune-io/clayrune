@@ -2092,7 +2092,9 @@ New campaigns have no budget until you set one in the campaign brief. Once a
 budget is set, only you can remove it or raise the amount.
 
 Campaign Autopilot is optional and starts off, including on previously approved
-campaigns. Off means every post waits for your approval. On means posts inside
+campaigns. The first start after the update saves a dated copy of your Desk
+store next to it and carries every campaign over with Autopilot off, changing
+no post and no approval. Off means every post waits for your approval. On means posts inside
 the limits you set go out at their time without asking.
 
 To turn it on, open the campaign's **Autopilot** block. Tick the accounts, set

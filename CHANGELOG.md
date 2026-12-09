@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - Existing campaigns carry over with Autopilot off
+
+- The first time Clayrune starts on a Desk store from before Autopilot, it saves a dated copy of the store (`data/desk.json.pre-autopilot-<time>`, beside `desk.json`) and notes in the store that its campaigns carried over. Autopilot stays off on all of them, including ones you approved before, because under the old rules each post still needed its own approval.
+- No campaign, post, date, account, text or approval changes. A paused campaign stays paused and keeps holding its posts. Starting Clayrune again does nothing more.
+- Server only: `mc/desk_autopilot_carry_over.py`, called from start-up.
+
 ## [2026-12-08] - Turn Autopilot on from the campaign
 
 - Each campaign has an **Autopilot** block, off until you turn it on. Preview shows what would go out and what would wait for you, then **Activate**, **Confirm** and your passcode.
