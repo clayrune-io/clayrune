@@ -144,12 +144,8 @@ async function openChannels(page, id) {
 
 async function launchState(page) {
   await page.evaluate(() => window.deskV1Nav('campaign', { campaignId: 'camp-li', panel: 'launch' }));
-  await page.waitForSelector('[data-map-start-btn]', { timeout: 8000 });
-  return page.evaluate(() => ({
-    startDisabled: document.querySelector('[data-map-start-btn]').disabled,
-    need: (document.querySelector('[data-launch-need]') || {}).textContent || '',
-    missing: Array.from(document.querySelectorAll('.desk-v1-launch-row[data-missing]')).map((r) => r.textContent.replace(/\s+/g, ' ').trim()),
-  }));
+  await page.waitForSelector('[data-ap] [data-ap-account="ch-li"]', { timeout: 8000 });
+  return page.evaluate(() => document.querySelector('[data-ap-account="ch-li"]').closest('label').textContent.replace(/\s+/g, ' ').trim());
 }
 
 async function run(browser, width, height) {
@@ -171,8 +167,8 @@ async function run(browser, width, height) {
 
   // 2. Launch agrees
   const before = await launchState(page);
-  check(before.startDisabled && before.missing.some((t) => /ch-li/.test(t) && /not connected/.test(t)),
-    'Launch lists the Company Page as not connected and Start is disabled: the same answer', `launch: ${JSON.stringify(before)}`);
+  check(/not connected$/.test(before),
+    'the Autopilot block marks the Company Page as not connected: the same answer', `account tick: ${JSON.stringify(before)}`);
   await page.screenshot({ path: resolve(SHOTS, `launch_pending_${tag}.png`), fullPage: false });
 
   // 3. take the choice
@@ -192,7 +188,7 @@ async function run(browser, width, height) {
   await page.screenshot({ path: resolve(SHOTS, `channels_by_hand_${tag}.png`), fullPage: false });
 
   const now = await launchState(page);
-  check(!now.startDisabled && now.missing.length === 0, 'Launch no longer lists it and Start is enabled', `launch: ${JSON.stringify(now)}`);
+  check(/you post it by hand$/.test(now), 'the Autopilot block now says you post it by hand', `account tick: ${JSON.stringify(now)}`);
   await page.screenshot({ path: resolve(SHOTS, `launch_by_hand_${tag}.png`), fullPage: false });
 
   // 4. the way back

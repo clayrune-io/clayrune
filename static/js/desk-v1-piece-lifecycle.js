@@ -7,7 +7,7 @@
   function reopenSkipped(versions) {
     for (const version of versions || []) {
       if (version.state === 'skipped') Object.assign(version, {
-        state: 'needs_review', publishAt: null, scheduledAt: null, approved: null, slotId: null,
+        state: 'needs_review', publishAt: null, approved: null, slotId: null,
       });
     }
   }

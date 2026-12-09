@@ -109,7 +109,7 @@ const openLaunch = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate((cid) => window.deskV1GotoCampaignPanel('launch', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('[data-launch-live]'));
+  await settle(page, () => !!document.querySelector('[data-campaign-editor="launch"] [data-ap]'));
 };
 // The control is on screen and not clipped by the viewport's width.
 const fits = (page, sel) => page.evaluate((s) => { const r = document.querySelector(s).getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= window.innerWidth; }, sel);

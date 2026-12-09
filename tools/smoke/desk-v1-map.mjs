@@ -112,11 +112,16 @@ async function runDrawerNavigation(browser, width) {
       ['how', 'goal', 'where', 'limits', 'launch']);
     assert.equal(await edit('how').getAttribute('aria-expanded'), 'true');
     await edit('launch').click();
-    assert.ok(await drawer.locator('[data-map-start-btn]').isDisabled());
-    await drawer.locator('[data-missing-stop="where"]').click();
+    const block = drawer.locator('[data-ap]');
+    assert.equal(await block.locator('[data-ap-state="off"]').count(), 1, 'a new campaign reads Off');
+    assert.equal(await drawer.getByRole('button', { name: /Start campaign/ }).count(), 0, 'there is no Start step');
+    // Demo data cannot be previewed: the button is disabled and says why. Settings
+    // validation is read against the server's rules in desk-v1-autopilot.mjs.
+    assert.equal(await block.locator('[data-ap-preview]').isDisabled(), true, 'demo mode disables Preview');
+    assert.equal(await block.locator('[data-ap-demo]').count(), 1, 'demo mode says Autopilot cannot be previewed here');
+    await edit('where').click();
     await drawer.locator('[data-where-source][data-channel-id="ch-x-ron"]').click();
-    await edit('launch').click();
-    await drawer.locator('[data-missing-stop="limits"]').first().click();
+    await edit('limits').click();
     const perWeek = drawer.locator('[data-how-limit="per_week"]');
     await perWeek.fill('2');
     await perWeek.press('Tab');
@@ -128,12 +133,15 @@ async function runDrawerNavigation(browser, width) {
     await page.locator('.desk-v1-project-camp-card[data-campaign-id="' + id + '"]').click();
     assert.equal(await edit('goal').getAttribute('aria-expanded'), 'true', 'Draft resumes at the last edited section');
     await edit('launch').click();
-    await drawer.locator('[data-map-start-btn]:enabled').click();
-    await page.locator('[data-sheet-cancel]').click();
+    // The block reads what Where and Limits saved.
+    assert.equal(await block.locator('[data-ap-account="ch-x-ron"]').isChecked(), true);
+    assert.equal(await block.locator('[data-ap-field="per_week"]').inputValue(), '2');
+    assert.equal(await block.locator('[data-ap-field="post_cap"]').inputValue(), '12');
     assert.match(await drawer.locator('#desk-v1-camp-summary').textContent(), /Draft/);
-    await drawer.locator('[data-map-start-btn]:enabled').click();
-    await page.locator('[data-sheet-confirm]').click();
-    await page.waitForFunction((id) => window.DeskV1Store.state().campaigns.find((item) => item.id === id).state === 'active', id);
+    await page.evaluate((id) => {
+      window.DeskV1Store.state().campaigns.find((item) => item.id === id).state = 'active';
+      window.deskV1Render();
+    }, id);
     assert.equal(await drawer.locator('[data-setup-project]').count(), 0);
     assert.match(await drawer.locator('[data-launch-project-ro]').textContent(), /Clayrune/);
     await page.evaluate((id) => window.deskV1Nav('results', { campaignId: id }), id);
@@ -147,7 +155,7 @@ async function runDrawerNavigation(browser, width) {
     await home.locator('[data-home-restore-campaigns]').click();
     assert.ok(await home.locator('[data-home-campaign]:checked').count() > 1);
     assert.deepEqual(pageErrors, []);
-    ok(width + ' campaign sections, missing bounds, draft resume, Start and calendar/goal links');
+    ok(width + ' campaign sections, Autopilot settings, draft resume and calendar/goal links');
   } finally {
     await ctx.close();
   }

@@ -159,10 +159,14 @@ async function versionTotal(page, campaignId) {
 
 async function launchStatus(page) {
   await page.click('[data-stop="launch"]');
-  // R2-11: a Live campaign's Launch reads its Live head instead of the old
-  // status line; the Awaiting-approval branch keeps the status line.
-  await page.waitForSelector('.desk-v1-map-launch-status, [data-launch-live]', { timeout: 4000 });
-  return (await page.textContent('.desk-v1-map-launch-status, .desk-v1-launch-live-head').catch(() => '') || '').trim();
+  // The Autopilot block replaced the Launch status and Approve: widening an
+  // approved campaign leaves no approval control, only the switch's own state.
+  await page.waitForSelector('[data-ap] [data-ap-state]', { timeout: 4000 });
+  return {
+    state: await page.getAttribute('[data-ap] [data-ap-state]', 'data-ap-state'),
+    approveButtons: await page.locator('[data-approve-bounds], [data-map-start-btn]').count(),
+    widened: await page.evaluate(() => window.DeskV1LimitsDiff.raised(window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1')).length),
+  };
 }
 
 async function backToWhere(page) {
@@ -205,7 +209,7 @@ async function runRemove(browser) {
     '✕ removes the Clayrune blog column (2 left); the source card stays in SOURCES', `✕ did not remove the column: ${JSON.stringify(b.columns.map((c) => c.channelId))}`);
   check(b.sources.some((s) => s.channelId === 'ch-blog'), '✕: the account is still offered in SOURCES', '✕: the source card vanished');
   const status = await launchStatus(page);
-  check(!/Awaiting approval/.test(status), `✕ on an Active campaign is narrowing — approval kept, Launch reads "${status}"`, `✕ wrongly reopened approval: ${JSON.stringify(status)}`);
+  check(status.widened === 0 && status.approveButtons === 0, '✕ on an Active campaign is narrowing: no limit counts as raised', `✕ counted as widening: ${JSON.stringify(status)}`);
   await backToWhere(page);
   // Undo (the header's; Ron 2026-10-02 removed the popup) restores the column and every archived version.
   await page.click('#desk-v1-undo');
@@ -234,9 +238,12 @@ async function runKeyboard(browser) {
   check(focused === 'ch-x-clayrune', 'keyboard: focus stays on that source card after the add', `keyboard: focus lost (${focused})`);
 
   check(await page.locator('[data-where-version]').count() === 0, 'account selection has no post cards', 'post cards leaked into account selection');
-  check(!!await page.$('[data-where-awaiting]'), 'account expansion still awaits approval', 'widening lost approval gate');
+  // The "Awaiting approval" notice went with the Approve button: only Autopilot
+  // holds a grant now, and desk-v1-autopilot.mjs covers a raise while it is on.
+  check(!(await page.$('[data-where-awaiting]')), 'no leftover approval notice on Where', 'a removed approval notice still renders');
   const status = await launchStatus(page);
-  check(/Awaiting approval/.test(status), 'Launch refuses expanded bounds without approval', 'Launch accepted widening');
+  check(status.widened > 0 && status.state === 'off' && status.approveButtons === 0,
+    'the expanded accounts count as raised and Autopilot stays off', `expanded bounds: ${JSON.stringify(status)}`);
   reportUncaught(pageErrors, '[keyboard]');
   await ctx.close();
 }

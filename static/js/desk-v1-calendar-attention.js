@@ -50,9 +50,17 @@
     </div>`;
   }
 
+  // "Review next" does what the named row's own button does: Review for a post
+  // the review screen lists, Open for one it does not (a scheduled post a budget
+  // holds, a draft). The screen is never asked for a post it will not show.
   function bind(root) {
     const button = root.querySelector('[data-cal-review-next]');
-    if (button) button.onclick = () => openReview(button.dataset.calReviewNext);
+    if (!button) return;
+    button.onclick = () => {
+      const id = button.dataset.calReviewNext;
+      const row = root.querySelector(`[data-rq-card="${CSS.escape(id)}"] .dc-rq-actions button`);
+      if (row) row.click();
+    };
   }
 
   window.DeskV1CalendarAttention = { passed, openReview, html, bind };

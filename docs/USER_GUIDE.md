@@ -2092,9 +2092,25 @@ New campaigns have no budget until you set one in the campaign brief. Once a
 budget is set, only you can remove it or raise the amount.
 
 Campaign Autopilot is optional and starts off, including on previously approved
-campaigns. When the campaign drawer adds its Autopilot controls, you can preview
-the next 14 days before confirming which accounts may post, how often and until
-when.
+campaigns. Off means every post waits for your approval. On means posts inside
+the limits you set go out at their time without asking.
+
+To turn it on, open the campaign's **Autopilot** block. Tick the accounts, set
+**Posts a week** and **End date**, and add **Total posts** if you want a cap.
+**Preview** lists the next 14 days: what would go out, and what would wait for
+you and why. Posts already waiting stay waiting unless you tick **Also send the
+posts already waiting**. Choose **Activate**, read the limits, choose
+**Confirm** and enter your dashboard passcode. Activate and Confirm answer to a
+click or tap only, not to Enter or Space. The Desk agent cannot do any of this.
+
+While it is on, the block shows who turned it on and when, this week's count,
+the next three sends and **Turn off** (no passcode). Lowering a limit saves at
+once and names the posts that now wait for you. Raising one asks first, because
+it turns Autopilot off until you activate it again. On the calendar, a covered
+post reads **Autopilot sends this** with the day and time; you can still open,
+edit, skip or approve it yourself. A post that waits shows the reason, and
+**To review** lists it. A mark beside the campaign in the rail says Autopilot is
+on or that the campaign is paused.
 
 Requesting a revision puts the version back in **To review**. Copies and posts
 moved into a campaign need their own approval. A follow-up version on a
@@ -2272,18 +2288,16 @@ It shows a pick warning when a campaign has no resolvable agent.
 
 ### Campaign end dates and terms
 
-To extend a campaign, open **Limits**, move **Ends** later, then open
-**Approval** and choose **Approve the new bounds** with your dashboard passcode.
-The current term follows the new end date, up to 90 days from that term's start.
-Publishing stays blocked until you approve the widened bounds. A wider limit
-asks for confirmation at the edit. After saving, **Open campaign approval**
-takes you from the warning to the list of changes that need approval.
+To extend a campaign, open **Limits** and move **Ends** later. The current term
+follows the new end date, up to 90 days from that term's start. If Autopilot is
+on, the later date asks first and turns Autopilot off; activate it again when
+you are ready.
 
-If the campaign's end date is still ahead but its term has ended, **Approval →
-Renew term** opens the next term with your passcode. This action is available
-for short campaigns too and becomes enabled when the term ends. The existing
-goal deadline and approval checks still apply; if the goal deadline leaves no
-next term, update it in **Goal** before renewing. Changing the end date never
+A campaign started before Autopilot still has a term. If its end date is ahead
+but its term has ended, **Autopilot → Renew term** opens the next term with your
+passcode. Turn Autopilot off first. If limits were raised since you last
+approved them, Renew names them and approves them with it. If the goal deadline
+leaves no next term, update it in **Goal** first. Changing the end date never
 grants approval by itself. A post already **Held** still needs review and
 approval again after its cause is fixed.
 
@@ -2299,8 +2313,8 @@ previous ticks.
 Use **Brief** to edit the campaign name, brief and strategy, **Goal** to
 view or edit the target and measurement, and **Campaign accounts** to manage
 the allowed accounts and their voices. **Limits** sets frequency, spacing,
-end date, post cap and budget. **Approval** shows the current bounds and
-links to any fields that need attention. Use the state controls to pause or
+end date, post cap and budget. **Autopilot** turns sending without asking on
+and off. Use the state controls to pause or
 resume, and the campaign menu to archive or delete when available.
 
 ### Suggestions, held times and post types
@@ -2592,9 +2606,9 @@ no platform-delete action. Archiving only changes the Desk's view.
 
 In **Campaign accounts**, select a configured account from **Sources** by clicking it or
 focusing it and pressing Enter or Space. This sets the campaign's allowed
-account set, used as the default in new post composers and as the approval
-bound. Adding an account beyond an approved plan requires approval again at
-**Approval**. Removing one narrows the plan. Disconnected and read-only accounts
+account set, used as the default in new post composers and as an Autopilot
+limit. Adding an account while Autopilot is on turns Autopilot off until you
+activate it again. Removing one narrows the plan. Disconnected and read-only accounts
 can be selected for planning without connecting them or granting permission.
 
 Set individual post destinations in the **composer** and open previews from

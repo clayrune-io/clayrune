@@ -90,7 +90,7 @@
     const ch = _channel(channelId);
     if (!ch) return;
     if (camp.plan.accounts.includes(channelId)) { DeskV1Kit.toast(`${ch.label} is already on “${camp.plan.title}”.`); return; }
-    return DeskV1Store.write({
+    const add = () => DeskV1Store.write({
       label: `Added ${ch.label} to “${camp.plan.title}”`,
       apply: () => { camp.plan.accounts.push(channelId); repaint(); },
       unapply: () => { const i = camp.plan.accounts.indexOf(channelId); if (i >= 0) camp.plan.accounts.splice(i, 1); },
@@ -98,6 +98,8 @@
       request: () => _patchPlan(camp),
       undoRequest: () => _patchPlan(camp),
     });
+    const next = { ...camp, plan: { ...camp.plan, accounts: [...camp.plan.accounts, channelId] } };
+    return window.DeskV1LimitsDiff.guard(camp, next, add);
   }
 
   // Narrowing: the column goes, and so does every version that has not yet
@@ -190,18 +192,10 @@
   function _offSourceHTML(ch) { return window.DeskV1WhereTiles.offHTML(ch, _platform(ch)); }
   function _readOnlySourceHTML(ch) { return window.DeskV1WhereTiles.readOnlyHTML(ch, _platform(ch)); }
 
-  function _awaitingHTML(camp) {
-    if (camp.state === 'draft' || !camp.approval || !camp.approval.bounds || typeof window.deskV1CampaignBounds !== 'function') return '';
-    if (!DeskV1Kit.boundsWiden(camp.approval.bounds, window.deskV1CampaignBounds(camp))) return '';
-    return `<div class="desk-v1-where-notice" data-where-awaiting role="status">⚠ Awaiting approval — a change since the last approval widens what this campaign can do.
-      <button type="button" class="desk-v1-where-notice-link" data-where-to-launch>Approve it at Launch ›</button></div>`;
-  }
-
   function _paint(el, camp) {
     const cols = _columnChannels(camp);
     const src = _sources();
     el.innerHTML = `<div class="desk-v1-where" data-where data-campaign-id="${esc(camp.id)}">
-      ${_awaitingHTML(camp)}
       ${window.DeskV1WhereServices.noticeHTML()}
       <div class="desk-v1-where-board" data-where-board>
         ${cols.map((ch) => _columnHTML(camp, ch)).join('')}
@@ -257,8 +251,6 @@
       });
     });
     DeskV1Kit.bindBecauseChips(el, camp.projectId);
-    const toLaunch = el.querySelector('[data-where-to-launch]');
-    if (toLaunch) toLaunch.onclick = () => window.deskV1GotoCampaignPanel('launch', { campaignId: camp.id });
   }
 
   function deskV1RenderWhere(el, params) {

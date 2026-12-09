@@ -20,7 +20,8 @@
   function mount(open, agentFor, signal) {
     function paint() {
       document.querySelectorAll(headers).forEach((header) => {
-        if (header.querySelector(selector)) return;
+        // A sheet that marks itself data-no-ask is the person's alone to answer.
+        if (header.querySelector(selector) || header.closest('[data-no-ask]')) return;
         const controls = header.querySelector(':scope > .modal-window-controls, :scope > [data-cm-close], :scope > button:last-child');
         header.classList.add('desk-v1-ask-header');
         if (controls) controls.insertAdjacentHTML('beforebegin', html());

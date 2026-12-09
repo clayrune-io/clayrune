@@ -59,6 +59,9 @@ function makeServer() {
   const long = campaigns.find((c) => c.id === 'camp-4');
   long.goal = { ...long.goal, horizon: 'long', deadline: '2031-12-31' };
   long.term = { index: 1, starts: '2020-01-01', ends: '2020-03-01', post_cap: null };
+  // A campaign that ran a term was approved to run it; a plain Renew assumes that approval
+  // (the legacy one with none is desk-v1-autopilot-followups.mjs's scenario 13).
+  long.approval = SRV_APPROVAL(boundsOf(long), 1); long.approvals = [long.approval];
   // camp-2 (proposed) is made startable: its goal needs a target and a source.
   const prop = campaigns.find((c) => c.id === 'camp-2');
   prop.goal = { current: 0, metric: 'signups', target: 10, source: 'manual', baseline: 0, unit: 'signups', horizon: 'short', deadline: '2026-10-20' };
@@ -165,7 +168,7 @@ const openLaunch = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
   await settle(page, () => !!document.querySelector('[data-campaign-drawer]'));
   await page.evaluate((cid) => window.deskV1GotoCampaignPanel('launch', { campaignId: cid }), id);
-  await settle(page, () => !!document.querySelector('.desk-v1-launch'));
+  await settle(page, () => !!document.querySelector('[data-ap]'));
 };
 const openLimits = async (page, id) => {
   await page.evaluate((cid) => window.deskV1Nav('campaign', { campaignId: cid }), id);
@@ -176,43 +179,24 @@ const openLimits = async (page, id) => {
 // "No Undo offered" = no Undo button on any toast. (The Desk header's Undo is always on screen.)
 const noUndo = (page) => page.evaluate(() => !document.querySelector('.toast .toast-btn'));
 
-// ── 1: Start ───────────────────────────────────────────────────────────────
-async function start(browser) {
+// ── 1: no Start ────────────────────────────────────────────────────────────
+// Start and Approve are gone: a campaign that has not started shows the
+// Autopilot switch, off, and sends nothing. Activation (passcode, wrong
+// passcode, Cancel) is desk-v1-autopilot.mjs's.
+async function noStart(browser) {
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await openLaunch(page, 'camp-2');
-
-  // Refused first: rolled back, the server's own reason on screen.
-  srv.next['POST /api/desk/campaigns/camp-2/start'] = 'cannot start: no accounts';
-  await page.click('[data-map-start-btn]');
-  await page.click('[data-sheet-confirm]');
-  await enterPasscode(page, PASSCODE);
-  await settle(page, () => /was not saved: cannot start: no accounts/.test(document.body.innerText));
-  const back = await camp(page, 'camp-2');
-  (back.state === 'proposed' && !back.approval && !back.startedAt)
-    ? ok('a refused Start rolls the campaign back to proposed with no approval, and says why') : fail('after refusal: ' + JSON.stringify({ s: back.state, a: back.approval, t: back.startedAt }));
-
-  srv.log.length = 0;
-  await page.evaluate(() => window.deskV1Render());
-  await settle(page, () => !!document.querySelector('[data-map-start-btn]'));
-  await page.click('[data-map-start-btn]');
-  await page.click('[data-sheet-confirm]');
-  await enterPasscode(page, PASSCODE);
-  await settle(page, () => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-2').approval?.bounds_hash === 'srv-hash-1');
-  const patch = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-2$/)[0];
-  const post = calls(srv, 'POST', /^\/api\/desk\/campaigns\/camp-2\/start$/)[0];
-  (patch && patch.search === '?shape=v1' && patch.body.plan && patch.body.plan.accounts && !('state' in patch.body)
-    && !('approval' in patch.body) && !('approvals' in patch.body) && !('startedAt' in patch.body) && !('term' in patch.body))
-    ? ok('Start first PATCHes the bounds (plan, how, goal, map) and never state / approval / approvals / startedAt / term')
-    : fail('pre-start PATCH: ' + JSON.stringify(patch && Object.keys(patch.body)));
-  (post && post.body && post.body.policy_record && Array.isArray(post.body.policy_record.accounts) && post.body.passcode === PASSCODE)
-    ? ok('then POSTs /start with the policy record and the typed passcode') : fail('start POST: ' + JSON.stringify(post));
-  srv.log.indexOf(patch) < srv.log.indexOf(post) ? ok('the PATCH lands before the POST') : fail('POST before PATCH');
-  const c = await camp(page, 'camp-2');
-  (c.state === 'active' && c.startedAt === '2031-02-03T04:05:06Z' && c.term.starts === '2031-02-03' && c.approval.at === '2031-02-03T04:05:06Z')
-    ? ok("the campaign holds the SERVER's start time, term and approval, not the browser's clock") : fail('after start: ' + JSON.stringify({ s: c.state, t: c.term, a: c.approval }));
-  (await noUndo(page)) ? ok('a live Start offers no Undo (no inverse route)') : fail('Undo offered after Start');
+  const seen = await page.evaluate(() => ({
+    state: document.querySelector('[data-ap-state]').dataset.apState,
+    old: document.querySelectorAll('[data-map-start-btn], [data-approve-bounds]').length,
+    preview: !!document.querySelector('[data-ap-preview]'),
+  }));
+  (seen.state === 'off' && seen.old === 0 && seen.preview)
+    ? ok('a campaign that never started shows Autopilot off, with Preview and no Start or Approve') : fail('block: ' + JSON.stringify(seen));
+  const writes = srv.log.filter((r) => r.method !== 'GET' && !/\/chat(\/read)?$/.test(r.path));
+  writes.length === 0 ? ok('opening it writes nothing') : fail('writes on open: ' + JSON.stringify(writes));
   const real = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   real.length ? real.forEach((e) => fail('page error: ' + e)) : ok('no uncaught page errors');
   await ctx.close();
@@ -221,35 +205,37 @@ async function start(browser) {
 // ── 2: pause / resume ──────────────────────────────────────────────────────
 async function pauseResume(browser) {
   const srv = makeServer();
+  srv.campaigns.find((c) => c.id === 'camp-1').startedAt = '2026-09-01T00:00:00Z';
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await openLaunch(page, 'camp-1');
 
-  await page.click('[data-launch-pause]');
-  await settle(page, () => !!document.querySelector('[data-launch-resume]'));
+  await page.click('[data-pause-btn]');
+  await settle(page, () => !!document.querySelector('[data-resume-btn]'));
   const p = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/);
   (p.length === 1 && JSON.stringify(p[0].body) === '{"state":"paused"}' && p[0].search === '?shape=v1')
     ? ok('Pause is one PATCH {state:"paused"}') : fail('pause calls: ' + JSON.stringify(p));
 
   srv.next['PATCH /api/desk/campaigns/camp-1'] = 'no human approval on file';
-  await page.click('[data-launch-resume]');
+  await page.click('[data-resume-btn]');
   await page.click('[data-confirm-accept]');
   await settle(page, () => /was not saved: no human approval on file/.test(document.body.innerText));
   const still = await camp(page, 'camp-1');
   still.state === 'paused' ? ok("a refused Resume rolls back to paused and shows the server's reason") : fail('state after refused resume: ' + still.state);
 
   await page.evaluate(() => window.deskV1Render());
-  await settle(page, () => !!document.querySelector('[data-launch-resume]'));
-  await page.click('[data-launch-resume]');
+  await settle(page, () => !!document.querySelector('[data-resume-btn]'));
+  await page.click('[data-resume-btn]');
   await page.click('[data-confirm-accept]');
-  await settle(page, () => !!document.querySelector('[data-launch-pause]'));
+  await settle(page, () => !!document.querySelector('[data-pause-btn]'));
   const r = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/).pop();
   JSON.stringify(r.body) === '{"state":"active"}' ? ok('Resume is one PATCH {state:"active"}') : fail('resume body: ' + JSON.stringify(r.body));
   await ctx.close();
 }
 
-// ── 3 + 4: Brief edit, awaiting approval, Approve ──────────────────────────
-async function briefAndApprove(browser) {
+// ── 3: Limits edits ───────────────────────────────────────────────────────
+// With Autopilot off a raise holds no grant, so it saves like any edit.
+async function limitEdits(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
@@ -264,33 +250,14 @@ async function briefAndApprove(browser) {
   const rolled = (await camp(page, 'camp-1')).plan.cadence.per_week;
   rolled === before ? ok('a refused Brief save puts the old value back and says why') : fail(`per_week after refusal: ${rolled} (was ${before})`);
 
-  // A widening edit on a started campaign asks first, then saves plan + how.
   srv.log.length = 0;
   await page.fill('[data-how-limit="per_week"]', String(before + 4));
   await page.press('[data-how-limit="per_week"]', 'Tab');
-  await settle(page, () => /widens what/.test(document.body.innerText));
-  await page.click('[data-confirm-accept]');
   await page.waitForTimeout(300);
   const patch = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/)[0];
   (patch && patch.body.plan && patch.body.plan.cadence.per_week === before + 4 && 'how' in patch.body && !('approval' in patch.body))
-    ? ok('a confirmed widening PATCHes plan + how (and no approval)') : fail('widening PATCH: ' + JSON.stringify(patch && patch.body && Object.keys(patch.body)));
-
-  // Launch now shows Awaiting approval with an Approve button.
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('launch', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  ok('Launch shows "Awaiting approval" with an Approve button after the widening');
-  srv.log.length = 0;
-  await page.click('[data-approve-bounds]');
-  await enterPasscode(page, PASSCODE);
-  await settle(page, () => (window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').approval || {}).at === '2031-02-03T04:05:06Z');
-  const post = calls(srv, 'POST', /^\/api\/desk\/campaigns\/camp-1\/approve$/)[0];
-  const pre = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/)[0];
-  (post && pre && srv.log.indexOf(pre) < srv.log.indexOf(post) && pre.body.plan.cadence.per_week === before + 4 && !('term' in pre.body))
-    ? ok('Approve saves the bounds, then POSTs /approve') : fail('approve calls: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
-  const c = await camp(page, 'camp-1');
-  (c.approval.at === '2031-02-03T04:05:06Z' && c.approval.bounds.cadence.per_week === before + 4)
-    ? ok("the campaign holds the server's new approval") : fail('approval after approve: ' + JSON.stringify(c.approval));
-  (await noUndo(page)) ? ok('Approve offers no Undo') : fail('Undo offered after Approve');
+    ? ok('a raise with Autopilot off PATCHes plan + how at once (and no approval)') : fail('raise PATCH: ' + JSON.stringify(patch && patch.body && Object.keys(patch.body)));
+  calls(srv, 'POST', /\/(approve|start)$/).length === 0 ? ok('nothing is approved or started by an edit') : fail('an edit called approve or start');
   await ctx.close();
 }
 
@@ -335,59 +302,48 @@ async function shortTermRecovery(browser) {
   srv.log.length = 0;
   await page.fill('[data-how-limit="end_date"]', '2026-11-28');
   await page.press('[data-how-limit="end_date"]', 'Tab');
-  await settle(page, () => /widens what/.test(document.body.innerText));
-  await page.click('[data-confirm-accept]');
-  await settle(page, () => document.querySelector('[data-how-limit="end_date"]')?.value === '2026-11-28');
-  await page.evaluate(() => window.deskV1GotoCampaignPanel('launch', { campaignId: 'camp-1' }));
-  await settle(page, () => !!document.querySelector('[data-approve-bounds]'));
-  await page.click('[data-approve-bounds]');
-  await enterPasscode(page, PASSCODE);
-  await settle(page, () => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').approval?.at === '2031-02-03T04:05:06Z');
+  await settle(page, () => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-1').term?.ends === '2026-11-28');
   const saves = calls(srv, 'PATCH', /^\/api\/desk\/campaigns\/camp-1$/);
-  (saves.length === 2 && saves.every((r) => r.body.plan.end.date === '2026-11-28' && !('term' in r.body)))
-    ? ok('Brief end-date edit and pre-approval save both omit the stale term') : fail('end-date saves: ' + JSON.stringify(saves));
-  const c = await camp(page, 'camp-1');
-  (c.term.ends === '2026-11-28' && c.approval.bounds.term.ends === '2026-11-28')
-    ? ok('approval adopts the authoritative server term, preserving the extended end') : fail('extended term: ' + JSON.stringify(c.term));
+  (saves.length === 1 && saves[0].body.plan.end.date === '2026-11-28' && !('term' in saves[0].body))
+    ? ok('Brief end-date edit omits the stale term and adopts the server one') : fail('end-date saves: ' + JSON.stringify(saves));
   await ctx.close();
 }
 
-// ── 7: human proof (MC-995) ────────────────────────────────────────────────
+// ── 7: human proof (MC-995) on Renew ──────────────────────────────────────
 async function humanProof(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
-  await openLaunch(page, 'camp-2');
-  const serverState = () => srv.campaigns.find((c) => c.id === 'camp-2').state;
+  await openLaunch(page, 'camp-4');
+  const serverTerm = () => srv.campaigns.find((c) => c.id === 'camp-4').term.index;
+  const first = serverTerm();
 
   // A wrong passcode: the modal stays open with the server's error, the server
   // changed nothing, and a retry with the right one then goes through.
-  await page.click('[data-map-start-btn]');
-  await page.click('[data-sheet-confirm]');
+  await page.click('[data-renew-term]');
   await enterPasscode(page, 'not-the-passcode');
   await settle(page, () => /Wrong dashboard passcode/.test(document.body.innerText));
   ok('a wrong passcode shows "Wrong dashboard passcode." in the modal');
-  (serverState() === 'proposed' && srv.refusedProof.length === 1 && srv.refusedProof[0].body.passcode === 'not-the-passcode')
-    ? ok('the wrong-passcode POST was refused and the server campaign is unchanged') : fail('after wrong passcode: ' + JSON.stringify({ s: serverState(), r: srv.refusedProof.length }));
+  (serverTerm() === first && srv.refusedProof.length === 1 && srv.refusedProof[0].body.passcode === 'not-the-passcode')
+    ? ok('the wrong-passcode POST was refused and the server campaign is unchanged') : fail('after wrong passcode: ' + JSON.stringify({ t: serverTerm(), r: srv.refusedProof.length }));
   (await page.$('[id^="hp-passcode-"]')) ? ok('the modal is still open for a retry') : fail('modal closed after a wrong passcode');
   await enterPasscode(page, PASSCODE);
-  await settle(page, () => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-2').approval?.bounds_hash === 'srv-hash-1');
-  serverState() === 'active' ? ok('the right passcode on retry starts the campaign') : fail('server state after retry: ' + serverState());
+  await settle(page, () => window.DeskV1Store.state().campaigns.find((c) => c.id === 'camp-4').approval?.bounds_hash === 'srv-hash-2');
+  serverTerm() === first + 1 ? ok('the right passcode on retry renews the term') : fail('server term after retry: ' + serverTerm());
   await ctx.close();
 
-  // Cancel: the optimistic Start is rolled back and the server never sees an accepted POST.
+  // Cancel: the optimistic Renew is rolled back and the server never sees an accepted POST.
   const srv2 = makeServer();
   const second = await newPage(browser, { live: true, srv: srv2 });
   await settle(second.page, () => window.DeskV1Store.state().campaigns.length > 0);
-  await openLaunch(second.page, 'camp-2');
-  await second.page.click('[data-map-start-btn]');
-  await second.page.click('[data-sheet-confirm]');
+  await openLaunch(second.page, 'camp-4');
+  await second.page.click('[data-renew-term]');
   await second.page.waitForSelector('[id^="hp-passcode-"]', { timeout: 8000 });
   await second.page.click('.modal-window[data-modal-id^="__human-proof-"] .btn-secondary');
   await settle(second.page, () => /nothing was changed/.test(document.body.innerText));
-  const back = await camp(second.page, 'camp-2');
-  (back.state === 'proposed' && !back.approval && calls(srv2, 'POST', /\/start$/).length === 0 && srv2.refusedProof.length === 0)
-    ? ok('Cancel rolls the Start back, says nothing was changed, and sends no POST') : fail('after cancel: ' + JSON.stringify({ s: back.state, a: back.approval, p: srv2.refusedProof.length }));
+  const back = await camp(second.page, 'camp-4');
+  (back.term.index === first && calls(srv2, 'POST', /\/renew$/).length === 0 && srv2.refusedProof.length === 0)
+    ? ok('Cancel rolls the Renew back, says nothing was changed, and sends no POST') : fail('after cancel: ' + JSON.stringify({ t: back.term, p: srv2.refusedProof.length }));
   await second.ctx.close();
 }
 
@@ -396,31 +352,36 @@ async function demoCallsNothing(browser) {
   const srv = makeServer();
   const { ctx, page } = await newPage(browser, { live: false, srv });
   await settle(page, () => window.DeskV1Store.demo());
-  await page.evaluate(() => { Object.assign(window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-2').goal, { metric: 'signups', target: 10, source: 'manual' }); });
-  await openLaunch(page, 'camp-2');
-  await page.click('[data-map-start-btn]');
-  await page.click('[data-sheet-confirm]');
-  await settle(page, () => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-2').state === 'active');
-  await page.click('[data-launch-pause]');
-  await settle(page, () => !!document.querySelector('[data-launch-resume]'));
-  await page.click('[data-launch-resume]');
+  // Renew opens only once a term has ended: give the demo campaign such a term.
+  await page.evaluate(() => {
+    const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-4');
+    c.goal = { ...c.goal, horizon: 'long', deadline: '2031-12-31' };
+    c.term = { index: 1, starts: '2020-01-01', ends: '2020-03-01', post_cap: null };
+    // A campaign that ran a term was approved to run it; a plain Renew assumes that.
+    c.approval = { bounds: structuredClone(window.deskV1CampaignBounds(c)), bounds_hash: 'demo', at: '2020-01-01T00:00:00Z', term: 1 };
+    c.approvals = [c.approval];
+  });
+  await openLaunch(page, 'camp-4');
+  await page.click('[data-renew-term]');
+  await settle(page, () => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-4').term.index === 2);
+  await openLaunch(page, 'camp-1');
+  await page.click('[data-pause-btn]');
+  await settle(page, () => !!document.querySelector('[data-resume-btn]'));
+  await page.click('[data-resume-btn]');
   await page.click('[data-confirm-accept]');
-  await settle(page, () => !!document.querySelector('[data-launch-pause]'));
   await openLimits(page, 'camp-1');
   await page.fill('[data-how-limit="per_week"]', '1');
   await page.press('[data-how-limit="per_week"]', 'Tab');
   await page.waitForTimeout(300);
-  srv.log.length === 0 ? ok('flag OFF: Start, Pause, Resume and a Brief edit made 0 /api/desk/* requests') : fail('demo mode called the server: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
-  const c2 = await page.evaluate(() => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-2'));
-  (c2.state === 'active' && c2.approval && c2.approval.bounds) ? ok('demo Start still opens a term and records an approval locally') : fail('demo start: ' + JSON.stringify({ s: c2.state, a: c2.approval }));
+  srv.log.length === 0 ? ok('flag OFF: Renew, Pause, Resume and a Brief edit made 0 /api/desk/* requests') : fail('demo mode called the server: ' + JSON.stringify(srv.log.map((r) => r.method + ' ' + r.path)));
   await ctx.close();
 }
 
 const browser = await chromium.launch();
 try {
-  console.log('live ON: start'); await start(browser);
+  console.log('live ON: no Start'); await noStart(browser);
   console.log('live ON: pause / resume'); await pauseResume(browser);
-  console.log('live ON: brief edit + approve'); await briefAndApprove(browser);
+  console.log('live ON: limit edits'); await limitEdits(browser);
   console.log('live ON: renew'); await renew(browser);
   console.log('live ON: short campaign term recovery'); await shortTermRecovery(browser);
   console.log('live ON: human proof'); await humanProof(browser);
@@ -428,4 +389,4 @@ try {
 } catch (e) { fail('harness error: ' + (e && e.stack || e)); }
 await browser.close();
 if (bad) { console.error(`\n❌ FAIL — ${bad} case(s)`); process.exit(1); }
-console.log('\n✅ PASS — S2 Start / Pause / Resume / Brief edits / Approve / Renew call the Desk routes live, take the server\'s approval, roll back refusals, and demo mode calls nothing.');
+console.log('\n✅ PASS — S2 Pause / Resume / Brief edits / Renew call the Desk routes live, no Start or Approve remains, roll back refusals, and demo mode calls nothing.');
