@@ -119,6 +119,17 @@ def _no_network(monkeypatch):
 
 @pytest.fixture
 def world(tmp_path, monkeypatch):
+    class FrozenDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return NOW.astimezone(tz) if tz is not None else NOW.astimezone().replace(tzinfo=None)
+
+    # Routes and receipts must use the same clock as the tests' scheduled times,
+    # even when the suite spends longer in collection than a test's lead time.
+    monkeypatch.setattr(_tick, '_now', lambda: NOW)
+    monkeypatch.setattr(_autopilot, 'datetime', FrozenDatetime)
+    monkeypatch.setattr(_autopilot_preview, 'datetime', FrozenDatetime)
+    monkeypatch.setattr(_publish, 'now_iso', lambda: NOW.isoformat().replace('+00:00', 'Z'))
     vault = _Vault()
     wire = _Wire()
     vault.add('x.oauth-token')
@@ -472,7 +483,7 @@ def test_passcode_refusal_blocks_the_approval(world, monkeypatch):
 def test_route_future_time_schedules_and_does_not_send(world):
     campaign(world)
     piece, vid = version(world)
-    when = (datetime.now(timezone.utc) + timedelta(hours=5)).isoformat()
+    when = (NOW + timedelta(hours=5)).isoformat()
     r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
                           json={'scheduled_at': when, 'digest': shown(piece, vid)})
     assert r.status_code == 200
