@@ -63,6 +63,9 @@ def parse(body: dict, project_id: str | None) -> Ref | None:
         raise PieceError('desk_turn is {agent_ref, turn_id}', 400)
     if not project_id:
         raise PieceError('this post has no project', 404)
+    extra = sorted(k for k, v in body.items() if k not in ('note', 'desk_turn') and v is not None)
+    if extra:   # a style, selection or claim changes the writer's brief beyond the saved note
+        raise PieceError(f'an instruction from a reply is sent as saved; not with {", ".join(extra)}', 400)
     return Ref(project_id, raw['agent_ref'], raw['turn_id'])
 
 

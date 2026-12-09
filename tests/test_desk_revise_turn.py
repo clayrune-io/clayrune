@@ -112,3 +112,16 @@ def test_an_instruction_cut_at_a_space_is_still_sent(sendable, post):  # noqa: F
                        json={'note': saved, 'desk_turn': {'agent_ref': 'global:dave', 'turn_id': turn['id']}})
     assert sent.status_code == 202, sent.get_json()
     assert len(launched) == 1
+
+
+def test_a_reply_send_with_extra_directives_is_refused_not_answered_as_a_repeat(sendable):
+    """Fenn 3, finding 7: style/selection/claim_id change the writer's brief, so a
+    reply-bound call carrying them is refused, before and after the first send."""
+    client, launched, _, ask, piece, _ = sendable
+    for extra in ({'style': 'shorter'}, {'selection': 'the second sentence'}, {'claim_id': 'c1'}):
+        assert ask(**extra).status_code == 400
+    assert launched == [] and _saved(client)['status'] == 'proposed'
+    assert ask().status_code == 202 and len(launched) == 1
+    again = ask(style='shorter', selection='another passage')
+    assert again.status_code == 400 and 'repeat' not in again.get_json()
+    assert len(launched) == 1
