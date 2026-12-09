@@ -46,7 +46,8 @@
       // The sheet closes from its own pointerdown listener, which runs before this
       // module's: draw after that press has been noted, not inside it, or the press
       // that closed the sheet loses the control it was aimed at.
-      if (detail?.isOpen()) { detail.whenClosed(() => setTimeout(look, 0)); return; }
+      // Closed any other way (its button, Escape) it draws at once, as it always did.
+      if (detail?.isOpen()) { detail.whenClosed(() => (window.event?.type === 'pointerdown' ? setTimeout(look, 0) : look())); return; }
       if (open()) setTimeout(look, LOOK); else fn();
     };
     // After this tick: every pointerdown listener, a sheet closing itself included, has run.
