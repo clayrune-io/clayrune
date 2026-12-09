@@ -7,6 +7,12 @@
   const dayOf = (iso) => new Date(`${String(iso).slice(0, 10)}T00:00:00`);
   const longDay = (iso) => (iso ? new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(dayOf(iso)) : 'no end');
   const termEnded = (camp) => !!camp.term?.ends && dayOf(camp.term.ends).getTime() <= Date.now();
+  // The server counts a term's end day as a day that still posts: it holds from the
+  // end of that day, in UTC (mc/desk_autopilot.py _end_refusal).
+  const today = () => new Date().toISOString().slice(0, 10);
+  const endDay = (camp) => String(camp.term?.ends || '').slice(0, 10);
+  const over = (camp) => !!endDay(camp) && endDay(camp) < today();
+  const lastDay = (camp) => !!endDay(camp) && endDay(camp) === today();
 
   // The next term as the old Launch page drew it: it starts where this one ends
   // and runs to the goal deadline or the longest term. Live, the server's own
@@ -26,6 +32,10 @@
   // those are named first and approved by the same confirmed action.
   function renew(camp, paint) {
     const raised = window.DeskV1LimitsDiff.raised(camp).filter((row) => row.key !== 'term_ends');
+    // A campaign approved before approvals were kept has none on file: the server
+    // will not renew it until its limits are approved, so that is done first, here,
+    // by the same passcode-protected action a raised limit uses.
+    const unapproved = !camp.approval?.bounds;
     const next = nextTerm(camp);
     if (!next) { window.DeskV1Kit.toast('The goal deadline has passed, so there is no next term to renew.'); return; }
     const go = () => {
@@ -44,17 +54,19 @@
         unapply: () => Object.assign(camp, before),
         repaint: paint,
         request: async () => {
-          if (raised.length) await window.deskV1CampaignAction(camp, 'approve', ['plan', 'how', 'goal']);
+          if (raised.length || unapproved) await window.deskV1CampaignAction(camp, 'approve', ['plan', 'how', 'goal']);
           const out = await window.deskV1CampaignAction(camp, 'renew');
           paint();
           return out;
         },
       });
     };
-    if (!raised.length) { go(); return; }
+    if (!raised.length && !unapproved) { go(); return; }
     window.DeskV1Kit.openConfirmSheet({
       title: `Renew “${camp.plan.title || 'this campaign'}”?`,
-      body: `Limits were raised since you last approved them: ${window.DeskV1LimitsDiff.text(raised)}. Renewing approves them too.`,
+      body: raised.length
+        ? `Limits were raised since you last approved them: ${window.DeskV1LimitsDiff.text(raised)}. Renewing approves them too.`
+        : 'None of this campaign’s limits have been approved yet. Renewing approves its current limits too.',
       confirmLabel: 'Renew term',
       onConfirm: go,
     });
@@ -69,9 +81,10 @@
     const due = termEnded(camp);
     const termHTML = !term ? '' : `<p class="dc-ap-note" data-launch-term>Term ${esc(term.index || 1)}: ${esc(longDay(term.starts))} to ${esc(longDay(term.ends))}</p>
       ${ended ? '' : camp.autopilot?.enabled
-    ? `<p class="dc-ap-note" data-ap-renew-note>${due ? 'This term has ended, so posts wait. ' : ''}Turn Autopilot off to renew a term.</p>`
+    ? `<p class="dc-ap-note" data-ap-renew-note>${over(camp) ? 'This term has ended, so posts wait. ' : lastDay(camp) ? 'Today is the last day of this term: posts go out through the end of today. ' : ''}Turn Autopilot off to renew a term.</p>`
     : `<div class="dc-ap-actions"><button type="button" class="btn-secondary" data-renew-term ${due ? '' : 'disabled'}>Renew term</button></div>
-        ${due ? '' : `<p class="dc-ap-note">Renew opens when this term ends, ${esc(longDay(term.ends))}.</p>`}`}`;
+        ${due ? (lastDay(camp) ? '<p class="dc-ap-note" data-ap-last-day>Today is the last day of this term: posts go out through the end of today.</p>' : '')
+    : `<p class="dc-ap-note">Renew opens when this term ends, ${esc(longDay(term.ends))}.</p>`}`}`;
     host.innerHTML = `${ended ? `<p class="dc-ap-note" data-launch-ended>${esc(window.DeskV1CampaignEnded.message(ended))}</p>
       <div class="dc-ap-actions">${window.DeskV1CampaignEnded.buttonHTML(camp.id)}</div>` : ''}${termHTML}`;
     window.DeskV1CampaignEnded.bind(host);
