@@ -273,7 +273,8 @@ ROWS = (
      'Removes a local Desk campaign. Restore retains its existing gate.',
      ''),
     ('PATCH', '/api/desk/campaigns/<campaign_id>', 'open',
-     'Edits campaign content with existing start and resume field checks.',
+     'Edits campaign content. Start and resume checks depend on state. Removing or raising a stored budget '
+     'requires a person (_persons_save and the stored-budget check in update_campaign, covered by test_desk_autopilot).',
      ''),
     ('POST', '/api/desk/campaigns/<campaign_id>/approve', 'passcode',
      '_approval_action -> _human_only (is_unattended_caller then _require_human_passcode, before the approval is applied)',

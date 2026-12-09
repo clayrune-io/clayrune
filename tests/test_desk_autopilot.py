@@ -223,6 +223,8 @@ def test_shared_post_review_holds_both_accounts(world, monkeypatch, action, appr
         status = reply.status_code
         assert status == 202
     elif action in ('send-back', 'skip'):
+        if action == 'send-back':
+            pieces.update_version('p1', 'v1', {'state': 'needs_review'})
         state = 'needs_review' if action == 'send-back' else 'skipped'
         reply = world.client.patch(url, json={'state': state}, headers=ORIGIN)
         status = reply.status_code
@@ -279,6 +281,34 @@ def test_composer_send_to_review_holds_an_already_waiting_version(world):
     assert_no_send(world, when)
 
 
+@pytest.mark.parametrize('state', ['drafting', 'planned'])
+def test_sending_a_new_account_version_to_review_keeps_the_other_approval(world, monkeypatch, state):
+    desk_accounts.create_account('x', '@second', account_id='ch-x2')
+    make_legacy('ch-x2')
+    monkeypatch.setattr(desk_account_refs, 'oauth_arg', lambda acc: None)
+    accounts = ['ch-x', 'ch-x2']
+    campaign(world, start=False, accounts=accounts)
+    desk.upsert_presence('alpha', {'desk_agent': AGENT})
+    activate(accounts=accounts)
+    when = NOW + timedelta(hours=1)
+    pair = date_version(version(world), when)
+    _approve_scheduled_version(world, pair)
+    approved = stored(*pair)['approved']
+    pieces.add_version('p1', 'ch-x2', body='Copy for the second account.', version_id='v2')
+    pieces.update_version('p1', 'v2', {'state': state, 'scheduled_at': when.isoformat()})
+
+    response = world.client.patch('/api/desk/pieces/p1/versions/v2',
+                                  json={'state': 'needs_review'}, headers=ORIGIN)
+
+    assert response.status_code == 200
+    assert stored('p1', 'v2')['state'] == 'needs_review'
+    assert queue()['v2']['code'] == 'review_required'
+    assert (stored(*pair)['state'], stored(*pair)['approved']) == ('scheduled', approved)
+    assert tick.run_once(when)['sent'] == ['v1']
+    assert stored(*pair)['state'] == 'verified_published'
+    assert world.wire.posts == [('x', 'We shipped restore points.')]
+
+
 def test_accepting_a_calendar_suggestion_cannot_rearm_reviewed_text(world):
     world.client.application.register_blueprint(desk_piece_lifecycle_routes.bp)
     configure(world)
@@ -306,6 +336,75 @@ def test_campaign_create_without_a_budget_defaults_to_none(world):
     assert response.status_code == 201
     budget = desk_spend_guard.campaign_budget(CID)
     assert (budget['source'], budget['amount']) == ('none', 0.0)
+
+
+def _approve_scheduled_version(world, pair):
+    pid, vid = pair
+    response = world.client.post(f'/api/desk/pieces/{pid}/versions/{vid}/approve',
+                                 json={'digest': shown(*pair)}, headers=ORIGIN)
+    assert response.status_code == 200, response.json
+    assert stored(*pair)['state'] == 'scheduled'
+    assert stored(*pair)['approved']['by'] == 'human'
+
+
+@pytest.fixture
+def approved_link_post(world):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.01}})
+    when = NOW + timedelta(hours=1)
+    pair = date_version(version(world, body='Read https://clayrune.io/blog now'), when)
+    _approve_scheduled_version(world, pair)
+    return pair, when
+
+
+@pytest.mark.parametrize('unattended', [False, True], ids=['attended-agent', 'unattended-agent'])
+@pytest.mark.parametrize(('how', 'shape'), [
+    pytest.param({'budget': {'source': 'none'}}, '', id='explicit-none'),
+    pytest.param({'budget': {'source': 'none'}}, '?shape=v1', id='explicit-none-v1'),
+    pytest.param({}, '', id='omitted-budget'),
+    pytest.param({'budget': {}}, '', id='empty-budget'),
+    pytest.param(None, '', id='null-how'),
+    pytest.param({'budget': {'source': 'own', 'amount': 5}}, '', id='raised-amount'),
+])
+def test_only_person_can_remove_or_raise_set_budget(world, approved_link_post, how, shape, unattended):
+    pair, when = approved_link_post
+    world.caller['unattended'] = unattended
+    response = world.client.patch(f'/api/desk/campaigns/{CID}{shape}', json={'how': how})
+
+    assert response.status_code == 403, response.json
+    error = response.json['error']
+    assert 'Only a person can remove or raise a campaign budget' in error
+    assert 'existing budget back unchanged' in error
+    budget = desk_spend_guard.campaign_budget(CID)
+    assert (budget['source'], budget['amount']) == ('own', 0.01)
+    assert stored(*pair)['state'] == 'scheduled'
+    assert_no_send(world, when)
+    assert stored(*pair)['failure']['code'] == 'campaign_budget'
+
+
+def test_agent_can_keep_or_lower_a_set_budget(agent_world):
+    campaign(agent_world, how={'budget': {'source': 'own', 'amount': 0.01}})
+    url = f'/api/desk/campaigns/{CID}'
+    for amount in (0.01, 0.005):
+        response = agent_world.client.patch(url, json={
+            'how': {'strategy': 'Updated strategy', 'budget': {'source': 'own', 'amount': amount}},
+        })
+        assert response.status_code == 200, response.json
+        assert response.json['how']['strategy'] == 'Updated strategy'
+        assert desk_spend_guard.campaign_budget(CID)['amount'] == amount
+
+
+@pytest.mark.parametrize('budget', [{'source': 'none'}, {'source': 'own', 'amount': 5}],
+                         ids=['removed-budget', 'raised-budget'])
+def test_person_can_remove_or_raise_set_budget_for_an_approved_post(world, approved_link_post, budget):
+    pair, when = approved_link_post
+    response = world.client.patch(f'/api/desk/campaigns/{CID}?shape=v1',
+                                  json={'how': {'budget': budget}}, headers=ORIGIN)
+
+    assert response.status_code == 200, response.json
+    assert response.json['how']['budget'] == budget
+    assert tick.run_once(when)['sent'] == ['v1']
+    assert stored(*pair)['state'] == 'verified_published'
+    assert world.wire.posts == [('x', 'Read https://clayrune.io/blog now')]
 
 
 @pytest.mark.parametrize(('via_grant', 'amount', 'will_send'), [

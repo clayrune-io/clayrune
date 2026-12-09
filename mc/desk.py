@@ -62,6 +62,7 @@ import uuid
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import distiller as _distiller
 from mc import desk_autopilot as _autopilot
+from mc import desk_campaign_budget as _campaign_budget
 from mc import desk_campaign_color as _campaign_color
 from mc import desk_campaign_hold as _hold
 from mc import desk_campaign_trash as _trash
@@ -609,7 +610,7 @@ def _term_widen(prev: dict, nxt: dict) -> bool:
 def _budget_widen(prev: dict, nxt: dict) -> bool:
     pb = prev.get('budget') or {}
     nb = nxt.get('budget') or {}
-    if (nb.get('amount') or 0) > (pb.get('amount') or 0):
+    if _campaign_budget.amount_increased(pb, nb):
         return True
     if pb.get('source') == 'own' and nb.get('source') == 'project':
         return True
@@ -1460,7 +1461,8 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
 
 
 def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False,
-                    forbid_resume: bool = False, forbid_release_resume: bool = False) -> dict | None:
+                    forbid_resume: bool = False, forbid_release_resume: bool = False,
+                    forbid_budget_widen: bool = False) -> dict | None:
     # `approved`, `approvals`, `terms`, `started_at`, `policy_record` are
     # deliberately NOT here: they are written only by the human-action routes
     # (`start_campaign`, `approve_campaign`, `renew_campaign`), never by a PATCH.
@@ -1500,6 +1502,8 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
         if not camp:
             return None
         live_bounds = _campaign_bounds(camp)
+        if forbid_budget_widen and 'how' in patch:
+            _campaign_budget.check_nonperson_save(live_bounds['budget'], patch['how'])
         previous_project = camp.get('project_id')
         prev_bounds = (camp.get('approval') or {}).get('bounds') or _campaign_bounds(camp)
         prev_hash = (camp.get('approval') or {}).get('bounds_hash') or compute_bounds_hash(prev_bounds)

@@ -6,6 +6,7 @@
 - Campaign Autopilot starts off. The server supports a 14-day preview and a separate human activation. The campaign drawer controls follow in the UI update.
 - Revisions, copies and posts moved into a campaign need their own approval. New versions on a held-back post inherit that requirement. Campaign end dates apply with Autopilot on or off.
 - Your approval covers sending and verifying a post on a campaign with no budget. A set budget applies to every paid post, and Autopilot needs a set budget for paid posts.
+- Only you can remove or raise a budget you set. Sending a new account draft to review in an Autopilot campaign preserves the other accounts' approvals.
 
 ## [2026-12-08] - A clock marks chats nobody typed
 

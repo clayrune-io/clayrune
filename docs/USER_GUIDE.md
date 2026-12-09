@@ -2072,7 +2072,8 @@ archiving or deleting the campaign holds its posts. A campaign's end date and
 legacy term end apply with Autopilot on or off. Your approval covers sending
 and verifying a post when the campaign has no budget, while a set budget applies
 to every paid post and Autopilot always needs a set budget for paid posts.
-New campaigns have no budget until you set one in the campaign brief.
+New campaigns have no budget until you set one in the campaign brief. Once a
+budget is set, only you can remove it or raise the amount.
 
 Campaign Autopilot is optional and starts off, including on previously approved
 campaigns. When the campaign drawer adds its Autopilot controls, you can preview
@@ -2082,6 +2083,8 @@ when.
 Requesting a revision puts the version back in **To review**. Copies and posts
 moved into a campaign need their own approval. A follow-up version on a
 held-back post also needs approval, including on a different account.
+In an Autopilot campaign, sending a draft for another account to **To review**
+keeps approvals already given to the other accounts.
 
 To change a colour, open the campaign and select the colour dot beside its name.
 The ticks, post cards and slots follow at once. A campaign you have not picked a

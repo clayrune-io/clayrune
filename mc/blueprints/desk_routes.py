@@ -39,6 +39,7 @@ from mc import characters as _chars
 from mc.human_only_gate import human_only
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
+from mc import desk_campaign_budget as _campaign_budget
 from mc import desk_account_kind_input as _account_kind_input
 from mc import desk_brief as _brief
 from mc import desk_engines as _engines
@@ -558,8 +559,9 @@ def update_campaign(campaign_id):
         camp = _desk.update_campaign(campaign_id, patch,
                                      forbid_start=v1, forbid_resume=is_unattended_caller(),
                                      forbid_release_resume=patch.get('state') in ('draft', 'proposed', 'running')
-                                     and not _persons_save(patch, 'state'))
-    except _withdrawal.ResumeRefused as e:      # MC-1187 DK1; a ValueError, so first
+                                     and not _persons_save(patch, 'state'),
+                                     forbid_budget_widen='how' in patch and not _persons_save(patch, 'how'))
+    except (_withdrawal.ResumeRefused, _campaign_budget.ChangeRefused) as e:
         return jsonify({'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
@@ -760,9 +762,7 @@ def create_piece():
 
 
 def _persons_save(data: object, *fields: str) -> bool:
-    """May this save change an approved post's text or account (withdrawing the
-    approval)? Only the dashboard's own: not an unattended or an agent caller.
-    Asked only when the save names one of `fields`."""
+    """Recognize a dashboard person's save that names at least one of `fields`."""
     if not isinstance(data, dict) or not any(f in data for f in fields):
         return False
     from mc.project_safety_settings import is_agent_caller

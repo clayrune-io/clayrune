@@ -648,7 +648,10 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
                 _autopilot.require_review(ver)
                 ver.update(approved=None, manual=None, slot_id=None)
             if person and grant:
-                _hold_post_for_review(piece, ver)
+                if cur in ('drafting', 'planned'):
+                    _autopilot.hold_drafts_for_review(piece, camp)
+                else:
+                    _hold_post_for_review(piece, ver)
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
