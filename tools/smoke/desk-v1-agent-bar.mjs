@@ -219,7 +219,8 @@ async function checkWidth(width, height) {
 
     for (const [route, params, expected, rendered] of [
       ['piece', { campaignId: 'camp-1', familyId: piece }, place('piece', 'camp-1', piece), '.desk-v1-piece'],
-      ['storyboard', { campaignId: 'camp-1', familyId: 'fam-install-video' }, place('storyboard', 'camp-1', 'fam-install-video'), '#desk-v1-crumb'],
+      ['storyboard', { campaignId: 'camp-1', familyId: 'fam-install-video' },
+        { ...place('storyboard', 'camp-1', 'fam-install-video'), board: { kind: 'piece', id: 'fam-install-video' }, scene: null }, '#desk-v1-crumb'],
       ['studio-create', { kind: 'article' }, place('article', 'camp-1'), '[data-sa-campaign]'],
       ['connections', {}, place('connections'), '#desk-v1-crumb'],
     ]) {

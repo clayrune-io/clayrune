@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Desk split (Ron 2026-10-15): the vertical edge between a screen's form and its
- * agent chat column is draggable (static/js/desk-v1-split.js). A fake server stands
+ * agent column is draggable (static/js/desk-v1-split.js). A fake server stands
  * in for /api/desk/*; what is under test is the browser's layout and storage.
  *
  * Exercises the Studio storyboard splitter's pointer and keyboard resizing,
@@ -173,25 +173,19 @@ async function exercise(browser, srv, S) {
   await dragBy(page, S, -3000);
   g = await geo(page, S);
   check(g.main >= S.minMain - 1, `dragged far left, the form stops at ${g.main}px (floor ${S.minMain})`, `form ${g.main} below ${S.minMain}`);
-  const ui = await page.evaluate((s) => {
+  const column = () => page.evaluate((s) => {
     const side = document.querySelector(s.side).getBoundingClientRect();
-    const send = document.querySelector(s.side + ' [data-posy-send], ' + s.side + ' .btn-dispatch');
-    const ask = document.querySelector(s.side + ' [data-sb-ask]');
-    const inside = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
-    return { send: inside(send), ask: inside(ask) };
+    const parts = [...document.querySelectorAll(s.side + ' [data-sb-agent-head], ' + s.side + ' [data-sb-agent-pick], ' + s.side + ' [data-studio-model-host]')];
+    const inside = (e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
+    return { count: parts.length, out: parts.filter((e) => !inside(e)).length };
   }, pl(S));
-  check(ui.ask === true && (ui.send === true || ui.send === null), 'at the widest chat the composer and Send are inside the column', 'composer: ' + JSON.stringify(ui));
+  const ui = await column();
+  check(ui.count >= 2 && ui.out === 0, 'at the widest column the agent picker and Model row are inside it', 'column: ' + JSON.stringify(ui));
   await dragBy(page, S, 3000);
   g = await geo(page, S);
   check(near(g.side, 260, 1), `dragged far right, the chat stops at ${g.side}px (floor 260)`, `chat ${g.side}`);
-  const ui2 = await page.evaluate((s) => {
-    const side = document.querySelector(s.side).getBoundingClientRect();
-    const send = document.querySelector(s.side + ' [data-posy-send], ' + s.side + ' .btn-dispatch');
-    const ask = document.querySelector(s.side + ' [data-sb-ask]');
-    const inside = (e) => { if (!e) return null; const b = e.getBoundingClientRect(); return b.width > 0 && b.left >= side.left - 1 && b.right <= side.right + 1; };
-    return { send: inside(send), ask: inside(ask), askW: ask.getBoundingClientRect().width };
-  }, pl(S));
-  check(ui2.ask === true && (ui2.send === true || ui2.send === null) && ui2.askW > 100, 'at the narrowest chat the composer and Send are still inside the column', 'composer: ' + JSON.stringify(ui2));
+  const ui2 = await column();
+  check(ui2.count >= 2 && ui2.out === 0, 'at the narrowest column they are still inside it', 'column: ' + JSON.stringify(ui2));
 
   // 5. Keyboard
   await page.focus(S.sep);

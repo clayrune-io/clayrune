@@ -17,7 +17,7 @@
  *   4. Resize     -> each of the 8 handles changes the pop-out's size/position the right way; the
  *                    minimum holds; the composer and Send stay inside; a drag that ends outside the
  *                    box does not close it; closing restores the docked layout (no inline size).
- *   5. Studio     -> the Studio thread's pop-out resizes too.
+ *   5. Studio     -> the storyboard has no chat of its own to pop out.
  *   6. Move       -> chrome drag moves +120,+80; controls do not drag; clamp, resize after
  *                    moving, backdrop release, close/reopen reset, touch and mobile guards.
  *   7. Shots      -> 1440 wide into _scratch/desk_split/.
@@ -96,7 +96,6 @@ async function newPage(browser, srv, viewport, hasTouch = false) {
       (srv.threads[id] = srv.threads[id] || []).push(...turns);
       return J({ agent: { ref: 'global:claydo', name: 'Claydo' }, provider: 'claude', model: 'sonnet', turns });
     }
-    if (path === '/api/desk/storyboard/chat') return method === 'GET' ? J({ thread: [] }) : J({ error: 'not used here' }, 500);
     if (path === '/api/desk/materials') return J({ library: { video: [], image: [] }, articles: [], online: { video: [], image: [] }, recent: [] });
     if (path === '/api/desk/studio/storyboards') return J({ storyboards: [] });
     return J({});
@@ -401,25 +400,25 @@ const CAMP_CHAT = {
   name: 'campaign chat', chat: '[data-camp-chat]', shot: 'campaign_1440_popout_resized.png',
   open: async (page) => { await openCampaign(page); await sendFrom(page, 'hello', 1); },
 };
-const STUDIO_CHAT = {
-  name: 'studio thread', chat: '[data-chat]', shot: 'studio_1440_popout_resized.png',
-  open: async (page) => {
-    await page.evaluate(() => window.deskV1Nav('studio', {}));
-    await page.waitForSelector('[data-studio-new="video"]', { timeout: 8000 });
-    await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'video' }));
-    await page.waitForSelector('[data-studio-create][data-kind="video"] [data-storyboard]', { timeout: 8000 });
-    await page.waitForSelector('[data-chat-chrome][data-wired]', { timeout: 8000 });
-  },
-};
+// The storyboard has no thread of its own (one Desk conversation, 2026-12-08).
+async function noStudioThread(browser, srv) {
+  console.log('\n[studio storyboard]');
+  const { ctx, page, pageErrors } = await newPage(browser, srv, { width: 1440, height: 950 });
+  await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'video' }));
+  await page.waitForSelector('[data-studio-create][data-kind="video"] [data-storyboard]', { timeout: 8000 });
+  const own = await page.locator('[data-sb-agent] [data-chat-chrome], [data-sb-agent] textarea').count();
+  check(own === 0, 'the storyboard has no chat to pop out', 'storyboard chat parts: ' + own);
+  check(realErrors(pageErrors).length === 0, 'no page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
+  await ctx.close();
+}
 
 const browser = await chromium.launch();
 try {
   const srv = makeServer();
   await sending(browser, srv);
   await resizing(browser, srv, CAMP_CHAT);
-  await resizing(browser, srv, STUDIO_CHAT);
+  await noStudioThread(browser, srv);
   await moving(browser, srv, CAMP_CHAT);
-  await moving(browser, srv, STUDIO_CHAT);
   await touchMoving(browser, srv, 1440);
   await touchMoving(browser, srv, 390);
 } finally {
