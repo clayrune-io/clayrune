@@ -43,7 +43,10 @@
       // A post's sheet draws the calendar the moment it closes: the next thing the
       // person does may be a drag, which a repaint under it would cancel.
       const detail = window.DeskV1CalendarDetail;
-      if (detail?.isOpen()) { detail.whenClosed(look); return; }
+      // The sheet closes from its own pointerdown listener, which runs before this
+      // module's: draw after that press has been noted, not inside it, or the press
+      // that closed the sheet loses the control it was aimed at.
+      if (detail?.isOpen()) { detail.whenClosed(() => setTimeout(look, 0)); return; }
       if (open()) setTimeout(look, LOOK); else fn();
     };
     // After this tick: every pointerdown listener, a sheet closing itself included, has run.
