@@ -1962,7 +1962,10 @@ for posting, the Desk returns to the calendar with the account ticked.
 Choose **+ New post** in the same spot to open today's composer. **Campaign**
 is optional. The Desk agent describes the same next step. The prompt goes
 away once you have a post or a held time. On a phone, Back from Connections
-returns to the calendar.
+returns to the calendar. Back also puts away whatever is open on top first: a
+sheet, a menu, a post's preview, the agent's chat window or the passcode prompt
+(Back at the passcode prompt cancels it). It closes the Desk only when nothing
+else is open and you are on the first page.
 
 The Desk opens on a calendar of dated posts, including posts without a campaign. Choose
 **Week**, **Month**, or **List**, then use the arrows or **Today** to change the

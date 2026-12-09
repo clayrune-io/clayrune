@@ -27,6 +27,14 @@
 - No campaign, post, date, account, text or approval changes. A paused campaign stays paused and keeps holding its posts. Starting Clayrune again does nothing more.
 - Server only: `mc/desk_autopilot_carry_over.py`, called from start-up.
 
+## [2026-12-09] - The Desk on a phone: Back puts away what is open
+
+- On a phone, Back now closes the one thing on top. That is the Date and time sheet, a post's preview, the Unscheduled sheet, the Expand dialog on a storyboard, the Add media picker, the Add a piece dialog, the agent's chat window, or the passcode prompt. Before, any of these closed the whole Desk, or stepped back a page and left a window open over the wrong screen.
+- Backing out of the passcode prompt cancels it. Nothing is confirmed.
+- A sheet that hangs off a post, such as Date and time, moves back into view when the keyboard comes up or the phone is turned.
+- Every Desk screen, sheet, menu and window was walked at phone width with touch. Nothing else ran off the edge, sat under the agent bar, or scrolled sideways.
+- Reload the page after updating.
+
 ## [2026-12-08] - Turn Autopilot on from the campaign
 
 - Each campaign has an **Autopilot** block, off until you turn it on. Preview shows what would go out and what would wait for you, then **Activate**, **Confirm** and your passcode.

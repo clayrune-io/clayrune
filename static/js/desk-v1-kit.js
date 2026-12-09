@@ -445,15 +445,25 @@
     pop.style.left = Math.round(L - o.left) + 'px';
     pop.style.top = Math.round(T - o.top) + 'px';
     // Fixed does not follow its trigger when something scrolls underneath: re-place
-    // on the next scroll anywhere (capture), until the menu is gone.
+    // on the next scroll anywhere (capture), until the menu is gone. A screen that
+    // changes size under it (the phone's keyboard, turning the phone) re-places it
+    // the same way, or it keeps the place it had for the old size.
     if (!pop._placeBound) {
       pop._placeBound = true;
+      const visual = window.visualViewport;
       const again = (e) => {
         if (e && e.target === pop) return;
-        if (!pop.isConnected) { document.removeEventListener('scroll', again, true); return; }
+        if (!pop.isConnected) {
+          document.removeEventListener('scroll', again, true);
+          window.removeEventListener('resize', again);
+          if (visual) visual.removeEventListener('resize', again);
+          return;
+        }
         placePopover(pop, trigger, opts);
       };
       document.addEventListener('scroll', again, true);
+      window.addEventListener('resize', again);
+      if (visual) visual.addEventListener('resize', again);
     }
   }
 
