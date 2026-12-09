@@ -50,7 +50,7 @@ const MODULES = [
   'desk-v1-campaign-ended', 'desk-v1-reads-off', 'desk-v1-connection-status',
   'desk-v1-account-signin', 'desk-v1-status-signin', 'desk-v1-connect-saved-check',
   'desk-v1-connections', 'desk-v1-connect-integration', 'desk-v1-setup',
-  'desk-v1-pointer-only', 'desk-v1-limit-save', 'desk-v1-limits-diff', 'desk-v1-autopilot-marks', 'desk-v1-campaign', 'desk-v1-post-actions', 'desk-v1-post-delete-scope',
+  'desk-v1-pointer-only', 'desk-v1-limit-save', 'desk-v1-limits-diff', 'desk-v1-autopilot-marks', 'desk-v1-limit-edits', 'desk-v1-campaign', 'desk-v1-post-actions', 'desk-v1-post-delete-scope',
   'desk-v1-post-delete', 'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece',

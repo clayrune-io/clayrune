@@ -12,6 +12,7 @@
   const kit = () => window.DeskV1Kit;
   const marks = () => window.DeskV1AutopilotMarks;
   const saves = () => window.DeskV1LimitSave;
+  const edits = () => window.DeskV1LimitEdits;
   const OFF_LINE = 'Off: every post waits for your approval.';
   const ON_LINE = 'On: posts inside these limits go out at their time without asking.';
   const UNKNOWN = 'Could not confirm whether Autopilot is on. Reload.';
@@ -487,20 +488,22 @@
     await persist(camp, plan);
   }
 
-  function enqueue(camp, change) {
-    const form = formFor(camp);
-    form.jobs += 1;
+  // Runs one edit in the campaign's ordered line, the one the Limits editor also
+  // writes through (desk-v1-limit-edits.js), and draws the block again when it ends.
+  function ordered(camp, work) {
+    formFor(camp).jobs += 1;
     update(camp);
-    return saves().queue(camp.id, async () => {
-      try { await runEdit(camp, change); } finally {
-        const now = formFor(camp);
-        now.jobs = Math.max(0, now.jobs - 1);
-        // Nothing else waits and no raise is pending: the fields show what is saved.
-        if (!now.jobs && !now.raise) Object.assign(now, fieldsFrom(camp));
-        update(camp, { fields: !now.jobs });
-      }
+    return edits().edit(camp, work).then((result) => {
+      const now = formFor(camp);
+      now.jobs = Math.max(0, now.jobs - 1);
+      if (result === edits().SKIPPED) now.error = edits().NOT_READ;
+      // Nothing else waits and no raise is pending: the fields show what is saved.
+      if (!now.jobs && !now.raise) Object.assign(now, fieldsFrom(camp));
+      update(camp, { fields: !now.jobs });
     });
   }
+
+  const enqueue = (camp, change) => ordered(camp, () => runEdit(camp, change));
 
   function editedOn(camp, form, key) {
     form.sentBack = null;
@@ -521,16 +524,7 @@
     if (!form.raise) return;
     const { change } = form.raise;
     form.raise = null;
-    form.jobs += 1;
-    update(camp);
-    saves().queue(camp.id, async () => {
-      try { await persist(camp, change(camp.plan || {}), true); } finally {
-        const now = formFor(camp);
-        now.jobs = Math.max(0, now.jobs - 1);
-        if (!now.jobs && !now.raise) Object.assign(now, fieldsFrom(camp));
-        update(camp, { fields: !now.jobs });
-      }
-    });
+    ordered(camp, () => persist(camp, change(camp.plan || {}), true));
   }
 
   function turnOff(camp, paint) {

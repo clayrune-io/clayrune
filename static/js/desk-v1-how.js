@@ -257,16 +257,12 @@
     });
   }
 
-  // Apply a limit edit. `get`/`set` read and write the one field. While
-  // Autopilot is on a raise asks first; Cancel puts the old value back.
-  function _applyLimit(camp, label, get, set, next, repaint) {
-    const prev = get();
-    // The bounds as saved, copied before this edit changes the objects they point at.
-    const saved = JSON.parse(JSON.stringify(window.deskV1CampaignBounds(camp)));
-    set(next);
-    const keep = () => { repaint(); _persist(camp, label, () => set(prev), repaint); };
-    const edited = { ...camp, plan: { ...camp.plan, how: camp.how } };
-    window.DeskV1LimitsDiff.guard(camp, edited, keep, () => { set(prev); repaint(); }, saved);
+  // A limit edit. `apply(c)` makes the change on the campaign it is given; it is
+  // written through the campaign's one ordered line (desk-v1-limit-edits.js), the
+  // same one the Autopilot block uses. While Autopilot is on a raise asks first;
+  // Cancel leaves the saved limit as it was.
+  function _applyLimit(camp, label, apply, repaint) {
+    window.DeskV1LimitEdits.limit(camp, { label, apply, repaint });
   }
 
   function _bind(el, camp, params) {
@@ -301,32 +297,34 @@
     el.querySelectorAll('[data-how-budget-btn]').forEach((btn) => {
       btn.onclick = () => {
         const source = btn.getAttribute('data-how-budget-btn');
-        _applyLimit(camp, 'Budget', () => ({ source: how.budget.source, amount: how.budget.amount }),
-          (v) => { how.budget.source = v.source; how.budget.amount = v.amount; },
-          { source, amount: source === 'none' ? 0 : (how.budget.amount || 0) }, repaint);
+        _applyLimit(camp, 'Budget', (c) => {
+          const budget = c.how.budget || { source: 'none' };
+          c.how.budget = { ...budget, source, amount: source === 'none' ? 0 : (budget.amount || 0) };
+        }, repaint);
       };
     });
     const amountEl = el.querySelector('[data-how-budget-amount]');
     if (amountEl) amountEl.addEventListener('change', () => {
-      _applyLimit(camp, 'Budget', () => how.budget.amount, (v) => { how.budget.amount = v; },
-        parseInt(amountEl.value, 10) || 0, () => {
-          const hint = el.querySelector('[data-how-budget-hint]');
-          if (hint) hint.textContent = _budgetHint(how);
-          changed();
-          amountEl.value = String(how.budget.amount || 0);
-        });
+      const amount = parseInt(amountEl.value, 10) || 0;
+      _applyLimit(camp, 'Budget', (c) => { c.how.budget = { ...c.how.budget, amount }; }, () => {
+        const hint = el.querySelector('[data-how-budget-hint]');
+        if (hint) hint.textContent = _budgetHint(camp.how);
+        changed();
+        amountEl.value = String(camp.how.budget.amount || 0);
+      });
     });
     el.querySelectorAll('[data-how-limit]').forEach((inp) => {
       const key = inp.getAttribute('data-how-limit');
       inp.addEventListener('change', () => {
-        const plan = camp.plan = camp.plan || {};
         const num = inp.value === '' ? null : (parseInt(inp.value, 10) || 0);
         const label = { per_week: 'Posts a week', min_gap_h: 'Minimum gap', end_date: 'End date', post_cap: 'Post cap' }[key];
-        const holder = () => (key === 'per_week' || key === 'min_gap_h'
-          ? (plan.cadence = plan.cadence || {}) : (plan.end = plan.end || {}));
         const field = key === 'end_date' ? 'date' : key;
-        _applyLimit(camp, label, () => holder()[field], (v) => { holder()[field] = v; },
-          key === 'end_date' ? (inp.value || null) : num, repaint);
+        const value = key === 'end_date' ? (inp.value || null) : num;
+        _applyLimit(camp, label, (c) => {
+          const plan = c.plan = c.plan || {};
+          const holder = key === 'per_week' || key === 'min_gap_h' ? (plan.cadence = plan.cadence || {}) : (plan.end = plan.end || {});
+          holder[field] = value;
+        }, repaint);
       });
     });
 
