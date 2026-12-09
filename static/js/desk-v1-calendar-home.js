@@ -39,6 +39,7 @@
       state: status, statusHTML: statusPill(status, true),
       accountsHTML: `<span class="dc-account-marks" role="group" aria-label="${esc(names)}" title="${esc(names)}">${accounts.map(mark).join('')}${extra}</span>`,
       campaignHTML: `<span class="dc-card-campaign">${esc(title(campaign))}</span>`,
+      markHTML: window.DeskV1AutopilotMarks.cardHTML((item.versions || [item]).map((row) => row.version), campaign),
       detail: `${family.title} · ${title(campaign)}`,
       attributes: ` ${colorStyle(campaign, colors)} data-home-post="${esc(family.id)}" data-entry-versions="${esc((item.versions || []).map((row) => row.version.id).join(' '))}"`,
       actionsHTML: actions.button(family),
@@ -59,6 +60,7 @@
     return `<div class="dc-campaign-choice" ${colorStyle(campaign, colors)} role="group" title="${description}" aria-label="${description}">
       <label><input type="checkbox" data-home-campaign="${esc(id)}" ${excluded.has(id) ? '' : 'checked'}><span class="dc-campaign-name">${esc(name)}</span>
         ${paused ? '<span class="dc-campaign-paused" aria-hidden="true">Paused</span>' : ''}</label>
+      ${window.DeskV1AutopilotMarks.railHTML(campaign)}
       ${campaign ? `<button type="button" data-home-open-campaign="${esc(id)}" aria-label="Open ${esc(name)}">›</button>` : ''}
     </div>`;
   }
@@ -279,6 +281,7 @@
             <button type="button" class="dc-new-post" data-home-new-post="" aria-haspopup="dialog">+ New post</button>
             ${hasSuggestions ? '<button type="button" data-suggestion-accept-all>Accept all suggestions</button>' : ''}
           </header>
+          ${window.DeskV1AutopilotMarks.bannerHTML(workspace.campaigns)}
           ${firstRun.html(next)}
           ${state.filter === 'review' ? window.DeskV1CalendarAttention.html(model.reviewVersions, model.reviewVersions.length) : ''}
           <div class="dc-board">${board}</div>
@@ -290,6 +293,8 @@
       if (active && (state.view === 'month' || state.dayPicked)) active.dataset.selected = '';
       bind(el, state, repaint);
       firstRun.bind(el, next, state);
+      window.DeskV1AutopilotMarks.bindBanner(el);
+      window.DeskV1AutopilotMarks.load(repaint);
     }
     repaint();
   }

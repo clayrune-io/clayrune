@@ -578,7 +578,6 @@
           </div>
         </div>
         ${info.reason ? `<div class="desk-v1-review-reason">${esc(info.reason)}</div>` : ''}
-        ${_st.refusal && _st.refusal.versionId === version.id ? window.DeskV1Reapproval.refusalHTML(_st.refusal.campaignId) : ''}
         <div class="desk-v1-review-secondary">
           <button type="button" data-act-request>Request changes</button>
           <button type="button" data-act-skip>Skip</button>
@@ -637,7 +636,6 @@
       span.oninput = () => { _st.editValues[span.dataset.editPara] = span.textContent; _st.editSeq++; _st.editDirty = true; window.DeskV1LiteralBody.set(_st.el, _literalText(family, version)); _scheduleAutosave(); };
     });
 
-    window.DeskV1Reapproval.bindLinks(el);
     window.DeskV1CampaignEnded?.bind(el);
     const primary = el.querySelector('[data-act-primary]');
     if (primary) primary.onclick = () => _approve(family, version, channel, detail);
@@ -1042,8 +1040,6 @@
       if (_st === st) { st.result = { versionId: version.id }; }
     } catch (e) {
       if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
-      // The campaign's widened limits wait on Launch: leave a way there on the screen.
-      if (window.DeskV1Reapproval.isRefusal(e)) st.refusal = { versionId: version.id, campaignId: e.campaignId || family.campaignId };
       // Show what the server holds now, so the next click approves what is seen.
       if (e.code === 'changed_since_shown') {
         try { (await _S().api('GET', '/api/desk/pieces')).forEach(_adoptPiece); _reseedClaims(); }

@@ -254,13 +254,16 @@
   }
 
   function _stageHTML(camp) {
-    const { glyph: kitGlyph, word } = DeskV1Kit.stateLabel(camp.state);
+    // A draft that posts reads Active, as in its drawer: nothing Starts it.
+    const unstarted = camp.state === 'draft' || camp.state === 'proposed';
+    const state = unstarted && window.deskV1CampaignInUse?.(camp) ? 'active' : camp.state;
+    const { glyph: kitGlyph, word } = DeskV1Kit.stateLabel(state);
     // The mockup's Active reads `● Active` (a dot); the kit's own ▶ is the
     // campaign page's pill glyph, which the board must not inherit.
-    const glyph = camp.state === 'active' ? '●' : kitGlyph;
-    const elapsed = camp.state === 'active' ? _fractionElapsed(camp.term) : null;
+    const glyph = state === 'active' ? '●' : kitGlyph;
+    const elapsed = state === 'active' ? _fractionElapsed(camp.term) : null;
     const justStarted = elapsed != null && elapsed < _JUST_STARTED_ELAPSED;
-    return `<span class="desk-v1-state-label desk-v1-home-row-state" data-state="${esc(camp.state || '')}">
+    return `<span class="desk-v1-state-label desk-v1-home-row-state" data-state="${esc(state || '')}">
       <span class="desk-v1-state-glyph" aria-hidden="true">${esc(glyph)}</span>
       <span class="desk-v1-state-word">${esc(word)}${justStarted ? ' &middot; just started' : ''}</span>
     </span>`;

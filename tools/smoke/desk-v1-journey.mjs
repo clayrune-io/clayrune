@@ -372,22 +372,18 @@ async function run(browser) {
   slots.some((item) => item.origin === 'user') ? ok('Calendar reserves an open slot') : fail('Slot not saved');
   await page.locator('[data-home-open-campaign="' + campA + '"]').click();
   await gotoStop(page, 'launch');
-  const needSentence = await page.evaluate(() => { const n = document.querySelector('[data-launch-need]'); return n && !n.hidden ? n.textContent.trim() : ''; });
-  await page.waitForSelector('[data-map-start-btn]:not([disabled])', { timeout: 4000 }).catch(() => {});
-  const startEnabled = await page.evaluate(() => { const b = document.querySelector('[data-map-start-btn]'); return !!b && !b.disabled; });
-  startEnabled
-    ? ok('Launch: Start is enabled')
-    : fail(`Launch: Start still disabled: ${JSON.stringify(needSentence)}`);
-  await page.click('[data-map-start-btn]');
-  await page.waitForSelector('.desk-v1-rules-sheet', { timeout: 4000 });
-  await page.click('[data-sheet-confirm]');
-  await page.waitForSelector('.desk-v1-camp-state-pill', { timeout: 4000 });
-  const startedPill = await pillText(page);
-  /Active/.test(startedPill)
-    ? ok(`Start: campaign now Active: "${startedPill}"`)
-    : fail(`Start did not activate the campaign: ${JSON.stringify(startedPill)}`);
+  // Nothing Starts a campaign any more: it is a draft with the Autopilot switch
+  // off, and activation itself is desk-v1-autopilot.mjs's (it needs the server).
+  await page.waitForSelector('[data-ap] [data-ap-preview]', { timeout: 4000 });
+  const ap = await page.evaluate(() => ({
+    state: document.querySelector('[data-ap-state]').dataset.apState,
+    starts: document.querySelectorAll('[data-map-start-btn]').length,
+  }));
+  ap.state === 'off' && ap.starts === 0
+    ? ok('Autopilot: off by default, and there is no Start button')
+    : fail(`Autopilot block wrong on a new campaign: ${JSON.stringify(ap)}`);
 
-  // ── Home: the new campaign's row reads Active · on track ──────────────────
+  // ── Home: the new campaign's row reads Draft until it posts ───────────────
   async function gotoHome() {
     while (await page.$('.desk-v1-back')) { await page.click('.desk-v1-back'); await page.waitForTimeout(20); }
     await page.evaluate(() => window.deskV1Nav('campaigns'));
@@ -397,11 +393,10 @@ async function run(browser) {
   const rowSel = `.desk-v1-home-row[data-campaign-id="${campA}"]`;
   await page.waitForSelector(rowSel, { timeout: 4000 });
   const rowStage = await text(page, `${rowSel} .desk-v1-home-row-stage`);
-  const rowPace = await text(page, `${rowSel} .desk-v1-home-row-pace`);
-  /Active/.test(rowStage) && /on track/i.test(rowPace)
-    ? ok(`Home: the new campaign's row reads "${rowStage}" · "${rowPace}"`)
-    : fail(`Home: row not Active · on track: stage=${JSON.stringify(rowStage)} pace=${JSON.stringify(rowPace)}`);
-  await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_home_active_1440.png') });
+  /Draft/.test(rowStage)
+    ? ok(`Home: the new campaign's row reads "${rowStage}"`)
+    : fail(`Home: row stage wrong: ${JSON.stringify(rowStage)}`);
+  await page.screenshot({ path: resolve(SHOT_DIR, 'r2_13_journey_home_draft_1440.png') });
 
   // ── Term end (fixture clock) -> Needs-you `Retro ready` ───────────────────
   // The product has no clock of its own and the backend retro run is not wired
@@ -416,7 +411,11 @@ async function run(browser) {
   await page.evaluate(({ id, starts, ends, posts }) => {
     const fx = window.DeskV1Fixtures;
     const c = fx.campaigns.find((x) => x.id === id);
-    c.term.starts = starts; c.term.ends = ends;
+    // A term is what the old Start left on a campaign; nothing in the UI opens one now.
+    c.state = 'active';
+    c.term = { index: 1, starts, ends };
+    c.approval = { at: starts, by: 'human', term: 1, bounds: JSON.parse(JSON.stringify(window.deskV1CampaignBounds(c))) };
+    c.approvals = [c.approval];
     posts.forEach((at, i) => fx.ledger.push({
       id: `post-${id}-${i + 1}`, piece_id: `piece-${id}-${i + 1}`, format: i === 2 ? 'image' : 'post', account: 'ch-x-ron',
       campaign_id: id, project_id: c.projectId, term: 1, platform: 'x', voice: 'Ron (first person)', cost: 0.015,

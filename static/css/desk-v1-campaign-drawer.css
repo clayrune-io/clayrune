@@ -101,7 +101,6 @@
 .dc-campaign-drawer .desk-v1-how-scroll { height: auto; overflow: visible; }
 .dc-campaign-drawer .desk-v1-where-board { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13em), 1fr)); }
 .dc-campaign-drawer .desk-v1-where-col { width: auto; min-width: 0; }
-.dc-campaign-drawer .desk-v1-launch-has-side { grid-template-columns: minmax(0, 1fr); }
 .dc-campaign-conversation summary { cursor: pointer; padding: .35em 0; }
 .dc-slot-actions { display: flex; flex-wrap: wrap; gap: .3em; }
 
