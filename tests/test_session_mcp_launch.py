@@ -13,6 +13,7 @@ except ImportError:  # pytest provides tomli on supported Python 3.10 installs.
 
 import pytest
 
+from mc.blueprints import agent_routes
 from mc import agent_runtime as ar, session_mcp_launch as launch, state
 from mc.mcp_launch_config import servers_from_json
 
@@ -24,6 +25,11 @@ MCP = json.dumps({'mcpServers': {'clayrune': {'command': 'fixture', 'args': ['a 
 @pytest.fixture
 def boundary(monkeypatch, tmp_path):
     calls = []
+    # Codex follow-up claims its agent-log row (DeliveryAttempt.capture), which needs
+    # agent_routes.DATA_DIR; server.py's wire() binds it in production but this file
+    # never imports server, so it is None when the file runs alone.
+    monkeypatch.setattr(agent_routes, 'DATA_DIR', tmp_path / 'data')
+    (tmp_path / 'data').mkdir()
     monkeypatch.setenv('CODEX_HOME', str(tmp_path / 'codex'))
     monkeypatch.setenv('KIRO_HOME', str(tmp_path / 'kiro'))
     monkeypatch.setattr(ar, '_guardrail_codex_hook_args', lambda **kw: [])
