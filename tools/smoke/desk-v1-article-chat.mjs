@@ -33,6 +33,7 @@ const PROPOSED = 'Local tools keep the work close.\nA proposed opening, ready fo
 async function run(browser, width) {
   const articles = {};
   let refuseSave = false;
+  let puts = 0; // writes of a whole article record
   const applies = [];
   const routes = (request, path, json, srv) => {
     if (path === '/api/desk/studio/storyboards') return json({ storyboards: [] });
@@ -60,6 +61,7 @@ async function run(browser, width) {
     const saved = articles[id];
     if (request.method() === 'GET') return json(saved || { error: 'not found' }, saved ? 200 : 404);
     const body = request.postDataJSON();
+    puts += 1;
     if (refuseSave) return json({ error: 'test newer revision' }, 409);
     if (saved && saved.rev !== body.rev) return json({ error: 'stale revision' }, 409);
     articles[id] = { ...body, id, rev: body.rev + 1, attached: false };
@@ -91,6 +93,10 @@ async function run(browser, width) {
       await editor.fill(text);
       await saved();
     };
+    // A save is waiting (text just typed, its debounce running) without the text changing.
+    const arm = () => page.evaluate(() => {
+      document.querySelector('[data-writer-body]').dispatchEvent(new Event('input', { bubbles: true }));
+    });
     const propose = (id) => (body) => {
       const proposal = { article_id: id, tab_id: body.context.tab_id, label: 'Draft', before: body.context.body, body: PROPOSED, status: 'proposed' };
       return { reply: 'Here is a proposed opening.', turn: { proposal }, fields: { proposal } };
@@ -120,9 +126,11 @@ async function run(browser, width) {
     assert.equal(await editor.textContent(), ORIGINAL, 'nothing changes before Accept');
     assert.equal(await agent.win.locator('[data-place-detail]').textContent(), PROPOSED);
     await page.screenshot({ path: resolve(shots, `proposal_${width}.png`) });
+    const putsBefore = puts;
     await accept.click();
     await note.filter({ hasText: 'This text is in Draft.' }).waitFor();
     assert.equal(articles[id].tabs[0].body, PROPOSED);
+    assert.equal(puts, putsBefore, 'Accept with nothing typed writes no article record back');
     assert.equal(await accept.count(), 0);
     await agent.close();
     await page.locator('#desk-v1-undo').click();
@@ -147,6 +155,7 @@ async function run(browser, width) {
     await agent.send('rewrite it again');
     await accept.last().waitFor();
     refuseSave = true;
+    await arm();
     await accept.last().click();
     await note.filter({ hasText: 'could not be saved' }).waitFor();
     refuseSave = false;
@@ -164,6 +173,7 @@ async function run(browser, width) {
       const before = applies.length;
       // Hold the flush PUT, or let it through and hold the applier; then refuse it.
       const url = failing === 'save' ? `**/api/desk/studio/articles/${id}` : '**/api/desk/studio/articles/*/chat/*';
+      if (failing === 'save') await arm();
       await page.route(url, async (route) => {
         await new Promise((r) => { release = r; });
         await route.fulfill({ status: 409, json: { error: `test ${failing} refused` } });

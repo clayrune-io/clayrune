@@ -377,10 +377,16 @@
     repaint(server.id);
     if (writing()?.article.id === server.id) _status('Saved');
   }
-  // An accepted proposal and its Undo: save now, over any save still waiting.
+  // An accepted proposal and its Undo: save what was typed, now. With nothing typed
+  // there is nothing to save, and the cached record (its project and campaign) must
+  // not be written back over what the server holds: wait for any save in flight.
   function save(a) {
-    if (_cur && _cur.a === a && _cur.timer) { clearTimeout(_cur.timer); _cur.timer = null; }
-    return _save(a);
+    if (_cur && _cur.a === a && _cur.timer) {
+      clearTimeout(_cur.timer);
+      _cur.timer = null;
+      return _save(a);
+    }
+    return a._chain || Promise.resolve(true);
   }
   function repaint(id) {
     if (writing()?.article.id === id) _paintWriter(_cur.el);
