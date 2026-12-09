@@ -381,3 +381,62 @@ def test_a_launch_that_raised_after_a_process_started_is_still_sent(sendable, mo
     sent = ask()
     assert sent.status_code == 202 and sent.get_json()['session_id'] == 's-run'
     assert _saved(client) == {'kind': 'revise', 'status': 'sent', 'session_id': 's-run'}
+
+
+def _approved_sibling(piece):
+    from mc import desk_accounts as _accounts
+    _accounts.create_account('x', '@second', account_id='ch-in')
+    _pieces.add_version(piece['id'], 'ch-in', body='A second voice.')
+    sibling = next(v for v in _pieces.get_stored_piece(piece['id'])['versions'] if v['account_id'] == 'ch-in')['id']
+    with desk._store_lock:
+        store = desk._read_store()
+        v = next(v for v in store['pieces'][piece['id']]['versions'] if v['id'] == sibling)
+        v.update(state='approved', approved={'at': '2026-12-08T10:00:00+00:00'}, slot_id='slot-1')
+        desk._write_store(store)
+    return lambda: next(v for v in _pieces.get_stored_piece(piece['id'])['versions'] if v['id'] == sibling)
+
+
+def _setup_error(monkeypatch, which):
+    """One of the four setup errors, and the status the route answers it with."""
+    if which == 'project':
+        monkeypatch.setattr(desk_routes, 'load_project', lambda pid: None)
+        return 404
+    if which == 'agent_pick':
+        monkeypatch.setattr(desk_routes, '_desk_agent_ref', lambda project, camp: None)
+        return 409
+    if which == 'engine':
+        monkeypatch.setattr(desk_routes, '_engine_kwargs',
+                            lambda *a: ({}, (desk_routes.jsonify({'error': 'engine'}), 409)))
+        return 409
+    monkeypatch.setattr(desk_routes, 'dispatch_agent', None)
+    return 503
+
+
+SETUP_ERRORS = ['project', 'agent_pick', 'engine', 'dispatch_unwired']
+
+
+@pytest.mark.parametrize('which', SETUP_ERRORS)
+@pytest.mark.parametrize('reply_state', ['reserved', 'launching'])
+def test_a_repeat_with_a_setup_error_leaves_the_siblings_approval_and_slot(sendable, monkeypatch, which, reply_state):
+    """Fenn 4, blocker 3: the saved decision is read before any of the four holds."""
+    client, launched, turn, ask, piece, version = sendable
+    stored = _approved_sibling(piece)
+    ref = _ref(piece, turn)
+    lid = desk_revise_launch.begin(ref, version, NOTE).launch_id
+    if reply_state == 'launching':
+        desk_revise_launch.mark_launching(ref, version, NOTE, lid)
+        desk_revise_launch._launching.clear()
+    before = (stored()['state'], stored()['approved'], stored()['slot_id'])
+    assert before[0] == 'approved'
+    status = _setup_error(monkeypatch, which)
+    assert ask().status_code == status and launched == []
+    assert (stored()['state'], stored()['approved'], stored()['slot_id']) == before
+
+
+@pytest.mark.parametrize('which', SETUP_ERRORS)
+def test_a_first_request_with_a_setup_error_still_holds_the_post(sendable, monkeypatch, which):
+    client, launched, turn, ask, piece, version = sendable
+    stored = _approved_sibling(piece)
+    status = _setup_error(monkeypatch, which)
+    assert ask().status_code == status and launched == []
+    assert stored()['state'] == 'needs_review' and not stored().get('approved') and not stored().get('slot_id')

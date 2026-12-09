@@ -105,6 +105,23 @@ def _set(store: dict, outcome: dict, **fields) -> None:
     desk._write_store(store)
 
 
+def is_repeat(ref: Ref, version_id: str, note) -> bool:
+    """Whether this reply already has a send reserved, launching or settled. Read-only: the
+    route asks before its setup checks, so a repeat never touches the post. A reply whose
+    record cannot be read counts as a repeat (touch nothing)."""
+    try:
+        with desk._store_lock:
+            outcome = turn_outcome(desk._read_store(strict=True), ref, version_id, note)
+        launch_id = outcome.get('launch_id')
+        with _launching_lock:
+            busy = bool(launch_id) and launch_id in _launching
+        return busy or outcome.get('status') in ('sent', *UNSETTLED)
+    except PieceError:
+        return False   # the route answers those on its own
+    except Exception:
+        return True
+
+
 def begin(ref: Ref, version_id: str, note) -> Decision:
     """Take the reply for one launch, or answer with the session that already has it.
     Raises PieceError 409 while another request is launching it, `Unconfirmed` when a

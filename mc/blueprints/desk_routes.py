@@ -886,7 +886,13 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
+    # A repeat of a send that is reserved, launching or settled changes nothing on the
+    # piece, whatever setup error follows; only a genuine first request holds the post.
+    repeat = bool(desk_turn) and _revise_launch.is_repeat(desk_turn, version_id, note)
+
     def held(reply):   # a revision that cannot start still leaves the post held for review
+        if repeat:
+            return reply
         try:
             _pieces.hold_for_revision(piece, ver)
         except _pieces.PieceError as hold_error:
