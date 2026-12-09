@@ -3,6 +3,7 @@
 // imported here: the Desk family loads in the background after boot
 // (desk-load.js), so it is awaited where it is used (render). A static import
 // would pull Desk files back onto the dashboard boot path (MC-1205).
+import { readJson } from './response-json.js';
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let pending = [], pendingKey = '', inFlight = null;
@@ -17,7 +18,7 @@ async function load() {
   if (inFlight) return inFlight;
   inFlight = (async () => {
     const r = await fetch(API_BASE + '/api/secrets/browser-accounts');
-    const data = await r.json();
+    const data = await readJson(r);
     if (!r.ok || data.error) throw new Error(data.error || 'Browser accounts could not be read.');
     pending = data.signin_requests || [];
     const key = JSON.stringify(pending);
@@ -53,7 +54,7 @@ async function render(host) {
       </div>`).join('') : '';
     const ctx = {api: async (method, url, body) => {
       const r = await fetch(API_BASE + url, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-      const out = await r.json();
+      const out = await readJson(r);
       if (!r.ok) throw new Error(out.error || 'Connection check failed.');
       return out;
     }};

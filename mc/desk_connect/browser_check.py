@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 from mc.blueprints import browser_routes as br
 from mc.browser_hidden_read import HiddenTabReader
 from mc.core import _log
-from mc.desk_connect import registry, url_check, verification
+from mc.desk_connect import registry, signin_landing, url_check, verification
 from mc.desk_connect.providers.base import Probe
 
 # Fixed read-only expression, selectors inserted as JSON values. Visible controls
@@ -124,7 +124,7 @@ def probe(name: str, profile: dict, spec: dict) -> Probe:
         # Revalidate at the instant evidence is collected, including the page path:
         # a redirect/race cannot make an unrelated login page count as a pass.
         expected=urlsplit(spec['url'])
-        passed=actual.scheme=='https' and actual.hostname==expected.hostname and actual.path.rstrip('/')==expected.path.rstrip('/') and evidence.get('matches')==[True]*len(spec['selectors'])
+        passed=actual.scheme=='https' and actual.hostname==expected.hostname and signin_landing.landed_on(actual.path,expected.path) and evidence.get('matches')==[True]*len(spec['selectors'])
         return Probe(passed,'Browser sign-in verified.' if passed else 'Sign in to the service, then check again.',
                      identity=name,capability='Browser sign-in',kind='' if passed else 'signed_out')
     except Exception as e:
