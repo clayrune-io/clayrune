@@ -8,8 +8,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     piece: 'Piece', studio: 'Studio', storyboard: 'Storyboard', article: 'Article',
     connections: 'Connections', library: 'Material library',
   };
-  const library = '.desk-fe-overlay, .desk-v1-lp-overlay, .desk-v1-lv-overlay';
-  const places = () => window.DeskV1AgentPlaces;
+  const delivery = () => window.DeskV1AgentDelivery;
   let current;
 
   function placeFor(stack) {
@@ -120,11 +119,6 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       return { ...agent, name: agent.name || threads.get(key)?.name };
     }
 
-    // Where the next message is typed from. The window's last line reads the same two.
-    const placeBase = () => about?.place || (document.querySelector(library)
-      ? { surface: 'library', campaign_id: null, piece_id: null } : placeFor(stack).place);
-    const screenNow = () => (about || document.querySelector(library) ? null : places().screen(stack));
-
     function paint() {
       const agent = agentFor();
       const demo = store().demo();
@@ -161,15 +155,13 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       const notice = state?.notice || state?.readError || '';
       if (status.textContent !== notice) status.textContent = notice;
       status.hidden = !status.textContent || raised;
-      const topic = about || places().screen(stack)?.about;
+      const topic = delivery().topic(stack, about);
       el('about').hidden = !topic || raised;
       el('about-title').textContent = topic ? `About: ${topic.title}` : '';
       for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
-      chat.paint({ agent, state, about: topic, line, notice, picking,
-        here: stack && { ...placeBase(), ...screenNow()?.place } });
+      chat.paint({ agent, state, about: topic, line, notice, picking, here: delivery().here(stack, about, placeFor) });
       paintButtons();
-      const followed = state;
-      window.DeskV1AgentDispatch.follow(followed, () => !closed && active(followed), paint);
+      delivery().follow(state, active, paint);
       const composer = shell.querySelector('[data-composer]');
       if (composer) composer.dispatchEvent(new Event('desk-agent-label'));
       else el('post-guidance').hidden = true;
@@ -303,7 +295,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     }
 
     function clearAbout() {
-      if (!about) { places().screen(stack)?.clear?.(); return; }
+      if (!about) { delivery().clear(stack); return; }
       about = null;
       sync(stack);
     }
@@ -324,10 +316,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       const message = typed.trim();
       const retry = st.retry;
       const scoped = about;
-      let place = retry?.place || placeBase();
-      const screen = retry ? places().again(stack, retry.screen) : screenNow();
-      if (screen) place = { ...place, ...screen.place };
-      let release;
+      const outgoing = delivery().outgoing(stack, about, placeFor, retry);
+      let place = outgoing.place;
       const known = new Set(st.turns.map((turn) => turn.id));
       let prepared = !scoped?.prepare || !!retry;
       let delivered = false;
@@ -338,7 +328,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       paint();
       try {
         if (!retry && scoped?.prepare) place = await scoped.prepare();
-        release = screen?.begin();
+        outgoing.hold();
         prepared = true;
         if (retry) {
           const saved = await readThread(st);
@@ -348,8 +338,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
             return;
           }
           st.turns = saved.thread;
-          if (saved.thread.some((turn) => turn.role === 'user' && turn.text === message && !retry.known.has(turn.id)
-            && places().same(turn.place, retry.place))) {
+          if (outgoing.saved(saved.thread, message)) {
             delivered = true;
             st.retry = null;
             st.notice = 'Your message was saved. Open the conversation to see it.';
@@ -357,7 +346,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
             return;
           }
         }
-        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place, context: screen?.context });
+        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place, context: outgoing.context });
         if (!closed) {
           window.DeskV1PostTextEdit.receive(st, response, place, active(st));
           receiveFill(st, response, place);
@@ -371,16 +360,14 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         delivered = true;
         st.retry = null;
         st.pending = null;
-        const unapplied = screen && !closed ? await places().receive(st, response, screen) : '';
-        st.notice = response.turns.findLast((turn) => turn.suggest_error)?.suggest_error || unapplied;
+        st.notice = await outgoing.receive(st, response, closed);
         if (active(st) && about === scoped) about = null;
       } catch (error) {
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
-        st.retry = refused || !prepared ? null : { place, screen, known: retry?.known || known };
-        if (!refused) await window.DeskV1AgentDispatch.recover(st, place);
+        await outgoing.failed(st, place, { refused, prepared, known });
       } finally {
-        release?.();
+        outgoing.release();
         st.sending = false;
         st.pending = null;
         if (!delivered) st.draft = typed;

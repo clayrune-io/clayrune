@@ -55,18 +55,14 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     const history = content.querySelector('[role="region"]');
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
-    // One line until the message needs more; the CSS caps it and then it scrolls.
-    const grow = () => {
-      input.style.height = '';
-      if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
-    };
+    const grow = window.DeskV1AgentField.mount(input, (value) => callbacks.draft(value));
     const listeners = new AbortController();
     const listen = { signal: listeners.signal };
     let geometry = window._getModalPref(key) || {};
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousDrawn, previousHere, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousStamp, lastLayout, reservedFor;
     let savedFocus;
     win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
@@ -263,13 +259,6 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     el('change').onclick = (event) => callbacks.pick(event.currentTarget);
     el('clear').onclick = () => { callbacks.clear(); input.focus({ preventScroll: true }); };
     el('retry').onclick = callbacks.retry;
-    input.oninput = () => { grow(); callbacks.draft(input.value); };
-    // Enter sends, Shift+Enter starts a new line.
-    input.onkeydown = (event) => {
-      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
-      event.preventDefault();
-      win.querySelector('form').requestSubmit();
-    };
     win.querySelector('form').onsubmit = callbacks.send;
     win.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -277,13 +266,6 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       event.stopPropagation();
       close();
     });
-
-    function placeLine(label) {
-      const divider = document.createElement('p');
-      divider.className = 'desk-v1-agent-window-place';
-      divider.textContent = `Now on: ${label}`;
-      return divider;
-    }
 
     function paint({ agent, state, about, line, notice, picking, here }) {
       if (!opened) return;
@@ -306,29 +288,16 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       grow();
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
-      const drawn = window.DeskV1AgentPlaces.drawn();
-      const hereLabel = here ? callbacks.placeLabel(here) : '';
-      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousDrawn === drawn
-        && previousHere === hereLabel) return;
-      previousHere = hereLabel;
-      previousDrawn = drawn;
+      const nowOn = window.DeskV1AgentNowOn.start(callbacks.placeLabel, here);
+      if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousStamp === nowOn.stamp) return;
+      previousStamp = nowOn.stamp;
       previousThread = state?.turns;
       previousPending = state?.pending;
       previousLine = line;
       const fragment = document.createDocumentFragment();
-      let lastPlace;
-      let lastLabel;
       let askedForAccounts = false;
       for (const turn of [...(state?.turns || []), ...(state?.pending ? [state.pending] : [])]) {
-        // A different scene of the same storyboard is the same place.
-        // Board fields by name: the server's saved copy orders its keys its own way.
-        const place = turn.place && JSON.stringify([turn.place.surface, turn.place.campaign_id, turn.place.piece_id,
-          turn.place.board?.kind, turn.place.board?.id, turn.place.article]);
-        if (turn.place && place !== lastPlace) {
-          lastLabel = callbacks.placeLabel(turn.place);
-          fragment.append(placeLine(lastLabel));
-          lastPlace = place;
-        }
+        nowOn.before(fragment, turn);
         const message = document.createElement('p');
         message.dataset.role = turn.role;
         const speaker = document.createElement('strong');
@@ -346,10 +315,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         }
         fragment.append(message);
       }
-      // The conversation follows the person: the last line says where they are now.
-      if (fragment.childNodes.length && hereLabel && hereLabel !== lastLabel) fragment.append(placeLine(hereLabel));
-      history.replaceChildren(...(fragment.childNodes.length ? [fragment]
-        : [...(state && hereLabel ? [placeLine(hereLabel)] : []), line]));
+      history.replaceChildren(...nowOn.finish(fragment, !!state, line));
       history.scrollTop = history.scrollHeight;
     }
 
