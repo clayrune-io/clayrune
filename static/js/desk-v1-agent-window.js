@@ -47,7 +47,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         <div class="desk-v1-agent-window-about" data-chat-about hidden><span data-chat-topic></span><button type="button" data-chat-clear aria-label="Clear message context">×</button></div>
         <div class="desk-v1-agent-window-status" data-chat-feedback hidden><span role="status" data-chat-status></span><button type="button" data-chat-retry hidden>Retry</button></div>
         <form class="desk-v1-agent-window-form">
-          <input type="text" maxlength="2000" autocomplete="off" data-chat-input aria-label="Message the Desk agent">
+          <textarea rows="1" maxlength="2000" autocomplete="off" data-chat-input aria-label="Message the Desk agent"></textarea>
           <button type="submit" data-chat-send>Send</button>
         </form>
       </div>`;
@@ -55,6 +55,11 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     const history = content.querySelector('[role="region"]');
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
+    // One line until the message needs more; the CSS caps it and then it scrolls.
+    const grow = () => {
+      input.style.height = '';
+      if (input.scrollHeight > input.clientHeight) input.style.height = `${input.scrollHeight + 2}px`;
+    };
     const listeners = new AbortController();
     const listen = { signal: listeners.signal };
     let geometry = window._getModalPref(key) || {};
@@ -176,7 +181,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     // The desktop gestures write inline geometry through Clayrune's shared
     // handlers. Capture only user gestures so avoidance never replaces a pref.
     win.addEventListener('mousedown', (event) => {
-      if (innerWidth <= 960 || event.button !== 0 || event.target.closest('button, input')) return;
+      if (innerWidth <= 960 || event.button !== 0 || event.target.closest('button, input, textarea')) return;
       if (event.target.closest('[data-modal-drag-handle], .mc-resize-handle')) gesture = lastLayout;
     });
     const dragBounds = new MutationObserver(() => {
@@ -258,7 +263,13 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
     el('change').onclick = (event) => callbacks.pick(event.currentTarget);
     el('clear').onclick = () => { callbacks.clear(); input.focus({ preventScroll: true }); };
     el('retry').onclick = callbacks.retry;
-    input.oninput = () => callbacks.draft(input.value);
+    input.oninput = () => { grow(); callbacks.draft(input.value); };
+    // Enter sends, Shift+Enter starts a new line.
+    input.onkeydown = (event) => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      win.querySelector('form').requestSubmit();
+    };
     win.querySelector('form').onsubmit = callbacks.send;
     win.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
@@ -285,6 +296,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       input.readOnly = !!(state?.sending || picking);
       input.placeholder = agent.name ? `Ask ${agent.name}…` : 'Ask your Desk agent…';
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
+      grow();
       el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
       if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line) return;

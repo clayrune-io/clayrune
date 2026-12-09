@@ -309,7 +309,7 @@ async function run(width, height) {
     await oneAsk('storyboard');
     await open(header, 'Dave');
     assert.equal(await row.locator('form').isVisible(), false);
-    assert.equal(await page.locator('input[aria-label="Message the Desk agent"]').filter({ visible: true }).count(), 1);
+    assert.equal(await page.locator('[aria-label="Message the Desk agent"]').filter({ visible: true }).count(), 1);
     await close();
 
     await nav('home');

@@ -81,7 +81,8 @@ async function run(browser, width, height) {
       await page.locator('[data-stop="how"]').click();
     };
     const openPiece = () => nav('piece', { campaignId: 'camp-1', familyId: 'fam-30-testers' });
-    const campaignName = '.desk-v1-camp-posy .desk-thread-name';
+    // The campaign talks through the Desk conversation, so the bar names its agent.
+    const campaignName = '.desk-v1-agent-bar [data-bar-name]';
     const pieceName = '#desk-v1-piece-rightcol .desk-thread-name';
     const presenceResponse = () => page.waitForResponse((res) => new URL(res.url()).pathname === presencePath &&
       res.request().method() === 'PATCH');

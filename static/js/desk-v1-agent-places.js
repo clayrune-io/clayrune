@@ -49,6 +49,14 @@
   }
 
   function appendTurn(message, state, turn) {
+    // What the server saved from this reply, in its own words.
+    if (turn.suggested?.summary) {
+      const saved = document.createElement('small');
+      saved.dataset.placeNote = 'ok';
+      saved.dataset.chatSuggested = '';
+      saved.textContent = turn.suggested.summary;
+      message.append(saved);
+    }
     const note = notes.get(state)?.get(turn.id);
     if (!note) return;
     const line = document.createElement('small');

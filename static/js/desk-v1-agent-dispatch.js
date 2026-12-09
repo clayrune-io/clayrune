@@ -18,19 +18,32 @@
     return true;
   }
 
+  // Brings saved turns the window does not have. While a message is still out only
+  // the cards: that message's own two turns arrive with its answer.
+  async function collect(st) {
+    const answer = await window.DeskV1Store.api('POST', `${st.url}/read`, {});
+    const known = new Set(st.turns.map((t) => t.id));
+    const extra = (answer.thread || []).filter((t) => !known.has(t.id) && (!st.sending || t.dispatch));
+    if (extra.length) st.turns = st.turns.concat(extra);
+    return extra.length > 0;
+  }
+
+  // Only a campaign's message can hand work on, so only it is watched while out.
+  const out = (st) => !!(st.sending && st.pending?.place?.campaign_id);
+
+  // A turn can fail after it handed work on. Never throws.
+  async function recover(st) {
+    try { await collect(st); } catch (error) { st.notice += ` Saved handoffs could not be read: ${error.message}`; }
+  }
+
   // Safe to call on every repaint. `alive` says the thread is still the one shown.
   function follow(st, alive, paint) {
-    if (!st || polling.has(st) || !waiting(st) || !alive()) return;
+    if (!st || polling.has(st) || !(out(st) || waiting(st)) || !alive()) return;
     polling.add(st);
     setTimeout(async () => {
       let changed = false;
       try {
-        if (!st.sending && alive()) {
-          const answer = await window.DeskV1Store.api('POST', `${st.url}/read`, {});
-          const known = new Set(st.turns.map((t) => t.id));
-          const extra = (answer.thread || []).filter((t) => !known.has(t.id));
-          if (extra.length) { st.turns = st.turns.concat(extra); changed = true; }
-        }
+        if (alive()) changed = await collect(st);
       } catch (error) {
         const notice = `Results from other agents could not be read: ${error.message}`;
         changed = st.notice !== notice;
@@ -42,5 +55,5 @@
     }, 3000);
   }
 
-  window.DeskV1AgentDispatch = { appendTurn, follow };
+  window.DeskV1AgentDispatch = { appendTurn, follow, recover };
 })();

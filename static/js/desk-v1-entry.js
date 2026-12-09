@@ -75,7 +75,7 @@ const MODULES = [
   'desk-v1-studio-article', 'desk-v1-article-chat', 'desk-v1-story',
   'desk-v1-story-expand', 'desk-v1-story-resize', 'desk-v1-chat-move',
   'desk-v1-chat-chrome', 'desk-v1-split',
-  'desk-v1-campaign-chat', 'desk-v1-dispatch', 'desk-v1-studio-timebar',
+  'desk-v1-dispatch', 'desk-v1-studio-timebar',
   'desk-v1-studio-timeline', 'desk-v1-studio-insert', 'desk-v1-studio-preview',
   'desk-v1-studio-export', 'desk-v1-studio', 'desk-v1-studio-clips',
   'desk-v1-studio-title', 'desk-v1-studio-engine', 'desk-v1-video-open', 'desk-v1-studio-capture',
