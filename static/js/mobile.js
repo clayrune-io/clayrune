@@ -654,15 +654,25 @@ function _wireWaitingOnYou(col) {
 // Desktop dashboard: fill the #waiting-on-you block above the project grid.
 // (Mobile renders its own copy inside the conversation list via renderMobileChatList.)
 // Empty output → the container is :empty and CSS hides it.
+// On a phone this block must stay empty: callers outside the dashboard render
+// (browser-accounts.js, addons-panel.js) call this on any viewport, and filling
+// it there drew a second "Waiting on you" above the list's own copy
+// (2026-12-08). Redraw the list instead, so its copy picks up the change.
 function renderWaitingOnYou() {
   const el = document.getElementById('waiting-on-you');
   if (!el) return;
+  if (isMobileChatList()) {
+    el.replaceChildren();
+    if (typeof renderProjects === 'function' && document.getElementById('projects-col')) renderProjects();
+    return;
+  }
   el.innerHTML = _waitingOnYouHTML();
   _wireWaitingOnYou(el);
 }
 window.renderWaitingOnYou = renderWaitingOnYou;
 
 function renderMobileChatList(col) {
+  document.getElementById('waiting-on-you')?.replaceChildren();   // a desktop fill left over from before a resize
   const waiting = _waitingOnYouHTML();
   const filtered = filterProjects();
   if (!filtered.length) { col.innerHTML = waiting + '<div class="loading">No projects match filter</div>'; _wireWaitingOnYou(col); return; }

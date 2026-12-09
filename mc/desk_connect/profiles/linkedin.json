@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
   "service_id": "linkedin",
-  "revision": 3,
+  "revision": 4,
   "signin_check": {
     "url": "https://www.linkedin.com/feed/",
-    "selectors": [".global-nav__me", "a[href*='/messaging/']"]
+    "selectors": ["a[href*='/notifications/']", "a[href*='/mynetwork']"]
   },
   "label": "LinkedIn",
   "aliases": [
@@ -687,6 +687,6 @@
       "result": "unverified"
     }
   ],
-  "change_summary": "P1: the version 1 Company Page row kept as is; member, restricted-read, browser, manual and MCP-candidate routes added from the primary pages read on 2026-10-05. Revision 2 (slice P2b): sign-in routes declare the one page a stored login may be typed on (`signin`). Revision 3 (MC-1074): fixed read-only browser sign-in evidence added; Chromium fixtures checked, live vendor account check pending.",
-  "supersedes": 2
+  "change_summary": "P1: version 1 Company Page row kept; member, restricted-read, browser, manual and MCP-candidate routes added 2026-10-05. Rev 2: sign-in routes declare the one page a stored login may be typed on. Rev 3 (MC-1074): read-only browser sign-in evidence. Rev 4 (2026-12-08): LinkedIn dropped .global-nav__me and the header messaging link and sends /feed/ on to /feed/foryou/; the evidence is now the top navigation's Notifications and My Network links, read live from a signed-in profile.",
+  "supersedes": 3
 }
