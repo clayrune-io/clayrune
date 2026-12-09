@@ -103,10 +103,9 @@
           const preview = cell.querySelector('.desk-v1-cal-cell-preview');
           if (preview) preview.textContent = active ? cell.title : '';
         };
-        window.PointerDrag.begin(source, event, {
+        window.PointerDrag.begin(source, event, window.DeskV1TrayDragLook.wrap(source, fam, {
           isDragActive: () => !!drag, getDragState: () => drag, setDragState: (value) => { drag = value; },
           draggingClass: 'desk-v1-cal-unscheduled-dragging', ghostClass: 'pd-ghost desk-v1-cal-chip-ghost',
-          ghostHTML: () => esc(fam.title), ghostRotationDeg: -3, ghostOffsetX: 18, ghostOffsetY: 18,
           onActivate: () => {
             card.dataset.dragged = 'true';
             root.querySelector('[data-cal-tray-picker]')?.remove();
@@ -144,7 +143,7 @@
             }
           },
           onEnd: () => { setTimeout(() => { delete card.dataset.dragged; }, 0); },
-        });
+        }));
       });
     });
   }
