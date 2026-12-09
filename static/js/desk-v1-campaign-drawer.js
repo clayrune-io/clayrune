@@ -161,5 +161,5 @@
     if (!params.panel) drawer.querySelector('[data-campaign-close]').focus({ preventScroll: true });
   }
 
-  window.DeskV1CampaignDrawer = { render, select };
+  window.DeskV1CampaignDrawer = { render, select, previews };
 })();

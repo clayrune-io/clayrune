@@ -23,6 +23,7 @@ OPERATIONS = {'suggest': 'campaign suggestions', 'edit': 'a post text edit', 'ch
 class PlaceTurn:
     instruction = ''   # appended to the system prompt of this call
     operations: tuple = ('suggest', 'edit')
+    saves_where = False   # may a `suggest` replace the saved account recommendation
 
     def allow(self, data: dict) -> tuple[dict, str]:
         """The answer with only this screen's operations in it, and a sentence naming

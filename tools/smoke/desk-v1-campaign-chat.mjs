@@ -9,7 +9,8 @@
  *   2. Question   -> POSTs {place: campaign}; the field empties; nothing changes.
  *   3. Suggest    -> saved suggestions reach the page's copy, with the server's own line.
  *   4. Refused    -> the text is back in the field with the reason.
- *   5. Account    -> a saved account suggestion still reads on the campaign, with Connect.
+ *   5. Account    -> a saved account suggestion still reads on the campaign, with Connect;
+ *                    a turn typed over the drawer replaces it and the drawer shows it.
  *   6. Sample     -> the demo campaign keeps its own box and sends nothing to a server.
  *   7. Materials  -> the campaign still says what its agent reads, and follows Add/Remove.
  *   8. Handoffs   -> a card for work handed on shows while the answer is out, after a
@@ -70,6 +71,18 @@ async function live(browser, viewport) {
     await chat.send('suggest a time');
     await chat.win.locator('[data-chat-suggested]').getByText('Suggested 1 time.', { exact: false }).waitFor();
     assert.deepEqual(await page.evaluate((id) => window.DeskV1Store.state().campaigns.find((c) => c.id === id).when.slots.map((s) => s.id), CAMPAIGN), ['slot-agent-1']);
+
+    // 5b. A replacement recommendation: the page marks the turn as the drawer's.
+    srv.reply = (body) => ({
+      reply: 'The company page fits better.',
+      turn: { suggested: { summary: 'Suggested a placement.' } },
+      fields: { campaign: { how: { suggested: body.place.drawer ? { where: { label: 'Clayrune company page' } } : {} }, when: { slots: [slot] }, suggestBlocker: null } },
+    });
+    const replaced = await chat.send('which account instead?');
+    assert.equal(replaced.place.drawer, true);
+    await where.filter({ hasText: 'Suggested account: Clayrune company page.' }).waitFor();
+    assert.doesNotMatch(await where.textContent(), /Clayrune on LinkedIn/);
+    assert.equal(await where.locator('[data-suggestion-connect]').count(), 1);
 
     // 4. A failed send.
     srv.reply = () => ({ status: 503, error: 'The model is busy.' });

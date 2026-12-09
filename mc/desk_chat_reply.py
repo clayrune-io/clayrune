@@ -317,7 +317,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         if proposed is None and camp is not None and data.get('suggest'):
             try:
                 sbody = _suggest_body(data['suggest'], (camp.get('plan') or {}).get('accounts') or [], datetime.now(timezone.utc))
-                if place is not None:
+                if place is not None and not turn.saves_where:
                     sbody.pop('where', None)
                 if sbody:
                     saved_campaign = save_suggestions(sbody)
