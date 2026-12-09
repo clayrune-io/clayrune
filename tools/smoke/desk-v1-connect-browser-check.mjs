@@ -22,7 +22,7 @@ print(json.dumps({'js':EVIDENCE_JS,'checks':{s:registry.profile(s).get('signin_c
  for(const [service,spec] of Object.entries(evidence.checks)){
   if(!spec){assert.equal(service,'snapchat');console.log('SKIP snapchat: no sign-in check in its profile');continue;}
   const page=await browser.newPage();
-  const controls={x:'<button data-testid="SideNav_AccountSwitcher_Button">Account</button><a data-testid="AppTabBar_Home_Link">Home</a>',linkedin:'<button class="global-nav__me">Me</button><a href="/messaging/">Messaging</a>',youtube:'<button id="avatar-btn">Account</button>',facebook:'<div aria-label="Account controls and settings">Me</div>',tiktok:'<a data-e2e="profile-icon">Profile</a>',reddit:'<a href="/settings/account">Account</a>',github:'<input id="user_profile_name">'};
+  const controls={x:'<button data-testid="SideNav_AccountSwitcher_Button">Account</button><a data-testid="AppTabBar_Home_Link">Home</a>',linkedin:'<a href="/notifications/">Notifications</a><a href="/mynetwork/">My Network</a>',youtube:'<button id="avatar-btn">Account</button>',facebook:'<div aria-label="Account controls and settings">Me</div>',tiktok:'<a data-e2e="profile-icon">Profile</a>',reddit:'<a href="/settings/account">Account</a>',github:'<input id="user_profile_name">'};
   await page.setContent(controls[service]);
   const expr=evidence.js.replace('SELECTORS',JSON.stringify(spec.selectors));
   assert.deepEqual((await page.evaluate(expr)).matches,spec.selectors.map(()=>true));
