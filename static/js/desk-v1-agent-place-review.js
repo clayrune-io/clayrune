@@ -27,14 +27,23 @@
 
   const SENT = { ok: true, text: 'Sent. The revision lands on this version for you to review.' };
 
-  // `record` is what the saved reply says became of the instruction.
+  // `record` is what the saved reply says became of the instruction. `failed`: the writer
+  // did not start. `launching`: the first send may have started one and nothing shows it
+  // did not, so a person decides (the server refuses a plain repeat until they press).
   function note(r, record) {
     if (record?.status === 'sent') return SENT;
     const failed = record?.status === 'failed';
+    const unconfirmed = record?.status === 'launching' || record?.status === 'sending';
+    const sendAgain = failed || unconfirmed;
     return {
-      ok: !failed,
-      text: failed ? `Not sent: “${r.note}”` : `Instruction for the writer: “${r.note}” Nothing is sent until you press the button.`,
-      action: { label: 'Send to the writer', run: (report, reply) => send(r, report, reply) },
+      ok: !(failed || unconfirmed),
+      text: failed ? `Not sent: “${r.note}”`
+        : unconfirmed ? `The first send could not be confirmed, so a writer may already have it: “${r.note}” Check before you send again.`
+        : `Instruction for the writer: “${r.note}” Nothing is sent until you press the button.`,
+      action: {
+        label: sendAgain ? 'Send again' : 'Send to the writer',
+        run: (report, reply) => send(r, report, unconfirmed ? { ...reply, again: true } : reply),
+      },
     };
   }
 
@@ -43,8 +52,8 @@
       return { ...note(r), ok: false, text: `Open that version to send this: “${r.note}”` };
     }
     if (!(await window.DeskV1Review.revise(r.note, reply))) {
-      await report('failed');
-      return note(r, { status: 'failed' });
+      await report('failed');   // the server keeps what it knows (failed, or still unconfirmed) and says so back
+      return null;              // read the note from the reply again
     }
     return SENT;
   }

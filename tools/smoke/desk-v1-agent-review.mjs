@@ -34,6 +34,15 @@ async function run(browser, width) {
       const body = request.postDataJSON();
       const turn = srv.thread.find((row) => row.id === body.desk_turn?.turn_id);
       if (turn?.outcome?.status === 'sent') return json({ ok: true, session_id: turn.outcome.session_id, repeat: true }, 202);
+      // mc/desk_revise_launch.py: a send that may have started a writer is refused until a person presses Send again.
+      if (turn?.outcome?.status === 'launching' && !body.desk_turn.again) {
+        return json({ error: 'the first send could not be confirmed', code: 'unconfirmed' }, 409);
+      }
+      if (srv.unconfirmedNext) {
+        srv.unconfirmedNext = false;
+        turn.outcome = { kind: 'revise', status: 'launching', launch_id: 'l-1' };
+        return json({ error: 'the first send could not be confirmed', code: 'unconfirmed' }, 409);
+      }
       revises.push({ piece: m[1], version: m[2], body });
       if (turn?.outcome) turn.outcome = { kind: 'revise', status: 'sent', session_id: 's-1' };
       return json({ session_id: 's-1' }, 202);
@@ -104,6 +113,25 @@ async function run(browser, width) {
     assert.equal(again.repeat, true);
     assert.equal(revises.length, 1, 'a repeat send for the same reply is answered, not sent');
 
+    // 4b. A send that cannot be confirmed is not sent again by a plain press: the reply says so
+    // and offers Send again, and that press names itself.
+    srv.reply = revise(target.versionId);
+    srv.unconfirmedNext = true;
+    await agent.send('once more, start with the restore point');
+    await action.click();
+    const unsure = agent.win.locator('[data-place-note="error"]').filter({ hasText: 'could not be confirmed' });
+    await unsure.waitFor();
+    assert.equal(await action.textContent(), 'Send again');
+    assert.equal(revises.length, 1, 'the unconfirmed send launched nothing more');
+    await page.screenshot({ path: resolve(shots, `unconfirmed_${width}.png`) });
+    await action.click();
+    await agent.win.locator('[data-place-note]').last().filter({ hasText: 'Sent.' }).waitFor();
+    const second = { agent_ref: 'global:dave', turn_id: srv.thread.findLast((row) => row.revise).id };
+    assert.deepEqual(revises.at(-1).body, { note: NOTE, desk_turn: { ...second, again: true } });
+    assert.equal(revises.length, 2);
+    revises.length = 1;   // the rest of this run counts the first send only
+    await page.evaluate(() => document.querySelectorAll('#toast-container .toast').forEach((t) => t.remove()));   // the refusal's toast sits over the bar at 390
+
     // 5. From another screen the press sends nothing.
     await agent.send('and again');
     await action.waitFor();
@@ -133,8 +161,8 @@ async function run(browser, width) {
     await agent.close();
     await reloadDesk(page);
     await agent.open();
-    await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).waitFor();
-    assert.equal(await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).count(), 1);
+    await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).first().waitFor();
+    assert.equal(await agent.win.locator('[data-place-note]').filter({ hasText: 'Sent.' }).count(), 2);   // 4 and 4b
     assert.equal(await action.count(), 1);
     assert.equal(revises.length, 1);
 

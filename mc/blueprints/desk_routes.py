@@ -916,7 +916,7 @@ def revise_piece_version(piece_id, version_id):
         try:
             taken = _revise_launch.begin(desk_turn, version_id, note)
         except _pieces.PieceError as e:
-            return jsonify({'error': str(e)}), e.status
+            return jsonify({'error': str(e), **({'code': e.code} if e.code else {})}), e.status
         except Exception as e:
             _log(f'[desk] revise launch record was not written for {piece_id}/{version_id}: {e}')
             return jsonify({'error': 'could not record the send, so nothing was sent'}), 500
@@ -926,7 +926,7 @@ def revise_piece_version(piece_id, version_id):
 
     def give_back():
         try:
-            _revise_launch.release(desk_turn, version_id, note, launch_id)
+            _revise_launch.give_back(desk_turn, version_id, note, launch_id)
         except Exception as release_error:
             _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
 
@@ -938,6 +938,13 @@ def revise_piece_version(piece_id, version_id):
         if isinstance(e, _pieces.PieceError):
             return jsonify({'error': str(e)}), e.status
         raise
+    if desk_turn:   # the launch call is next: from here a writer may exist
+        try:
+            _revise_launch.mark_launching(desk_turn, version_id, note, launch_id)
+        except Exception as e:
+            _log(f'[desk] revise launch record was not advanced for {piece_id}/{version_id}: {e}')
+            give_back()
+            return jsonify({'error': 'could not record the send, so nothing was sent'}), 500
     launch = {'trigger_id': _revise_launch.stamp(launch_id)} if launch_id else {}
     try:
         session_id = dispatch_agent(
@@ -946,14 +953,18 @@ def revise_piece_version(piece_id, version_id):
             character=agent_ref,
             source='agent', strict_character=True, **launch, **eng)
     except Exception as e:
-        started = None
+        started, unconfirmed = None, False
         if desk_turn:
             try:
                 started = _revise_launch.release(desk_turn, version_id, note, launch_id)
             except Exception as release_error:
+                unconfirmed = True
                 _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
         if started:   # the call raised after a writer had started
             return jsonify({'ok': True, 'session_id': started}), 202
+        if unconfirmed:
+            return jsonify({'error': 'the launch raised and what started could not be read: the send is unconfirmed',
+                            'code': 'unconfirmed'}), 502
         if isinstance(e, ValueError):
             return jsonify({'error': str(e)}), 400
         _log(f'[desk] revise dispatch failed for {piece_id}/{version_id}: {e}')

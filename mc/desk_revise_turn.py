@@ -9,7 +9,8 @@ the first result and launches nothing, so a lost or failed report from the brows
 can no longer put the button back.
 
 Saved on the turn as `outcome` (`desk_agent_turn_outcome`):
-  {'kind': 'revise', 'status': 'proposed' | 'sending' | 'sent' | 'failed', 'launch_id'?, 'session_id'?}"""
+  {'kind': 'revise', 'status': 'proposed' | 'reserved' | 'launching' | 'sent' | 'failed', 'launch_id'?, 'session_id'?}
+(`desk_revise_launch` owns the states)"""
 from __future__ import annotations
 
 from typing import NamedTuple
@@ -25,6 +26,7 @@ class Ref(NamedTuple):
     project_id: str
     agent_ref: str
     turn_id: str
+    again: bool = False   # the person pressed Send again on a send that could not be confirmed
 
 
 NOTE_LIMIT = 1000   # the revise route's limit on `note`
@@ -62,15 +64,16 @@ def parse(body: dict, project_id: str | None) -> Ref | None:
     raw = body.get('desk_turn')
     if raw is None:
         return None
-    if (not isinstance(raw, dict) or set(raw) != {'agent_ref', 'turn_id'}
-            or not all(isinstance(v, str) and v for v in raw.values())):
-        raise PieceError('desk_turn is {agent_ref, turn_id}', 400)
+    if (not isinstance(raw, dict) or set(raw) - {'again'} != {'agent_ref', 'turn_id'}
+            or not all(isinstance(v, str) and v for k, v in raw.items() if k != 'again')
+            or ('again' in raw and raw['again'] is not True)):
+        raise PieceError('desk_turn is {agent_ref, turn_id}, and again: true on a Send again', 400)
     if not project_id:
         raise PieceError('this post has no project', 404)
     extra = sorted(k for k, v in body.items() if k not in ('note', 'desk_turn') and v is not None)
     if extra:   # a style, selection or claim changes the writer's brief beyond the saved note
         raise PieceError(f'an instruction from a reply is sent as saved; not with {", ".join(extra)}', 400)
-    return Ref(project_id, raw['agent_ref'], raw['turn_id'])
+    return Ref(project_id, raw['agent_ref'], raw['turn_id'], raw.get('again') is True)
 
 
 def first_result(ref: Ref, version_id: str, note) -> dict | None:

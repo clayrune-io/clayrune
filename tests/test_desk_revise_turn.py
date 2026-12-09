@@ -5,7 +5,11 @@ Pinned: the first send launches once and marks the reply sent with the session; 
 repeat for the same reply answers the first result and launches nothing, also after
 the page's own report was lost; the page can no longer report a send itself; a send
 that names another version or another instruction is refused; a dispatch that fails
-gives the reply back."""
+gives the reply back.
+
+Fix round 4: a missing session row is ambiguous, never proof of no launch (only a
+`reserved` record relaunches on its own; a `launching` one waits for a person's Send
+again)."""
 from __future__ import annotations
 
 import json
@@ -41,6 +45,7 @@ def sendable(post, monkeypatch):  # noqa: F811
     url = f"/api/desk/pieces/{piece['id']}/versions/{version}/revise"
     ask = lambda **over: client.post(  # noqa: E731
         url, json={'note': NOTE, 'desk_turn': {'agent_ref': 'global:dave', 'turn_id': turn['id']}, **over})
+    ask.again = lambda: ask(desk_turn={'agent_ref': 'global:dave', 'turn_id': turn['id'], 'again': True})
     ask.started = started
     return client, launched, turn, ask, piece, version
 
@@ -179,7 +184,7 @@ def test_a_lost_receipt_then_a_retry_after_121_seconds_is_still_one_launch(senda
     first = ask()
     assert first.status_code == 202 and first.get_json()['session_id'] == 'sess-1'
     assert state['hits'] >= 1 and len(launched) == 1
-    assert _saved(client)['status'] == 'sending' and _saved(client)['launch_id']   # the receipt never landed
+    assert _saved(client)['status'] == 'launching' and _saved(client)['launch_id']   # the receipt never landed
     state['on'] = False
     later = _time.time() + 121
     monkeypatch.setattr(_time, 'time', lambda: later)
@@ -192,7 +197,7 @@ def test_a_lost_receipt_then_a_retry_after_121_seconds_is_still_one_launch(senda
 
 def test_a_launch_record_that_cannot_be_written_launches_nothing(sendable, monkeypatch):
     client, launched, turn, ask, _, _ = sendable
-    state = _fail_writes_when(monkeypatch, 'sending')
+    state = _fail_writes_when(monkeypatch, 'reserved')
     failed = ask()
     assert failed.status_code == 500 and 'nothing was sent' in failed.get_json()['error']
     assert state['hits'] == 1 and launched == []
@@ -212,13 +217,14 @@ def test_a_restart_between_launch_and_settlement_is_still_one_launch(sendable, m
     assert len(launched) == 1
 
 
-def test_a_record_with_no_session_behind_it_launches_once(sendable, monkeypatch):
-    """Crash after the record, before the writer started: nothing carries the launch id,
-    so the next request takes the reply with a new launch id and launches once."""
+def test_a_reserved_record_with_no_session_launches_once(sendable, monkeypatch):
+    """Crash after the reservation, before the launch call began: nothing can have
+    started, so the next request takes the reply with a new launch id and launches once."""
     client, launched, turn, ask, piece, version = sendable
     from mc import desk_revise_turn
     ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
     dead = desk_revise_launch.begin(ref, version, NOTE).launch_id
+    assert _saved(client)['status'] == 'reserved'
     desk_revise_launch._launching.clear()
     assert ask().status_code == 202 and len(launched) == 1
     assert dead not in ask.started and _saved(client)['status'] == 'sent'
@@ -228,7 +234,8 @@ def test_a_request_that_cannot_read_what_started_launches_nothing(sendable, monk
     client, launched, turn, ask, piece, version = sendable
     from mc import desk_revise_turn
     ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
-    desk_revise_launch.begin(ref, version, NOTE)
+    launch_id = desk_revise_launch.begin(ref, version, NOTE).launch_id
+    desk_revise_launch.mark_launching(ref, version, NOTE, launch_id)
     desk_revise_launch._launching.clear()
 
     def broken(project_id, launch_id):
@@ -237,7 +244,7 @@ def test_a_request_that_cannot_read_what_started_launches_nothing(sendable, monk
     monkeypatch.setattr(desk_revise_launch, 'lookup', broken)
     refused = ask()
     assert refused.status_code == 409 and launched == []
-    assert _saved(client)['status'] == 'sending'
+    assert _saved(client)['status'] == 'launching'
 
 
 def test_the_launch_id_is_found_on_a_live_session_and_in_the_agent_log(monkeypatch):
@@ -250,3 +257,60 @@ def test_the_launch_id_is_found_on_a_live_session_and_in_the_agent_log(monkeypat
     assert desk_revise_launch.find_session('alpha', 'lid-2') == 'live'
     assert desk_revise_launch.find_session('alpha', 'lid-1') == 'logged'
     assert desk_revise_launch.find_session('alpha', 'lid-9') is None
+
+
+# -- Fix round 4 ------------------------------------------------------------------------
+
+def _ref(piece, turn):
+    from mc import desk_revise_turn
+    return desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
+
+
+def test_a_lost_receipt_and_an_evicted_session_row_is_one_launch_until_a_person_sends_again(sendable, monkeypatch):
+    """Fenn 4, blocker 1: the receipt write fails and the agent log has since dropped the
+    session row. Missing evidence is ambiguous: a Retry launches nothing and says it cannot
+    confirm; a person's Send again is a second, deliberate launch under a new id."""
+    from mc.blueprints import agent_routes
+    client, launched, turn, ask, _, _ = sendable
+    state = _fail_writes_when(monkeypatch, 'sent')
+    assert ask().status_code == 202 and len(launched) == 1
+    first_id = _saved(client)['launch_id']
+    state['on'] = False
+    # The real lookup, over an agent log that no longer holds the row and an empty live registry.
+    monkeypatch.setattr(agent_routes, 'agent_sessions', {})
+    monkeypatch.setattr(agent_routes, '_load_agent_log', lambda pid, strict=False: [])
+    monkeypatch.setattr(desk_revise_launch, 'lookup', desk_revise_launch.find_session)
+    retry = ask()
+    assert retry.status_code == 409 and retry.get_json()['code'] == 'unconfirmed'
+    assert len(launched) == 1
+    assert _saved(client)['status'] == 'launching' and _saved(client)['launch_id'] == first_id
+    again = ask.again()
+    assert again.status_code == 202 and len(launched) == 2
+    saved = _saved(client)
+    assert saved['status'] == 'sent' and saved['session_id'] == 'sess-2'
+    assert saved['resent_from'] == first_id
+    assert sorted(ask.started.values()) == ['sess-1', 'sess-2']
+
+
+def test_send_again_still_answers_a_session_that_turns_up(sendable, monkeypatch):
+    """A person pressing Send again after the row came back must not double-send."""
+    client, launched, turn, ask, _, _ = sendable
+    state = _fail_writes_when(monkeypatch, 'sent')
+    assert ask().status_code == 202
+    state['on'] = False
+    answered = ask.again()
+    assert answered.status_code == 202 and answered.get_json()['session_id'] == 'sess-1'
+    assert len(launched) == 1 and _saved(client)['status'] == 'sent'
+
+
+def test_a_plain_request_never_sends_again_by_itself(sendable):
+    client, launched, turn, ask, piece, version = sendable
+    ref = _ref(piece, turn)
+    lid = desk_revise_launch.begin(ref, version, NOTE).launch_id
+    desk_revise_launch.mark_launching(ref, version, NOTE, lid)
+    desk_revise_launch._launching.clear()
+    for _ in range(3):
+        assert ask().status_code == 409
+    assert launched == []
+    assert ask.again().status_code == 202 and len(launched) == 1
+    assert _saved(client)['resent_from'] == lid

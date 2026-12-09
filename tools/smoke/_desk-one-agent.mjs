@@ -82,7 +82,9 @@ export async function boot(browser, { viewport = { width: 1440, height: 900 }, l
 
 export function reportOutcome(srv, { turn_id: id, status, note }) {
   const turn = srv.thread.find((row) => row.id === id);
-  if (turn?.outcome) turn.outcome = { ...turn.outcome, status, ...(note ? { note } : {}) };
+  // mc/desk_agent_turn_outcome.py: a page's report moves a writer instruction only out of proposed or failed.
+  const fixed = turn?.outcome?.kind === 'revise' && !['proposed', 'failed'].includes(turn.outcome.status);
+  if (turn?.outcome && !fixed) turn.outcome = { ...turn.outcome, status, ...(note ? { note } : {}) };
   return turn?.outcome;
 }
 
