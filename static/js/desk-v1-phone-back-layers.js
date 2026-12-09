@@ -20,6 +20,8 @@
   // sheets and popovers that hang off the calendar, then the Unscheduled sheet
   // they sit on.
   back.layer(() => press('dialog[data-story-dialog][open] [data-story-close]'));
+  back.layer(() => press('dialog[data-composer-media-picker][open] [data-cm-close]'));
+  back.layer(() => press('dialog[data-what-add-modal][open] [data-what-modal-close]'));
   back.layer(() => document.querySelector('[data-cal-detail]') && (() => window.DeskV1CalendarDetail.close()));
   back.layer(() => press('[data-cal-preview] [data-cal-preview-close]'));
   back.layer(() => press('[data-cal-tray-picker] [data-cal-tray-cancel]'));
