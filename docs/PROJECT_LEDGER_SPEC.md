@@ -79,6 +79,38 @@ the item blocks work, it also goes out by agent-mail, so his reply still comes
 back into the chat. Reversal: one setting (`checkin_channel`:
 `chat` / `email` / `both`).
 
+## Generic by construction (Ron, 2026-12-09 09:59)
+
+"The item cannot reflect only how you and I work here. This feature has to be
+generic enough to fit any running project any user might engage with."
+
+- **The main agent is whoever the user picked** as the project's lead agent,
+  not "Dave". A project with no lead agent gets the ledger and the view; the
+  check-in simply has no one to wake until one is chosen.
+- **No assumption of git, branches, master, restarts or agent-mail.** Each
+  source is optional; a project without it just contributes no entries of
+  that kind.
+- **"Landed" is per source, with a generic fallback.** A child report is
+  closed by the strongest signal the project has: its branch merged into the
+  project's own default branch (if the project is a git repo), or Mark
+  handled, or the spawner took a turn after delivery. A job exit closes once
+  delivered and its session took a turn after. "Live after restart" exists
+  only for projects that run the Clayrune server itself.
+- **Promises are project-neutral text** from continuity, not shaped by this
+  repo's conventions.
+
+## One view, no new buttons
+
+Every chat in a project, whoever started it, is a SOURCE; the ledger is the
+one list they feed. The user sees it in the place that already exists: the
+project's **Activity** tab gets an "Open loops" section at the top, grouped
+as *waiting on you*, *in flight*, *finished, not landed*. Each line names the
+chat that owns it and opens that chat. The activity log below stays as is.
+
+The FLOW is the lead agent's chat: the check-in posts there, one message per
+check-in that has something to say, so follow-ups arrive as one thread
+instead of scattered across the chats that produced them.
+
 ## Guardrails
 
 - The check-in may do only what an attended Dave turn may do; irreversible
