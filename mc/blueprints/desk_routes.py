@@ -56,6 +56,7 @@ from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
 from mc import desk_review_queue as _review_queue
+from mc import desk_revise_launch as _revise_launch
 from mc import desk_revise_turn as _revise_turn
 from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
@@ -903,41 +904,56 @@ def revise_piece_version(piece_id, version_id):
         piece, ver, account=acc, style=None if style == 'custom' else style, claim=claim,
         selection=selection, note=note, voice=(acc or {}).get('voice') or None,
         project_name=project.get('name'))
-    try:   # reserve first: a repeat that starts no work must not touch the piece
-        if desk_turn:
-            _revise_turn.reserve(desk_turn, version_id, note)
-    except _pieces.PieceError as e:
-        return jsonify({'error': str(e)}), e.status
+    launch_id = None
+    if desk_turn:   # take the reply first: a repeat that starts no work must not touch the piece
+        try:
+            taken = _revise_launch.begin(desk_turn, version_id, note)
+        except _pieces.PieceError as e:
+            return jsonify({'error': str(e)}), e.status
+        except Exception as e:
+            _log(f'[desk] revise launch record was not written for {piece_id}/{version_id}: {e}')
+            return jsonify({'error': 'could not record the send, so nothing was sent'}), 500
+        if taken.session_id:
+            return jsonify({'ok': True, 'session_id': taken.session_id, 'repeat': True}), 202
+        launch_id = taken.launch_id
+
+    def give_back():
+        try:
+            _revise_launch.release(desk_turn, version_id, note, launch_id)
+        except Exception as release_error:
+            _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
+
     try:
         _pieces.hold_for_revision(piece, ver)
     except Exception as e:
         if desk_turn:
-            try:
-                _revise_turn.settle(desk_turn, version_id, note, None)
-            except Exception as settle_error:
-                _log(f'[desk] revise reservation was not released: {settle_error}')
+            give_back()
         if isinstance(e, _pieces.PieceError):
             return jsonify({'error': str(e)}), e.status
         raise
+    launch = {'trigger_id': _revise_launch.stamp(launch_id)} if launch_id else {}
     try:
         session_id = dispatch_agent(
             pid, brief, '',
             display_task=f'Revise "{piece.get("title") or piece_id}"',
             character=agent_ref,
-            source='agent', strict_character=True, **eng)
+            source='agent', strict_character=True, **launch, **eng)
     except Exception as e:
+        started = None
         if desk_turn:
             try:
-                _revise_turn.settle(desk_turn, version_id, note, None)
-            except Exception as settle_error:
-                _log(f'[desk] revise reservation was not released: {settle_error}')
+                started = _revise_launch.release(desk_turn, version_id, note, launch_id)
+            except Exception as release_error:
+                _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
+        if started:   # the call raised after a writer had started
+            return jsonify({'ok': True, 'session_id': started}), 202
         if isinstance(e, ValueError):
             return jsonify({'error': str(e)}), 400
         _log(f'[desk] revise dispatch failed for {piece_id}/{version_id}: {e}')
         return jsonify({'error': f'dispatch failed: {e}'}), 502
     if desk_turn:
         try:
-            _revise_turn.settle(desk_turn, version_id, note, session_id)
+            _revise_launch.settle(desk_turn, version_id, note, launch_id, session_id)
         except Exception as e:
             _log(f'[desk] revise {session_id} launched but the reply was not marked sent: {e}')
     return jsonify({'ok': True, 'session_id': session_id}), 202

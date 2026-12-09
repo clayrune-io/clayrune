@@ -3,16 +3,15 @@
 The review place saves an instruction for the writer on the agent's reply
 (`desk_agent_place_review`). The person's press sends it through the revise route,
 which names that reply (`desk_turn: {agent_ref, turn_id}`). Dispatch is the moment of
-record: the route reserves the reply, launches, and marks it `sent` with the session
-id, all against that turn on the server. A repeat for a reply already sent answers
+record: the route takes the reply (`desk_revise_launch`), launches, and marks it `sent`
+with the session id, all against that turn on the server. A repeat for a reply already sent answers
 the first result and launches nothing, so a lost or failed report from the browser
 can no longer put the button back.
 
 Saved on the turn as `outcome` (`desk_agent_turn_outcome`):
-  {'kind': 'revise', 'status': 'proposed' | 'sending' | 'sent' | 'failed', 'session_id'?}"""
+  {'kind': 'revise', 'status': 'proposed' | 'sending' | 'sent' | 'failed', 'launch_id'?, 'session_id'?}"""
 from __future__ import annotations
 
-import time
 from typing import NamedTuple
 
 from mc import desk
@@ -53,6 +52,11 @@ def _turn(store: dict, ref: Ref, version_id: str, note) -> dict:
     return turn
 
 
+def turn_outcome(store: dict, ref: Ref, version_id: str, note) -> dict:
+    """The reply's saved `outcome`, after checking it holds this instruction for this version."""
+    return _turn(store, ref, version_id, note)['outcome']
+
+
 def parse(body: dict, project_id: str | None) -> Ref | None:
     """The reply a revise request names, or None for an ordinary one. Raises PieceError."""
     raw = body.get('desk_turn')
@@ -77,27 +81,3 @@ def first_result(ref: Ref, version_id: str, note) -> dict | None:
     if outcome.get('status') == 'sent':
         return {'ok': True, 'session_id': outcome.get('session_id'), 'repeat': True}
     return None
-
-
-def reserve(ref: Ref, version_id: str, note) -> None:
-    """Take the reply for one launch. Raises 409 when it is sent or being sent."""
-    with desk._store_lock:
-        store = desk._read_store(strict=True)
-        outcome = _turn(store, ref, version_id, note)['outcome']
-        status = outcome.get('status')
-        if status == 'sent' or (status == 'sending' and time.time() - outcome.get('at', 0) < RESERVATION_SECONDS):
-            raise PieceError('that instruction was already sent', 409)
-        outcome.clear()
-        outcome.update({'kind': 'revise', 'status': 'sending', 'at': time.time()})
-        desk._write_store(store)
-
-
-def settle(ref: Ref, version_id: str, note, session_id: str | None) -> None:
-    """Mark the reply sent with the launched session, or give it back when nothing launched."""
-    with desk._store_lock:
-        store = desk._read_store(strict=True)
-        outcome = _turn(store, ref, version_id, note)['outcome']
-        outcome.clear()
-        outcome.update({'kind': 'revise', 'status': 'sent', 'session_id': session_id} if session_id
-                       else {'kind': 'revise', 'status': 'proposed'})
-        desk._write_store(store)

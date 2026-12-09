@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from mc import desk_pieces as _pieces
+from mc import desk, desk_pieces as _pieces, desk_revise_launch
 from mc.blueprints import desk_routes
 from tests.test_desk_agent_chat import DASHBOARD_POST, URL, _thread, rig  # noqa: F401
 from tests.test_desk_agent_place_review import _say as _review, post  # noqa: F401
@@ -25,18 +25,23 @@ NOTE = 'Cut the second sentence.'
 def sendable(post, monkeypatch):  # noqa: F811
     (client, _, answer, _), piece, version = post
     launched = []
+    started = {}   # launch id -> session, what the agent log would show
 
     def launch(pid, task, resume='', **kw):
         launched.append(task)
+        assert 'trigger_type' not in kw   # the default stays: attendance and allowance key off it
+        started[kw['trigger_id'].removeprefix(desk_revise_launch.STAMP_PREFIX)] = f'sess-{len(launched)}'
         return f'sess-{len(launched)}'
 
     monkeypatch.setattr(desk_routes, 'dispatch_agent', launch)
+    monkeypatch.setattr(desk_revise_launch, 'lookup', lambda pid, launch_id: started.get(launch_id))
     _pieces.update_version(piece['id'], version, {'state': 'needs_review'})
     answer['text'] = json.dumps({'reply': 'Here is the instruction.', 'revise': NOTE})
     turn = _review(client, piece, version, 'shorter').get_json()['turns'][1]
     url = f"/api/desk/pieces/{piece['id']}/versions/{version}/revise"
     ask = lambda **over: client.post(  # noqa: E731
         url, json={'note': NOTE, 'desk_turn': {'agent_ref': 'global:dave', 'turn_id': turn['id']}, **over})
+    ask.started = started
     return client, launched, turn, ask, piece, version
 
 
@@ -94,7 +99,7 @@ def test_a_reply_being_sent_is_not_launched_twice(sendable):
     from mc import desk_revise_turn
     client, launched, turn, ask, piece, version = sendable
     ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
-    desk_revise_turn.reserve(ref, version, NOTE)
+    desk_revise_launch.begin(ref, version, NOTE)     # a request in this process is launching it
     assert ask().status_code == 409
     assert launched == []
 
@@ -144,6 +149,104 @@ def test_a_refused_repeat_leaves_the_other_versions_alone(sendable):
     stored = lambda: next(v for v in _pieces.get_stored_piece(piece['id'])['versions'] if v['id'] == sibling)  # noqa: E731
     assert stored()['state'] == 'approved' and stored()['approved'] and stored()['slot_id'] == 'slot-1'
     ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
-    desk_revise_turn.reserve(ref, version, NOTE)           # a send is already live
+    desk_revise_launch.begin(ref, version, NOTE)           # a send is already live
     assert ask().status_code == 409 and launched == []
     assert stored()['state'] == 'approved' and stored()['approved'] and stored()['slot_id'] == 'slot-1'
+
+
+# -- Fenn 3, finding 1: a durable launch record, reconciled and never retried on a timer --
+
+def _fail_writes_when(monkeypatch, status):
+    """Make the Desk store refuse a write that carries a revise outcome in `status`."""
+    real = desk._write_store
+    state = {'on': True, 'hits': 0}
+
+    def write(store, *a, **k):
+        if state['on'] and f'"status": "{status}"' in json.dumps(store, default=str) \
+                and '"kind": "revise"' in json.dumps(store, default=str):
+            state['hits'] += 1
+            raise OSError('disk full')
+        return real(store, *a, **k)
+
+    monkeypatch.setattr(desk, '_write_store', write)
+    return state
+
+
+def test_a_lost_receipt_then_a_retry_after_121_seconds_is_still_one_launch(sendable, monkeypatch):
+    import time as _time
+    client, launched, turn, ask, _, _ = sendable
+    state = _fail_writes_when(monkeypatch, 'sent')
+    first = ask()
+    assert first.status_code == 202 and first.get_json()['session_id'] == 'sess-1'
+    assert state['hits'] >= 1 and len(launched) == 1
+    assert _saved(client)['status'] == 'sending' and _saved(client)['launch_id']   # the receipt never landed
+    state['on'] = False
+    later = _time.time() + 121
+    monkeypatch.setattr(_time, 'time', lambda: later)
+    again = ask()
+    assert again.status_code == 202, again.get_json()
+    assert again.get_json() == {'ok': True, 'session_id': 'sess-1', 'repeat': True}
+    assert len(launched) == 1
+    assert _saved(client) == {'kind': 'revise', 'status': 'sent', 'session_id': 'sess-1'}
+
+
+def test_a_launch_record_that_cannot_be_written_launches_nothing(sendable, monkeypatch):
+    client, launched, turn, ask, _, _ = sendable
+    state = _fail_writes_when(monkeypatch, 'sending')
+    failed = ask()
+    assert failed.status_code == 500 and 'nothing was sent' in failed.get_json()['error']
+    assert state['hits'] == 1 and launched == []
+    state['on'] = False
+    assert _saved(client)['status'] == 'proposed'
+    assert ask().status_code == 202 and len(launched) == 1
+
+
+def test_a_restart_between_launch_and_settlement_is_still_one_launch(sendable, monkeypatch):
+    client, launched, turn, ask, _, _ = sendable
+    state = _fail_writes_when(monkeypatch, 'sent')
+    assert ask().status_code == 202 and len(launched) == 1
+    state['on'] = False
+    desk_revise_launch._launching.clear()      # a new process: nothing in memory but the record on disk
+    again = ask()
+    assert again.status_code == 202 and again.get_json()['session_id'] == 'sess-1'
+    assert len(launched) == 1
+
+
+def test_a_record_with_no_session_behind_it_launches_once(sendable, monkeypatch):
+    """Crash after the record, before the writer started: nothing carries the launch id,
+    so the next request takes the reply with a new launch id and launches once."""
+    client, launched, turn, ask, piece, version = sendable
+    from mc import desk_revise_turn
+    ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
+    dead = desk_revise_launch.begin(ref, version, NOTE).launch_id
+    desk_revise_launch._launching.clear()
+    assert ask().status_code == 202 and len(launched) == 1
+    assert dead not in ask.started and _saved(client)['status'] == 'sent'
+
+
+def test_a_request_that_cannot_read_what_started_launches_nothing(sendable, monkeypatch):
+    client, launched, turn, ask, piece, version = sendable
+    from mc import desk_revise_turn
+    ref = desk_revise_turn.Ref(piece['projectId'], 'global:dave', turn['id'])
+    desk_revise_launch.begin(ref, version, NOTE)
+    desk_revise_launch._launching.clear()
+
+    def broken(project_id, launch_id):
+        raise ValueError('conversation log has invalid rows')
+
+    monkeypatch.setattr(desk_revise_launch, 'lookup', broken)
+    refused = ask()
+    assert refused.status_code == 409 and launched == []
+    assert _saved(client)['status'] == 'sending'
+
+
+def test_the_launch_id_is_found_on_a_live_session_and_in_the_agent_log(monkeypatch):
+    from mc.blueprints import agent_routes
+    row = {'trigger_type': 'manual', 'trigger_id': 'desk-revise-lid-1', 'session_id': 'logged'}
+    monkeypatch.setattr(agent_routes, 'agent_sessions',
+                        {'live': {'session_id': 'live', 'trigger_type': 'manual', 'trigger_id': 'desk-revise-lid-2'}})
+    monkeypatch.setattr(agent_routes, '_load_agent_log',
+                        lambda pid, strict=False: [{'trigger_type': 'manual', 'trigger_id': 'lid-1'}, row])
+    assert desk_revise_launch.find_session('alpha', 'lid-2') == 'live'
+    assert desk_revise_launch.find_session('alpha', 'lid-1') == 'logged'
+    assert desk_revise_launch.find_session('alpha', 'lid-9') is None
