@@ -16,6 +16,10 @@
   // not a registered window: it is in the page only while it is open.
   back.layer(() => press('.desk-v1-agent-window [data-chat-close]'));
 
+  // The library picker (Pick from library) is an overlay over the page and
+  // anything that opened it, so it is asked before them.
+  back.layer(() => press('[data-lp] [data-lp-close]'));
+
   // Over the Desk page, innermost first: the Expand dialog, then the small
   // sheets and popovers that hang off the calendar, then the Unscheduled sheet
   // they sit on.
