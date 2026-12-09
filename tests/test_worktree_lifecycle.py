@@ -46,7 +46,7 @@ def _fake_spawn(routes, monkeypatch, *, history=None):
     monkeypatch.setattr(routes, '_build_claude_flags', lambda *a, **k: [])
     monkeypatch.setattr(routes, '_resolve_claude', lambda: 'fake-claude')
     monkeypatch.setattr(routes, '_clock_wrap', lambda *a: a[2])
-    monkeypatch.setattr(routes._launch_marker, 'launch_cmd', lambda cmd, *a: cmd)
+    monkeypatch.setattr(routes._launch_marker, 'launch_cmd', lambda cmd, *a, session=None: cmd)
     # Billing-aware continuations also pass the retained session by keyword.
     monkeypatch.setattr(routes._launch_marker, 'launch_env', lambda *a, **k: {})
     monkeypatch.setattr(routes, 'spawn_engine_proc', lambda *a, **k: SimpleNamespace(pid=12345))

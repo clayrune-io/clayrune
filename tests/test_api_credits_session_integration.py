@@ -73,7 +73,7 @@ def test_subscription_replay_uses_real_followup_without_new_delegation_turn(mode
     monkeypatch.setattr(routes, '_session_skills', lambda *a: [])
     monkeypatch.setattr(routes, '_respawn_sysprompt_args', lambda *a: ([], None))
     monkeypatch.setattr(routes, '_clock_wrap', lambda p, sess, content, *a: content)
-    monkeypatch.setattr(routes._launch_marker, 'launch_cmd', lambda cmd, *a: cmd)
+    monkeypatch.setattr(routes._launch_marker, 'launch_cmd', lambda cmd, *a, session=None: cmd)
     def write(proc, content, **kwargs):
         proc.stdin.write(content() if callable(content) else content)
         return {'ack': 'written'}
