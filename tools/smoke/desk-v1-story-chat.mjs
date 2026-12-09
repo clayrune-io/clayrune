@@ -306,8 +306,8 @@ async function run(browser, viewport, real) {
     const cards = win.locator('[data-dispatch-card]');
     await cards.first().waitFor();
     const { child } = await (await fetch(`${real}/__finish`, { method: 'POST' })).json();
-    await win.locator(`[data-dispatch-card="${child}"]`).first().waitFor();
-    await win.locator('.desk-v1-agent-window-thread', { hasText: 'The page is built.' }).last().waitFor({ timeout: 9000 });
+    // This viewport's own child reported back: the result is inside that child's card, not an earlier child's.
+    await win.locator(`[data-dispatch-card="${child}"]`, { hasText: 'The page is built.' }).waitFor({ timeout: 9000 });
     srv.real = null;
 
     // 9. A change the server refused says so beside the reply; a reload still says
@@ -347,13 +347,14 @@ async function sample(browser) {
 }
 
 const handoff = await handoffServer();
-const browser = await chromium.launch();
+let browser;
 try {
+  browser = await chromium.launch();
   await run(browser, { width: 1440, height: 950 }, handoff.origin);
   await run(browser, { width: 390, height: 844 }, handoff.origin);
   await sample(browser);
   console.log('PASS: desk-v1-story-chat');
 } finally {
-  await browser.close();
+  await browser?.close();
   await handoff.stop();
 }
