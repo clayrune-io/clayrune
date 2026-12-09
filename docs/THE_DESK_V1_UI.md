@@ -225,6 +225,17 @@ The Desk stack keeps the campaign route. Calendar Home is visible behind the
 drawer at desktop widths and the campaign fills the Desk body on phones.
 The close button, Desk Back and phone Back step to the previous route.
 
+On a phone, the phone's Back puts away whatever is open over the page before it
+steps a route: a confirm sheet, a post's More menu, the New post and New campaign
+sheets, the Date and time sheet, a post's preview, the Unscheduled sheet, the
+Expand dialog, the Add media picker, the Add a piece dialog, the agent chat
+window and the passcode prompt. Backing out of the passcode prompt cancels it.
+`desk-v1-phone-back.js` keeps the history entries; each of those registers
+through `desk-v1-phone-back-layers.js`. `tools/smoke/desk-v1-phone-pass.mjs`
+opens every route, sheet, menu and window at 390 px and checks that nothing
+runs off the screen, sits under the agent bar or keyboard, or scrolls sideways,
+then presses Back on the ones that stack.
+
 The label shows the campaign name and a colour dot that opens the ten-colour
 picker. Its dates and post counts describe the campaign as a whole. **Show only this on the
 calendar** sets the campaign ticks on the existing Home route. **Restore
