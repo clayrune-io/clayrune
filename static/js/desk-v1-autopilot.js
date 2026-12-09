@@ -323,23 +323,30 @@
     } catch (e) {
       res = null;
     }
-    // The server answered, and said no: nothing was switched on.
-    if (res && !res.ok && res.status !== 409) {
+    // Only a 4xx says no: the server looked and nothing was switched on. A 5xx or a
+    // gateway error may sit on top of a committed grant, and a 200 whose body cannot
+    // be read has not said what it granted: those are read back, never believed.
+    const refused = res && !res.ok && res.status >= 400 && res.status < 500 && res.status !== 409 && res.status !== 408;
+    if (refused) {
       form.error = res.body?.error || res.body?.message || `HTTP ${res.status}`;
       paint();
       return;
     }
-    if (res?.ok) {
+    if (res?.ok && res.body && typeof res.body === 'object' && res.body.autopilot !== undefined) {
       saves().adopt(camp, res.body);
     } else {
-      // Cancelled after a reply that never came, or already enabled, or the preview
-      // moved: the campaign says which. Never a new proposed preview over a grant.
+      // Cancelled after a reply that never came, already enabled, the preview moved,
+      // an error that may or may not have committed, or a reply nobody could read:
+      // the campaign says which. Never a new proposed preview over a grant.
       const now = await settleOn(camp);
       if (now === null) { paint(); return; }
       if (!now) {
         if (res?.status === 409) {
           form.error = res.body?.error || res.body?.message || 'The preview changed. Look it over again.';
           await readPreview(camp, form, form.error);
+        } else if (res) {
+          form.error = res.ok ? 'Autopilot did not switch on.'
+            : `Autopilot did not switch on: ${res.body?.error || res.body?.message || `HTTP ${res.status}`}`;
         }
         paint();
         return;
@@ -534,7 +541,10 @@
       onConfirm: async () => {
         let note = '';
         try {
-          saves().adopt(camp, await store().api('POST', url(camp, 'off'), {}));
+          const body = await store().api('POST', url(camp, 'off'), {});
+          // A success nobody could read has not said what it did: the campaign does.
+          if (body && typeof body === 'object' && body.autopilot !== undefined) saves().adopt(camp, body);
+          else await settleOn(camp);
         } catch (e) {
           // A refusal changed nothing. Anything else may have: the campaign says.
           const on = saves().refused(e) ? true : await settleOn(camp);
