@@ -1990,6 +1990,8 @@
   }
   .settings-input:focus { border-color: var(--accent); }
   .settings-input[type="number"] { width: 80px; }
+  /* A multi-line box holds prose, not a value: it reads from where the text starts (dir="auto" keeps RTL right). */
+  textarea.settings-input { text-align: start; }
   /* The Agent Face row. A settings-row is a label on the left and one control
      on the right; this one has a strip that needs the full width, so it stacks
      instead of squeezing 26 figures into a 220px gutter. */
