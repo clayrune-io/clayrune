@@ -34,6 +34,20 @@ def claims(raw_place) -> bool:
     return isinstance(raw_place, dict) and raw_place.get('board') is not None
 
 
+def _check_parent(store: dict, board: dict | None, project_id: str) -> None:
+    """A Studio board made for a post (`post_id`) belongs to that post's project; one
+    whose post cannot be found cannot be checked and is refused. An unbound draft
+    has no stored owner. A piece board is already checked with the base place."""
+    post_id = (board or {}).get('post_id')
+    if not post_id:
+        return
+    post = (store.get('pieces') or {}).get(post_id) or {}
+    campaign_id = post.get('campaign_id')
+    parent = ((store.get('campaigns') or {}).get(campaign_id) or {}) if campaign_id else post
+    if parent.get('project_id') != project_id:
+        raise PieceError('that storyboard is not on this project', 404)
+
+
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw_place: dict, context,
               message, place: dict) -> 'StoryboardTurn':
     kind, oid, key = _chat._owner(raw_place.get('board'))
@@ -42,6 +56,8 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     if place['piece_id'] != (oid if kind == 'piece' else None):
         raise PieceError('the storyboard is not the one this place names', 400)
     _sb._check_owner(store, kind, oid)
+    board = _sb._boards(store).get(key)
+    _check_parent(store, board, project['id'])
     if not isinstance(context, dict):
         raise PieceError('send the storyboard with the message', 400)
     story = _story._text(context, 'story', _sb.MAX_STORY, 'story')
@@ -54,7 +70,6 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
         raise PieceError('the selected scene is not one of the scenes sent', 400)
     # With a campaign its model pick rules; otherwise the Model row of this item.
     pick = None if camp is not None else _studio_engine.check_save(context.get('engine'), project, agent_ref)
-    board = _sb._boards(store).get(key)
     saved = [s for s in ((board or {}).get('scenes') or []) if isinstance(s, dict)]
     place['board'] = {'kind': kind, 'id': oid}
     place['scene'] = focus

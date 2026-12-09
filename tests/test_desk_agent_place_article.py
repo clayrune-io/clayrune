@@ -12,7 +12,7 @@ import pytest
 
 from mc import desk, desk_agent_chat
 from tests.test_desk_agent_chat import _send, rig  # noqa: F401
-from tests.test_desk_campaign_chat import _reply, env  # noqa: F401
+from tests.test_desk_campaign_chat import CID, _reply, env  # noqa: F401
 
 OLD = [{'id': 'old-1', 'role': 'user', 'text': 'OLD ARTICLE TALK', 'at': '2026-01-01T00:00:00Z'}]
 ARTICLE = {'id': 'art1', 'topic': 'Agents that wait', 'project_id': None, 'campaign_id': None, 'rev': 3,
@@ -102,4 +102,36 @@ def test_another_projects_article_is_not_readable(article):
         store['studio_articles']['art1']['project_id'] = 'somewhere-else'
         desk._write_store(store)
     assert _say(client).status_code == 404
+    assert not calls
+
+
+def _owned(**over):
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        store.setdefault('campaigns', {})['camp-b'] = {'id': 'camp-b', 'project_id': 'beta'}
+        store['campaigns']['camp-a2'] = {'id': 'camp-a2', 'project_id': 'alpha'}
+        store['studio_articles']['art1'].update(over)
+        desk._write_store(store)
+
+
+@pytest.mark.parametrize('stored', [
+    {'project_id': None, 'campaign_id': 'camp-b'},
+    {'project_id': 'alpha', 'campaign_id': 'camp-b'},
+    {'project_id': 'beta', 'campaign_id': None},
+    {'project_id': None, 'campaign_id': 'camp-gone'},
+])
+def test_an_article_whose_stored_parents_are_elsewhere_is_refused(article, stored):
+    client, calls, _, _ = article
+    _owned(**stored)
+    response = _say(client)
+    assert response.status_code == 404, response.get_json()
+    assert not calls
+
+
+def test_a_named_campaign_never_overrides_the_articles_own(article):
+    client, calls, _, _ = article
+    _owned(project_id='alpha', campaign_id=CID)
+    place = {'surface': 'article', 'campaign_id': 'camp-a2', 'piece_id': None, 'article': 'art1'}
+    response = _say(client, place=place)
+    assert response.status_code == 409, response.get_json()
     assert not calls

@@ -25,6 +25,18 @@ def claims(raw_place) -> bool:
     return isinstance(raw_place, dict) and raw_place.get('article') is not None
 
 
+def stored_campaign(store: dict, art: dict, project_id: str) -> dict | None:
+    """The article's stored campaign, once its stored project and that campaign are
+    both found to be on this project. A draft with neither has no owner and passes."""
+    owner = art.get('project_id')
+    camp = _studio_engine.article_campaign(store, art)
+    if (owner not in (None, project_id)
+            or (camp is not None and camp.get('project_id') != project_id)
+            or (camp is None and art.get('campaign_id') and owner is None)):
+        raise PieceError('that article is not on this project', 404)
+    return camp
+
+
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw_place: dict, context,
               message, place: dict) -> 'ArticleTurn':
     if place['surface'] != 'article':
@@ -32,8 +44,13 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     article_id = raw_place['article']  # claims() saw it
     _arts._check_id(article_id)
     art = _arts._articles(store).get(article_id)
-    if not isinstance(art, dict) or art.get('project_id') not in (None, project['id']):
+    if not isinstance(art, dict):
         raise PieceError('that article is not on this project', 404)
+    own = stored_campaign(store, art, project['id'])
+    if own is not None and place['campaign_id'] not in (None, art['campaign_id']):
+        raise PieceError('that article belongs to another campaign; reload and send again', 409)
+    if place['piece_id'] not in (None, art.get('piece_id')):
+        raise PieceError('that post is not the one made from this article', 400)
     if not isinstance(context, dict) or not isinstance(context.get('body'), str):
         raise PieceError('send the current draft text', 400)
     body = context['body']
@@ -51,8 +68,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     place['article'] = article_id
     shown = {'topic': art['topic'], 'tab': {'id': tab['id'], 'label': tab['label'], 'body': body},
              'latest_proposal': latest}
-    own = camp if camp is not None else _studio_engine.article_campaign(store, art)
-    return ArticleTurn(article_id, shown, own, _studio_engine.pick_of(art))
+    return ArticleTurn(article_id, shown, own if own is not None else camp, _studio_engine.pick_of(art))
 
 
 class ArticleTurn(_place_turn.PlaceTurn):

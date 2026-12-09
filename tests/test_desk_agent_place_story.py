@@ -138,3 +138,44 @@ def test_the_media_of_the_turn_reach_the_one_call(rig, monkeypatch):
     assert calls[0]['readable'] == ['C:/tmp/frame.png'] and 'OPEN THE PICTURES' in calls[0]['prompt']
     assert json.loads(calls[0]['stdin_text'])['storyboard']['media'] == 'attached'
     assert desk_story._call_model is not None
+
+
+def _bound_board(post):
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        store.setdefault('campaigns', {})['camp-b'] = {'id': 'camp-b', 'project_id': 'beta'}
+        if post is not None:
+            store.setdefault('pieces', {})['post-b'] = {'id': 'post-b', 'kind': 'post', 'title': 'T', **post}
+        store.setdefault('storyboards', {})['studio:draft1'] = {
+            'rev': 1, 'post_id': 'post-b',
+            'scenes': [{'id': 's1', 'label': 'BETA SCENE', 'picture': {'path': 'beta.png', 'title': 'BETA PICTURE'}}]}
+        desk._write_store(store)
+
+
+@pytest.mark.parametrize('post', [
+    {'project_id': 'beta', 'campaign_id': None},
+    {'project_id': 'alpha', 'campaign_id': 'camp-b'},
+    None,   # the post is gone: whose board this is cannot be checked
+])
+def test_a_board_made_for_another_projects_post_is_refused(rig, monkeypatch, post):
+    client, calls, _, _ = rig
+    from mc import desk_story_media
+
+    def turn_media(*_args):
+        raise AssertionError('the stored scenes of another project were opened')
+
+    monkeypatch.setattr(desk_story_media, 'turn_media', turn_media)
+    _bound_board(post)
+    response = _say(client)
+    assert response.status_code == 404, response.get_json()
+    assert not calls
+    assert _thread(client) == []
+
+
+def test_a_board_made_for_this_projects_post_answers(rig):
+    client, calls, answer, _ = rig
+    _bound_board({'project_id': 'alpha', 'campaign_id': None})
+    answer['text'] = _answer('Fine.')
+    response = _say(client)
+    assert response.status_code == 200, response.get_json()
+    assert len(calls) == 1
