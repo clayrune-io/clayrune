@@ -14,6 +14,12 @@ from mc.desk_place_turn import PlaceTurn
 
 class _Drawer(PlaceTurn):
     saves_where = True
+    # The base prompt tells the model to leave account advice in the reply; here it
+    # may also return it, or the saved recommendation can never be replaced.
+    instruction = ('\nThis is the campaign drawer, which overrides the line above about account recommendations: '
+                   'when the user asks which account to use, or agrees to one, set "suggest" to '
+                   '{"where": [{"channel_id": "<account id>"}]} with one account id exactly as listed, '
+                   'and say why in the reply. That replaces the saved recommendation; it changes no account on the campaign.')
 
 
 def claims(raw) -> bool:

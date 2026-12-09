@@ -61,3 +61,13 @@ def test_the_drawer_mark_is_refused_anywhere_else(two_accounts, change):
     response = _send(client, 'which account?', place={**DRAWER, **change})
     assert response.status_code == 400, response.get_json()
     assert calls == [] and _where() is None
+
+
+def test_the_drawer_prompt_lets_the_model_return_an_account_and_no_other_screen_does(two_accounts):
+    client, calls, answer, _ = two_accounts
+    answer['text'] = _reply('Prose only.', None)
+    assert _send(client, 'which account?', place=DRAWER).status_code == 200
+    drawer = calls[-1]['prompt']
+    assert '{"where": [{"channel_id"' in drawer
+    assert _send(client, 'which account?', place={'surface': 'calendar', 'campaign_id': CID, 'piece_id': None}).status_code == 200
+    assert '{"where"' not in calls[-1]['prompt']
