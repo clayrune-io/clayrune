@@ -176,9 +176,17 @@ try {
   await page.locator('[data-piece-copy-save]').click();
   await saved(page, 'Saving…');
   await page.locator(editor).fill('Keep working without blur');
-  await page.locator(editor).evaluate((el) => el.setSelectionRange(4, 9));
+  // The status already reads 'Unsaved changes' here (typing set it while the save
+  // was held), so it cannot signal the save finishing. A finished save always
+  // repaints the piece, replacing the textarea; wait for that swap, then assert
+  // on the new node, which is where the app restores focus and the caret.
+  await page.locator(editor).evaluate((el) => { el.setSelectionRange(4, 9); el.dataset.heldSave = '1'; });
   srv.hold = null;
   release();
+  await page.waitForFunction((sel) => {
+    const el = document.querySelector(sel);
+    return el && !el.dataset.heldSave;
+  }, editor);
   await saved(page, 'Unsaved changes');
   assert.equal(srv.patches.length, count + 1);
   assert.equal(await page.locator(editor).inputValue(), 'Keep working without blur');

@@ -1,21 +1,79 @@
 #!/usr/bin/env node
-/** Real-server default routing. Requires an isolated server, never ports 5199/5200.
- * MC_SMOKE_BASE_URL=http://127.0.0.1:<test-port> node tools/smoke/desk-v1-default.mjs
- * Completes onboarding on disposable MC_DATA_DIR. No config mocks, Desk-setting
- * writes, sign-ins or publishing.
+/** Real-server default routing on a disposable server. Never ports 5199/5200.
+ * node tools/smoke/desk-v1-default.mjs
+ *   Launches its own server: fresh MC_DATA_DIR, free loopback port, and an
+ *   isolated vault (CLAYRUNE_HOME in a temp dir, CLAYRUNE_SECRETS_KEY_BACKEND=file)
+ *   so it can never mint or read a key in the operator's real ~/.clayrune or OS
+ *   keyring. MC_PYTHON picks the interpreter (default: python).
+ * MC_SMOKE_BASE_URL=http://127.0.0.1:<test-port> MC_DATA_DIR=<dir> node tools/smoke/desk-v1-default.mjs
+ *   Attach to a server you started yourself. YOU must start it with the same
+ *   isolation (see docs/DESK_V1_DEFAULT.md); this mode cannot check it.
+ * Completes onboarding on the disposable MC_DATA_DIR. No config mocks,
+ * Desk-setting writes, sign-ins or publishing.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded } from './_static.mjs';
+import { registerBrowserSmokeProcess } from './browser-smoke-processes.mjs';
 
-const base = new URL(process.env.MC_SMOKE_BASE_URL || 'http://invalid/');
+const repo = fileURLToPath(new URL('../../', import.meta.url));
+const FLASK = 'from server import app, PORT; app.run(host="127.0.0.1", port=PORT, use_reloader=False, threaded=True)';
+let server = null;
+const scratch = [];
+
+const freePort = () => new Promise((ok, fail) => {
+  const probe = createServer();
+  probe.once('error', fail);
+  probe.listen(0, '127.0.0.1', () => { const { port } = probe.address(); probe.close(() => ok(port)); });
+});
+
+// Starts the route-only Flask app against throwaway data + vault dirs.
+const launchDisposable = async () => {
+  const port = await freePort();
+  assert(![5199, 5200].includes(port), 'free port must not be 5199/5200');
+  const dataDir = mkdtempSync(resolve(tmpdir(), 'desk-default-data-'));
+  const home = mkdtempSync(resolve(tmpdir(), 'desk-default-home-'));
+  scratch.push(dataDir, home);
+  const env = {
+    ...process.env, MC_DATA_DIR: dataDir, MC_PORT: String(port), MC_REMOTE_ENABLED: '0',
+    CLAYRUNE_HOME: home, CLAYRUNE_SECRETS_KEY_BACKEND: 'file',
+  };
+  server = spawn(process.env.MC_PYTHON || 'python', ['-u', '-c', FLASK], { cwd: repo, env, stdio: 'ignore' });
+  await registerBrowserSmokeProcess(server.pid, 'desk-v1-default disposable server', 'python -u -c <flask app.run>');
+  const url = `http://127.0.0.1:${port}/`;
+  for (let i = 0; i < 120; i++) {
+    assert(server.exitCode === null, 'disposable server exited during start-up');
+    try { if ((await fetch(new URL('/api/config', url))).ok) return { url, dataDir, home }; } catch { /* not up yet */ }
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error('disposable server did not answer /api/config within 60 s');
+};
+
+const teardown = () => {
+  // Only the PID this script started, with its tree; never by image name.
+  if (server && server.exitCode === null) {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/T', '/F', '/PID', String(server.pid)]);
+    else server.kill('SIGKILL');
+  }
+  for (const dir of scratch) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+};
+
+let baseUrl = process.env.MC_SMOKE_BASE_URL;
+let dataDirPath = process.env.MC_DATA_DIR;
+if (!baseUrl) {
+  try { ({ url: baseUrl, dataDir: dataDirPath } = await launchDisposable()); } catch (e) { teardown(); throw e; }
+}
+const base = new URL(baseUrl || 'http://invalid/');
 assert(['127.0.0.1', 'localhost'].includes(base.hostname)
   && base.port && !['5199', '5200'].includes(base.port),
 'MC_SMOKE_BASE_URL must name an isolated loopback test port, never 5199/5200');
-assert(process.env.MC_DATA_DIR, 'MC_DATA_DIR must name the disposable server data directory');
+assert(dataDirPath, 'MC_DATA_DIR must name the disposable server data directory');
 
 let passed = 0;
 const check = (condition, message) => {
@@ -31,7 +89,7 @@ try {
   assert(response.ok, 'live config API responds');
   const config = await response.json();
   check(config.desk_v1 === true && config.desk_v1_live === true, 'server supplies live Desk defaults');
-  const saved = JSON.parse(readFileSync(resolve(process.env.MC_DATA_DIR, 'config.json'), 'utf8'));
+  const saved = JSON.parse(readFileSync(resolve(dataDirPath, 'config.json'), 'utf8'));
   check(saved.desk_v1 === true && saved.desk_v1_default_migrated === true,
     'isolated config durably records the default migration');
   // Fresh-install setup deliberately minimizes other panels. Finish only that
@@ -69,4 +127,5 @@ try {
   console.log(`${passed} passed`);
 } finally {
   await browser.close();
+  teardown();
 }
