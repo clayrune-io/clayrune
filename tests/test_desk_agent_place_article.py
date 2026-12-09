@@ -10,7 +10,8 @@ import json
 
 import pytest
 
-from mc import desk, desk_agent_chat
+from mc import desk, desk_agent_chat, desk_article_chat
+from mc.desk_pieces import PieceError
 from tests.test_desk_agent_chat import _send, rig  # noqa: F401
 from tests.test_desk_campaign_chat import CID, _reply, env  # noqa: F401
 
@@ -56,7 +57,8 @@ def test_a_proposal_goes_to_the_page_and_writes_nothing(article):
     client, _, answer, _ = article
     answer['text'] = json.dumps({'reply': 'Here is a tighter one.', 'proposal': {'body': 'Tighter.'}})
     out = _say(client, 'tighten it').get_json()
-    wanted = {'article_id': 'art1', 'tab_id': 't1', 'label': 'Draft', 'before': 'Typed just now.', 'body': 'Tighter.'}
+    wanted = {'article_id': 'art1', 'tab_id': 't1', 'label': 'Draft', 'before': 'Typed just now.', 'body': 'Tighter.',
+              'status': 'proposed'}
     assert out['proposal'] == wanted
     assert out['turns'][1]['proposal'] == wanted
     assert _stored() == ARTICLE
@@ -135,3 +137,47 @@ def test_a_named_campaign_never_overrides_the_articles_own(article):
     response = _say(client, place=place)
     assert response.status_code == 409, response.get_json()
     assert not calls
+
+
+def _proposed(client, answer):
+    answer['text'] = json.dumps({'reply': 'Here.', 'proposal': {'body': 'Tighter.'}})
+    return _say(client, 'tighten it', context={'tab_id': 't1', 'body': 'Saved text.'}).get_json()['turns'][1]
+
+
+def _status(projects):
+    return desk_agent_chat.read('alpha', projects.get)['thread'][-1]['proposal']['status']
+
+
+def test_accept_and_undo_use_the_article_applier_and_the_status_is_stored(article):
+    client, _, answer, projects = article
+    turn = _proposed(client, answer)
+    out = desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'accept', 'rev': 3})
+    assert out['article']['tabs'][0]['body'] == 'Tighter.' and out['article']['rev'] == 4
+    assert out['turn']['proposal']['status'] == _status(projects) == 'applied'
+    out = desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'undo', 'rev': 4})
+    assert out['article']['tabs'][0]['body'] == 'Saved text.'
+    assert _status(projects) == 'undone'
+    with pytest.raises(PieceError) as again:
+        desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'accept', 'rev': 5})
+    assert again.value.status == 409 and _stored()['rev'] == 5
+
+
+@pytest.mark.parametrize('change,rev', [({'rev': 4}, 3), ({'tabs': [{'id': 't1', 'label': 'Draft', 'body': 'Mine.'}]}, 3)])
+def test_the_applier_refuses_a_draft_that_moved(article, change, rev):
+    client, _, answer, projects = article
+    turn = _proposed(client, answer)
+    _owned(**change)
+    before = _stored()
+    with pytest.raises(PieceError) as refused:
+        desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'accept', 'rev': rev})
+    assert refused.value.status == 409
+    assert _stored() == before and _status(projects) == 'proposed'
+
+
+def test_an_article_that_left_the_project_is_not_written_from_its_conversation(article):
+    client, _, answer, _ = article
+    turn = _proposed(client, answer)
+    _owned(project_id='beta')
+    with pytest.raises(PieceError) as refused:
+        desk_article_chat.apply_proposal('art1', turn['id'], {'action': 'accept', 'rev': 3})
+    assert refused.value.status == 404 and _stored()['tabs'][0]['body'] == 'Saved text.'

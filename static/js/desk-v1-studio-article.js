@@ -269,6 +269,7 @@
     }
     el.querySelector('[data-sa-use]').onclick = (ev) => _use(a, ev.currentTarget);
     mine.shown = tab;
+    _paintLock();
     // The model the Desk agent writes this on: this article's own pick, or its campaign's (read-only).
     if (window.DeskV1StudioEngine) window.DeskV1StudioEngine.mountArticle(el.querySelector('[data-sa-agent]'), a, {
       save: () => _flush().then(() => _save(a)),
@@ -353,6 +354,29 @@
     const mine = _cur;
     return { article: a, tab: () => a.draft.tabs[Math.min(mine.shown || 0, a.draft.tabs.length - 1)] };
   }
+  // While a proposal is being accepted or undone the draft takes no typing, also
+  // after a repaint. `adopt` then shows what the server wrote.
+  const _locked = new Set();
+  const locked = (id) => _locked.has(id);
+  function _paintLock() {
+    const root = _cur && _cur.a && _cur.el.querySelector('[data-writer]');
+    if (!root) return;
+    const busy = locked(_cur.a.id);
+    root.querySelector('[data-writer-body]').contentEditable = busy ? 'false' : 'true';
+    root.querySelectorAll('button').forEach((b) => { b.disabled = busy; });
+  }
+  function lock(id, busy) {
+    if (busy) _locked.add(id); else _locked.delete(id);
+    if (_cur && _cur.a && _cur.a.id === id) _paintLock();
+  }
+  function adopt(server) {
+    // A library reload may have replaced this draft's cached object while its Undo
+    // command was off-screen. Keep every retained copy in sync.
+    const copies = new Set([find(server.id), _cur && _cur.a].filter((x) => x && x.id === server.id));
+    copies.forEach((a) => { _merge(a, server); a.draft.tabs = server.tabs.map((t) => ({ ...t })); });
+    repaint(server.id);
+    if (writing()?.article.id === server.id) _status('Saved');
+  }
   // An accepted proposal and its Undo: save now, over any save still waiting.
   function save(a) {
     if (_cur && _cur.a === a && _cur.timer) { clearTimeout(_cur.timer); _cur.timer = null; }
@@ -362,5 +386,5 @@
     if (writing()?.article.id === id) _paintWriter(_cur.el);
   }
 
-  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load, writing, save, repaint };
+  window.DeskV1StudioArticle = { handles, label, render, rows, list, find, load, writing, save, repaint, lock, locked, adopt };
 })();

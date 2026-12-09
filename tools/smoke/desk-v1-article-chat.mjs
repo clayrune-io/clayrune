@@ -10,7 +10,8 @@
  *   2. Question  -> POSTs {place: article + id, context: tab text}; changes nothing.
  *   3. Proposal  -> shown under the reply; the draft changes only on Accept; Undo restores it.
  *   4. Stale     -> a draft edited since the proposal is not replaced.
- *   5. Refused   -> a save the server refuses leaves the draft as it was.
+ *   5. Refused   -> a save the server refuses leaves the draft as it was; while a
+ *                   failing save is pending the draft is locked and no text is lost.
  *   6. Elsewhere -> a proposal cannot be accepted while another article is open.
  *   7. Failed    -> the text is back in the box and nothing changed.
  *   8. Reload    -> the proposal is still on its reply and can still be accepted.
@@ -32,9 +33,27 @@ const PROPOSED = 'Local tools keep the work close.\nA proposed opening, ready fo
 async function run(browser, width) {
   const articles = {};
   let refuseSave = false;
-  const routes = (request, path, json) => {
+  const applies = [];
+  const routes = (request, path, json, srv) => {
     if (path === '/api/desk/studio/storyboards') return json({ storyboards: [] });
     if (path === '/api/desk/studio/articles') return json({ articles: Object.values(articles) });
+    // mc/desk_article_chat.py apply_proposal: its revision, text and status guards.
+    const apply = path.match(/^\/api\/desk\/studio\/articles\/([^/]+)\/chat\/([^/]+)$/);
+    if (apply) {
+      const [, id, turnId] = apply;
+      const { action, rev } = request.postDataJSON();
+      applies.push(action);
+      const turn = srv.thread.find((t) => t.id === turnId);
+      const p = turn.proposal;
+      const tab = articles[id].tabs.find((t) => t.id === p.tab_id);
+      const [from, to] = action === 'undo' ? [p.body, p.before] : [p.before, p.body];
+      if ((p.status || 'proposed') !== (action === 'undo' ? 'applied' : 'proposed')) return json({ error: 'already changed' }, 409);
+      if (rev !== articles[id].rev || tab.body !== from) return json({ error: 'the draft changed' }, 409);
+      tab.body = to;
+      articles[id].rev += 1;
+      p.status = action === 'undo' ? 'undone' : 'applied';
+      return json({ article: articles[id], turn });
+    }
     const match = path.match(/^\/api\/desk\/studio\/articles\/([^/]+)$/);
     if (!match) return undefined;
     const id = match[1];
@@ -73,7 +92,7 @@ async function run(browser, width) {
       await saved();
     };
     const propose = (id) => (body) => {
-      const proposal = { article_id: id, tab_id: body.context.tab_id, label: 'Draft', before: body.context.body, body: PROPOSED };
+      const proposal = { article_id: id, tab_id: body.context.tab_id, label: 'Draft', before: body.context.body, body: PROPOSED, status: 'proposed' };
       return { reply: 'Here is a proposed opening.', turn: { proposal }, fields: { proposal } };
     };
 
@@ -110,10 +129,14 @@ async function run(browser, width) {
     await page.waitForFunction(() => document.querySelector('[data-writer-body]').textContent.startsWith('Original'));
     await saved();
     assert.equal(articles[id].tabs[0].body, ORIGINAL);
+    assert.deepEqual(applies, ['accept', 'undo'], 'both went through the article applier');
     await agent.open();
-    await accept.waitFor();   // offered again after Undo
+    await note.filter({ hasText: 'Undone. Draft got its previous text back.' }).waitFor();
+    assert.equal(await accept.count(), 0, 'an undone proposal is not offered again');
 
     // 4. Edited since: refused.
+    await agent.send('rewrite the opening once more');
+    await accept.waitFor();
     await type('Manual edits after asking');
     await agent.open();
     await accept.click();
@@ -130,6 +153,42 @@ async function run(browser, width) {
     assert.equal(await editor.textContent(), 'Manual edits after asking');
     assert.equal(articles[id].tabs[0].body, 'Manual edits after asking');
 
+    // 5b. A failing save still pending: the draft is locked, and text that reaches
+    // the editor meanwhile is never thrown away.
+    const SENTENCE = 'Manual edits after asking. A sentence typed while saving.';
+    for (const failing of ['save', 'applier']) {
+      await type('Manual edits after asking');
+      await agent.send(`rewrite for a failing ${failing}`);
+      await accept.last().waitFor();
+      let release;
+      const before = applies.length;
+      // Hold the flush PUT, or let it through and hold the applier; then refuse it.
+      const url = failing === 'save' ? `**/api/desk/studio/articles/${id}` : '**/api/desk/studio/articles/*/chat/*';
+      await page.route(url, async (route) => {
+        await new Promise((r) => { release = r; });
+        await route.fulfill({ status: 409, json: { error: `test ${failing} refused` } });
+      }, { times: 1 });
+      await accept.last().click();
+      await page.waitForFunction(() => document.querySelector('[data-writer-body]').contentEditable === 'false');
+      assert.equal(await page.locator('[data-writer-save]').isDisabled(), true);
+      // Locked: keystrokes do not land. What gets past the lock stays.
+      await page.evaluate((text) => {
+        const el = document.querySelector('[data-writer-body]');
+        el.textContent = text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, SENTENCE);
+      while (!release) await page.waitForTimeout(20);
+      release();
+      await note.filter({ hasText: 'Nothing was replaced' }).waitFor();
+      assert.equal(await editor.textContent(), SENTENCE, `${failing}: the sentence survives`);
+      assert.equal(await editor.getAttribute('contenteditable'), 'true', 'unlocked once it settled');
+      // The writer's own debounced save then stores it (a few tries: it runs 800 ms later).
+      for (let i = 0; i < 100 && articles[id].tabs[0].body !== SENTENCE; i++) await page.waitForTimeout(50);
+      assert.equal(articles[id].tabs[0].body, SENTENCE);
+      await saved();
+      assert.equal(applies.length, before, 'nothing was applied');
+    }
+
     // 6. Another article is open: nothing to accept into.
     const other = await create('An unrelated draft');
     await agent.open();
@@ -142,7 +201,7 @@ async function run(browser, width) {
     srv.reply = () => ({ status: 502, error: 'test model unavailable' });
     await agent.send('a request that fails');
     assert.equal(await agent.field.inputValue(), 'a request that fails');
-    assert.equal(await editor.textContent(), 'Manual edits after asking');
+    assert.equal(await editor.textContent(), SENTENCE);
     await agent.field.fill('');
 
     // 8. After a reload the proposal is still there.
@@ -161,6 +220,7 @@ async function run(browser, width) {
     await accept.last().click();
     await note.filter({ hasText: 'This text is in Draft.' }).waitFor();
     assert.equal(articles[id].tabs[0].body, PROPOSED);
+    assert.equal(applies.at(-1), 'accept');
 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.screenshot({ path: resolve(shots, `accepted_${width}.png`) });

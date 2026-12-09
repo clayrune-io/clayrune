@@ -3,7 +3,8 @@
 The message carries `place.article` (the draft's id) and `context` = {tab_id, body}:
 the text the page shows right now. The agent answers in prose and MAY propose a
 replacement for that tab. The article is not written here: the proposal is saved on
-the agent's reply and only the person's Accept puts it in the draft."""
+the agent's reply and only the person's Accept puts it in the draft, through
+`desk_article_chat.apply_proposal`, which finds it with `find_proposal`."""
 from __future__ import annotations
 
 from contextlib import contextmanager
@@ -35,6 +36,20 @@ def stored_campaign(store: dict, art: dict, project_id: str) -> dict | None:
             or (camp is None and art.get('campaign_id') and owner is None)):
         raise PieceError('that article is not on this project', 404)
     return camp
+
+
+def find_proposal(store: dict, article_id: str, turn_id: str) -> dict | None:
+    """The reply of a Desk conversation that proposes text for this article, within
+    the caller's Desk lock. Its project must still own the article."""
+    for project_id, by_agent in (store.get(_threads.STORE_KEY) or {}).items():
+        for agent_ref in by_agent:
+            rec = _threads.record(store, project_id, agent_ref)
+            for turn in rec['chat'] if rec else []:
+                proposal = turn.get('proposal')
+                if turn['id'] == turn_id and isinstance(proposal, dict) and proposal.get('article_id') == article_id:
+                    stored_campaign(store, _arts._articles(store)[article_id], project_id)
+                    return turn
+    return None
 
 
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw_place: dict, context,
@@ -98,4 +113,4 @@ class ArticleTurn(_place_turn.PlaceTurn):
             return reply, {}
         return (reply or f'I propose new text for {tab["label"]}.'), {
             'proposal': {'article_id': self.article_id, 'tab_id': tab['id'], 'label': tab['label'],
-                         'before': tab['body'], 'body': body}}
+                         'before': tab['body'], 'body': body, 'status': 'proposed'}}

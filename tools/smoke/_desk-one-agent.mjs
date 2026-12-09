@@ -41,8 +41,10 @@ export async function boot(browser, { viewport = { width: 1440, height: 900 }, l
     if (path === '/api/local-auth/status') return json({ configured: true });
     if (path === '/api/projects') return json(workspace.projects.map((row) => ({ ...row, status: 'active', activity_log: [], backlog: [] })));
     if (path.startsWith('/api/desk/')) srv.desk.push({ method, path });
-    // The old per-screen chats: nothing may call them now.
-    if (/^\/api\/desk\/(campaigns|articles|studio\/articles|storyboard)\/([^/]+\/)?chat/.test(path)) {
+    // The old per-screen chats: nothing may call them now. An article's proposal
+    // applier (.../chat/<turn id>) is not a chat; Accept and Undo still use it.
+    if (/^\/api\/desk\/(campaigns|articles|studio\/articles|storyboard)\/([^/]+\/)?chat/.test(path)
+        && !/^\/api\/desk\/studio\/articles\/[^/]+\/chat\/[^/]+$/.test(path)) {
       srv.oldChat.push(`${method} ${path}`);
       return json({ error: 'gone' }, 410);
     }

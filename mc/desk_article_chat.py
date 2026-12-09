@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from typing import Callable, Optional
 
 from mc import desk as _desk
+from mc import desk_agent_place_article as _place
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_studio_articles as _arts
@@ -160,7 +161,9 @@ def apply_proposal(article_id: str, turn_id: str, body) -> dict:
     with _desk._store_lock:
         store = _desk._read_store()
         art = _article(store, article_id)
-        turn = next((t for t in art.get('chat') or [] if t['id'] == turn_id), None)
+        # The proposal is on a turn of this article's own thread, or of the Desk conversation.
+        turn = (next((t for t in art.get('chat') or [] if t['id'] == turn_id), None)
+                or _place.find_proposal(store, article_id, turn_id))
         proposal = turn.get('proposal') if turn else None
         if not isinstance(proposal, dict):
             raise PieceError('that proposal no longer exists', 404)
