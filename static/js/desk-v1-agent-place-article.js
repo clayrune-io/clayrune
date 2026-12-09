@@ -11,14 +11,15 @@
   const applied = new Map(); // turn id -> the status the applier last returned
   const statusOf = (turn) => applied.get(turn.id) || turn.proposal.status;
 
-  function screen(stack) {
+  function screen(stack, want) {
     if (stack.at(-1).route !== 'studio-create' || !window.DeskV1Store.live()) return null;
     const open = writer()?.writing();
     if (!open) return null;
-    const tab = open.tab();
+    const tab = tabOf(open.article, want?.tabId) || open.tab();
     return {
-      key: `article:${open.article.id}`,
-      place: { article: open.article.id },
+      key: `article:${open.article.id}:${tab.id}`,
+      target: { tabId: tab.id },
+      place: { article: open.article.id, tab: tab.id },
       context: { tab_id: tab.id, body: tab.body },
       begin: () => () => {},
       receive: () => null,

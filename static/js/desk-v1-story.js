@@ -279,11 +279,11 @@
   // talking about, the two ways a proposed change is applied (each ONE undoable
   // command), and the busy flag shared with "Make storyboard from story" so the
   // two never run at once.
-  function _target(bridge) {
+  function _target(bridge, sceneId) {
     const ctx = bridge.ctx();
     if (!ctx) return null;
     const real = ctx.detail.scenes.filter((s) => !s.placeholder);
-    const id = bridge.selected();
+    const id = sceneId === undefined ? bridge.selected() : sceneId;   // null: the whole board
     const s = id ? real.find((x) => x.id === id) : null;
     return { ctx, real, scene: s || null, n: s ? real.indexOf(s) + 1 : 0 };
   }

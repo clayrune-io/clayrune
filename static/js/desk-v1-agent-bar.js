@@ -349,8 +349,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
           }
           st.turns = saved.thread;
           if (saved.thread.some((turn) => turn.role === 'user' && turn.text === message && !retry.known.has(turn.id)
-            && turn.place?.surface === place.surface && turn.place.campaign_id === place.campaign_id
-            && turn.place.piece_id === place.piece_id)) {
+            && places().same(turn.place, retry.place))) {
             delivered = true;
             st.retry = null;
             st.notice = 'Your message was saved. Open the conversation to see it.';

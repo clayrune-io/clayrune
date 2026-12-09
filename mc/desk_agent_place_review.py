@@ -31,6 +31,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
         raise PieceError('that version is not on this post', 404)
     if context is not None:
         raise PieceError('this screen sends no context with a message', 400)
+    place['revise'] = version['id']
     text = str(version.get('body') or '')
     return ReviewTurn({'title': piece.get('title'), 'text': text[:MAX_SHOWN], 'text_cut': len(text) > MAX_SHOWN},
                       version['id'])

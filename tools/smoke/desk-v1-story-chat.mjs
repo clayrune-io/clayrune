@@ -244,6 +244,31 @@ async function run(browser, viewport) {
     assert.equal(await field.inputValue(), 'keep this text');
     assert.equal(srv.puts.length, 0);
 
+    // 7b. Retry keeps the scene it was first sent about, whatever is selected now. A
+    // saved message with the same words about another scene does not swallow it.
+    await field.fill('');
+    await closeWindow();
+    await page.evaluate(() => window.DeskV1Studio.board().bridge.repaint());
+    await select(page, 'The click');
+    srv.reply = () => ({ status: 502, error: 'The engine is unavailable.' });
+    const first = await send('shorten this');
+    assert.equal(first.place.scene, 1);
+    await closeWindow();
+    await select(page, 'Done');
+    srv.thread.push({ id: 'elsewhere-1', role: 'user', text: 'shorten this', place: { ...first.place, scene: 2 } });
+    srv.reply = () => ({
+      reply: 'Shorter.',
+      change: { mode: 'scene', scene_number: 1, scene: { label: 'The click, short', line: 'Click.', duration_sec: 1 }, summary: 'Changed scene 1.' },
+    });
+    await openWindow();
+    const sentBefore = srv.posts.length;
+    await win.locator('[data-chat-send]', { hasText: 'Retry' }).click();
+    await page.waitForSelector(`${SCENE}[data-scene-label="The click, short"]`);
+    assert.equal(srv.posts.length, sentBefore + 1, 'the retry was sent');
+    assert.equal(srv.posts.at(-1).place.scene, 1);
+    assert.deepEqual(srv.posts.at(-1).context.scenes, first.context.scenes);
+    assert.deepEqual(await labels(page), ['The click, short', 'Done']);
+
     // 8. Work handed to another agent.
     const card = { session_id: 'child-1', project_id: 'clayrune', agent: 'global:dave', status: 'dispatched', model: 'claude-haiku-5-5', effort: 'high' };
     srv.reply = () => ({ reply: 'I handed the page to a builder.', card });

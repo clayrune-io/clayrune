@@ -3,8 +3,10 @@
 // bar asks this list what the screen on top adds, and never knows which screen it is.
 // Window-bridged, no `import`.
 //
-//   register(handler)   handler(stack) -> null, or what its screen adds:
-//     key      which item it is: a retry on the same item reads the screen again
+//   register(handler)   handler(stack, want) -> null, or what its screen adds:
+//     key      which target it is: the item, and the part of it the message is about
+//     target   handed back as `want` on a retry, so the screen reads THAT part
+//              again whatever is selected now
 //     place    merged over the bar's own place
 //     context  what the page shows right now, sent with the message
 //     about    {title} when part of the screen is selected, with clear()
@@ -35,21 +37,26 @@
   const changed = () => window.dispatchEvent(new Event('desk-agent-place-changed'));
   const redraw = () => { drawnAt++; changed(); };
 
-  function screen(stack) {
+  function screen(stack, want) {
     if (!stack) return null;
     for (const handler of handlers) {
-      const here = handler(stack);
+      const here = handler(stack, want);
       if (here) return here;
     }
     return null;
   }
 
-  // A retry reads the same item again; if the person has left it, it sends what it sent.
+  // A retry reads the same target again; if it is not on screen, it sends what it sent.
   function again(stack, was) {
     if (!was) return null;
-    const here = screen(stack);
+    const here = screen(stack, was.target);
     return here?.key === was.key ? here : was;
   }
+
+  // Whether a saved turn was sent from this place, down to the scene, tab or version.
+  const targetOf = (p) => JSON.stringify([p?.surface, p?.campaign_id, p?.piece_id, p?.board?.kind, p?.board?.id,
+    p?.scene, p?.article, p?.tab, p?.revise].map((value) => value ?? null));
+  const same = (a, b) => targetOf(a) === targetOf(b);
 
   // Returns the line for the status row: only a change that did not happen needs one.
   async function receive(state, response, here) {
@@ -114,6 +121,6 @@
     registerTurn: (fn) => { savedNotes.push(fn); },
     // The bar repaints what the conversation is about; `redraw` repaints the thread too.
     changed, redraw, drawn: () => drawnAt,
-    screen, again, receive, appendTurn,
+    screen, again, same, receive, appendTurn,
   };
 })();

@@ -204,6 +204,28 @@ async function run(browser, width) {
     assert.equal(await editor.textContent(), SENTENCE);
     await agent.field.fill('');
 
+    // 7b. Retry keeps the tab it was first sent from, and a saved message with the
+    // same words from another tab does not swallow it.
+    await page.evaluate((itemId) => {
+      window.DeskV1StudioArticle.find(itemId).draft.tabs.push({ id: 'tab-two', label: 'Two', body: 'Second tab text.' });
+      window.DeskV1StudioArticle.repaint(itemId);
+    }, id);
+    const first = await agent.send('tighten this');
+    assert.equal(first.context.tab_id, 'tab-draft');
+    await agent.close();
+    await page.locator('[data-writer-tab]', { hasText: 'Two' }).click();
+    srv.thread.push({ id: 'elsewhere-1', role: 'user', text: 'tighten this', place: { ...first.place, tab: 'tab-two' } });
+    srv.reply = () => ({ reply: 'Tight already.' });
+    await agent.open();
+    const sentBefore = srv.posts.length;
+    await agent.win.locator('[data-chat-send]', { hasText: 'Retry' }).click();
+    await agent.win.locator('.desk-v1-agent-window-thread', { hasText: 'Tight already.' }).waitFor();
+    assert.equal(srv.posts.length, sentBefore + 1, 'the retry was sent');
+    assert.deepEqual(srv.posts.at(-1).context, { tab_id: 'tab-draft', body: SENTENCE });
+    assert.equal(srv.posts.at(-1).place.tab, 'tab-draft');
+    await agent.close();
+    await page.locator('[data-writer-tab]', { hasText: 'Draft' }).click();
+
     // 8. After a reload the proposal is still there.
     srv.reply = propose(id);
     await agent.send('one more rewrite');

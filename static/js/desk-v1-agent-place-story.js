@@ -22,7 +22,7 @@
     A.done(await A.applyRevision(bridge, sent.real, change.scenes));
   }
 
-  function screen(stack) {
+  function screen(stack, want) {
     if (!ROUTES.includes(stack.at(-1).route)) return null;
     // Null for the sample storyboard too: it has no agent behind it. A board that
     // could not be loaded adds nothing, so the conversation still works there.
@@ -30,13 +30,14 @@
     if (!board || board.error) return null;
     const A = window.DeskV1Story.ask;
     const { bridge } = board;
-    const sent = A.target(bridge);
+    const sent = A.target(bridge, want?.sceneId);
     if (!sent) return null;
     const owner = bridge.owner();
     const piece = owner.kind === 'piece';
     const engine = bridge.engine();
     return {
-      key: `storyboard:${owner.kind}:${owner.id}`,
+      key: `storyboard:${owner.kind}:${owner.id}:${sent.scene?.id || ''}`,
+      target: { sceneId: sent.scene?.id || null },
       place: {
         surface: 'storyboard', piece_id: piece ? owner.id : null,
         ...(piece ? {} : { campaign_id: null }),

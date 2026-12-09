@@ -81,6 +81,7 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     if latest is not None:
         latest = {'body': latest['body'], 'status': 'applied' if latest['body'] == body else 'not applied'}
     place['article'] = article_id
+    place['tab'] = tab['id']
     shown = {'topic': art['topic'], 'tab': {'id': tab['id'], 'label': tab['label'], 'body': body},
              'latest_proposal': latest}
     return ArticleTurn(article_id, shown, own if own is not None else camp, _studio_engine.pick_of(art))
