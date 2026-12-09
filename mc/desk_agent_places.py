@@ -34,3 +34,12 @@ def check_handoff(store: dict, place: dict, project_id: str) -> None:
             handler.check_handoff(store, place, project_id)
             return
     raise PieceError('this screen cannot hand work on without a campaign', 409)
+
+
+def check_still_here(store: dict, place: dict, project_id: str) -> None:
+    """A hand-off whose campaign is checked: the article or board it started from is
+    still on this project. A screen with nothing of its own to move has no check."""
+    for handler in HANDLERS:
+        if handler.claims(place) and hasattr(handler, 'check_still_here'):
+            handler.check_still_here(store, place, project_id)
+            return

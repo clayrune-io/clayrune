@@ -250,6 +250,14 @@ def register(bp, load_project: Callable) -> None:
                     elif (owner.project_id != project['id']
                           or (store['campaigns'].get(campaign_id) or {}).get('project_id') != project['id']):
                         return jsonify({'error': 'The campaign project changed; send a new message.'}), 409
+                    else:
+                        # Its campaign is still here; the article or board the turn
+                        # started from may have moved to another project meanwhile.
+                        from mc import desk_agent_places
+                        try:
+                            desk_agent_places.check_still_here(store, place, project['id'])
+                        except PieceError as exc:
+                            return jsonify({'error': str(exc)}), exc.status
                     rec = owners.record(store, owner, create=True)
                     if not turn.get('user_saved'):
                         # Save the origin before launching. The inbox can recover

@@ -48,6 +48,14 @@ def check_handoff(store: dict, place: dict, project_id: str) -> None:
     stored_campaign(store, art, project_id)
 
 
+def check_still_here(store: dict, place: dict, project_id: str) -> None:
+    """A campaign-backed turn: the article still stands on this project's campaign."""
+    art = _arts._articles(store).get(place['article'])
+    if not isinstance(art, dict):
+        raise PieceError('that article is not on this project', 404)
+    stored_campaign(store, art, project_id)
+
+
 def find_proposal(store: dict, article_id: str, turn_id: str) -> dict | None:
     """The reply of a Desk conversation that proposes text for this article, within
     the caller's Desk lock. Its project must still own the article."""

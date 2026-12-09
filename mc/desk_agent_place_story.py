@@ -58,6 +58,11 @@ def check_handoff(store: dict, place: dict, project_id: str) -> None:
     _check_parent(store, _sb._boards(store).get(f'{kind}:{oid}'), project_id)
 
 
+def check_still_here(store: dict, place: dict, project_id: str) -> None:
+    """A campaign-backed turn: a Studio board made for a post is still on this project."""
+    _check_parent(store, _sb._boards(store).get(f"{place['board']['kind']}:{place['board']['id']}"), project_id)
+
+
 def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw_place: dict, context,
               message, place: dict) -> 'StoryboardTurn':
     kind, oid, key = _chat._owner(raw_place.get('board'))
