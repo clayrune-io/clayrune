@@ -54,7 +54,9 @@
         unapply: () => Object.assign(camp, before),
         repaint: paint,
         request: async () => {
-          if (raised.length || unapproved) await window.deskV1CampaignAction(camp, 'approve', ['plan', 'how', 'goal']);
+          // The bounds already saved are what is approved: resubmitting the plan would let
+          // the server repair a shorter term before the first passcode is accepted.
+          if (raised.length || unapproved) await window.deskV1CampaignAction(camp, 'approve');
           const out = await window.deskV1CampaignAction(camp, 'renew');
           paint();
           return out;
