@@ -1501,6 +1501,7 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
         camp = store['campaigns'].get(campaign_id)
         if not camp:
             return None
+        _campaign_budget.check_save_shape(patch.get('how'))
         live_bounds = _campaign_bounds(camp)
         if forbid_budget_widen and 'how' in patch:
             _campaign_budget.check_nonperson_save(live_bounds['budget'], patch['how'])

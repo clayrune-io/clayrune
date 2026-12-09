@@ -1,4 +1,4 @@
-"""Campaign budget comparisons and the save guard for an existing budget."""
+"""Campaign budget validation, comparisons and save guard."""
 
 from math import isfinite
 
@@ -17,6 +17,16 @@ def _amount(budget: dict) -> float:
 
 def amount_increased(previous: dict, proposed: dict) -> bool:
     return _amount(proposed) > _amount(previous)
+
+
+def check_save_shape(how: object) -> None:
+    if not how:
+        return
+    if not isinstance(how, dict):
+        raise ValueError('How must be a JSON object.')
+    budget = how.get('budget')
+    if budget and not isinstance(budget, dict):
+        raise ValueError('Campaign budget must be a JSON object.')
 
 
 def check_nonperson_save(previous: dict, how: dict | None) -> None:

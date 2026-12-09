@@ -74,7 +74,7 @@ def hold_drafts_for_review(piece: dict, camp: dict | None) -> None:
     if not grant(camp) or piece.get('archive'):
         return
     for version in piece.get('versions') or []:
-        if version.get('state') in GRANT_STATES and not version.get('approved'):
+        if version.get('state') in (*GRANT_STATES, 'planned') and not version.get('approved'):
             require_review(version)
             version.update(state='needs_review', failure=None)
             piece['updated_at'] = now_iso()

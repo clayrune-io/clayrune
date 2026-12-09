@@ -269,6 +269,39 @@ def test_chat_text_proposal_holds_grant_before_it_reaches_the_editor(world, monk
     assert_no_send(world, when)
 
 
+@pytest.mark.parametrize('sibling_state', ['drafting', 'planned'])
+def test_sending_one_draft_to_review_holds_the_unapproved_sibling(world, monkeypatch, sibling_state):
+    desk_accounts.create_account('x', '@second', account_id='ch-x2')
+    make_legacy('ch-x2')
+    monkeypatch.setattr(desk_account_refs, 'oauth_arg', lambda acc: None)
+    accounts = ['ch-x', 'ch-x2']
+    campaign(world, start=False, accounts=accounts)
+    desk.upsert_presence('alpha', {'desk_agent': AGENT})
+    activate(accounts=accounts)
+    when = NOW + timedelta(minutes=2)
+    date_version(version(world, review=False), when)
+    pieces.add_version('p1', 'ch-x2', body='Copy for the second account.', version_id='v2')
+    first_url = '/api/desk/pieces/p1/versions/v1'
+    sibling_url = '/api/desk/pieces/p1/versions/v2'
+    response = world.client.patch(sibling_url, json={
+        'state': sibling_state, 'scheduled_at': when.isoformat(),
+    })
+    assert response.status_code == 200, response.json
+    assert stored('p1', 'v2')['state'] == sibling_state
+    assert not stored('p1', 'v1').get('approved')
+    assert not stored('p1', 'v2').get('approved')
+
+    response = world.client.patch(first_url, json={'state': 'needs_review'}, headers=ORIGIN)
+    assert response.status_code == 200, response.json
+    if sibling_state == 'planned':
+        world.caller['unattended'] = True
+        response = world.client.patch(sibling_url, json={'state': 'drafting'})
+        assert response.status_code == 200, response.json
+
+    assert_no_send(world, when)
+    assert queue()['v1']['code'] == queue()['v2']['code'] == 'review_required'
+
+
 def test_composer_send_to_review_holds_an_already_waiting_version(world):
     configure(world)
     when = NOW + timedelta(minutes=2)
@@ -391,6 +424,37 @@ def test_agent_can_keep_or_lower_a_set_budget(agent_world):
         assert response.status_code == 200, response.json
         assert response.json['how']['strategy'] == 'Updated strategy'
         assert desk_spend_guard.campaign_budget(CID)['amount'] == amount
+
+
+def test_campaign_patch_refuses_malformed_how_and_budget_for_every_caller(world):
+    budget = {'source': 'own', 'amount': 0.01}
+    campaign(world, how={'budget': budget})
+    for unattended, headers in ((False, ORIGIN), (False, {}), (True, {})):
+        world.caller['unattended'] = unattended
+        for shape in ('', '?shape=v1'):
+            url = f'/api/desk/campaigns/{CID}{shape}'
+            for value in ('x', 5, True, [1]):
+                for how, field in ((value, 'How'), ({'budget': value}, 'Campaign budget')):
+                    response = world.client.patch(url, json={'how': how}, headers=headers)
+                    assert response.status_code == 400, response.json
+                    assert response.json['error'] == f'{field} must be a JSON object.'
+    saved = desk_spend_guard.campaign_budget(CID)
+    assert (saved['source'], saved['amount']) == ('own', 0.01)
+
+
+def test_oversized_budget_amount_blocks_an_approved_paid_post(world, approved_link_post):
+    pair, when = approved_link_post
+    world.caller['unattended'] = True
+    response = world.client.patch(f'/api/desk/campaigns/{CID}', json={
+        'how': {'budget': {'source': 'own', 'amount': 10 ** 400}},
+    })
+    assert response.status_code == 200, response.json
+
+    assert_no_send(world, when)
+    saved = stored(*pair)
+    assert saved['state'] == 'failed'
+    assert saved['failure']['code'] == 'campaign_budget'
+    assert desk_spend_guard.campaign_budget(CID)['amount'] == 0.0
 
 
 @pytest.mark.parametrize('budget', [{'source': 'none'}, {'source': 'own', 'amount': 5}],

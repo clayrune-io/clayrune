@@ -2084,7 +2084,8 @@ Requesting a revision puts the version back in **To review**. Copies and posts
 moved into a campaign need their own approval. A follow-up version on a
 held-back post also needs approval, including on a different account.
 In an Autopilot campaign, sending a draft for another account to **To review**
-keeps approvals already given to the other accounts.
+keeps approvals already given to the other accounts. Other unapproved drafts
+and planned versions of the same post also go to **To review**.
 
 To change a colour, open the campaign and select the colour dot beside its name.
 The ticks, post cards and slots follow at once. A campaign you have not picked a
