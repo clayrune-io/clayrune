@@ -70,7 +70,7 @@
     if (!forms.has(camp.id)) {
       forms.set(camp.id, {
         ...fieldsFrom(camp), include: false, preview: null, error: '', busy: false,
-        raise: null, sentBack: null, saved: false, notice: '', jobs: 0, seq: 0,
+        raise: null, sentBack: null, saved: false, notice: '', jobs: 0, seq: 0, unsaved: new Set(),
       });
     }
     return forms.get(camp.id);
@@ -448,23 +448,29 @@
     if (camp) update(camp);
   }
 
-  async function persist(camp, plan, confirmed) {
+  async function persist(camp, plan, confirmed, turn) {
     const form = formFor(camp);
     const snap = saves().snapshot(camp);
     // What was covered before this save, read now: the drawer may have just opened.
     await marks().refresh();
+    if (turn.expired) return false;
     const before = marks().failed() ? null : marks().coveredIds(camp.id);
     camp.plan = plan;
     let outcome = 'saved';
     try {
       await window.deskV1PatchCampaign(camp, ['plan']);
+      // Past its deadline this write belongs to the re-read that followed it.
+      if (turn.expired) return false;
       marks().wrote(camp.id);
     } catch (e) {
+      if (turn.expired) return false;
       outcome = await saves().settle(camp, snap, e);
+      if (turn.expired) return false;
       if (outcome === 'refused') formFor(camp).error = `Not saved. ${e.message || e}`;
     }
     if (outcome === 'unknown') return;
     await marks().refresh();
+    if (turn.expired) return false;
     const now = formFor(camp);
     now.saved = outcome === 'saved' && !!camp.autopilot?.enabled;
     const known = before && !marks().failed();
@@ -479,52 +485,71 @@
   }
 
   // One edit of the limits, run when every earlier one has settled.
-  async function runEdit(camp, change) {
+  async function runEdit(camp, change, keys, turn) {
     const form = formFor(camp);
     const saved = window.deskV1CampaignBounds(camp);
     const plan = change(camp.plan || {});
     const rows = window.DeskV1LimitsDiff.diff(saved, window.deskV1CampaignBounds({ ...camp, plan }), accountName);
-    if (rows.length) { form.raise = { change, rows }; return; }
-    await persist(camp, plan);
+    if (rows.length) { form.raise = { change, rows, keys }; return; }
+    await persist(camp, plan, false, turn);
   }
 
   // Runs one edit in the campaign's ordered line, the one the Limits editor also
   // writes through (desk-v1-limit-edits.js), and draws the block again when it ends.
-  function ordered(camp, work) {
+  // `keys` are the form fields the edit carries. One that was not sent stays in the
+  // form as typed, marked unsaved; one that ran out its time shows what the server holds.
+  function ordered(camp, work, keys = []) {
     formFor(camp).jobs += 1;
     update(camp);
-    return edits().edit(camp, work).then((result) => {
+    // The fields show what is saved, except what was never sent.
+    const showSaved = () => {
+      const now = formFor(camp);
+      const typed = {};
+      now.unsaved.forEach((key) => { typed[key] = now[key]; });
+      Object.assign(now, fieldsFrom(campaignOf(camp.id) || camp), typed);
+    };
+    const repaint = () => { showSaved(); update(campaignOf(camp.id) || camp, { fields: true }); };
+    return edits().edit(camp, work, { repaint }).then((result) => {
       const now = formFor(camp);
       now.jobs = Math.max(0, now.jobs - 1);
-      if (result === edits().SKIPPED) now.error = edits().NOT_READ;
-      // Nothing else waits and no raise is pending: the fields show what is saved.
-      if (!now.jobs && !now.raise) Object.assign(now, fieldsFrom(camp));
-      update(camp, { fields: !now.jobs });
+      // The held edit and those dropped behind it settle in either order: both are told.
+      const tell = (line) => { if (!now.error.includes(line)) now.error = `${now.error} ${line}`.trim(); };
+      if (result === edits().SKIPPED) tell(edits().NOT_READ);
+      if (result === saves().UNCERTAIN) tell(edits().TOOK_TOO_LONG);
+      if (result === saves().UNSENT) {
+        keys.forEach((key) => now.unsaved.add(key));
+        tell(edits().NOT_SENT);
+      }
+      // Nothing else waits and no raise is pending.
+      if (!now.jobs && !now.raise) showSaved();
+      update(campaignOf(camp.id) || camp, { fields: !now.jobs });
     });
   }
 
-  const enqueue = (camp, change) => ordered(camp, () => runEdit(camp, change));
+  const enqueue = (camp, change, keys) => ordered(camp, (now, turn) => runEdit(now, change, keys, turn), keys);
 
   function editedOn(camp, form, key) {
     form.sentBack = null;
     form.saved = false;
     form.notice = '';
+    form.unsaved.delete(key);
     const wrong = problems(form);
     if (wrong.length) { form.error = wrong.join(' '); update(camp); return; }
     form.error = '';
     const next = planWith(key, form);
     // A raise waiting for its answer carries on with this edit added to it.
     const earlier = form.raise?.change;
+    const keys = [...(form.raise?.keys || []), key];
     form.raise = null;
-    enqueue(camp, earlier ? (plan) => next(earlier(plan)) : next);
+    enqueue(camp, earlier ? (plan) => next(earlier(plan)) : next, keys);
   }
 
   function saveRaise(camp) {
     const form = formFor(camp);
     if (!form.raise) return;
-    const { change } = form.raise;
+    const { change, keys } = form.raise;
     form.raise = null;
-    ordered(camp, () => persist(camp, change(camp.plan || {}), true));
+    ordered(camp, (now, turn) => persist(now, change(now.plan || {}), true, turn), keys);
   }
 
   function turnOff(camp, paint) {

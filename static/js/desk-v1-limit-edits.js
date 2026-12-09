@@ -8,19 +8,32 @@
 // A write whose reply was lost is settled by reading the campaign again
 // (desk-v1-limit-save.js) before the next edit is accepted; when even that read
 // fails, the next edit is dropped rather than built on a guess.
+//
+// A write that does not finish within the deadline has an unknown outcome: the
+// campaign is read again, and the edits still waiting behind it are not sent.
 (function () {
   const saves = () => window.DeskV1LimitSave;
   const marks = () => window.DeskV1AutopilotMarks;
   const toast = (message) => window.DeskV1Kit.toast(message);
   const SKIPPED = 'skipped';
   const NOT_READ = 'Not saved: the campaign could not be read from the server first. Reload.';
+  const TOOK_TOO_LONG = 'The server did not confirm the save in time. The fields show what it has saved; enter the change again if it is missing.';
+  const NOT_SENT = 'Not saved: an earlier change was not confirmed, so this one was not sent. Save it again.';
 
-  // Runs `job` after every earlier edit of this campaign has settled. Resolves
-  // what the job returns, or SKIPPED when the campaign's saved state is unknown.
-  function edit(camp, job) {
-    return saves().queue(camp.id, async () => {
+  // Runs `job(campaign, turn)` after every earlier edit of this campaign has settled.
+  // Resolves what the job returns; SKIPPED when the campaign's saved state is unknown;
+  // saves().UNCERTAIN when the job did not finish in time (the campaign has been read
+  // again by then); saves().UNSENT when it was not run because an earlier one did not
+  // finish. `repaint` draws the editor again when a write that ran out its time
+  // finally settles.
+  function edit(camp, job, { repaint } = {}) {
+    const reread = () => saves().reread(camp);
+    return saves().queue(camp.id, async (turn) => {
       if (marks().unconfirmed(camp.id) && !(await saves().reread(camp))) return SKIPPED;
-      return job();
+      return job(camp, turn);
+    }, () => reread().then(() => repaint?.())).then(async (result) => {
+      if (result === saves().UNCERTAIN) await reread();
+      return result;
     });
   }
 
@@ -32,28 +45,36 @@
     return copy;
   }
 
+  // What the person is told when an edit did not finish or was not sent.
+  function report(result, label, repaint) {
+    if (result === SKIPPED) toast(NOT_READ);
+    else if (result === saves().UNCERTAIN) toast(`${label}: ${TOOK_TOO_LONG}`);
+    else if (result === saves().UNSENT) toast(`${label}: ${NOT_SENT}`);
+    else return;
+    repaint();
+  }
+
   // The limits the person is asking for, written when their turn comes. `apply(c)`
   // changes the campaign it is given. Raising a limit while Autopilot is on asks
   // first, against the limits saved at this moment, not as they were when the
   // field was typed in. Nothing on screen changes until the server has answered:
   // `repaint` then draws what the campaign holds.
   function limit(camp, { label, apply, repaint }) {
-    return edit(camp, async () => {
-      const saved = saves().copy(window.deskV1CampaignBounds(camp));
-      const next = preview(camp, apply);
-      const rows = camp.autopilot?.enabled
+    return edit(camp, async (now, turn) => {
+      const saved = saves().copy(window.deskV1CampaignBounds(now));
+      const next = preview(now, apply);
+      const rows = now.autopilot?.enabled
         ? window.DeskV1LimitsDiff.diff(saved, window.deskV1CampaignBounds(next)) : [];
-      if (!rows.length) { await write(camp, { label, apply, repaint }); return undefined; }
-      window.DeskV1LimitsDiff.guard(camp, next, () => {
-        edit(camp, () => write(camp, { label, apply, repaint }));
+      if (!rows.length) { await write(now, turn, { label, apply, repaint }); return undefined; }
+      window.DeskV1LimitsDiff.guard(now, next, () => {
+        edit(now, (latest, again) => write(latest, again, { label, apply, repaint }), { repaint })
+          .then((result) => report(result, label, repaint));
       }, repaint, saved);
       return undefined;
-    }).then((result) => {
-      if (result === SKIPPED) { toast(NOT_READ); repaint(); }
-    });
+    }, { repaint }).then((result) => report(result, label, repaint));
   }
 
-  async function write(camp, { label, apply, repaint }) {
+  async function write(camp, turn, { label, apply, repaint }) {
     const snap = saves().snapshot(camp);
     apply(camp);
     if (camp.how && camp.plan) camp.plan.how = camp.how;
@@ -61,9 +82,13 @@
     if (!window.DeskV1Store.live()) { repaint(); return; }
     try {
       await window.deskV1PatchCampaign(camp, ['plan', 'how']);
+      if (turn.expired) return;
       marks().wrote(camp.id);
     } catch (e) {
+      // Past its deadline this write belongs to the re-read that followed it.
+      if (turn.expired) return;
       const outcome = await saves().settle(camp, snap, e);
+      if (turn.expired) return;
       if (outcome === 'refused') toast(`${label} was not saved: ${e && e.message ? e.message : e}`);
       else if (outcome === 'read') toast(`${label}: the reply was lost. This is what the server has saved.`);
       else toast(`${label}: could not confirm what the server saved. Reload.`);
@@ -71,5 +96,5 @@
     repaint();
   }
 
-  window.DeskV1LimitEdits = { edit, limit, SKIPPED, NOT_READ };
+  window.DeskV1LimitEdits = { edit, limit, SKIPPED, NOT_READ, TOOK_TOO_LONG, NOT_SENT };
 })();
