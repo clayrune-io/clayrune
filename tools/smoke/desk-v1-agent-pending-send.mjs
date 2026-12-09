@@ -78,7 +78,7 @@ async function run(width, height) {
     const pending = popup.locator('.desk-v1-agent-window-thread p[data-pending]');
     const said = (text) => popup.locator('.desk-v1-agent-window-thread p[data-role="user"]').filter({ hasText: text });
     const notice = (text) => popup.locator('[data-chat-status]').filter({ hasText: text }).waitFor();
-    const fields = () => page.locator('input[aria-label="Message the Desk agent"]:visible').count();
+    const fields = () => page.locator('[aria-label="Message the Desk agent"]:visible').count();
     const close = async () => {
       await popup.getByRole('button', { name: 'Close Desk chat' }).click();
       await popup.waitFor({ state: 'hidden' });

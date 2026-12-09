@@ -1,5 +1,5 @@
-// Desk v1 Studio: the STORY field, "Make storyboard from story", the agent ask
-// box, and the per-scene instruction editor (Ron 2026-10-03: "there is no actual
+// Desk v1 Studio: the STORY field, "Make storyboard from story",
+// and the per-scene instruction editor (Ron 2026-10-03: "there is no actual
 // way to enter / write the story by which the video should be rendered").
 // Window-bridged module, no `import` (ground rule 1). One unit, one file
 // (AGENT_RULES.md): desk-v1-studio.js owns the scene list and its commands and
@@ -8,7 +8,7 @@
 //
 //   window.DeskV1Story.html(ready)            the panel's markup (a mount point)
 //   window.DeskV1Story.mount(host, bridge)    wire the panel
-//   window.DeskV1Story.ask                    what the agent conversation uses (desk-v1-story-chat.js)
+//   window.DeskV1Story.ask                    what the Desk conversation uses (desk-v1-agent-place-story.js)
 //   window.DeskV1Story.lineEditorHTML(...)    a scene's instruction textarea + count
 //   window.DeskV1Story.lineOver(li, focus)    true (and says so) when it is over the limit
 //   window.DeskV1Story.grow(root)             size every auto-growing textarea
@@ -274,21 +274,21 @@
     if (window.DeskV1StoryResize) window.DeskV1StoryResize.attach(host);
   }
 
-  // ── The ask box ────────────────────────────────────────────────────────────
-  // The conversation beside the storyboard lives in desk-v1-story-chat.js. What it
-  // needs from here is the target the box talks to, the two ways a proposed change
-  // is applied (each ONE undoable command), and the busy flag shared with "Make
-  // storyboard from story" so the two never run at once.
-  function _target(bridge) {
+  // ── The Desk conversation ──────────────────────────────────────────────────
+  // What desk-v1-agent-place-story.js needs from here: the scene the user is
+  // talking about, the two ways a proposed change is applied (each ONE undoable
+  // command), and the busy flag shared with "Make storyboard from story" so the
+  // two never run at once.
+  function _target(bridge, sceneId) {
     const ctx = bridge.ctx();
     if (!ctx) return null;
     const real = ctx.detail.scenes.filter((s) => !s.placeholder);
-    const id = bridge.selected();
+    const id = sceneId === undefined ? bridge.selected() : sceneId;   // null: the whole board
     const s = id ? real.find((x) => x.id === id) : null;
     return { ctx, real, scene: s || null, n: s ? real.indexOf(s) + 1 : 0 };
   }
 
   window.DeskV1Story = { html, mount, lineEditorHTML, lineOver, grow, MAX_LINE,
-    ask: { target: _target, applyScene: _applyScene, applyRevision: _applyRevision, done: _done, fit: _fit, who: _who,
+    ask: { target: _target, applyScene: _applyScene, applyRevision: _applyRevision, done: _done,
       isBusy: () => _busy, setBusy: (v) => { _busy = !!v; } } };
 })();
