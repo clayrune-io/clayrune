@@ -236,10 +236,11 @@ async function run(browser) {
   for (const amount of ['60', '40']) {
     await page.fill('[data-how-budget-amount]', amount);
     await page.keyboard.press('Tab');
-    await page.locator('[data-confirm-accept]').click();
+    // A person's own save is the authority for a budget: it applies at once
+    // and the Autopilot block states the amount it spends inside.
     await gotoStop(page, 'launch');
-    /Awaiting approval/.test(await page.locator('.desk-v1-map-launch-status').textContent())
-      ? ok('The $' + amount + ' budget still requires approval') : fail('Budget widening lost its approval requirement');
+    (await page.locator('[data-ap-budget]').textContent()).includes('Spending up to $' + amount)
+      ? ok('The Autopilot block states the $' + amount + ' budget') : fail('Autopilot block does not state the $' + amount + ' budget');
     await gotoStop(page, 'limits');
   }
   reportUncaught(pageErrors, 'Brief and Limits');

@@ -72,10 +72,8 @@
         <span class="desk-v1-piece-kind">${kindGlyph} ${esc(DeskV1Kit.pieceKindWord(fam.kind))}</span>
         <span class="desk-v1-piece-on">${esc(DeskV1Kit.pieceChannelsText(fam))}</span>
         ${needsReview ? `<span class="desk-v1-camp-tab-badge">${esc(needsReview)} to review</span>` : ''}
-        ${window.DeskV1Reapproval.badgeHTML(_campaign(fam.campaignId))}
       </div>
       ${window.DeskV1PieceTitle.html(fam)}`;
-    window.DeskV1Reapproval.bindLinks(el);
     window.DeskV1PieceTitle.bind(el, fam, () => deskV1FillPieceHeader(el, params));
   }
   window.deskV1FillPieceHeader = deskV1FillPieceHeader;

@@ -48,16 +48,42 @@ const cases = [
     await page.evaluate(() => window.deskV1Nav('composer', { campaignId: 'camp-1' }));
     await click(page, '[data-composer-add-media]');
   }],
-  ['start-campaign', '.desk-v1-rules-sheet-title', '[data-sheet-cancel]', async (page) => {
+  ['autopilot-confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
     await campaign(page, 'launch', 'camp-2');
-    await page.evaluate(() => window.deskV1OpenStartSheet('camp-2'));
+    // The block keeps a read preview, so a second open starts at Activate.
+    if (!(await page.locator('[data-ap-activate]:visible').count())) {
+      await page.evaluate(() => {
+        const f = window.DeskV1Fixtures;
+        const camp = f.campaigns.find(({ id }) => id === 'camp-2');
+        const project = f.projects.find(({ id }) => id === camp.projectId) || f.projects[0];
+        camp.projectId = project.id;
+        project.presence = { ...project.presence, desk_agent: 'global:posy' };
+        camp.autopilot = null;
+        camp.plan = { ...camp.plan, accounts: [f.channels[0].id], cadence: { per_week: 2 }, end: { date: '2031-01-31' } };
+        // Demo data disables Preview. This case boots in demo mode (the other cases need
+        // the fixtures), so the block alone is told the Desk is live; its one read is the
+        // routed preview above and nothing else changes.
+        window.DeskV1Store.live = () => true;
+      });
+      await campaign(page, 'brief', 'camp-2');
+      await campaign(page, 'launch', 'camp-2');
+      await click(page, '[data-ap-preview]');
+    }
+    await click(page, '[data-ap-activate]');
   }],
-  ['widening-confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
-    await campaign(page, 'brief');
+  ['raise-confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
     await page.evaluate(() => {
       const camp = window.DeskV1Fixtures.campaigns.find(({ id }) => id === 'camp-1');
-      window.deskV1HandlePosyInstruction(camp, 'Turn on paid promotion for this', document.createElement('div'));
+      camp.autopilot = { enabled: true, by: 'human', at: '2026-12-01T10:00:00Z', agent: 'global:posy' };
+      camp.plan.cadence = { ...camp.plan.cadence, per_week: 2 };
+      // A copy, as the server's JSON would be: the bounds helper returns live references.
+      camp.approval = { bounds: structuredClone(window.deskV1CampaignBounds(camp)), bounds_hash: 'smoke', at: '2026-12-01T10:00:00Z' };
     });
+    await campaign(page, 'brief');
+    await campaign(page, 'limits');
+    const input = page.locator('[data-how-limit="per_week"]:visible');
+    await input.fill('9');
+    await input.press('Tab');
   }],
   ['confirm', '.desk-v1-rules-sheet-title', '[data-confirm-decline]', async (page) => {
     await campaign(page, 'brief');
@@ -79,7 +105,9 @@ const cases = [
     await click(page, '[data-cal-preview-expand]');
   }],
 ];
-const approvals = new Set(['start-campaign', 'widening-confirm', 'confirm']);
+const approvals = new Set(['autopilot-confirm', 'raise-confirm', 'confirm']);
+// The two Autopilot confirms are the kit's confirm sheet, so they share that window's key.
+const windowKey = (kind) => 'desk-window:' + (['autopilot-confirm', 'raise-confirm'].includes(kind) ? 'confirm' : kind);
 const bodyText = {
   'add-piece': '.desk-v1-what-source-hint',
   'composer-media': '[data-cm-tab]',
@@ -114,6 +142,9 @@ async function boot(browser, width, live) {
           { title: 'Calendar.png', path: 'Calendar.png', selectable: true, src: '/assets/desk-thumb-calendar.png' },
         ],
       } });
+    }
+    if (path === '/api/desk/campaigns/camp-2/autopilot/preview') {
+      return route.fulfill({ json: { versions: [], waiting: [], through: '2031-01-31T00:00:00Z', confirmation: 'smoke' } });
     }
     if (path === '/api/desk/pieces/fam-install-video/storyboard') {
       return route.fulfill({ json: { rev: 0, story: 'A builder opens the dashboard.', scenes: [], pending_edits: [] } });
@@ -202,7 +233,7 @@ async function checkDesktop(page, kind, modal, panel, header, title, close, open
   await page.waitForFunction(({ key, width, height }) => {
     const saved = JSON.parse(localStorage.getItem('mc_modal_prefs') || '{}')[key];
     return saved?.width === width && saved?.height === height;
-  }, { key: 'desk-window:' + kind, width: Math.round(moved.width), height: Math.round(moved.height) });
+  }, { key: windowKey(kind), width: Math.round(moved.width), height: Math.round(moved.height) });
   await close.click();
   await modal.waitFor({ state: 'hidden' });
   await open(page);
@@ -242,7 +273,7 @@ async function checkPhone(page, kind, modal, panel, header, title) {
     assert(+await page.evaluate(() => JSON.parse(localStorage.getItem('mc_modal_zoom'))['desk-window:library-image']) > 13, 'phone zoom saved');
     await cdp.detach();
   }
-  if (['add-piece', 'start-campaign'].includes(kind)) {
+  if (['add-piece', 'autopilot-confirm'].includes(kind)) {
     await page.screenshot({ path: resolve(shots, `${kind}-390.png`) });
   }
 }
@@ -250,13 +281,21 @@ async function checkPhone(page, kind, modal, panel, header, title) {
 const browser = await chromium.launch();
 try {
   for (const width of [1440, 390]) {
-    for (const live of [true, false]) {
+    // The two Autopilot confirms share the kit's confirm window, so each gets a
+    // browser of its own: no remembered size or zoom carried between cases.
+    const own = ['autopilot-confirm', 'raise-confirm'];
+    const groups = [
+      [true, cases.filter(([kind]) => kind === 'story')],
+      [false, cases.filter(([kind]) => kind !== 'story' && !own.includes(kind))],
+      ...own.map((name) => [false, cases.filter(([kind]) => kind === name)]),
+    ];
+    for (const [live, group] of groups) {
       const { page, context, errors } = await boot(browser, width, live);
       try {
-        for (const [kind, titleSelector, closeSelector, open] of cases.filter(([kind]) => (kind === 'story') === live)) {
+        for (const [kind, titleSelector, closeSelector, open] of group) {
           try {
             await open(page);
-            const modal = page.locator(`[data-modal-pref-key="desk-window:${kind}"]:visible`);
+            const modal = page.locator(`[data-modal-pref-key="${windowKey(kind)}"]:visible`);
             const panel = modal.locator(':scope > .desk-v1-popup-content');
             const header = panel.locator('[data-modal-drag-handle]');
             const title = header.locator(titleSelector).or(header.and(page.locator(titleSelector)));

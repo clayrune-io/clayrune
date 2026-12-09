@@ -269,7 +269,7 @@
     let prevRead;
     // Only an active campaign shows the panel that reads M11; for any other the
     // placeholder just goes away.
-    const reread = () => { if (camp.state === 'active') _fetchLive(el, camp); else _live.delete(camp.id); };
+    const reread = () => { if (window.deskV1CampaignInUse(camp)) _fetchLive(el, camp); else _live.delete(camp.id); };
     const patch = () => window.deskV1PatchCampaign(camp, ['goal']);
     window.DeskV1Store.run({
       label,
@@ -332,7 +332,7 @@
       <div class="desk-v1-results">
         <div class="desk-v1-goal">
           ${_editorHTML(goal)}
-          ${camp.state === 'active' ? _effectivenessHTML(el, camp, goal) : ''}
+          ${window.deskV1CampaignInUse(camp) ? _effectivenessHTML(el, camp, goal) : ''}
         </div>
         <div class="desk-v1-ci-mount" id="desk-v1-ci-mount"></div>
         <div class="desk-v1-retro-mount" id="desk-v1-retro-mount"></div>
@@ -358,7 +358,7 @@
     }
     // Live: every opening of the stop reads M11 afresh (entries and terms may
     // have changed elsewhere), unless an edit's PATCH is still in flight.
-    if (window.DeskV1Store.live() && camp.state === 'active') {
+    if (window.DeskV1Store.live() && window.deskV1CampaignInUse(camp)) {
       const cur = _live.get(camp.id);
       if (!(cur && cur.writing)) _fetchLive(el, camp);
     }

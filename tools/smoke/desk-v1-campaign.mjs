@@ -323,6 +323,8 @@ async function runPauseResume(browser) {
   // follows.
   await page.evaluate(() => {
     window.DeskV1Fixtures.channels.find((c) => c.id === 'ch-li-page').health = 'ok';
+    // An active campaign on the server was started, so it carries its start date.
+    window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').startedAt = '2026-09-01T00:00:00Z';
     // The static fixture's September deadline has expired. Success-path Resume
     // needs a future deadline; the explicit expired-deadline case follows below.
     const tomorrow = new Date(Date.now() + 86400000);
@@ -343,26 +345,37 @@ async function runPauseResume(browser) {
   state === 'active' ? ok('T2/6.2: confirming Resume sets camp-1 back to active') : fail(`T2/6.2: state after Resume confirm: ${state}`);
 
   // (d) An expired end date isn't covered by validatePlan's own bound table
-  // (§4) — Resume catches it separately (_planExpiryReason) and must not
-  // silently restart. R2-3b: the rules popover that used to stand in for the
-  // "Review + start" step is retired, so Resume lands on ⑥ Launch (where the
-  // missing terms are listed) plus an explaining toast.
+  // (§4): Resume catches it separately (_planExpiryReason) and must not
+  // silently restart. It opens Limits, where the end date is, plus a toast.
   await page.click('[data-pause-btn]');
   await page.waitForSelector('[data-resume-btn]', { timeout: 2000 });
   await page.evaluate(() => { window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').plan.end.date = '2020-01-01'; });
   await page.click('[data-resume-btn]');
   await page.waitForSelector('.desk-v1-rules-confirm-overlay', { timeout: 2000 });
   await page.click('[data-confirm-accept]');
-  await page.waitForSelector('.desk-v1-launch', { timeout: 2000 }).catch(() => {});
-  const onLaunch = await page.$eval('[data-stop="launch"]', (el) => el.getAttribute('aria-expanded') === 'true').catch(() => false);
-  const popOpen = await page.$('.desk-v1-rules-pop-overlay');
-  onLaunch && !popOpen ? ok('T2/6.2: expired-end Resume routes to ⑥ Launch (no rules popover any more)') : fail(`T2/6.2: expired-end Resume did not land on ⑥ Launch: onLaunch=${onLaunch}, popover=${!!popOpen}`);
+  await page.waitForSelector('[data-stop="limits"][aria-expanded="true"]', { timeout: 2000 }).catch(() => {});
+  const onLimits = await page.$eval('[data-stop="limits"]', (el) => el.getAttribute('aria-expanded') === 'true').catch(() => false);
+  onLimits ? ok('T2/6.2: expired-end Resume opens Limits, where the end date is') : fail('T2/6.2: expired-end Resume did not open Limits');
   const expiredToast = (await lastToast().textContent().catch(() => '') || '');
   /its end date has passed/.test(expiredToast)
     ? ok(`T2/6.2: expired-end Resume explains why via toast: "${expiredToast.trim()}"`)
     : fail(`T2/6.2: expired-end toast missing/wrong: ${JSON.stringify(expiredToast)}`);
   state = await page.evaluate(() => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').state);
   state === 'paused' ? ok('T2/6.2: expired-end Resume leaves camp-1 paused, no silent restart') : fail(`T2/6.2: state after expired-end Resume: ${state}`);
+
+  // (e) A campaign that was never started resumes to draft, the server's
+  // other active state, not to a Start it never had.
+  await page.evaluate(() => {
+    const c = window.DeskV1Fixtures.campaigns.find((x) => x.id === 'camp-1');
+    delete c.startedAt;
+    c.plan.end.date = '2099-01-01';
+  });
+  await page.click('[data-resume-btn]');
+  await page.waitForSelector('.desk-v1-rules-confirm-overlay', { timeout: 2000 });
+  await page.click('[data-confirm-accept]');
+  await page.waitForTimeout(80);
+  state = await page.evaluate(() => window.DeskV1Fixtures.campaigns.find((c) => c.id === 'camp-1').state);
+  state === 'draft' ? ok('T2/6.2: a never-started campaign resumes to draft') : fail(`T2/6.2: never-started resume state: ${state}`);
 
   reportUncaught(pageErrors, '[pause-resume]');
   await ctx.close();
@@ -577,91 +590,70 @@ async function runProjectSelect(browser) {
   (await crumbPickers()) === 0 ? ok('R2-2g: no crumb Projects picker on the campaign route at any stop') : fail('R2-2g: crumb picker shown on a campaign stop');
   (await camp((c) => !(c.how && c.how.agent))) ? ok('R2-2g: visiting every stop never wrote camp.how.agent') : fail('R2-2g: camp.how.agent was written');
 
-  // Launch: exactly one project select (empty), Start disabled, "project" listed.
+  // Autopilot: exactly one project select (empty), Preview held, the reason said.
   await page.click('[data-stop="launch"]');
   await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const launch = await page.evaluate(() => ({
+  const block = () => page.evaluate(() => ({
     selects: document.querySelectorAll('select[data-setup-project]').length,
     crumb: document.querySelectorAll('#desk-v1-crumb .desk-v1-projects-picker').length,
     value: document.querySelector('[data-setup-project]').value,
     prompt: document.querySelector('[data-setup-project]').selectedOptions[0].textContent,
     options: Array.from(document.querySelector('[data-setup-project]').options).filter((o) => o.value).map((o) => o.textContent),
-    startDisabled: document.querySelector('[data-map-start-btn]').disabled,
-    missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()),
-    launchState: document.querySelector('[data-stop="launch"]').dataset.state,
-  }));
-  launch.selects === 1 && launch.crumb === 0 && launch.value === '' && /Pick a project/.test(launch.prompt) && launch.options.includes('Clayrune') && launch.options.includes('Engulfing scanner')
-    ? ok(`R2-2g: Launch shows exactly ONE project selector anywhere on the page, empty, listing ${launch.options.join(', ')}`)
-    : fail(`R2-2g: Launch project select wrong: ${JSON.stringify(launch)}`);
-  launch.startDisabled && launch.missing.some((m) => /^Project/.test(m))
-    ? ok(`R2-2g: Start is disabled until a project is picked ("${launch.missing.find((m) => /^Project/.test(m))}")`)
-    : fail(`R2-2g: Launch not blocked on a missing project: ${JSON.stringify(launch)}`);
-
-  // Fill the plan by hand (accounts, cadence 3/wk, post cap) so a project's old ceilings would have something to refuse.
-  await camp((c) => { c.plan.accounts = ['ch-x-ron']; c.plan.cadence.per_week = 3; c.plan.end = { date: null, post_cap: 12 }; });
-  await rerender();
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-
-  // Pick Engulfing scanner (it once capped x at 2/wk; no desk agent): the pick adds no limit, Start is enabled.
-  await page.selectOption('[data-setup-project]', 'engulfing_scanner');
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const conflict = await page.evaluate(() => ({
-    value: document.querySelector('[data-setup-project]').value,
-    startDisabled: document.querySelector('[data-map-start-btn]').disabled,
-    missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()),
-    toast: (document.getElementById('desk-v1-undo') || {}).title || '', // quiet Undo (Ron 2026-10-01): the header Undo names it, no toast
-  }));
-  (await pid()) === 'engulfing_scanner' && conflict.value === 'engulfing_scanner' && /Set campaign project to Engulfing scanner/.test(conflict.toast)
-    ? ok(`R2-2g: picking a project on Launch sets camp.projectId and is a command named by the header Undo ("${conflict.toast.trim().slice(0, 60)}")`)
-    : fail(`R2-2g: pick did not stick: ${JSON.stringify({ pid: await pid(), conflict })}`);
-  !conflict.startDisabled && conflict.missing.length === 0
-    ? ok('R2-2g: after the pick the project imposes no cadence limit: the campaign\'s 3/wk stands, nothing missing, Start enabled')
-    : fail(`R2-2g: a project limit still applies after the pick: ${JSON.stringify(conflict)}`);
-
-  // Undo reverts the pick: back to no project, Project listed again.
-  await page.click('#desk-v1-undo'); // quiet Undo (Ron 2026-10-01)
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const undone = await page.evaluate(() => ({ value: document.querySelector('[data-setup-project]').value, startDisabled: document.querySelector('[data-map-start-btn]').disabled, missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()) }));
-  (await pid()) === null && undone.value === '' && undone.startDisabled && undone.missing.some((m) => /^Project/.test(m)) && !undone.missing.some((m) => /cadence/.test(m))
-    ? ok('R2-2g: Undo reverts the Launch pick (camp.projectId null, select empty, conflict gone, project listed again)')
-    : fail(`R2-2g: Undo did not revert: ${JSON.stringify({ pid: await pid(), undone })}`);
-
-  // Clayrune: no conflict, Start enabled.
-  await page.selectOption('[data-setup-project]', 'clayrune');
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const okPick = await page.evaluate(() => ({ startDisabled: document.querySelector('[data-map-start-btn]').disabled, missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()) }));
-  (await pid()) === 'clayrune' && !okPick.startDisabled && okPick.missing.length === 0
-    ? ok('R2-2g: picking Clayrune leaves nothing missing and enables Start')
-    : fail(`R2-2g: Clayrune pick wrong: ${JSON.stringify({ pid: await pid(), okPick })}`);
-
-  // A project with NO agent (Engulfing scanner) must not block Start; the project-level label stays, no per-campaign picker.
-  await camp((c) => { c.plan.cadence.per_week = 2; });
-  await page.selectOption('[data-setup-project]', 'engulfing_scanner');
-  await page.waitForSelector('[data-setup-project]', { timeout: 4000 });
-  const noAgent = await page.evaluate(() => ({
-    startDisabled: document.querySelector('[data-map-start-btn]').disabled,
-    missing: Array.from(document.querySelectorAll('.desk-v1-map-launch-missing li, .desk-v1-launch-row[data-missing] .desk-v1-launch-val')).map((b) => b.textContent.trim()),
+    held: document.querySelector('[data-ap-preview]').disabled,
+    need: (document.querySelector('[data-ap-need]') || {}).textContent || '',
     agentLabel: (document.querySelector('.desk-v1-camp-posy .desk-thread-name') || {}).textContent || '',
     picker: document.querySelectorAll('[data-agent-pick], .desk-v1-posy-agentpick').length,
+    toast: (document.getElementById('desk-v1-undo') || {}).title || '', // quiet Undo (Ron 2026-10-01): the header Undo names it, no toast
   }));
-  const engAgent = await page.evaluate(() => window.DeskV1Fixtures.projects.find((p) => p.id === 'engulfing_scanner').presence.desk_agent || null);
-  engAgent === null && !noAgent.startDisabled && noAgent.missing.length === 0 && noAgent.picker === 0 && /No agent yet, pick one on Brief/.test(noAgent.agentLabel) && (await camp((c) => !(c.how && c.how.agent)))
-    ? ok('R2-2g: a project with no agent does not block Start, keeps the campaign-level "No agent yet, pick one on Brief" label (Launch is not the page with the picker), no per-campaign picker, camp.how.agent unset')
-    : fail(`R2-2g: missing agent blocks/changes Launch: ${JSON.stringify({ engAgent, noAgent })}`);
-  await page.click('[data-map-start-btn]');
-  await page.waitForSelector('[data-sheet-confirm]', { timeout: 4000 });
-  !(await page.$eval('[data-sheet-confirm]', (b) => b.disabled)) ? ok('R2-2g: the Start sheet confirm is enabled with no agent assigned') : fail('R2-2g: Start sheet confirm disabled without an agent');
-  await page.click('[data-sheet-confirm]');
-  await page.waitForTimeout(80);
+  const launch = await block();
+  launch.selects === 1 && launch.crumb === 0 && launch.value === '' && /Pick a project/.test(launch.prompt) && launch.options.includes('Clayrune') && launch.options.includes('Engulfing scanner')
+    ? ok(`R2-2g: Autopilot shows exactly ONE project selector anywhere on the page, empty, listing ${launch.options.join(', ')}`)
+    : fail(`R2-2g: Autopilot project select wrong: ${JSON.stringify(launch)}`);
+  launch.held && /Pick a project/.test(launch.need)
+    ? ok(`R2-2g: Preview is held until a project is picked ("${launch.need.trim()}")`)
+    : fail(`R2-2g: Autopilot not held on a missing project: ${JSON.stringify(launch)}`);
 
-  // After launch the project is read-only on Launch.
+  const pick = async (id) => {
+    await page.selectOption('[data-setup-project]', id);
+    await page.waitForFunction((v) => (document.querySelector('[data-setup-project]') || {}).value === v, id, { timeout: 4000 });
+    await page.waitForTimeout(80);
+    return block();
+  };
+  const engAgent = await page.evaluate(() => window.DeskV1Fixtures.projects.find((p) => p.id === 'engulfing_scanner').presence.desk_agent || null);
+  const eng = await pick('engulfing_scanner');
+  (await pid()) === 'engulfing_scanner' && /Set campaign project to Engulfing scanner/.test(eng.toast)
+    ? ok(`R2-2g: picking a project there sets camp.projectId and is a command named by the header Undo ("${eng.toast.trim().slice(0, 60)}")`)
+    : fail(`R2-2g: pick did not stick: ${JSON.stringify({ pid: await pid(), eng })}`);
+  engAgent === null && eng.held && /Choose a Desk agent for Engulfing scanner in Brief/.test(eng.need) && eng.picker === 0 && /No agent yet, pick one on Brief/.test(eng.agentLabel) && (await camp((c) => !(c.how && c.how.agent)))
+    ? ok('R2-2g: a project with no agent holds Autopilot and says to choose one in Brief; no per-campaign picker, camp.how.agent unset')
+    : fail(`R2-2g: missing agent reads wrong: ${JSON.stringify({ engAgent, eng })}`);
+
+  // Undo reverts the pick: back to no project.
+  await page.click('#desk-v1-undo'); // quiet Undo (Ron 2026-10-01)
+  await page.waitForFunction(() => (document.querySelector('[data-setup-project]') || {}).value === '', null, { timeout: 4000 });
+  const undone = await block();
+  (await pid()) === null && undone.held && /Pick a project/.test(undone.need)
+    ? ok('R2-2g: Undo reverts the pick (camp.projectId null, select empty, held again)')
+    : fail(`R2-2g: Undo did not revert: ${JSON.stringify({ pid: await pid(), undone })}`);
+
+  const clay = await pick('clayrune');
+  const clayAgent = await page.evaluate(() => window.DeskV1Fixtures.projects.find((p) => p.id === 'clayrune').presence.desk_agent || null);
+  // Demo mode holds Preview whatever the project (it cannot be previewed there), so the
+  // agent question is read from the stated reason, not from the button.
+  (await pid()) === 'clayrune' && clay.held && (clayAgent ? clay.need === '' : /Choose a Desk agent for Clayrune/.test(clay.need))
+    ? ok(`R2-2g: picking Clayrune ${clayAgent ? 'asks for nothing more' : 'still asks for a Desk agent'}; Preview stays held in demo`)
+    : fail(`R2-2g: Clayrune pick wrong: ${JSON.stringify({ pid: await pid(), clayAgent, clay })}`);
+
+  // Once the campaign has started, its project is read-only here.
+  await camp((c) => { c.state = 'active'; });
+  await rerender();
   const approval = page.locator('[data-stop="launch"]');
   if (await approval.getAttribute('aria-expanded') !== 'true') await approval.click();
   await page.waitForSelector('[data-launch-project-ro]');
   const ro = await page.evaluate(() => ({ selects: document.querySelectorAll('select[data-setup-project]').length, ro: document.querySelector('[data-launch-project-ro]').textContent }));
-  ro.selects === 0 && /Project: Engulfing scanner/.test(ro.ro)
-    ? ok(`R2-2g: once launched, Launch shows the project read-only ("${ro.ro.trim()}"), no select`)
-    : fail(`R2-2g: launched campaign still editable/missing project line: ${JSON.stringify(ro)}`);
+  ro.selects === 0 && /Project: Clayrune/.test(ro.ro)
+    ? ok(`R2-2g: a started campaign shows the project read-only ("${ro.ro.trim()}"), no select`)
+    : fail(`R2-2g: started campaign still editable/missing project line: ${JSON.stringify(ro)}`);
 
   reportUncaught(pageErrors, '[project-select]');
   await ctx.close();

@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-08] - Turn Autopilot on from the campaign
+
+- Each campaign has an **Autopilot** block, off until you turn it on. Preview shows what would go out and what would wait for you, then **Activate**, **Confirm** and your passcode.
+- **Start campaign** and the campaign **Approval** page are gone. A raised limit no longer needs a second approval; while Autopilot is on it turns Autopilot off, and you are told before it saves.
+- Calendar cards say when Autopilot will send a post, or why it waits. **To review** lists the ones that wait. The rail marks campaigns on Autopilot.
+- Reload the page after updating. Restart Clayrune first if you have not since the Autopilot server update.
+
 ## [2026-12-08] - Write a video post's text; delete one day or all of them
 
 - A video post on the calendar now opens in the composer, where each account has its own text. A card that says text is missing opens on the empty field.

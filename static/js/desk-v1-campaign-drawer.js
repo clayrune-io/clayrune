@@ -10,7 +10,7 @@
   }
   const sections = {
     how: ['Brief', 'Edit'], goal: ['Goal', 'Edit'], where: ['Campaign accounts', 'Manage'],
-    limits: ['Limits', 'Edit'], launch: ['Approval', 'Open'],
+    limits: ['Limits', 'Edit'], launch: ['Autopilot', 'Open'],
   };
 
   function counts(campaign) {
@@ -21,7 +21,7 @@
       const hasDate = versions.length ? versions.map(window.DeskV1CalendarDates.versionWhen) : [family.plannedAt];
       if (hasDate.some(Boolean)) dated += 1;
       if (!hasDate.length || hasDate.some((value) => !value)) undated += 1;
-      if (versions.some((version) => version.state === 'needs_review')) review += 1;
+      if (versions.some((version) => window.DeskV1AutopilotMarks.queued(version))) review += 1;
     }
     return `${dated} dated posts · ${review} to review · ${undated} with no date`;
   }
@@ -45,8 +45,7 @@
         cad.min_gap_h == null ? '' : `${cad.min_gap_h} hours apart`,
         plan.end?.post_cap == null ? '' : `${plan.end.post_cap} posts total`,
         budget?.source === 'own' ? `$${budget.amount || 0} budget` : 'No spend ceiling'].filter(Boolean).join(' · '),
-      launch: window.DeskV1Reapproval.changes(campaign).length ? 'Awaiting approval.'
-        : campaign.approval ? window.deskV1CampaignApprovalLine(campaign) : 'No approved bounds.',
+      launch: window.DeskV1Autopilot.summary(campaign),
     };
     for (const [key, value] of Object.entries(summary)) drawer.querySelector(`[data-campaign-preview="${key}"]`).textContent = value;
     const start = campaign.startedAt || campaign.term?.starts || plan.start?.date;
@@ -63,8 +62,9 @@
     if (!campaign || !drawer) return;
     previews(drawer, campaign);
     const panel = params.panel;
+    if (panel !== 'launch') window.DeskV1Autopilot.reset(campaign.id);
     const renderers = { how: window.deskV1RenderHow, goal: window.deskV1RenderResults,
-      where: window.deskV1RenderWhere, limits: window.deskV1RenderHow, launch: window.deskV1RenderCampaignApproval };
+      where: window.deskV1RenderWhere, limits: window.deskV1RenderHow, launch: window.DeskV1Autopilot.render };
     let target;
     for (const [key, renderer] of Object.entries(renderers)) {
       const host = drawer.querySelector(`[data-campaign-editor="${key}"]`);

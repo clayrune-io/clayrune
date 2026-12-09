@@ -43,6 +43,7 @@ import { cardLine } from './desk-v1-post-missing-card.js';
         <span class="desk-v1-cal-chip-title">${videoGlyph}${esc(item.family.title)}</span>
         ${display.campaignHTML || ''}
         ${display.campaignHTML ? stateHTML : ''}
+        ${display.markHTML || ''}
         ${display.campaignHTML ? cardLine(item.family, (item.versions || [item]).map(({ version, channel: account, when }) => ({ version, account, when }))) : ''}
       </button>${window.DeskV1CalendarPreview.button(item.family.title)}${ask}${display.actionsHTML || ''}</div>`;
   }
