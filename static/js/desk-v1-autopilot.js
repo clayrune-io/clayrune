@@ -262,7 +262,7 @@
   function destinationText(preview, id) {
     const where = preview.destinations?.[id] || {};
     const name = accountName(id);
-    const identity = where.identity && where.identity !== name ? where.identity : '';
+    const identity = where.identity && !name.includes(where.identity) ? where.identity : '';
     const signIn = where.credential ? `signed in with ${where.credential}`
       : where.browser_profile ? `through browser profile ${where.browser_profile}` : '';
     return [name, identity, where.organization ? `organization ${where.organization}` : '', signIn].filter(Boolean).join(' · ');

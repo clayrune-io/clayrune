@@ -192,11 +192,14 @@
   const approvable = (version) => APPROVABLE.includes(version.state);
   const reviewable = (version) => REVIEWABLE.includes(version.state);
 
-  // The server's reason a version waits, when it is more than "approve me".
+  // The server's reason a version waits, when it is more than "approve me". A
+  // campaign that never had Autopilot says nothing for plain "needs approval", but
+  // still says why a post it was told to send is held (a budget, an ended term).
   function exception(version) {
     const row = current(version);
     if (!row || row.status !== 'waiting_for_you' || !row.reason) return '';
-    return row.code === 'waiting_for_approval' && approvable(version) ? '' : row.reason;
+    const plain = row.code === 'waiting_for_approval' && (approvable(version) || !granted(find(row.campaign_id)));
+    return plain ? '' : row.reason;
   }
 
   const accountOf = (version) => {
