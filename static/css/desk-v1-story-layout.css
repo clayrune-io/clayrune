@@ -1,0 +1,4 @@
+/* The column beside the storyboard (agent name and Model row). */
+.desk-v1-sb-layout { grid-template-columns: minmax(0, 1fr) 320px; }
+@media (max-width: 960px) { .desk-v1-sb-layout { grid-template-columns: 1fr; } }
+.desk-v1-sb-layout > .desk-v1-sb-agent { min-width: 0; min-height: 0; }

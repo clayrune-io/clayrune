@@ -74,15 +74,10 @@ try {
       assert(g.timeline.width >= g.editor.width * .9, `timeline spans editor at ${width}: ${JSON.stringify(g)}`);
       assert(g.timeline.y >= g.grid.bottom - 1, 'timeline below both columns');
       if (width === 1440) {
-        assert(Math.abs(g.chat.height - g.main.height) < 2, 'chat fills story + preview height');
-        const before = g.chat.height;
-        await page.locator('[data-chat-thread]').evaluate(el => { el.innerHTML = '<p>Conversation line</p>'.repeat(200); });
-        g = await geometry();
-        assert(Math.abs(g.chat.height - before) < 2, 'long conversation scrolls instead of stretching grid');
-        assert(await page.locator('[data-chat-thread]').evaluate(el => el.scrollHeight > el.clientHeight));
-        await page.locator('[data-chat-thread]').evaluate(el => { el.innerHTML = '<p>What should we change in this scene?</p>'; });
+        assert(Math.abs(g.chat.height - g.main.height) < 2, 'agent column spans story + preview height');
+        assert.equal(await page.locator('[data-sb-agent] textarea, [data-sb-agent] [data-chat-thread]').count(), 0, 'no chat of its own');
       } else {
-        assert(g.chat.y >= g.main.bottom - 1, 'mobile chat stacks below preview');
+        assert(g.chat.y >= g.main.bottom - 1, 'mobile agent column stacks below preview');
       }
       // Blurring fresh text starts Saving before click. The compact card must
       // reserve that label's space so Make does not move out from the pointer.

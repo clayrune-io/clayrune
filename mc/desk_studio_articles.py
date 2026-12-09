@@ -243,6 +243,9 @@ def attach(article_id: str, campaign_id, piece_id: str | None = None) -> dict:
                 raise PieceError('this article changed while it was being added: try again', 409)
             art['campaign_id'] = campaign_id
             art['piece_id'] = piece['id']
+            # An editor that loaded the draft before this must not save its old
+            # campaign over this one: attaching is a change to the article.
+            art['rev'] = int(art.get('rev') or 0) + 1
             art['updated_at'] = now_iso()
             _desk._write_store(store)
             out = _out(store, art)

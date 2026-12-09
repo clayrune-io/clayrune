@@ -1,0 +1,7 @@
+/* Studio article writer: the Model row beside text and claims, then stacked. */
+.desk-v1-sa-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 18px; align-items: start; }
+.desk-v1-sa-workspace > div, .desk-v1-sa-agent { min-width: 0; }
+.desk-v1-sa-workspace .desk-v1-writer { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 960px) {
+  .desk-v1-sa-workspace { grid-template-columns: minmax(0, 1fr); }
+}

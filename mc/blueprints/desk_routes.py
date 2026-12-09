@@ -56,6 +56,8 @@ from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
 from mc import desk_review_queue as _review_queue
+from mc import desk_revise_launch as _revise_launch
+from mc import desk_revise_turn as _revise_turn
 from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
@@ -862,10 +864,17 @@ def revise_piece_version(piece_id, version_id):
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if ver is None:
         return jsonify({'error': 'version not found'}), 404
+    note = _revise_turn.normalize_note(d.get('note'))
+    try:   # sent from a Desk reply: the server, not the page, records that it was sent
+        desk_turn = _revise_turn.parse(d, piece.get('project_id'))
+        if desk_turn and (first := _revise_turn.first_result(desk_turn, version_id, note)):
+            return jsonify(first), 202
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
     if ver.get('state') not in _pieces.REVISION_FROM:
         return jsonify({'error': f"this version is {ver.get('state')}: send it back to review before asking for a revision"}), 409
     style, claim_id = d.get('style'), d.get('claim_id')
-    note, selection = _clip(d.get('note'), 1000), _clip(d.get('selection'), 2000)
+    selection = _clip(d.get('selection'), 2000)
     if style is not None and style not in _REVISE_STYLES and style != 'custom':
         return jsonify({'error': f'style must be one of {", ".join(_REVISE_STYLES)}, or custom with a note'}), 400
     if style == 'custom' and not note:
@@ -877,39 +886,83 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
-    try:
-        _pieces.hold_for_revision(piece, ver)
-    except _pieces.PieceError as e:
-        return jsonify({'error': str(e)}), e.status
+    def held(reply):   # a revision that cannot start still leaves the post held for review
+        try:
+            _pieces.hold_for_revision(piece, ver)
+        except _pieces.PieceError as hold_error:
+            return jsonify({'error': str(hold_error)}), hold_error.status
+        return reply
+
     pid = piece.get('project_id')
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
-        return jsonify({'error': f'project {pid!r} not found'}), 404
+        return held((jsonify({'error': f'project {pid!r} not found'}), 404))
     camp = next((c for c in _desk.list_campaigns() if c.get('id') == piece.get('campaign_id')), None)
     agent_ref = _desk_agent_ref(project, camp)
     if not agent_ref:
-        return _pick_agent_error(project)
+        return held(_pick_agent_error(project))
     eng, err = _engine_kwargs(camp, project, agent_ref)
     if err:
-        return err
+        return held(err)
     if dispatch_agent is None:
-        return jsonify({'error': 'dispatch not wired'}), 503
+        return held((jsonify({'error': 'dispatch not wired'}), 503))
     acc = next((a for a in _accounts.list_accounts() if a.get('id') == ver.get('account_id')), None)
     brief = _brief.build_revise_brief(
         piece, ver, account=acc, style=None if style == 'custom' else style, claim=claim,
         selection=selection, note=note, voice=(acc or {}).get('voice') or None,
         project_name=project.get('name'))
+    launch_id = None
+    if desk_turn:   # take the reply first: a repeat that starts no work must not touch the piece
+        try:
+            taken = _revise_launch.begin(desk_turn, version_id, note)
+        except _pieces.PieceError as e:
+            return jsonify({'error': str(e)}), e.status
+        except Exception as e:
+            _log(f'[desk] revise launch record was not written for {piece_id}/{version_id}: {e}')
+            return jsonify({'error': 'could not record the send, so nothing was sent'}), 500
+        if taken.session_id:
+            return jsonify({'ok': True, 'session_id': taken.session_id, 'repeat': True}), 202
+        launch_id = taken.launch_id
+
+    def give_back():
+        try:
+            _revise_launch.release(desk_turn, version_id, note, launch_id)
+        except Exception as release_error:
+            _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
+
+    try:
+        _pieces.hold_for_revision(piece, ver)
+    except Exception as e:
+        if desk_turn:
+            give_back()
+        if isinstance(e, _pieces.PieceError):
+            return jsonify({'error': str(e)}), e.status
+        raise
+    launch = {'trigger_id': _revise_launch.stamp(launch_id)} if launch_id else {}
     try:
         session_id = dispatch_agent(
             pid, brief, '',
             display_task=f'Revise "{piece.get("title") or piece_id}"',
             character=agent_ref,
-            source='agent', strict_character=True, **eng)
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
+            source='agent', strict_character=True, **launch, **eng)
     except Exception as e:
+        started = None
+        if desk_turn:
+            try:
+                started = _revise_launch.release(desk_turn, version_id, note, launch_id)
+            except Exception as release_error:
+                _log(f'[desk] revise launch {launch_id} left for the next request to reconcile: {release_error}')
+        if started:   # the call raised after a writer had started
+            return jsonify({'ok': True, 'session_id': started}), 202
+        if isinstance(e, ValueError):
+            return jsonify({'error': str(e)}), 400
         _log(f'[desk] revise dispatch failed for {piece_id}/{version_id}: {e}')
         return jsonify({'error': f'dispatch failed: {e}'}), 502
+    if desk_turn:
+        try:
+            _revise_launch.settle(desk_turn, version_id, note, launch_id, session_id)
+        except Exception as e:
+            _log(f'[desk] revise {session_id} launched but the reply was not marked sent: {e}')
     return jsonify({'ok': True, 'session_id': session_id}), 202
 
 

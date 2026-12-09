@@ -144,7 +144,7 @@
   box-sizing: border-box; min-width: 0; min-height: 62px; max-height: 192px;
   padding: 9px 12px; line-height: 1.5; overflow-y: auto;
 }
-.desk-v1-shell .agent-task-input.desk-v1-posy-input:not(:where(.desk-v1-camp-chat *)) { font-size: var(--desk-zoom-font, 13px); }
+.desk-v1-shell .agent-task-input.desk-v1-posy-input { font-size: var(--desk-zoom-font, 13px); }
 .desk-v1-posy-pickagent {
   background: none; border: none; padding: 0; font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); text-align: left;
   cursor: pointer; color: var(--text); text-decoration: underline; text-decoration-color: var(--border2);

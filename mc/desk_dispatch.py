@@ -225,20 +225,39 @@ def register(bp, load_project: Callable) -> None:
                     store = desk._read_store(strict=True)
                     place = owner.place or {}
                     campaign_id = place.get('campaign_id')
+                    # A storyboard or an article with no campaign hands work on by itself.
+                    standalone = campaign_id is None
                     if place.get('piece_id'):
                         from mc import desk_piece_campaign
                         piece = store['pieces'].get(place['piece_id'])
                         if piece is None:
                             return jsonify({'error': 'The post is unavailable; send a new message.'}), 404
                         try:
-                            desk_piece_campaign.require_handoff_campaign(piece)
+                            if not standalone:
+                                desk_piece_campaign.require_handoff_campaign(piece)
                         except PieceError as exc:
                             return jsonify({'error': str(exc)}), exc.status
                         if piece.get('campaign_id') != campaign_id:
                             return jsonify({'error': 'The post campaign changed; send a new message.'}), 409
-                    campaign = store['campaigns'].get(campaign_id) or {}
-                    if owner.project_id != project['id'] or campaign.get('project_id') != project['id']:
+                    if standalone:
+                        from mc import desk_agent_places
+                        try:
+                            if owner.project_id != project['id']:
+                                raise PieceError('The project changed; send a new message.', 409)
+                            desk_agent_places.check_handoff(store, place, project['id'])
+                        except PieceError as exc:
+                            return jsonify({'error': str(exc)}), exc.status
+                    elif (owner.project_id != project['id']
+                          or (store['campaigns'].get(campaign_id) or {}).get('project_id') != project['id']):
                         return jsonify({'error': 'The campaign project changed; send a new message.'}), 409
+                    else:
+                        # Its campaign is still here; the article or board the turn
+                        # started from may have moved to another project meanwhile.
+                        from mc import desk_agent_places
+                        try:
+                            desk_agent_places.check_still_here(store, place, project['id'])
+                        except PieceError as exc:
+                            return jsonify({'error': str(exc)}), exc.status
                     rec = owners.record(store, owner, create=True)
                     if not turn.get('user_saved'):
                         # Save the origin before launching. The inbox can recover

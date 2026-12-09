@@ -16,7 +16,7 @@
 .desk-v1-story-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
 .desk-v1-story-note { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-faint); }
 .desk-v1-story-save { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-faint); margin-left: auto; }
-.desk-v1-story-save[data-kind="error"], .desk-v1-story-status[data-kind="error"], .desk-v1-story-ask-status[data-kind="error"], .desk-v1-story-error { color: var(--amber); }
+.desk-v1-story-save[data-kind="error"], .desk-v1-story-status[data-kind="error"], .desk-v1-story-error { color: var(--amber); }
 .desk-v1-story-status { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); line-height: 1.45; }
 .desk-v1-story-status:empty, .desk-v1-story-error:empty, .desk-v1-story-save:empty { display: none; }
 .desk-v1-story-status[data-kind="ok"] { color: var(--green-text); }
@@ -28,12 +28,6 @@
 
 /* A scene's instructions: the whole direction, not one line */
 .desk-v1-sb-edit-line { width: 100%; box-sizing: border-box; resize: vertical; line-height: 1.5; min-height: 72px; }
-
-/* The ask box is a textarea that grows, with a one-line status under it */
-.desk-v1-sb-agent-input.desk-v1-sb-agent-ask { width: 100%; box-sizing: border-box; resize: vertical; min-height: 44px; line-height: 1.45; }
-.desk-v1-story-ask-status { font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); color: var(--text-faint); line-height: 1.4; }
-.desk-v1-story-ask-status:empty { display: none; }
-.desk-v1-story-ask-status[data-kind="ok"] { color: var(--green-text); }
 
 /* Collapsed scene rows keep the instructions to a few lines */
 .desk-v1-sb-line { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }

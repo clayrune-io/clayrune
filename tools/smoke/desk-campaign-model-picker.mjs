@@ -117,7 +117,8 @@ const openBrief = async (page, id) => {
 const patches = (srv) => srv.log.filter((r) => r.method === 'PATCH' && /^\/api\/desk\/campaigns\//.test(r.path));
 const lastEngine = (srv) => { const p = patches(srv).at(-1); return p ? (p.body.how || {}).engine : undefined; };
 const modelReady = (page) => settle(page, () => { const s = document.querySelector('[data-how-model-select]'); return s && !s.disabled && s.options.length > 1; });
-const boxText = (page) => page.$eval('.desk-v1-camp-posy .desk-thread-head', (e) => e.textContent.replace(/\s+/g, ' ').trim());
+// The campaign has no agent box of its own: the Model picker is where the pick shows.
+const shownModel = (page) => page.$eval('[data-how-model-select]', (s) => s.options[s.selectedIndex].textContent.trim());
 
 async function run(browser, width) {
   const tag = `[${width}]`;
@@ -148,15 +149,15 @@ async function run(browser, width) {
   check(layout.first === 'Agent default (Sonnet 5.5)', `${tag} 1 first row is "${layout.first}"`, `${tag} 1 first row wrong: ${layout.first}`);
   check(JSON.stringify(layout.groups) === JSON.stringify(['Claude', 'Codex', 'Gemini']),
     `${tag} 1 models grouped by provider; qwen (no models) and kiro (no model choice) not offered`, `${tag} 1 groups wrong: ${JSON.stringify(layout.groups)}`);
-  check(layout.sel === '' && (await boxText(page)).indexOf('·') < 0, `${tag} 1 no pick: "Agent default" selected, the agent box shows no model`, `${tag} 1 default state wrong`);
+  check(layout.sel === '' && await page.locator('.desk-v1-camp-posy').count() === 0, `${tag} 1 no pick: "Agent default" selected, no campaign agent box`, `${tag} 1 default state wrong`);
   check(layout.inView && (width > 960 || layout.h >= 44), `${tag} 7 the picker is inside the viewport (${Math.round(layout.h)}px tall)`, `${tag} 7 picker out of the viewport or too short: ${JSON.stringify(layout)}`);
 
   // 3. Pick a model.
   await page.selectOption('[data-how-model-select]', 'codex|gpt-6.2-sol');
-  await settle(page, () => /GPT-6.2 Sol/.test(((document.querySelector('.desk-v1-camp-posy .desk-thread-head') || {}).textContent) || ''));
+  await settle(page, () => (document.querySelector('[data-how-model-select]') || {}).value === 'codex|gpt-6.2-sol');
   const e1 = lastEngine(srv);
   check(e1 && e1.provider === 'codex' && e1.model === 'gpt-6.2-sol', `${tag} 3 the pick is saved as how.engine ${JSON.stringify(e1)}`, `${tag} 3 wrong payload: ${JSON.stringify(e1)}`);
-  check(/Claydo\s*·\s*GPT-6\.2 Sol/.test(await boxText(page)), `${tag} 3 the agent box reads "${await boxText(page)}"`, `${tag} 3 agent box: ${await boxText(page)}`);
+  check(/GPT-6\.2 Sol/.test(await shownModel(page)), `${tag} 3 the picker reads "${await shownModel(page)}"`, `${tag} 3 picker: ${await shownModel(page)}`);
 
   // 4. Effort: only where the provider has levels.
   await modelReady(page);
@@ -188,7 +189,7 @@ async function run(browser, width) {
   await settle(page, () => (document.querySelector('[data-how-model-select]') || {}).value === '');
   const p6 = patches(srv).at(-1);
   check(p6 && !('engine' in p6.body.how), `${tag} 6 "Agent default" saves how without an engine`, `${tag} 6 engine still sent: ${JSON.stringify(p6 && p6.body.how)}`);
-  check((await boxText(page)).indexOf('·') < 0, `${tag} 6 the agent box drops the model`, `${tag} 6 box still shows a model`);
+  check(/^Agent default/.test(await shownModel(page)), `${tag} 6 the picker reads the agent default again`, `${tag} 6 picker: ${await shownModel(page)}`);
 
   // 7. Fit.
   const overflow = await page.$eval('.desk-v1-how', (e) => e.scrollWidth > e.clientWidth + 1);
@@ -205,4 +206,4 @@ try {
 } catch (e) { fail('harness error: ' + (e && e.stack || e)); }
 await browser.close();
 if (bad) { console.error(`\n❌ FAIL — ${bad} case(s)`); process.exit(1); }
-console.log('\n✅ PASS — campaign Model / Effort pickers: placement, default row, groups, save, box label, effort reset, refusal rollback, fit.');
+console.log('\n✅ PASS — campaign Model / Effort pickers: placement, default row, groups, save, picker label, effort reset, refusal rollback, fit.');

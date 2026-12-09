@@ -461,12 +461,12 @@ async function skipAskEdit(browser) {
   (sp2.length === 2 && sp2[1].body.state === 'needs_review' && find(srv, 'p-2', 'v-skip').v.state === 'needs_review')
     ? ok('Undo PATCHes it back to needs_review') : fail('skip undo: ' + JSON.stringify(sp2.map((r) => r.body)));
 
-  // Ask the agent: the box is NOT the simulated task.
+  // Ask for a revision. The words come from the one Desk conversation (Unit 17,
+  // desk-v1-agent-review.mjs); what the press there calls is the review's own M20.
   await openReview(page, 'v-x');
-  (await page.locator('.desk-v1-posy-footer').count() === 0) ? ok('live: the Ask box is not the "Simulated reply (R0)" box') : fail('simulated footer present');
+  (await page.locator('.desk-v1-posy-box').count() === 0) ? ok('live: the review has no agent box of its own') : fail('agent box present');
   srv.log.length = 0;
-  await page.fill('#desk-v1-review-posy-input', 'make the first line punchier');
-  await page.click('[data-posy-send="desk-v1-review-posy-input"]');
+  await page.evaluate(() => window.DeskV1Review.revise('make the first line punchier'));
   await until(() => calls(srv, 'POST', /\/revise$/).length === 1);
   const rv = srv.revises[0];
   (rv.vid === 'v-x' && rv.body.note === 'make the first line punchier') ? ok('the note POSTs M20 for this version') : fail('revise: ' + JSON.stringify(srv.revises));

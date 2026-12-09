@@ -1,0 +1,195 @@
+"""The storyboard as a place of the one Desk conversation (`mc/desk_agent_place_story.py`).
+
+Pinned: one model call per message; a question carries no change; a change comes
+back validated by the storyboard's own rules and is limited to the selected scene
+when there is one; an unusable change keeps the reply and says beside it that it
+was not applied;
+bad input is refused before the model is called; the old storyboard thread is
+neither read nor written.
+"""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from mc import desk, desk_story
+from tests.test_desk_agent_chat import _send, _thread, rig  # noqa: F401
+from tests.test_desk_campaign_chat import _reply, env  # noqa: F401
+
+SCENES = [{'label': 'Open', 'line': 'A desk.', 'duration_sec': 4},
+          {'label': 'Turn', 'line': 'The door opens.', 'duration_sec': 5},
+          {'label': 'Close', 'line': 'Fade out.', 'duration_sec': 3}]
+OWNER = {'kind': 'studio', 'id': 'draft1'}
+
+
+def _place(scene=None, **over):
+    return {'surface': 'storyboard', 'campaign_id': None, 'piece_id': None,
+            'board': OWNER, 'scene': scene, **over}
+
+
+def _say(client, message='Why does scene 2 work?', scene=None, scenes=SCENES, **over):
+    return _send(client, message, place=over.pop('place', _place(scene)),
+                 context=over.pop('context', {'story': 'A story.', 'scenes': scenes}), **over)
+
+
+def _answer(reply, change=None):
+    return json.dumps({'reply': reply, 'change': change})
+
+
+def test_a_question_is_one_call_with_the_board_as_data_and_no_change(rig):
+    client, calls, answer, _ = rig
+    answer['text'] = _answer('The door is a reveal.')
+    response = _say(client, scene=2)
+    assert response.status_code == 200, response.get_json()
+    out = response.get_json()
+    assert 'change' not in out
+    assert out['turns'][1]['text'] == 'The door is a reveal.'
+    assert len(calls) == 1
+    block = json.loads(calls[0]['stdin_text'])['storyboard']
+    assert block['selected_scene'] == 2 and block['story'] == 'A story.' and len(block['scenes']) == 3
+    assert 'The door opens.' not in calls[0]['prompt']
+    saved = _thread(client)
+    assert saved[0]['place']['board'] == OWNER and saved[0]['place']['scene'] == 2
+
+
+def test_with_a_scene_selected_only_that_scene_can_change(rig):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('Shortened it.', {'scene': {'line': 'Door.'}, 'remove': [1]})
+    out = _say(client, 'shorter', scene=2).get_json()
+    assert out['change']['mode'] == 'scene' and out['change']['scene_number'] == 2
+    assert out['change']['scene'] == {'label': 'Turn', 'line': 'Door.', 'duration_sec': 5}
+    assert 'scenes' not in out['change']
+
+
+def test_with_none_selected_a_sparse_change_returns_the_whole_list(rig):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('Cut the opener.', {'remove': [1]})
+    out = _say(client, 'drop scene 1').get_json()
+    assert out['change']['mode'] == 'board'
+    assert [s['label'] for s in out['change']['scenes']] == ['Turn', 'Close']
+    assert out['change']['summary']
+
+
+def test_an_unusable_change_keeps_the_reply_and_says_it_was_not_applied(rig):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('I removed scene 9.', {'remove': [9]})
+    out = _say(client, 'drop scene 9').get_json()
+    assert 'change' not in out
+    for turn in (out['turns'][1], _thread(client)[1]):
+        assert turn['outcome']['status'] == 'failed' and turn['outcome']['note']
+        assert turn['text'] == 'I removed scene 9.'
+
+
+def test_a_long_reply_cannot_push_the_rejection_out(rig):
+    client, calls, answer, _ = rig
+    answer['text'] = _answer('x' * 6000, {'remove': [9]})
+    out = _say(client, 'drop scene 9').get_json()
+    note = out['turns'][1]['outcome']['note']
+    assert note and _thread(client)[1]['outcome'] == {'kind': 'change', 'status': 'failed', 'note': note}
+    # The next turn tells the model it did not happen.
+    answer['text'] = _answer('Right.')
+    assert _say(client, 'did you?').status_code == 200
+    assert f'[change not applied: {note}]' in json.loads(calls[-1]['stdin_text'])['conversation'][-1]['text']
+
+
+@pytest.mark.parametrize('over,status', [
+    ({'place': _place(surface='home')}, 400),
+    ({'place': _place(board={'kind': 'nope', 'id': 'x'})}, 400),
+    ({'place': _place(scene=4)}, 400),
+    ({'context': None}, 400),
+    ({'context': {'story': '', 'scenes': 'none'}}, 400),
+    ({'place': _place(board={'kind': 'piece', 'id': 'missing'})}, 400),
+])
+def test_unusable_input_is_refused_before_the_model_is_called(rig, over, status):
+    client, calls, _, _ = rig
+    response = _say(client, **over)
+    assert response.status_code == status, response.get_json()
+    assert not calls
+
+
+def test_context_without_a_screen_that_takes_it_is_refused(rig):
+    client, calls, _, _ = rig
+    response = _send(client, context={'story': 'x'})
+    assert response.status_code == 400 and not calls
+
+
+def test_the_old_storyboard_thread_is_neither_read_nor_written(rig):
+    client, calls, answer, _ = rig
+    old = [{'id': 'old-1', 'role': 'user', 'text': 'OLD BOARD TALK', 'at': '2026-01-01T00:00:00Z'}]
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        store.setdefault('storyboards', {})['studio:draft1'] = {'rev': 1, 'scenes': [], 'thread': old}
+        desk._write_store(store)
+    answer['text'] = _answer('Hello.')
+    assert _say(client).status_code == 200
+    assert 'OLD BOARD TALK' not in calls[0]['stdin_text']
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+    assert store['storyboards']['studio:draft1']['thread'] == old
+
+
+def test_the_media_of_the_turn_reach_the_one_call(rig, monkeypatch):
+    client, calls, answer, _ = rig
+    from contextlib import contextmanager
+
+    from mc import desk_story_media
+
+    class Media:
+        instruction = '\nOPEN THE PICTURES'
+        readable = ['C:/tmp/frame.png']
+
+        def apply(self, block):
+            block['media'] = 'attached'
+
+    @contextmanager
+    def turn_media(*_args):
+        yield Media()
+
+    monkeypatch.setattr(desk_story_media, 'turn_media', turn_media)
+    answer['text'] = _answer('Seen.')
+    assert _say(client, 'look at scene 1').status_code == 200
+    assert calls[0]['readable'] == ['C:/tmp/frame.png'] and 'OPEN THE PICTURES' in calls[0]['prompt']
+    assert json.loads(calls[0]['stdin_text'])['storyboard']['media'] == 'attached'
+    assert desk_story._call_model is not None
+
+
+def _bound_board(post):
+    with desk._store_lock:
+        store = desk._read_store(strict=True)
+        store.setdefault('campaigns', {})['camp-b'] = {'id': 'camp-b', 'project_id': 'beta'}
+        if post is not None:
+            store.setdefault('pieces', {})['post-b'] = {'id': 'post-b', 'kind': 'post', 'title': 'T', **post}
+        store.setdefault('storyboards', {})['studio:draft1'] = {
+            'rev': 1, 'post_id': 'post-b',
+            'scenes': [{'id': 's1', 'label': 'BETA SCENE', 'picture': {'path': 'beta.png', 'title': 'BETA PICTURE'}}]}
+        desk._write_store(store)
+
+
+@pytest.mark.parametrize('post', [
+    {'project_id': 'beta', 'campaign_id': None},
+    {'project_id': 'alpha', 'campaign_id': 'camp-b'},
+    None,   # the post is gone: whose board this is cannot be checked
+])
+def test_a_board_made_for_another_projects_post_is_refused(rig, monkeypatch, post):
+    client, calls, _, _ = rig
+    from mc import desk_story_media
+
+    def turn_media(*_args):
+        raise AssertionError('the stored scenes of another project were opened')
+
+    monkeypatch.setattr(desk_story_media, 'turn_media', turn_media)
+    _bound_board(post)
+    response = _say(client)
+    assert response.status_code == 404, response.get_json()
+    assert not calls
+    assert _thread(client) == []
+
+
+def test_a_board_made_for_this_projects_post_answers(rig):
+    client, calls, answer, _ = rig
+    _bound_board({'project_id': 'alpha', 'campaign_id': None})
+    answer['text'] = _answer('Fine.')
+    response = _say(client)
+    assert response.status_code == 200, response.get_json()
+    assert len(calls) == 1

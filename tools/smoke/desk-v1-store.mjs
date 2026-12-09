@@ -141,16 +141,13 @@ async function liveOk(browser) {
   const rejected = await page.evaluate(() => window.DeskV1Store.run({}).then(() => 'resolved', () => 'rejected'));
   rejected === 'rejected' ? ok('run(): a malformed command is rejected, not run') : fail('malformed run() resolved');
 
-  // An agent box with no live route must not run the R0 simulation: no
-  // "Simulated reply", no made-up answer, an explicit "not connected" line.
+  // Live there is no per-screen agent box (Unit 17), so nothing can run the R0
+  // simulation: no box, no "Simulated reply", no made-up answer.
   await page.evaluate((projectId) => window.deskV1Nav('project', { projectId }), PID);
-  await settle(page, () => !!document.querySelector('#desk-v1-project-posy-input'));
-  await page.fill('#desk-v1-project-posy-input', 'Pause everything');
-  await page.click('[data-posy-send="desk-v1-project-posy-input"]');
-  await settle(page, () => !!document.querySelector('[data-posy-not-connected]'));
-  ok('live ON: an unwired agent box says it is not connected');
+  await settle(page, () => !!document.querySelector('.desk-v1-project-posy'));
+  (await page.locator('.desk-v1-posy-box').count() === 0) ? ok('live ON: the project page has no agent box of its own') : fail('an agent box is on the live project page');
   const simText = await deskText(page);
-  (!/Simulated reply|answered; nothing changed|Working on it/.test(simText)) ? ok('live ON: no simulated agent reply on an unwired box') : fail('simulated agent reply shown in live mode: ' + simText.slice(0, 200));
+  (!/Simulated reply|answered; nothing changed|Working on it/.test(simText)) ? ok('live ON: no simulated agent reply') : fail('simulated agent reply shown in live mode: ' + simText.slice(0, 200));
 
   const real = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   real.length ? real.forEach((e) => fail('page error: ' + e)) : ok('no uncaught page errors');
