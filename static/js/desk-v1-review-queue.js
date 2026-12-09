@@ -148,6 +148,12 @@
     </section>`;
   }
 
+  // A queue that could not be read is not an empty one: without the server's rows a post
+  // held by a budget or a sign-in does not show here at all.
+  const unreadHTML = () => `<div class="dc-attention-empty" data-rq-unread role="status">
+      <p>Could not load what is waiting for you, so this list may be missing posts.</p>
+      <button type="button" class="btn-secondary" data-rq-retry>Retry</button></div>`;
+
   function html(workspace, state, colors) {
     const list = items(workspace, state);
     const ready = list.filter((item) => marks().approvable(item.version) && !blocker(item)).length;
@@ -156,7 +162,7 @@
       ${list.length ? `<div class="dc-rq-bar">
         <button type="button" class="btn-add" data-rq-all ${ready && !state.reviewBusy ? '' : 'disabled'}>Approve all (${Math.min(ready, MAX)})</button>
       </div>` : ''}
-      ${list.map((item) => card(item, colors, state.reviewOpen)).join('') || '<p class="dc-attention-empty">Nothing to review.</p>'}
+      ${list.map((item) => card(item, colors, state.reviewOpen)).join('') || (marks().failed() ? unreadHTML() : '<p class="dc-attention-empty">Nothing to review.</p>')}
     </div>`;
   }
 
@@ -308,6 +314,9 @@
   function bind(root, state, repaint) {
     const queue = root.querySelector('[data-rq]');
     if (!queue) return;
+    const retry = queue.querySelector('[data-rq-retry]');
+    // The answer repaints every calendar that follows it (desk-v1-calendar-settle.js).
+    if (retry) retry.onclick = () => { retry.disabled = true; marks().refresh(); };
     queue.querySelectorAll('[data-rq-review]').forEach((btn) => btn.onclick = () => openReview(btn.dataset.rqReview));
     queue.querySelectorAll('[data-rq-task]').forEach((btn) => btn.onclick = () => openReview(btn.dataset.rqTask, btn.dataset.rqTask));
     const posts = items(data(), state).map(painted);

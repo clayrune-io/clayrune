@@ -242,7 +242,7 @@
   function bannerHTML(list) {
     // What Autopilot would send is not known while the read is failing: say so
     // above the calendar and the queue, where its marks would have been.
-    const unread = failure && list.some(granted) ? `
+    const unread = failure && list.length ? `
       <div class="dc-ap-banner" data-ap-read-failed role="status">
         <span><strong>Could not load what Autopilot will send.</strong> Posts below are shown without its marks.</span>
         <button type="button" class="btn-secondary" data-ap-retry>Retry</button>
