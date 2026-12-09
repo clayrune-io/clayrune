@@ -267,6 +267,8 @@ def env(tmp_path, monkeypatch):
         return proc
 
     monkeypatch.setattr(ar.subprocess, 'Popen', fake_popen)
+    # Synthetic CLI processes must not enter the shared PID tracker.
+    monkeypatch.setattr(ar, '_register_process', lambda *args, **kwargs: None)
     # Unattended spawns self-test the fence first (mc/fence_fail_closed.py); the
     # refusal itself is covered below and in tests/test_fence_fail_closed_unattended.py.
     from mc import fence_fail_closed
