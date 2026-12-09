@@ -886,19 +886,26 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
+    def held(reply):   # a revision that cannot start still leaves the post held for review
+        try:
+            _pieces.hold_for_revision(piece, ver)
+        except _pieces.PieceError as hold_error:
+            return jsonify({'error': str(hold_error)}), hold_error.status
+        return reply
+
     pid = piece.get('project_id')
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
-        return jsonify({'error': f'project {pid!r} not found'}), 404
+        return held((jsonify({'error': f'project {pid!r} not found'}), 404))
     camp = next((c for c in _desk.list_campaigns() if c.get('id') == piece.get('campaign_id')), None)
     agent_ref = _desk_agent_ref(project, camp)
     if not agent_ref:
-        return _pick_agent_error(project)
+        return held(_pick_agent_error(project))
     eng, err = _engine_kwargs(camp, project, agent_ref)
     if err:
-        return err
+        return held(err)
     if dispatch_agent is None:
-        return jsonify({'error': 'dispatch not wired'}), 503
+        return held((jsonify({'error': 'dispatch not wired'}), 503))
     acc = next((a for a in _accounts.list_accounts() if a.get('id') == ver.get('account_id')), None)
     brief = _brief.build_revise_brief(
         piece, ver, account=acc, style=None if style == 'custom' else style, claim=claim,
