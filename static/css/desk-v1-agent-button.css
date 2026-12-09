@@ -38,7 +38,6 @@ button.desk-v1-agent-button:hover { background: color-mix(in srgb, var(--desk-ag
 .desk-v1-agent-button-face > * { max-width: 100%; max-height: 100%; }
 button.desk-v1-agent-button.is-compact { min-height: 24px; font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); }
 :where(.desk-v1-ask-header) { display: flex; align-items: center; gap: .5em; }
-.desk-v1-chat:not(.is-popped) [data-chat-chrome] > .desk-v1-agent-button { display: none; }
 .desk-v1-ask-header > .desk-v1-agent-button { margin-inline-start: auto; }
 [data-modal-id="__desk"] > .modal-content > .modal-header > .desk-v1-agent-button {
   min-height: max(32px, calc(var(--desk-zoom-font, 13px) * 1.67));

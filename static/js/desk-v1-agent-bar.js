@@ -8,7 +8,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     piece: 'Piece', studio: 'Studio', storyboard: 'Storyboard', article: 'Article',
     connections: 'Connections', library: 'Material library',
   };
-  const library = '.desk-fe-overlay, .desk-v1-lp-overlay, .desk-v1-lv-overlay';
+  const delivery = () => window.DeskV1AgentDelivery;
   let current;
 
   function placeFor(stack) {
@@ -155,11 +155,13 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       const notice = state?.notice || state?.readError || '';
       if (status.textContent !== notice) status.textContent = notice;
       status.hidden = !status.textContent || raised;
-      el('about').hidden = !about || raised;
-      el('about-title').textContent = about ? `About: ${about.title}` : '';
+      const topic = delivery().topic(stack, about);
+      el('about').hidden = !topic || raised;
+      el('about-title').textContent = topic ? `About: ${topic.title}` : '';
       for (const key of ['identity', 'latest']) el(key).setAttribute('aria-expanded', String(raised));
-      chat.paint({ agent, state, about, line, notice, picking });
+      chat.paint({ agent, state, about: topic, line, notice, picking, here: delivery().here(stack, about, placeFor) });
       paintButtons();
+      delivery().follow(state, active, paint);
       const composer = shell.querySelector('[data-composer]');
       if (composer) composer.dispatchEvent(new Event('desk-agent-label'));
       else el('post-guidance').hidden = true;
@@ -293,6 +295,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     }
 
     function clearAbout() {
+      if (!about) { delivery().clear(stack); return; }
       about = null;
       sync(stack);
     }
@@ -313,9 +316,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       const message = typed.trim();
       const retry = st.retry;
       const scoped = about;
-      let place = retry?.place || scoped?.place || (document.querySelector(library)
-        ? { surface: 'library', campaign_id: null, piece_id: null }
-        : placeFor(stack).place);
+      const outgoing = delivery().outgoing(stack, about, placeFor, retry);
+      let place = outgoing.place;
       const known = new Set(st.turns.map((turn) => turn.id));
       let prepared = !scoped?.prepare || !!retry;
       let delivered = false;
@@ -326,6 +328,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       paint();
       try {
         if (!retry && scoped?.prepare) place = await scoped.prepare();
+        outgoing.hold();
         prepared = true;
         if (retry) {
           const saved = await readThread(st);
@@ -335,9 +338,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
             return;
           }
           st.turns = saved.thread;
-          if (saved.thread.some((turn) => turn.role === 'user' && turn.text === message && !retry.known.has(turn.id)
-            && turn.place?.surface === place.surface && turn.place.campaign_id === place.campaign_id
-            && turn.place.piece_id === place.piece_id)) {
+          if (outgoing.saved(saved.thread, message)) {
             delivered = true;
             st.retry = null;
             st.notice = 'Your message was saved. Open the conversation to see it.';
@@ -345,7 +346,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
             return;
           }
         }
-        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place });
+        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place, context: outgoing.context });
         if (!closed) {
           window.DeskV1PostTextEdit.receive(st, response, place, active(st));
           receiveFill(st, response, place);
@@ -358,13 +359,15 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         st.turns = response.thread || st.turns.concat(response.turns.filter((turn) => !known.has(turn.id))).slice(-100);
         delivered = true;
         st.retry = null;
-        st.notice = response.turns.findLast((turn) => turn.suggest_error)?.suggest_error || '';
+        st.pending = null;
+        st.notice = await outgoing.receive(st, response, closed);
         if (active(st) && about === scoped) about = null;
       } catch (error) {
         const refused = error.status >= 400 && error.status < 500;
         st.notice = `${refused ? 'Message refused' : 'Message failed'}. ${error.message}`;
-        st.retry = refused || !prepared ? null : { place, known: retry?.known || known };
+        await outgoing.failed(st, place, { refused, prepared, known });
       } finally {
+        outgoing.release();
         st.sending = false;
         st.pending = null;
         if (!delivered) st.draft = typed;
@@ -406,6 +409,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     };
     input.oninput = () => draft(input.value);
     form.onsubmit = send;
+    window.addEventListener('desk-agent-place-changed', () => { if (stack) paint(); }, listen);
     window.addEventListener('desk-agent-changed', (event) => {
       if (event.detail === project?.id && !picking) { sync(stack); read(state, { force: true }); }
       else paintButtons();
@@ -425,7 +429,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       chat.layout();
       // A positioned window can outlive a bar resize (history, send status,
       // or the keyboard). Keep its existing horizontal position and size.
-      document.querySelectorAll('.desk-v1-popup-window.is-positioned, .desk-v1-chat.is-popped').forEach((popup) => {
+      document.querySelectorAll('.desk-v1-popup-window.is-positioned').forEach((popup) => {
         const top = parseFloat(popup.style.top);
         if (!Number.isFinite(top)) return;
         const rect = popup.getBoundingClientRect();

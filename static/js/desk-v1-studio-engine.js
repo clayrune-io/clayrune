@@ -54,11 +54,10 @@
   }
 
   // An article: `a` is the page's article record, `o` = {save(), repaint()}. The
-  // picker goes under the agent's name in the conversation box.
+  // picker stands beside the writer.
   function mountArticle(aside, a, o) {
-    const head = aside && aside.querySelector('.desk-thread-head');
-    if (!head || !window.DeskV1HowModel) return;
-    head.insertAdjacentHTML('afterend', HOST);
+    if (!aside || !window.DeskV1HowModel) return;
+    aside.innerHTML = HOST;
     const host = aside.querySelector('[data-studio-model-host]');
     const store = window.DeskV1Store.state();
     const project = (store.projects || []).find((p) => p.id === a.projectId) || null;

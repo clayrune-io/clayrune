@@ -145,7 +145,8 @@ async function checkWidth(width, height) {
 
     for (const [route, params, expected, rendered] of [
       ['home', {}, place('home'), '#desk-v1-body > .desk-v1-calendar-home'],
-      ['campaign', { campaignId: 'camp-1' }, place('campaign', 'camp-1'), '[data-campaign-drawer]'],
+      // A message typed over the drawer says so: only that turn may save an account recommendation.
+      ['campaign', { campaignId: 'camp-1' }, { ...place('campaign', 'camp-1'), drawer: true }, '[data-campaign-drawer]'],
       ['composer', { campaignId: 'camp-1', familyId: piece }, place('composer', 'camp-1', piece), '[data-composer]'],
       ['studio', {}, place('studio'), '.desk-v1-studio'],
     ]) {
@@ -219,7 +220,8 @@ async function checkWidth(width, height) {
 
     for (const [route, params, expected, rendered] of [
       ['piece', { campaignId: 'camp-1', familyId: piece }, place('piece', 'camp-1', piece), '.desk-v1-piece'],
-      ['storyboard', { campaignId: 'camp-1', familyId: 'fam-install-video' }, place('storyboard', 'camp-1', 'fam-install-video'), '#desk-v1-crumb'],
+      ['storyboard', { campaignId: 'camp-1', familyId: 'fam-install-video' },
+        { ...place('storyboard', 'camp-1', 'fam-install-video'), board: { kind: 'piece', id: 'fam-install-video' }, scene: null }, '#desk-v1-crumb'],
       ['studio-create', { kind: 'article' }, place('article', 'camp-1'), '[data-sa-campaign]'],
       ['connections', {}, place('connections'), '#desk-v1-crumb'],
     ]) {

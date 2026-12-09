@@ -529,9 +529,9 @@
     </div>`;
   }
 
-  // The agent box: face + name, then (standalone only) the picker, then the ask
-  // line. Painted into the aside, and again on its own when a pick or the agent
-  // list lands, so a typed question is not lost to a full repaint.
+  // The agent box: who writes the scenes (face + name, and the picker when
+  // standalone) and the Model row. Painted into the aside, and again on its own
+  // when a pick or the agent list lands. Talking to an agent is the Desk's window.
   function _agentBoxHTML(ctx) {
     const agent = _sbAgent(ctx);
     const agentName = agent.name || 'Your agent';
@@ -543,8 +543,7 @@
             <option value=""${ctx.fam.agent ? '' : ' selected'}>Default${defName ? ' · ' + esc(defName) : ''}</option>${(_globalAgents || []).map((a) =>
               `<option value="${esc(a.ref)}"${a.ref === ctx.fam.agent ? ' selected' : ''}>${esc(a.name)}</option>`).join('')}
           </select>` : '';
-    return `<div class="desk-v1-sb-agent-head" data-sb-agent-head>${avatar}<strong>${esc(agentName)}</strong></div>${picker}${window.DeskV1StudioEngine ? window.DeskV1StudioEngine.hostHTML() : ''}
-          ${window.DeskV1StoryChat.html(agentName, _isLive())}`;
+    return `<div class="desk-v1-sb-agent-head" data-sb-agent-head>${avatar}<strong>${esc(agentName)}</strong></div>${picker}${window.DeskV1StudioEngine ? window.DeskV1StudioEngine.hostHTML() : ''}`;
   }
 
   // A standalone item carries its REAL scenes (the examples are not part of
@@ -823,7 +822,7 @@
       n.classList.toggle('desk-v1-sb-selected', on);
       if (n.classList.contains('desk-v1-sb-scene')) { if (on) n.setAttribute('aria-current', 'true'); else n.removeAttribute('aria-current'); }
     });
-    window.DeskV1StoryChat.onSelect();
+    window.DeskV1AgentPlaces.changed();
   }
   function _selectScene(sceneId, keep) {
     if (!_sb) return;
@@ -875,19 +874,14 @@
     _wireSb(_sb.el);
   }
 
-  // A pick (or the agent list landing) repaints only the agent box, so what was
-  // typed into its ask line survives.
+  // A pick (or the agent list landing) repaints only the agent box.
   function _paintAgentBox() {
     if (!_sb || !_sb.el.isConnected) return;
     const ctx = _sbCtx();
     const box = _sb.el.querySelector('[data-sb-agent]');
     if (!ctx || !box) return;
-    const keep = box.querySelector('[data-sb-ask]');
-    const typed = keep ? keep.value : '';
     box.innerHTML = _agentBoxHTML(ctx);
     _wireAgentBox(box, ctx);
-    const ask = box.querySelector('[data-sb-ask]');
-    if (ask && typed) ask.value = typed;
   }
 
   function _pickAgent(ref) {
@@ -914,7 +908,10 @@
       standalone: !!_sb.standalone, register: () => _registerItem(ctx.fam), repaint: _paintAgentBox,
       agentRef: () => { const a = _sbAgent(ctx); return a && a.name ? a.ref : null; },
     });
-    if (_isLive()) window.DeskV1StoryChat.wire(box, _storyBridge());
+    // The edge between the storyboard and this column is draggable (safe on every repaint).
+    if (_isLive() && window.DeskV1Split && box.parentElement?.classList.contains('desk-v1-sb-layout')) {
+      window.DeskV1Split.attach({ container: box.parentElement, side: box, key: 'story', layout: 'grid', minSide: 260, minMain: 340, label: 'Resize the storyboard and the agent column' });
+    }
   }
 
   // What desk-v1-story.js is handed: the page's scene list and commands, never the
@@ -936,6 +933,7 @@
       agentName: () => { const c = _sbCtx(); return (c && _sbAgent(c).name) || 'your agent'; },
       engine: () => (window.DeskV1StudioEngine ? window.DeskV1StudioEngine.videoPick(_sbCtx(), mine.standalone) : null),
       selected: () => (_sb === mine ? mine.selected : null),
+      deselect: () => { if (_sb === mine) { mine.selected = null; _markSelected(); } },
       stopEditing: () => { if (_sb === mine) mine.editing = null; },
       repaint: () => _paintScenes(),
       command: (spec) => { const c = _sbCtx(); _registerItem(c.fam); return _sceneCmd(c, spec); },
@@ -1641,6 +1639,9 @@
   window.deskV1StudioCreateLabel = studioCreateLabel;
   window.deskV1RenderStoryboard = deskV1RenderStoryboard;
   window.DeskV1Studio = {
+    // The live storyboard on screen, for the Desk conversation (desk-v1-agent-place-story.js).
+    board: () => (_isLive() && _sb && _sb.el.isConnected && _sbCtx()
+      ? { bridge: _storyBridge(), root: _sb.el, loading: !!_sb.loading, error: _sb.loadError || '' } : null),
     isVideoDraft: params => { const it = params.itemId && _itemById(params.itemId); return it && it.kind === 'video' && it.status !== 'saved'; },
     captureAvailable, sourceBodyHTML, wireSourceBody,
     ensureStoryboard, ensureDraft, writerHTML, wireWriter, markInReview, persistInReview,

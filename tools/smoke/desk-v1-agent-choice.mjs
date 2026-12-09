@@ -81,8 +81,14 @@ async function run(browser, width, height) {
       await page.locator('[data-stop="how"]').click();
     };
     const openPiece = () => nav('piece', { campaignId: 'camp-1', familyId: 'fam-30-testers' });
-    const campaignName = '.desk-v1-camp-posy .desk-thread-name';
-    const pieceName = '#desk-v1-piece-rightcol .desk-thread-name';
+    // The campaign talks through the Desk conversation, so the bar names its agent.
+    const campaignName = '.desk-v1-agent-bar [data-bar-name]';
+    // The post page has no agent box of its own either; the bar names the agent there too.
+    const pieceName = async (expected) => {
+      await page.locator('#desk-v1-piece-body').waitFor();
+      assert.equal(await page.locator('#desk-v1-piece-rightcol').count(), 0);
+      await name(campaignName, expected);
+    };
     const presenceResponse = () => page.waitForResponse((res) => new URL(res.url()).pathname === presencePath &&
       res.request().method() === 'PATCH');
 
@@ -90,7 +96,7 @@ async function run(browser, width, height) {
     await openBrief();
     await name(campaignName, 'Claydo');
     await openPiece();
-    await name(pieceName, 'Claydo');
+    await pieceName('Claydo');
     await openBrief();
     const picker = page.locator('[data-how-agent]');
     await name('[data-how-agent] .desk-v1-agentpick-name', 'Claydo');
@@ -105,7 +111,7 @@ async function run(browser, width, height) {
     await picker.scrollIntoViewIfNeeded();
     await page.screenshot({ path: resolve(shots, `brief-picker-${width}.png`), animations: 'disabled' });
     await openPiece();
-    await name(pieceName, 'Dave');
+    await pieceName('Dave');
     await nav('campaigns', {});
     await home('Dave');
     assert.deepEqual(writes, [{ path: presencePath, body: { desk_agent: 'global:dave' } }]);

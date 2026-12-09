@@ -1,210 +1,257 @@
 #!/usr/bin/env node
-// Real writer/Posy UI; hermetic API and model replies. No live Desk writes.
+/**
+ * Studio article writer and the one Desk conversation (Ron 2026-12-08: "single agent
+ * that walks with the user everywhere"). The writer has no chat of its own; a person
+ * asks in the Desk agent window, and a proposed rewrite waits there for Accept.
+ * A fake server stands in for /api/desk/* (the server half is pinned by
+ * tests/test_desk_agent_place_article.py).
+ *
+ *   1. No panel  -> no thread or message box beside the draft; the Model row stays.
+ *   2. Question  -> POSTs {place: article + id, context: tab text}; changes nothing.
+ *   3. Proposal  -> shown under the reply; the draft changes only on Accept; Undo restores it.
+ *   4. Stale     -> a draft edited since the proposal is not replaced.
+ *   5. Refused   -> a save the server refuses leaves the draft as it was; while a
+ *                   failing save is pending the draft is locked and no text is lost.
+ *   6. Elsewhere -> a proposal cannot be accepted while another article is open.
+ *   7. Failed    -> the text is back in the box and nothing changed.
+ *   8. Reload    -> the proposal is still on its reply and can still be accepted.
+ *
+ * RUN   cd tools/smoke && node desk-v1-article-chat.mjs
+ */
 import assert from 'node:assert/strict';
-import { readFileSync, mkdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { chromium } from 'playwright';
-import { loadFixtures, workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
-import { loadStaticJsCss, deskLoaded } from './_static.mjs';
+import { deskLoaded } from './_static.mjs';
+import { agentWindow, boot, root } from './_desk-one-agent.mjs';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const html = readFileSync(resolve(root, 'static/index.html'), 'utf8');
-const files = loadStaticJsCss(root);
 const shots = resolve(root, '_scratch/article-chat');
 mkdirSync(shots, { recursive: true });
-const origin = 'http://mc.smoke.test';
-const replacement = 'Local tools keep the work close.\nA proposed opening, ready for your review.';
+const ORIGINAL = 'Original text with [[image:example.png|A real screenshot]]';
+const PROPOSED = 'Local tools keep the work close.\nA proposed opening, ready for your review.';
 
 async function run(browser, width) {
-  const fx = loadFixtures();
-  const workspace = workspaceFromFixtures(fx);
-  workspace.projects[0].presence = { ...workspace.projects[0].presence, desk_agent: 'global:planner' };
   const articles = {};
-  const chats = {};
-  const posts = [];
-  let refusal = false, release = null, defer = false, dispatching = false;
-  const context = await browser.newContext({ viewport: { width, height: 950 } });
-  const page = await context.newPage();
-  const errors = [];
-  page.on('pageerror', (e) => errors.push(e.message));
-  await page.route('**/*', async (route) => {
-    const req = route.request(), path = new URL(req.url()).pathname, method = req.method();
-    const J = (body, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path === '/') return route.fulfill({ contentType: 'text/html', body: html });
-    if (files[path]) return route.fulfill({ contentType: files[path][0], body: files[path][1] });
-    if (path === '/api/config') return J({ desk_v1: true, desk_v1_live: true });
-    if (path === '/api/projects') return J(workspace.projects.map((p) => ({ ...p, status: 'active', roster: [], project_path: '/smoke/' + p.id })));
-    if (path === '/api/characters') return J([{ scope: 'global', name: 'planner', agent_name: 'The Planner', avatar: '🪶' }]);
-    if (path === '/api/local-auth/status') return J({ configured: true });
-    if (path === '/api/desk/workspace') return J(workspace);
-    if (path === '/api/desk/materials') return J({ library: { video: [], image: [] }, recent: [] });
-    if (path === '/api/desk/studio/storyboards') return J({ storyboards: [] });
-    if (path === '/api/desk/studio/articles') return J({ articles: Object.values(articles) });
-    const match = path.match(/^\/api\/desk\/studio\/articles\/([^/]+)(?:\/chat(?:\/([^/]+))?)?$/);
-    if (!match) return route.abort();
+  let refuseSave = false;
+  const applies = [];
+  const routes = (request, path, json, srv) => {
+    if (path === '/api/desk/studio/storyboards') return json({ storyboards: [] });
+    if (path === '/api/desk/studio/articles') return json({ articles: Object.values(articles) });
+    // mc/desk_article_chat.py apply_proposal: its revision, text and status guards.
+    const apply = path.match(/^\/api\/desk\/studio\/articles\/([^/]+)\/chat\/([^/]+)$/);
+    if (apply) {
+      const [, id, turnId] = apply;
+      const { action, rev } = request.postDataJSON();
+      applies.push(action);
+      const turn = srv.thread.find((t) => t.id === turnId);
+      const p = turn.proposal;
+      const tab = articles[id].tabs.find((t) => t.id === p.tab_id);
+      const [from, to] = action === 'undo' ? [p.body, p.before] : [p.before, p.body];
+      if ((p.status || 'proposed') !== (action === 'undo' ? 'applied' : 'proposed')) return json({ error: 'already changed' }, 409);
+      if (rev !== articles[id].rev || tab.body !== from) return json({ error: 'the draft changed' }, 409);
+      tab.body = to;
+      articles[id].rev += 1;
+      p.status = action === 'undo' ? 'undone' : 'applied';
+      return json({ article: articles[id], turn });
+    }
+    const match = path.match(/^\/api\/desk\/studio\/articles\/([^/]+)$/);
+    if (!match) return undefined;
     const id = match[1];
-    const body = req.postData() ? JSON.parse(req.postData()) : null;
-    if (!path.includes('/chat')) {
-      if (method === 'GET') return J(articles[id] || { error: 'not found' }, articles[id] ? 200 : 404);
-      if (method === 'PUT') {
-        const a = articles[id];
-        if (a && a.rev !== body.rev) return J({ error: 'stale revision' }, 409);
-        articles[id] = { ...body, id, rev: body.rev + 1, attached: false };
-        return J(articles[id]);
-      }
+    const saved = articles[id];
+    if (request.method() === 'GET') return json(saved || { error: 'not found' }, saved ? 200 : 404);
+    const body = request.postDataJSON();
+    if (refuseSave) return json({ error: 'test newer revision' }, 409);
+    if (saved && saved.rev !== body.rev) return json({ error: 'stale revision' }, 409);
+    articles[id] = { ...body, id, rev: body.rev + 1, attached: false };
+    return json(articles[id]);
+  };
+  const { context, page, srv } = await boot(browser, { viewport: { width, height: 900 }, routes });
+  try {
+    const agent = agentWindow(page, srv);
+    const editor = page.locator('[data-writer-body]');
+    const accept = agent.win.locator('[data-place-action]');
+    const note = agent.win.locator('[data-place-note]').last();
+    const saved = () => page.waitForFunction(() => document.querySelector('[data-sa-status]').textContent === 'Saved');
+    const pickProject = () => page.locator('.desk-v1-agent-bar [data-bar-project]').selectOption('clayrune');
+    const create = async (title) => {
+      await agent.close();
+      await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'article' }));
+      await page.fill('[data-sa-topic]', title);
+      await page.click('[data-sa-start]');
+      await editor.waitFor();
+      return page.getAttribute('[data-view="writer"]', 'data-item-id');
+    };
+    const open = async (id) => {
+      await agent.close();
+      await page.evaluate((itemId) => window.deskV1Nav('studio-create', { itemId }), id);
+      await page.waitForSelector(`[data-view="writer"][data-item-id="${id}"]`);
+    };
+    const type = async (text) => {
+      await agent.close();
+      await editor.fill(text);
+      await saved();
+    };
+    const propose = (id) => (body) => {
+      const proposal = { article_id: id, tab_id: body.context.tab_id, label: 'Draft', before: body.context.body, body: PROPOSED, status: 'proposed' };
+      return { reply: 'Here is a proposed opening.', turn: { proposal }, fields: { proposal } };
+    };
+
+    const id = await create('Why local tools matter');
+    await pickProject();
+
+    // 1. No chat of its own.
+    assert.equal(await page.locator('[data-sa-agent] textarea, [data-sa-agent] [data-chat-thread]').count(), 0);
+    assert.equal(await page.locator('[data-sa-agent] [data-studio-model-host]').count(), 1, 'the Model row stays');
+
+    // 2. A question changes nothing.
+    await type(ORIGINAL);
+    srv.reply = () => ({ reply: 'The opening is clear.' });
+    const asked = await agent.send('is the opening clear?');
+    assert.equal(asked.place.surface, 'article');
+    assert.equal(asked.place.article, id);
+    assert.deepEqual(asked.context, { tab_id: 'tab-draft', body: ORIGINAL });
+    assert.equal(await accept.count(), 0);
+    assert.equal(articles[id].tabs[0].body, ORIGINAL);
+
+    // 3. A proposal waits for Accept, then Undo takes it back.
+    srv.reply = propose(id);
+    await agent.send('rewrite the opening');
+    await accept.waitFor();
+    assert.equal(await editor.textContent(), ORIGINAL, 'nothing changes before Accept');
+    assert.equal(await agent.win.locator('[data-place-detail]').textContent(), PROPOSED);
+    await page.screenshot({ path: resolve(shots, `proposal_${width}.png`) });
+    await accept.click();
+    await note.filter({ hasText: 'This text is in Draft.' }).waitFor();
+    assert.equal(articles[id].tabs[0].body, PROPOSED);
+    assert.equal(await accept.count(), 0);
+    await agent.close();
+    await page.locator('#desk-v1-undo').click();
+    await page.waitForFunction(() => document.querySelector('[data-writer-body]').textContent.startsWith('Original'));
+    await saved();
+    assert.equal(articles[id].tabs[0].body, ORIGINAL);
+    assert.deepEqual(applies, ['accept', 'undo'], 'both went through the article applier');
+    await agent.open();
+    await note.filter({ hasText: 'Undone. Draft got its previous text back.' }).waitFor();
+    assert.equal(await accept.count(), 0, 'an undone proposal is not offered again');
+
+    // 4. Edited since: refused.
+    await agent.send('rewrite the opening once more');
+    await accept.waitFor();
+    await type('Manual edits after asking');
+    await agent.open();
+    await accept.click();
+    await note.filter({ hasText: 'The draft changed. Nothing was replaced' }).waitFor();
+    assert.equal(await editor.textContent(), 'Manual edits after asking');
+
+    // 5. The server refuses the save: the draft stays.
+    await agent.send('rewrite it again');
+    await accept.last().waitFor();
+    refuseSave = true;
+    await accept.last().click();
+    await note.filter({ hasText: 'could not be saved' }).waitFor();
+    refuseSave = false;
+    assert.equal(await editor.textContent(), 'Manual edits after asking');
+    assert.equal(articles[id].tabs[0].body, 'Manual edits after asking');
+
+    // 5b. A failing save still pending: the draft is locked, and text that reaches
+    // the editor meanwhile is never thrown away.
+    const SENTENCE = 'Manual edits after asking. A sentence typed while saving.';
+    for (const failing of ['save', 'applier']) {
+      await type('Manual edits after asking');
+      await agent.send(`rewrite for a failing ${failing}`);
+      await accept.last().waitFor();
+      let release;
+      const before = applies.length;
+      // Hold the flush PUT, or let it through and hold the applier; then refuse it.
+      const url = failing === 'save' ? `**/api/desk/studio/articles/${id}` : '**/api/desk/studio/articles/*/chat/*';
+      await page.route(url, async (route) => {
+        await new Promise((r) => { release = r; });
+        await route.fulfill({ status: 409, json: { error: `test ${failing} refused` } });
+      }, { times: 1 });
+      await accept.last().click();
+      await page.waitForFunction(() => document.querySelector('[data-writer-body]').contentEditable === 'false');
+      assert.equal(await page.locator('[data-writer-save]').isDisabled(), true);
+      // Locked: keystrokes do not land. What gets past the lock stays.
+      await page.evaluate((text) => {
+        const el = document.querySelector('[data-writer-body]');
+        el.textContent = text;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }, SENTENCE);
+      while (!release) await page.waitForTimeout(20);
+      release();
+      await note.filter({ hasText: 'Nothing was replaced' }).waitFor();
+      assert.equal(await editor.textContent(), SENTENCE, `${failing}: the sentence survives`);
+      assert.equal(await editor.getAttribute('contenteditable'), 'true', 'unlocked once it settled');
+      // The writer's own debounced save then stores it (a few tries: it runs 800 ms later).
+      for (let i = 0; i < 100 && articles[id].tabs[0].body !== SENTENCE; i++) await page.waitForTimeout(50);
+      assert.equal(articles[id].tabs[0].body, SENTENCE);
+      await saved();
+      assert.equal(applies.length, before, 'nothing was applied');
     }
-    if (method === 'GET') return J({ thread: chats[id] || [] });
-    if (match[2]) {
-      const a = articles[id], turn = chats[id].find((t) => t.id === match[2]);
-      const p = turn.proposal, tab = a.tabs.find((t) => t.id === p.tab_id);
-      const before = body.action === 'undo' ? p.body : p.before;
-      if (body.rev !== a.rev || tab.body !== before) return J({ error: 'draft changed' }, 409);
-      tab.body = body.action === 'undo' ? p.before : p.body;
-      p.status = body.action === 'undo' ? 'undone' : 'applied';
-      a.rev++;
-      return J({ article: a, turn });
-    }
-    posts.push({ id, body });
-    if (refusal) { refusal = false; return J({ error: 'test model unavailable' }, 502); }
-    if (defer) { defer = false; await new Promise((r) => { release = r; }); }
-    const turns = [{ id: 'user-' + posts.length, role: 'user', text: body.message },
-      { id: 'agent-' + posts.length, role: 'agent', agent: articles[id].project_id ? 'The Planner' : 'Studio agent',
-        text: 'Here is a proposed opening. You can accept it or keep writing.',
-        proposal: { status: 'proposed', tab_id: body.tab_id, label: 'Draft', before: body.body, body: replacement } }];
-    if (dispatching) {   // a typed turn that dispatched a child: the saved thread carries the user turn and the card
-      dispatching = false;
-      const card = { session_id: 'child-1', project_id: 'proj-x', agent: 'global:dave', status: 'dispatched', model: 'claude-haiku-5-5', effort: 'high' };
-      (chats[id] ||= []).push(turns[0], { id: 'dispatch-child-1', role: 'dispatch', agent: turns[1].agent, text: 'Build the HTML page', dispatch: card }, turns[1]);
-      return J({ turns, agent: { name: turns[1].agent }, thread: chats[id] });
-    }
-    (chats[id] ||= []).push(...turns);
-    return J({ turns, agent: { name: turns[1].agent } });
-  });
-  const wait = (fn, arg) => page.waitForFunction(fn, arg, { timeout: 10000 });
-  const chat = () => page.locator('[data-sa-agent] textarea');
-  const editor = () => page.locator('[data-writer-body]');
-  async function open(id) {
-    await page.evaluate((itemId) => window.deskV1Nav('studio-create', { itemId }), id);
-    await page.waitForSelector('[data-sa-agent] textarea:not(:disabled)');
+
+    // 6. Another article is open: nothing to accept into.
+    const other = await create('An unrelated draft');
+    await agent.open();
+    await accept.last().click();
+    await note.filter({ hasText: 'Open that article to accept this.' }).waitFor();
+    assert.equal(articles[other]?.tabs[0].body || '', '');
+
+    // 7. A failed send keeps the text.
+    await open(id);
+    srv.reply = () => ({ status: 502, error: 'test model unavailable' });
+    await agent.send('a request that fails');
+    assert.equal(await agent.field.inputValue(), 'a request that fails');
+    assert.equal(await editor.textContent(), SENTENCE);
+    await agent.field.fill('');
+
+    // 7b. Retry keeps the tab it was first sent from, and a saved message with the
+    // same words from another tab does not swallow it.
+    await page.evaluate((itemId) => {
+      window.DeskV1StudioArticle.find(itemId).draft.tabs.push({ id: 'tab-two', label: 'Two', body: 'Second tab text.' });
+      window.DeskV1StudioArticle.repaint(itemId);
+    }, id);
+    const first = await agent.send('tighten this');
+    assert.equal(first.context.tab_id, 'tab-draft');
+    await agent.close();
+    await page.locator('[data-writer-tab]', { hasText: 'Two' }).click();
+    srv.thread.push({ id: 'elsewhere-1', role: 'user', text: 'tighten this', place: { ...first.place, tab: 'tab-two' } });
+    srv.reply = () => ({ reply: 'Tight already.' });
+    await agent.open();
+    const sentBefore = srv.posts.length;
+    await agent.win.locator('[data-chat-send]', { hasText: 'Retry' }).click();
+    await agent.win.locator('.desk-v1-agent-window-thread', { hasText: 'Tight already.' }).waitFor();
+    assert.equal(srv.posts.length, sentBefore + 1, 'the retry was sent');
+    assert.deepEqual(srv.posts.at(-1).context, { tab_id: 'tab-draft', body: SENTENCE });
+    assert.equal(srv.posts.at(-1).place.tab, 'tab-draft');
+    await agent.close();
+    await page.locator('[data-writer-tab]', { hasText: 'Draft' }).click();
+
+    // 8. After a reload the proposal is still there.
+    srv.reply = propose(id);
+    await agent.send('one more rewrite');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await deskLoaded(page);
+    await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
+    await page.evaluate(() => window.sidebarNav('social'));
+    await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0);
+    await page.evaluate(() => window.DeskV1StudioArticle.load());
+    await open(id);
+    await pickProject();
+    await agent.open();
+    await accept.last().waitFor();
+    await accept.last().click();
+    await note.filter({ hasText: 'This text is in Draft.' }).waitFor();
+    assert.equal(articles[id].tabs[0].body, PROPOSED);
+    assert.equal(applies.at(-1), 'accept');
+
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.screenshot({ path: resolve(shots, `accepted_${width}.png`) });
+    assert.deepEqual(srv.oldChat, [], 'the old article chat is not called');
+    assert.deepEqual(srv.errors.filter((m) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(m)), []);
+    console.log(`PASS ${width}: no panel, question, proposal, Accept/Undo, stale, refused save, other article, failed send, reload`);
+  } finally {
+    await context.close();
   }
-  async function create(title, project = '') {
-    await page.evaluate(() => window.deskV1Nav('studio-create', { kind: 'article' }));
-    await page.fill('[data-sa-topic]', title);
-    if (project) await page.selectOption('[data-sa-project]', project);
-    await page.click('[data-sa-start]');
-    await page.waitForSelector('[data-sa-agent] textarea:not(:disabled)');
-    return page.getAttribute('[data-view="writer"]', 'data-item-id');
-  }
-  async function send(message) {
-    await chat().fill(message);
-    await chat().press('Enter');
-    await page.waitForSelector('[data-chat-thinking]', { state: 'detached' });
-    await page.waitForSelector('[data-sa-agent] textarea:not(:disabled)');
-  }
-  await page.goto(origin);
-  await deskLoaded(page);
-  await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-  await page.evaluate(() => window.sidebarNav('social'));
-  await wait(() => window.DeskV1Store.state().projects.length > 0);
-  const id = await create('Why local tools matter');
-  assert.match(await page.locator('[data-sa-agent] .desk-thread-head').textContent(), /Studio agent.*Why local tools matter/s);
-  await editor().fill('Original text with [[image:example.png|A real screenshot]]');
-  await send('Please rewrite the opening');
-  assert.equal(posts[0].body.body, 'Original text with [[image:example.png|A real screenshot]]');
-  assert.equal(posts[0].body.tab_id, 'tab-draft');
-  assert.match(await editor().textContent(), /^Original/);
-  assert.equal(await page.locator('[data-article-accept]').count(), 1);
-  await page.waitForFunction(() => document.querySelector('[data-sa-status]').textContent === 'Saved');
-  await page.locator('[data-sa-agent]').scrollIntoViewIfNeeded();
-  await page.screenshot({ path: resolve(shots, `default_${width}.png`) });
-  await page.click('[data-article-accept]');
-  await wait(() => document.querySelector('[data-writer-body]').textContent.startsWith('Local tools'));
-  assert.equal(articles[id].tabs[0].body, replacement);
-  await open(id); // Undo must use this new writer bridge, not the detached one.
-  // Studio's library refresh can replace an off-screen article's cache object.
-  // Undo from another draft must update that cache without repainting this one.
-  await create('An unrelated draft');
-  await page.evaluate(() => window.DeskV1StudioArticle.load());
-  await page.click('#desk-v1-undo');
-  await page.waitForFunction((original) => window.DeskV1StudioArticle.find(original).draft.tabs[0].body.startsWith('Original'), id);
-  assert.equal(await editor().textContent(), '');
-  await open(id);
-  await wait(() => document.querySelector('[data-writer-body]').textContent.startsWith('Original'));
-  assert.match(articles[id].tabs[0].body, /^Original/);
-  // Reopen the same draft; unsent text and the thread stay scoped to this id.
-  await chat().fill('An unsent follow-up');
-  await open(id);
-  assert.equal(await chat().inputValue(), 'An unsent follow-up');
-  assert.equal(await page.locator('[data-chat-turn]').count(), 2);
-  refusal = true;
-  await send('A failed request');
-  assert.equal(await chat().inputValue(), 'A failed request');
-  assert.match(await page.locator('[data-article-chat-status]').textContent(), /test model unavailable/);
-  await send('A successful retry');
-  await editor().fill('Manual edits after asking');
-  await page.locator('[data-article-accept]').click();
-  assert.equal(await editor().textContent(), 'Manual edits after asking');
-  assert.match(await page.locator('[data-article-chat-status]').textContent(), /draft changed/i);
-  // A late answer cannot appear in the other draft, including same-title drafts.
-  defer = true;
-  await chat().fill('A delayed request');
-  await chat().press('Enter');
-  await wait(() => !!document.querySelector('[data-chat-thinking]'));
-  const other = await create('Why local tools matter', workspace.projects[0].id);
-  assert.notEqual(other, id);
-  assert.match(await page.locator('[data-sa-agent] .desk-thread-head').textContent(), /The Planner/);
-  release();
-  await page.waitForTimeout(100);
-  assert.equal(await page.locator('[data-chat-turn]').count(), 0);
-  await editor().fill('Another project, another draft.');
-  await send('Draft a better introduction');
-  assert.equal(posts.at(-1).id, other);
-  assert.equal(posts.at(-1).body.body, 'Another project, another draft.');
-  assert.match(await editor().textContent(), /Another project/);
-  // Shared conversation controls remain live in the large view.
-  await page.click('[data-sa-agent] [data-chat-pop]');
-  assert.equal(await page.locator('[data-article-chat].is-popped').count(), 1);
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('[data-article-chat].is-popped').count(), 0);
-  await page.waitForFunction(() => document.querySelector('[data-sa-status]').textContent === 'Saved');
-  // Finish the stale-edit checks before the review captures, so their old toast
-  // does not obscure the composer on the small screen.
-  await page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
-  await page.locator('[data-sa-agent]').scrollIntoViewIfNeeded();
-  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await page.screenshot({ path: resolve(shots, `writer_${width}.png`) });
-  await editor().scrollIntoViewIfNeeded();
-  await page.screenshot({ path: resolve(shots, `draft_${width}.png`) });
-  // Reload clears all module caches: persisted conversation still comes back.
-  await page.reload();
-  await deskLoaded(page);
-  await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-  await page.evaluate(() => window.sidebarNav('social'));
-  await wait(() => window.DeskV1Store.state().projects.length > 0);
-  await open(other);
-  assert.equal(await page.locator('[data-chat-turn]').count(), 2);
-  assert.equal(await page.locator('[data-article-accept]').count(), 1);
-  // A refused acceptance leaves the visible draft alone and unlocks editing.
-  await page.route('**/chat/agent-*', (route) => route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: 'test newer revision' }) }));
-  await page.click('[data-article-accept]');
-  await wait(() => /test newer revision/.test(document.querySelector('[data-article-chat-status]').textContent));
-  assert.equal(await editor().textContent(), 'Another project, another draft.');
-  assert.equal(await editor().getAttribute('contenteditable'), 'true');
-  // A dispatched child: its card (with the child-session link) shows in this thread, and its saved result is polled in.
-  dispatching = true;
-  await send('Have Dave build the page');
-  assert.equal(await page.locator('[data-dispatch-card="child-1"]').count(), 1);
-  assert.equal(await page.locator('[data-dispatch-card="child-1"] a').getAttribute('href'), '?project=proj-x&session=child-1');
-  assert.equal(await page.locator('[data-dispatch-card="child-1"] small').textContent(), 'claude-haiku-5-5 · high effort');
-  chats[other].push({ id: 'result-1', role: 'dispatch_result', agent: 'Dave', text: 'Page built at docs/page.html',
-    dispatch: { session_id: 'child-1', project_id: 'proj-x', status: 'completed' } });
-  await wait(() => [...document.querySelectorAll('[data-dispatch-card]')].some((c) => /Page built at docs\/page.html/.test(c.textContent)));
-  assert.equal(await page.locator('[data-dispatch-card]').count(), 2);
-  const realErrors = errors.filter((m) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(m));
-  assert.deepEqual(realErrors, []);
-  await context.close();
-  console.log(`PASS ${width}: context, proposals, dispatch cards, Accept/Undo, stale edits, retry, draft isolation, pop-out, reload, layout`);
 }
 
 const browser = await chromium.launch();
