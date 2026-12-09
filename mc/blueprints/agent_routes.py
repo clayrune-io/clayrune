@@ -55,6 +55,7 @@ from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as 
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc import empty_turn as _empty_turn
+from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import off_record as _off_record  # which conversations memory may never ingest
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
@@ -6295,7 +6296,8 @@ def _read_agent_stream(proc, session):
                             # user watches raw ```mc:question``` JSON scroll past and
                             # THEN gets the rendered form — confirmed against a live
                             # agent. The fence is a tool call, not prose.
-                            _visible = _agent_runtime.strip_mc_tool_blocks(block['text'])
+                            _visible = _harness_text.strip_system_reminders(
+                                _agent_runtime.strip_mc_tool_blocks(block['text']))
                             if _visible.strip():
                                 session['log_lines'].append(_visible)
                                 # Media gallery: index diagrams/images off the
@@ -6728,7 +6730,8 @@ def _read_agent_stream_b(proc, session):
                             # user watches raw ```mc:question``` JSON scroll past and
                             # THEN gets the rendered form — confirmed against a live
                             # agent. The fence is a tool call, not prose.
-                            _visible = _agent_runtime.strip_mc_tool_blocks(block['text'])
+                            _visible = _harness_text.strip_system_reminders(
+                                _agent_runtime.strip_mc_tool_blocks(block['text']))
                             if _visible.strip():
                                 session['log_lines'].append(_visible)
                                 # Media gallery: index diagrams/images off the
