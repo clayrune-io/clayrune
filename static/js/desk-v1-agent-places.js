@@ -55,9 +55,9 @@
     return here?.key === was.key ? here : was;
   }
 
-  // Whether a saved turn was sent from this place, down to the scene, tab or version.
+  // Whether a saved turn was sent from this place, down to the scene, tab, version or drawer.
   const targetOf = (p) => JSON.stringify([p?.surface, p?.campaign_id, p?.piece_id, p?.board?.kind, p?.board?.id,
-    p?.scene, p?.article, p?.tab, p?.revise].map((value) => value ?? null));
+    p?.scene, p?.article, p?.tab, p?.revise, p?.drawer].map((value) => value ?? null));
   const same = (a, b) => targetOf(a) === targetOf(b);
 
   // Saves on the reply what became of its change, so a reload says the same. The
