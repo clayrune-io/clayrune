@@ -349,13 +349,16 @@ def test_actual_manual_approval_and_scheduled_tick_consume_permission(world, mon
 @pytest.mark.parametrize('gate', ['paused', 'unapproved', 'budget_widened', 'provider', 'attended_only'])
 def test_allow_does_not_bypass_tick_campaign_provider_or_budget_bounds(world, monkeypatch, gate):
     campaign(world)
+    if gate == 'budget_widened':
+        from tests.test_desk_tick import enable_autopilot
+        enable_autopilot()
     piece, vid = version(world)
     consent('ch-x')
     desk_tick._pieces.approve_version(piece, vid, scheduled_at=(NOW + timedelta(hours=1)).isoformat(), now=NOW)
     if gate == 'paused':
         edit_store(lambda s: s['campaigns']['camp-t'].update(state='paused'))
     elif gate == 'unapproved':
-        edit_store(lambda s: s['campaigns']['camp-t'].pop('approved'))
+        edit_store(lambda s: s['pieces'][piece]['versions'][0].update(approved=None))
     elif gate == 'budget_widened':
         edit_store(lambda s: s['campaigns']['camp-t'].setdefault('how', {}).update(
             budget={'source': 'own', 'amount': 10}))

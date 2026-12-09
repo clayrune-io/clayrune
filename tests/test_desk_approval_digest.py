@@ -244,6 +244,7 @@ def test_an_old_stamp_without_attachments_still_goes_out_untouched(world):
 
 def test_approve_all_answers_per_version_and_stamps_nothing_it_skipped(world):
     campaign(world, 'camp-draft', start=False)
+    _desk.update_campaign('camp-draft', {'state': 'paused'})
     good = loose(world, piece='p1', vid='v1')
     changed = loose(world, piece='p2', vid='v2')
     unstarted = version(world, piece='p3', vid='v3', cid='camp-draft')

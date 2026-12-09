@@ -61,6 +61,8 @@ import uuid
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc import distiller as _distiller
+from mc import desk_autopilot as _autopilot
+from mc import desk_campaign_budget as _campaign_budget
 from mc import desk_campaign_color as _campaign_color
 from mc import desk_campaign_hold as _hold
 from mc import desk_campaign_trash as _trash
@@ -608,7 +610,7 @@ def _term_widen(prev: dict, nxt: dict) -> bool:
 def _budget_widen(prev: dict, nxt: dict) -> bool:
     pb = prev.get('budget') or {}
     nb = nxt.get('budget') or {}
-    if (nb.get('amount') or 0) > (pb.get('amount') or 0):
+    if _campaign_budget.amount_increased(pb, nb):
         return True
     if pb.get('source') == 'own' and nb.get('source') == 'project':
         return True
@@ -1459,7 +1461,8 @@ def _clean_campaign_when(value, store: dict, campaign_id: str) -> dict:
 
 
 def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False,
-                    forbid_resume: bool = False) -> dict | None:
+                    forbid_resume: bool = False, forbid_release_resume: bool = False,
+                    forbid_budget_widen: bool = False) -> dict | None:
     # `approved`, `approvals`, `terms`, `started_at`, `policy_record` are
     # deliberately NOT here: they are written only by the human-action routes
     # (`start_campaign`, `approve_campaign`, `renew_campaign`), never by a PATCH.
@@ -1493,16 +1496,25 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
             raise ValueError('a campaign needs at least one voice')
         patch['voices'] = norm
         patch['voice'] = norm[0]
-    with _store_lock:
+    with _autopilot.send_lock, _store_lock:
         store = _read_store()
         camp = store['campaigns'].get(campaign_id)
         if not camp:
             return None
+        _campaign_budget.check_save_shape(patch.get('how'))
+        live_bounds = _campaign_bounds(camp)
+        if forbid_budget_widen and 'how' in patch:
+            _campaign_budget.check_nonperson_save(live_bounds['budget'], patch['how'])
+        previous_project = camp.get('project_id')
         prev_bounds = (camp.get('approval') or {}).get('bounds') or _campaign_bounds(camp)
         prev_hash = (camp.get('approval') or {}).get('bounds_hash') or compute_bounds_hash(prev_bounds)
         prev_state = camp.get('state')
         if forbid_resume:
             _withdrawal.check_resume(prev_state, patch)
+        target = patch.get('state')
+        if (forbid_release_resume and prev_state not in _autopilot.ACTIVE and target in _autopilot.ACTIVE
+                and (target != 'running' or _autopilot.grant(camp) or not camp.get('started_at'))):
+            raise _withdrawal.ResumeRefused('Only a person can resume this campaign.')
         if (forbid_start and patch.get('state') == 'running' and prev_state != 'running'
                 and not camp.get('approved')):
             raise ValueError('a campaign is started with POST /api/desk/campaigns/<id>/start, and '
@@ -1526,6 +1538,7 @@ def update_campaign(campaign_id: str, patch: dict, *, forbid_start: bool = False
             if problems:
                 raise ValueError('cannot start: ' + '; '.join(problems))
         next_bounds = _campaign_bounds(camp)
+        _autopilot.limits_saved(camp, live_bounds, next_bounds, previous_project)
         camp['approval'] = {
             'bounds': next_bounds,
             'bounds_hash': next_bounds_hash(prev_hash, prev_bounds, next_bounds),
@@ -1695,13 +1708,9 @@ def _set_suggestions_in_store(store: dict, campaign_id: str, body: dict) -> dict
 # `camp['approval']` (written by create/update above) tracks the CURRENT bounds
 # and a hash that only moves on a widening: it cannot say what a human approved,
 # because an ordinary PATCH rewrites it. `camp['approved']` is the record that
-# can: {bounds, bounds_hash, at, by, term}, written ONLY by `start_campaign`,
-# `approve_campaign` and `renew_campaign`, each reached through a human-only
-# route, and absent from `update_campaign`'s allowlist. The publisher
-# (`mc.desk_publish.publish`, via `publish_blockers`) refuses unless the current
-# bounds still sit inside it. Standing position (desk release policy,
-# 2026-09-23): widening ANY bound voids the approval, and the Desk can never
-# approve or widen its own campaign.
+# can: {bounds, bounds_hash, at, by, term}. Start, Approve and Renew produce
+# legacy approval records. Only the human Autopilot Activate route adds a
+# release grant to a snapshot. A normal PATCH can only tighten or void it.
 
 class ApprovalRefused(ValueError):
     """A human-action route could not do what it was asked. `problems` lists
@@ -1796,6 +1805,8 @@ def start_campaign(campaign_id: str, *, by: str = 'human', policy_record: dict |
         camp = store['campaigns'].get(campaign_id)
         if not camp:
             return None
+        if _autopilot.grant(camp):
+            raise ApprovalRefused('This campaign is already managed by Autopilot.')
         if camp.get('state') not in ('draft', 'proposed'):
             raise ApprovalRefused(f"campaign is {camp.get('state')!r}; only a draft or proposed "
                                   f"campaign can be started")
@@ -1833,6 +1844,8 @@ def approve_campaign(campaign_id: str, *, by: str = 'human') -> dict | None:
         camp = store['campaigns'].get(campaign_id)
         if not camp:
             return None
+        if _autopilot.grant(camp):
+            raise ApprovalRefused('This campaign is already managed by Autopilot.')
         if camp.get('state') not in ('running', 'paused'):
             raise ApprovalRefused(f"campaign is {camp.get('state')!r}; only a started campaign "
                                   f"is approved again (a new one is started)")
@@ -1859,6 +1872,8 @@ def renew_campaign(campaign_id: str, *, by: str = 'human', today: str | None = N
         camp = store['campaigns'].get(campaign_id)
         if not camp:
             return None
+        if _autopilot.grant(camp):
+            raise ApprovalRefused('Turn Autopilot off before renewing the legacy term.')
         if camp.get('state') not in ('running', 'paused'):
             raise ApprovalRefused(f"campaign is {camp.get('state')!r}; only a started campaign renews")
         term = camp.get('term') if isinstance(camp.get('term'), dict) else {}
@@ -1910,7 +1925,7 @@ def delete_campaign(campaign_id: str) -> bool:
     # S4): nothing else can reach them, and an orphan would still show up in
     # M1's `pieces`. They go to the trash, not away, so the Desk's Undo can put
     # them back (mc/desk_campaign_trash.py).
-    with _store_lock:
+    with _autopilot.send_lock, _store_lock:
         store = _read_store()
         if not _trash.stash(store, campaign_id):
             return False
@@ -2163,6 +2178,8 @@ def v1_campaign(camp: dict) -> dict:
     title. A deep copy: nothing the caller does to it reaches the store."""
     out = json.loads(json.dumps(camp))
     out.pop('chat', None)   # the agent conversation has its own GET (mc/desk_campaign_chat.py); it can be long
+    out['autopilot'] = _autopilot.public_state(camp)
+    _autopilot.project_log(out)
     state = camp.get('state') or ''
     out['state'] = _V1_STATE_OUT.get(state, state)
     out['projectId'] = camp.get('project_id')
@@ -2233,7 +2250,7 @@ PROJECT_STATES = ('active', 'paused')
 _NOT_PAUSABLE = ('done', 'dropped', 'paused')
 
 
-def set_project_state(project_id: str, state: str) -> dict:
+def set_project_state(project_id: str, state: str, *, forbid_release_resume: bool = False) -> dict:
     """Pause or resume a project AND its campaigns in one write, so a half-
     paused project is impossible (R1-W S1; the v1 project page used to do this
     in the browser only).
@@ -2251,7 +2268,7 @@ def set_project_state(project_id: str, state: str) -> dict:
         raise ValueError(f'state must be one of {PROJECT_STATES}')
     changed: list[dict] = []
     held: list[dict] = []
-    with _store_lock:
+    with _autopilot.send_lock, _store_lock:
         store = _read_store()
         rec = store['presences'].get(project_id) or _empty_presence(project_id)
         rec['state'] = state
@@ -2270,6 +2287,10 @@ def set_project_state(project_id: str, state: str) -> dict:
             else:
                 target = camp.get('pre_pause_state')
                 if cur != 'paused' or not target:
+                    continue
+                if (forbid_release_resume and target in _autopilot.ACTIVE
+                        and (target != 'running' or _autopilot.grant(camp) or not camp.get('started_at'))):
+                    held.append({'id': camp['id'], 'reasons': ['Only a person can resume this campaign.']})
                     continue
                 if target == 'running':
                     problems = _start_gate_problems(camp)
@@ -2361,7 +2382,8 @@ def record_published(*, platform: str, voice: str, body: str,
                      format: str | None = None,
                      account: str | None = None,
                      term: str | None = None,
-                     cost: float = 0, publish_id: str | None = None) -> dict:
+                     cost: float | None = 0, publish_id: str | None = None,
+                     autopilot: dict | None = None) -> dict:
     """Record that a human released something. NOT a publish path.
 
     `piece_id/format/account/term/cost` (§8 R1-L, §10.7): without these a
@@ -2395,6 +2417,9 @@ def record_published(*, platform: str, voice: str, body: str,
             entry['publish_id'] = publish_id
         from mc.desk_piece_campaign import check_ledger_piece
         check_ledger_piece(store, piece_id)
+        if autopilot:
+            entry['autopilot'] = autopilot
+            _autopilot.log_send(store, entry)
         store['ledger'].append(entry)
         _write_store(store)
     return entry

@@ -485,7 +485,8 @@ def delete_account(account_id: str) -> bool:
         if live:
             raise AccountError(f'{len(live)} version(s) of pieces are still on this account: '
                                'archive or move them first', 409)
-        del store['accounts'][account_id]
+        signed_in = _sign_in.where(store['accounts'].pop(account_id))
+        _sign_in.record_change(store, account_id, signed_in)
         for pres in store['presences'].values():
             pres['accounts'] = [a for a in (pres.get('accounts') or [])
                                 if (a if isinstance(a, str) else (a or {}).get('channel_id')) != account_id]

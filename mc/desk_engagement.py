@@ -572,11 +572,13 @@ def project_spend(project_id: str, *, now: datetime | None = None) -> dict:
     """Spend in the project's current budget period: what it paid to publish
     (ledger `cost`) plus what it paid to read (read ledger). The presence
     budget covers both (§5.2), so reads must count against the same number."""
+    from mc.desk_post_ledger import platform_cost
+
     pres = _desk.get_presence(project_id) or {}
     budget = pres.get('budget') or {}
     days = _PERIOD_DAYS.get(budget.get('period') or 'month', 30)
     since = _iso(_now(now) - timedelta(days=days))
-    published = sum(float(r.get('cost') or 0)
+    published = sum(platform_cost(r)
                     for r in _desk.list_ledger(limit=100000, project_id=project_id)
                     if (r.get('published_at') or '') >= since)
     reads = sum(float(r.get('cost') or 0)

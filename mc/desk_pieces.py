@@ -38,6 +38,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from mc import desk as _desk
+from mc import desk_autopilot as _autopilot
 from mc import desk_piece_names as _names
 from mc import desk_schedule_rule as _schedule_rule
 from mc import desk_withdrawal
@@ -353,6 +354,8 @@ def _writable(store: dict, piece_id: str) -> dict:
 def _set_version_state(ver: dict, state: str) -> None:
     cur = ver.get('state')
     ver['state'] = state
+    if state == 'needs_review' and cur in APPROVED_STATES:
+        _autopilot.require_review(ver)
     if state != cur and cur in APPROVED_STATES:
         ver['approved'] = None
         ver['slot_id'] = None
@@ -472,6 +475,8 @@ def update_piece(piece_id: str, patch: dict, *, person: bool = False) -> dict:
             raise PieceError('a version of this piece is already approved or sent; '
                              'send it back to review before changing the piece text', 409)
         piece.update(clean)
+        if clean.get('draft_status') == 'in_review':
+            _autopilot.hold_drafts_for_review(piece, store['campaigns'].get(piece.get('campaign_id')))
         if 'body' in clean:
             for ver in piece.get('versions') or []:
                 desk_withdrawal.withdraw_changed(piece, ver, store.get('accounts') or {})
@@ -544,6 +549,8 @@ def add_version(piece_id: str, account_id: str, *, body=None, version_id: str | 
             if v.get('account_id') == account_id and v.get('state') not in ('archived', 'skipped'):
                 raise PieceError('this piece is already on that account', 409)
         ver = _new_version(account_id, body=body, vid=version_id, fmt=fmt or None)
+        if _autopilot.new_version_needs_review(piece, store['campaigns'].get(piece.get('campaign_id'))):
+            _autopilot.require_review(ver)
         piece.setdefault('versions', []).append(ver)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
@@ -551,6 +558,7 @@ def add_version(piece_id: str, account_id: str, *, body=None, version_id: str | 
 
 
 _VERSION_PATCHABLE = ('account_id', 'body', 'claims_state', 'revision', 'scheduled_at', 'state', 'format')
+REVISION_FROM = ('drafting', 'needs_review', 'held', 'failed', 'planned', 'blocked')
 _CLAIM_STATUSES = ('accepted', 'edited', 'removed', 'pending')
 
 
@@ -633,6 +641,17 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         ver.update(clean)
         if state is not None:
             _set_version_state(ver, state)
+            camp = store['campaigns'].get(piece.get('campaign_id'))
+            grant = _autopilot.grant(camp) if state == 'needs_review' else None
+            if (state in ('skipped', 'archived') or cur in ('skipped', 'archived')
+                    or state == 'needs_review' and (ver.get('approved') or grant)):
+                _autopilot.require_review(ver)
+                ver.update(approved=None, manual=None, slot_id=None)
+            if person and grant:
+                if cur in ('drafting', 'planned'):
+                    _autopilot.hold_drafts_for_review(piece, camp)
+                else:
+                    _hold_post_for_review(piece, ver)
         if cur in APPROVED_STATES and 'scheduled_at' in clean:
             desk_withdrawal.time_moved(ver, previous_time, person=person)
         if 'body' in clean or 'account_id' in clean:
@@ -640,6 +659,30 @@ def update_version(piece_id: str, version_id: str, patch: dict, *, human: bool =
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
+
+
+def _hold_post_for_review(piece: dict, requested: dict) -> None:
+    """Withdraw every pending release when a person sends shared text back."""
+    for version in piece.get('versions') or []:
+        if version is not requested and version.get('state') in (*SENT_STATES, 'skipped', 'archived'):
+            continue
+        _autopilot.require_review(version)
+        _set_version_state(version, 'needs_review')
+        version.update(approved=None, manual=None, slot_id=None, failure=None)
+
+
+def hold_for_revision(piece: dict, version: dict) -> None:
+    """Reject a stale revision request and persist the withdrawal before dispatch."""
+    with _desk._store_lock:
+        store = _desk._read_store()
+        current = _writable(store, piece['id'])
+        draft = _find_version(current, version['id'])
+        if (draft != version or draft.get('state') not in REVISION_FROM
+                or current.get('updated_at') != piece.get('updated_at')):
+            raise PieceError('this version changed: reload it before asking for a revision', 409)
+        _hold_post_for_review(current, draft)
+        current['updated_at'] = now_iso()
+        _desk._write_store(store)
 
 
 # -- approval and sending (R1-W S7; plan M19 and §4) --------------------------------
@@ -653,7 +696,7 @@ APPROVABLE_FROM = ('needs_review', 'held', 'failed')
 # entered from. The publish tick is the only caller; nothing here is reachable
 # from a route, so a client cannot write a send state.
 _SEND_TRANSITIONS = {
-    'sending': ('approved', 'scheduled'),
+    'sending': APPROVED_STATES + _autopilot.GRANT_STATES,
     'submitted': ('sending',),
     'verified_published': ('submitted',),
     'failed': ('sending',),
@@ -673,20 +716,7 @@ def _body_sha(text: str) -> str:
     return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
 
 
-# The `code` an approve refusal carries when the campaign's limits were widened
-# since the human approved them: the Review screen turns it into a link to Launch,
-# the one place those limits are approved again.
-CODE_CAMPAIGN_AWAITING_APPROVAL = 'campaign_awaiting_approval'
 CODE_CHANGED_SINCE_SHOWN = 'changed_since_shown'
-
-
-def _campaign_awaiting(store: dict, piece: dict) -> dict | None:
-    """The piece's campaign, when it is running and waiting for a human to approve
-    its (widened) limits; else None."""
-    camp = (store.get('campaigns') or {}).get(piece.get('campaign_id'))
-    if camp is not None and camp.get('state') == 'running' and _desk.awaiting_approval(camp):
-        return camp
-    return None
 
 
 def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
@@ -695,14 +725,9 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
     from mc import desk_accounts  # lazy: desk_accounts imports this module's store
     problems: list[str] = []
     camp = (store.get('campaigns') or {}).get(piece.get('campaign_id'))
-    if not piece.get('campaign_id'):
-        pass                          # no campaign: only the account, text and claim checks
-    elif camp is None:
-        problems.append('the campaign this piece belongs to no longer exists')
-    elif camp.get('state') != 'running':
-        problems.append(f"the campaign is not active (it is {_desk._V1_STATE_OUT.get(camp.get('state'), camp.get('state'))}): start it first")
-    elif _campaign_awaiting(store, piece) is not None:
-        problems.append('the campaign\'s limits changed since you approved them: approve them on Launch first')
+    hold = _autopilot.campaign_hold(camp, piece.get('campaign_id'))
+    if hold:
+        problems.append(hold)
     acc = (store.get('accounts') or {}).get(ver.get('account_id'))
     if acc is None:
         problems.append('the account this version is for is not in the workspace')
@@ -776,10 +801,7 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         if any(sha == release_stamp.UNREADABLE for _, sha in parts['media']):
             problems.append('an attached file cannot be read: remove it or add it again')
         if problems:
-            waiting = _campaign_awaiting(store, piece)
-            raise PieceError('cannot approve: ' + '; '.join(problems), 409, problems,
-                             code=CODE_CAMPAIGN_AWAITING_APPROVAL if waiting is not None else None,
-                             campaign_id=piece.get('campaign_id') if waiting is not None else None)
+            raise PieceError('cannot approve: ' + '; '.join(problems), 409, problems)
         future = parsed is not None and parsed > now
         ver['state'] = 'scheduled' if future else 'approved'
         ver['scheduled_at'] = when if future else None
@@ -792,7 +814,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         return v1_piece(piece)
 
 
-def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fields) -> dict | None:
+def transition_version(piece_id: str, version_id: str, *, to: str, expect,
+                       now: datetime | None = None, attended: bool = False, **fields) -> dict | None:
     """Compare-and-set one send-state change, the publish tick's only writer.
     Moves a version to `to` only if it is CURRENTLY in `expect` (a state or a
     tuple of them) AND `to` is reachable from there; returns the stored version
@@ -813,7 +836,15 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
         ver = _find_version(piece, version_id)
         if ver.get('state') not in legal:
             return None
-        if to in ('sending', 'approved'):
+        if to == 'sending' and ver.get('state') in _autopilot.GRANT_STATES:
+            now = now or datetime.now(timezone.utc)
+            camp = store['campaigns'].get(piece.get('campaign_id'))
+            if not _autopilot.due_for_grant(camp, ver, now):
+                return None
+            acc = store['accounts'].get(ver.get('account_id'))
+            if _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended).reason:
+                return None
+        elif to in ('sending', 'approved'):
             from mc.desk_release_stamp import stamp_refusal
             unstamped = stamp_refusal(piece, ver, store.get('accounts') or {})
             if unstamped:
@@ -823,6 +854,8 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect, **fie
         if to == 'held':
             ver['approved'] = None
             ver['slot_id'] = None
+            # A blocked human-approved release cannot subsequently borrow Autopilot.
+            _autopilot.require_review(ver)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return json.loads(json.dumps(ver))

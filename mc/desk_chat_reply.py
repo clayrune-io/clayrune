@@ -256,7 +256,7 @@ def _suggest_summary(body: dict) -> str:
 
 def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: dict,
               scope: dict | None, owner: _owners.Owner | None,
-              edit: ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]],
+              edit: Callable[[bool], ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]]],
               read_thread: Callable[[], list[dict]], *, place: dict | None = None,
               post_title: str | None = None) -> dict:
     message = payload['message']
@@ -293,12 +293,13 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
         data = {'reply': text, 'suggest': None}   # plain prose: an answer, nothing proposed
     reply = str(data.get('reply') or '').strip()[:MAX_REPLY]
     proposed = _text_edit.validate(data, post_title) if place is not None else None
-    if proposed is not None and proposed['field'] == 'text' and post_title is not None:
+    text_proposed = proposed is not None and proposed['field'] == 'text'
+    if text_proposed and post_title is not None:
         reply = _text_edit.summary(post_title)
     suggested = None
     suggest_error = None
     saved_campaign = None
-    with edit as (append, save_suggestions):
+    with edit(text_proposed) as (append, save_suggestions):
         if proposed is None and camp is not None and data.get('suggest'):
             try:
                 sbody = _suggest_body(data['suggest'], (camp.get('plan') or {}).get('accounts') or [], datetime.now(timezone.utc))

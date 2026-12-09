@@ -7,7 +7,7 @@ from functools import partial
 import re
 from typing import Callable, Iterator
 
-from mc import desk, desk_agent_thread_store as threads, desk_chat_reply as reply
+from mc import desk, desk_agent_thread_store as threads, desk_autopilot, desk_chat_reply as reply
 from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
@@ -99,7 +99,7 @@ def read(project_id: str, load_project: Callable[[str], dict | None]) -> dict:
 
 
 @contextmanager
-def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
+def _edit(project_id: str, ref: str, place: dict, text_proposed: bool) -> Iterator[
     tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]
 ]:
     # Suggestions and the turn that describes them are one atomically replaced
@@ -108,6 +108,12 @@ def _edit(project_id: str, ref: str, campaign_id: str | None) -> Iterator[
         store = desk._read_store(strict=True)
         thread = threads.record(store, project_id, ref, create=True)
         assert thread is not None
+        campaign_id = place['campaign_id']
+        if text_proposed and campaign_id:
+            piece = store['pieces'].get(place['piece_id'])
+            if not piece or piece.get('campaign_id') != campaign_id:
+                raise PieceError('the post moved or was removed while the agent was writing', 409)
+            desk_autopilot.hold_drafts_for_review(piece, _campaign(store, project_id, campaign_id))
 
         def save_suggestions(body: dict) -> dict | None:
             if campaign_id is None:
@@ -165,5 +171,5 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     payload['place'] = place
     post_title = reply._clip(piece.get('title'), desk_pieces.MAX_TITLE) if piece and piece.get('kind') == 'post' else None
     return reply.run_reply(ref, rec, project, camp, payload, scope, owner,
-                           _edit(project_id, ref, place['campaign_id']),
+                           partial(_edit, project_id, ref, place),
                            partial(_read_thread, project_id, ref), place=place, post_title=post_title)

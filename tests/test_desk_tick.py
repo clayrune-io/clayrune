@@ -41,6 +41,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from mc import desk as _desk  # noqa: E402
 from mc import desk_accounts as _accounts  # noqa: E402
+from mc import desk_autopilot as _autopilot  # noqa: E402
+from mc import desk_autopilot_preview as _autopilot_preview  # noqa: E402
 from mc import desk_pieces as _pieces  # noqa: E402
 from mc import desk_publish as _publish  # noqa: E402
 from mc import desk_tick as _tick  # noqa: E402
@@ -180,6 +182,18 @@ def version(w, *, account='ch-x', body='We shipped restore points.', piece='p1',
     return piece, vid
 
 
+def enable_autopilot():
+    camp = next(c for c in _desk.list_campaigns() if c['id'] == CID)
+    plan = camp['plan']
+    _desk.upsert_presence('alpha', {'desk_agent': 'global:writer'})
+    data = {'agent': 'global:writer', 'accounts': plan['accounts'], 'per_week': plan['cadence']['per_week'],
+            'end_date': plan['end'].get('date') or (NOW + timedelta(days=60)).date().isoformat(),
+            'post_cap': plan['end'].get('post_cap')}
+    preview = _autopilot_preview.preview(CID, data, now=NOW)
+    assert preview is not None
+    _autopilot.activate(CID, {**data, 'confirmation': preview['confirmation']}, now=NOW)
+
+
 def stored(piece, vid):
     with _desk._store_lock:
         p = _desk._read_store()['pieces'][piece]
@@ -197,6 +211,35 @@ def ledger():
     return _desk.list_ledger(limit=1000)
 
 
+def test_unattended_caller_can_pause_but_cannot_resume_project(world):
+    campaign(world)
+    piece, vid = version(world)
+    when = NOW + timedelta(minutes=2)
+    _pieces.update_version(piece, vid, {'scheduled_at': when.isoformat()})
+    _tick.approve_and_send(piece, vid, now=NOW)
+    assert stored(piece, vid)['state'] == 'scheduled'
+    url = '/api/desk/presence/alpha'
+    paused = world.client.patch(url, json={'state': 'paused'},
+                                headers={'Origin': 'http://localhost:5199'})
+    assert paused.status_code == 200
+
+    world.caller['unattended'] = True
+    resume = world.client.patch(url, json={'state': 'active'})
+
+    assert resume.status_code == 403
+    assert world.client.get(url).get_json()['state'] == 'paused'
+    assert _desk.list_campaigns()[0]['state'] == 'paused'
+    assert _tick.run_once(when)['sent'] == []
+    assert world.wire.posts == []
+    assert world.client.patch(url, json={'state': 'paused'}).status_code == 200
+
+    world.caller['unattended'] = False
+    resumed = world.client.patch(url, json={'state': 'active'})
+    assert resumed.status_code == 200
+    assert resumed.get_json()['cascade']['changed'] == 1
+    assert _desk.list_campaigns()[0]['state'] == 'running'
+
+
 def go(w, *a, now=NOW, **k):
     """Approve now (attended) and return the resulting version."""
     piece, vid = a[:2]
@@ -204,10 +247,13 @@ def go(w, *a, now=NOW, **k):
     return stored(piece, vid)
 
 
-def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monkeypatch):
+@pytest.mark.parametrize('autopilot', [False, True])
+def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monkeypatch, autopilot):
     from mc import desk_spend_guard
 
     campaign(world, post_cap=1, how={'budget': {'source': 'own', 'amount': 0.015}})
+    if autopilot:
+        enable_autopilot()
     piece, vid = version(world)
     original = _desk._write_store
 
@@ -224,8 +270,12 @@ def test_failed_post_ledger_keeps_budget_and_cadence_until_repaired(world, monke
         assert _publish.get_receipt(vid)['ledger_pending']['cost'] == 0.015
         assert desk_spend_guard.campaign_budget(CID)['remaining'] == 0
         second = go(world, *version(world, piece='p2', vid='v2'))
-        assert second['state'] == 'held'
-        assert 'post cap' in second['failure']['reason']
+        if autopilot:
+            assert second['state'] == 'held'
+            assert 'post cap' in second['failure']['reason']
+        else:
+            assert second['state'] == 'failed'
+            assert second['failure']['code'] == 'campaign_budget'
         assert _tick.run_once(NOW)['sent'] == []
 
     _tick.run_once(NOW)
@@ -277,7 +327,8 @@ def test_approve_refuses_from_wrong_states(world):
 
 
 def test_approve_lists_every_reason(world):
-    campaign(world, start=False)                                      # a draft: not running
+    campaign(world)
+    _desk.update_campaign(CID, {'state': 'paused'})
     world.vault.entries.clear()                                       # X cannot publish
     piece, vid = version(world, body='   ')
     with pytest.raises(_pieces.PieceError) as e:
@@ -299,16 +350,15 @@ def test_approve_refuses_media_and_video_on_a_direct_account(world):
     assert stored(p2, v2)['state'] == 'approved'
 
 
-def test_approve_refuses_unsourced_claim_and_widened_campaign(world):
+def test_approve_refuses_unsourced_claim_even_on_a_plain_label(world):
     campaign(world)
     piece, vid = version(world, claims=[{'id': 'c1', 'text': '40% faster'}])
     with pytest.raises(_pieces.PieceError, match='claim'):
         _pieces.approve_version(piece, vid)
-    # widening a bound after the human approval voids it
+    # Widening the legacy campaign approval does not gate a human stamp.
     p2, v2 = version(world, piece='p2', vid='v2')
     edit_store(lambda s: s['campaigns'][CID]['plan']['cadence'].update(per_week=99))
-    with pytest.raises(_pieces.PieceError, match='limits changed'):
-        _pieces.approve_version(p2, v2)
+    assert go(world, p2, v2)['state'] == 'verified_published'
 
 
 def test_approve_stamps_the_exact_text_and_account(world):
@@ -379,7 +429,8 @@ def test_route_is_human_only_and_passcode_gated(world):
 
 
 def test_route_refusal_carries_the_problem_list(world):
-    campaign(world, start=False)
+    campaign(world)
+    _desk.update_campaign(CID, {'state': 'paused'})
     piece, vid = version(world)
     r = world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
                           json={'digest': shown(piece, vid)})
@@ -388,21 +439,19 @@ def test_route_refusal_carries_the_problem_list(world):
     assert world.wire.posts == []
 
 
-def test_route_refusal_names_a_campaign_awaiting_reapproval(world):
-    """A widened campaign is refused with a machine-readable code and the
-    campaign id, so Review can offer a link to Launch without reading the text;
-    every other refusal carries no code."""
+def test_approve_route_still_works_after_autopilot_is_voided(world):
     campaign(world)
+    enable_autopilot()
     piece, vid = version(world)
-    edit_store(lambda s: s['campaigns'][CID]['plan']['cadence'].update(per_week=99))
+    plan = _desk.list_campaigns()[0]['plan']
+    plan['cadence']['per_week'] = 99
+    camp = _desk.update_campaign(CID, {'plan': plan})
+    assert camp['autopilot_off']['code'] == 'limits_changed'
     url = f'/api/desk/pieces/{piece}/versions/{vid}/approve'
     r = world.client.post(url, json={'digest': shown(piece, vid)})
-    body = r.get_json()
-    assert r.status_code == 409
-    assert body['code'] == 'campaign_awaiting_approval' and body['campaign_id'] == CID
-    assert any('approve them on Launch' in p for p in body['problems'])
-    assert stored(piece, vid)['state'] == 'needs_review' and world.wire.posts == []
-    # a different refusal (campaign not started) has no code
+    assert r.status_code == 200, r.get_json()
+    assert stored(piece, vid)['state'] == 'verified_published'
+    # A pause still blocks approval.
     edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
     p2, v2 = version(world, piece='p2', vid='v2')
     r2 = world.client.post(f'/api/desk/pieces/{p2}/versions/{v2}/approve', json={'digest': shown(p2, v2)})
@@ -583,16 +632,18 @@ def test_a_paused_campaign_holds(world):
     _held(world, piece, vid, expect_in='not active')
 
 
-def test_bounds_widened_after_approval_hold(world):
+def test_untracked_widening_cannot_use_a_marked_grant(world):
     campaign(world)
+    enable_autopilot()
     piece, vid = version(world)
     _pieces.approve_version(piece, vid, scheduled_at=None)
     edit_store(lambda s: s['campaigns'][CID]['plan']['cadence'].update(per_week=50))
-    _held(world, piece, vid, expect_in='limits are not covered')
+    _held(world, piece, vid, expect_in='limit was raised')
 
 
 def test_weekly_ceiling_holds_the_next_post(world):
     campaign(world, per_week=1)
+    enable_autopilot()
     p1, v1 = version(world)
     assert go(world, p1, v1)['state'] == 'verified_published'
     p2, v2 = version(world, piece='p2', vid='v2')
@@ -606,6 +657,7 @@ def test_weekly_ceiling_holds_the_next_post(world):
 
 def test_post_cap_holds(world):
     campaign(world, per_week=9, post_cap=1)
+    enable_autopilot()
     p1, v1 = version(world)
     go(world, p1, v1)
     p2, v2 = version(world, piece='p2', vid='v2')
@@ -615,6 +667,7 @@ def test_post_cap_holds(world):
 
 def test_minimum_gap_holds(world):
     campaign(world, per_week=9, plan={'cadence': {'per_week': 9, 'min_gap_h': 6}})
+    enable_autopilot()
     p1, v1 = version(world)
     go(world, p1, v1)
     p2, v2 = version(world, piece='p2', vid='v2')
@@ -622,12 +675,20 @@ def test_minimum_gap_holds(world):
     assert v['state'] == 'held' and 'minimum gap' in v['failure']['reason']
 
 
-def test_end_date_and_term_end_hold(world):
-    campaign(world, end_date=(NOW + timedelta(days=30)).date().isoformat())
+@pytest.mark.parametrize('autopilot', [False, True])
+@pytest.mark.parametrize('legacy_term', [False, True])
+def test_end_date_and_term_end_hold(world, autopilot, legacy_term):
+    end = (NOW + timedelta(days=30)).date().isoformat()
+    if legacy_term:
+        campaign(world, term={'index': 1, 'starts': NOW.date().isoformat(), 'ends': end})
+    else:
+        campaign(world, end_date=end)
+    if autopilot:
+        enable_autopilot()
     piece, vid = version(world)
-    v = go(world, piece, vid, now=NOW + timedelta(days=60))
+    v = go(world, piece, vid, now=NOW + timedelta(days=40))
     assert v['state'] == 'held'
-    assert 'ended' in v['failure']['reason'] or 'end date' in v['failure']['reason']
+    assert v['failure']['code'] == ('term_ended' if legacy_term else 'campaign_ended')
     assert world.wire.posts == []
 
 

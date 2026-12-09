@@ -222,10 +222,8 @@ def test_chat_and_dispatches_share_the_desk_agent(env, monkeypatch, project_pick
         'project_id': 'alpha', 'kind': 'release', 'summary': 'Restore points shipped',
     }).get_json()
     piece = _piece()
-    version = {'id': 'v1', 'state': 'needs_review', 'text': 'Restore points shipped'}
-    monkeypatch.setattr(_pieces, 'get_stored_piece', lambda _id: {
-        **piece, 'project_id': 'alpha', 'campaign_id': CID, 'versions': [version],
-    })
+    _pieces.add_version(piece['id'], 'ch-x', version_id='v1', body='Restore points shipped')
+    _pieces.update_version(piece['id'], 'v1', {'state': 'needs_review'})
     monkeypatch.setattr(_desk, 'get_engagement_item', lambda _id: {
         'project_id': 'alpha', 'campaign_id': CID, 'platform': 'x', 'body': 'How do I restore?',
     })

@@ -39,6 +39,7 @@ from mc import characters as _chars
 from mc.human_only_gate import human_only
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
+from mc import desk_campaign_budget as _campaign_budget
 from mc import desk_account_kind_input as _account_kind_input
 from mc import desk_brief as _brief
 from mc import desk_engines as _engines
@@ -60,12 +61,14 @@ from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
 from mc import desk_campaign_engine as _campaign_engine
 from mc.desk_agent_choice import desk_agent_ref as _desk_agent_ref
+from mc.desk_agent_choice import drafting_agent_ref as _drafting_agent_ref
 from mc import desk_storyboard as _storyboard
 from mc import desk_tick as _tick
 from mc import desk_voice_seed as _seed
 from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.blueprints import desk_post_delete_routes
 from mc.blueprints import desk_campaign_restore_routes
+from mc.blueprints import desk_autopilot_routes
 from mc.blueprints import desk_piece_duplicate_routes
 from mc.core import _log
 from mc.unattended import is_unattended_caller
@@ -73,6 +76,7 @@ from mc.unattended import is_unattended_caller
 bp = Blueprint('desk_routes', __name__)
 bp.register_blueprint(desk_post_delete_routes.bp)
 bp.register_blueprint(desk_campaign_restore_routes.bp)
+bp.register_blueprint(desk_autopilot_routes.bp)
 bp.register_blueprint(desk_piece_duplicate_routes.bp)
 
 # -- wired by server.py (see wire()) ------------------------------------------
@@ -182,6 +186,9 @@ def patch_presence(project_id):
     # elsewhere — this route must not become a way around them.
     if not isinstance(d, dict) or set(d) - {'desk_agent', 'state', 'product_docs'}:
         return jsonify({'error': 'only desk_agent, state and product_docs may be set here'}), 400
+    if d.get('state') == 'active' and is_unattended_caller():
+        return jsonify({'error': 'an unattended agent session cannot resume this project; only a person '
+                                 'or an attended session can resume it'}), 403
     from mc.desk_product_context import presence_materials, validate_product_docs
     if 'product_docs' in d:
         try:
@@ -203,7 +210,8 @@ def patch_presence(project_id):
     fields = {k: v for k, v in d.items() if k != 'state'}
     if fields:
         _desk.upsert_presence(project_id, fields, project=project)
-    result = _desk.set_project_state(project_id, d['state'])
+    result = _desk.set_project_state(project_id, d['state'],
+                                     forbid_release_resume=d['state'] == 'active' and not _persons_save(d, 'state'))
     return jsonify(dict(presence_materials(project, result['presence']), cascade={
         'campaigns': result['campaigns'], 'changed': result['changed'],
         'held': result['held']}))
@@ -549,8 +557,11 @@ def update_campaign(campaign_id):
         return refused
     try:
         camp = _desk.update_campaign(campaign_id, patch,
-                                     forbid_start=v1, forbid_resume=is_unattended_caller())
-    except _withdrawal.ResumeRefused as e:      # MC-1187 DK1; a ValueError, so first
+                                     forbid_start=v1, forbid_resume=is_unattended_caller(),
+                                     forbid_release_resume=patch.get('state') in ('draft', 'proposed', 'running')
+                                     and not _persons_save(patch, 'state'),
+                                     forbid_budget_widen='how' in patch and not _persons_save(patch, 'how'))
+    except (_withdrawal.ResumeRefused, _campaign_budget.ChangeRefused) as e:
         return jsonify({'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
@@ -673,7 +684,7 @@ def suggest_for_campaign(campaign_id):
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
         return jsonify({'error': 'pick a project for this campaign first: the agent works inside one'}), 409
-    agent_ref = _desk_agent_ref(project, camp)
+    agent_ref = _drafting_agent_ref(project, camp)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(camp, project, agent_ref)
@@ -751,9 +762,7 @@ def create_piece():
 
 
 def _persons_save(data: object, *fields: str) -> bool:
-    """May this save change an approved post's text or account (withdrawing the
-    approval)? Only the dashboard's own: not an unattended or an agent caller.
-    Asked only when the save names one of `fields`."""
+    """Recognize a dashboard person's save that names at least one of `fields`."""
     if not isinstance(data, dict) or not any(f in data for f in fields):
         return False
     from mc.project_safety_settings import is_agent_caller
@@ -789,7 +798,7 @@ def update_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
     return _piece_call(_pieces.update_version, piece_id, version_id, d,
                        human=not is_unattended_caller(),
-                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at'))
+                       person=_persons_save(d, 'body', 'account_id', 'scheduled_at', 'state'))
 
 
 # M19. The approval gate, and the one route that can make a version go out. Human
@@ -853,7 +862,7 @@ def revise_piece_version(piece_id, version_id):
     ver = next((v for v in piece.get('versions') or [] if v.get('id') == version_id), None)
     if ver is None:
         return jsonify({'error': 'version not found'}), 404
-    if ver.get('state') not in ('drafting', 'needs_review', 'held', 'failed', 'planned', 'blocked'):
+    if ver.get('state') not in _pieces.REVISION_FROM:
         return jsonify({'error': f"this version is {ver.get('state')}: send it back to review before asking for a revision"}), 409
     style, claim_id = d.get('style'), d.get('claim_id')
     note, selection = _clip(d.get('note'), 1000), _clip(d.get('selection'), 2000)
@@ -868,6 +877,10 @@ def revise_piece_version(piece_id, version_id):
             return jsonify({'error': f'unknown claim {claim_id!r}'}), 400
     if style is None and claim is None and not note:
         return jsonify({'error': 'say what to revise: a style, a claim_id, or a note'}), 400
+    try:
+        _pieces.hold_for_revision(piece, ver)
+    except _pieces.PieceError as e:
+        return jsonify({'error': str(e)}), e.status
     pid = piece.get('project_id')
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
@@ -1785,7 +1798,7 @@ def draft():
     project = load_project(pid) if (load_project and pid) else None
     if project is None:
         return jsonify({'error': f'project {pid!r} not found'}), 404
-    agent_ref = _desk_agent_ref(project, campaign)
+    agent_ref = _drafting_agent_ref(project, campaign)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(campaign, project, agent_ref)
@@ -2022,7 +2035,7 @@ def _prepare_proposal_dispatch(prop):
 
     camp = next((c for c in _desk.list_campaigns()
                  if c['id'] == prop.get('campaign_id')), None)
-    agent_ref = _desk_agent_ref(project, camp)
+    agent_ref = _drafting_agent_ref(project, camp)
     if not agent_ref:
         return _pick_agent_error(project)
     eng, err = _engine_kwargs(camp, project, agent_ref)

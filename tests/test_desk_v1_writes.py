@@ -230,7 +230,7 @@ def test_pause_cascades_and_resume_restores(client):
     ws = client.get('/api/desk/workspace').get_json()
     assert {p['id']: p['state'] for p in ws['projects']}['alpha'] == 'paused'
 
-    r = client.patch('/api/desk/presence/alpha', json={'state': 'active'})
+    r = client.patch('/api/desk/presence/alpha', json={'state': 'active'}, headers={'Origin': 'http://localhost:5199'})
     assert r.status_code == 200 and r.get_json()['cascade']['held'] == []
     assert _states() == {'a-run': 'running', 'a-prop': 'proposed', 'a-draft': 'draft',
                          'a-done': 'done', 'a-held': 'paused', 'b-run': 'running'}
@@ -241,7 +241,8 @@ def test_resume_holds_a_campaign_that_no_longer_passes_the_start_gate(client):
     _mk(client, 'a-run', 'alpha', 'running', goal={'metric': 'signups', 'target': 10, 'source': 'manual'})
     client.patch('/api/desk/presence/alpha', json={'state': 'paused'})
     client.patch('/api/desk/campaigns/a-run?shape=v1', json={'goal': {'metric': 'signups', 'target': None}})
-    body = client.patch('/api/desk/presence/alpha', json={'state': 'active'}).get_json()
+    body = client.patch('/api/desk/presence/alpha', json={'state': 'active'},
+                        headers={'Origin': 'http://localhost:5199'}).get_json()
     assert body['state'] == 'active'                          # the project resumes ...
     assert body['cascade']['held'] == [{'id': 'a-run', 'reasons': ['goal has no target',
                                                                    'goal has no measurement source']}]

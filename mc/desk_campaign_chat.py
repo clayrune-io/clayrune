@@ -143,7 +143,7 @@ def _answer(campaign_id: str, body, message: str, project: dict) -> dict:
     payload = _reply.campaign_context(camp, project, pieces, thread, message, scope,
                                       limit=CONTEXT_TURNS, chars=CONTEXT_TURN_CHARS)
     return _reply.run_reply(ref, rec, project, camp, payload, scope, _owners.Owner('campaign', campaign_id),
-                            _edit(campaign_id, project['id']), partial(read_thread, campaign_id))
+                            lambda _: _edit(campaign_id, project['id']), partial(read_thread, campaign_id))
 
 
 # -- routes ----------------------------------------------------------------------------

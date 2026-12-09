@@ -1,38 +1,15 @@
 """The Desk publish tick (MC-1021 R1-W S7; docs/desk_v1/R1W_WIRING_PLAN.md §4).
 
-The one thing that sends an approved version out. A human approves a version
-(`desk_pieces.approve_version`, reached only through the passcode route); this
-module then takes it the rest of the way, in one fixed order, and writes down
-what happened to it. It never decides to post something nobody approved: a
-version is eligible only while it is `approved` or `scheduled` AND still carries
-the human stamp for what it is now (`desk_release_stamp`: text, account, time,
-campaign, pictures and video). One that changed goes back to review.
+The tick sends a due version only when the Desk release predicate allows it.
+Without Autopilot, the human's per-post stamp must still cover the text,
+account, destination, time, campaign and media. A marked campaign can also
+release a version covered by its grant. Campaign holds, account readiness,
+unattended vault access and cadence are checked by `desk_autopilot.decide`.
 
-TWO ENTRY POINTS, ONE PATH
-  `approve_and_send`  the human's "Approve now" click. The approval and the send
-                      happen under one lock, so the background pass cannot see
-                      the half-way state, and the send counts as ATTENDED: a
-                      vault token set attended-only (`allow_unattended` off) is
-                      usable, because a person is clicking.
-  `run_once`          the background pass, every `TICK_SECONDS` once `start()` is
-                      called by `server.py`. It is an UNATTENDED caller: a
-                      scheduled post whose token is attended-only is HELD, never
-                      sent (plan §4, "Unattended consequence").
-
-THE ORDERED CHECKS (`_refusal`; the first that fails holds the version)
-  0. there is a human stamp (none? held). One that no longer covers the version
-     never gets here: `desk_withdrawal` sends it back to review first
-  1. the campaign is active (1 to 3 only for a post that has a campaign; a post
-     with no campaign has no campaign checks and no cadence)
-  2. the campaign's bounds are inside what a human approved
-  3. cadence against the story ledger: `per_week` (rolling 7 days), `min_gap_h`,
-     `post_cap` (campaign and term), `term.ends`, `plan.end.date` (a passed
-     plan end carries code `campaign_ended`; see `desk_campaign_hold`)
-  4. the account can publish now (`desk_accounts.publish_state`)
-  5. a scheduled send is allowed to use the vault token unattended
-Any refusal moves the version to `held` with the reason on `failure`: nothing
-silently skips. A held version is released only by a human approving it again.
-There is no dry-run mode (Ron, 2026-10-01): a version past these checks posts.
+`approve_and_send` handles an attended Approve now. `run_once` runs the
+unattended pass for scheduled stamps and dated Autopilot versions. An invalid
+human stamp is withdrawn by `desk_withdrawal`. The tick records other
+refusals so the version stays visible for review.
 
 EXACTLY ONCE. The publisher keys its receipt on `version.id`, and the
 `approved|scheduled -> sending` write is a compare-and-set, so two passes (or a
@@ -68,8 +45,8 @@ from urllib.parse import quote
 
 from mc import desk as _desk
 from mc import desk_release_stamp as _stamp
-from mc import desk_accounts as _accounts
-from mc import desk_campaign_hold as _hold
+from mc import desk_autopilot as _autopilot
+from mc.desk_autopilot import cadence_refusal as _cadence_refusal  # existing test and caller import
 from mc import desk_pieces as _pieces
 from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish as _publish
@@ -95,7 +72,7 @@ X_INTENT_BASE = 'https://x.com/intent/post'
 # Serialises "check, send, record" for every version in this process. Held across
 # the network call on purpose: the cadence checks read the ledger the previous
 # send just wrote, so two sends overlapping could both pass a ceiling of one.
-_send_lock = threading.RLock()
+_send_lock = _autopilot.send_lock
 
 _stop = threading.Event()
 _thread: threading.Thread | None = None
@@ -152,78 +129,9 @@ def _releasable(piece: dict, camp: dict | None, acc: dict | None) -> bool:
 
 # -- the ordered checks ----------------------------------------------------------
 
-def _cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
-    plan = camp.get('plan') or {}
-    cadence = plan.get('cadence') or {}
-    end = plan.get('end') or {}
-    term = camp.get('term')
-    if not isinstance(term, dict):
-        term = {}
-    rows = [r for r in ledger if r.get('campaign_id') == camp.get('id')]
-
-    def when(r):
-        return _parse(r.get('published_at'))
-
-    passed = _hold.plan_end_passed(camp, now)
-    if passed:
-        return _hold.Refusal(_hold.ended_message(passed))
-    if term.get('ends'):
-        ends = _parse(term['ends'])
-        if ends is not None and now >= ends + timedelta(days=1):
-            return (f"term {term.get('index') or 1} ended {str(term['ends'])[:10]}: "
-                    'in Launch, choose Renew term')
-    cap = end.get('post_cap')
-    if cap is not None and len(rows) >= cap:
-        return f'the campaign has reached its post cap ({len(rows)} of {cap})'
-    tcap = term.get('post_cap')
-    if tcap is not None:
-        idx = str(term.get('index') or 1)
-        in_term = [r for r in rows if str(r.get('term')) == idx]
-        if len(in_term) >= tcap:
-            return f'this term has reached its post cap ({len(in_term)} of {tcap})'
-    per_week = cadence.get('per_week')
-    if per_week is not None:
-        recent = [r for r in rows if (w := when(r)) is not None and w > now - timedelta(days=7)]
-        if len(recent) >= per_week:
-            return f'the weekly ceiling is reached ({len(recent)} of {per_week} in the last 7 days)'
-    gap = cadence.get('min_gap_h')
-    if gap:
-        times = [w for w in (when(r) for r in rows) if w is not None]
-        if times and now - max(times) < timedelta(hours=gap):
-            mins = int(((timedelta(hours=gap) - (now - max(times))).total_seconds() + 59) // 60)
-            return f'the minimum gap of {gap} h since the last post has not passed ({mins} min left)'
-    return None
-
-
 def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict | None,
              now: datetime, *, attended: bool) -> str | None:
-    """The reason this version must NOT go out right now, or None. See the module
-    docstring for the order; it is the order plan §4 gives."""
-    unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
-    if unstamped:
-        return unstamped
-    if piece.get('campaign_id'):      # a post with no campaign has no campaign checks
-        if camp is None:
-            return 'the campaign no longer exists'
-        state = camp.get('state')
-        if state != 'running':
-            label = _desk._V1_STATE_OUT.get(state, state) if isinstance(state, str) else state
-            return f'the campaign is not active (it is {label})'
-        problems = _desk.approval_problems(camp)
-        if problems:
-            return "the campaign's limits are not covered by your approval: " + '; '.join(problems)
-        refused = _cadence_refusal(camp, _post_ledger.accounted_posts(store.get('ledger') or []), now)
-        if refused:
-            return refused
-    if acc is None:
-        return 'the account is not in the workspace any more'
-    pub = _accounts.publish_state(acc)
-    if not pub['ready']:
-        return f"{acc.get('label') or acc['id']} cannot publish: {pub['reason']}"
-    if not attended and acc.get('capability') not in ('manual', 'assisted') and pub.get('unattended_ok') is False:
-        return (f"the vault entry {pub['secret']} is set attended-only, so a scheduled post cannot use it: "
-                f"approve this version again with Approve now, or allow unattended use of the entry")
-    return None
+    return _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended).reason
 
 
 # -- manual accounts ---------------------------------------------------------------
@@ -268,7 +176,8 @@ def _verify(piece, ver, camp, acc, *, attended: bool, now: datetime) -> str:
     try:
         ok = _publish.verify_post(acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
                                   project_id=_project_of(piece, camp), unattended=not attended,
-                                  account_id=acc.get('id'), campaign_id=(camp or {}).get('id'))
+                                  account_id=acc.get('id'), campaign_id=(camp or {}).get('id'),
+                                  per_post=(cur.get('approved') or {}).get('by') == 'human')
     except _publish.ReadConsentDenied as e:
         # Refused before any token or GET: not an attempt, never `unconfirmed`,
         # so granting Read later verifies on the next pass.
@@ -323,13 +232,17 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     if snap is None:
         return None
     store, piece, ver, camp, acc = snap
-    if ver.get('state') not in ('approved', 'scheduled'):
+    state = ver.get('state')
+    per_post = state in _pieces.APPROVED_STATES
+    if not per_post and not _autopilot.due_for_grant(camp, ver, now):
         return None
     if _withdrawal.withdraw_stale(piece_id, version_id):    # changed since approval: To review, not held
         return 'needs_review'
 
     reason = _refusal(store, piece, ver, camp, acc, now, attended=attended)
     if reason:
+        if not per_post:
+            return _autopilot.return_due_to_review(piece_id, version_id, reason, now)
         held = _pieces.transition_version(piece_id, version_id, to='held', expect=('approved', 'scheduled'),
                                           failure=_failure(reason, now, getattr(reason, 'code', None)))
         if held:
@@ -345,15 +258,15 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
                                          manual=manual_task(acc, piece, body, now))
         return 'approved' if out else None
 
-    if _pieces.transition_version(piece_id, version_id, to='sending', expect=('approved', 'scheduled'),
-                                  failure=None) is None:
+    if _pieces.transition_version(piece_id, version_id, to='sending', expect=state,
+                                  failure=None, now=now, attended=attended) is None:
         return None
     item = {'id': version_id, 'platform': acc.get('platform'), 'body': body, 'campaign_id': piece.get('campaign_id'),
             'organization_id': acc.get('organization_id') or '', 'account_id': acc.get('id')}
     try:
         receipt = _publish.publish(item, consumer='desk_tick' if not attended else 'desk_approve',
                                    project_id=_project_of(piece, camp), unattended=not attended,
-                                   ledger_context=_post_ledger.fields(piece, ver, camp, acc))
+                                   ledger_context=_post_ledger.fields(piece, ver, camp, acc), now=now)
     except _publish.PublishError as e:
         if getattr(e, 'maybe_posted', False):
             _pieces.transition_version(piece_id, version_id, to='unknown_outcome', expect='sending',
@@ -454,6 +367,7 @@ def _due_candidates(store: dict, now: datetime) -> tuple[list, list, list]:
     (piece_id, version_id) pairs, from one read of the store."""
     send, stale, verify = [], [], []
     for piece in (store.get('pieces') or {}).values():
+        camp = (store.get('campaigns') or {}).get(piece.get('campaign_id'))
         for ver in piece.get('versions') or []:
             state = ver.get('state')
             key = (piece['id'], ver['id'])
@@ -463,6 +377,8 @@ def _due_candidates(store: dict, now: datetime) -> tuple[list, list, list]:
                     send.append((at, (ver.get('approved') or {}).get('at') or '', key))
             elif state == 'approved' and not ver.get('manual'):
                 send.append((now, (ver.get('approved') or {}).get('at') or '', key))
+            elif _autopilot.due_for_grant(camp, ver, now):
+                send.append((_parse(ver.get('scheduled_at')), '', key))
             elif state == 'sending':
                 stale.append(key)
             elif state == 'submitted':

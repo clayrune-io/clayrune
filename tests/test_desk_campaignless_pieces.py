@@ -283,8 +283,6 @@ def test_campaign_holds_and_reapproval_skip_campaignless_draft(client, review):
     desk.start_campaign(CID, today=NOW.date().isoformat())
     desk.update_campaign(CID, {'state': 'paused'})
     desk.approve_campaign(CID)
-    piece = desk_pieces.get_stored_piece(review[0])
-    assert desk_pieces._campaign_awaiting(desk._read_store(), piece) is None
     original = desk_pieces.get_piece(review[0])
     assert desk_tick.run_once(datetime.fromisoformat(WHEN))['held'] == []
     assert desk_pieces.get_piece(review[0]) == original

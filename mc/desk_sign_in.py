@@ -41,7 +41,9 @@ def record_change(store: dict, account_id: str, before: dict | None) -> None:
     posts moved, no version approved for it stays approved."""
     if before == where((store.get('accounts') or {}).get(account_id)):
         return
+    from mc.desk_autopilot import destination_changed
     from mc.desk_withdrawal import withdraw_account    # lazy: it reaches desk_pieces
+    destination_changed(store, account_id)
     moved = withdraw_account(store, account_id)
     if moved:
         _log(f'[desk] account {account_id} signs in elsewhere now: {moved} version(s) back in review')
