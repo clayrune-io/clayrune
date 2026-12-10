@@ -182,6 +182,79 @@ def _number(value: Any) -> float | None:
     return float(value) if math.isfinite(value) and value >= 0 else None
 
 
+# Usage of the turn a process is still working on, keyed by API message id. A
+# `result` is the only event that books spend, so a process killed mid-turn
+# (context rollover, follow-up respawn, AskUserQuestion's proc.kill()) never
+# books that turn. Measured 2026-12-01/02 on one Tobin session: 12 CLI
+# processes, 12 turns ended on a tool_result with no `result`, $59.58 of
+# $125.75 never reached the ledger while the API billed it.
+_INFLIGHT = '_api_credits_inflight'
+
+
+def _caller(session: dict) -> str:
+    caller = session.get('trigger_id') if session.get('trigger_type') == 'schedule' else 'dispatch'
+    return f"session:{session.get('project_id', '')}:{caller or 'dispatch'}"
+
+
+def note_assistant(session: dict, proc_cost: dict, msg: dict) -> None:
+    """Remember one assistant message's API usage until the turn's result books it.
+
+    Called by both readers for every `assistant` event of a process billed to
+    credits. Last write per message id wins (a streamed message repeats its id
+    as its usage firms up). Never raises: accounting must not break a reader.
+    """
+    try:
+        if session.get('billing') != 'credits' or not isinstance(proc_cost, dict):
+            return
+        message = msg.get('message') if isinstance(msg, dict) else None
+        if not isinstance(message, dict) or not message.get('id'):
+            return
+        model = str(message.get('model') or '')
+        if not model or model.startswith('<') or not isinstance(message.get('usage'), dict):
+            return  # the CLI's synthetic notices carry no real API call
+        proc_cost.setdefault(_INFLIGHT, {})[str(message['id'])] = {
+            'model': model, 'usage': transport._usage(message['usage'])}
+    except Exception as exc:
+        _log(f'[api-credits-session] in-flight note failed: {type(exc).__name__}', flush=True)
+
+
+def settle_unfinished(session: dict, proc_cost: dict) -> float:
+    """Book the turn a process ended without a `result` for; return USD booked.
+
+    Called once when a reader finishes, in order with its result events. What
+    is left in the in-flight map is spend the CLI never reported: each message
+    is priced from its own API usage at the PRICE_TABLE rate (a table-priced
+    entry matched the CLI's own total_cost_usd to the cent on 27 of 27 booked
+    Fable turns). Unpriced models are logged and skipped, never guessed. Never
+    raises. The map is emptied first, so a second call books nothing.
+    """
+    try:
+        rows = proc_cost.pop(_INFLIGHT, None) if isinstance(proc_cost, dict) else None
+        if not rows:
+            return 0.0
+        by_model: dict[str, dict] = {}
+        for row in rows.values():
+            model, usage = row['model'], row['usage']
+            cost = budget.cost_usd(model, usage)
+            if cost is None:
+                _log(f'[api-credits-session] unfinished turn on unpriced model {model}; not booked', flush=True)
+                continue
+            agg = by_model.setdefault(model, {'cost': 0.0, 'usage': dict.fromkeys(usage, 0)})
+            agg['cost'] += cost
+            for k, v in usage.items():
+                agg['usage'][k] += v
+        from mc import api_credits_pending as pending
+        booked = 0.0
+        for model, agg in by_model.items():
+            pending.record(caller=_caller(session), model=model, usage=agg['usage'],
+                           cost=agg['cost'], estimated=False)
+            booked += agg['cost']
+        return booked
+    except Exception as exc:
+        _log(f'[api-credits-session] unfinished-turn accounting failed: {type(exc).__name__}', flush=True)
+        return 0.0
+
+
 def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
     """Accumulate normal telemetry, record the billed delta, request one replay.
 
@@ -207,13 +280,14 @@ def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
             reported = ','.join(sorted(models)) if isinstance(models, dict) else ''
             model = str(msg.get('model') or reported or session.get('observed_model')
                         or session.get('model') or session.get('agent_model') or '')
-            caller = session.get('trigger_id') if session.get('trigger_type') == 'schedule' else 'dispatch'
             from mc import api_credits_pending as pending
-            pending.record(caller=f"session:{session.get('project_id', '')}:{caller or 'dispatch'}",
+            pending.record(caller=_caller(session),
                           model=model, usage=usage, cost=delta, estimated=False)
             # The delta now belongs to the independent retry journal, even if
             # its ledger write failed. Never advance past an unretained delta.
             proc_cost['_api_credits_total'] = total
+            # The result carries this turn's usage, so its in-flight copy is booked.
+            proc_cost.pop(_INFLIGHT, None)
     except Exception as exc:
         _log(f'[api-credits-session] result accounting failed: {type(exc).__name__}', flush=True)
     try:

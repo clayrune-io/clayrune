@@ -6290,6 +6290,7 @@ def _read_agent_stream(proc, session):
                     _note_activity_state(session, msg)
                     continue
                 if msg_type == 'assistant' and isinstance(msg.get('message'), dict):
+                    _credits_session.note_assistant(session, proc_cost, msg)  # spend a kill would lose
                     _turn_clock.note_reply(session)   # elapsed-since-last-reply clock (mc/turn_clock.py)
                     _note_call_context_tokens(session, msg['message'], msg.get('parent_tool_use_id'),
                                               event=msg, cwd=floor_probe.cwd)
@@ -6489,6 +6490,7 @@ def _read_agent_stream(proc, session):
     finally:
         rc = proc.wait()
         _unregister_process(proc.pid)
+        _credits_session.settle_unfinished(session, proc_cost)  # a turn killed before its result
         _credits_replayed = _credits_session.replay_after_exit(session, proc, sys.modules[__name__])
         # Acquire per-project lock to prevent race with agent_stop setting 'stopped'
         recovery_owner = None
@@ -6626,6 +6628,7 @@ def _read_agent_stream_b(proc, session):
             session.get('project_id', ''), session.get('session_id', ''), msg)
 
     def finish(rc):
+        _credits_session.settle_unfinished(session, proc_cost)  # a turn killed before its result
         _credits_replayed = _credits_session.replay_after_exit(session, proc, sys.modules[__name__])
         # Acquire per-project lock to prevent race with agent_stop setting 'stopped'
         recovery_owner = None
@@ -6722,6 +6725,7 @@ def _read_agent_stream_b(proc, session):
                     _note_activity_state(session, msg)
                     continue
                 if msg_type == 'assistant' and isinstance(msg.get('message'), dict):
+                    _credits_session.note_assistant(session, proc_cost, msg)  # spend a kill would lose
                     _turn_clock.note_reply(session)   # elapsed-since-last-reply clock (mc/turn_clock.py)
                     if not msg.get('parent_tool_use_id'):
                         _note_self_started_turn(session)

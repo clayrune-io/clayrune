@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - API-credits ledger books turns that were cut off mid-flight
+
+- A turn whose process was killed before it finished (context rollover, follow-up respawn, a question to you) used to cost real API money but never reached the ledger, so the spend stop saw less than the Console billed. The ledger now prices that unfinished turn from its own token usage when the process ends.
+- One Dec 1-2 session had 12 such cut-off turns: $59.58 of its $125.75 was missing. Spend already in the ledger is not changed.
+
 ## [2026-12-09] - Schedule project lead check-ins (MC-1248)
 
 - Turn on **Lead check-ins** in Project Profile. The lead checks overdue work during the selected hours and asks for decisions in its existing conversation.
