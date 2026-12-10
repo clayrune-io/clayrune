@@ -20,7 +20,7 @@ def test_downgrade_oauth_survives_reset_wait_restart(tmp_path, monkeypatch):
                    log_lines=[], mode='B', model='claude-haiku-5-5',
                    _limit_resume_exhaustion={'resets_at': '2026-11-10T00:00:00+00:00'})
     scoped = {'ANTHROPIC_API_KEY': 'synthetic-configured-key'}
-    assert billing.env_for_session(session, scoped) == {}
+    assert billing.env_for_session(session, scoped) == {billing.ACCOUNT_DIALOG_ENV: '1'}
     assert session['billing_oauth'] is True
     store = policy.ResumeStore(tmp_path / 'reset-waits.json')
     assert store.park(session)
@@ -46,7 +46,7 @@ def test_reset_snapshot_keeps_billing_and_auth_consistent(tmp_path, monkeypatch,
                    _limit_resume_exhaustion={'resets_at': '2026-11-10T00:00:00+00:00'})
     configured = {'ANTHROPIC_API_KEY': 'synthetic-key',
                   'ANTHROPIC_AUTH_TOKEN': 'synthetic-token', 'KEEP': 'yes'}
-    assert billing.env_for_session(session, configured) == {'KEEP': 'yes'}
+    assert billing.env_for_session(session, configured) == {'KEEP': 'yes', billing.ACCOUNT_DIALOG_ENV: '1'}
     expected = billing.snapshot(session)
     assert expected == dict(billing='subscription', billing_reason='mode_not_on',
                             billing_preference='auto', billing_oauth=True)
@@ -63,7 +63,7 @@ def test_reset_snapshot_keeps_billing_and_auth_consistent(tmp_path, monkeypatch,
     assert persisted is not None
     restored = persisted['snapshot']
     assert billing.snapshot(restored) == expected
-    assert billing.env_for_session(restored, configured) == {'KEEP': 'yes'}
+    assert billing.env_for_session(restored, configured) == {'KEEP': 'yes', billing.ACCOUNT_DIALOG_ENV: '1'}
     assert configured['ANTHROPIC_API_KEY'] == 'synthetic-key'
     assert not billing.record_result(restored, {
         'type': 'result', 'is_error': False, 'total_cost_usd': 0.5, 'usage': {},

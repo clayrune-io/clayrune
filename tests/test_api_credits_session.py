@@ -104,7 +104,7 @@ def test_reserve_boundary_and_sticky_repeated_spawn():
     restored = {**session(), **billing.snapshot(s)}
     assert billing.env_for_session(restored, {})['ANTHROPIC_API_KEY']
     record(2)
-    assert billing.env_for_session(restored, {}) == {}
+    assert billing.env_for_session(restored, {}) == {billing.ACCOUNT_DIALOG_ENV: '1'}
     assert restored['billing_reason'] == 'stop_point_reached'
 
 
@@ -163,7 +163,7 @@ def test_failed_teardown_keeps_respawn_required_until_new_spawn():
     assert billing.needs_respawn(s)
     proc.wait.side_effect = None
     assert billing.end_idle_child_if_stopped(s)
-    assert billing.env_for_session(s, {}) == {}
+    assert billing.env_for_session(s, {}) == {billing.ACCOUNT_DIALOG_ENV: '1'}
     assert not billing.needs_respawn(s)
 
 
@@ -227,7 +227,7 @@ def test_fallback_stops_once_replays_same_message_once(text, status, kind, isola
     delivered = []
     def followup(pid):
         delivered.append((pid, request.get_json(), request.environ.get('clayrune.api_credits_retry')))
-        assert billing.env_for_session(s, {'ANTHROPIC_API_KEY': 'old'}) == {}
+        assert billing.env_for_session(s, {'ANTHROPIC_API_KEY': 'old'}) == {billing.ACCOUNT_DIALOG_ENV: '1'}
         s['status'] = 'running'
         return jsonify(ok=True)
     routes = SimpleNamespace(_delegation_app=app, agent_followup=followup)
@@ -284,3 +284,35 @@ def test_replay_failure_and_supersession_are_observable():
     assert not billing.replay_after_exit(s, s['proc'], SimpleNamespace(_delegation_app=None))
     assert s['status'] == 'error'
     assert 'replay failed' in s['log_lines'][0]
+
+
+def test_account_dialog_env_only_when_billing_changed(monkeypatch):
+    """Claude Code 2.1.341 stops `claude -p -r` from continuing another
+    account's or API key's session. A credits session moved to the
+    subscription resumes its conversation under OAuth on purpose, so that
+    child, and only that child, carries CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG."""
+    env = billing.ACCOUNT_DIALOG_ENV
+    assert env == 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'
+    s = session()
+    child = billing.env_for_session(s, {})
+    assert s['billing'] == 'credits' and env not in child
+    budget.halt('stopped', 'credit_low')
+    assert billing.needs_respawn(s) and s['billing_oauth']
+    child = billing.env_for_session(s, {'ANTHROPIC_API_KEY': 'old'})
+    assert child == {env: '1'}
+    # Sticky across a restart: the persisted snapshot still carries it.
+    restored = {**session(), **billing.snapshot(s)}
+    assert billing.env_for_session(restored, {}) == {env: '1'}
+    # Downgraded in the same spawn (vault failure on a credits session).
+    from mc import secrets_store
+    monkeypatch.setattr(secrets_store, 'get_secret_value', MagicMock(side_effect=RuntimeError('x')))
+    budget.save_settings({'mode': 'on', 'budget_usd': 100, 'secret_name': 'unit-key'})
+    ledger = budget.ledger_path()
+    if ledger.exists():
+        ledger.unlink()
+    s2 = session(billing='credits')
+    assert billing.env_for_session(s2, {}) == {env: '1'}
+    # Never on credits: subscription-from-start, attended, scheduled-subscription.
+    for never in (session(trigger_type='manual'), session(billing_preference='subscription'),
+                  session(billing='subscription')):
+        assert env not in billing.env_for_session(never, {})

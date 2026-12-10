@@ -116,6 +116,7 @@ def _oauth_env(env: dict[str, str]) -> dict[str, str]:
             if k.upper() not in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')}
 
 
+ACCOUNT_DIALOG_ENV = 'CLAUDE_CODE_DISABLE_ACCOUNT_DIALOG'
 _SPAWN = '_api_credits_spawn_billing'    # on the session: what the last spawn's env carried
 _PROC = '_api_credits_billing'           # on proc_cost: what THIS process was spawned with
 
@@ -127,6 +128,13 @@ def env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
     env this very call returns.
     """
     child = _env_for_session(session, env)
+    if session.get('billing_oauth'):
+        # Claude Code 2.1.341 (rolling out) stops `claude -p -r` before it
+        # continues a session started under another account or API key. A
+        # session moved off the API key resumes its credits conversation under
+        # the OAuth login on purpose. The env var, not --allow-account-switch:
+        # 2.1.337 rejects that flag as an unknown option.
+        child[ACCOUNT_DIALOG_ENV] = '1'
     session[_SPAWN] = 'credits' if (session.get('billing') == 'credits'
                                      and child.get('ANTHROPIC_API_KEY')) else 'subscription'
     return child
