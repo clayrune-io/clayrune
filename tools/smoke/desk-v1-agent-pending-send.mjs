@@ -123,7 +123,8 @@ async function run(width, height) {
     await latest.click();
     await popup.waitFor();
     assert.equal(await row.locator('form').isVisible(), false);
-    assert.equal(await row.locator('[data-bar-identity]').isVisible(), true);
+    // On a phone the bar's agent row steps aside while the chat is open (one agent row on screen).
+    assert.equal(await row.locator('[data-bar-identity]').isVisible(), !phone);
     assert.equal(await fields(), 1);
     assert.equal(await input.inputValue(), 'half a thought');
     await docked();

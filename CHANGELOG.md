@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-10] - Desk chat window: read a long reply on a phone
+
+- On a phone or an unfolded Fold (960px and narrower) the Desk chat window has an **Expand** button: it opens the window as a full-height sheet that scrolls, and **Collapse** puts it back. Tapping the preview line in the bar opens the sheet straight away.
+- The window's reply area could end up two lines tall and clipped, with no way to grow it; the sheet ignores the clear-of-the-buttons shrink and any small saved height.
+- While the chat is open on a phone, the bar's agent row steps aside so two agent bars no longer stack.
+- Agent replies in the window show their bold, code and file links instead of raw `**asterisks**`, using the same renderer as the other agent chats. Bullets and headings still show as typed, as they do there.
+
 ## [2026-12-09] - API-credits booking follows the key the running session was started with
 
 - When the spend stop (or a vault problem) moved a session back to your plan mid-turn, the running session still held the API key and the API still billed it, but the ledger skipped that turn. It now books by what the running process was started with.

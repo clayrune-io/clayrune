@@ -1,0 +1,28 @@
+/* Markdown inside an agent reply in the Desk chat window (desk-v1-agent-window-markdown.js).
+   The shared renderer emits one .agent-line per source line plus .hl-* spans. */
+.desk-v1-agent-window-thread p > .desk-v1-agent-window-md { white-space: normal; overflow-wrap: anywhere; }
+.desk-v1-agent-window-md.is-block { display: block; margin-top: .2em; }
+.desk-v1-agent-window-md:not(.is-block) .agent-line { display: inline; }
+.desk-v1-agent-window-md .agent-line { min-height: 1.42em; }
+.desk-v1-agent-window-md .agent-line:empty { min-height: .6em; }
+.desk-v1-agent-window-md .hl-bold, .desk-v1-agent-window-md .hl-h { font-weight: 700; }
+.desk-v1-agent-window-md .hl-bullet { color: var(--desk-agent-colour); font-weight: 700; }
+.desk-v1-agent-window-md .hl-code {
+  padding: 0 .3em;
+  border-radius: 4px;
+  background: var(--surface2);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: .92em;
+}
+.desk-v1-agent-window-md .hl-codeblock {
+  display: block;
+  margin: .2em 0;
+  padding: .4em .6em;
+  border-radius: 6px;
+  background: var(--surface2);
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: .92em;
+  white-space: pre-wrap;
+}
+.desk-v1-agent-window-md .hl-path, .desk-v1-agent-window-md .hl-url { overflow-wrap: anywhere; }
+.desk-v1-agent-window-md .hl-table { max-width: 100%; overflow-x: auto; }

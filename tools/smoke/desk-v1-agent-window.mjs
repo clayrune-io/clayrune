@@ -205,7 +205,8 @@ async function run(width, height) {
     await message.fill('Tell me about this post');
     await message.press('Enter');
     await history.getByText('Reply to Tell me about this post', { exact: false }).waitFor();
-    await latest.filter({ hasText: 'Reply to Tell me about this post' }).waitFor();
+    // On a phone the bar's row steps aside while the chat is open (no two agent rows); the line is still updated.
+    await latest.filter({ hasText: 'Reply to Tell me about this post' }).waitFor({ state: phone ? 'attached' : 'visible' });
     assert.deepEqual(posts.at(-1).place, place('piece', campaign.id, post.id));
     assert.equal(await popup.locator('[data-chat-about]').isVisible(), false);
     await close();
