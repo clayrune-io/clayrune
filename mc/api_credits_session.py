@@ -15,26 +15,54 @@ from mc import api_credits_transport as transport
 from mc.core import _log
 
 FIELDS = ('billing', 'billing_reason', 'billing_preference', 'billing_oauth')
-UNATTENDED = frozenset({'schedule', 'steward', 'night_review', 'night-review',
-                       'dispatch', 'workflow', 'hivemind_orchestrator', 'hivemind_worker'})
+# Ron, 2026-12-09: the credit is for scheduled runs and background oneshots. A
+# session an agent dispatched stays on the subscription until the last
+# `dispatch_window_days` of the credit cycle, when it may spend what is left.
+SCHEDULED = frozenset({'schedule', 'steward', 'night_review', 'night-review'})
+DISPATCHED = frozenset({'dispatch', 'workflow', 'hivemind_orchestrator', 'hivemind_worker'})
 
 
 def snapshot(session: dict) -> dict:
     return {k: session[k] for k in FIELDS if k in session}
 
 
+def dispatch_window_open(settings: dict) -> bool:
+    """True when the cycle has `dispatch_window_days` or fewer days left."""
+    window = settings.get('dispatch_window_days', 7)
+    if not window:
+        return False
+    return budget.cycle_days_left(budget._now(), settings['reset_day']) <= window
+
+
+def _kind(provider: Any, trigger_type: Any, spawned_by: Any, notify_session: Any) -> str:
+    """'scheduled', 'dispatch', or '' (attended, non-Claude, or unclassified)."""
+    if (provider or 'claude') != 'claude' or trigger_type == 'manual':
+        return ''
+    if trigger_type in SCHEDULED:
+        return 'scheduled'
+    if trigger_type in DISPATCHED or spawned_by or notify_session:
+        return 'dispatch'
+    return ''
+
+
 def _eligible_parts(provider: Any, trigger_type: Any, spawned_by: Any,
-                    notify_session: Any) -> bool:
-    """The one eligibility rule: eligible() and would_bill_credits() share it."""
-    return ((provider or 'claude') == 'claude'
-            and trigger_type != 'manual'
-            and (trigger_type in UNATTENDED
-                 or bool(spawned_by or notify_session)))
+                    notify_session: Any, settings: dict | None = None,
+                    billing: str = '') -> bool:
+    """The one eligibility rule: eligible() and would_bill_credits() share it.
+
+    A session already on credits keeps its choice (decision 3, sticky), so the
+    window is only asked of one that has not started on credits yet.
+    """
+    kind = _kind(provider, trigger_type, spawned_by, notify_session)
+    if kind == 'dispatch' and billing != 'credits':
+        return dispatch_window_open(settings if settings is not None else budget.load_settings())
+    return bool(kind)
 
 
-def eligible(session: dict) -> bool:
+def eligible(session: dict, settings: dict | None = None) -> bool:
     return _eligible_parts(session.get('provider'), session.get('trigger_type'),
-                           session.get('_spawned_by'), session.get('_notify_session'))
+                           session.get('_spawned_by'), session.get('_notify_session'),
+                           settings, session.get('billing') or '')
 
 
 def would_bill_credits(trigger_type: Any, spawned_by: Any, notify_session: Any,
@@ -51,11 +79,11 @@ def would_bill_credits(trigger_type: Any, spawned_by: Any, notify_session: Any,
     refusal stands), never a guess.
     """
     try:
-        if not _eligible_parts('claude', trigger_type, spawned_by, notify_session):
+        settings = budget.load_settings()
+        if not _eligible_parts('claude', trigger_type, spawned_by, notify_session, settings, billing):
             return False
         if billing == 'subscription' or (billing_preference or 'auto') != 'auto':
             return False
-        settings = budget.load_settings()
         ok, _reason = budget.can_spend(offload.resolve_model(model or '', settings), settings)
         if not ok:
             return False
@@ -102,8 +130,10 @@ def env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
         settings = budget.load_settings()
         if session.get('billing') == 'subscription':
             return child
-        if not eligible(session):
-            _subscription(session, 'attended_or_non_claude')
+        if not eligible(session, settings):
+            _subscription(session, 'dispatch_outside_window' if _kind(
+                session.get('provider'), session.get('trigger_type'), session.get('_spawned_by'),
+                session.get('_notify_session')) == 'dispatch' else 'attended_or_non_claude')
             return child
         if session.get('billing_preference', 'auto') != 'auto':
             _subscription(session, 'schedule_subscription')

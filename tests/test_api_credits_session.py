@@ -39,8 +39,10 @@ def record(cost=1, caller='background'):
 @pytest.mark.parametrize('trigger,expected', [
     ('manual', False), ('', False), (None, False), ('schedule', True),
     ('steward', True), ('night_review', True), ('night-review', True),
-    ('dispatch', True), ('workflow', True), ('hivemind_worker', True),
-    ('hivemind_orchestrator', True), ('unknown', False)])
+    # Dispatched kinds stay on the subscription outside the cycle's last
+    # dispatch_window_days (the fixture clock is Nov 9, 22 days left, window 7).
+    ('dispatch', False), ('workflow', False), ('hivemind_worker', False),
+    ('hivemind_orchestrator', False), ('unknown', False)])
 def test_eligibility_matrix(trigger, expected, isolated):
     s = session(trigger_type=trigger)
     env = billing.env_for_session(s, {'A': 'B'})
@@ -57,7 +59,9 @@ def test_other_engines_never_get_key(provider, isolated):
 
 
 def test_explicit_spawner_and_attended_override():
-    assert billing.eligible(session(trigger_type='', _notify_session='parent'))
+    assert not billing.eligible(session(trigger_type='', _notify_session='parent'))
+    window_open = {**budget.load_settings(), 'dispatch_window_days': 31}
+    assert billing.eligible(session(trigger_type='', _notify_session='parent'), window_open)
     assert not billing.eligible(session(trigger_type='manual', _notify_session='parent'))
 
 

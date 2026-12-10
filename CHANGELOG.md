@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - API credits: agent-dispatched sessions wait for the end of the cycle
+
+- Scheduled runs, steward and night-review keep using your API credits. A session an agent dispatched (dispatch, workflow, hivemind) now stays on your plan until the last 7 days of the credit cycle, then may spend what is left.
+- New setting, "Agent-session window (days)" in the API-credits card: 0 to 31, default 7. 0 means dispatched sessions never use credits. Raising it needs your passcode, like the other spend settings.
+- A session keeps the billing it started with, so one that began on your plan stays there when the window opens.
+
 ## [2026-12-09] - API-credits ledger books turns that were cut off mid-flight
 
 - A turn whose process was killed before it finished (context rollover, follow-up respawn, a question to you) used to cost real API money but never reached the ledger, so the spend stop saw less than the Console billed. The ledger now prices that unfinished turn from its own token usage when the process ends.

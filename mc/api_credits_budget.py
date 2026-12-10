@@ -111,7 +111,8 @@ def _iso(dt: datetime) -> str:
 def default_settings() -> Dict[str, Any]:
     return {'mode': 'off', 'secret_name': '', 'plan_credit_usd': None,
             'budget_usd': None, 'stop_pct': 90, 'reset_day': 1,
-            'default_model': DEFAULT_MODEL, 'prices': {}, 'session_reserve_usd': 3.0}
+            'default_model': DEFAULT_MODEL, 'prices': {}, 'session_reserve_usd': 3.0,
+            'dispatch_window_days': 7}
 
 
 def _read_json(path: Path) -> Dict[str, Any]:
@@ -149,6 +150,8 @@ def clean_settings(raw: Dict[str, Any]) -> Dict[str, Any]:
     s['stop_pct'] = pct if pct is not None else 90
     day = _num(raw.get('reset_day'), 1, 31)
     s['reset_day'] = int(day) if day is not None else 1
+    window = _num(raw.get('dispatch_window_days'), 0, 31)
+    s['dispatch_window_days'] = int(window) if window is not None and window == int(window) else 7
     if isinstance(raw.get('default_model'), str) and raw['default_model'].strip():
         s['default_model'] = raw['default_model'].strip()
     s['prices'] = _clean_prices(raw.get('prices'))
@@ -163,11 +166,13 @@ def validate_settings(raw: Any) -> Tuple[Optional[Dict[str, Any]], str]:
         return None, f"mode must be one of {', '.join(MODES)}"
     for key, lo, hi in (('plan_credit_usd', 0, 100_000), ('budget_usd', 0, 100_000),
                         ('stop_pct', 1, 100), ('reset_day', 1, 31),
-                        ('session_reserve_usd', 0, 100_000)):
+                        ('session_reserve_usd', 0, 100_000), ('dispatch_window_days', 0, 31)):
         if raw.get(key) is not None and _num(raw[key], lo, hi) is None:
             return None, f'{key} must be a number between {lo} and {hi}'
     if raw.get('reset_day') is not None and float(raw['reset_day']) != int(raw['reset_day']):
         return None, 'reset_day must be a whole day of the month'
+    if raw.get('dispatch_window_days') is not None and float(raw['dispatch_window_days']) != int(raw['dispatch_window_days']):
+        return None, 'dispatch_window_days must be a whole number of days'
     if 'secret_name' in raw and not isinstance(raw['secret_name'], str):
         return None, 'secret_name must be a string'
     if raw.get('prices') and (not isinstance(raw['prices'], dict)
@@ -280,6 +285,12 @@ def cycle_bounds(now: datetime, reset_day: int) -> Tuple[date, date]:
     if today >= this:
         return this, _clamped(ny, nm, reset_day)
     return _clamped(py, pm, reset_day), this
+
+
+def cycle_days_left(now: datetime, reset_day: int) -> int:
+    """Whole days from today to the next reset: 1 on the cycle's last day."""
+    _start, end = cycle_bounds(now, reset_day)
+    return (end - now.astimezone(timezone.utc).date()).days
 
 
 # ── ledger ───────────────────────────────────────────────────────────────────
