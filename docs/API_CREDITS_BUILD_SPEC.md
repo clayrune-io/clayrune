@@ -155,7 +155,14 @@ Nov cycle at $6.41 of $200. Projected use is ~$22/month, so ~$178 expires unused
 
 ## Decisions (Dave, DECIDED WITHOUT RON)
 
-1. **Eligible = unattended.** Scheduled runs, steward, night-review, and
+1. **SUPERSEDED 2026-12-09 by Ron.** Credits are for scheduled runs
+   (schedule, steward, night-review) and background oneshots. Agent-dispatched
+   sessions (dispatch, workflow, hivemind) stay on the subscription, except in
+   the last 7 days of the cycle, when they may spend leftover credit. The
+   7-day window is Dave's pick; it should be a setting. Trigger: one dispatched Fable
+   build plus five reviews (Dec 1-2) spent about $162 of the $200 credit. The
+   original rule, kept for history:
+   **Eligible = unattended.** Scheduled runs, steward, night-review, and
    dispatched sessions started by an agent (MC-946 `notify_session`
    dispatches) bill to credits by default while `mode == "on"` and budget
    remains. Attended chats a human opened stay on the subscription. A
