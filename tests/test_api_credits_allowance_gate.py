@@ -24,8 +24,12 @@ class PastGate(Exception):
     """Raised by a stub placed just after the allowance gate."""
 
 
+# dispatch_window_days 31 keeps the dispatch window open all cycle, so these
+# tests exercise the allowance gate; the window itself is pinned in
+# test_api_credits_dispatch_window.py.
 SETTINGS = {'budget_usd': 100.0, 'stop_pct': 90, 'session_reserve_usd': 1.0,
-            'default_model': 'claude-sonnet-4-5', 'mode': 'on'}
+            'default_model': 'claude-sonnet-4-5', 'mode': 'on',
+            'reset_day': 1, 'dispatch_window_days': 31}
 
 
 @pytest.fixture(autouse=True)

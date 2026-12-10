@@ -142,8 +142,10 @@
 
       ${numField('apc-reserve', '6. Session reserve ($)', 'Minimum headroom before starting an agent session. Default: $3. This is a start gate, not a per-session cap.', draft.session_reserve_usd ?? 3, 'min="0" step="0.01"')}
 
+      ${numField('apc-window', '7. Agent-session window (days)', 'Agent-dispatched sessions stay on your plan until this many days remain in the cycle, then may spend leftover credit. Scheduled runs always use credits. 0 = dispatched sessions never use credits. Default: 7.', draft.dispatch_window_days ?? 7, 'min="0" max="31" step="1"')}
+
       <div class="settings-row" style="align-items:flex-start"><div>
-          <div class="settings-label">7. Mode</div>
+          <div class="settings-label">8. Mode</div>
           <div class="settings-hint">Start with Measure first to see what a cycle would cost before moving anything.</div>
         </div>
         <div style="display:flex;flex-direction:column;max-width:330px">
@@ -184,6 +186,7 @@
     if (id === 'apc-credit') draft.plan_credit_usd = num(value);
     else if (id === 'apc-budget') draft.budget_usd = num(value);
     else if (id === 'apc-reserve') draft.session_reserve_usd = num(value);
+    else if (id === 'apc-window') draft.dispatch_window_days = num(value);
     else if (id === 'apc-stop') draft.stop_pct = num(value);
     else if (id === 'apc-reset') draft.reset_day = num(value);
     else if (id === 'apc-mode') draft.mode = value;
@@ -193,7 +196,7 @@
 
   function settingsBody() {
     const b = {};
-    for (const k of ['mode', 'secret_name', 'plan_credit_usd', 'budget_usd', 'stop_pct', 'reset_day', 'session_reserve_usd']) b[k] = draft[k];
+    for (const k of ['mode', 'secret_name', 'plan_credit_usd', 'budget_usd', 'stop_pct', 'reset_day', 'session_reserve_usd', 'dispatch_window_days']) b[k] = draft[k];
     return b;
   }
 
@@ -202,7 +205,8 @@
   function widens() {
     const s = status.settings;
     return draft.mode === 'on' && (['mode', 'secret_name', 'budget_usd', 'stop_pct', 'reset_day'].some((k) => draft[k] !== s[k])
-      || (draft.session_reserve_usd ?? 3) < (s.session_reserve_usd ?? 3));
+      || (draft.session_reserve_usd ?? 3) < (s.session_reserve_usd ?? 3)
+      || (draft.dispatch_window_days ?? 7) > (s.dispatch_window_days ?? 7));
   }
 
   async function putSettings(body) {

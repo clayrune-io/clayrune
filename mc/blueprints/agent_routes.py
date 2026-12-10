@@ -6243,6 +6243,7 @@ def _read_agent_stream(proc, session):
     # transcript at init). This reader IS the process. See accumulate_result_cost.
     # MC-1150 P4: an adopted process hands back the counters its checkpoint held.
     proc_cost, proc_turns = _agent_shim_adopt.reader_counters(session, proc)
+    _credits_session.bind_spawn(session, proc_cost)
     try:
         for raw_line in proc.stdout:
             obs.heartbeat('stream-reader:a')  # Phase 2 loop observability (1.12)
@@ -6290,6 +6291,7 @@ def _read_agent_stream(proc, session):
                     _note_activity_state(session, msg)
                     continue
                 if msg_type == 'assistant' and isinstance(msg.get('message'), dict):
+                    _credits_session.note_assistant(session, proc_cost, msg)  # spend a kill would lose
                     _turn_clock.note_reply(session)   # elapsed-since-last-reply clock (mc/turn_clock.py)
                     _note_call_context_tokens(session, msg['message'], msg.get('parent_tool_use_id'),
                                               event=msg, cwd=floor_probe.cwd)
@@ -6489,6 +6491,7 @@ def _read_agent_stream(proc, session):
     finally:
         rc = proc.wait()
         _unregister_process(proc.pid)
+        _credits_session.settle_unfinished(session, proc_cost)  # a turn killed before its result
         _credits_replayed = _credits_session.replay_after_exit(session, proc, sys.modules[__name__])
         # Acquire per-project lock to prevent race with agent_stop setting 'stopped'
         recovery_owner = None
@@ -6565,6 +6568,7 @@ def _read_agent_stream_b(proc, session):
     # Turns THIS process produced (num_turns itself is per turn; see
     # accumulate_result_turns). The failed-resume guard reads it.
     proc_cost, proc_turns = _agent_shim_adopt.reader_counters(session, proc)
+    _credits_session.bind_spawn(session, proc_cost)
     pending_delivery = session.get('_terminal_delivery_gate')
     delivery_gate = (pending_delivery[1] if pending_delivery is not None
                      and pending_delivery[0] is my_proc else None)
@@ -6626,6 +6630,7 @@ def _read_agent_stream_b(proc, session):
             session.get('project_id', ''), session.get('session_id', ''), msg)
 
     def finish(rc):
+        _credits_session.settle_unfinished(session, proc_cost)  # a turn killed before its result
         _credits_replayed = _credits_session.replay_after_exit(session, proc, sys.modules[__name__])
         # Acquire per-project lock to prevent race with agent_stop setting 'stopped'
         recovery_owner = None
@@ -6722,6 +6727,7 @@ def _read_agent_stream_b(proc, session):
                     _note_activity_state(session, msg)
                     continue
                 if msg_type == 'assistant' and isinstance(msg.get('message'), dict):
+                    _credits_session.note_assistant(session, proc_cost, msg)  # spend a kill would lose
                     _turn_clock.note_reply(session)   # elapsed-since-last-reply clock (mc/turn_clock.py)
                     if not msg.get('parent_tool_use_id'):
                         _note_self_started_turn(session)

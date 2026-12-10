@@ -40,7 +40,8 @@ def _unattended_refusal():
 
 def _gated_change(old: dict, new: dict) -> bool:
     return (any(old[f] != new[f] for f in _SPEND_FIELDS)
-            or new['session_reserve_usd'] < old['session_reserve_usd'])
+            or new['session_reserve_usd'] < old['session_reserve_usd']
+            or new['dispatch_window_days'] > old['dispatch_window_days'])
 
 
 def _widens_spend(old: dict, new: dict) -> bool:

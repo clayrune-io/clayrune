@@ -15,26 +15,54 @@ from mc import api_credits_transport as transport
 from mc.core import _log
 
 FIELDS = ('billing', 'billing_reason', 'billing_preference', 'billing_oauth')
-UNATTENDED = frozenset({'schedule', 'steward', 'night_review', 'night-review',
-                       'dispatch', 'workflow', 'hivemind_orchestrator', 'hivemind_worker'})
+# Ron, 2026-12-09: the credit is for scheduled runs and background oneshots. A
+# session an agent dispatched stays on the subscription until the last
+# `dispatch_window_days` of the credit cycle, when it may spend what is left.
+SCHEDULED = frozenset({'schedule', 'steward', 'night_review', 'night-review'})
+DISPATCHED = frozenset({'dispatch', 'workflow', 'hivemind_orchestrator', 'hivemind_worker'})
 
 
 def snapshot(session: dict) -> dict:
     return {k: session[k] for k in FIELDS if k in session}
 
 
+def dispatch_window_open(settings: dict) -> bool:
+    """True when the cycle has `dispatch_window_days` or fewer days left."""
+    window = settings.get('dispatch_window_days', 7)
+    if not window:
+        return False
+    return budget.cycle_days_left(budget._now(), settings['reset_day']) <= window
+
+
+def _kind(provider: Any, trigger_type: Any, spawned_by: Any, notify_session: Any) -> str:
+    """'scheduled', 'dispatch', or '' (attended, non-Claude, or unclassified)."""
+    if (provider or 'claude') != 'claude' or trigger_type == 'manual':
+        return ''
+    if trigger_type in SCHEDULED:
+        return 'scheduled'
+    if trigger_type in DISPATCHED or spawned_by or notify_session:
+        return 'dispatch'
+    return ''
+
+
 def _eligible_parts(provider: Any, trigger_type: Any, spawned_by: Any,
-                    notify_session: Any) -> bool:
-    """The one eligibility rule: eligible() and would_bill_credits() share it."""
-    return ((provider or 'claude') == 'claude'
-            and trigger_type != 'manual'
-            and (trigger_type in UNATTENDED
-                 or bool(spawned_by or notify_session)))
+                    notify_session: Any, settings: dict | None = None,
+                    billing: str = '') -> bool:
+    """The one eligibility rule: eligible() and would_bill_credits() share it.
+
+    A session already on credits keeps its choice (decision 3, sticky), so the
+    window is only asked of one that has not started on credits yet.
+    """
+    kind = _kind(provider, trigger_type, spawned_by, notify_session)
+    if kind == 'dispatch' and billing != 'credits':
+        return dispatch_window_open(settings if settings is not None else budget.load_settings())
+    return bool(kind)
 
 
-def eligible(session: dict) -> bool:
+def eligible(session: dict, settings: dict | None = None) -> bool:
     return _eligible_parts(session.get('provider'), session.get('trigger_type'),
-                           session.get('_spawned_by'), session.get('_notify_session'))
+                           session.get('_spawned_by'), session.get('_notify_session'),
+                           settings, session.get('billing') or '')
 
 
 def would_bill_credits(trigger_type: Any, spawned_by: Any, notify_session: Any,
@@ -51,11 +79,11 @@ def would_bill_credits(trigger_type: Any, spawned_by: Any, notify_session: Any,
     refusal stands), never a guess.
     """
     try:
-        if not _eligible_parts('claude', trigger_type, spawned_by, notify_session):
+        settings = budget.load_settings()
+        if not _eligible_parts('claude', trigger_type, spawned_by, notify_session, settings, billing):
             return False
         if billing == 'subscription' or (billing_preference or 'auto') != 'auto':
             return False
-        settings = budget.load_settings()
         ok, _reason = budget.can_spend(offload.resolve_model(model or '', settings), settings)
         if not ok:
             return False
@@ -88,7 +116,42 @@ def _oauth_env(env: dict[str, str]) -> dict[str, str]:
             if k.upper() not in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')}
 
 
+_SPAWN = '_api_credits_spawn_billing'    # on the session: what the last spawn's env carried
+_PROC = '_api_credits_billing'           # on proc_cost: what THIS process was spawned with
+
+
 def env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
+    """Choose the child env, and record what it carries for the reader to bind.
+
+    The marker is truth by construction: 'credits' only when the key is in the
+    env this very call returns.
+    """
+    child = _env_for_session(session, env)
+    session[_SPAWN] = 'credits' if (session.get('billing') == 'credits'
+                                     and child.get('ANTHROPIC_API_KEY')) else 'subscription'
+    return child
+
+
+def bind_spawn(session: dict, proc_cost: dict) -> None:
+    """Pin this reader's process to the billing its spawn env carried.
+
+    Called once by each reader right after it takes its counters. A later
+    respawn changes the session's field, never the env a running child already
+    holds, so booking reads this, not session['billing']. An adopted process
+    keeps the value its checkpointed counters already hold.
+    """
+    marker = session.pop(_SPAWN, None)
+    if isinstance(proc_cost, dict) and _PROC not in proc_cost and marker in ('credits', 'subscription'):
+        proc_cost[_PROC] = marker
+
+
+def _bills_credits(session: dict, proc_cost: dict) -> bool:
+    """Does the process producing this event bill the API key?"""
+    spawned = proc_cost.get(_PROC) if isinstance(proc_cost, dict) else None
+    return (spawned or session.get('billing')) == 'credits'
+
+
+def _env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
     """A named exception AFTER provider scoping; never mutate the input env.
 
     Subscription remains sticky even if a later spawn could afford credits.
@@ -102,8 +165,10 @@ def env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
         settings = budget.load_settings()
         if session.get('billing') == 'subscription':
             return child
-        if not eligible(session):
-            _subscription(session, 'attended_or_non_claude')
+        if not eligible(session, settings):
+            _subscription(session, 'dispatch_outside_window' if _kind(
+                session.get('provider'), session.get('trigger_type'), session.get('_spawned_by'),
+                session.get('_notify_session')) == 'dispatch' else 'attended_or_non_claude')
             return child
         if session.get('billing_preference', 'auto') != 'auto':
             _subscription(session, 'schedule_subscription')
@@ -182,6 +247,79 @@ def _number(value: Any) -> float | None:
     return float(value) if math.isfinite(value) and value >= 0 else None
 
 
+# Usage of the turn a process is still working on, keyed by API message id. A
+# `result` is the only event that books spend, so a process killed mid-turn
+# (context rollover, follow-up respawn, AskUserQuestion's proc.kill()) never
+# books that turn. Measured 2026-12-01/02 on one Tobin session: 12 CLI
+# processes, 12 turns ended on a tool_result with no `result`, $59.58 of
+# $125.75 never reached the ledger while the API billed it.
+_INFLIGHT = '_api_credits_inflight'
+
+
+def _caller(session: dict) -> str:
+    caller = session.get('trigger_id') if session.get('trigger_type') == 'schedule' else 'dispatch'
+    return f"session:{session.get('project_id', '')}:{caller or 'dispatch'}"
+
+
+def note_assistant(session: dict, proc_cost: dict, msg: dict) -> None:
+    """Remember one assistant message's API usage until the turn's result books it.
+
+    Called by both readers for every `assistant` event of a process billed to
+    credits. Last write per message id wins (a streamed message repeats its id
+    as its usage firms up). Never raises: accounting must not break a reader.
+    """
+    try:
+        if not isinstance(proc_cost, dict) or not _bills_credits(session, proc_cost):
+            return
+        message = msg.get('message') if isinstance(msg, dict) else None
+        if not isinstance(message, dict) or not message.get('id'):
+            return
+        model = str(message.get('model') or '')
+        if not model or model.startswith('<') or not isinstance(message.get('usage'), dict):
+            return  # the CLI's synthetic notices carry no real API call
+        proc_cost.setdefault(_INFLIGHT, {})[str(message['id'])] = {
+            'model': model, 'usage': transport._usage(message['usage'])}
+    except Exception as exc:
+        _log(f'[api-credits-session] in-flight note failed: {type(exc).__name__}', flush=True)
+
+
+def settle_unfinished(session: dict, proc_cost: dict) -> float:
+    """Book the turn a process ended without a `result` for; return USD booked.
+
+    Called once when a reader finishes, in order with its result events. What
+    is left in the in-flight map is spend the CLI never reported: each message
+    is priced from its own API usage at the PRICE_TABLE rate (a table-priced
+    entry matched the CLI's own total_cost_usd to the cent on 27 of 27 booked
+    Fable turns). Unpriced models are logged and skipped, never guessed. Never
+    raises. The map is emptied first, so a second call books nothing.
+    """
+    try:
+        rows = proc_cost.pop(_INFLIGHT, None) if isinstance(proc_cost, dict) else None
+        if not rows:
+            return 0.0
+        by_model: dict[str, dict] = {}
+        for row in rows.values():
+            model, usage = row['model'], row['usage']
+            cost = budget.cost_usd(model, usage)
+            if cost is None:
+                _log(f'[api-credits-session] unfinished turn on unpriced model {model}; not booked', flush=True)
+                continue
+            agg = by_model.setdefault(model, {'cost': 0.0, 'usage': dict.fromkeys(usage, 0)})
+            agg['cost'] += cost
+            for k, v in usage.items():
+                agg['usage'][k] += v
+        from mc import api_credits_pending as pending
+        booked = 0.0
+        for model, agg in by_model.items():
+            pending.record(caller=_caller(session), model=model, usage=agg['usage'],
+                           cost=agg['cost'], estimated=False)
+            booked += agg['cost']
+        return booked
+    except Exception as exc:
+        _log(f'[api-credits-session] unfinished-turn accounting failed: {type(exc).__name__}', flush=True)
+        return 0.0
+
+
 def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
     """Accumulate normal telemetry, record the billed delta, request one replay.
 
@@ -198,7 +336,7 @@ def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
         previous = saved if carries and saved is not None else 0.0
     delta = (total - previous if total >= previous else total) if total is not None else None
     runtime.accumulate_result_cost(session, msg, proc_cost)
-    if session.get('billing') != 'credits':
+    if not _bills_credits(session, proc_cost):
         return False
     try:
         if delta is not None:
@@ -207,17 +345,18 @@ def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
             reported = ','.join(sorted(models)) if isinstance(models, dict) else ''
             model = str(msg.get('model') or reported or session.get('observed_model')
                         or session.get('model') or session.get('agent_model') or '')
-            caller = session.get('trigger_id') if session.get('trigger_type') == 'schedule' else 'dispatch'
             from mc import api_credits_pending as pending
-            pending.record(caller=f"session:{session.get('project_id', '')}:{caller or 'dispatch'}",
+            pending.record(caller=_caller(session),
                           model=model, usage=usage, cost=delta, estimated=False)
             # The delta now belongs to the independent retry journal, even if
             # its ledger write failed. Never advance past an unretained delta.
             proc_cost['_api_credits_total'] = total
+            # The result carries this turn's usage, so its in-flight copy is booked.
+            proc_cost.pop(_INFLIGHT, None)
     except Exception as exc:
         _log(f'[api-credits-session] result accounting failed: {type(exc).__name__}', flush=True)
     try:
-        if not msg.get('is_error'):
+        if session.get('billing') != 'credits' or not msg.get('is_error'):
             return False
         # Only error envelopes count. An agent discussing billing in successful
         # output must never stop credits. Store canonical text, never raw errors.
