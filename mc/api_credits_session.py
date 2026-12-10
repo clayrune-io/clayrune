@@ -116,7 +116,42 @@ def _oauth_env(env: dict[str, str]) -> dict[str, str]:
             if k.upper() not in ('ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN')}
 
 
+_SPAWN = '_api_credits_spawn_billing'    # on the session: what the last spawn's env carried
+_PROC = '_api_credits_billing'           # on proc_cost: what THIS process was spawned with
+
+
 def env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
+    """Choose the child env, and record what it carries for the reader to bind.
+
+    The marker is truth by construction: 'credits' only when the key is in the
+    env this very call returns.
+    """
+    child = _env_for_session(session, env)
+    session[_SPAWN] = 'credits' if (session.get('billing') == 'credits'
+                                     and child.get('ANTHROPIC_API_KEY')) else 'subscription'
+    return child
+
+
+def bind_spawn(session: dict, proc_cost: dict) -> None:
+    """Pin this reader's process to the billing its spawn env carried.
+
+    Called once by each reader right after it takes its counters. A later
+    respawn changes the session's field, never the env a running child already
+    holds, so booking reads this, not session['billing']. An adopted process
+    keeps the value its checkpointed counters already hold.
+    """
+    marker = session.pop(_SPAWN, None)
+    if isinstance(proc_cost, dict) and _PROC not in proc_cost and marker in ('credits', 'subscription'):
+        proc_cost[_PROC] = marker
+
+
+def _bills_credits(session: dict, proc_cost: dict) -> bool:
+    """Does the process producing this event bill the API key?"""
+    spawned = proc_cost.get(_PROC) if isinstance(proc_cost, dict) else None
+    return (spawned or session.get('billing')) == 'credits'
+
+
+def _env_for_session(session: dict, env: dict[str, str]) -> dict[str, str]:
     """A named exception AFTER provider scoping; never mutate the input env.
 
     Subscription remains sticky even if a later spawn could afford credits.
@@ -234,7 +269,7 @@ def note_assistant(session: dict, proc_cost: dict, msg: dict) -> None:
     as its usage firms up). Never raises: accounting must not break a reader.
     """
     try:
-        if session.get('billing') != 'credits' or not isinstance(proc_cost, dict):
+        if not isinstance(proc_cost, dict) or not _bills_credits(session, proc_cost):
             return
         message = msg.get('message') if isinstance(msg, dict) else None
         if not isinstance(message, dict) or not message.get('id'):
@@ -301,7 +336,7 @@ def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
         previous = saved if carries and saved is not None else 0.0
     delta = (total - previous if total >= previous else total) if total is not None else None
     runtime.accumulate_result_cost(session, msg, proc_cost)
-    if session.get('billing') != 'credits':
+    if not _bills_credits(session, proc_cost):
         return False
     try:
         if delta is not None:
@@ -321,7 +356,7 @@ def record_result(session: dict, msg: dict, proc_cost: dict) -> bool:
     except Exception as exc:
         _log(f'[api-credits-session] result accounting failed: {type(exc).__name__}', flush=True)
     try:
-        if not msg.get('is_error'):
+        if session.get('billing') != 'credits' or not msg.get('is_error'):
             return False
         # Only error envelopes count. An agent discussing billing in successful
         # output must never stop credits. Store canonical text, never raw errors.

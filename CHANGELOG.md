@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-09] - API-credits booking follows the key the running session was started with
+
+- When the spend stop (or a vault problem) moved a session back to your plan mid-turn, the running session still held the API key and the API still billed it, but the ledger skipped that turn. It now books by what the running process was started with.
+
 ## [2026-12-09] - API credits: agent-dispatched sessions wait for the end of the cycle
 
 - Scheduled runs, steward and night-review keep using your API credits. A session an agent dispatched (dispatch, workflow, hivemind) now stays on your plan until the last 7 days of the credit cycle, then may spend what is left.

@@ -6243,6 +6243,7 @@ def _read_agent_stream(proc, session):
     # transcript at init). This reader IS the process. See accumulate_result_cost.
     # MC-1150 P4: an adopted process hands back the counters its checkpoint held.
     proc_cost, proc_turns = _agent_shim_adopt.reader_counters(session, proc)
+    _credits_session.bind_spawn(session, proc_cost)
     try:
         for raw_line in proc.stdout:
             obs.heartbeat('stream-reader:a')  # Phase 2 loop observability (1.12)
@@ -6567,6 +6568,7 @@ def _read_agent_stream_b(proc, session):
     # Turns THIS process produced (num_turns itself is per turn; see
     # accumulate_result_turns). The failed-resume guard reads it.
     proc_cost, proc_turns = _agent_shim_adopt.reader_counters(session, proc)
+    _credits_session.bind_spawn(session, proc_cost)
     pending_delivery = session.get('_terminal_delivery_gate')
     delivery_gate = (pending_delivery[1] if pending_delivery is not None
                      and pending_delivery[0] is my_proc else None)
