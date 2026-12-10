@@ -1,5 +1,7 @@
 // Window chrome and layout for the thread owned by the persistent agent bar.
 import { appendTurn as appendFill } from './desk-v1-post-fill.js';
+import { renderAgentText } from './desk-v1-agent-window-markdown.js';
+import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
 
 (function () {
   const key = 'desk-window:agent-chat';
@@ -36,6 +38,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         <header class="desk-v1-agent-window-header" data-modal-drag-handle>
           <span data-chat-face aria-hidden="true"></span><strong id="desk-agent-window-name" data-chat-name>Desk agent</strong>
           <button type="button" data-chat-change aria-label="Change Desk agent" aria-haspopup="listbox" aria-expanded="false">Change</button>
+          <button type="button" data-chat-expand aria-pressed="false"></button>
           <div class="desk-v1-agent-window-zoom">
             <button type="button" data-chat-smaller aria-label="Zoom out">A−</button>
             <span data-chat-zoom></span>
@@ -52,6 +55,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         </form>
       </div>`;
     const content = win.firstElementChild;
+    const sheet = mountSheet(win, () => layout());
     const history = content.querySelector('[role="region"]');
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
@@ -125,17 +129,21 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
       const edge = bar.getBoundingClientRect();
       if (!edge.height) return;
       const phone = innerWidth <= 960;
+      const edited = active === desk && body.querySelector('[data-agent-text-active]');
+      // The full-height sheet gives way while the agent is writing into a post, so that field stays in view.
+      const full = phone && sheet.expanded() && !edited;
       const w = phone ? innerWidth : clamp(geometry.width || 420, 240, innerWidth);
-      const h = Math.min(edge.top, (phone ? mobileHeight : geometry.height) || innerHeight * (phone ? .55 : .58));
+      const h = full ? Math.max(0, edge.top - SHEET_GAP)
+        : Math.min(edge.top, (phone ? mobileHeight : geometry.height) || innerHeight * (phone ? .55 : .58));
       const startLeft = phone ? 0 : clamp(geometry.left ?? edge.right - w, 0, innerWidth - w);
       const startTop = phone ? edge.top - h : clamp(geometry.top ?? edge.top - h, 0, edge.top - h);
       const followLatest = history.scrollHeight - history.scrollTop - history.clientHeight < 2;
-      let { left, top, height } = avoid(startLeft, startTop, w, h, edge.top, actionRects(active, edge.top), phone);
+      let { left, top, height } = full ? { left: startLeft, top: startTop, height: h }
+        : avoid(startLeft, startTop, w, h, edge.top, actionRects(active, edge.top), phone);
       // Give a footer that reaches the bar enough scroll room for a usable chat.
       const minHeight = Math.min(120, h);
-      const edited = active === desk && body.querySelector('[data-agent-text-active]');
-      if (!edited && active === desk && height < minHeight) reservedFor = body.firstElementChild;
-      const reserve = edited ? Math.min(h, phone ? 140 : 180)
+      if (!edited && !full && active === desk && height < minHeight) reservedFor = body.firstElementChild;
+      const reserve = full ? 0 : edited ? Math.min(h, phone ? 140 : 180)
         : active === desk && reservedFor === body.firstElementChild ? minHeight : 0;
       if (reserve) {
         height = reserve;
@@ -303,6 +311,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         const speaker = document.createElement('strong');
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
         if (!window.DeskV1AgentDispatch.appendTurn(message, turn)) window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
+        renderAgentText(message, turn);
         appendFill(message, state, turn);
         window.DeskV1AgentPlaces.appendTurn(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
@@ -325,6 +334,8 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
         if (opened) return;
         savedFocus = bar.querySelector('[data-bar-identity]');
         opened = true;
+        // Tapping the bar's preview line means "let me read it": open as the full sheet on a phone.
+        sheet.set(innerWidth <= 960 && !!from?.matches?.('[data-bar-latest]'));
         win.setAttribute('popover', 'manual');
         place();
       },

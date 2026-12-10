@@ -1,0 +1,31 @@
+/* Desk chat window on a phone or fold (960px and below): an Expand / Collapse button
+   (desk-v1-agent-window-sheet.js), and the bottom bar steps aside while the window
+   is open so two agent rows do not stack. Desktop is untouched. */
+.desk-v1-agent-window [data-chat-expand] { display: none; }
+@media (max-width: 960px) {
+  .desk-v1-agent-window [data-chat-expand] {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: .3em;
+    min-height: 36px;
+    padding-inline: .6em;
+    font-weight: 600;
+    border-color: var(--desk-agent-colour);
+  }
+  .desk-v1-agent-window [data-chat-expand][aria-pressed="true"] {
+    background: color-mix(in srgb, var(--desk-agent-colour) 22%, var(--surface2));
+  }
+  /* The phone rule that caps every .modal-window at 100dvh - 52px would clip the wrapper under the sheet. */
+  .modal-window.desk-v1-agent-window[data-desk-chat-sheet="true"] { max-height: none; }
+  /* The drag grip would only fight the sheet's fixed height. */
+  .desk-v1-agent-window[data-desk-chat-sheet="true"] .mc-resize-n { display: none; }
+  /* The window has its own agent name, Change button and message field. The bar keeps
+     a thin strip so the window still has an edge to sit on (and the safe area below). */
+  .desk-v1-agent-bar.is-chat-raised .desk-v1-agent-bar-row { display: none; }
+}
+@media (max-width: 480px) {
+  /* Room for the labelled Expand button; the zoom buttons keep working without the percentage. */
+  .desk-v1-agent-window [data-chat-zoom] { display: none; }
+  .desk-v1-agent-window [data-chat-expand] { padding-inline: .5em; }
+}

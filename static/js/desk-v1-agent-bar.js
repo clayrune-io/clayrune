@@ -148,6 +148,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       // One field at a time: the open chat window has its own.
       const raised = chat.isOpen();
       form.hidden = !usable || raised;
+      bar.classList.toggle('is-chat-raised', raised);
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
       input.readOnly = !!(state?.sending || picking);
       el('send').disabled = !state?.loaded || !!(state.sending || picking) || !input.value.trim();
