@@ -14899,6 +14899,9 @@ def agent_followup(project_id):
     # first time. Absent that, every turn here advances turn state without
     # touching the latch. See `_rearm_notify_for_new_turn` / MC-970 journal.
 
+    # An inbox wake (child report / finished job) is a machine turn, not Ron typing.
+    _machine_wake = _delegation_wake_rearm.ENVIRON_KEY in request.environ
+
     _turn_launch = None
 
     def _start_new_turn(sess):
@@ -15096,7 +15099,7 @@ def agent_followup(project_id):
         if session_provider != 'claude':
             user_label = state.CONFIG.get('user_name') or 'User'
             if not existing.pop('_send_already_logged', False):
-                existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message))
+                existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message, machine=_machine_wake))
             _start_new_turn(existing)
             existing['status'] = 'running'
             existing['last_status_change_time'] = _time.time()
@@ -15265,7 +15268,7 @@ def agent_followup(project_id):
 
                 user_label = state.CONFIG.get('user_name') or 'User'
                 if not existing.pop('_send_already_logged', False):
-                    existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message))
+                    existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message, machine=_machine_wake))
                 # The caller's text: `message` may now carry a handoff prefix.
                 _midturn.note_user_message(existing, data['message'])
                 _start_new_turn(existing)
@@ -15347,7 +15350,7 @@ def agent_followup(project_id):
                 _midturn.note_user_message(existing, message, mid_turn=_noted_mid_turn)
                 user_label = state.CONFIG.get('user_name') or 'User'
                 if not existing.pop('_send_already_logged', False):
-                    existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message))
+                    existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message, machine=_machine_wake))
                 _start_new_turn(existing)
                 existing['status'] = 'running'
                 existing['last_status_change_time'] = _time.time()
@@ -15491,7 +15494,7 @@ def agent_followup(project_id):
             existing.pop('_dispatching_followup', None)
             user_label = state.CONFIG.get('user_name') or 'User'
             if not existing.pop('_send_already_logged', False):
-                existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message))
+                existing['log_lines'].append(_triggered_turns.user_turn_line(user_label, message, machine=_machine_wake))
             claude_sid = existing.get('claude_session_id')
 
     # Mode B per-turn model routing (process alive, auto_model_enabled=True)

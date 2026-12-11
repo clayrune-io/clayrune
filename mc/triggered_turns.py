@@ -20,9 +20,18 @@ class UserTurnLine(str):
     """A rendered user prompt that keeps its role in the live chat buffer."""
 
 
-def user_turn_line(label: str, text: str, *, framed: bool = True) -> UserTurnLine:
+class MachineTurnLine(UserTurnLine):
+    """A user-role turn MC delivered, not one a person typed (a child's report,
+    a finished job). Still a `UserTurnLine`, so every consumer of the role is
+    unchanged; the subclass lives only in memory, so a restored buffer reads
+    these as ordinary user turns."""
+
+
+def user_turn_line(label: str, text: str, *, framed: bool = True,
+                   machine: bool = False) -> UserTurnLine:
     rendered = f'> {label}: {text}'
-    return UserTurnLine(f'\n{rendered}\n' if framed else rendered)
+    cls = MachineTurnLine if machine else UserTurnLine
+    return cls(f'\n{rendered}\n' if framed else rendered)
 
 
 def seed_label(user_label: str, trigger_type: str) -> str:
