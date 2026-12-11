@@ -66,6 +66,7 @@ from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
 from mc import lead_checkin_settings
+from mc import project_main_agent_default
 from mc.project_publish_gate import require_human_publish
 from mc.core import _atomic_write_text, _log, file_type, now_iso, path_is_within, record_backlog_status_change, time_ago
 from mc.state import (
@@ -921,6 +922,10 @@ def update_project(project_id):
         return jsonify({'ok': True, 'id': project_id}) if result is True else result
 
     existing = {'id': project_id}
+    # A create body with no `default_character` gets Claydo (if installed) as
+    # its main agent; set on the record, not `data`, so the lost-race branch
+    # below can never overwrite an existing project's choice.
+    project_main_agent_default.seed(existing, data)
     result = _apply(existing)
     if isinstance(result, Unchanged):
         return result.result
