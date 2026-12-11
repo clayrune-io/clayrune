@@ -1,3 +1,5 @@
+import { mainAgentFieldMarkup, loadMainAgentOptions, mainAgentChoice } from './project-form-main-agent.js';
+
 // ── Project Path Editor ──────────────────────────────────────────────────────
 
 async function saveProjectName(projectId, inputEl) {
@@ -531,16 +533,16 @@ function openNewProjectForm() {
     <div class="new-project-form">
       <div class="hint" style="margin:0 0 14px">Already use Claude Code? <a href="#" style="color:var(--accent)" onclick="event.preventDefault();closeModalById('__new_project');openClaudeImport()">Bring in your existing projects</a></div>
       <div class="form-group">
-        <label>Name</label>
+        <label>1. Name</label>
         <input type="text" id="new-proj-name" placeholder="My Project" oninput="autoSlug()">
       </div>
       <div class="form-group">
-        <label>ID (slug)</label>
+        <label>2. ID (slug)</label>
         <input type="text" id="new-proj-id" placeholder="my_project">
         <div class="hint">Lowercase, underscores. Auto-generated from name.</div>
       </div>
       <div class="form-group">
-        <label>Domain</label>
+        <label>3. Domain</label>
         <div class="new-proj-domain-wrap">
           <div class="new-proj-domain-trigger" onclick="toggleNewProjDomain(event)">
             ${(() => { const cfg = getDomainConfig(newProjDomain); return `<span class="modal-menu-sub-dot" style="background:${cfg.color}"></span> <span id="new-proj-domain-label">${esc(cfg.label||newProjDomain)}</span>`; })()}
@@ -570,12 +572,13 @@ function openNewProjectForm() {
           </div>
         </div>
       </div>
+      ${mainAgentFieldMarkup(4)}
       <div class="form-group">
-        <label>Project Path (optional)</label>
+        <label>5. Project Path (optional)</label>
         <div style="display:flex;gap:6px;align-items:center">
           <input type="text" id="new-proj-path" placeholder="Leave blank to auto-create a folder" style="flex:1"
                  onkeydown="if(event.key==='Enter'){event.preventDefault();browseTo(this.value)}">
-          <button class="btn-add" style="padding:6px 14px;font-size:12px;white-space:nowrap"
+          <button class="btn-browse" style="padding:6px 14px;font-size:12px;white-space:nowrap"
                   onclick="toggleFolderBrowser()" id="browse-toggle-btn">Browse</button>
         </div>
         <div class="hint">If blank, a dedicated folder will be created under your auto-workspace base. Each project needs its own folder.</div>
@@ -586,10 +589,10 @@ function openNewProjectForm() {
             <input type="text" id="new-proj-folder" placeholder="New folder name"
                    style="flex:1;background:var(--bg);border:1px solid var(--border);color:var(--text);font-family:'Inter',sans-serif;font-size:12px;padding:6px 10px;border-radius:5px;outline:none"
                    onkeydown="if(event.key==='Enter'){event.preventDefault();createFolderInBrowser()}">
-            <button class="btn-add" style="padding:6px 14px;font-size:12px;white-space:nowrap"
+            <button class="btn-browse" style="padding:6px 14px;font-size:12px;white-space:nowrap"
                     onclick="createFolderInBrowser()">New Folder</button>
           </div>
-          <button class="btn-add" style="margin-top:6px;padding:6px 14px;font-size:12px;width:100%"
+          <button class="btn-browse" style="margin-top:6px;padding:6px 14px;font-size:12px;width:100%"
                   onclick="selectBrowsedFolder()">&#10003; Use This Directory</button>
         </div>
         <div class="hint">Browse to select a directory, or type/paste a path directly.</div>
@@ -610,6 +613,7 @@ function openNewProjectForm() {
   folderBrowserOpen = false;
   folderBrowserPath = '';
   setTimeout(() => document.getElementById('new-proj-name')?.focus(), 100);
+  loadMainAgentOptions();
 }
 
 function autoSlug() {
@@ -826,11 +830,14 @@ async function createProject() {
   const path = document.getElementById('new-proj-path').value.trim();
   if (!id || !name) { alert('Name and ID are required'); return; }
   if (allProjects.find(p => p.id === id)) { alert('A project with this ID already exists'); return; }
+  const body = { name, domain, status: 'active', project_path: path };
+  const mainAgent = mainAgentChoice();
+  if (mainAgent !== undefined) body.default_character = mainAgent;
   try {
     const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(id)}`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ name, domain, status: 'active', project_path: path })
+      body: JSON.stringify(body)
     });
     const data = await res.json();
     if (!res.ok || !data.ok) { alert(data.error || 'Failed to create project'); return; }

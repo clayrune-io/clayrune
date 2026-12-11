@@ -1,5 +1,6 @@
 // ── Multi-modal window manager ──────────────────────────────────────────────
 import { bindCheckinSettings, checkinChanges, checkinSettingsMarkup } from './lead-checkin-settings.js';
+import { characterPickerOptions } from './character-picker-options.js';
 
 
 // ── Persistent modal prefs (per-project size+zoom) and open-list snapshot ───
@@ -770,22 +771,7 @@ function closeProfileDialog() {
 function _pfdCharacterOptions(p) {
   if (typeof window._ensureCharacters === 'function') window._ensureCharacters(p.id);
   const list = (window.characterCacheFor && window.characterCacheFor(p.id)) || [];
-  const cur = p.default_character || '';
-  const opts = list.map(c => {
-    const val = (c.scope || 'global') + ':' + c.name;
-    const eng = (typeof window._engShortLabel === 'function') ? window._engShortLabel(c.engine) : '';
-    const who = c.agent_name
-      ? esc(c.agent_name) + ' (' + esc(c.display_name || c.name) + ')'
-      : esc(c.display_name || c.name);
-    return `<option value="${esc(val)}" ${val === cur ? 'selected' : ''}>${who}${
-      c.scope === 'global' ? ' (global)' : ''}${eng ? ' · ' + esc(eng) : ''}</option>`;
-  }).join('');
-  // A default that no longer resolves must stay visible and selected, or
-  // reopening the dialog would silently show "None" over a live stale value.
-  const known = list.some(c => ((c.scope || 'global') + ':' + c.name) === cur);
-  const missing = (cur && !known)
-    ? `<option value="${esc(cur)}" selected>${esc(cur)} (missing)</option>` : '';
-  return `<option value="" ${cur ? '' : 'selected'}>None</option>${missing}${opts}`;
+  return characterPickerOptions(list, p.default_character || '');
 }
 
 function _renderProfileDialog() {
