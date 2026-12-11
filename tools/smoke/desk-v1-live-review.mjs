@@ -217,6 +217,9 @@ const realErrors = (pageErrors) => pageErrors.filter((e) => !/aborted|net::ERR|F
 const clearToasts = (page) => page.evaluate(() => document.querySelectorAll('.toast').forEach((t) => t.remove()));
 const toastText = (page) => page.evaluate(() => [...document.querySelectorAll('.toast')].map((t) => t.innerText).join(' | '));
 const primary = (page) => page.locator('[data-act-primary]');
+// Approving moves the screen on to the next post and says what happened in a toast
+// (desk-v1-review-advance.js); the held/failed answers still use the result panel.
+const approvedToast = (page) => settle(page, () => [...document.querySelectorAll('.toast')].some((t) => /Approved: /.test(t.innerText)));
 async function until(pred, ms = 8000) {
   const t0 = Date.now();
   while (!pred()) { if (Date.now() - t0 > ms) throw new Error('timed out waiting for the request'); await new Promise((r) => setTimeout(r, 25)); }
@@ -347,19 +350,18 @@ async function approve(browser) {
 
   (await primary(page).innerText()).trim() === 'Approve' ? ok('no schedule: the button reads "Approve"') : fail('label: ' + await primary(page).innerText());
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  await approvedToast(page);
   const proofs = await page.evaluate(() => window.__proofs);
   (proofs.length === 1 && /\/versions\/v-x\/approve$/.test(proofs[0].url) && /post this version to CH-X now/.test(proofs[0].description))
     ? ok('Approve went through the passcode prompt, naming the account and that it posts now') : fail('proofs: ' + JSON.stringify(proofs));
   const ap = calls(srv, 'POST', /\/approve$/);
   (ap.length === 1 && JSON.stringify(ap[0].body) === '{"digest":"d-v-x"}')
     ? ok('exactly one POST /approve, naming what was shown and no scheduled_at (the version\'s own time is used)') : fail('approve POST: ' + JSON.stringify(ap.map((r) => r.body)));
-  const head = await page.locator('[data-review-result]').innerText();
-  (/Sent to CH-X/.test(head) && head.includes('https://x.com/i/status/123'))
-    ? ok('the result is what the server stored: "Sent to CH-X" with the permalink') : fail('result: ' + head);
+  const head = await toastText(page);
+  (/Approved: .*sent, Clayrune confirms it is live/.test(head) && await page.locator('[data-review-result]').count() === 0)
+    ? ok('the screen moved on and the toast is what the server stored: sent, confirmation to follow') : fail('result: ' + head);
 
   // A refusal is shown, not hidden, and leaves the version where it was.
-  await page.click('[data-result-continue]');
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-skip' }));
   await settle(page, () => !!document.querySelector('[data-act-primary]'));
   srv.next['POST /api/desk/pieces/p-2/versions/v-skip/approve'] = 'cannot approve: the campaign is not active (it is paused): start it first';
@@ -376,7 +378,7 @@ async function approve(browser) {
   await settle(page, () => /Approve and schedule/.test((document.querySelector('[data-act-primary]') || {}).innerText || ''));
   await page.click('[data-more-btn]');
   await page.click('[data-publish-now]');
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  await approvedToast(page);
   const pn = calls(srv, 'POST', /v-sched\/approve$/);
   (pn.length === 1 && pn[0].body.scheduled_at === null && pn[0].body.digest === 'd-v-sched')
     ? ok('Publish now POSTs {scheduled_at:null}: "now" is explicit, never inferred') : fail('publish now: ' + JSON.stringify(pn.map((r) => r.body)));
@@ -392,21 +394,21 @@ async function scheduled(browser) {
   await openReview(page, 'v-sched');
   srv.log.length = 0;
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  await approvedToast(page);
   const proofs = await page.evaluate(() => window.__proofs);
   (/at .* It posts from the scheduler/.test(proofs[0].description) || /scheduler without asking again/.test(proofs[0].description))
     ? ok('the passcode prompt says a scheduled post goes out without asking again') : fail('proof: ' + JSON.stringify(proofs));
   const ap = calls(srv, 'POST', /v-sched\/approve$/);
   JSON.stringify(ap[0].body) === '{"digest":"d-v-sched"}' ? ok('a future time is NOT sent: the server uses the one When saved') : fail('body: ' + JSON.stringify(ap[0].body));
-  const r = await page.locator('[data-review-result]').innerText();
-  (/Approved\. It goes out/.test(r) && !/HELD/.test(r)) ? ok('scheduled on an account that allows unattended use: no warning') : fail('result: ' + r);
+  const r = await toastText(page);
+  (/Approved: .*scheduled/.test(r) && !/HELD/.test(r)) ? ok('scheduled on an account that allows unattended use: no warning') : fail('result: ' + r);
 
-  await page.click('[data-result-continue]');
+  await clearToasts(page);
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-lock' }));
   await settle(page, () => !!document.querySelector('[data-act-primary]'));
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
-  const w = await page.locator('[data-review-unattended]').innerText();
+  await approvedToast(page);
+  const w = await toastText(page);
   (/x\.oauth-token/.test(w) && /HELD/.test(w))
     ? ok('an account whose vault entry forbids unattended use says the scheduled post will be HELD') : fail('unattended: ' + w);
   await ctx.close();
@@ -421,6 +423,8 @@ async function manual(browser) {
   (/Approve and create publishing task/.test(await primary(page).innerText()))
     ? ok('a manual account\'s button reads "Approve and create publishing task"') : fail('label: ' + await primary(page).innerText());
   await primary(page).click();
+  await approvedToast(page);
+  await page.click('.toast .toast-btn');   // "Open the task": the text to post is not lost by moving on
   await settle(page, () => !!document.querySelector('[data-review-task]'));
   (await page.locator('[data-task-text]').inputValue()).includes('Every run now gets a restore point.')
     ? ok('the task carries the text to paste') : fail('task text missing');
@@ -437,7 +441,10 @@ async function manual(browser) {
   await page.click('[data-result-continue]');
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-blog' }));
   await settle(page, () => !!document.querySelector('[data-act-primary]'));
+  await clearToasts(page);
   await primary(page).click();
+  await approvedToast(page);
+  await page.click('.toast .toast-btn');
   await settle(page, () => !!document.querySelector('[data-review-task]'));
   (await page.locator('[data-task-share]').count() === 0 && /has no link that carries text/.test(await page.locator('[data-review-task]').innerText()))
     ? ok('a blog gets no invented share link, and the card says to paste it') : fail('blog task');
@@ -497,7 +504,7 @@ async function shownIsApproved(browser) {
   await page.click('[data-mode-btn="edit"]');
   await page.locator('[data-edit-para="p0"]').fill('Typed and approved at once.');
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  await approvedToast(page);
   const order = srv.log.filter((r) => /v-skip(\/approve)?$/.test(r.path)).map((r) => r.method);
   const sent = calls(srv, 'POST', /v-skip\/approve$/);
   (order.join() === 'PATCH,POST' && sent[0].body.digest === 'd-v-skip|Typed and approved at once.')
@@ -505,7 +512,6 @@ async function shownIsApproved(browser) {
     : fail('edit then approve: ' + order.join() + ' ' + JSON.stringify(sent.map((r) => r.body)));
 
   // Someone else rewrites the post after it was painted.
-  await page.click('[data-result-continue]');
   await openReview(page, 'v-lock');
   const { v } = find(srv, 'p-2', 'v-lock');
   v.body = 'Rewritten behind the screen.';
@@ -519,7 +525,7 @@ async function shownIsApproved(browser) {
     ? ok('a rewrite behind the screen approves nothing, says so, and shows the new text')
     : fail('rewrite: ' + await toastText(page) + ' ' + v.state);
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-review-result]'));
+  await approvedToast(page);
   calls(srv, 'POST', /v-lock\/approve$/)[1].body.digest === 'd-rewritten'
     ? ok('the second Approve names the text now on screen') : fail('second approve digest');
   const errs = realErrors(pageErrors);

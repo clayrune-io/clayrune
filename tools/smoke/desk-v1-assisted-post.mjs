@@ -210,8 +210,11 @@ async function review(browser) {
   const label = await page.locator('[data-act-primary]').innerText();
   check(/publishing task/i.test(label), `the primary action creates a task (${label.trim()})`, 'primary: ' + label);
   await page.click('[data-act-primary]');
+  // Approving moves the screen on with a toast whose "Open the task" button leads back to the task (desk-v1-review-advance.js).
+  await page.waitForSelector('.toast .toast-btn', { timeout: 8000 });
+  await page.click('.toast .toast-btn');
   await page.waitForSelector('[data-review-task] [data-assisted-fill]', { timeout: 8000 });
-  ok('after Approve, the result screen offers the fill-in button next to the task');
+  ok('after Approve, the task opens from the toast and offers the fill-in button');
   const proofs = await page.evaluate(() => window.__proofs);
   check(proofs.length === 1 && /approve$/.test(proofs[0].url) && /publishing task/i.test(proofs[0].title), 'Approve asked for the passcode as a task, not "publish"', 'proofs: ' + JSON.stringify(proofs));
   const errs = realErrors(pageErrors);
