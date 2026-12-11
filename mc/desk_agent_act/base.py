@@ -33,9 +33,11 @@ class Ctx:
             return None
         return self.alias.get(raw, raw)
 
-    def remember(self, alias, real: str, *, piece: bool) -> None:
+    def remember(self, alias, real: str, *, piece: bool, campaign: bool = False) -> None:
         if piece:
             self.pieces.add(real)
+        if campaign:
+            self.campaigns.add(real)
         if isinstance(alias, str) and alias and alias not in self.alias:
             self.alias[alias] = real
 
@@ -109,6 +111,24 @@ def stamp(piece_id: str) -> str | None:
     with desk._store_lock:
         piece = (desk._read_store().get('pieces') or {}).get(piece_id)
     return (piece or {}).get('updated_at')
+
+
+def target_ref(target: dict) -> tuple[str, str | None]:
+    """The record a receipt is about: ('piece_id', id) or, for a campaign action, ('campaign_id', id)."""
+    if target.get('piece_id'):
+        return 'piece_id', target['piece_id']
+    return 'campaign_id', target.get('campaign_id')
+
+
+def target_stamp(key: str, ref: str | None) -> str | None:
+    """`stamp` for either kind of record `target_ref` names."""
+    if not ref:
+        return None
+    if key == 'piece_id':
+        return stamp(ref)
+    with desk._store_lock:
+        camp = (desk._read_store().get('campaigns') or {}).get(ref)
+    return (camp or {}).get('updated_at')
 
 
 def title_of(piece: dict) -> str:

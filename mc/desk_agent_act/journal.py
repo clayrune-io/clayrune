@@ -53,12 +53,14 @@ def find(rec, act_id: str) -> dict | None:
     return next((i for i in (rec or {}).get('items') or [] if i.get('id') == act_id), None)
 
 
-def refresh_stamps(items: list[dict], piece_id: str, stamp: str | None, *, only_applied: bool = True) -> None:
-    """The agent's own later write on a piece is not a change by someone else, so an
-    earlier receipt on that piece follows the piece's new `updated_at`. A write by
-    anyone else leaves it behind, and the create/duplicate Undo then refuses."""
+def refresh_stamps(items: list[dict], ref: str | None, stamp: str | None, *, key: str = 'piece_id',
+                   only_applied: bool = True) -> None:
+    """The agent's own later write on a piece (or a campaign: `key='campaign_id'`) is not a
+    change by someone else, so an earlier receipt on it follows the record's new
+    `updated_at`. A write by anyone else leaves it behind, and the create/duplicate
+    Undo then refuses."""
     for item in items:
-        if item.get('target', {}).get('piece_id') == piece_id and (item['status'] == 'applied' or not only_applied):
+        if item.get('target', {}).get(key) == ref and (item['status'] == 'applied' or not only_applied):
             item['stamp'] = stamp
 
 

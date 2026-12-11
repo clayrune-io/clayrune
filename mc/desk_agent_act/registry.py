@@ -10,7 +10,7 @@ from __future__ import annotations
 from importlib import import_module
 from types import ModuleType
 
-VERBS = ('set_text', 'set_title', 'set_time', 'set_state', 'create_piece',
+VERBS = ('set_text', 'set_title', 'set_time', 'set_state', 'create_piece', 'create_campaign', 'set_campaign_fields',
          'attach_account', 'attach_media', 'materialize', 'duplicate')
 
 
