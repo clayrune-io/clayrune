@@ -1,0 +1,3 @@
+/* A detached Desk chat is not held above the agent bar, so it may use the whole
+   viewport height (desk-v1-agent-window-detach.js). */
+.desk-v1-agent-window[data-desk-chat-detached] > .desk-v1-agent-window-content { max-height: 100dvh; }
