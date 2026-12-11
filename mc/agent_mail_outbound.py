@@ -14,6 +14,7 @@ from typing import Any, Callable, Protocol
 
 from mc import state
 from mc import agent_mail_display_name as display_name
+from mc.agent_mail_conversation_line import conversation_label
 from mc.agent_mail_sender_line import sender_line
 from mc.agent_mail_enrollment import Enrollment
 from mc.agent_mail_enrollment_keys import EnrollmentRefused, SealReference
@@ -292,7 +293,7 @@ class Outbound:
                     raise _refused('session_unavailable')
                 context = (sender_line(project, session) + '\n'
                            f"Project: {project.get('name') or project_id}\n"
-                           f"Conversation: {str(session.get('task') or session_id)[:300]}\n\n")
+                           f"Conversation: {conversation_label(session, session_id)}\n\n")
                 body = context + request['body'] + '\n\nReply to continue this conversation.'
                 if len(body.encode()) > 16384:
                     raise _refused('body_limit')
