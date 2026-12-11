@@ -8,7 +8,7 @@ import re
 from typing import Callable, Iterator
 
 from mc import desk, desk_agent_places, desk_agent_thread_store as threads, desk_autopilot, desk_chat_reply as reply
-from mc import desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
+from mc import desk_agent_context, desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
 
@@ -152,23 +152,23 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     if piece is not None and scope is None:
         scope = {'kind': 'card', 'id': piece['id'], 'label': reply._clip(piece.get('title'), reply.MAX_SCOPE_LABEL)}
     owner = None
+    focus_id = piece['id'] if piece else None
     if camp is not None:
         rows = [p for p in store['pieces'].values() if p.get('campaign_id') == camp['id']]
         rows.sort(key=lambda p: (p.get('created_at') or '', p['id']))
         pieces = [desk_pieces.v1_piece(p, store.get('accounts') or {}) for p in rows]
         scope = reply._scope(scope, {p['id'] for p in pieces})
         payload = reply.campaign_context(camp, project, pieces, history, message, scope)
+        # Beyond this campaign: loose posts, other campaigns, dates (desk_agent_context.py).
+        shared = desk_agent_context.build(store, project_id, camp_id=camp['id'], focus_id=scope['id'] if scope else None,
+                                          chosen_accounts=(camp.get('plan') or {}).get('accounts') or [])
+        payload.update({k: shared[k] for k in ('now_local', 'campaigns', 'pieces', 'totals')})
         owner = desk_dispatch_owner.Owner('agent', ref, project_id, place)
     else:
         scope = reply._scope(scope, {piece['id']} if piece else set())
-        campaigns = [c for c in store['campaigns'].values() if c.get('project_id') == project_id]
-        campaigns.sort(key=lambda c: c.get('created_at') or '', reverse=True)
-        payload = {
-            'project': project.get('name') or project_id,
-            'campaigns': [{k: c.get(k) for k in ('id', 'title', 'state')} for c in campaigns[:40]],
-            'pieces': reply._piece_rows([desk_pieces.v1_piece(piece)], piece['id']) if piece else [],
-            'conversation': reply.conversation(history), 'message': message,
-        }
+        payload = {'project': project.get('name') or project_id,
+                   **desk_agent_context.build(store, project_id, focus_id=focus_id),
+                   'focus': focus_id, 'conversation': reply.conversation(history), 'message': message}
     payload['place'] = place
     if turn is not None:
         owner = turn.dispatch_owner(owner, desk_dispatch_owner.Owner('agent', ref, project_id, place))
