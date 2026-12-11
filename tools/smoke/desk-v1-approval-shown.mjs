@@ -139,7 +139,8 @@ const SCENARIOS = {
     assert.ok(fake.loads.some((load) => load.startsWith('chart.png?a1.1')), `the new bytes were asked for: ${fake.loads}`);
     await primary.click();
     await passcode(page);
-    await page.locator('[data-review-result], .desk-v1-review-result').first().waitFor();
+    // Approving moves the screen on and says so in a toast (desk-v1-review-advance.js).
+    await page.locator('.toast', { hasText: /Approved: / }).first().waitFor();
     assert.equal(fake.approved.length, 1);
   },
 };

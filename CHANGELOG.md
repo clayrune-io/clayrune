@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-11] - Desk review: approving moves you to the next post
+
+- After you approve a post on the review screen (Approve, Approve and schedule, Publish now, or Approve and create publishing task), the screen moves to the next post in the To review queue, in the order that queue shows. When none are left it goes back to where you opened the review from. A message says what was approved, when it goes out, and which post is next, or "All reviewed".
+- Before, approving left you on the same post: a small result panel with a quiet Continue link, or, if the Desk repainted while the passcode prompt was open, the approved post's old review with its Approve button still showing.
+- A refused or cancelled approve stays on the same post with the reason. A post the server held, failed or could not confirm keeps its result panel, since nothing was posted. For a post you publish by hand, the message has an Open the task button for the text to post.
+
 ## [2026-12-11] - Desk: a tray you can widen, and a chat you can put anywhere
 
 - The Unscheduled tray on Calendar Home has a drag handle on its left border (desktop layout). Drag it left to widen the tray, up to about half the Desk; it never goes narrower than before. Left and Right arrow keys on the handle do the same. The width is remembered, and cards use the extra room (title, Missing line and buttons side by side once the tray is wide). The phone layout is unchanged.

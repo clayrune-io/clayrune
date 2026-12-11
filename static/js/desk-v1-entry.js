@@ -54,7 +54,7 @@ const MODULES = [
   'desk-v1-post-delete', 'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece',
-  'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-review-video', 'desk-v1-literal-body', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
+  'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-review-video', 'desk-v1-literal-body', 'desk-v1-review-advance', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',
   'desk-v1-calendar-detail', 'desk-v1-calendar-placement', 'desk-v1-tray-drag-look', 'desk-v1-calendar-attention',
   'desk-v1-calendar-chip-actions', 'desk-v1-calendar-dates', 'desk-v1-calendar-card', 'desk-v1-calendar',
   'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-calendar-suggestion-card', 'desk-v1-calendar-planned-draft', 'desk-v1-calendar-sheet',

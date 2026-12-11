@@ -1041,6 +1041,8 @@
     };
     _st.approving = true;
     const st = _st;
+    const queue = window.DeskV1ReviewAdvance ? window.DeskV1ReviewAdvance.snapshot() : [];   // the To review queue before this post leaves it
+    let moved = false;   // the approve moved the screen on (desk-v1-review-advance.js): nothing here may paint over it
     try {
       await _flushBody();   // what is on screen is saved before it is approved
       if (st.editDirty) throw new Error('your edit is not saved, so nothing was approved');
@@ -1051,7 +1053,8 @@
       const shown = { digest: version.approvalDigest || '' };
       const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null } : shown, proof);
       _adoptPiece(piece);
-      if (_st === st) { st.result = { versionId: version.id }; }
+      moved = !!window.DeskV1ReviewAdvance && window.DeskV1ReviewAdvance.moveOn(queue, version.id);
+      if (!moved && _st === st) { st.result = { versionId: version.id }; }
     } catch (e) {
       if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
       // Show what the server holds now, so the next click approves what is seen.
@@ -1062,7 +1065,7 @@
     } finally {
       st.approving = false;
     }
-    if (_st === st) _renderAll();
+    if (!moved && _st === st) _renderAll();
   }
 
   async function _markPosted(family, version, url) {
@@ -1386,5 +1389,6 @@
   };
 
   window.deskV1RenderReview = deskV1RenderReview;
-  window.DeskV1Review = { reviewing, revise };
+  // The review surface is being left (desk-v1-review-advance.js goes back): its poll and late answers stop touching the screen.
+  window.DeskV1Review = { reviewing, revise, leave: () => { _st = null; } };
 })();
