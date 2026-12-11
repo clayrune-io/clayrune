@@ -85,7 +85,7 @@ def test_codex_inline_command_runs_the_guard_under_powershell(spaced_python):
     """Codex's `-c` value, TOML-unescaped, run the way Codex runs it. Parse
     error (exit 1, read as allow) before the fix."""
     value = gh.codex_hook_config_args(python_exe=spaced_python)[-1]
-    match = re.search(r'command="(.*?)",name=', value)
+    match = re.search(r'command="(.*?)"\}', value)
     assert match, value
     command = match.group(1)
     command = command.replace('\\\\', '\\').replace('\\"', '"')

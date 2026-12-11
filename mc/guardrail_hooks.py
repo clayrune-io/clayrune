@@ -349,9 +349,13 @@ def codex_hook_config_args(guard_script: Optional[Path] = None,
     """
     command = guard_shell_command(guard_script=guard_script, python_exe=python_exe,
                                   shell=POWERSHELL_INLINE)
+    # No `name` key on a Codex handler: Codex 0.176.0 (2026-12-10) rejects it
+    # ("unknown configuration field `hooks.PreToolUse.hooks.name`") and the CLI
+    # exits before reading the prompt, so every Codex launch failed. Nothing
+    # reads the name on the Codex side; the Claude settings files keep theirs.
     handlers = (
         '{type="command",'
-        f'command={_toml_basic_string(command)},name={_toml_basic_string(HOOK_NAME)}}}'
+        f'command={_toml_basic_string(command)}}}'
     )
     if fence_armed is not None:
         fence_cmd = codex_fence_hook_command(armed=fence_armed, fence_script=fence_script,
@@ -359,8 +363,7 @@ def codex_hook_config_args(guard_script: Optional[Path] = None,
         handlers += (
             ',{type="command",'
             f'command={_toml_basic_string(fence_cmd)},'
-            f'timeout={CODEX_FENCE_TIMEOUT_SEC},'
-            f'name={_toml_basic_string(FENCE_HOOK_NAME)}}}'
+            f'timeout={CODEX_FENCE_TIMEOUT_SEC}}}'
         )
     hooks_value = f'hooks.PreToolUse=[{{hooks=[{handlers}]}}]'
     return ['--dangerously-bypass-hook-trust', '-c', hooks_value]
