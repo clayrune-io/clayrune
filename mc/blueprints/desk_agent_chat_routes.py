@@ -2,7 +2,7 @@
 from flask import Blueprint, jsonify, request
 
 from mc import desk_agent_chat, desk_dispatch
-from mc.blueprints import desk_agent_chat_read_routes, desk_agent_turn_outcome_routes, desk_routes
+from mc.blueprints import desk_agent_act_undo_routes, desk_agent_chat_read_routes, desk_agent_turn_outcome_routes, desk_routes
 from mc.desk_pieces import PieceError
 from mc.human_only_gate import refuse_non_human_reader
 
@@ -18,6 +18,7 @@ def _fail(exc: PieceError):
 
 desk_agent_chat_read_routes.register(bp, _fail)
 desk_agent_turn_outcome_routes.register(bp, _fail)
+desk_agent_act_undo_routes.register(bp, _fail)
 
 
 @bp.get('/api/desk/projects/<project_id>/chat')
