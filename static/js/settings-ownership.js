@@ -46,6 +46,9 @@ function providerRuntime(cfg, {toggle, textInput, engineFallbackHTML}) { return 
     <div class="settings-row"><div><div class="settings-label">Desk agent dispatch</div>
       <div class="settings-hint">Let supported campaign-chat agents start up to two agents hired on that project's Floor per message. Child results return to the campaign. Outside replies and scheduled work cannot dispatch.</div></div>
       ${toggle('desk_dispatch_enabled', cfg.desk_dispatch_enabled !== false)}</div>
+    <div class="settings-row"><div><div class="settings-label">Desk agent actions</div>
+      <div class="settings-hint">Let the Desk agent change your posts when you ask in the chat: text, title, time, a new post, an account, a library file. Each change shows an Undo. It never approves, submits for review, publishes, starts a campaign or spends. Off: it only talks.</div></div>
+      ${toggle('desk_agent_actions_enabled', cfg.desk_agent_actions_enabled !== false)}</div>
     ${renderTierFallbackSetting(cfg)}
     <div class="settings-label">Engine fallback</div>${engineFallbackHTML}
     <div class="settings-row"><div><div class="settings-label">Claude task routing</div><div class="settings-hint">Auto-selects a Claude tier per task. Explicit chat and agent-type model choices take priority.</div></div>${toggle('auto_model_enabled', cfg.auto_model_enabled)}</div>

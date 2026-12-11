@@ -683,6 +683,10 @@ def _load_config():
         'desk_v1_live': True,
         'desk_research_enabled': True,
         'desk_dispatch_enabled': True,
+        # The Desk agent may change posts (text, title, time, new post, account,
+        # media) while answering a message the person typed, each with an Undo.
+        # Never approve, submit, publish or spend. Off: it only talks.
+        'desk_agent_actions_enabled': True,
         # Desk v1 renders schedule/publish times in this IANA zone (e.g.
         # 'America/New_York'). '' = fall back to the host's local timezone —
         # the same behaviour every other time surface in the app has today.
