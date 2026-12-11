@@ -7,7 +7,7 @@ from functools import partial
 import re
 from typing import Callable, Iterator
 
-from mc import desk, desk_agent_places, desk_agent_thread_store as threads, desk_autopilot, desk_chat_reply as reply
+from mc import desk, desk_agent_attachments, desk_agent_places, desk_agent_thread_store as threads, desk_autopilot, desk_chat_reply as reply
 from mc import desk_agent_act_turn, desk_agent_context, desk_dispatch, desk_dispatch_owner, desk_pieces, desk_story, desk_suggestion_pieces, desk_turn_guard
 from mc.desk_agent_choice import desk_agent_ref
 from mc.desk_pieces import PieceError
@@ -132,18 +132,24 @@ def _edit(project_id: str, ref: str, place: dict, text_proposed: bool) -> Iterat
 
 
 def chat(project_id: str, body, load_project: Callable[[str], dict | None]) -> dict:
-    message = reply.message_from(body)
-    if set(body) - {'message', 'place', 'scope', 'agent_ref', 'context'}:
-        raise PieceError('send only message, place, scope, agent_ref, and context', 400)
+    # A message of only files is allowed, but only when `validate` accepts at least one file.
+    message = reply.message_from(body, files=isinstance(body, dict) and bool(body.get('attachments')))
+    if set(body) - {'message', 'place', 'scope', 'agent_ref', 'context', 'attachments'}:
+        raise PieceError('send only message, place, scope, agent_ref, context, and attachments', 400)
+    attachments = desk_agent_attachments.validate(body.get('attachments'))
+    if not message:
+        if not attachments:
+            raise PieceError('write a message first', 400)
+        message = desk_agent_attachments.NO_TEXT_NOTE
     project = _project(project_id, load_project)
     with desk_turn_guard.project_turn(project_id):
         with desk._store_lock:
             store = desk._read_store(strict=True)
             ref, rec = _agent(store, project, body.get('agent_ref'))
-        return _answer(project, ref, rec, store, body, message)
+        return _answer(project, ref, rec, store, body, message, attachments)
 
 
-def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message: str) -> dict:
+def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message: str, attachments: list[dict]) -> dict:
     project_id = project['id']
     history = _turns(store, project_id, ref)
     place, camp, piece = _context_place(store, project_id, body.get('place'))
@@ -175,4 +181,4 @@ def _answer(project: dict, ref: str, rec: dict, store: dict, body: dict, message
     post_title = reply._clip(piece.get('title'), desk_pieces.MAX_TITLE) if piece and piece.get('kind') == 'post' else None
     return reply.run_reply(ref, rec, project, camp, payload, scope, owner,
                            partial(_edit, project_id, ref, place),
-                           partial(_read_thread, project_id, ref), place=place, post_title=post_title, turn=turn)
+                           partial(_read_thread, project_id, ref), place=place, post_title=post_title, turn=turn, attachments=attachments)

@@ -9,6 +9,7 @@ import uuid
 
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
+from mc import desk_agent_attachments as _attached
 from mc import desk_agent_turn_outcome as _outcome
 from mc.desk_agent_act import journal as _acts
 from mc import desk_dispatch as _dispatch
@@ -64,11 +65,12 @@ _PLACE_INSTRUCTION = ("\nThe place object names the current Desk surface and any
                       "Earlier turns can carry a different place. Use it for continuity when relevant.")
 
 
-def message_from(body) -> str:
+def message_from(body, *, files: bool = False) -> str:
+    """The typed message. `files`: attachments stand in for the text, so it may be empty."""
     if not isinstance(body, dict):
         raise PieceError('body must be a JSON object', 400)
     message = _story._text(body, 'message', MAX_MESSAGE, 'message').strip()
-    if not message:
+    if not message and not files:
         raise PieceError('write a message first', 400)
     return message
 
@@ -89,6 +91,9 @@ def _turn_out(t: dict) -> dict:
     if t.get('refused'):
         out['refused'] = str(t['refused'])
     out.update({k: dict(t[k]) for k in _place_turn.KEPT_FIELDS if isinstance(t.get(k), dict)})
+    files = _attached.public(t)
+    if files:
+        out['attachments'] = files
     return out
 
 
@@ -103,6 +108,7 @@ def conversation(thread: list[dict], *, limit: int = CONTEXT_TURNS, chars: int =
             text += f' [{t["refused"]}]'   # so the agent does not believe it happened
         text += _outcome.history_suffix(t)
         text += _acts.history_suffix(t)
+        text += _attached.history_suffix(t)
         role = t.get('role')
         entry = {'from': _owners.speaker(role, 'user' if role == 'user' else 'you'), 'text': text}
         if 'place' in t:
@@ -273,7 +279,8 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
               scope: dict | None, owner: _owners.Owner | None,
               edit: Callable[[bool], ContextManager[tuple[Callable[[list[dict]], None], Callable[[dict], dict | None]]]],
               read_thread: Callable[[], list[dict]], *, place: dict | None = None,
-              post_title: str | None = None, turn: _place_turn.PlaceTurn | None = None) -> dict:
+              post_title: str | None = None, turn: _place_turn.PlaceTurn | None = None,
+              attachments: list[dict] | None = None) -> dict:
     message = payload['message']
     product = _product.product_context(project)
     if product is not None:
@@ -282,7 +289,12 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     persona = f'You are {who}. Your character:\n{rec["body"].strip()}\n\n{_PERSONA_TAIL}'
     turn = turn or _place_turn.PlaceTurn()
     engine, effort = turn.engine(camp, project, rec, _story._resolve_engine(project, rec))
-    user_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'user', 'text': message, 'at': now_iso(), 'scope': scope}
+    user_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'user', 'at': now_iso(), 'scope': scope,
+                 'text': '' if attachments and message == _attached.NO_TEXT_NOTE else message}   # a file alone shows only its chips
+    shown = _attached.prepare(attachments or [], engine.provider, project)
+    if shown.rows:
+        payload['attachments'] = shown.rows
+        user_turn['attachments'] = shown.stored
     prompt = _INSTR_CHAT if camp is not None else _INSTR_DESK
     if place is not None:
         user_turn['place'] = place
@@ -298,9 +310,9 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     where = 'the campaign thread' if place is None else 'the Desk conversation'
     try:
         with turn_context as dispatch_turn, turn.call(payload, engine, project) as (more, extra):
-            text = _story._call_model(engine.provider, prompt=prompt + more + _product.PRODUCT_INSTRUCTION, system_prompt=persona,
+            text = _story._call_model(engine.provider, prompt=prompt + more + shown.instruction + _product.PRODUCT_INSTRUCTION, system_prompt=persona,
                                       model=engine.model, effort=effort, stdin_text=json.dumps(payload, ensure_ascii=False),
-                                      project=project, **extra)
+                                      project=project, **shown.call_args(extra))
     except Exception as e:  # A tool may already have dispatched before the model failed.
         _log(f'[desk] chat failed: {e}', flush=True)
         suffix = (f'Check {where} for dispatched sessions before retrying.' if dispatch_turn['attempts']

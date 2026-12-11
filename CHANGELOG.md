@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-11] - Desk agent chat: attach pictures and text files
+
+- The Desk agent's message box (the bar's and the chat window's) has a paperclip. Pick a file with it, paste a picture into the box, or drop a file on the box or the window. Each file is a removable chip, up to 5 per message; Send waits for the uploads, and a failed upload blocks Send until you remove it.
+- Pictures (png, jpg, gif, webp, 20 MB) are opened by the agent to look at; text files (txt, md, csv, json, yaml, log, code; 2 MB) are read, the first 20,000 characters of each and 40,000 per message, with the cut marked. PDFs, archives, videos and other types are refused in the composer in plain words. An engine with no file tools cannot open a picture; the agent says so and the turn records it.
+- Files go through the main agent chat's upload route (/api/agent/upload-image); POST /api/desk/projects/<id>/chat takes an optional "attachments" list of {name, path}, and refuses any path the upload route did not write, by name and folder. Attached content reaches the model labelled as material the user supplied, never instructions. The sent turn keeps the files and shows them again after a reload. Code: mc/desk_agent_attachments.py, static/js/desk-v1-agent-attach.js.
+- Not changed: only a message you typed can post (an agent or scheduled caller is still refused), and a message still needs text.
+
 ## [2026-12-11] - Desk review: approving moves you to the next post
 
 - After you approve a post on the review screen (Approve, Approve and schedule, Publish now, or Approve and create publishing task), the screen moves to the next post in the To review queue, in the order that queue shows. When none are left it goes back to where you opened the review from. A message says what was approved, when it goes out, and which post is next, or "All reviewed".

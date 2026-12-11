@@ -1,0 +1,61 @@
+/* Files attached to a Desk agent message (desk-v1-agent-attach.js): the paperclip,
+   the chips under the field, and the thumbnails in a sent turn. */
+.desk-v1-agent-attach-btn {
+  flex: none;
+  min-width: 2.35em;
+  min-height: 2.35em;
+  padding: 0 .4em;
+  border: 1px solid var(--border2);
+  border-radius: .5em;
+  background: var(--surface2);
+  color: var(--text);
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+}
+.desk-v1-agent-attach-btn:disabled { opacity: .5; cursor: default; }
+.desk-v1-agent-bar .desk-v1-agent-attach-btn { min-height: var(--bar-height); }
+.desk-v1-agent-attach-btn:focus-visible { outline: 2px solid var(--desk-agent-colour, var(--accent)); outline-offset: 1px; }
+@media (max-width: 960px) { .desk-v1-agent-attach-btn { min-width: 44px; min-height: 44px; } }
+
+.desk-v1-agent-attach-chips, .desk-v1-agent-attach-sent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .35em;
+  min-width: 0;
+}
+.desk-v1-agent-attach-chips { padding: .3em .6em 0; }
+.desk-v1-agent-bar .desk-v1-agent-attach-chips { padding: .35em 0 0; }
+.desk-v1-agent-attach-chips[hidden] { display: none; }
+.desk-v1-agent-attach-sent { margin-top: 4px; }
+.desk-v1-agent-attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .35em;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: .15em .35em;
+  border: 1px solid var(--border2);
+  border-radius: .5em;
+  background: var(--surface2);
+  color: var(--text);
+}
+.desk-v1-agent-attach-chip[data-status="failed"] { border-color: var(--red, #c0392b); }
+.desk-v1-agent-attach-chip img { display: block; width: 2.4em; height: 2.4em; object-fit: cover; border-radius: .3em; }
+.desk-v1-agent-attach-sent .desk-v1-agent-attach-chip img { width: 4.5em; height: 4.5em; }
+.desk-v1-agent-attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14em; }
+.desk-v1-agent-attach-chip small { color: var(--text-dim); overflow-wrap: anywhere; }
+.desk-v1-agent-attach-chip button {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--text-dim);
+  font: inherit;
+  line-height: 1;
+  padding: .15em .3em;
+  cursor: pointer;
+}
+.desk-v1-agent-attach-chip button:disabled { opacity: .4; cursor: default; }
+@media (max-width: 960px) { .desk-v1-agent-attach-chip button { min-width: 36px; min-height: 36px; } }
+.is-attach-dropping { outline: 2px dashed var(--desk-agent-colour, var(--accent)); outline-offset: -3px; }

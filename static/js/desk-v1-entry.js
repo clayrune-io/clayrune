@@ -31,7 +31,7 @@
 
 const MODULES = [
   'desk-v1-store', 'desk-v1-store-unreadable', 'desk-v1-window', 'desk-v1-kit',
-  'desk-v1-product-materials', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-post-text-leave', 'desk-v1-agent-places', 'desk-v1-agent-actions', 'desk-v1-agent-dispatch', 'desk-v1-agent-delivery', 'desk-v1-agent-now-on', 'desk-v1-agent-field', 'desk-v1-agent-place-story', 'desk-v1-agent-place-article', 'desk-v1-agent-place-review', 'desk-v1-agent-place-campaign', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-phone-back', 'desk-v1-phone-back-layers', 'desk-v1-shell', 'desk-v1-home',
+  'desk-v1-product-materials', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-post-text-leave', 'desk-v1-agent-places', 'desk-v1-agent-actions', 'desk-v1-agent-dispatch', 'desk-v1-agent-delivery', 'desk-v1-agent-now-on', 'desk-v1-agent-field', 'desk-v1-agent-attach', 'desk-v1-agent-place-story', 'desk-v1-agent-place-article', 'desk-v1-agent-place-review', 'desk-v1-agent-place-campaign', 'desk-v1-agent-window', 'desk-v1-agent-bar', 'desk-v1-phone-back', 'desk-v1-phone-back-layers', 'desk-v1-shell', 'desk-v1-home',
   'desk-v1-project', 'desk-v1-vault-gate', 'desk-v1-guides',
   'desk-v1-engines', 'desk-v1-service-icons', 'desk-v1-connections-tiles',
   'desk-v1-services', 'desk-v1-add-service', 'desk-v1-connect-suggest',
@@ -131,7 +131,7 @@ const STYLES = [
   'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-attach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
   'desk-v1-calendar-first-run',
   'desk-v1-approval-media', 'desk-v1-review-queue', 'desk-v1-literal-body',
 ];
