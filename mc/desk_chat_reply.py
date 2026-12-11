@@ -10,6 +10,7 @@ import uuid
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
 from mc import desk_agent_turn_outcome as _outcome
+from mc.desk_agent_act import journal as _acts
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
 from mc import desk_engines as _engines
@@ -101,6 +102,7 @@ def conversation(thread: list[dict], *, limit: int = CONTEXT_TURNS, chars: int =
         if t.get('refused'):
             text += f' [{t["refused"]}]'   # so the agent does not believe it happened
         text += _outcome.history_suffix(t)
+        text += _acts.history_suffix(t)
         role = t.get('role')
         entry = {'from': _owners.speaker(role, 'user' if role == 'user' else 'you'), 'text': text}
         if 'place' in t:
@@ -316,6 +318,10 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     if text_proposed and post_title is not None:
         reply = _text_edit.summary(post_title)
     reply, page_fields = turn.finish(data, reply)
+    acts = turn.act(data, project, place, payload)     # before `edit` reads the store: each action writes it
+    if acts:
+        page_fields = {**page_fields, 'acts': acts}
+        reply = reply or _acts.summary(acts)
     if refused and not reply:
         reply = 'Nothing was changed.'
     suggested = None
