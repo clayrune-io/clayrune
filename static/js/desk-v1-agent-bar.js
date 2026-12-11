@@ -90,11 +90,12 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     const listeners = new AbortController();
     const listen = { signal: listeners.signal };
     const chat = window.DeskV1AgentWindow.mount(shell, bar, {
-      placeLabel, send, draft, pick: openPicker, clear: clearAbout,
+      placeLabel, send, draft, pick: openPicker, clear: clearAbout, state: () => state,
       retry: () => read(state, { force: true }),
       closed: () => { closePicker(); paint(); },
     });
     const paintButtons = window.DeskV1AgentButton.mount(open, agentFor, listeners.signal);
+    const attach = window.DeskV1AgentAttach?.mount({ form, input, chipsAfter: bar.querySelector('.desk-v1-agent-bar-row'), drop: form, state: () => state });
 
     function active(st) { return !closed && bar.isConnected && state === st; }
     function closePicker() {
@@ -151,7 +152,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       bar.classList.toggle('is-chat-raised', raised);
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
       input.readOnly = !!(state?.sending || picking);
-      el('send').disabled = !state?.loaded || !!(state.sending || picking) || !input.value.trim();
+      el('send').disabled = !state?.loaded || !!(state.sending || picking) || !(window.DeskV1AgentAttach?.sendable(state, input.value) ?? input.value.trim()) || !!window.DeskV1AgentAttach?.blocked(state);
+      attach?.paint(state, { hidden: !usable || raised });
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
       const notice = state?.notice || state?.readError || '';
       if (status.textContent !== notice) status.textContent = notice;
@@ -311,8 +313,9 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
 
     async function send(event) {
       event.preventDefault();
-      if (!state?.loaded || picking || state.sending || !state.draft.trim()) return;
+      if (!state?.loaded || picking || state.sending || !(window.DeskV1AgentAttach?.sendable(state, state.draft) ?? state.draft.trim()) || window.DeskV1AgentAttach?.blocked(state)) return;
       const st = state;
+      const attached = window.DeskV1AgentAttach?.files(st) || [];
       const typed = st.draft;
       const message = typed.trim();
       const retry = st.retry;
@@ -325,7 +328,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
       st.sending = true;
       st.notice = 'Sending…';
       st.draft = '';
-      st.pending = { role: 'user', text: message, place };
+      st.pending = { role: 'user', text: message, place, ...(attached.length ? { attachments: attached } : {}) };
       paint();
       try {
         if (!retry && scoped?.prepare) place = await scoped.prepare();
@@ -347,7 +350,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
             return;
           }
         }
-        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place, context: outgoing.context });
+        const response = await store().api('POST', st.url, { agent_ref: st.ref, message, place, context: outgoing.context,
+          ...(attached.length ? { attachments: attached.map(({ name, path }) => ({ name, path })) } : {}) });
         if (!closed) {
           window.DeskV1PostTextEdit.receive(st, response, place, active(st));
           receiveFill(st, response, place);
@@ -373,6 +377,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         st.sending = false;
         st.pending = null;
         if (!delivered) st.draft = typed;
+        else window.DeskV1AgentAttach?.clear(st);
         if (active(st)) paint();
       }
     }
@@ -412,6 +417,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     input.oninput = () => draft(input.value);
     form.onsubmit = send;
     window.addEventListener('desk-agent-place-changed', () => { if (stack) paint(); }, listen);
+    window.addEventListener('desk-agent-attach-changed', () => { if (stack && !closed) paint(); }, listen);
     window.addEventListener('desk-agent-changed', (event) => {
       if (event.detail === project?.id && !picking) { sync(stack); read(state, { force: true }); }
       else paintButtons();

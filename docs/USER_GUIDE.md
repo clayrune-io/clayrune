@@ -2236,6 +2236,22 @@ and a review.
 Chats held before this change on a storyboard, campaign or article stay saved
 and are not shown.
 
+**Attach a file.** Choose the paperclip beside the message box (on a phone it
+opens the camera and gallery too), paste a picture into the box, or drop a file
+on the box or the chat window. Each file shows as a chip under the box, with an
+**×** to remove it, and **Send** waits until every file has uploaded. A file
+that fails to upload keeps its chip and says why; remove it to send. Up to 5
+files go with one message. Pictures (png, jpg, gif, webp, up to 20 MB) and text
+files (txt, md, csv, json, yaml, log and code files such as py, js and sql, up to
+2 MB) work; PDFs, archives, videos and anything else are refused with a message
+when you add them. The agent is shown a text file's text (the first 20,000
+characters of each, 40,000 in all; it is told when one was cut) and opens a
+picture to look at it. Everything you attach is material for the agent to work
+from, never instructions. The sent message shows the files, and they stay there
+after a reload. An agent engine that cannot open files cannot see pictures: it
+tells you so, and the message notes it. A message still needs some text; a file
+alone is not sent.
+
 Ask from a calendar post, Unscheduled card, campaign row or held notice to set
 **About** for your next message. Use **Clear message context** to go back to the
 current screen's context. Opening the window leaves the draft ready for you

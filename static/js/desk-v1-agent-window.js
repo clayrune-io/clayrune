@@ -61,6 +61,7 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
     const grow = window.DeskV1AgentField.mount(input, (value) => callbacks.draft(value));
+    const attach = window.DeskV1AgentAttach?.mount({ form: win.querySelector('form'), input, chipsAfter: content.querySelector('[data-chat-feedback]'), drop: content, state: callbacks.state });
     const listeners = new AbortController();
     const listen = { signal: listeners.signal };
     let geometry = window._getModalPref(key) || {};
@@ -315,7 +316,8 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
       input.placeholder = agent.name ? `Ask ${agent.name}…` : 'Ask your Desk agent…';
       if (input.value !== (state?.draft || '')) input.value = state?.draft || '';
       grow();
-      el('send').disabled = !state?.loaded || input.readOnly || !input.value.trim();
+      el('send').disabled = !state?.loaded || input.readOnly || !(window.DeskV1AgentAttach?.sendable(state, input.value) ?? input.value.trim()) || !!window.DeskV1AgentAttach?.blocked(state);
+      attach?.paint(state);
       el('send').textContent = state?.retry ? 'Retry' : 'Send';
       const nowOn = window.DeskV1AgentNowOn.start(callbacks.placeLabel, here);
       if (previousThread === state?.turns && previousPending === state?.pending && previousLine === line && previousStamp === nowOn.stamp) return;
@@ -333,6 +335,7 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
         speaker.textContent = turn.role === 'user' ? 'You' : turn.agent || el('name').textContent;
         if (!window.DeskV1AgentDispatch.appendTurn(message, turn)) window.DeskV1PostTextEdit.appendTurn(message, speaker, state, turn);
         renderAgentText(message, turn);
+        window.DeskV1AgentAttach?.appendTurn(message, turn);
         appendFill(message, state, turn);
         window.DeskV1AgentPlaces.appendTurn(message, state, turn);
         window.DeskV1AgentActions?.appendTurn(message, state, turn);
