@@ -300,7 +300,7 @@
         <div id="desk-v1-review-conflict"></div>
         <div class="desk-v1-review-layout">
           <div class="desk-v1-review-main" id="desk-v1-review-main">
-            ${isVideo ? _videoBodyHTML(family, version) : _articleBodyHTML(family, version, detail)}
+            ${isVideo ? _videoBodyHTML(family, version, detail) : _articleBodyHTML(family, version, detail)}
             ${_live() ? window.DeskV1LiteralBody.html(_literalText(family, version)) : ''}
             ${window.DeskV1ApprovalMedia.html(family, version)}
           </div>
@@ -480,15 +480,31 @@
   }
 
   // ── video body ─────────────────────────────────────────────────────────
-  function _videoBodyHTML(family, version) {
+  // A video's text is the post that goes out with it. "Edit text" used to flip the
+  // mode and repaint a body that never read it, so nothing on screen changed. In
+  // Edit mode the same editable paragraphs the article gets sit under the title;
+  // the preview and the exact-text block stay below, and the exact-text block
+  // follows each keystroke (the input handler in _wireAll is shared).
+  function _videoEditHTML(detail) {
+    if (_st.mode !== 'edit') return '';
+    const paras = ((detail && detail.paragraphs) || []).map((p) => _paragraphHTML(p, detail)).join('');
+    return `<div class="desk-v1-review-videotext" id="desk-v1-review-videotext" data-mode="edit" data-review-video-edit>
+      <div class="desk-v1-review-videotext-label">Post text · edit it here, it saves as you type</div>
+      ${paras || '<p class="desk-v1-review-p">This version has no text yet.</p>'}
+    </div>`;
+  }
+
+  function _videoBodyHTML(family, version, detail) {
     const rendered = window.DeskV1ReviewVideo.ready(family, version);
     const filmHTML = window.DeskV1ReviewVideo.bodyHTML(family, version, _channel(version.channelId));
     if (filmHTML) return `<div class="desk-v1-review-video">
       <h1 class="desk-v1-review-title">${esc(family.title)}</h1>
+      ${_videoEditHTML(detail)}
       ${filmHTML}
     </div>`;
     return `<div class="desk-v1-review-video">
       <h1 class="desk-v1-review-title">${esc(family.title)}</h1>
+      ${_videoEditHTML(detail)}
       ${_videoPlaceholderHTML(family.title, version.format || '16:9', family.render ? family.render.revision : version.revision, {})}
       ${!rendered ? `<div class="desk-v1-review-videonote">This output hasn’t rendered at the current revision yet — approval opens once it has (MED-05).</div>` : ''}
     </div>`;

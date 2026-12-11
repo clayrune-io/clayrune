@@ -67,6 +67,9 @@
   display: inline; outline: 1px dashed var(--border2); border-radius: 4px;
 }
 .desk-v1-review-editable:focus { outline: 1px dashed var(--accent); }
+.desk-v1-review-videotext { margin: 0 0 18px; padding: 12px 14px; border: 1px dashed var(--border2); border-radius: 8px; }
+.desk-v1-review-videotext-label { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); margin: 0 0 8px; }
+.desk-v1-review-videotext .desk-v1-review-p:last-child { margin-bottom: 0; }
 
 .desk-v1-review-embed { margin: 0 0 16px; }
 .desk-v1-review-videobox {
