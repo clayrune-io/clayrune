@@ -114,7 +114,7 @@ def test_guard_blocks_when_qwen_runs_hooks_through_powershell_no_vendor_suffix()
 def _codex_inline_command():
     """The command string as it reaches codex.exe, TOML-unescaped."""
     args = gh.codex_hook_config_args(python_exe=sys.executable)
-    m = re.search(r'command="(.*?)",name=', args[-1])
+    m = re.search(r'command="(.*?)"\}', args[-1])
     assert m, args[-1]
     return m.group(1).replace('\\\\', '\\').replace('\\"', '"'), args[-1]
 

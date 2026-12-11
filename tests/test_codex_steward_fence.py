@@ -47,7 +47,7 @@ def _run_hook(command, payload):
 def _inline_fence_command(args):
     """The fence handler's command, TOML-unescaped, from a -c hooks value."""
     value = args[-1]
-    tail = value.split('name="clayrune-process-guard"},', 1)[1]
+    tail = value.split('},{type="command",', 1)[1]
     raw = tail.split('command="', 1)[1].rsplit('",timeout=', 1)[0]
     return raw.replace('\\\\', '\\').replace('\\"', '"'), value
 
@@ -123,14 +123,15 @@ def test_inline_value_carries_both_handlers_and_seconds_timeout():
         Path('C:/repo/mc/process_guard.py'), python_exe='C:/py/python.exe',
         fence_armed=True, fence_script=Path('C:/repo/steward/fence.py')))
     assert value.startswith('hooks.PreToolUse=[{hooks=[{type="command"')
-    assert value.endswith(f'timeout={gh.CODEX_FENCE_TIMEOUT_SEC},name="clayrune-steward-fence"}}]}}]')
+    assert value.endswith(f'timeout={gh.CODEX_FENCE_TIMEOUT_SEC}}}]}}]')
+    assert 'name=' not in value   # Codex 0.176.0 rejects a handler `name`
     assert 'matcher=' not in value
     assert cmd.startswith('C:/py/python.exe C:/repo/steward/fence.py --armed')
     assert gh.CODEX_FENCE_TIMEOUT_SEC < 120  # seconds, measured; 10000 was ~2.8 h
 
 
 def test_guard_only_shape_unchanged_when_fence_not_requested():
-    assert 'clayrune-steward-fence' not in gh.codex_hook_config_args()[-1]
+    assert 'steward/fence.py' not in gh.codex_hook_config_args()[-1]
 
 
 def test_build_command_injects_fence_on_both_branches():
@@ -139,8 +140,8 @@ def test_build_command_injects_fence_on_both_branches():
     for rid in ('', 'abc'):
         armed = ' '.join(rt.build_command(fence_armed=True, resume_id=rid))
         unarmed = ' '.join(rt.build_command(fence_armed=False, resume_id=rid))
-        assert 'clayrune-steward-fence' in armed and '--armed' in armed
-        assert 'clayrune-steward-fence' in unarmed and '--armed' not in unarmed
+        assert 'steward/fence.py' in armed and '--armed' in armed
+        assert 'steward/fence.py' in unarmed and '--armed' not in unarmed
 
 
 def test_fence_main_self_test_and_armed_flag(monkeypatch, capsys):

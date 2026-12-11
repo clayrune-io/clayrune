@@ -117,7 +117,7 @@ class TestCodexHooksInjection:
         # `process_guard.hook_main`'s job; a second filter here can only fail
         # open. See docs/GUARDRAIL_PARITY_EVIDENCE.md section 9.
         assert 'matcher=' not in joined
-        assert 'clayrune-process-guard' in joined
+        assert 'process_guard.py' in joined
         # Never the broken first-version shape (a bare path as the value).
         assert "hooks='" not in joined
         assert 'hooks.json' not in joined
@@ -150,7 +150,8 @@ class TestCodexHooksInjection:
         assert args[1] == '-c'
         value = args[2]
         assert value.startswith('hooks.PreToolUse=[{hooks=[{type="command",command="')
-        assert value.endswith('name="clayrune-process-guard"}]}]')
+        assert value.endswith('"}]}]')
+        assert 'name=' not in value   # Codex 0.176.0 rejects a handler `name`
         # No unescaped double quote inside the command string's own value -
         # exactly the class of bug that broke Gemini (see
         # guard_shell_command's docstring). Both path tokens are space-free
