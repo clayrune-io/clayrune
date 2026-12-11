@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-10] - The Desk agent can change your posts, up to the passcode
+
+- When you type a message in the Desk chat, the agent can now do what you ask to your posts, not just describe it: write or change a post's text, rename it, set or clear its time, start a new post (in a campaign or loose), add an account to a post, attach a library file, accept a waiting suggestion, copy a post, or mark a draft as planned. At most 8 changes a message.
+- Every change shows under its reply as a line with an **Undo**. Undo puts the post back and refuses, saying why, if the post was changed since. The Desk reloads after a change, and a composer already open on a changed post tells you to reopen it before saving.
+- It never approves, submits for review, publishes, starts or renews a campaign, turns autopilot on, connects an account, spends on a render, or changes a limit. Those stay yours, with your passcode. A post that is approved or scheduled is refused: send it back to review first.
+- Only a message you typed can do this. A message sent by another agent or a scheduled job is refused before the model runs, and so is Undo. Settings > Providers > Advanced > **Desk agent actions** turns it off.
+
 ## [2026-12-10] - Desk chat window: read a long reply on a phone
 
 - On a phone or an unfolded Fold (960px and narrower) the Desk chat window has an **Expand** button: it opens the window as a full-height sheet that scrolls, and **Collapse** puts it back. Tapping the preview line in the bar opens the sheet straight away.

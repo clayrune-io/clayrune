@@ -314,6 +314,7 @@ import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
         renderAgentText(message, turn);
         appendFill(message, state, turn);
         window.DeskV1AgentPlaces.appendTurn(message, state, turn);
+        window.DeskV1AgentActions?.appendTurn(message, state, turn);
         if (turn.role === 'user') askedForAccounts = /^Suggest [a-z, ]*\baccounts for /.test(turn.text || '');
         else if (askedForAccounts) window.DeskV1AskSuggestions.connectLink(message);
         if (turn === state.pending) {
