@@ -135,3 +135,31 @@ def test_every_campaignless_surface_gets_the_same_sections(rig, surface):  # noq
     assert _send(client, 'hi', place={'surface': surface}).status_code == 200
     sent = json.loads(calls[-1]['stdin_text'])
     assert {'now', 'now_local', 'accounts', 'campaigns', 'pieces', 'totals', 'conversation', 'message'} <= set(sent)
+
+
+def test_library_lists_newest_files_and_never_waits_on_the_store_lock(rig):  # noqa: F811
+    """The context is built while the Desk store lock is held (a plain Lock), so reading
+    the library through `desk_pieces.materials()` hung every turn; it must not."""
+    import threading
+    from pathlib import Path
+    root = Path(desk_pieces.UPLOADS_ROOT)
+    shelf = root.joinpath(*desk_pieces.LIBRARY_ROOT, 'image', 'Uploads')
+    shelf.mkdir(parents=True)
+    (shelf / 'cat.png').write_bytes(b'x')
+    skip = root.joinpath(*desk_pieces.LIBRARY_ROOT, 'image', desk_pieces.STORYBOARD_FOLDER)
+    skip.mkdir(parents=True)
+    (skip / 'scene.png').write_bytes(b'x')
+    out: dict = {}
+
+    def run():
+        with desk._store_lock:
+            out['ctx'] = ctx.build(desk._read_store(strict=True), 'alpha')
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    t.join(10)
+    assert not t.is_alive(), 'build() hung under the store lock'
+    paths = [f['path'] for f in out['ctx']['library']]
+    assert any(p.endswith('Uploads/cat.png') for p in paths)
+    assert not any('scene.png' in p for p in paths)
+    assert out['ctx']['library'][0]['kind'] == 'image'

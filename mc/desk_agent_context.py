@@ -11,6 +11,7 @@ current time and no dates. This builds ONE bounded picture for both kinds of tur
   campaigns  (<= 20)           id, title, state, cadence, end, account ids, version counts
   pieces     (<= 60)           loose posts included; needs-attention and upcoming first,
                                the open campaign's and the focused piece before those
+  library    (<= 20)           newest media files an action may attach: path, title, kind
   totals                       how many exist, how many are shown, `truncated`
 
 Never in here: engagement/inbox text, research results, harvested signals, or
@@ -24,6 +25,7 @@ from typing import Optional
 
 from mc import desk as _desk
 from mc import desk_accounts as _accounts
+from mc import desk_agent_library as _library
 from mc import desk_pieces as _pieces
 from mc import desk_schedule_rule as _schedule_rule
 from mc import state as _state
@@ -32,6 +34,7 @@ from mc.core import now_iso
 MAX_ACCOUNTS = 20
 MAX_CAMPAIGNS = 20
 MAX_PIECES = 60
+MAX_LIBRARY = 20
 BUDGET_BYTES = 24_000          # about 6k tokens, over the conversation which rides on top
 BODY_EXCERPT = 160
 BODY_FOCUS = 3000
@@ -146,7 +149,7 @@ def build(store: dict, project_id: str, *, camp_id: Optional[str] = None, focus_
     out = {'now': now_iso(), 'now_local': local, 'timezone': tz_name,
            'accounts': accounts[:MAX_ACCOUNTS],
            'campaigns': [_campaign_row(c, mine) for c in camps[:MAX_CAMPAIGNS]],
-           'pieces': [_row(p, focus_id) for p in ranked[:MAX_PIECES]]}
+           'pieces': [_row(p, focus_id) for p in ranked[:MAX_PIECES]], 'library': _library.newest(MAX_LIBRARY, TITLE_CHARS)}
     shown = len(out['pieces'])
     # Over budget: drop from the bottom of the ranking (never the focused piece, which ranks first).
     while shown > 1 and len(json.dumps(out, ensure_ascii=False).encode('utf-8')) > budget:
