@@ -178,6 +178,7 @@ import mc.background_tasks as _bg_tasks  # MC-958 background-job wake tracking (
 import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child reports shown on the parent
 import mc.delegation_running as _delegation_running  # running children shown on the parent
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
+import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
 import mc.delegation_wake_absent as _delegation_wake_absent  # status-blocked reports of a parent gone from memory
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
@@ -9993,6 +9994,7 @@ def _process_inbox_locked(row):
                       'session_id': row['parent_session_id'],
                       '_durable_delivery_ack': needs_write_ack}):
             request.environ['clayrune.defer_delivery_ack'] = True
+            request.environ[_delegation_wake_rearm.ENVIRON_KEY] = from_child
             try:
                 response = _delegation_app.make_response(
                     agent_followup(row['project_id']))
@@ -14907,6 +14909,13 @@ def agent_followup(project_id):
                 return
             if _explicit_notify_session:
                 sess['_notify_session'] = _explicit_notify_session
+                _rearm_notify_for_new_turn(sess)
+            elif (_delegation_wake_rearm.ENVIRON_KEY in request.environ
+                  and _delegation_wake_rearm.should_rearm(
+                      sess, request.environ[_delegation_wake_rearm.ENVIRON_KEY])):
+                # An inbox wake (a child's report, a finished job) resumes the
+                # agent's own spawner-owned work: it is not Ron typing, so the
+                # callback must fire for this turn too.
                 _rearm_notify_for_new_turn(sess)
             else:
                 _advance_delegation_turn(sess, owner=None if request.environ.get('clayrune.limit_resume') else _OWNER_HUMAN)
