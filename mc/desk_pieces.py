@@ -741,12 +741,12 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
         if not pub['ready']:
             problems.append(f"{acc.get('label') or acc.get('identity') or acc['id']} cannot publish: {pub['reason']}")
         elif acc.get('capability') not in ('manual', 'assisted') and (piece.get('kind') == 'video' or piece.get('assets')):
-            # The publisher sends text. A video, or a piece with attached media,
-            # would go out WITHOUT it and read as the whole post: refuse, never
-            # send a partial version of what was reviewed. A person posts a manual
-            # or assisted account's version, media and all.
-            problems.append('this piece carries media (or is a video) and the publisher sends text only: '
-                            'put it on an account you publish by hand, or remove the media')
+            # The publisher sends pictures and video only where it can upload them
+            # AND the approval can bind them (`desk_media_approval`): each limit
+            # is named here, so the person learns it at Approve, not at send.
+            # A person posts a manual or assisted account's version, media and all.
+            from mc import desk_media_approval
+            problems.extend(desk_media_approval.refusals(piece, acc, project_id=(camp or {}).get('project_id')))
     if not _effective_body(piece, ver):
         problems.append('there is no text to publish')
     blocked = [c['id'] for c in piece.get('claims') or [] if _claim_verdict(piece, ver, c) == 'blocked']

@@ -72,7 +72,7 @@ class _Vault:
     def is_readable(self, name):
         return name in self.entries
 
-    def get_secret_value(self, name, *, consumer=None, project_id=None, unattended=False):
+    def get_secret_value(self, name, *, consumer=None, project_id=None, unattended=False, internal=False):
         self.reads.append((name, consumer, unattended))
         meta = self.entries.get(name)
         if meta is None:
@@ -351,10 +351,10 @@ def test_approve_lists_every_reason(world):
     assert any('no text' in p for p in probs)
 
 
-def test_approve_refuses_media_and_video_on_a_direct_account(world):
+def test_approve_refuses_a_video_post_with_no_video_on_a_direct_account(world):
     campaign(world, accounts=('ch-x', 'ch-blog'))
     piece, vid = version(world, kind='video')
-    with pytest.raises(_pieces.PieceError, match='text only'):
+    with pytest.raises(_pieces.PieceError, match='no video file attached'):
         _pieces.approve_version(piece, vid)
     p2, v2 = version(world, kind='video', account='ch-blog', piece='p2', vid='v2')
     _pieces.approve_version(p2, v2, scheduled_at=None)                  # by hand: allowed

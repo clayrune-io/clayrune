@@ -115,6 +115,9 @@ from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
+from mc import desk_publish_media as _media
+from mc import desk_publish_media_linkedin as _media_linkedin
+from mc import desk_publish_media_x as _media_x
 from mc import desk_spend_guard as _spend
 from mc import secrets_store
 
@@ -219,10 +222,13 @@ def get_receipt(item_id: str) -> dict[str, Any] | None:
 
 # -- X API calls ----------------------------------------------------------------
 
-def _post_tweet(token: str, body: str, in_reply_to: str | None = None) -> dict[str, Any]:
+def _post_tweet(token: str, body: str, in_reply_to: str | None = None,
+                media_ids: list[str] | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {'text': body}
     if in_reply_to:
         payload['reply'] = {'in_reply_to_tweet_id': in_reply_to}
+    if media_ids:       # already uploaded by `desk_publish_media_x`, in the order approved
+        payload['media'] = {'media_ids': media_ids}
     req = urllib.request.Request(
         f'{X_API_BASE}/tweets',
         data=json.dumps(payload).encode('utf-8'),
@@ -243,7 +249,8 @@ def _get_username(token: str) -> str:
     return ((payload or {}).get('data') or {}).get('username') or ''
 
 
-def _post_linkedin(token: str, organization_id: str, body: str) -> dict[str, Any]:
+def _post_linkedin(token: str, organization_id: str, body: str,
+                   content: dict | None = None) -> dict[str, Any]:
     """`{'id': <post urn>}`. The API answers 201 with the URN in the
     `x-restli-id` header and no body; a response without it is an error to the
     caller, never a synthetic receipt."""
@@ -256,6 +263,8 @@ def _post_linkedin(token: str, organization_id: str, body: str) -> dict[str, Any
         'lifecycleState': 'PUBLISHED',
         'isReshareDisabledByAuthor': False,
     }
+    if content:         # the uploaded picture(s) or video, from `desk_publish_media_linkedin`
+        payload['content'] = content
     req = urllib.request.Request(
         f'{LINKEDIN_API_BASE}/posts',
         data=json.dumps(payload).encode('utf-8'),
@@ -285,12 +294,16 @@ def _cached_username(token: str, account_key: str) -> str:
     return name
 
 
-def _send_x(token: str, body: str, in_reply_to, account_key: str = '') -> tuple[str, str]:
+def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
+            media_ids: list[str] | None = None) -> tuple[str, str]:
     """(post id, permalink) for one X post; PublishError on any failure.
     `account_key` names the X sign-in for the handle cache."""
     try:
-        payload = (_post_tweet(token, body, str(in_reply_to)) if in_reply_to
-                   else _post_tweet(token, body))
+        if media_ids:
+            payload = _post_tweet(token, body, str(in_reply_to) if in_reply_to else None, media_ids=media_ids)
+        else:
+            payload = (_post_tweet(token, body, str(in_reply_to)) if in_reply_to
+                       else _post_tweet(token, body))
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
         raise PublishError(f'X API HTTP {e.code}: {detail}') from e
@@ -322,10 +335,10 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '') -> tuple[
     return post_id, permalink
 
 
-def _send_linkedin(token: str, organization_id: str, body: str) -> str:
+def _send_linkedin(token: str, organization_id: str, body: str, content: dict | None = None) -> str:
     """The new post's URN; PublishError on any failure."""
     try:
-        payload = _post_linkedin(token, organization_id, body)
+        payload = _post_linkedin(token, organization_id, body, **({'content': content} if content else {}))
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
         raise PublishError(f'LinkedIn API HTTP {e.code}: {detail}') from e
@@ -487,6 +500,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
 
         account = None
         per_post = False
+        media_files: list = []
         if piece is not None and version is not None:
             from datetime import datetime, timezone
             account = (store.get('accounts') or {}).get(version.get('account_id'))
@@ -506,6 +520,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 ledger_context['autopilot'] = decision.autopilot
             else:
                 per_post = True
+            try:
+                media_files = _media.plan(piece, version)
+            except _media.MediaUploadError as e:
+                raise PublishError(str(e), code='media') from e
         elif campaign_id:
             # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
@@ -553,11 +571,30 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             except (secrets_store.SecretsError, _oauth.OAuthError) as e:
                 raise PublishError(f'credential unavailable: {e}') from e
 
+            # Upload first, post last: a failed upload raises here, before the call
+            # that would publish, and there is no text-only fallback.
+            media_ids: list[str] = []
+            content: dict | None = None
+            if media_files:
+                try:
+                    if platform == 'linkedin':
+                        content = _media_linkedin.upload_all(token, organization_id, media_files,
+                                                             version=LINKEDIN_API_VERSION)
+                    else:
+                        label = (account or {}).get('label') or (account or {}).get('identity') or 'this account'
+                        lacks = _media_x.scope_problem(x_account, str(label), consumer=consumer,
+                                                      project_id=project_id, unattended=unattended)
+                        if lacks:
+                            raise _media.MediaUploadError(lacks)
+                        media_ids = _media_x.upload_all(token, media_files)
+                except _media.MediaUploadError as e:
+                    raise PublishError(str(e), code='media') from e
             if platform == 'linkedin':
-                post_id = _send_linkedin(token, organization_id, body)
+                post_id = _send_linkedin(token, organization_id, body, content)
                 permalink = f'https://www.linkedin.com/feed/update/{post_id}/'
             else:
-                post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '')
+                post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '',
+                                             **({'media_ids': media_ids} if media_ids else {}))
         except BaseException:
             _spend.release(held)
             raise
@@ -570,6 +607,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             'posted_at': now_iso(),
             'body': body,
         }
+        if media_files:
+            receipt['media'] = [mf.asset_id for mf in media_files]
 
         _post_ledger.persist_receipt(receipt, ledger_context, held)
         return receipt

@@ -99,7 +99,7 @@ SERVICES: dict[str, dict[str, Any]] = {
         'authorize': 'https://x.com/i/oauth2/authorize',
         'token': 'https://api.x.com/2/oauth2/token',
         'revoke': 'https://api.x.com/2/oauth2/revoke',
-        'scopes': ('tweet.read', 'tweet.write', 'users.read', 'offline.access'),
+        'scopes': ('tweet.read', 'tweet.write', 'users.read', 'media', 'offline.access'),
         'client_id_secret': 'x.client-id', 'client_secret_secret': 'x.client-secret',
     },
 }

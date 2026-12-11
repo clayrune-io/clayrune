@@ -944,6 +944,37 @@ per-project size and depth limits.
 
 On a post's media strip, click or press Enter on any thumbnail to view the picture or play the video; the small **✕** on its corner removes it from this post only (the file stays in the library). **Undo** in the Desk header puts it back. An archived post cannot be changed until it is restored.
 
+### Pictures and video on posts that publish automatically
+
+A post with pictures or a video now goes out WITH them on an X account or a
+LinkedIn company page that Clayrune publishes for you. Press **Approve** as
+before (passcode included): approving a post binds the exact files you were shown.
+If a file is swapped or edited afterwards, the post is not sent and the
+review screen says to approve again. A picture or video you did not see at
+Approve is never published.
+
+- **Limits are checked when you press Approve**, and the message names the
+  limit. X: up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or one
+  animated GIF (15 MB), or one MP4/MOV video (512 MB, 0.5 seconds to
+  20 minutes). LinkedIn: 1 to 20 pictures (JPG, PNG, GIF), or one MP4 video
+  (75 KB to 500 MB, 3 seconds to 30 minutes). A post cannot mix a video with
+  pictures. Anything else is refused with the reason, or can go on an account you
+  publish by hand.
+- **X needs the media permission.** An X sign-in made before this change was
+  not asked for it. Approve then says **reconnect <account> to allow media**:
+  reconnect that X account in Connections, then approve again. Clayrune does
+  not change a sign-in for you.
+- **All or nothing.** The files are uploaded first and the post is made last. If
+  any upload fails, nothing is posted, the post shows the failure in plain words,
+  and you can approve it again to retry. There is no text-only fallback. Video can
+  take a few minutes for the platform to process before it posts.
+- **Autopilot still sends text only.** A post with media is sent only after your own
+  Approve.
+- **Cost.** X and LinkedIn publish no separate price for uploading media, so
+  Clayrune adds none: a post with pictures counts against the campaign
+  budget exactly as a text post does. If X starts charging for uploads, the
+  spend guard is where it will be added.
+
 ### Capture a screen
 
 Open **The Desk → Studio → New image → Capture from the product**. Pick a

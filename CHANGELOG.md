@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-11] - Desk: pictures and video go out on automatic posts
+
+- A post that carries pictures or a video is no longer refused on an X account or a LinkedIn company page that Clayrune publishes for you. It goes out with its media, after your own Approve. X: up to 20 pictures, or one animated GIF, or one video (chunked upload, then the post). LinkedIn: 1 to 20 pictures (a multi-picture post for two or more), or one MP4 video. Autopilot still sends text only.
+- Approving binds the exact files you were shown (each file's id and SHA-256, as before). The publisher re-hashes every file as its bytes leave: a file swapped after Approve stops the post, naming the file.
+- All or nothing: media is uploaded first, the post is made last. Any failed upload posts nothing, records the plain reason on the post, gives the reserved spend back, and the post can be approved again. No text-only fallback.
+- Limits are checked at Approve and named in the refusal (count, size, length, format, a mix of video and pictures), so they are found then, not at send. The old refusal, "the publisher sends text only", is gone; what remains says what the platform will not take.
+- X sign-ins now ask for the `media` scope (X's current name for upload permission; the build brief said `media.write`, X's spec has no such scope, and either spelling is accepted). A sign-in made earlier is refused at Approve with "reconnect <account> to allow media"; nothing touches the saved sign-in. LinkedIn needs no new scope.
+- New modules: `mc/desk_media_approval.py` (approval-time limits), `mc/desk_media_probe.py` (reads a file's real format, size, length), `mc/desk_publish_media.py` (the plan, hash checks, all-or-nothing rule), `mc/desk_publish_media_x.py`, `mc/desk_publish_media_linkedin.py`. `desk_publish.py` and `desk_pieces.py` only wire them in. Endpoints, limits and docs read on 2026-12-11 are cited in the module docstrings.
+- Not changed: no price is added for media (neither platform's docs state one); the passcode approval route and every other gate are as before. Not run against a real account: the first live post is yours to try.
+
 ## [2026-12-11] - Desk agent chat: attach pictures and text files
 
 - The Desk agent's message box (the bar's and the chat window's) has a paperclip. Pick a file with it, paste a picture into the box, or drop a file on the box or the window. Each file is a removable chip, up to 5 per message; Send waits for the uploads, and a failed upload blocks Send until you remove it.
