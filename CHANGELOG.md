@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-11] - Desk: a tray you can widen, and a chat you can put anywhere
+
+- The Unscheduled tray on Calendar Home has a drag handle on its left border (desktop layout). Drag it left to widen the tray, up to about half the Desk; it never goes narrower than before. Left and Right arrow keys on the handle do the same. The width is remembered, and cards use the extra room (title, Missing line and buttons side by side once the tray is wide). The phone layout is unchanged.
+- The Desk chat window is no longer held to the Desk. It starts docked on the agent bar, as before. Drag it anywhere except back onto the bar and it detaches: it can go below the bar and off the Desk, stays where you put it when the Desk moves or resizes, and the spot is remembered. Drop it flush on the bar to dock it again.
+
 ## [2026-12-10] - The Desk agent can change your posts, up to the passcode
 
 - When you type a message in the Desk chat, the agent can now do what you ask to your posts, not just describe it: write or change a post's text, rename it, set or clear its time, start a new post (in a campaign or loose), add an account to a post, attach a library file, accept a waiting suggestion, copy a post, or mark a draft as planned. At most 8 changes a message.

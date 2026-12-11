@@ -2086,7 +2086,10 @@ it at noon in the calendar's time zone, or choose **Place…** to pick a campaig
 account and an exact time in your device's time zone.
 Dragging uses a compatible account already on the post when available and can
 add a compatible account from the campaign. On desktop, click the tray heading
-to collapse it to a count strip. The browser remembers that choice. On a phone,
+to collapse it to a count strip. The browser remembers that choice. Drag the
+tray's left border to widen it (up to about half the Desk; the Left and Right
+arrow keys on the border do the same), and the browser remembers that width
+too. On a phone,
 tap the **Unscheduled** chip to open the sheet above the Desk agent bar.
 
 Above the calendar, choose **New post** and then **Post** to open the composer
@@ -2237,7 +2240,10 @@ Ask from a calendar post, Unscheduled card, campaign row or held notice to set
 **About** for your next message. Use **Clear message context** to go back to the
 current screen's context. Opening the window leaves the draft ready for you
 to send. Resize from an edge, use **A−** or **A+** to zoom, and drag the title
-bar to move it on a computer. **Close Desk chat** returns focus to the Desk.
+bar to move it on a computer. The window starts docked on the agent bar; drag
+it anywhere else, even below the bar or off the Desk, and it stays there when
+the Desk moves, and the browser remembers the spot. Drop it flush on the bar to
+dock it again. **Close Desk chat** returns focus to the Desk.
 
 To have the agent draft or rewrite an existing post, ask from the post editor
 or its calendar card. The editor highlights the new copy and shows **Written

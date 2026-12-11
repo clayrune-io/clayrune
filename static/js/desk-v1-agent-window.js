@@ -2,6 +2,7 @@
 import { appendTurn as appendFill } from './desk-v1-post-fill.js';
 import { renderAgentText } from './desk-v1-agent-window-markdown.js';
 import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
+import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.js';
 
 (function () {
   const key = 'desk-window:agent-chat';
@@ -66,9 +67,12 @@ import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
     let mobileHeight;
     try { mobileHeight = Number(localStorage.getItem(phoneSizeKey)) || undefined; }
     catch { /* Storage is optional in a private browser. */ }
-    let trigger, opened = false, frame, gesture, previousThread, previousPending, previousLine, previousStamp, lastLayout, reservedFor;
+    let trigger, opened = false, frame, gesture, dragging, previousThread, previousPending, previousLine, previousStamp, lastLayout, reservedFor;
     let savedFocus;
-    win.__mcBottomLimit = () => bar.getBoundingClientRect().top;
+    // Docked, the chat may not be moved below the bar; once it is being dragged or is
+    // detached it may go anywhere on screen (null = no limit, see interactions.js).
+    const free = () => innerWidth > 960 && (dragging || isDetached(geometry));
+    win.__mcBottomLimit = () => (free() ? null : bar.getBoundingClientRect().top);
     window.attachModalInteractions(win, content, () => ({ left: 0, top: 0 }));
     win.addEventListener('wheel', (event) => { if (event.ctrlKey) event.stopPropagation(); });
     const zoom = () => parseFloat(content.style.fontSize) || 13;
@@ -126,9 +130,25 @@ import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
         return;
       }
       const parent = active.matches('dialog:modal') ? active : document.body;
+      const phone = innerWidth <= 960;
+      win.toggleAttribute('data-desk-chat-detached', !phone && isDetached(geometry));
+      if (!phone && isDetached(geometry)) {
+        // Viewport pixels only: nothing here reads the Desk or its bar.
+        const spot = frameFor(geometry, innerWidth, innerHeight);
+        const followDetached = history.scrollHeight - history.scrollTop - history.clientHeight < 2;
+        body.style.setProperty('--desk-agent-reserved', '0px');
+        win.dataset.deskChatCompact = String(spot.height <= 122);
+        win.style.left = px(spot.left);
+        win.style.top = px(spot.top);
+        content.style.width = px(spot.width);
+        content.style.height = px(spot.height);
+        moveLayer(parent);
+        if (followDetached) history.scrollTop = history.scrollHeight;
+        lastLayout = { left: win.style.left, top: win.style.top, width: content.style.width, height: content.style.height };
+        return;
+      }
       const edge = bar.getBoundingClientRect();
       if (!edge.height) return;
-      const phone = innerWidth <= 960;
       const edited = active === desk && body.querySelector('[data-agent-text-active]');
       // The full-height sheet gives way while the agent is writing into a post, so that field stays in view.
       const full = phone && sheet.expanded() && !edited;
@@ -187,9 +207,10 @@ import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
     win.addEventListener('mousedown', (event) => {
       if (innerWidth <= 960 || event.button !== 0 || event.target.closest('button, input, textarea')) return;
       if (event.target.closest('[data-modal-drag-handle], .mc-resize-handle')) gesture = lastLayout;
+      dragging = !!event.target.closest('[data-modal-drag-handle]');
     });
     const dragBounds = new MutationObserver(() => {
-      if (!gesture) return;
+      if (!gesture || free()) return;
       const available = bar.getBoundingClientRect().top;
       const width = Math.min(innerWidth, content.offsetWidth);
       const height = Math.min(available, content.offsetHeight);
@@ -210,14 +231,14 @@ import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
       const sized = content.style.width !== gesture.width || content.style.height !== gesture.height;
       if (moved || sized) {
         if (moved) {
-          geometry.left = parseFloat(win.style.left);
-          geometry.top = parseFloat(win.style.top) + content.offsetHeight < bar.getBoundingClientRect().top - 2
-            ? parseFloat(win.style.top) : null;
+          Object.assign(geometry, afterMove({ left: parseFloat(win.style.left), top: parseFloat(win.style.top),
+            height: content.offsetHeight, barTop: bar.getBoundingClientRect().top }));
         }
         if (sized) Object.assign(geometry, { width: content.offsetWidth, height: content.offsetHeight });
         window._setModalPref(key, geometry);
       }
       gesture = null;
+      dragging = false;
       layout();
     }
     document.addEventListener('mouseup', endGesture, listen);

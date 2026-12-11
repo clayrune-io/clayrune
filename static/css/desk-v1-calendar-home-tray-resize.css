@@ -1,0 +1,41 @@
+/* A resizable Unscheduled tray (desk-v1-calendar-home-tray-resize.js). Desktop
+   three-column layout only; the phone sheet keeps its own width. */
+.dc-tray-resize { display: none; }
+
+@media (min-width: 961px) {
+  @container desk-calendar (min-width: 761px) {
+    /* The saved width, held between the old fixed width and half the Desk. A
+       collapsed tray stays a narrow strip. */
+    .desk-v1-calendar-home[data-tray-width]:not([data-tray-collapsed]) {
+      --dc-tray-width: clamp(16em, var(--dc-tray-px), 50cqw);
+    }
+    .dc-tray { container: dc-tray / inline-size; }
+    .dc-tray-resize {
+      display: block;
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: -4px;
+      z-index: 3;
+      width: 9px;
+      cursor: col-resize;
+      touch-action: none;
+    }
+    [data-tray-collapsed] .dc-tray-resize { display: none; }
+    .dc-tray-resize::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 4px;
+      width: 2px;
+      background: transparent;
+    }
+    .dc-tray-resize:is(:hover, :focus-visible, [data-dragging])::after { background: var(--accent); }
+    .dc-tray-resize:focus-visible { outline: none; }
+
+    /* A wide tray lays a card out in three columns: picture, text, buttons. */
+    @container dc-tray (min-width: 24em) {
+      .dc-tray-card { grid-template-columns: auto minmax(0, 1fr) auto; }
+      .dc-tray-actions { grid-column: 3; grid-row: 1; flex-direction: column; align-items: flex-end; justify-content: flex-start; }
+    }
+  }
+}

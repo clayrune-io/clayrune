@@ -114,6 +114,7 @@ import { cardLine } from './desk-v1-post-missing-card.js';
       event.stopPropagation();
       flipSheet();
     };
+    window.DeskV1CalendarHomeTrayResize.bind(root);
     placement.bind(root, repaint, {
       dragSourceSelector: '.dc-tray-card',
       targetSelector: '[data-home-day], [data-home-day-pick]',
