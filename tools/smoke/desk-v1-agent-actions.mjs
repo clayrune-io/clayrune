@@ -23,6 +23,7 @@ const acts = () => ({
     { id: 'a2', verb: 'set_time', status: 'applied', summary: 'set the time of "Friday launch"', target: { piece_id: 'p1' } },
     { id: 'a3', verb: 'set_text', status: 'failed', summary: 'set text', note: 'this post is approved or scheduled' },
     { id: 'a4', verb: 'set_title', status: 'undone', summary: 'renamed "Old"', target: { piece_id: 'p2' } },
+    { id: 'a5', verb: 'create_campaign', status: 'applied', summary: 'started the campaign "Spring push" as a draft', target: { campaign_id: 'camp-new' } },
   ],
   unknown: ['publish'], not_run: 2,
 });
@@ -91,14 +92,15 @@ async function run(width, height) {
 
     const rows = thread.locator('[data-agent-act]');
     await rows.first().waitFor();
-    assert.equal(await rows.count(), 6, 'four receipts, the unknown action and the over-limit line');
+    assert.equal(await rows.count(), 7, 'five receipts, the unknown action and the over-limit line');
     const text = await thread.innerText();
     assert.match(text, /Done: Started post "Friday launch"\./);
     assert.match(text, /Not done: set text \(this post is approved or scheduled\)\./);
     assert.match(text, /Undone: Renamed "Old"\./);
+    assert.match(text, /Done: Started the campaign "Spring push" as a draft\./);
     assert.match(text, /Not done, no such action: publish\./);
     assert.match(text, /2 more were not run: the limit is 8 changes a message/);
-    assert.equal(await thread.locator('[data-agent-act-undo]').count(), 2, 'Undo only on the two that were done');
+    assert.equal(await thread.locator('[data-agent-act-undo]').count(), 3, 'Undo only on the three that were done');
     const undoButton = thread.locator('[data-agent-act-undo="a1"]');
     const box = await undoButton.boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= width, 'Undo is inside the screen');
@@ -122,6 +124,20 @@ async function run(width, height) {
     await page.waitForTimeout(300);
     assert.equal(workspaceLoads, before + 1, 'the Desk was reloaded once after the undo');
 
+    // A campaign receipt undoes the same way: the line reads Undone, no button, one reload.
+    const campaignUndo = thread.locator('[data-agent-act-undo="a5"]');
+    const campaignBox = await campaignUndo.boundingBox();
+    assert.ok(campaignBox.x >= 0 && campaignBox.x + campaignBox.width <= width, 'the campaign Undo is inside the screen');
+    if (phone) assert.ok(campaignBox.height >= 44, `campaign Undo touch target ${campaignBox.height}`);
+    await campaignUndo.click();
+    await thread.locator('[data-agent-act="undone"]').nth(2).waitFor();
+    assert.equal(await thread.locator('[data-agent-act-undo="a5"]').count(), 0);
+    assert.match(await thread.innerText(), /Undone: Started the campaign "Spring push" as a draft\./);
+    assert.deepEqual(undoCalls.map((c) => c.act), ['a2', 'a1', 'a5']);
+    assert.deepEqual(undoCalls[2].body, { agent_ref: 'global:claydo' });
+    await page.waitForTimeout(300);
+    assert.equal(workspaceLoads, before + 2, 'the Desk was reloaded once after the campaign undo');
+
     // A composer open on a changed post is warned, once.
     const reloads = workspaceLoads;
     await page.evaluate(() => {
@@ -135,13 +151,19 @@ async function run(width, height) {
     assert.equal(await page.locator('[data-composer-family="p1"] [data-agent-changed]').count(), 1);
     await page.waitForTimeout(300);
     assert.ok(workspaceLoads > reloads, 'a changed post reloads the Desk');
+    // A campaign-only receipt reloads the Desk and warns no composer (it names no post).
+    const campaignReloads = workspaceLoads;
+    await page.evaluate(() => window.DeskV1AgentActions.receive({}, { turns: [{ role: 'agent', acts: { items: [{ id: 'a1', status: 'applied', summary: 'x', target: { campaign_id: 'camp-new' } }] } }] }));
+    await page.waitForTimeout(300);
+    assert.ok(workspaceLoads > campaignReloads, 'a changed campaign reloads the Desk');
+    assert.equal(await page.locator('[data-composer-family="p1"] [data-agent-changed]').count(), 1, 'no second warning');
     // A reply with nothing done reloads nothing and warns nothing.
     const quiet = workspaceLoads;
     await page.evaluate(() => window.DeskV1AgentActions.receive({}, { turns: [{ role: 'agent', acts: { items: [{ id: 'a1', status: 'failed', summary: 'x' }] } }] }));
     await page.waitForTimeout(200);
     assert.equal(workspaceLoads, quiet);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${width}px: receipts, Undo only on done ones, refusal shown, undo repaints and reloads once, composer warned, no page errors`);
+    console.log(`PASS ${width}px: receipts, Undo only on done ones (post and campaign), refusal shown, undo repaints and reloads once, composer warned, no page errors`);
   } finally {
     await context.close();
   }

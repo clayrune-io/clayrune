@@ -25,7 +25,11 @@ ALLOWED = {
     'mc.desk_piece_duplicate': {'duplicate_post', '_DISCARDABLE'},
     'mc.desk_suggestion_pieces': {'materialize'},
     'mc.desk_version_discard': {'discard_version'},
-    'mc.desk': {'_store_lock', '_read_store', '_write_store', '_new_id', '_parse_dt'},
+    'mc.desk': {'_store_lock', '_read_store', '_write_store', '_new_id', '_parse_dt', 'v1_campaign', 'v1_accounts',
+                'delete_campaign'},     # delete_campaign: only to undo a draft campaign the agent itself just made
+    # The campaign actions write through the v1 create/patch the routes use, never `desk.update_campaign` (state, `how`, term).
+    'mc.desk_campaign_v1_write': {'create', 'patch', 'WriteRefused'},
+    'mc.desk_schedule_rule': {'_zone'},
 }
 # Never imported, whatever for.
 FORBIDDEN_MODULES = {'mc.desk_autopilot', 'mc.desk_engines', 'mc.desk_accounts', 'mc.secrets_store', 'mc.desk_tick',
@@ -35,7 +39,7 @@ FORBIDDEN_STRINGS = {'needs_review', 'in_review', 'draft_status', 'approved', 's
                      'verified_published', 'archived', 'skipped'}
 FORBIDDEN_NAMES = {'approve_version', 'transition_version', 'start_campaign', 'approve_campaign', 'renew_campaign',
                    'activate', 'submit_job', 'hold_drafts_for_review', 'require_review', 'archive_piece',
-                   'create_account', 'update_account', 'delete_account'}
+                   'create_account', 'update_account', 'delete_account', 'update_campaign', 'set_project_state'}
 
 
 def _imports(tree: ast.AST) -> dict:

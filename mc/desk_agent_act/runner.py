@@ -29,9 +29,9 @@ def run(actions, ctx: base.Ctx) -> dict | None:
         act_id = f'a{len(items) + 1}'
         try:
             did = mod.apply(ctx, raw)
-            piece_id = did['target'].get('piece_id')
-            stamp = base.stamp(piece_id) if piece_id else None
-            journal.refresh_stamps(items, piece_id, stamp)
+            key, ref = base.target_ref(did['target'])
+            stamp = base.target_stamp(key, ref)
+            journal.refresh_stamps(items, ref, stamp, key=key)
             items.append(journal.applied(act_id, verb, did['summary'], did['target'], did['before'], did['after'],
                                          stamp, did.get('note')))
         except PieceError as e:

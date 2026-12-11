@@ -22,12 +22,12 @@ def run(ctx: base.Ctx, items: list[dict], act_id: str) -> dict:
     mod = registry.get(item['verb'])
     if mod is None:
         raise PieceError('that kind of action is not available any more', 409)
-    piece_id = item['target'].get('piece_id')
+    key, ref = base.target_ref(item['target'])
     later = items[items.index(item) + 1:]
-    if any(i['status'] == 'applied' and i['target'].get('piece_id') == piece_id for i in later):
-        raise PieceError('undo the later changes to this post first', 409)
+    if any(i['status'] == 'applied' and base.target_ref(i['target']) == (key, ref) for i in later):
+        raise PieceError('undo the later changes to this post first' if key == 'piece_id'
+                         else 'undo the later changes to this campaign first', 409)
     mod.undo(ctx, item)
     item['status'] = 'undone'
-    stamp = base.stamp(piece_id) if piece_id else None
-    journal.refresh_stamps(items, piece_id, stamp)
+    journal.refresh_stamps(items, ref, base.target_stamp(key, ref), key=key)
     return item
