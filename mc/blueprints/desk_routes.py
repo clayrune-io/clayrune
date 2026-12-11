@@ -62,6 +62,7 @@ from mc import desk_story as _story
 from mc import desk_story_chat as _story_chat
 from mc import desk_campaign_chat as _campaign_chat
 from mc import desk_campaign_engine as _campaign_engine
+from mc import desk_campaign_v1_write as _campaign_v1_write
 from mc.desk_agent_choice import desk_agent_ref as _desk_agent_ref
 from mc.desk_agent_choice import drafting_agent_ref as _drafting_agent_ref
 from mc import desk_storyboard as _storyboard
@@ -472,7 +473,6 @@ def list_campaigns():
 # translated HERE while the store keeps the legacy ones (R1-W S1; plan §2.B,
 # decision 1). Without it both directions are exactly what they always were, so
 # the legacy Desk is untouched.
-_CLIENT_CAMPAIGN_ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
 
 
 def _engine_pick_refused(body, campaign_id: Optional[str] = None):
@@ -491,33 +491,11 @@ def _wants_v1() -> bool:
 
 
 def _create_campaign_v1(d: dict):
-    """A v1 create is a draft or a proposal, never a started campaign: Start is
-    its own gated route, so a body naming any other state is refused rather
-    than quietly downgraded. The id may be the client's own (the optimistic
-    draft already navigated to it); a taken id is a 409, not an overwrite."""
-    body = _desk.v1_campaign_in(d)
-    refused = _engine_pick_refused(body)
-    if refused:
-        return refused
-    state = body.pop('state', 'proposed')
-    if state not in ('draft', 'proposed'):
-        return jsonify({'error': 'a new campaign starts as a draft or a proposal'}), 400
-    cid = d.get('id')
-    if cid is not None and not (isinstance(cid, str) and _CLIENT_CAMPAIGN_ID.match(cid)):
-        return jsonify({'error': 'campaign id must be 1-80 letters, digits, - or _'}), 400
+    """The v1 create lives in `mc/desk_campaign_v1_write.py` (also the Desk agent's path)."""
     try:
-        camp = _desk.create_campaign(
-            body.get('title') or '', body.get('thesis') or '',
-            voices=body.get('voices') or body.get('voice'),
-            agenda=body.get('agenda') or '', project_id=body.get('project_id'),
-            plan=body.get('plan'), goal=body.get('goal'), term=body.get('term'),
-            how=body.get('how'), map_=body.get('map'), subject=body.get('subject'),
-            state=state, campaign_id=cid, voiceless_ok=True, color=body.get('color'))
-    except _desk.CampaignExists:
-        return jsonify({'error': 'a campaign with that id already exists'}), 409
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 400
-    return jsonify(_desk.v1_campaign(camp)), 201
+        return jsonify(_campaign_v1_write.create(d, load_project)), 201
+    except _campaign_v1_write.WriteRefused as e:
+        return jsonify(e.body), e.status
 
 
 @bp.route('/api/desk/campaigns', methods=['POST'])
@@ -549,27 +527,28 @@ def create_campaign():
 @bp.route('/api/desk/campaigns/<campaign_id>', methods=['PATCH'])
 def update_campaign(campaign_id):
     d = request.get_json(silent=True) or {}
-    v1 = _wants_v1()
-    try:
-        patch = _desk.v1_campaign_in(d) if v1 else d
-    except ValueError as e:                     # a malformed goal et al.: 400, as it was inside the try below
-        return jsonify({'error': str(e)}), 400
-    refused = _engine_pick_refused(patch, campaign_id)
+    if _wants_v1():
+        try:
+            return jsonify(_campaign_v1_write.patch(campaign_id, d, load_project, unattended=is_unattended_caller(),
+                                                    persons_save=_persons_save))
+        except _campaign_v1_write.WriteRefused as e:
+            return jsonify(e.body), e.status
+    refused = _engine_pick_refused(d, campaign_id)
     if refused:
         return refused
     try:
-        camp = _desk.update_campaign(campaign_id, patch,
-                                     forbid_start=v1, forbid_resume=is_unattended_caller(),
-                                     forbid_release_resume=patch.get('state') in ('draft', 'proposed', 'running')
-                                     and not _persons_save(patch, 'state'),
-                                     forbid_budget_widen='how' in patch and not _persons_save(patch, 'how'))
+        camp = _desk.update_campaign(campaign_id, d,
+                                     forbid_start=False, forbid_resume=is_unattended_caller(),
+                                     forbid_release_resume=d.get('state') in ('draft', 'proposed', 'running')
+                                     and not _persons_save(d, 'state'),
+                                     forbid_budget_widen='how' in d and not _persons_save(d, 'how'))
     except (_withdrawal.ResumeRefused, _campaign_budget.ChangeRefused) as e:
         return jsonify({'error': str(e)}), 403
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
     if camp is None:
         return jsonify({'error': 'campaign not found'}), 404
-    return jsonify(_desk.v1_campaign(camp) if v1 else camp)
+    return jsonify(camp)
 
 
 # M11 (R1-W S3): the Goal stop's read. Derived on the server, so a figure with no
