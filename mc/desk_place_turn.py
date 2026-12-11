@@ -13,12 +13,12 @@ from mc import desk_campaign_engine as _campaign_engine
 # Page fields from `finish` that stay saved on the agent's turn: what waits there
 # for the person's click (a proposed text, an instruction to send), and what
 # became of a change (`desk_agent_turn_outcome`).
-KEPT_FIELDS = ('proposal', 'revise', 'outcome')
+KEPT_FIELDS = ('proposal', 'revise', 'outcome', 'acts')
 
 # Everything a reply object can ask for beyond its prose. A screen names the ones it
 # takes (`PlaceTurn.operations`); the rest are removed before anything is written.
 OPERATIONS = {'suggest': 'campaign suggestions', 'edit': 'a post text edit', 'change': 'a storyboard change',
-              'proposal': 'a draft proposal', 'revise': 'an instruction for the writer'}
+              'proposal': 'a draft proposal', 'revise': 'an instruction for the writer', 'act': 'an action on a post'}
 
 
 class PlaceTurn:
@@ -47,6 +47,11 @@ class PlaceTurn:
         """Held around the model call. Yields (more instruction, more call arguments)
         and may add data to `payload`."""
         yield '', {}
+
+    def act(self, data: dict, project: dict, place: dict | None, payload: dict) -> dict | None:
+        """Carry out the actions the answer asked for (after `allow`) and return the
+        record to keep on the turn as `acts`, or None. A screen with none does nothing."""
+        return None
 
     def finish(self, data: dict, reply: str) -> tuple[str, dict]:
         """The reply to keep and any extra fields for the page, from the parsed answer."""

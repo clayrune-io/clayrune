@@ -146,7 +146,7 @@ def test_put_config_sets_user_timezone_and_persists(ctx):
 
 
 @pytest.mark.parametrize('enabled', [False, True])
-@pytest.mark.parametrize('key', ['desk_research_enabled', 'desk_dispatch_enabled'])
+@pytest.mark.parametrize('key', ['desk_research_enabled', 'desk_dispatch_enabled', 'desk_agent_actions_enabled'])
 def test_put_config_toggles_desk_research_and_persists(ctx, enabled, key):
     response = ctx.client.put('/api/config', json={key: enabled})
     assert response.status_code == 200
@@ -248,3 +248,11 @@ def test_shell_labels_demo_mode():
     shell = (PROJECT_ROOT / 'static' / 'js' / 'desk-v1-shell.js').read_text(encoding='utf-8')
     assert 'Demo data - not your workspace' in shell
     assert 'DeskV1Store.demo()' in shell
+
+
+def test_desk_agent_actions_switch_is_defaulted_wired_and_read_under_the_same_key():
+    from mc.desk_agent_act import guard
+    assert guard.CONFIG_KEY == 'desk_agent_actions_enabled'
+    assert "'desk_agent_actions_enabled': True" in (PROJECT_ROOT / 'server.py').read_text(encoding='utf-8')
+    ownership = (PROJECT_ROOT / 'static' / 'js' / 'settings-ownership.js').read_text(encoding='utf-8')
+    assert "toggle('desk_agent_actions_enabled', cfg.desk_agent_actions_enabled !== false)" in ownership

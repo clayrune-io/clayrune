@@ -51,6 +51,7 @@ from functools import partial
 from typing import Callable, Iterator, Optional
 
 from mc import desk as _desk
+from mc import desk_agent_context
 from mc import desk_chat_reply as _reply
 from mc import desk_dispatch as _dispatch
 from mc import desk_dispatch_owner as _owners
@@ -142,6 +143,11 @@ def _answer(campaign_id: str, body, message: str, project: dict) -> dict:
     scope = _reply._scope(body.get('scope'), {p['id'] for p in pieces})
     payload = _reply.campaign_context(camp, project, pieces, thread, message, scope,
                                       limit=CONTEXT_TURNS, chars=CONTEXT_TURN_CHARS)
+    with _desk._store_lock:
+        shared = desk_agent_context.build(_desk._read_store(), project['id'], camp_id=campaign_id,
+                                          focus_id=scope['id'] if scope else None,
+                                          chosen_accounts=(camp.get('plan') or {}).get('accounts') or [])
+    payload.update({k: shared[k] for k in ('now_local', 'campaigns', 'pieces', 'totals')})
     return _reply.run_reply(ref, rec, project, camp, payload, scope, _owners.Owner('campaign', campaign_id),
                             lambda _: _edit(campaign_id, project['id']), partial(read_thread, campaign_id))
 

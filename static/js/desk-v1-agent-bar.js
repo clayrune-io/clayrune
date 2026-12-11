@@ -351,6 +351,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         if (!closed) {
           window.DeskV1PostTextEdit.receive(st, response, place, active(st));
           receiveFill(st, response, place);
+          window.DeskV1AgentActions?.receive(st, response);
         }
         if (response.campaign && place.campaign_id) {
           const campaign = store().state().campaigns.find((item) => item.id === place.campaign_id);

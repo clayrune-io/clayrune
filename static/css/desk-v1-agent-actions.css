@@ -1,0 +1,10 @@
+/* What the Desk agent did, under its reply (desk-v1-agent-actions.js). */
+.desk-v1-agent-window-thread [data-agent-acts] { display: block; margin-top: 6px; }
+.desk-v1-agent-window-thread [data-agent-act] { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 3px; overflow-wrap: anywhere; }
+.desk-v1-agent-window-thread [data-agent-act="failed"] { font-weight: 600; }
+.desk-v1-agent-window-thread [data-agent-act="undone"] { opacity: 0.7; }
+.desk-v1-agent-window-thread [data-agent-act-undo] { padding: 3px 10px; border: 1px solid var(--accent); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; }
+.desk-v1-agent-window-thread [data-agent-act-undo]:disabled { opacity: 0.5; cursor: default; }
+.desk-v1-agent-window-thread [data-act-error] { flex-basis: 100%; font-weight: 600; }
+[data-agent-changed] { margin: 0 0 8px; padding: 6px 10px; border: 1px solid var(--accent); border-radius: 8px; }
+@media (max-width: 960px) { .desk-v1-agent-window-thread [data-agent-act-undo] { min-height: 44px; min-width: 64px; } }
