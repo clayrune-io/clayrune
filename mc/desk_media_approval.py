@@ -14,7 +14,12 @@ fact the file does not reveal (a WebM's length) is not checked, and the
 platform's own refusal at upload time still stops the post whole.
 
 X:        up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or ONE animated
-          GIF (15 MB), or ONE video (MP4 or MOV, 512 MB, 0.5 s to 20 min).
+          GIF (15 MB, up to 350 frames and 1280x1080), or ONE video (MP4 or
+          MOV, 512 MB, 0.5 s to 20 min, 60 fps or fewer, 32x32 up to 1280x1024,
+          aspect ratio 1:3 to 3:1). Source: docs.x.com/x-api/media/quickstart/
+          best-practices, read 2026-12-11 (the page carries no date). Its codec
+          lines (H.264 High, AAC-LC, YUV 4:2:0, no open GOP) are recommendations
+          or need a stream decode, so they are not checked.
 LinkedIn: 1 to 20 pictures (JPG, PNG, GIF; under 36,152,320 pixels; a GIF up to
           250 frames), or ONE MP4 video (75 KB to 500 MB, 3 s to 30 min).
 """
@@ -31,6 +36,13 @@ X_PICTURE_BYTES = 5 * MB
 X_GIF_BYTES = 15 * MB
 X_VIDEO_BYTES = 512 * MB
 X_VIDEO_MIN_S, X_VIDEO_MAX_S = 0.5, 20 * 60
+X_VIDEO_MAX_FPS = 60
+X_VIDEO_MIN_SIDE = 32                       # both sides at least 32 pixels
+X_VIDEO_MAX_LONG, X_VIDEO_MAX_SHORT = 1280, 1024
+X_VIDEO_MIN_RATIO, X_VIDEO_MAX_RATIO = 1 / 3, 3.0       # width / height, 1:3 to 3:1
+X_GIF_MAX_FRAMES = 350
+X_GIF_MAX_W, X_GIF_MAX_H = 1280, 1080
+X_GIF_MAX_PIXELS = 300_000_000              # width * height * frames
 LI_MAX_PICTURES = 20
 LI_MAX_PIXELS = 36_152_320
 LI_MAX_GIF_FRAMES = 250
@@ -65,7 +77,7 @@ def _facts(piece: dict) -> list[tuple[dict, dict]]:
     return out
 
 
-def refusals(piece: dict, acc: dict, *, consumer: str = 'desk_approve', project_id: str | None = None) -> list[str]:
+def refusals(piece: dict, acc: dict, *, store: dict | None = None) -> list[str]:
     """Why this piece's media cannot go out on this automatic account."""
     platform = acc.get('platform')
     label = acc.get('label') or acc.get('identity') or acc.get('id')
@@ -79,11 +91,14 @@ def refusals(piece: dict, acc: dict, *, consumer: str = 'desk_approve', project_
         problems.append('this is a video post but it has no video file attached')
     if not assets:
         return problems
+    from mc import desk_media_consent as _consent
+    if denied := _consent.refusal(acc.get('id'), platform, str(label), store=store):
+        problems.append(denied)
     problems += _x_problems(facts) if platform == 'x' else _linkedin_problems(facts)
     if platform == 'x' and not problems:
         from mc import desk_account_refs as _refs
         from mc import desk_publish_media_x as _x
-        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label), consumer=consumer, project_id=project_id)
+        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label))
         if scope:
             problems.append(scope)
     return problems
@@ -110,6 +125,7 @@ def _x_problems(facts: list[tuple[dict, dict]]) -> list[str]:
                 continue
             if f['size'] > X_VIDEO_BYTES:
                 out.append(f'{_name(asset)} is {_mb(f["size"])}; X takes video up to {X_VIDEO_BYTES // MB} MB')
+            out.extend(_x_video_shape(asset, f))
             d = f['duration_s']
             if d is not None and d < X_VIDEO_MIN_S:
                 out.append(f'{_name(asset)} is {_mins(d)} long; X needs at least {X_VIDEO_MIN_S} seconds')
@@ -121,6 +137,7 @@ def _x_problems(facts: list[tuple[dict, dict]]) -> list[str]:
             gifs.append((asset, f))
             if f['size'] > X_GIF_BYTES:
                 out.append(f'{_name(asset)} is {_mb(f["size"])}; X takes an animated GIF up to {X_GIF_BYTES // MB} MB')
+            out.extend(_x_gif_shape(asset, f))
             continue
         pictures.append((asset, f))
         if f['format'] not in ('jpeg', 'png', 'gif', 'webp'):
@@ -133,6 +150,42 @@ def _x_problems(facts: list[tuple[dict, dict]]) -> list[str]:
                    'remove the extra media')
     elif len(pictures) > X_MAX_PICTURES:
         out.append(f'this post has {len(pictures)} pictures; X takes up to {X_MAX_PICTURES}')
+    return out
+
+
+def _x_video_shape(asset: dict, f: dict) -> list[str]:
+    """Frame rate, size and shape of an X video, from docs.x.com best-practices
+    ("Video specifications"): 60 frames per second or less, between 32x32 and
+    1280x1024, an aspect ratio between 1:3 and 3:1. The page gives the size as
+    one landscape pair yet recommends 720x1280 portrait, so it is read as the long
+    side up to 1280 and the short side up to 1024. A value the file does not
+    reveal is not checked."""
+    out = []
+    fps, w, h = f.get('fps'), f.get('width'), f.get('height')
+    if fps is not None and round(fps, 2) > X_VIDEO_MAX_FPS:
+        out.append(f'{_name(asset)} runs at {fps:.0f} frames per second; X takes video at {X_VIDEO_MAX_FPS} or fewer')
+    if w and h:
+        if min(w, h) < X_VIDEO_MIN_SIDE:
+            out.append(f'{_name(asset)} is {w}x{h} pixels; X needs at least {X_VIDEO_MIN_SIDE}x{X_VIDEO_MIN_SIDE}')
+        elif max(w, h) > X_VIDEO_MAX_LONG or min(w, h) > X_VIDEO_MAX_SHORT:
+            out.append(f'{_name(asset)} is {w}x{h} pixels; X takes video up to {X_VIDEO_MAX_LONG}x{X_VIDEO_MAX_SHORT}')
+        elif not X_VIDEO_MIN_RATIO <= w / h <= X_VIDEO_MAX_RATIO:
+            out.append(f'{_name(asset)} is {w}x{h} pixels; X takes an aspect ratio between 1:3 and 3:1')
+    return out
+
+
+def _x_gif_shape(asset: dict, f: dict) -> list[str]:
+    """An animated GIF's frames and size, from docs.x.com best-practices ("Animated
+    GIF recommendations"): up to 350 frames, 1280x1080, 300 million pixels
+    (width x height x frames)."""
+    out = []
+    w, h, n = f.get('width'), f.get('height'), f.get('frames') or 0
+    if n > X_GIF_MAX_FRAMES:
+        out.append(f'{_name(asset)} has {n} frames; X takes an animated GIF up to {X_GIF_MAX_FRAMES}')
+    if w and h and (w > X_GIF_MAX_W or h > X_GIF_MAX_H):
+        out.append(f'{_name(asset)} is {w}x{h} pixels; X takes an animated GIF up to {X_GIF_MAX_W}x{X_GIF_MAX_H}')
+    elif w and h and w * h * n > X_GIF_MAX_PIXELS:
+        out.append(f'{_name(asset)} is too large for X as an animated GIF ({w}x{h} over {n} frames)')
     return out
 
 

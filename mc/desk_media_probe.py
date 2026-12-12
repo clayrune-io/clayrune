@@ -17,18 +17,22 @@ import struct
 from pathlib import Path
 from typing import Any
 
+from mc import desk_media_probe_mp4 as _mp4
+
 _SOF = frozenset((0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF))
 _HEAD = 64 * 1024
 
 
 def probe(path: Path) -> dict[str, Any]:
-    """`{format, kind, size, width, height, frames, duration_s, error}`.
+    """`{format, kind, size, width, height, frames, duration_s, fps, video_codec, error}`.
 
     format: png | jpeg | gif | webp | mp4 | mov | webm | other | None (unreadable).
     kind: image | video | None. frames: GIF frame count (None for others).
-    duration_s: seconds, from the MP4/MOV movie header (None for others)."""
+    duration_s: seconds, from the MP4/MOV movie header (None for others).
+    width, height, fps, video_codec: for MP4/MOV, from the video track
+    (`mc/desk_media_probe_mp4.py`); None where the file does not say."""
     out: dict[str, Any] = {'format': None, 'kind': None, 'size': None, 'width': None, 'height': None,
-           'frames': None, 'duration_s': None, 'error': None}
+           'frames': None, 'duration_s': None, 'fps': None, 'video_codec': None, 'error': None}
     try:
         out['size'] = path.stat().st_size
         with open(path, 'rb') as f:
@@ -51,6 +55,9 @@ def probe(path: Path) -> dict[str, Any]:
             elif head[4:8] == b'ftyp':
                 out.update(format='mov' if head[8:12] == b'qt  ' else 'mp4', kind='video')
                 out['duration_s'] = _mp4_duration(f, out['size'])
+                track = _mp4.video_facts(f, out['size'])
+                out['width'], out['height'] = track['width'], track['height']
+                out['fps'], out['video_codec'] = track['fps'], track['codec']
             elif head[:4] == b'\x1a\x45\xdf\xa3':
                 out.update(format='webm', kind='video')
             else:

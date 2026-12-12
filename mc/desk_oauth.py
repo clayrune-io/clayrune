@@ -247,9 +247,33 @@ def x_redirect_uri() -> str:
 
 # -- vault: the ONE write path --------------------------------------------------
 
+def _scope_names(raw: Any) -> list[str]:
+    """Scope names from a token response's `scope` (space- or comma-separated text, or a list)."""
+    parts = raw if isinstance(raw, (list, tuple)) else str(raw or '').replace(',', ' ').split()
+    return [str(p) for p in parts if str(p).strip()]
+
+
 def _hint(rec: dict) -> str:
+    # `scopes=` is what the vendor said it granted. Metadata, never a credential: it is how a
+    # caller learns a grant without opening the record (see `granted_scopes`).
+    scopes = ','.join(_scope_names(rec.get('scope')))
     return (f"state={'needs_signin' if rec.get('needs_signin') else 'ok'} "
-            f"exp={int(rec.get('expires_at') or 0)} refresh={'yes' if rec.get('refresh_token') else 'no'}")
+            f"exp={int(rec.get('expires_at') or 0)} refresh={'yes' if rec.get('refresh_token') else 'no'}"
+            + (f' scopes={scopes}' if scopes else ''))
+
+
+def granted_scopes(service: str, account_id: str | None = None) -> frozenset[str] | None:
+    """The scopes the vendor granted this sign-in, from the vault entry's metadata
+    hint alone: no credential is opened, so this works while the vault is locked
+    and leaves no secret-read trace. None when the grant is unknown: no sign-in, a
+    hand-pasted token, or a sign-in saved before the hint carried its scopes. A
+    caller treats None as "not allowed", never as "allowed"."""
+    meta = _meta(service, account_id)
+    if meta is None:
+        return None
+    parts = {k: v for k, _, v in (p.partition('=') for p in (meta.get('hint') or '').split()) if v}
+    names = _scope_names(parts.get('scopes', '').replace(',', ' '))
+    return frozenset(names) if names else None
 
 
 def _meta(service: str, account_id: str | None = None) -> dict | None:

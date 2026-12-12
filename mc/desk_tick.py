@@ -351,6 +351,7 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
                                          receipt=receipt, failure=None)
         if out is None:
             raise _pieces.PieceError('this version changed while you were marking it: reload and try again', 409)
+        _publish.release_unresolved(version_id)         # the spend an unknown outcome kept held
         if acc is not None and _releasable(piece, camp, acc):
             try:
                 context = _post_ledger.fields(piece, ver, camp, acc)

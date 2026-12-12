@@ -955,15 +955,27 @@ Approve is never published.
 
 - **Limits are checked when you press Approve**, and the message names the
   limit. X: up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or one
-  animated GIF (15 MB), or one MP4/MOV video (512 MB, 0.5 seconds to
-  20 minutes). LinkedIn: 1 to 20 pictures (JPG, PNG, GIF), or one MP4 video
+  animated GIF (15 MB, up to 350 frames, 1280 × 1080), or one MP4/MOV video
+  (512 MB, 0.5 seconds to 20 minutes, 60 frames per second or fewer, from
+  32 × 32 up to 1280 × 1024, shaped between 1:3 and 3:1). LinkedIn: 1 to 20 pictures (JPG, PNG, GIF), or one MP4 video
   (75 KB to 500 MB, 3 seconds to 30 minutes). A post cannot mix a video with
   pictures. Anything else is refused with the reason, or can go on an account you
   publish by hand.
 - **X needs the media permission.** An X sign-in made before this change was
   not asked for it. Approve then says **reconnect <account> to allow media**:
   reconnect that X account in Connections, then approve again. Clayrune does
-  not change a sign-in for you.
+  not change a sign-in for you. The same message appears when a sign-in has no
+  recorded permissions (one made by hand or before they were recorded):
+  reconnecting records them.
+- **Pictures and video need their own account permission.** An account whose
+  Permissions you have saved allows posting text only; pictures and video are a
+  separate permission that cannot be switched on yet, so Approve says so. Post
+  such a post by hand, or remove the media. An account with no saved Permissions
+  is unaffected.
+- **If a post might be live.** When X or LinkedIn accepts a post but no post id
+  comes back, or the connection drops after the request was sent, Clayrune marks
+  it as an unknown result, keeps its cost reserved, and will not let you approve
+  it again. Check the account, then record it as posted if it is live.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted, the post shows the failure in plain words,
   and you can approve it again to retry. There is no text-only fallback. Video can

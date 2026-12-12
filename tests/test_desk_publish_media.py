@@ -32,6 +32,7 @@ from tests.test_desk_tick import (  # noqa: F401  (fixtures)
     NOW, _li_ready, campaign, edit_store, go, stored, version, world,
 )
 
+DEFAULT_SCOPE = 'tweet.read tweet.write users.read media.write offline.access'
 REAL_POST_TWEET = _publish._post_tweet          # the world fixture swaps these for a recorder
 REAL_POST_LINKEDIN = _publish._post_linkedin
 MB = 1024 * 1024
@@ -107,6 +108,9 @@ class Api:
         self.fail: dict[str, int] = {}
         self.status_script: list[str] = []        # states X / LinkedIn answer, in order, while processing
         self.on_call = None                       # hook(route), to change a file mid-upload
+        self.image_info = None                    # a `processing_info` the picture upload answers with
+        self.finalize_without_info = False        # X's finalize answer with no `processing_info`
+        self.create_answer = None                 # callable -> response (or raises), for the final create call
         self.x_uploads: dict[str, dict] = {}
         self.tweets: list[dict] = []
         self.posts: list[dict] = []
@@ -156,8 +160,11 @@ class Api:
             assert set(data) == {'media', 'media_category'} and data['media_category'] in ('tweet_image', 'tweet_gif')
             mid = self._id()
             self.x_uploads[mid] = {'bytes': base64.b64decode(data['media']), 'category': data['media_category']}
-            return _Resp({'data': {'id': mid, 'media_key': f'3_{mid}', 'size': len(self.x_uploads[mid]['bytes']),
-                                   'expires_after_secs': 86400}})
+            body = {'id': mid, 'media_key': f'3_{mid}', 'size': len(self.x_uploads[mid]['bytes']),
+                    'expires_after_secs': 86400}
+            if self.image_info is not None:
+                body['processing_info'] = self.image_info
+            return _Resp({'data': body})
         if method == 'POST' and path == '/2/media/upload/initialize':
             data = json.loads(body)
             assert set(data) == {'media_type', 'total_bytes', 'media_category'}
@@ -180,15 +187,18 @@ class Api:
             up['bytes'] = b''.join(up['segments'][i] for i in sorted(up['segments']))
             assert len(up['bytes']) == up['init']['total_bytes']
             up['finalized'] = True
-            info = {'state': 'pending', 'check_after_secs': 1} if self.status_script else None
-            return _Resp({'data': {'id': mid, 'size': len(up['bytes']),
-                                   **({'processing_info': info} if info else {})}})
+            if self.finalize_without_info:
+                return _Resp({'data': {'id': mid, 'size': len(up['bytes'])}})
+            info = {'state': 'pending', 'check_after_secs': 1}       # X answers a chunked upload this way
+            return _Resp({'data': {'id': mid, 'size': len(up['bytes']), 'processing_info': info}})
         if method == 'GET' and path == '/2/media/upload':
             q = parse_qs(u.query)
             assert q['command'] == ['STATUS'] and q['media_id'][0] in self.x_uploads
-            state = self.status_script.pop(0)
-            info = {'state': state}
-            if state in ('pending', 'in_progress'):
+            step = self.status_script.pop(0) if self.status_script else 'succeeded'
+            if isinstance(step, dict):                     # a scripted body, to answer in a shape X does not document
+                return _Resp(step)
+            info = {'state': step}
+            if step in ('pending', 'in_progress'):
                 info['check_after_secs'] = 1
             return _Resp({'data': {'id': q['media_id'][0], 'processing_info': info}})
         if method == 'POST' and path == '/2/tweets':
@@ -197,6 +207,8 @@ class Api:
             for mid in ids:
                 assert mid in self.x_uploads, 'a tweet may only carry an uploaded media id'
             self.tweets.append(data)
+            if self.create_answer is not None:
+                return self.create_answer()
             return _Resp({'data': {'id': f'9{len(self.tweets)}', 'text': data['text']}})
         if method == 'GET' and path == '/2/users/me':
             return _Resp({'data': {'username': 'clayrune'}})
@@ -243,6 +255,8 @@ class Api:
             data = json.loads(body)
             assert data['author'] == 'urn:li:organization:777'
             self.posts.append(data)
+            if self.create_answer is not None:
+                return self.create_answer()
             return _Resp(None, {'x-restli-id': f'urn:li:share:{len(self.posts)}'})
         self.unexpected.append(f'{method} {u.path}')
         raise AssertionError(f'unexpected LinkedIn call {method} {u.path}')
@@ -256,11 +270,12 @@ class Api:
             assert hdrs['authorization'].startswith('Bearer ')
         assert hdrs['content-type'] == 'application/octet-stream'
         self.li_puts[url] = {'bytes': body}
-        return _Resp(None, {'ETag': f'etag-{len(self.li_puts)}'} if is_video else {})
+        return _Resp(None, {'ETag': f'"etag-{len(self.li_puts)}"'} if is_video else {})   # HTTP ETags are quoted
 
 
 @pytest.fixture
-def api(monkeypatch):
+def api(monkeypatch, world):
+    _signed_in(world, monkeypatch, DEFAULT_SCOPE)
     a = Api()
     monkeypatch.setattr('urllib.request.urlopen', a)
     monkeypatch.setattr(_publish, '_post_tweet', REAL_POST_TWEET)
@@ -471,11 +486,16 @@ def test_media_not_in_the_approval_stamp_is_never_uploaded(world):
 
 # -- scope --------------------------------------------------------------------------------------------
 
-def _signed_in(world, monkeypatch, scope):
+def _signed_in(world, monkeypatch, scope, *, hint_scopes=True):
+    """An X sign-in the way connecting records it: the token record in the vault
+    and, beside it, non-secret metadata (`hint`) that names the granted scopes."""
     rec = json.dumps({'v': 1, 'access_token': 'oauth-token-1', 'refresh_token': 'r', 'scope': scope,
                       'expires_at': int(time.time()) + 3600, 'client_id': 'c', 'needs_signin': False})
     world.vault.add('oauth.x')
-    world.vault.entries['oauth.x']['hint'] = f'state=ok exp={int(time.time()) + 3600} refresh=yes'
+    hint = _oauth._hint(json.loads(rec))
+    if not hint_scopes:                                        # a sign-in saved before scopes were recorded
+        hint = hint.split(' scopes=')[0]
+    world.vault.entries['oauth.x']['hint'] = hint
     monkeypatch.setattr(secrets_store, 'is_locked', lambda: False)
     # conftest blanks `desk_oauth._meta` so no test reads the real vault; give it this one entry
     monkeypatch.setattr(_oauth, '_meta', lambda service, account_id=None: (
@@ -571,3 +591,276 @@ def test_approval_limits_agree_with_the_upload_modules():
     assert _approval.X_PICTURE_BYTES == 5 * MB
     assert -(-_x.SEGMENT_BYTES * 4 // 3) <= 4 * MB          # a base64 segment stays inside X's 4 MB JSON limit
     assert _li.PART_BYTES == 4 * MB                         # the part size LinkedIn's instructions are cut at
+
+
+# -- fix 1: pictures and video are their own consent -----------------------------------------------
+
+from mc import desk_spend_guard as _spend                      # noqa: E402
+from mc.desk_connect import permission_policy as _policy       # noqa: E402
+
+
+@pytest.fixture
+def policy():
+    """Save an explicit Permissions record for an account, the way the editor commits it."""
+    _policy._forget_all_for_tests()
+    n = []
+
+    def save(account_id, *, post, platform='x', kind='account'):
+        draft = {'account_id': account_id, 'service': platform, 'account_kind': kind, 'read': False, 'post': post,
+                 'scopes': [{'purpose': 'publish', 'capability': 'post',
+                             'route_id': 'x-oauth' if platform == 'x' else 'linkedin-oauth'}] if post else []}
+        n.append(1)
+        _policy.commit(f'media-test-{len(n)}', draft)
+    yield save
+    _policy._forget_all_for_tests()
+
+
+def test_a_post_permission_does_not_cover_pictures_at_approval(world, api, policy):
+    policy('ch-x', post=True)
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    with pytest.raises(_pieces.PieceError) as e:
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert any('Permissions allow text posts only' in p for p in e.value.problems)
+    assert stored(piece, vid)['approved'] is None and api.calls == []
+
+
+def test_a_text_post_with_an_explicit_post_permission_still_approves(world, api, policy):
+    policy('ch-x', post=True)
+    campaign(world)
+    piece, vid = version(world)
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
+
+
+def test_media_permission_is_asked_before_any_upload(world, api, policy):
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=(NOW + timedelta(hours=3)).isoformat(), now=NOW)
+    policy('ch-x', post=True)                                     # saved after Approve: Post only, no media consent
+    _tick.run_once(NOW + timedelta(hours=3, minutes=5))
+    ver = stored(piece, vid)
+    assert api.calls == [] and api.tweets == []                   # not one byte uploaded
+    assert ver['state'] == 'failed' and 'Permissions allow text posts only' in ver['failure']['reason']
+
+
+def test_post_denied_while_the_upload_runs_makes_no_post(world, api, policy):
+    piece, vid = x_post(world, [('p1.png', png(b'1'), 'image'), ('p2.png', png(b'2'), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=(NOW + timedelta(hours=3)).isoformat(), now=NOW)
+    saved = []
+
+    def deny_mid_upload(route):
+        if route.endswith('/2/media/upload') and not saved:
+            saved.append(policy('ch-x', post=False))               # Post switched off after the first upload began
+    api.on_call = deny_mid_upload
+    _tick.run_once(NOW + timedelta(hours=3, minutes=5))
+    ver = stored(piece, vid)
+    assert saved and api.tweets == [] and 'https://api.x.com/2/tweets' not in api.routes()
+    assert ver['state'] == 'failed' and 'permission denied' in ver['failure']['reason']
+    assert not ver['failure'].get('maybe_posted')
+
+
+# -- fix 2: an unknown outcome of the final create call is not a failure ------------------------------------
+
+def _unresolved_holds():
+    return set(_spend._reservations)
+
+
+def _held_after(world, api, make_answer, *, media=True):
+    """Send one X post whose create call answers `make_answer()`; the version and the holds left."""
+    before = _unresolved_holds()
+    piece, vid = x_post(world, [('a.png', png(), 'image')] if media else [])
+    api.create_answer = make_answer
+    v = go(world, piece, vid)
+    return piece, vid, v, _unresolved_holds() - before
+
+
+def _drops(exc):
+    def raise_it():
+        raise exc
+    return raise_it
+
+
+@pytest.mark.parametrize('answer', [
+    lambda: _Resp({'data': {}}),                                                   # 2xx, no id
+    lambda: _Resp({}),
+    lambda: _Resp({'errors': [{'message': 'something'}]}),
+    _drops(TimeoutError('timed out')),
+    _drops(urllib.error.URLError('connection reset')),
+    _drops(__import__('http.client').client.RemoteDisconnected('closed after send')),
+    _drops(ConnectionResetError('reset by peer')),
+], ids=['no-id', 'empty-body', 'errors-only', 'timeout', 'urlerror', 'dropped-after-send', 'reset'])
+@pytest.mark.parametrize('media', [True, False], ids=['with-media', 'text-only'])
+def test_an_ambiguous_create_stays_unknown_keeps_its_spend_and_blocks_re_approval(world, api, answer, media):
+    piece, vid, v, held = _held_after(world, api, answer, media=media)
+    assert v['state'] == 'unknown_outcome'
+    assert 'MAY have gone out' in v['failure']['reason']
+    assert len(held) == 1 and _publish._unresolved                    # the budget the post may have used stays held
+    with pytest.raises(_pieces.PieceError):                           # a plain re-approval is refused
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert len(api.tweets) == 1                                       # and nothing was posted a second time
+    _tick.report_posted(piece, vid, url='https://x.com/clayrune/status/1')     # a human settles it
+    assert not (_unresolved_holds() & held) and not _publish._unresolved
+
+
+def test_a_refused_create_is_still_a_plain_failure_that_gives_the_spend_back(world, api):
+    piece, vid, v, held = _held_after(world, api, _drops(_http_error('https://api.x.com/2/tweets', 403, {'title': 'no'})))
+    assert v['state'] == 'failed' and not v['failure'].get('maybe_posted') and held == set()
+
+
+def test_a_linkedin_create_with_no_usable_response_stays_unknown(world, api, monkeypatch):
+    piece, vid = li_post(world, monkeypatch, [('a.png', png(), 'image')])
+    api.create_answer = _drops(TimeoutError('timed out'))
+    v = go(world, piece, vid)
+    assert v['state'] == 'unknown_outcome'
+    with pytest.raises(_pieces.PieceError):
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert len(api.posts) == 1
+
+
+@pytest.mark.parametrize('answer', [
+    {'errors': [{'message': 'nope'}]},                                             # an errors-only answer
+    {'data': {'id': '1'}},                                                         # no processing_info
+    {'data': {'id': '1', 'processing_info': {}}},                                  # no state
+    {'data': {'id': '1', 'processing_info': {'state': 'unheard_of'}}},             # a state X does not document
+    {'data': {'id': '1', 'processing_info': {'state': None}}},
+    ['not', 'an', 'object'],
+], ids=['errors-only', 'no-info', 'no-state', 'unknown-state', 'null-state', 'not-an-object'])
+def test_x_status_that_does_not_say_succeeded_posts_nothing(world, api, answer):
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    api.status_script = [answer]
+    v = go(world, piece, vid)
+    assert api.tweets == [] and 'https://api.x.com/2/tweets' not in api.routes()
+    assert v['state'] == 'failed' and 'nothing was posted' in v['failure']['reason']
+    assert not v['failure'].get('maybe_posted')
+
+
+def test_x_video_with_no_processing_info_at_finalize_is_still_confirmed_by_status(world, api):
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    api.finalize_without_info = True
+    v = go(world, piece, vid)
+    assert any('STATUS' in r for m, r in api.calls if m == 'GET') and len(api.tweets) == 1
+    assert v['state'] == 'verified_published'
+
+
+def test_x_picture_with_an_unknown_state_posts_nothing(world, api):
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    api.image_info = {'state': 'unheard_of'}
+    v = go(world, piece, vid)
+    assert api.tweets == [] and v['state'] == 'failed'
+
+
+# -- fix 3: the media scope comes from the recorded grant, never from a credential ------------------------
+
+@pytest.mark.parametrize('scope', ['media', 'media.write'])
+def test_both_spellings_of_the_media_scope_approve(world, api, monkeypatch, scope):
+    _signed_in(world, monkeypatch, f'tweet.read tweet.write users.read {scope} offline.access')
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
+
+
+def test_a_sign_in_that_recorded_no_scopes_is_refused_not_passed(world, api, monkeypatch):
+    _signed_in(world, monkeypatch, 'tweet.read tweet.write users.read media offline.access', hint_scopes=False)
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    with pytest.raises(_pieces.PieceError) as e:
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert any('reconnect' in p and p.endswith('to allow media') for p in e.value.problems)
+
+
+def test_no_sign_in_at_all_is_refused_not_passed(world, api, monkeypatch):
+    monkeypatch.setattr(_oauth, '_meta', lambda service, account_id=None: None)
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    with pytest.raises(_pieces.PieceError) as e:
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert any('reconnect' in p and p.endswith('to allow media') for p in e.value.problems)
+
+
+def test_approval_opens_no_credential(world, api, monkeypatch):
+    reads = []
+    real = secrets_store.get_secret_value
+    monkeypatch.setattr(secrets_store, 'get_secret_value', lambda name, **k: reads.append(name) or real(name, **k))
+    monkeypatch.setattr(_oauth, '_read_record', lambda *a, **k: (_ for _ in ()).throw(AssertionError('record opened')))
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert reads == [] and stored(piece, vid)['state'] == 'approved'
+
+
+def test_connecting_records_the_granted_scopes_beside_the_token_not_inside_the_hint_secret(monkeypatch):
+    rec = {'access_token': 'SECRET-A', 'refresh_token': 'SECRET-R', 'scope': 'tweet.write media.write',
+           'expires_at': 5, 'needs_signin': False}
+    hint = _oauth._hint(rec)
+    assert 'scopes=tweet.write,media.write' in hint and 'SECRET' not in hint
+    monkeypatch.setattr(_oauth, '_meta', lambda service, account_id=None: {'hint': hint})
+    assert _oauth.granted_scopes('x') == frozenset({'tweet.write', 'media.write'})
+    monkeypatch.setattr(_oauth, '_meta', lambda service, account_id=None: {'hint': 'state=ok exp=5 refresh=yes'})
+    assert _oauth.granted_scopes('x') is None
+
+
+# -- fix 4: LinkedIn finalize takes bare ETags ---------------------------------------------------------------
+
+def test_linkedin_finalize_gets_the_etags_without_their_quotes(world, api, monkeypatch):
+    piece, vid = li_post(world, monkeypatch, [('clip.mp4', mp4(seconds=10, payload=4 * MB + 500), 'video')],
+                         kind='video')
+    go(world, piece, vid)
+    assert len(api.li_puts) == 2
+    assert api.li_finalize[0]['uploadedPartIds'] == ['etag-1', 'etag-2']
+    assert not any('"' in e for e in api.li_finalize[0]['uploadedPartIds'])
+
+
+# -- fix 5: the documented X video limits the file reveals ------------------------------------------------------
+
+def mp4v(seconds=5, fps=30, w=1280, h=720, payload=2000, codec=b'avc1'):
+    """An MP4 with a real video track: frame size, frame rate and codec readable from its boxes."""
+    frames, timescale = int(seconds * fps), int(fps) * 100
+    ident = struct.pack('>9i', 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000)
+    tkhd = box(b'tkhd', struct.pack('>IIIIII', 0, 0, 0, 1, 0, int(seconds * 1000)) + b'\x00' * 16 + ident
+               + struct.pack('>II', w << 16, h << 16))
+    mdhd = box(b'mdhd', struct.pack('>IIIII', 0, 0, 0, timescale, frames * 100))
+    hdlr = box(b'hdlr', struct.pack('>II', 0, 0) + b'vide' + b'\x00' * 12)
+    stsd = box(b'stsd', struct.pack('>II', 0, 1) + struct.pack('>I4s', 86, codec) + b'\x00' * 6 + b'\x00\x01'
+               + b'\x00' * 16 + struct.pack('>HH', w, h) + b'\x00' * 50)
+    stts = box(b'stts', struct.pack('>IIII', 0, 1, frames, 100))
+    trak = box(b'trak', tkhd + box(b'mdia', mdhd + hdlr + box(b'minf', box(b'stbl', stsd + stts))))
+    mvhd = box(b'mvhd', struct.pack('>IIIII', 0, 0, 0, 1000, int(seconds * 1000)) + b'\x00' * 80)
+    return box(b'ftyp', b'isom\x00\x00\x00\x00isom') + box(b'moov', mvhd + trak) + box(b'mdat', b'v' * payload)
+
+
+def test_the_probe_reads_frame_rate_size_and_codec_from_the_video_track(tmp_path):
+    from mc import desk_media_probe as probe
+    f = tmp_path / 'c.mp4'
+    f.write_bytes(mp4v(seconds=5, fps=30, w=1280, h=720))
+    facts = probe.probe(f)
+    assert (facts['width'], facts['height'], facts['video_codec']) == (1280, 720, 'avc1')
+    assert round(facts['fps'], 2) == 30.0 and facts['duration_s'] == 5
+
+
+@pytest.mark.parametrize('video, expect', [
+    (mp4v(fps=120), 'runs at 120 frames per second; X takes video at 60 or fewer'),
+    (mp4v(w=2560, h=1440), '2560x1440 pixels; X takes video up to 1280x1024'),
+    (mp4v(w=16, h=16), '16x16 pixels; X needs at least 32x32'),
+    (mp4v(w=1280, h=300), 'X takes an aspect ratio between 1:3 and 3:1'),
+], ids=['fps', 'resolution', 'too-small', 'aspect'])
+def test_an_x_video_over_a_documented_limit_is_refused_at_approval(world, api, video, expect):
+    assert expect in _refusals(world, 'ch-x', [('v.mp4', video, 'video')], 'video')
+
+
+@pytest.mark.parametrize('video', [mp4v(fps=60, w=1280, h=720), mp4v(fps=30, w=720, h=1280), mp4v(fps=60, w=32, h=32)],
+                         ids=['60fps', 'portrait', 'smallest'])
+def test_an_x_video_inside_the_limits_approves(world, api, video):
+    campaign(world)
+    piece, vid = version(world, kind='video')
+    attach(world, piece, 'v.mp4', video, kind='video')
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
+
+
+def test_an_x_gif_over_350_frames_is_refused_at_approval(world, api):
+    assert 'has 351 frames; X takes an animated GIF up to 350' in _refusals(world, 'ch-x', [('a.gif', gif(frames=351), 'image')])
+
+
+def test_linkedin_states_no_frame_rate_or_size_limit_so_none_is_applied(world, api, monkeypatch):
+    _li_ready(world, monkeypatch)
+    campaign(world, accounts=('ch-li',))
+    piece, vid = version(world, account='ch-li', kind='video')
+    attach(world, piece, 'v.mp4', mp4v(fps=120, w=3840, h=2160, payload=80_000), kind='video')
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'

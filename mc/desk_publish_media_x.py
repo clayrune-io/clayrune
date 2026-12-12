@@ -53,7 +53,6 @@ import urllib.parse
 import urllib.request
 
 from mc import desk_oauth as _oauth
-from mc import secrets_store
 from mc.desk_publish_media import (HTTP_TIMEOUT_S, MediaFile, MediaUploadError, Sent, check_unchanged,
                                    http_failure, segments, whole)
 
@@ -80,20 +79,17 @@ def media_category(mf: MediaFile) -> str:
 
 # -- scope -------------------------------------------------------------------------
 
-def scope_problem(account_arg: str | None, label: str, *, consumer: str, project_id: str | None = None,
-                  unattended: bool = False) -> str | None:
-    """A plain sentence when this X sign-in was granted without the media scope,
-    else None. `account_arg` is `desk_account_refs.oauth_arg` (None = the
-    legacy sign-in). A sign-in whose scope list cannot be read, and a token
-    pasted by hand (no record), return None: nothing says it lacks the scope,
-    and X refuses the upload (so nothing posts) if it does."""
-    try:
-        rec = _oauth._read_record('x', consumer=consumer, project_id=project_id, unattended=unattended,
-                                  account_id=account_arg)
-    except (_oauth.OAuthError, secrets_store.SecretsError):
-        return None
-    granted = str(rec.get('scope') or '').replace(',', ' ').split()
-    if not granted or any(s in granted for s in REQUIRED_SCOPES):
+def scope_problem(account_arg: str | None, label: str) -> str | None:
+    """A plain sentence when this X sign-in is not KNOWN to carry the media
+    scope, else None. `account_arg` is `desk_account_refs.oauth_arg` (None = the
+    legacy sign-in). The answer comes from the grant the sign-in recorded in its
+    non-secret vault metadata (`desk_oauth.granted_scopes`): no access or refresh
+    token is opened, so approval reads no credential. An unknown grant (a
+    hand-pasted token, a sign-in saved before scopes were recorded, no sign-in)
+    is refused the same as a known-missing one: reconnecting the account is what
+    records the grant."""
+    granted = _oauth.granted_scopes('x', account_arg)
+    if granted is not None and any(s in granted for s in REQUIRED_SCOPES):
         return None
     return (f'{label} was connected without permission to upload pictures and video: '
             f'reconnect {label} to allow media')
@@ -136,7 +132,7 @@ def _upload_image(token: str, mf: MediaFile) -> str:
                  {'media': base64.b64encode(whole(mf)).decode('ascii'), 'media_category': media_category(mf)},
                  f'upload of {mf.name}')
     media_id = _media_id(body, f'upload of {mf.name}')
-    _await_processing(token, media_id, (body.get('data') or {}).get('processing_info'), mf)
+    _await_processing(token, media_id, (body.get('data') or {}).get('processing_info'), mf, require_state=False)
     return media_id
 
 
@@ -156,27 +152,54 @@ def _upload_chunked(token: str, mf: MediaFile) -> str:
               f'upload of part {index + 1} of {mf.name}')
     sent.finish()
     fin = _call(token, 'POST', f'/media/upload/{media_id}/finalize', None, f'finish of the upload of {mf.name}')
-    _await_processing(token, media_id, (fin.get('data') or {}).get('processing_info'), mf)
+    _await_processing(token, media_id, (fin.get('data') or {}).get('processing_info'), mf, require_state=True)
     return media_id
 
 
-def _await_processing(token: str, media_id: str, info: dict | None, mf: MediaFile) -> None:
-    """Wait until X says the media is usable. No `processing_info` means it was
-    ready at once (a plain image)."""
+def _processing_state(info: object, mf: MediaFile) -> tuple[str, int]:
+    """(state, seconds to wait before asking again) from one `processing_info`.
+    Only X's four documented states are understood; any other answer is a failed
+    upload, never a reason to go on to the post."""
+    fields: dict = info if isinstance(info, dict) else {}
+    state = fields.get('state')
+    if state not in ('pending', 'in_progress', 'succeeded', 'failed'):
+        raise MediaUploadError(f'X did not say whether {mf.name} was ready (its answer: {state!r}), '
+                               'so nothing was posted')
+    after = fields.get('check_after_secs')
+    if isinstance(after, (int, float)) and not isinstance(after, bool):
+        return state, max(1, int(after))
+    return state, DEFAULT_CHECK_AFTER_S
+
+
+def _await_processing(token: str, media_id: str, info: dict | None, mf: MediaFile, *, require_state: bool) -> None:
+    """Return only when X has said, in so many words, that the media `succeeded`:
+    the post is made after this and not otherwise. `info` is the `processing_info`
+    the upload or finalize answered with. Its absence means "ready at once" for a
+    picture (`require_state=False`); a video or GIF (`require_state=True`) is
+    always confirmed by a STATUS answer. A STATUS answer that carries errors
+    only, no `processing_info`, or an unknown state fails the upload."""
     deadline = _monotonic() + STATUS_DEADLINE_S
-    while info:
-        state = info.get('state')
-        if state == 'succeeded':
-            return
-        if state == 'failed':
-            raise MediaUploadError(f'X could not process {mf.name}: it failed on their side')
+    if info is None and not require_state:
+        return
+    wait = DEFAULT_CHECK_AFTER_S
+    while True:
+        if info is not None:
+            state, wait = _processing_state(info, mf)
+            if state == 'succeeded':
+                return
+            if state == 'failed':
+                raise MediaUploadError(f'X could not process {mf.name}: it failed on their side')
         if _monotonic() >= deadline:
             raise MediaUploadError(f'X was still processing {mf.name} after {STATUS_DEADLINE_S // 60} minutes, '
                                    'so nothing was posted: try again later')
-        _sleep(max(1, int(info.get('check_after_secs') or DEFAULT_CHECK_AFTER_S)))
+        _sleep(wait)
         query = urllib.parse.urlencode({'command': 'STATUS', 'media_id': media_id})
-        info = (_call(token, 'GET', f'/media/upload?{query}', None, f'status check of {mf.name}')
-                .get('data') or {}).get('processing_info')
+        answer = _call(token, 'GET', f'/media/upload?{query}', None, f'status check of {mf.name}')
+        data = answer.get('data')
+        info = data.get('processing_info') if isinstance(data, dict) else None
+        if info is None:
+            raise MediaUploadError(f'X answered the status check of {mf.name} without its processing state '
+                                   f'({json.dumps(answer)[:200]}), so nothing was posted')
 
 
 def upload_all(token: str, files: list[MediaFile]) -> list[str]:

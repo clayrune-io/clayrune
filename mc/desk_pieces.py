@@ -746,7 +746,7 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
             # is named here, so the person learns it at Approve, not at send.
             # A person posts a manual or assisted account's version, media and all.
             from mc import desk_media_approval
-            problems.extend(desk_media_approval.refusals(piece, acc, project_id=(camp or {}).get('project_id')))
+            problems.extend(desk_media_approval.refusals(piece, acc, store=store))
     if not _effective_body(piece, ver):
         problems.append('there is no text to publish')
     blocked = [c['id'] for c in piece.get('claims') or [] if _claim_verdict(piece, ver, c) == 'blocked']

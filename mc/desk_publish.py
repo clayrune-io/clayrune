@@ -101,6 +101,7 @@ flagged here rather than asserted as API contract.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -113,6 +114,7 @@ from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
 from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
+from mc import desk_media_consent as _media_consent
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish_media as _media
@@ -159,6 +161,16 @@ class PublishError(Exception):
         super().__init__(message)
         self.maybe_posted = maybe_posted
         self.code = code        # a short machine reason a screen can act on (MC-1114: 'post_permission')
+
+
+# Spend held for sends whose outcome is unknown (item id -> reservation). Process
+# lifetime only, like every reservation in `desk_spend_guard`.
+_unresolved: dict[str, _spend.Reservation] = {}
+
+
+def release_unresolved(item_id: str) -> None:
+    """A human settled an unknown outcome: give back the hold it kept."""
+    _spend.release(_unresolved.pop(str(item_id), None))
 
 
 class ReadConsentDenied(PublishError):
@@ -307,19 +319,24 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
         raise PublishError(f'X API HTTP {e.code}: {detail}') from e
-    except (urllib.error.URLError, TimeoutError) as e:
-        # No response is NOT proof nothing posted: X may have accepted the
-        # request before the connection dropped. Say so, so whoever
-        # retries checks the account first instead of double-posting.
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+        # No response, a connection dropped while the answer was read, or an
+        # answer that is not JSON: none of it is proof nothing posted. X may
+        # have accepted the request first. Say so, so whoever retries checks the
+        # account first instead of double-posting.
         raise PublishError(
-            f'X API request failed with no response ({e}) -- the post MAY '
+            f'X API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the account before retrying', maybe_posted=True) from e
     except Exception as e:
         raise PublishError(f'X API request failed unexpectedly: {e}') from e
 
-    post_id = ((payload or {}).get('data') or {}).get('id')
+    post_id = ((payload or {}).get('data') or {}).get('id') if isinstance(payload, dict) else None
     if not post_id:
-        raise PublishError(f'X API returned no post id: {json.dumps(payload)[:500]}')
+        # A 2xx that names no post: X probably created it, so this is an unknown
+        # outcome (not a failure a re-approval may retry, which would post twice).
+        raise PublishError(f'X API accepted the request but returned no post id '
+                           f'({json.dumps(payload)[:300]}) -- the post MAY have gone out; check the '
+                           f'account before retrying', maybe_posted=True)
 
     try:
         username = _cached_username(token, account_key)
@@ -342,9 +359,9 @@ def _send_linkedin(token: str, organization_id: str, body: str, content: dict | 
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
         raise PublishError(f'LinkedIn API HTTP {e.code}: {detail}') from e
-    except (urllib.error.URLError, TimeoutError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise PublishError(
-            f'LinkedIn API request failed with no response ({e}) -- the post MAY '
+            f'LinkedIn API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the Company Page before retrying', maybe_posted=True) from e
     except Exception as e:
         raise PublishError(f'LinkedIn API request failed unexpectedly: {e}') from e
@@ -544,6 +561,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             _permissions.require_publish(item)
         except _permissions.PermissionDenied as e:
             raise PublishError(str(e), code='post_permission') from e
+        if media_files:
+            # Media is its own consent, not part of Post: asked before a token is
+            # resolved or a byte is uploaded.
+            denied = _media_consent.refusal(item.get('account_id'), platform,
+                                            str((account or {}).get('label') or 'this account'))
+            if denied:
+                raise PublishError(denied, code='media_permission')
         x_account = None
         if platform == 'x':
             # Bind OAuth to the same account snapshot that cleared the grant.
@@ -582,21 +606,36 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                                                              version=LINKEDIN_API_VERSION)
                     else:
                         label = (account or {}).get('label') or (account or {}).get('identity') or 'this account'
-                        lacks = _media_x.scope_problem(x_account, str(label), consumer=consumer,
-                                                      project_id=project_id, unattended=unattended)
+                        lacks = _media_x.scope_problem(x_account, str(label))
                         if lacks:
                             raise _media.MediaUploadError(lacks)
                         media_ids = _media_x.upload_all(token, media_files)
                 except _media.MediaUploadError as e:
                     raise PublishError(str(e), code='media') from e
+                # Uploads can take minutes and Permissions can be saved meanwhile:
+                # the consent that counts is the one in force when the post is made.
+                try:
+                    _permissions.require_publish(item)
+                except _permissions.PermissionDenied as e:
+                    raise PublishError(str(e), code='post_permission') from e
+                denied = _media_consent.refusal(item.get('account_id'), platform,
+                                                str((account or {}).get('label') or 'this account'))
+                if denied:
+                    raise PublishError(denied, code='media_permission')
             if platform == 'linkedin':
                 post_id = _send_linkedin(token, organization_id, body, content)
                 permalink = f'https://www.linkedin.com/feed/update/{post_id}/'
             else:
                 post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '',
                                              **({'media_ids': media_ids} if media_ids else {}))
-        except BaseException:
-            _spend.release(held)
+        except BaseException as e:
+            if getattr(e, 'maybe_posted', False) and held is not None:
+                # The post may be live: keep what it would cost reserved until a
+                # human settles it (`release_unresolved`), so a retry cannot
+                # also spend the same budget.
+                _unresolved[str(item_id)] = held
+            else:
+                _spend.release(held)
             raise
 
         receipt = {

@@ -160,6 +160,10 @@ def _upload_video(version: str, token: str, owner: str, mf: MediaFile) -> str:
             chunk = sent.add(f.read(last - first + 1))
             _, etag = _call('PUT', url, {'Content-Type': 'application/octet-stream'}, None,
                             f'upload of part {n} of {mf.name}', raw=chunk)
+            # The ETag header is an HTTP entity tag, so it arrives wrapped in double
+            # quotes (`"e438..."`); `uploadedPartIds` takes the bare id (the finalize
+            # example in the Videos API page shows `["e4383924336106965d6cd2a111beaceb", ...]`).
+            etag = etag.replace('"', '').strip()
             if not etag:
                 raise MediaUploadError(f'LinkedIn did not return a receipt (ETag) for part {n} of {mf.name}')
             etags.append(etag)

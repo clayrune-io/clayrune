@@ -8,6 +8,7 @@ metrics read). Nothing here reaches a network; the transport is always a fake.
 """
 from __future__ import annotations
 
+import email.message
 import sys
 import threading
 import urllib.error
@@ -171,15 +172,33 @@ def test_publish_with_room_posts_and_a_failed_post_gives_its_hold_back(store, mo
 
     def post(token, body, reply=None):
         sent.append(body)
-        raise urllib.error.URLError('down')
+        raise urllib.error.HTTPError('https://api.x.com/2/tweets', 403, 'no', email.message.Message(), None)   # X refused it
     monkeypatch.setattr(_publish, '_post_tweet', post)
-    with pytest.raises(_publish.PublishError, match='MAY'):
+    with pytest.raises(_publish.PublishError, match='HTTP 403'):
         _publish.publish(_item(cid))
     assert sent == ['hello'] and guard.campaign_budget(cid)['reserved'] == 0
     # the hold came back, so the same last post can be tried again
     monkeypatch.setattr(_publish, '_post_tweet', lambda t, b, r=None: {'data': {'id': '9'}})
     assert _publish.publish(_item(cid, item_id='i2'))['post_id'] == '9'
     assert guard.campaign_budget(cid)['reserved'] == 0
+
+
+def test_a_post_with_no_answer_keeps_its_hold_until_a_human_settles_it(store, monkeypatch):
+    cid = _camp(amount=POST)
+
+    def post(token, body, reply=None):
+        raise urllib.error.URLError('down')            # sent, no answer: the post may be live
+    monkeypatch.setattr(_publish, '_post_tweet', post)
+    with pytest.raises(_publish.PublishError, match='MAY'):
+        _publish.publish(_item(cid))
+    assert guard.campaign_budget(cid)['reserved'] == POST
+    # the budget is still held, so a second post cannot spend it too
+    monkeypatch.setattr(_publish, '_post_tweet', lambda t, b, r=None: {'data': {'id': '9'}})
+    with pytest.raises(_publish.PublishError, match='left'):
+        _publish.publish(_item(cid, item_id='i2'))
+    _publish.release_unresolved('i1')                  # a human settled the first one
+    assert guard.campaign_budget(cid)['reserved'] == 0
+    assert _publish.publish(_item(cid, item_id='i2'))['post_id'] == '9'
 
 
 def test_a_link_post_costs_the_link_rate(store):
