@@ -286,7 +286,7 @@ import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POS
   }
   function _postRowHTML(o) {
     if (!o) return _optionHTML('post', 'Desk permission', 'Publish', esc(POST_UNAVAILABLE), false, true);
-    return _optionHTML('post', 'Desk permission', 'Publish', 'Covers: Post only. Not Reply, media or Article.', _checked(o));
+    return _optionHTML('post', 'Desk permission', 'Publish', 'Covers: Post only. Not Reply or Article.', _checked(o));
   }
   function _mediaRowHTML(offers) {
     const o = offers.media;

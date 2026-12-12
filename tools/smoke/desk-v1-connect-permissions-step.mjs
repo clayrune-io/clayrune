@@ -296,7 +296,7 @@ async function run(browser, width, height) {
     const owners = await page.$$eval('[data-cfp-owner]', (e) => e.map((x) => x.textContent.trim()));
     check(owners.join('|') === 'Desk permission|Desk permission|Desk permission', 'each row says whose permission it is (Desk permission)', 'owners: ' + owners.join('|'));
     check(/Read this account's activity/.test(await text(page, '[data-cfw-option="read"]')) && /Agents read this account's own mentions, replies and post stats\. They cannot click, type or post\./.test(await text(page, '[data-cfp-box="read"] ~ .desk-v1-cfp-text')), 'the Read row is the one shared sentence, the same for every connection', 'read row wrong: ' + await text(page, '[data-cfw-option="read"]'));
-    check(/Covers: Post only\. Not Reply, media or Article\./.test(await text(page, '[data-cfp-box="post"] ~ .desk-v1-cfp-text')), 'Post covers "Post only. Not Reply, media or Article."', 'post coverage wrong');
+    check(/Covers: Post only\. Not Reply or Article\./.test(await text(page, '[data-cfp-box="post"] ~ .desk-v1-cfp-text')), 'Post covers "Post only. Not Reply or Article."', 'post coverage wrong');
     check(await has(page, '[data-cfp-paid]') && /may cost money/.test(await text(page, '[data-cfp-paid]')) && /never switches to the API/.test(await text(page, '[data-cfp-paid]')), 'the API Read row carries the paid notice and says a failed browser read never switches to it', 'paid notice missing');
     check(!(await has(page, '[data-cfp-confirm]')), 'with both off there is no confirm notice', 'a confirm notice showed with both off');
     check(writes(srv).length === 0, 'arriving here sent no write (types and read-only lookups only)', 'a write went out: ' + JSON.stringify(writes(srv).map((r) => r.path)));
