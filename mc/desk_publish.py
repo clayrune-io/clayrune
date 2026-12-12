@@ -353,6 +353,15 @@ def _refused_for_good(code: int) -> bool:
     return 400 <= int(code) < 500
 
 
+def _error_body(e: urllib.error.HTTPError) -> str:
+    """The first 500 characters of an error response, or why they could not be read.
+    Never raises: a body that fails mid-read (a truncated 504) is only detail."""
+    try:
+        return e.read().decode('utf-8', errors='replace')[:500]
+    except Exception as read_error:
+        return f'(the error body could not be read: {read_error})'
+
+
 def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
             media_ids: list[str] | None = None) -> tuple[str, str]:
     """(post id, permalink) for one X post; PublishError on any failure.
@@ -364,11 +373,12 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
             payload = (_post_tweet(token, body, str(in_reply_to)) if in_reply_to
                        else _post_tweet(token, body))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', errors='replace')[:500]
+        # Decide from the status BEFORE the body is read: a truncated body must not
+        # turn an unknown outcome into a failure.
         if not _refused_for_good(e.code):
-            raise PublishError(f'X API HTTP {e.code}: {detail} -- the post MAY have gone out; '
+            raise PublishError(f'X API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
                                f'check the account before retrying', maybe_posted=True) from e
-        raise PublishError(f'X API HTTP {e.code}: {detail}') from e
+        raise PublishError(f'X API HTTP {e.code}: {_error_body(e)}') from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         # No response, a connection dropped while the answer was read, or an
         # answer that is not JSON: none of it is proof nothing posted. X may
@@ -407,11 +417,10 @@ def _send_linkedin(token: str, organization_id: str, body: str, content: dict | 
     try:
         payload = _post_linkedin(token, organization_id, body, **({'content': content} if content else {}))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', errors='replace')[:500]
         if not _refused_for_good(e.code):
-            raise PublishError(f'LinkedIn API HTTP {e.code}: {detail} -- the post MAY have gone out; '
+            raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
                                f'check the Company Page before retrying', maybe_posted=True) from e
-        raise PublishError(f'LinkedIn API HTTP {e.code}: {detail}') from e
+        raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)}') from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise PublishError(
             f'LinkedIn API request failed with no usable response ({e}) -- the post MAY '

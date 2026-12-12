@@ -937,6 +937,47 @@ def test_a_refresh_with_no_scope_field_keeps_the_scopes_it_had(world, api, monke
     assert stored(piece, vid)['state'] == 'approved'
 
 
+def test_approve_resolves_no_saved_app_reference(world, api, monkeypatch):
+    """x.client-id / x.client-secret saved as vault references: the status check
+    used to probe (decrypt) them at Approve."""
+    from mc import secret_field_refs
+    for name in ('x.client-id', 'x.client-secret'):
+        world.vault.entries[name] = {'name': name, 'has_field_refs': True, 'allow_unattended': True}
+    world.vault.entries['oauth.x']['hint'] += ' app_id_sha256=abc'
+    for fn in ('health', 'fingerprint', 'resolve', 'slot'):
+        monkeypatch.setattr(secret_field_refs, fn, lambda *a, **k: pytest.fail('Approve resolved a saved app reference'))
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
+    with pytest.raises(BaseException):                                # and the status card still checks them
+        _oauth.status('x')
+
+
+def test_a_504_whose_body_cannot_be_read_is_still_unknown_and_keeps_its_hold(world, api):
+    import http.client
+
+    class Truncated:
+        def read(self, *a):
+            raise http.client.IncompleteRead(b'{"tit', 40)
+
+        def close(self):
+            pass
+
+    def answer():
+        raise urllib.error.HTTPError('https://api.x.com/2/tweets', 504, 'gateway', email.message.Message(), Truncated())
+
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.015}})
+    piece, vid = version(world)
+    api.create_answer = answer
+    v = go(world, piece, vid)
+    assert v['state'] == 'unknown_outcome' and 'MAY have gone out' in v['failure']['reason']
+    assert _holds.total(CID) == _spend.X_POST_COST                    # saved before anything reads the body
+    p2, v2 = version(world, piece='p2', vid='v2', body='Another.')
+    api.create_answer = None
+    go(world, p2, v2)
+    assert len(api.tweets) == 1                                       # the held budget was not reused
+
+
 def test_connecting_records_the_granted_scopes_beside_the_token_not_inside_the_hint_secret(monkeypatch):
     rec = {'access_token': 'SECRET-A', 'refresh_token': 'SECRET-R', 'scope': 'tweet.write media.write',
            'expires_at': 5, 'needs_signin': False}

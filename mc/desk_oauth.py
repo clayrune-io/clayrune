@@ -347,7 +347,9 @@ def status(service: str, account_id: str | None = None, *, open_entry: bool = Tr
     d = _def(service)
     if service == 'x':
         from mc import desk_oauth_app_refs as app_refs
-        issue = app_refs.problem()
+        # `problem()` probes the bound app entries (decrypts them): not for a caller
+        # that must open no credential.
+        issue = app_refs.problem() if open_entry else None
         if issue:
             return {'state': issue['state'], 'reason': issue['reason']}
     meta = _meta(service, account_id)
@@ -375,7 +377,8 @@ def status(service: str, account_id: str | None = None, *, open_entry: bool = Tr
             return {'state': 'needs_signin', 'reason': APP_UNCONFIRMED}
         try:
             from mc import secret_field_refs
-            if not hmac.compare_digest(parts.get('app_id_sha256', ''), secret_field_refs.fingerprint('x.client-id')):
+            # The fingerprint decrypts the bound Client ID: skipped when no credential may be opened.
+            if open_entry and not hmac.compare_digest(parts.get('app_id_sha256', ''), secret_field_refs.fingerprint('x.client-id')):
                 return {'state': 'needs_signin', 'reason': app_refs.CHANGED}
         except secrets_store.SecretsError:
             return {'state': 'needs_signin', 'reason': 'Reconnect this service because its saved entry is unavailable.'}
