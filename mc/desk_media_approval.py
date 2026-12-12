@@ -15,7 +15,7 @@ platform's own refusal at upload time still stops the post whole.
 
 X:        up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or ONE animated
           GIF (15 MB, up to 350 frames and 1280x1080), or ONE video (MP4 or
-          MOV, 512 MB, 0.5 s to 20 min, 60 fps or fewer, 32x32 up to 1280x1024,
+          MOV, 512 MB, 0.5 s to 20 min, 60 fps or fewer, 32x32 up to 1920x1200,
           aspect ratio 1:3 to 3:1). Source: docs.x.com/x-api/media/quickstart/
           best-practices, read 2026-12-11 (the page carries no date). Its codec
           lines (H.264 High, AAC-LC, YUV 4:2:0, no open GOP) are recommendations
@@ -38,7 +38,7 @@ X_VIDEO_BYTES = 512 * MB
 X_VIDEO_MIN_S, X_VIDEO_MAX_S = 0.5, 20 * 60
 X_VIDEO_MAX_FPS = 60
 X_VIDEO_MIN_SIDE = 32                       # both sides at least 32 pixels
-X_VIDEO_MAX_LONG, X_VIDEO_MAX_SHORT = 1280, 1024
+X_VIDEO_MAX_LONG, X_VIDEO_MAX_SHORT = 1920, 1200     # X help center; docs.x.com says 1280x1024 (Ron, via Dave, 2026-12-11: 1080p must pass)
 X_VIDEO_MIN_RATIO, X_VIDEO_MAX_RATIO = 1 / 3, 3.0       # width / height, 1:3 to 3:1
 X_GIF_MAX_FRAMES = 350
 X_GIF_MAX_W, X_GIF_MAX_H = 1280, 1080
@@ -156,10 +156,11 @@ def _x_problems(facts: list[tuple[dict, dict]]) -> list[str]:
 def _x_video_shape(asset: dict, f: dict) -> list[str]:
     """Frame rate, size and shape of an X video, from docs.x.com best-practices
     ("Video specifications"): 60 frames per second or less, between 32x32 and
-    1280x1024, an aspect ratio between 1:3 and 3:1. The page gives the size as
-    one landscape pair yet recommends 720x1280 portrait, so it is read as the long
-    side up to 1280 and the short side up to 1024. A value the file does not
-    reveal is not checked."""
+    1280x1024, an aspect ratio between 1:3 and 3:1. That page gives the size as
+    one landscape pair, but X's help center allows up to 1920x1200 (1200x1920
+    portrait), and 1080p screen recordings must pass, so the cap used is the
+    help center's: long side up to 1920, short side up to 1200. A value the
+    file does not reveal is not checked."""
     out = []
     fps, w, h = f.get('fps'), f.get('width'), f.get('height')
     if fps is not None and round(fps, 2) > X_VIDEO_MAX_FPS:

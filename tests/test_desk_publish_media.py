@@ -835,7 +835,7 @@ def test_the_probe_reads_frame_rate_size_and_codec_from_the_video_track(tmp_path
 
 @pytest.mark.parametrize('video, expect', [
     (mp4v(fps=120), 'runs at 120 frames per second; X takes video at 60 or fewer'),
-    (mp4v(w=2560, h=1440), '2560x1440 pixels; X takes video up to 1280x1024'),
+    (mp4v(w=2560, h=1440), '2560x1440 pixels; X takes video up to 1920x1200'),
     (mp4v(w=16, h=16), '16x16 pixels; X needs at least 32x32'),
     (mp4v(w=1280, h=300), 'X takes an aspect ratio between 1:3 and 3:1'),
 ], ids=['fps', 'resolution', 'too-small', 'aspect'])
@@ -843,8 +843,9 @@ def test_an_x_video_over_a_documented_limit_is_refused_at_approval(world, api, v
     assert expect in _refusals(world, 'ch-x', [('v.mp4', video, 'video')], 'video')
 
 
-@pytest.mark.parametrize('video', [mp4v(fps=60, w=1280, h=720), mp4v(fps=30, w=720, h=1280), mp4v(fps=60, w=32, h=32)],
-                         ids=['60fps', 'portrait', 'smallest'])
+@pytest.mark.parametrize('video', [mp4v(fps=60, w=1280, h=720), mp4v(fps=30, w=720, h=1280), mp4v(fps=60, w=32, h=32),
+                                    mp4v(w=1920, h=1080), mp4v(w=1200, h=1920)],
+                         ids=['60fps', 'portrait', 'smallest', '1080p', 'portrait-1200'])
 def test_an_x_video_inside_the_limits_approves(world, api, video):
     campaign(world)
     piece, vid = version(world, kind='video')

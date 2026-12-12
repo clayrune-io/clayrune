@@ -957,7 +957,7 @@ Approve is never published.
   limit. X: up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or one
   animated GIF (15 MB, up to 350 frames, 1280 × 1080), or one MP4/MOV video
   (512 MB, 0.5 seconds to 20 minutes, 60 frames per second or fewer, from
-  32 × 32 up to 1280 × 1024, shaped between 1:3 and 3:1). LinkedIn: 1 to 20 pictures (JPG, PNG, GIF), or one MP4 video
+  32 × 32 up to 1920 × 1200, shaped between 1:3 and 3:1). LinkedIn: 1 to 20 pictures (JPG, PNG, GIF), or one MP4 video
   (75 KB to 500 MB, 3 seconds to 30 minutes). A post cannot mix a video with
   pictures. Anything else is refused with the reason, or can go on an account you
   publish by hand.
