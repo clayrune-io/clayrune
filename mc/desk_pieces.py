@@ -732,7 +732,8 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
     if acc is None:
         problems.append('the account this version is for is not in the workspace')
     else:
-        pub = desk_accounts.publish_state(acc)
+        # Metadata only: approving must not open a credential (Fenn, 2026-12-11).
+        pub = desk_accounts.publish_state(acc, open_entry=False)
         if acc.get('capability') == 'assisted':
             from mc.desk_assisted_post import ROUTES
             validator = getattr(ROUTES.get(acc.get('platform')), 'validation_errors', None)

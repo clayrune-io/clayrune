@@ -121,6 +121,7 @@ from mc import desk_publish_media as _media
 from mc import desk_publish_media_linkedin as _media_linkedin
 from mc import desk_publish_media_x as _media_x
 from mc import desk_spend_guard as _spend
+from mc import desk_unresolved_holds as _unresolved_holds
 from mc import secrets_store
 
 # -- wired by server.py -------------------------------------------------------
@@ -163,14 +164,52 @@ class PublishError(Exception):
         self.code = code        # a short machine reason a screen can act on (MC-1114: 'post_permission')
 
 
-# Spend held for sends whose outcome is unknown (item id -> reservation). Process
-# lifetime only, like every reservation in `desk_spend_guard`.
+# Spend held for a send whose outcome is unknown lives in the receipts file
+# (`desk_unresolved_holds`), so a restart keeps it. `_unresolved` is only the
+# fallback for a hold that could not be written there: the in-memory reservation
+# stays in force until a human settles it.
 _unresolved: dict[str, _spend.Reservation] = {}
 
 
 def release_unresolved(item_id: str) -> None:
-    """A human settled an unknown outcome: give back the hold it kept."""
-    _spend.release(_unresolved.pop(str(item_id), None))
+    """A human settled an unknown outcome as NOT posted: give back the hold it kept."""
+    settle_unresolved(item_id)
+
+
+def settle_unresolved(item_id: str) -> float | None:
+    """Remove the hold an unknown outcome kept and return what it held (None when
+    there was none). The caller that says the post went out records that amount as
+    spent BEFORE calling this, so the budget never sees neither the hold nor the row."""
+    with _lock:
+        row = _unresolved_holds.take(str(item_id))
+    mem = _unresolved.pop(str(item_id), None)
+    _spend.release(mem)
+    if row is not None:
+        return float(row.get('amount') or 0)
+    return mem.amount if mem is not None else None
+
+
+def peek_unresolved(item_id: str) -> float | None:
+    """What an unknown outcome is holding, without removing it."""
+    row = _unresolved_holds.get(str(item_id))
+    if row is not None:
+        return float(row.get('amount') or 0)
+    mem = _unresolved.get(str(item_id))
+    return mem.amount if mem is not None else None
+
+
+def _keep_unresolved(item_id: str, held: _spend.Reservation) -> None:
+    """Persist the hold of a send that may have posted (caller holds `_lock`). The
+    in-memory reservation is dropped only once the file row exists."""
+    try:
+        _unresolved_holds.keep(str(item_id), held.campaign_id, held.amount, held.what)
+    except Exception as e:
+        _log(f'[desk_publish] CRITICAL: item {item_id} may have posted and its spend hold '
+             f'(${held.amount:.3f}) could not be saved; it is kept in memory only and a restart would '
+             f'forget it: {e}', level='error')
+        _unresolved[str(item_id)] = held
+        return
+    _spend.release(held)
 
 
 class ReadConsentDenied(PublishError):
@@ -306,6 +345,14 @@ def _cached_username(token: str, account_key: str) -> str:
     return name
 
 
+def _refused_for_good(code: int) -> bool:
+    """Only a 4xx is the platform saying it did NOT create the post. A 5xx (a gateway
+    504 after the origin accepted the create, a 502, a 503) says nothing about whether
+    it did, so it is an unknown outcome like a timeout, never a plain failure a
+    re-approval may retry."""
+    return 400 <= int(code) < 500
+
+
 def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
             media_ids: list[str] | None = None) -> tuple[str, str]:
     """(post id, permalink) for one X post; PublishError on any failure.
@@ -318,6 +365,9 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
                        else _post_tweet(token, body))
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
+        if not _refused_for_good(e.code):
+            raise PublishError(f'X API HTTP {e.code}: {detail} -- the post MAY have gone out; '
+                               f'check the account before retrying', maybe_posted=True) from e
         raise PublishError(f'X API HTTP {e.code}: {detail}') from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         # No response, a connection dropped while the answer was read, or an
@@ -358,6 +408,9 @@ def _send_linkedin(token: str, organization_id: str, body: str, content: dict | 
         payload = _post_linkedin(token, organization_id, body, **({'content': content} if content else {}))
     except urllib.error.HTTPError as e:
         detail = e.read().decode('utf-8', errors='replace')[:500]
+        if not _refused_for_good(e.code):
+            raise PublishError(f'LinkedIn API HTTP {e.code}: {detail} -- the post MAY have gone out; '
+                               f'check the Company Page before retrying', maybe_posted=True) from e
         raise PublishError(f'LinkedIn API HTTP {e.code}: {detail}') from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise PublishError(
@@ -630,10 +683,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                                              **({'media_ids': media_ids} if media_ids else {}))
         except BaseException as e:
             if getattr(e, 'maybe_posted', False) and held is not None:
-                # The post may be live: keep what it would cost reserved until a
-                # human settles it (`release_unresolved`), so a retry cannot
-                # also spend the same budget.
-                _unresolved[str(item_id)] = held
+                # The post may be live: keep what it would cost held, in the receipts
+                # file so a restart keeps it, until a human settles it
+                # (`settle_unresolved`), so a retry cannot also spend the same budget.
+                _keep_unresolved(item_id, held)
             else:
                 _spend.release(held)
             raise

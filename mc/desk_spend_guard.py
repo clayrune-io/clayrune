@@ -16,7 +16,9 @@ WHAT IT CHECKS. `remaining = budget - spent - reads - reserved`:
   reads     `engagement.reads[].cost` rows tagged with this campaign's id. The
             read ledger is the existing one; rows gained an optional
             `campaign_id` (`desk.record_read`). There is no second ledger.
-  reserved  calls that passed the check and have not finished (below).
+  reserved  calls that passed the check and have not finished (below), plus the
+            holds of sends whose outcome is unknown, which live in the receipts
+            file (`desk_unresolved_holds`) and so survive a restart.
 A call whose cost is over `remaining` is REFUSED with a plain reason naming the
 campaign, never skipped silently. A campaign with `source: 'none'` has a $0
 budget. A post approved by a person and its verification can run outside that
@@ -130,6 +132,12 @@ def campaign_budget(campaign_id: str) -> dict:
         reads = sum(float(r.get('cost') or 0) for r in _desk.list_reads()
                     if r.get('campaign_id') == campaign_id)
         reserved = sum(r.amount for r in _reservations.values() if r.campaign_id == campaign_id)
+        try:
+            # Sends whose outcome is unknown stay held across a restart (a file row).
+            from mc import desk_unresolved_holds
+            reserved += desk_unresolved_holds.total(campaign_id)
+        except RuntimeError as e:
+            raise SpendRefused(f'the spend records could not be read ({e}): nothing paid was sent') from e
     remaining = max(b['amount'] - b['spent'] - reads - reserved, 0.0)
     return {'amount': b['amount'], 'spent': b['spent'], 'reads': round(reads, 6),
             'reserved': round(reserved, 6), 'remaining': round(remaining, 6),

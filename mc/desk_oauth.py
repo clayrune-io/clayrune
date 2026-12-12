@@ -337,11 +337,13 @@ def _read_record(service: str, *, consumer: str, project_id: str | None = None,
 APP_UNCONFIRMED = 'Sign in again to confirm this app\'s saved details.'
 
 
-def status(service: str, account_id: str | None = None) -> dict[str, Any]:
+def status(service: str, account_id: str | None = None, *, open_entry: bool = True) -> dict[str, Any]:
     """`{state: connected|needs_signin|vault_locked|not_connected, reason}` from the
     vault's state. Saved app references are checked server-side, without network
     calls, including the token's bound Client ID. `vault_locked` is not a
-    dead sign-in: nothing needs signing in again, the vault needs unlocking."""
+    dead sign-in: nothing needs signing in again, the vault needs unlocking.
+    `open_entry=False` answers from metadata alone (no credential is decrypted), for
+    callers that must not open one, such as the approval gate."""
     d = _def(service)
     if service == 'x':
         from mc import desk_oauth_app_refs as app_refs
@@ -363,7 +365,7 @@ def status(service: str, account_id: str | None = None) -> dict[str, Any]:
         exp = 0
     if exp and exp < time.time() and parts.get('refresh') != 'yes':
         return {'state': 'needs_signin', 'reason': 'the sign-in ran out; sign in again'}
-    opened = _vault_lock.probe(vault_name(service, account_id))
+    opened = _vault_lock.probe(vault_name(service, account_id), open_entry=open_entry)
     if opened == _vault_lock.LOCKED:
         return {'state': _vault_lock.VAULT_LOCKED, 'reason': _vault_lock.SIGNIN_REASON}
     if opened == _vault_lock.UNREADABLE:
@@ -1032,6 +1034,11 @@ def _refresh(service: str, rec: dict[str, Any], *, project_id: str | None = None
     new = {**rec, 'access_token': tok['access_token'],
            'refresh_token': tok.get('refresh_token') or rec['refresh_token'],
            'expires_at': int(time.time()) + life, 'needs_signin': False}
+    if 'scope' in tok:
+        # The vendor's answer replaces what we recorded: a grant that narrowed must
+        # stop reading as the old one (the hint feeds the media-scope check). Only a
+        # response with no scope field keeps the old scopes.
+        new['scope'] = tok['scope']
     _store_record(service, new, account_id)
     return new
 

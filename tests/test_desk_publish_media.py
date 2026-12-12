@@ -29,7 +29,7 @@ from mc import desk_publish_media_x as _x
 from mc import desk_tick as _tick
 from mc import secrets_store
 from tests.test_desk_tick import (  # noqa: F401  (fixtures)
-    NOW, _li_ready, campaign, edit_store, go, stored, version, world,
+    CID, NOW, _li_ready, campaign, edit_store, go, ledger, stored, version, world,
 )
 
 DEFAULT_SCOPE = 'tweet.read tweet.write users.read media.write offline.access'
@@ -596,6 +596,7 @@ def test_approval_limits_agree_with_the_upload_modules():
 # -- fix 1: pictures and video are their own consent -----------------------------------------------
 
 from mc import desk_spend_guard as _spend                      # noqa: E402
+from mc import desk_unresolved_holds as _holds                 # noqa: E402
 from mc.desk_connect import permission_policy as _policy       # noqa: E402
 
 
@@ -693,17 +694,113 @@ def test_an_ambiguous_create_stays_unknown_keeps_its_spend_and_blocks_re_approva
     piece, vid, v, held = _held_after(world, api, answer, media=media)
     assert v['state'] == 'unknown_outcome'
     assert 'MAY have gone out' in v['failure']['reason']
-    assert len(held) == 1 and _publish._unresolved                    # the budget the post may have used stays held
+    assert _holds.total(CID) == _spend.X_POST_COST and not _publish._unresolved   # the budget it may have used stays held, in the file
     with pytest.raises(_pieces.PieceError):                           # a plain re-approval is refused
         _pieces.approve_version(piece, vid, scheduled_at=None)
     assert len(api.tweets) == 1                                       # and nothing was posted a second time
     _tick.report_posted(piece, vid, url='https://x.com/clayrune/status/1')     # a human settles it
-    assert not (_unresolved_holds() & held) and not _publish._unresolved
+    assert _holds.total(CID) == 0 and not _publish._unresolved
 
 
 def test_a_refused_create_is_still_a_plain_failure_that_gives_the_spend_back(world, api):
     piece, vid, v, held = _held_after(world, api, _drops(_http_error('https://api.x.com/2/tweets', 403, {'title': 'no'})))
     assert v['state'] == 'failed' and not v['failure'].get('maybe_posted') and held == set()
+
+
+# -- round 3, finding 2: a 5xx is not a refusal; the hold is a file row; confirming records the spend ----------
+
+def _accepted_then(status):
+    """X creates the post, then a gateway answers `status` instead of the 201."""
+    def answer():
+        raise _http_error('https://api.x.com/2/tweets', status, {'title': 'gateway'})
+    return answer
+
+
+@pytest.mark.parametrize('status', [500, 502, 503, 504])
+def test_a_5xx_on_the_create_after_it_was_sent_is_unknown_and_re_approving_posts_nothing_twice(world, api, status):
+    piece, vid, v, held = _held_after(world, api, _accepted_then(status))
+    assert len(api.tweets) == 1                                       # X accepted the create
+    assert v['state'] == 'unknown_outcome' and 'MAY have gone out' in v['failure']['reason']
+    with pytest.raises(_pieces.PieceError):                           # a plain re-approve is refused
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert len(api.tweets) == 1                                       # one post, not two
+    assert _holds.total(CID) == _spend.X_POST_COST
+
+
+@pytest.mark.parametrize('status', [400, 401, 403, 404, 422, 429])
+def test_a_4xx_on_the_create_is_a_definitive_refusal_that_gives_the_spend_back(world, api, status):
+    piece, vid, v, held = _held_after(world, api, _accepted_then(status))
+    assert v['state'] == 'failed' and not v['failure'].get('maybe_posted')
+    assert _holds.total(CID) == 0 and held == set()
+
+
+def test_a_linkedin_5xx_on_the_create_is_unknown_too(world, api, monkeypatch):
+    piece, vid = li_post(world, monkeypatch, [('a.png', png(), 'image')])
+    api.create_answer = lambda: (_ for _ in ()).throw(_http_error('https://api.linkedin.com/rest/posts', 504, {}))
+    v = go(world, piece, vid)
+    assert v['state'] == 'unknown_outcome'
+    with pytest.raises(_pieces.PieceError):
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert len(api.posts) == 1
+
+
+def _tight_budget_post(world, api, status=504, *, pid='p1', vid='v1'):
+    """A $0.015 campaign budget: room for exactly one X post."""
+    piece, vid = version(world, piece=pid, vid=vid)
+    api.create_answer = _accepted_then(status)
+    return piece, vid
+
+
+def test_confirming_an_unknown_outcome_as_posted_records_its_spend_and_the_budget_is_gone(world, api):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.015}})
+    piece, vid = _tight_budget_post(world, api)
+    assert go(world, piece, vid)['state'] == 'unknown_outcome'
+    assert _spend.campaign_budget(CID)['remaining'] == 0              # held while nobody knows
+    p2, v2 = version(world, piece='p2', vid='v2', body='A second post.')
+    api.create_answer = None
+    go(world, p2, v2)
+    assert len(api.tweets) == 1                                       # the held budget could not be spent again
+    _tick.report_posted(piece, vid, url='https://x.com/clayrune/status/1')     # a human says it did post
+    row = next(r for r in ledger() if r['piece_id'] == piece)
+    assert row['cost'] == _spend.X_POST_COST                          # recorded as spent, never as $0
+    b = _spend.campaign_budget(CID)
+    assert b['reserved'] == 0 and b['spent'] == _spend.X_POST_COST and b['remaining'] == 0
+    go(world, p2, v2)
+    assert len(api.tweets) == 1                                       # and the spent budget cannot be reused
+
+
+def test_declaring_an_unknown_outcome_not_posted_gives_the_budget_back(world, api):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.015}})
+    piece, vid = _tight_budget_post(world, api)
+    assert go(world, piece, vid)['state'] == 'unknown_outcome'
+    _publish.release_unresolved(vid)
+    assert _holds.total(CID) == 0 and _spend.campaign_budget(CID)['remaining'] == _spend.X_POST_COST
+
+
+def test_an_unresolved_hold_survives_a_restart(world, api):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.015}})
+    piece, vid = _tight_budget_post(world, api)
+    assert go(world, piece, vid)['state'] == 'unknown_outcome'
+    on_disk = json.loads(_publish.RECEIPTS_PATH.read_text(encoding='utf-8'))
+    assert on_disk['unresolved'][vid]['amount'] == _spend.X_POST_COST
+    _spend._reservations.clear()                                      # a restart: every in-memory hold is gone
+    _publish._unresolved.clear()
+    assert _spend.campaign_budget(CID)['reserved'] == _spend.X_POST_COST
+    p2, v2 = version(world, piece='p2', vid='v2', body='After the restart.')
+    api.create_answer = None
+    go(world, p2, v2)
+    assert len(api.tweets) == 1
+    _tick.report_posted(piece, vid)
+    assert json.loads(_publish.RECEIPTS_PATH.read_text(encoding='utf-8')).get('unresolved') == {}
+
+
+def test_a_failed_ledger_write_on_confirm_keeps_the_hold(world, api, monkeypatch):
+    campaign(world, how={'budget': {'source': 'own', 'amount': 0.015}})
+    piece, vid = _tight_budget_post(world, api)
+    go(world, piece, vid)
+    monkeypatch.setattr('mc.desk.record_published', lambda **k: (_ for _ in ()).throw(OSError('disk full')))
+    _tick.report_posted(piece, vid)
+    assert _holds.total(CID) == _spend.X_POST_COST                    # no row, so the spend is not released
 
 
 def test_a_linkedin_create_with_no_usable_response_stays_unknown(world, api, monkeypatch):
@@ -782,6 +879,62 @@ def test_approval_opens_no_credential(world, api, monkeypatch):
     piece, vid = x_post(world, [('a.png', png(), 'image')])
     _pieces.approve_version(piece, vid, scheduled_at=None)
     assert reads == [] and stored(piece, vid)['state'] == 'approved'
+
+
+# -- round 3, finding 3: approving opens no credential; a refresh replaces the recorded scopes ----------------
+
+def test_approve_reads_no_credential_even_through_the_vault_probe(world, api, monkeypatch):
+    monkeypatch.setattr(secrets_store, 'is_readable', lambda name: pytest.fail(f'Approve opened {name}'))
+    monkeypatch.setattr(secrets_store, '_open', lambda *a, **k: pytest.fail('Approve decrypted a credential'))
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
+
+
+def test_the_credential_probe_guard_is_not_vacuous(world, api, monkeypatch):
+    opened = []
+    monkeypatch.setattr(secrets_store, 'is_readable', lambda name: opened.append(name) or True)
+    from mc import desk_accounts
+    acc = {'id': 'ch-x', 'platform': 'x', 'capability': 'api'}
+    desk_accounts.publish_state(acc)                                  # a status card may open the entry
+    assert opened == ['oauth.x']
+    opened.clear()
+    desk_accounts.publish_state(acc, open_entry=False)                # the approval gate may not
+    assert opened == []
+
+
+def _refresh_with(world, monkeypatch, answer):
+    """Run `desk_oauth._refresh` against a token endpoint that answers `answer`, and
+    record the new vault hint the way `_store_record` does."""
+    monkeypatch.setattr(_oauth, '_call', lambda *a, **k: (200, answer))
+    monkeypatch.setattr(_oauth, '_client_auth', lambda *a, **k: None)
+
+    def store(service, rec, account_id=None):
+        world.vault.entries['oauth.x']['hint'] = _oauth._hint(rec)
+    monkeypatch.setattr(_oauth, '_store_record', store)
+    rec = {'access_token': 'old', 'refresh_token': 'r', 'client_id': 'c', 'token_endpoint': 'https://api.x.com/2/oauth2/token',
+           'scope': 'tweet.read tweet.write users.read media.write offline.access', 'expires_at': 1}
+    return _oauth._refresh('x', rec)
+
+
+def test_a_refresh_that_narrows_the_scope_drops_media_and_approve_asks_to_reconnect(world, api, monkeypatch):
+    new = _refresh_with(world, monkeypatch, {'access_token': 'n', 'expires_in': 7200,
+                                             'scope': 'tweet.read tweet.write'})
+    assert new['scope'] == 'tweet.read tweet.write'
+    assert _oauth.granted_scopes('x') == frozenset({'tweet.read', 'tweet.write'})
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    with pytest.raises(_pieces.PieceError) as e:
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert any('reconnect' in p and p.endswith('to allow media') for p in e.value.problems)
+
+
+def test_a_refresh_with_no_scope_field_keeps_the_scopes_it_had(world, api, monkeypatch):
+    new = _refresh_with(world, monkeypatch, {'access_token': 'n', 'expires_in': 7200})
+    assert 'media.write' in new['scope']
+    assert 'media.write' in _oauth.granted_scopes('x')
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['state'] == 'approved'
 
 
 def test_connecting_records_the_granted_scopes_beside_the_token_not_inside_the_hint_secret(monkeypatch):

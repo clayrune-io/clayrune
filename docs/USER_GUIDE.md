@@ -973,9 +973,12 @@ Approve is never published.
   such a post by hand, or remove the media. An account with no saved Permissions
   is unaffected.
 - **If a post might be live.** When X or LinkedIn accepts a post but no post id
-  comes back, or the connection drops after the request was sent, Clayrune marks
-  it as an unknown result, keeps its cost reserved, and will not let you approve
-  it again. Check the account, then record it as posted if it is live.
+  comes back, or answers with a server error (5xx), or the connection drops or
+  times out after the request was sent, Clayrune marks it as an unknown result,
+  keeps its cost reserved (the hold is saved, so a restart keeps it), and will
+  not let you approve it again. Only a clear refusal from the platform (a 4xx
+  answer) counts as "not posted". Check the account, then record it as posted if
+  it is live: the post's cost is then counted against the campaign's budget.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted, the post shows the failure in plain words,
   and you can approve it again to retry. There is no text-only fallback. Video can

@@ -118,8 +118,10 @@ def _vault_meta() -> dict:
         return {}
 
 
-def publish_state(acc: dict, vault: dict | None = None) -> dict:
+def publish_state(acc: dict, vault: dict | None = None, *, open_entry: bool = True) -> dict:
     """`{ready, reason, secret, unattended_ok}` for one account record.
+    `open_entry=False` reads the vault's metadata only and decrypts no credential
+    (the approval gate uses it).
     `unattended_ok` is the vault entry's own `allow_unattended` (a scheduled post
     is an unattended caller), or None when no vault entry is involved."""
     plat = acc.get('platform')
@@ -146,7 +148,7 @@ def publish_state(acc: dict, vault: dict | None = None) -> dict:
         # fallback: the singleton's token would post as a different account.
         own = _refs.oauth_arg(acc)
         entry = _oauth.vault_name('x', own)
-        st = _oauth.status('x', own)
+        st = _oauth.status('x', own, open_entry=open_entry)
         if st['state'] == 'connected':
             vault = _vault_meta() if vault is None else vault
             meta = vault.get(entry) or {}
@@ -171,7 +173,7 @@ def publish_state(acc: dict, vault: dict | None = None) -> dict:
         if plat == 'linkedin' and not acc.get('organization_id'):
             return {'ready': False, 'reason': 'no LinkedIn organization id on the account (Company Page admin URL)',
                     'secret': secret, 'unattended_ok': None}
-        opened = _vault_lock.probe(secret)
+        opened = _vault_lock.probe(secret, open_entry=open_entry)
         if opened == _vault_lock.LOCKED:
             return {'ready': False, 'reason': _vault_lock.TOKEN_REASON, 'secret': secret,
                     'unattended_ok': None, 'vault_locked': True}
