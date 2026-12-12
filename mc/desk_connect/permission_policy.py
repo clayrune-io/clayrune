@@ -31,6 +31,11 @@ MAX_SCOPES = 32
 _ID = re.compile(r'^[A-Za-z0-9_.-]{1,80}$')
 _REQUEST_ID = re.compile(r'^[A-Za-z0-9_-]{8,80}$')
 _FIELDS = {'account_id', 'service', 'account_kind', 'read', 'post', 'scopes'}
+# Pictures and video on an automatic post: its own switch beside Post (mc/desk_media_consent.py asks for it).
+# Only these route/kind pairs have a Desk uploader (desk_publish_media_x / _linkedin). The profile's coverage
+# STATUS is not consulted for media: X lists it `unknown` because the claim table predates the uploader, and
+# this consent is the person's yes, not a claim about the provider.
+MEDIA_ROUTES = {('x-oauth', 'account'), ('linkedin-oauth', 'organization')}
 _lock = threading.Lock()
 _done: OrderedDict[str, tuple[str, dict]] = OrderedDict()
 
@@ -97,22 +102,31 @@ def _clean(rec: dict, draft) -> dict:
               'each scope names only purpose, capability and route_id')
         purpose, cap, rid = scope['purpose'], scope['capability'], scope['route_id']
         _need(all(isinstance(v, str) for v in (purpose, cap, rid)), 'scope identifiers must be text')
-        # Post means post only. Reply/media/article and broad listening require
-        # their own later consent, even if a profile lists them as documented.
-        operation = 'read' if purpose == 'read_own' else 'post' if purpose == 'publish' and cap == 'post' else None
+        # Post means post only. Reply/article and broad listening require their own later consent, even if a
+        # profile lists them as documented. Media (pictures and video) is a separate scope, saved only with Post.
+        media = purpose == 'publish' and cap == 'media'
+        operation = ('read' if purpose == 'read_own'
+                     else 'post' if purpose == 'publish' and cap in ('post', 'media') else None)
         _need(operation is not None, 'that capability is not covered by Read/Post', 400, 'unsupported_scope')
         _need(draft[operation], 'a denied operation cannot carry allowed scopes')
         route = routes.get(rid)
         if (route is None or route.get('transport') == 'mcp'
                 or _ready.executor(draft['service'], rid, purpose) is None):
             raise PolicyError('this route has no Desk executor; MCP approval is whole-server', 400, 'unsupported_scope')
-        _need(any(c['purpose'] == purpose and c['capability'] == cap
-                  and c['account_kind'] == draft['account_kind'] and c['status'] in _ready.COVERED
-                  for c in route['coverage']), 'that route does not cover this exact capability', 400, 'unsupported_scope')
+        if media:
+            _need((rid, draft['account_kind']) in MEDIA_ROUTES,
+                  'pictures and video cannot be sent through this route', 400, 'unsupported_scope')
+        else:
+            _need(any(c['purpose'] == purpose and c['capability'] == cap
+                      and c['account_kind'] == draft['account_kind'] and c['status'] in _ready.COVERED
+                      for c in route['coverage']), 'that route does not cover this exact capability', 400, 'unsupported_scope')
         key = (purpose, cap, rid)
         _need(key not in seen, 'duplicate permission scope')
         seen.add(key)
         scopes.append(dict(scope))
+    posting = {s['route_id'] for s in scopes if s['purpose'] == 'publish' and s['capability'] == 'post'}
+    _need(all(s['route_id'] in posting for s in scopes if s['capability'] == 'media'),
+          'pictures and video need Post allowed on the same route', 400, 'unsupported_scope')
     for operation, purpose in (('read', 'read_own'), ('post', 'publish')):
         _need(not draft[operation] or any(s['purpose'] == purpose for s in scopes),
               f'{operation} needs at least one explicit supported scope')

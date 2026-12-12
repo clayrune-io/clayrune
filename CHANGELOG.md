@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-11] - Desk: a "Pictures and video" switch in an account's Permissions
+
+- Permissions now has **Pictures and video** beside **Publish** on X accounts. Ticking it and saving asks for your passcode in the same save as Publish; an agent session cannot save it. Without it, an automatic post with media is still refused, and Approve now says "Turn on Pictures and video in <account>'s Permissions, or post this one by hand".
+- It only works with Publish ticked: Publish off turns it off (the screen unticks it, and the server refuses a save that has media without Publish). Accounts with no saved Permissions, or saved ones without the switch, behave exactly as before.
+- Server: `permission_policy._clean` accepts the `media` scope only on `x-oauth`/account and `linkedin-oauth`/organization, and only with a Post scope on the same route. The profile's coverage status is not consulted for media (X lists it `unknown`). LinkedIn: the route is accepted, but `linkedin-oauth` has no publish executor today, so Publish itself cannot be saved for a LinkedIn account yet and no LinkedIn row appears.
+
 ## [2026-12-11] - Desk: pictures and video go out on automatic posts
 
 - A post that carries pictures or a video is no longer refused on an X account or a LinkedIn company page that Clayrune publishes for you. It goes out with its media, after your own Approve. X: up to 20 pictures, or one animated GIF, or one video (chunked upload, then the post). LinkedIn: 1 to 20 pictures (a multi-picture post for two or more), or one MP4 video. Autopilot still sends text only.

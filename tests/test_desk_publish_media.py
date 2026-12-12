@@ -606,10 +606,11 @@ def policy():
     _policy._forget_all_for_tests()
     n = []
 
-    def save(account_id, *, post, platform='x', kind='account'):
+    def save(account_id, *, post, platform='x', kind='account', media=False):
+        route = 'x-oauth' if platform == 'x' else 'linkedin-oauth'
         draft = {'account_id': account_id, 'service': platform, 'account_kind': kind, 'read': False, 'post': post,
-                 'scopes': [{'purpose': 'publish', 'capability': 'post',
-                             'route_id': 'x-oauth' if platform == 'x' else 'linkedin-oauth'}] if post else []}
+                 'scopes': ([{'purpose': 'publish', 'capability': 'post', 'route_id': route}] if post else [])
+                 + ([{'purpose': 'publish', 'capability': 'media', 'route_id': route}] if media else [])}
         n.append(1)
         _policy.commit(f'media-test-{len(n)}', draft)
     yield save
@@ -622,7 +623,18 @@ def test_a_post_permission_does_not_cover_pictures_at_approval(world, api, polic
     with pytest.raises(_pieces.PieceError) as e:
         _pieces.approve_version(piece, vid, scheduled_at=None)
     assert any('Permissions allow text posts only' in p for p in e.value.problems)
+    assert any("Turn on Pictures and video in" in p and "Permissions" in p for p in e.value.problems)
     assert stored(piece, vid)['approved'] is None and api.calls == []
+
+
+def test_the_pictures_and_video_switch_turns_the_approval_refusal_into_an_approval(world, api, policy):
+    policy('ch-x', post=True)
+    piece, vid = x_post(world, [('a.png', png(), 'image')])
+    with pytest.raises(_pieces.PieceError):
+        _pieces.approve_version(piece, vid, scheduled_at=None)
+    policy('ch-x', post=True, media=True)                          # the person ticks Pictures and video and saves
+    _pieces.approve_version(piece, vid, scheduled_at=None)
+    assert stored(piece, vid)['approved'] is not None
 
 
 def test_a_text_post_with_an_explicit_post_permission_still_approves(world, api, policy):

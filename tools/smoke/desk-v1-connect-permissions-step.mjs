@@ -291,10 +291,10 @@ async function run(browser, width, height) {
     await page.waitForSelector('[data-cfp-rows]');
 
     check((await text(page, '[data-cfw-title]')) === 'Permissions for X', 'title "Permissions for X"', 'title: ' + await text(page, '[data-cfw-title]'));
-    check((await boxes(page)).join('|') === 'read|post', `two Desk choices on the X API route (${(await boxes(page)).join(', ')})`, 'boxes: ' + (await boxes(page)).join('|'));
+    check((await boxes(page)).join('|') === 'read|post|media', `three Desk choices on the X API route: Read, Publish, Pictures and video (${(await boxes(page)).join(', ')})`, 'boxes: ' + (await boxes(page)).join('|'));
     check(!(await box(page, 'read')) && !(await box(page, 'post')), 'a new account starts with Read and Post OFF', 'a new grant started on');
     const owners = await page.$$eval('[data-cfp-owner]', (e) => e.map((x) => x.textContent.trim()));
-    check(owners.join('|') === 'Desk permission|Desk permission', 'each row says whose permission it is (Desk permission)', 'owners: ' + owners.join('|'));
+    check(owners.join('|') === 'Desk permission|Desk permission|Desk permission', 'each row says whose permission it is (Desk permission)', 'owners: ' + owners.join('|'));
     check(/Read this account's activity/.test(await text(page, '[data-cfw-option="read"]')) && /Agents read this account's own mentions, replies and post stats\. They cannot click, type or post\./.test(await text(page, '[data-cfp-box="read"] ~ .desk-v1-cfp-text')), 'the Read row is the one shared sentence, the same for every connection', 'read row wrong: ' + await text(page, '[data-cfw-option="read"]'));
     check(/Covers: Post only\. Not Reply, media or Article\./.test(await text(page, '[data-cfp-box="post"] ~ .desk-v1-cfp-text')), 'Post covers "Post only. Not Reply, media or Article."', 'post coverage wrong');
     check(await has(page, '[data-cfp-paid]') && /may cost money/.test(await text(page, '[data-cfp-paid]')) && /never switches to the API/.test(await text(page, '[data-cfp-paid]')), 'the API Read row carries the paid notice and says a failed browser read never switches to it', 'paid notice missing');
@@ -303,7 +303,7 @@ async function run(browser, width, height) {
     await page.click('[data-cfw-details] > summary');
     const dt = await text(page, '[data-cfp-details]');
     check(/Read coversYour posts, through the API \(x-oauth\)\. Exactly these and nothing implied\./.test(dt) && !/Read covers[^.]*Mentions/.test(dt), 'Details: API Read covers exactly "Your posts" (the one documented capability), nothing else', 'details: ' + dt);
-    check(/Read covers/.test(dt) && /Post covers/.test(dt) && /Not covered by Read or Post/.test(dt) && /Reply, media upload, Article and broad listening need their own later permission/.test(dt) && /Allowing Read never allows Post/.test(dt), 'Details: exact coverage, what Read/Post do not cover, Read never allows Post', 'details: ' + dt);
+    check(/Read covers/.test(dt) && /Post covers/.test(dt) && /Not covered by Read or Post/.test(dt) && /Pictures and video covers/.test(dt) && /Reply, Article and broad listening need their own later permission/.test(dt) && /Allowing Read never allows Post/.test(dt), 'Details: exact coverage, what Read/Post do not cover, Read never allows Post', 'details: ' + dt);
     await rules(page, 'Permissions (X API)');
     await shot(page, 'x_api', width);
     await fits(page, 'Permissions (X API)');
@@ -350,6 +350,29 @@ async function run(browser, width, height) {
     await ctx.close();
   }
 
+  // ── Pictures and video: its own switch beside Publish, same Desk write, off with Publish ───────────
+  {
+    const { ctx, page, pageErrors, srv } = await newPage(browser, { srv: makeServer(), width, height });
+    await toPermissions(page, { type: 'api', target: acct('acct-1') });
+    check(await has(page, '[data-cfp-box="media"]') && /Pictures and video/.test(await text(page, '[data-cfw-option="media"]')), 'X API shows a "Pictures and video" row beside Publish', 'no media row');
+    check(!(await box(page, 'media')) && !(await page.locator('[data-cfp-box="media"]').isDisabled()), 'with Publish on and no saved media permission the row is OFF and can be ticked', 'media row state wrong');
+    await shot(page, 'x_api_media_row', width);
+    await page.check('[data-cfp-box="media"]');
+    check(/Pictures and video/.test((await page.evaluate(() => window.DeskV1ConnectPermissionsStep.summary())).lines.join('|')), 'ticking it puts "Pictures and video" in the Review summary', 'summary lacks media');
+    await page.uncheck('[data-cfp-box="post"]');
+    check(!(await box(page, 'media')) && (await page.locator('[data-cfp-box="media"]').isDisabled()) && /Turn on Publish first/.test(await text(page, '[data-cfw-option="media"]')), 'unticking Publish unticks and blocks Pictures and video and says why', 'media stayed on without Publish');
+    await page.check('[data-cfp-box="post"]');
+    check(!(await box(page, 'media')) && !(await page.locator('[data-cfp-box="media"]').isDisabled()), 'ticking Publish again does not bring media back on its own', 'media came back by itself');
+    await page.check('[data-cfp-box="media"]');
+    const r = await applyWith(page, 'acct-1', ['ok']);
+    const d = logOf(srv, '/api/desk/connect/permissions/commit')[0].body.draft;
+    check(r.desk.status === 'saved' && d.post === true && d.scopes.some((x) => x.capability === 'media' && x.route_id === 'x-oauth' && x.purpose === 'publish') && d.scopes.some((x) => x.capability === 'post'),
+      'the draft carries publish/media on x-oauth together with publish/post, in the one passcode-gated write', 'draft: ' + JSON.stringify(d));
+    check(logOf(srv, '/api/desk/connect/permissions/commit').length === 1, 'Post and media went in one request, one passcode prompt', 'more than one commit');
+    check(realErrors(pageErrors).length === 0, 'no page error', realErrors(pageErrors).join(' | '));
+    await ctx.close();
+  }
+
   // ── 5-6: preserve existing grants ───────────────────────────────────────
   {
     const { ctx, page, pageErrors, srv } = await newPage(browser, { srv: makeServer(), width, height });
@@ -357,10 +380,9 @@ async function run(browser, width, height) {
     check(await box(page, 'read') && await box(page, 'post'), 'an account\'s existing Read and Post show as ON (nothing is reset)', 'existing grants were not shown');
     check(!(await has(page, '[data-cfp-confirm]')), 'Read and Post both allowed: no confirm notice', 'notice with Read allowed');
     await page.click('[data-cfw-details] > summary');
-    const dt = await text(page, '[data-cfp-details]');
+    const dt = await allDetails(page);                     // paged four to a page; the media item moved these onto page 2
     check(/Kept as they are/.test(dt) && /Your posts \(read\) via x-browser/.test(dt), 'Details lists the grant on the other route as kept (own posts via x-browser)', 'details: ' + dt);
-    await page.click('[data-cfw-page="next"]');
-    const dt2 = await text(page, '[data-cfp-details]');
+    const dt2 = dt;
     check(/Existing routes/.test(dt2) && /X API: Your posts/.test(dt2) && /Split routes stay as they are/.test(dt2), 'Details (page 2) lists the account\'s existing bound routes and says split routes stay', 'bound routes missing: ' + dt2);
     await shot(page, 'x_api_existing', width);
     let r = await page.evaluate(() => window.DeskV1ConnectPermissionsStep.apply('acct-1'));

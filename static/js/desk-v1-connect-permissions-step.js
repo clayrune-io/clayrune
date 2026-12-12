@@ -42,13 +42,14 @@
 //     setTarget({ kind, account: { id } | { new: { identity, ... } }, identity? })   // after api.select({ account })
 // The screen matches an account type only once it has that target; MCP and reference-only match always.
 import { readUnavailable } from './desk-v1-connect-read-support.js';
+import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POST } from './desk-v1-connect-permissions-media.js';
 (function () {
   const W = window.DeskV1ConnectWizard;
   if (!W) return;
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 
   const COVERED = ['documented', 'claimed'];                  // mc/desk_connect/route_readiness.COVERED
-  const CAP_LABEL = { own_posts: 'Your posts', mentions: 'Mentions', replies: 'Replies', post_metrics: 'Post metrics', post: 'Post', reply: 'Reply', media: 'Media', article: 'Article', search: 'Search' };
+  const CAP_LABEL = { own_posts: 'Your posts', mentions: 'Mentions', replies: 'Replies', post_metrics: 'Post metrics', post: 'Post', reply: 'Reply', media: MEDIA_LABEL, article: 'Article', search: 'Search' };
   const VIA_WORD = { pane: 'through the browser sign-in', api: 'through the API' };
   // 06d (desk_publish.verify_post): the Read that lets the Desk confirm a post sent through a route.
   const CONFIRMS_POST = { x: { route_id: 'x-oauth', purpose: 'read_own', capability: 'own_posts' } };
@@ -57,7 +58,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
 
   function _fresh() {
     return { loaded: '', loading: false, failed: false, policy: null, bound: null, bperm: null, vault: undefined,
-      wish: { read: null, post: null, site: null }, touched: false, reach: { scope: 'project', projectId: '' },
+      wish: { read: null, post: null, media: null, site: null }, touched: false, reach: { scope: 'project', projectId: '' },
       requestId: null, requestFp: '', applying: false, info: null, sel: null };
   }
   let M = _fresh();
@@ -88,7 +89,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
   // the account is configured to read through (a legacy X account signed in by OAuth but read through the browser needs the
   // browser route's scopes too, or its mentions and metrics fail the permission check). `read` is `reads[0]`.
   function _offers(v, kind, info) {
-    const out = { read: null, reads: [], post: null };
+    const out = { read: null, reads: [], post: null, media: null };
     if (!v || !v.route_id || v.transport === 'mcp' || !kind) return out;
     const via = (v.runtime && v.runtime.purposes) || {};
     const basis = v.cost && v.cost.basis;
@@ -97,6 +98,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
       if (caps.length) out.reads.push({ op: 'read', purpose: 'read_own', route_id: v.route_id, via: via.read_own, caps, paid: via.read_own === 'api' && basis !== 'free' });
     }
     if (via.publish && _covered(v, 'publish', kind).indexOf('post') >= 0) out.post = { op: 'post', purpose: 'publish', route_id: v.route_id, via: via.publish, caps: ['post'], paid: false };
+    out.media = mediaOffer(v, kind, out.post);
     const want = _readVia();
     if (want && info) ((info.picker || []).flatMap((t) => t.variants || [])).forEach((x) => {
       if (!x || !x.route_id || x.route_id === v.route_id || ((x.runtime && x.runtime.purposes) || {}).read_own !== want) return;
@@ -164,19 +166,20 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
   const _key = (s) => `${s.purpose}|${s.capability}|${s.route_id}`;
   const _fp = (list) => list.map(_key).sort().join(',');
   function _base() { return M.policy && M.policy.state === 'explicit' ? (M.policy.scopes || []) : []; }
-  function _mine(o, s) { return s.purpose === o.purpose && s.route_id === o.route_id && (o.op === 'read' || s.capability === 'post'); }
+  function _mine(o, s) { return s.purpose === o.purpose && s.route_id === o.route_id && (o.op === 'read' || s.capability === (o.op === 'media' ? 'media' : 'post')); }
   function _initial(o) { return _base().filter((s) => _mine(o, s)); }
   function _checked(o) { const w = M.wish[o.op]; return w === null ? _initial(o).length > 0 : w; }
   // A row nobody touched keeps exactly the scopes it already has; a touched row is replaced by what it now offers.
   function _final(base, offers) {
     let out = base.slice();
-    offers.reads.concat([offers.post]).forEach((o) => {
+    offers.reads.concat([offers.post, offers.media]).forEach((o) => {
       if (!o || M.wish[o.op] === null) return;
       out = out.filter((s) => !_mine(o, s));
       if (M.wish[o.op]) o.caps.forEach((c) => out.push({ purpose: o.purpose, capability: c, route_id: o.route_id }));
     });
-    return out;
+    return dropOrphanMedia(out);                              // Post off = pictures and video off (the server requires it)
   }
+  function _postOn(offers) { return !!offers.post && _checked(offers.post); }
   function _confirmNotice(service, scopes) {
     const c = CONFIRMS_POST[service];
     if (!c) return '';
@@ -285,6 +288,12 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     if (!o) return _optionHTML('post', 'Desk permission', 'Publish', esc(POST_UNAVAILABLE), false, true);
     return _optionHTML('post', 'Desk permission', 'Publish', 'Covers: Post only. Not Reply, media or Article.', _checked(o));
   }
+  function _mediaRowHTML(offers) {
+    const o = offers.media;
+    if (!o) return '';
+    const blocked = !_postOn(offers);
+    return _optionHTML('media', 'Desk permission', MEDIA_LABEL, esc(blocked ? MEDIA_NEEDS_POST : MEDIA_DETAIL), !blocked && _checked(o), blocked);
+  }
 
   function _vaultHTML() {
     const name = _loginName();
@@ -333,7 +342,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     }
     if (M.failed) return failedHTML();
     const v = _variant(api.sel, api.info), offers = _offers(v, _target.kind, api.info);
-    const rows = _readRowHTML(_readCan(v, api.info, offers), offers) + _postRowHTML(offers.post);
+    const rows = _readRowHTML(_readCan(v, api.info, offers), offers) + _postRowHTML(offers.post) + _mediaRowHTML(offers);
     return `${sections.map(s => s.html(sectionContext(api))).join('')}${_stateHTML()}<div class="desk-v1-cfw-options" data-cfp-rows aria-label="Permissions">${rows}</div>${_vaultHTML()}<div data-cfp-notes aria-live="polite">${_notesHTML(api.sel, api.info)}</div>`;
   }
   function failedHTML() {
@@ -358,15 +367,15 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     };
     if (!v) { siteFacts(); return items; }
     const offers = _offers(v, _target.kind, api.info);
-    offers.reads.concat([offers.post]).forEach((o) => {
-      if (o) items.push({ head: `${o.op === 'post' ? 'Post' : 'Read'} covers`, text: `${_capText(o.caps)}, ${VIA_WORD[o.via] || o.via} (${o.route_id}). Exactly these and nothing implied.` });
+    offers.reads.concat([offers.post, offers.media]).forEach((o) => {
+      if (o) items.push({ head: `${o.op === 'post' ? 'Post' : o.op === 'media' ? MEDIA_LABEL : 'Read'} covers`, text: `${_capText(o.caps)}, ${VIA_WORD[o.via] || o.via} (${o.route_id}). Exactly these and nothing implied.` });
     });
-    const offeredCaps = new Set([].concat(...offers.reads.map((o) => o.caps), offers.post ? offers.post.caps : []));
+    const offeredCaps = new Set([].concat(...offers.reads.map((o) => o.caps), offers.post ? offers.post.caps : [], offers.media ? offers.media.caps : []));
     const rest = Array.from(new Set((v.coverage || []).filter((c) => c.account_kind === _target.kind).map((c) => c.capability))).filter((c) => !offeredCaps.has(c));
-    if (rest.length || offers.post) items.push({ head: 'Not covered by Read or Post', text: `${rest.length ? `${_capText(rest)}. ` : ''}Reply, media upload, Article and broad listening need their own later permission. Allowing Read never allows Post.` });
+    if (rest.length || offers.post) items.push({ head: 'Not covered by Read or Post', text: `${rest.length ? `${_capText(rest)}. ` : ''}${offers.media ? 'Reply, Article' : 'Reply, media upload, Article'} and broad listening need their own later permission. Allowing Read never allows Post.` });
     if (v.runtime && v.runtime.note) items.push({ head: 'Desk support', text: v.runtime.note });
     siteFacts();
-    const kept = _base().filter((s) => !offers.reads.some((o) => _mine(o, s)) && !(offers.post && _mine(offers.post, s)));
+    const kept = _base().filter((s) => !offers.reads.some((o) => _mine(o, s)) && !(offers.post && _mine(offers.post, s)) && !(offers.media && _mine(offers.media, s)));
     if (kept.length) items.push({ head: 'Kept as they are', text: kept.map((s) => `${CAP_LABEL[s.capability] || s.capability} (${s.purpose === 'publish' ? 'post' : 'read'}) via ${s.route_id}`).join('; ') + '. Saving here does not change them.' });
     const ch = _target.account && _target.account.id && _ctx && _ctx.channels ? (_ctx.channels() || []).find((c) => c.id === _target.account.id) : null;
     if (ch && ch.read_via) items.push({ head: 'Reading settings', text: 'The reading method and activity addresses chosen here are saved separately from connection permissions.' });
@@ -428,7 +437,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
       if (retry) retry.addEventListener('click', () => { M.failed = false; M.loaded = ''; _load(api, true); api.repaint(); });
       root.querySelectorAll('[data-cfp-box]').forEach((box) => {
         const id = box.dataset.cfpBox;
-        const v = _target ? _variant(api.sel, api.info) : null, offers = _target ? _offers(v, _target.kind, api.info) : { read: null, reads: [], post: null };
+        const v = _target ? _variant(api.sel, api.info) : null, offers = _target ? _offers(v, _target.kind, api.info) : { read: null, reads: [], post: null, media: null };
         const o = offers[id];
         if (id === 'read' && _target && M.wish.read === null) {
           const can = _readCan(v, api.info, offers);
@@ -445,7 +454,16 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
             M.wish.read = !partial && box.checked === _readInitial(can, offers) ? null : box.checked;
             M.wish.site = can.site && M.wish.read !== null ? M.wish.read : null;
             if (offers.read) M.touched = true;               // a domain-only change must not record Desk scopes on a legacy account
-          } else { M.wish.post = box.checked; M.touched = true; }
+          } else if (id === 'post') {
+            M.wish.post = box.checked; M.touched = true;
+            const mb = root.querySelector('[data-cfp-box="media"]');
+            if (mb && offers.media) {                              // Post off turns pictures and video off; Post on lets it be chosen
+              if (!box.checked) { M.wish.media = _initial(offers.media).length > 0 ? false : null; mb.checked = false; }
+              mb.disabled = !box.checked;
+              const lab = mb.closest('label');
+              if (lab) { if (box.checked) lab.removeAttribute('data-cfp-blocked'); else lab.setAttribute('data-cfp-blocked', ''); const d = lab.querySelector('.desk-v1-cfw-fact-text'); if (d) d.textContent = box.checked ? MEDIA_DETAIL : MEDIA_NEEDS_POST; }
+            }
+          } else { M.wish[id] = box.checked; M.touched = true; }
           sync();
         });
       });
@@ -475,7 +493,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
     if (sel.type === 'mcp') return { kind: 'mcp', pending: false, lines: [M.reach.scope === 'global' ? 'Use this server\'s tools in all projects.' : 'Use this server\'s tools in one project.'] };
     if (sel.type === 'reference' || !_target) return { kind: 'reference', pending: false, lines: ['No connection permission is granted.'] };
     const p = _pending(sel, info), lines = [];
-    p.offers.reads.concat([p.offers.post]).forEach((o) => { const op = o && o.op; if (o && p.scopes.some((s) => _mine(o, s))) lines.push(`Desk: ${op === 'post' ? 'Post' : `Read ${_capText(p.scopes.filter((s) => _mine(o, s)).map((s) => s.capability))}`} ${VIA_WORD[o.via] || ''}`.trim()); });
+    p.offers.reads.concat([p.offers.post, p.offers.media]).forEach((o) => { const op = o && o.op; if (o && p.scopes.some((s) => _mine(o, s))) lines.push(`Desk: ${op === 'post' ? 'Post' : op === 'media' ? MEDIA_LABEL : `Read ${_capText(p.scopes.filter((s) => _mine(o, s)).map((s) => s.capability))}`} ${VIA_WORD[o.via] || ''}`.trim()); });
     if (M.bperm && M.bperm.site && _siteOn()) lines.push(`Browser sign-in: read this account's activity on ${M.bperm.site} through "${_profile() || M.bperm.profile}"`);
     if (!lines.length) lines.push(sel.type === 'account' ? window.DeskV1ConnectCopy.words.permissionsUnchanged : 'No permissions are allowed.');
     const extra = sections.map(s => s.summary());
@@ -491,7 +509,7 @@ import { readUnavailable } from './desk-v1-connect-read-support.js';
   async function _applyDesk(accountId) {
     const info = M.info, sel = M.sel;
     const offers = _offers(_variant(sel, info), _target.kind, info);
-    if (!M.touched && ['read', 'post'].every((op) => !offers[op] || M.wish[op] === null)) return { status: 'unchanged' };
+    if (!M.touched && ['read', 'post', 'media'].every((op) => !offers[op] || M.wish[op] === null)) return { status: 'unchanged' };
     let view;
     try { view = await _ctx.api('GET', `/api/desk/connect/permissions/${encodeURIComponent(accountId)}`); }
     catch (e) { return { status: 'failed', error: `Could not read the saved permissions: ${(e && e.message) || 'unreachable'}.` }; }

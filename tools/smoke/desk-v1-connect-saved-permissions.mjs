@@ -187,10 +187,10 @@ async function run(browser, width, height) {
       'the row says Post is not ticked, points at Edit settings in words and has no Open Permissions button', 'the notice or its button is wrong: ' + note);
     check((await page.$$eval('[data-conn-account="acct-oauth"] [data-cs-reopen]', (e) => e.map((x) => x.textContent.trim()))).join('|') === 'Edit', 'the account has one button into its settings, Edit settings', 'the Edit settings button is missing or doubled');
     await toPermissions(page, 'acct-oauth', '[data-cs-reopen]');
-    check((await boxes(page)).join('|') === 'read|post', `Permissions offers the Desk Read and Post rows (${(await boxes(page)).join(', ')})`, 'boxes: ' + (await boxes(page)).join('|'));
+    check((await boxes(page)).join('|') === 'read|post|media', `Permissions offers the Desk Read, Post and Pictures and video rows (${(await boxes(page)).join(', ')})`, 'boxes: ' + (await boxes(page)).join('|'));
     check(!!(await page.$('[data-reading-settings]')), 'the reading section is still there beside them', 'the reading section is gone');
     const owners = await page.$$eval('[data-cfp-owner]', (e) => e.map((x) => x.textContent.trim()));
-    check(owners.join('|') === 'Desk permission|Desk permission', 'each row says it is a Desk permission', 'owners: ' + owners.join('|'));
+    check(owners.join('|') === 'Desk permission|Desk permission|Desk permission', 'each row says it is a Desk permission', 'owners: ' + owners.join('|'));
     check(/Post only\. Not Reply, media or Article\./.test(await text(page, '[data-cfp-box="post"] ~ .desk-v1-cfp-text')), 'Post covers Post only', 'post coverage wrong');
     // The Desk read is saved but x.com is not on the sign-in's list yet: half-ticked, never plain "on" (the card says Reading is off).
     check(!(await checked(page, 'read')) && await page.$eval('[data-cfp-box="read"]', (b) => b.indeterminate) && !(await checked(page, 'post')) && /Reading is not fully allowed yet\./.test(await text(page, '[data-cfw-option="read"]')),
