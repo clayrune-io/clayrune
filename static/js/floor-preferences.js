@@ -25,7 +25,7 @@ function control(field, value) {
   let input;
   if (field.type === 'select') input = `<select class="settings-select" id="${id}">${field.choices.map(([v,l]) => `<option value="${v}"${value === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
   else if (field.type === 'lines') input = `<textarea class="settings-input" id="${id}" rows="5" dir="auto">${esc((value || []).join('\n'))}</textarea>`;
-  else if (field.type === 'checkbox') input = `<input type="checkbox" id="${id}"${value ? ' checked' : ''}>`;
+  else if (field.type === 'checkbox') input = `<input type="checkbox" class="settings-switch" id="${id}"${value ? ' checked' : ''}>`;
   else input = `<input class="settings-input" id="${id}" type="${field.type}" value="${esc(value ?? '')}"${field.type === 'number' ? ' min="0" step="1"' : ''}>`;
   return `<div class="settings-row"><div><label class="settings-label" for="${id}">${field.label}</label>${field.hint ? `<div class="settings-hint">${field.hint}</div>` : ''}</div>${input}</div>`;
 }

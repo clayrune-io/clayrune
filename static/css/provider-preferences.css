@@ -18,11 +18,11 @@
 .floor-preferences-modal > .modal-header .modal-close { position: static; }
 .floor-preferences-body { overflow-y: auto; min-height: 0; flex: 1; padding: 0 20px 18px; }
 .floor-preferences-footer { display: flex; justify-content: flex-end; gap: 10px; padding: 12px 20px; border-top: 1px solid var(--border); flex-shrink: 0; }
-.floor-preferences-body input, .floor-preferences-body select { max-width: 100%; min-width: 0; }
+.floor-preferences-body input:not(.settings-switch), .floor-preferences-body select { max-width: 100%; min-width: 0; }
 .fl-preferences-header, .fl-preferences-header .modal-window-controls { flex-wrap: wrap; gap: 8px; }
 @media (max-width: 960px) {
   .engine-preference-row { flex-direction: column; align-items: stretch; }
-  .engine-preference-control select, .engine-preference-control input, .floor-preferences-body input, .floor-preferences-body select { min-height: 44px; }
+  .engine-preference-control select, .engine-preference-control input, .floor-preferences-body input:not(.settings-switch), .floor-preferences-body select { min-height: 44px; }
   .floor-preferences-modal { max-height: 100dvh; }
   .floor-preferences-footer button, .floor-preferences-body .btn-browse, .fl-preferences-header .btn-header-action { min-height: 44px; }
   .fl-preferences-header { padding: 12px !important; }
