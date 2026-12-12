@@ -10,8 +10,9 @@ route and account kind, and answers in plain words.
 What that means today: an account with no saved policy yet (the legacy path)
 passes, exactly as it does for a text post. An account with an explicit policy
 passes only if a human saved a `media` scope for it, and the Permissions editor
-cannot save one yet (`permission_policy._clean` refuses it as `unsupported_scope`),
-so such an account is refused until that consent exists. Nothing here grants it.
+saves one with the "Pictures and video" switch beside Post (`permission_policy._clean`
+accepts the `media` scope for the X and LinkedIn-organization routes, and only together with Post).
+An explicit policy without it is refused here. Nothing here grants it.
 
 Both callers are read-only: Approve (`desk_media_approval`) so the person learns
 it then, and the publisher (`desk_publish`) before any upload and again just
@@ -35,8 +36,8 @@ def refusal(account_id: str | None, platform: str | None, label: str = 'this acc
     route = _ROUTE.get(platform or '')
     if route is None:
         return f'{label} has no route that can send pictures or video'
-    text = (f"{label}'s Permissions allow text posts only. Pictures and video need their own permission, "
-            'which cannot be switched on yet: post this one by hand, or remove the media')
+    text = (f"{label}'s Permissions allow text posts only. Turn on Pictures and video in {label}'s Permissions, "
+            'or post this one by hand, or remove the media')
     if store is not None:
         from mc.desk_connect import permission_policy as _policy
         rec = (store.get('accounts') or {}).get(account_id) if account_id else None

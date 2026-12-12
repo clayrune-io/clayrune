@@ -14,6 +14,7 @@ from mc import desk
 from mc.blueprints import desk_connect_permission_routes as routes
 from mc.blueprints import local_auth
 from mc.desk_connect import permission_policy as policy
+from mc.desk_connect import route_readiness
 from mc.state import agent_sessions
 
 PASSCODE = 'permission-test-passcode'
@@ -21,6 +22,7 @@ RID = 'permission-request-001'
 READ = {'purpose': 'read_own', 'capability': 'mentions', 'route_id': 'x-browser'}
 API_READ = {'purpose': 'read_own', 'capability': 'own_posts', 'route_id': 'x-oauth'}
 POST = {'purpose': 'publish', 'capability': 'post', 'route_id': 'x-oauth'}
+MEDIA = {'purpose': 'publish', 'capability': 'media', 'route_id': 'x-oauth'}
 
 
 def account(**over):
@@ -347,3 +349,65 @@ def test_identity_rechecked_under_write_lock(env):
     with pytest.raises(policy.PolicyError, match='different service'):
         policy.commit(rid, clean)
     assert policy.POLICY_KEY not in stored()
+
+
+# -- Pictures and video: its own switch beside Post -------------------------------------------------
+
+def test_media_is_saved_with_post_through_the_same_human_gate(env):
+    client, calls = env
+    assert save(client, draft(post=True, scopes=[POST])).status_code == 201
+    assert permitted(stored(), 'post', MEDIA) is False                      # Post alone never covers media
+    response = save(client, draft(post=True, scopes=[POST, MEDIA]), request_id='media-request-001')
+    assert response.status_code == 201 and len(calls) == 2                  # the same passcode check Post has
+    assert permitted(stored(), 'post', MEDIA) is True and permitted(stored(), 'post') is True
+    assert permitted(stored(), 'post', {**MEDIA, 'route_id': 'x-browser'}) is False
+    assert save(client, draft(post=True, scopes=[POST]), request_id='media-request-002').status_code == 201
+    assert permitted(stored(), 'post', MEDIA) is False and permitted(stored(), 'post') is True   # switched off again
+
+
+def test_turning_post_off_cannot_leave_media_on(env):
+    client, calls = env
+    before = desk.STORE_PATH.read_bytes()
+    for bad in (draft(post=True, scopes=[MEDIA]), draft(post=False, scopes=[MEDIA]),
+                draft(read=True, scopes=[READ, MEDIA]),
+                draft(post=True, scopes=[POST, {**MEDIA, 'route_id': 'x-browser'}])):
+        assert save(client, bad).status_code == 400
+    assert calls == [] and desk.STORE_PATH.read_bytes() == before
+    assert save(client, draft(post=True, scopes=[POST, MEDIA])).status_code == 201
+    rec = stored()
+    rec[policy.POLICY_KEY]['scopes'] = [MEDIA]                              # a hand-edited record: media without Post
+    assert policy.read_policy(rec)['state'] == 'invalid' and permitted(rec, 'post', MEDIA) is False
+
+
+def test_media_scope_only_on_the_routes_that_have_an_uploader(env, monkeypatch):
+    client, _ = env
+    # linkedin-oauth has no publish executor today (restricted route), so even Post cannot be saved for it; give it
+    # one for this test the way test_desk_connect_permission_execution does, to pin the media rule itself.
+    monkeypatch.setitem(route_readiness.EXECUTORS, ('linkedin', 'linkedin-oauth', 'publish'), 'api')
+    store = desk._read_store()
+    store['accounts']['li-org'] = account(id='li-org', platform='linkedin', organization_id='123')
+    store['accounts']['li-member'] = account(id='li-member', platform='linkedin')
+    desk._write_store(store)
+    li_post = {'purpose': 'publish', 'capability': 'post', 'route_id': 'linkedin-oauth'}
+    li_media = {**li_post, 'capability': 'media'}
+    org = draft(account_id='li-org', service='linkedin', account_kind='organization', post=True)
+    assert save(client, {**org, 'scopes': [li_post, li_media]}, request_id='li-org-request-1').status_code == 201
+    member = draft(account_id='li-member', service='linkedin', account_kind='member', post=True)
+    refused = save(client, {**member, 'scopes': [li_post, li_media]}, request_id='li-member-request-2')
+    assert refused.status_code == 400 and refused.json['code'] == 'unsupported_scope'
+
+
+@pytest.mark.parametrize('trigger', ['dispatch', 'scheduled', 'steward', None])
+def test_an_agent_cannot_grant_media(env, trigger):
+    client, calls = env
+    agent_sessions['agent'] = {'project_id': 'mission_control', 'status': 'running', 'trigger_type': trigger}
+    before = desk.STORE_PATH.read_bytes()
+    assert save(client, draft(post=True, scopes=[POST, MEDIA])).status_code == 403
+    assert calls == [] and desk.STORE_PATH.read_bytes() == before
+
+
+def test_media_needs_the_human_passcode(env):
+    client, _ = env
+    before = desk.STORE_PATH.read_bytes()
+    assert save(client, draft(post=True, scopes=[POST, MEDIA]), passcode='wrong').status_code == 403
+    assert desk.STORE_PATH.read_bytes() == before

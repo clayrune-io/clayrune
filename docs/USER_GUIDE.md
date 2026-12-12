@@ -968,10 +968,12 @@ Approve is never published.
   recorded permissions (one made by hand or before they were recorded):
   reconnecting records them.
 - **Pictures and video need their own account permission.** An account whose
-  Permissions you have saved allows posting text only; pictures and video are a
-  separate permission that cannot be switched on yet, so Approve says so. Post
-  such a post by hand, or remove the media. An account with no saved Permissions
-  is unaffected.
+  Permissions you have saved allows posting text only until you tick **Pictures
+  and video** beside **Publish** in that account's Permissions (X accounts; it
+  needs Publish ticked, and unticking Publish turns it off too). Until then
+  Approve says so: tick the switch, post such a post by hand, or remove the
+  media. An account with no saved Permissions is unaffected. Saving the switch
+  asks for your passcode, like Publish; an agent cannot turn it on.
 - **If a post might be live.** When X or LinkedIn accepts a post but no post id
   comes back, or answers with a server error (5xx), or the connection drops or
   times out after the request was sent, Clayrune marks it as an unknown result,
