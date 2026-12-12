@@ -172,8 +172,9 @@ def test_http_5xx_via_real_urlopen_boundary_raises_and_no_receipt(store):
     err = _http_error(500, 'Internal Server Error', '{"title": "Internal error"}')
     with patch.object(secrets_store, 'get_secret_value', return_value='tok'), \
          patch('urllib.request.urlopen', side_effect=err):
-        with pytest.raises(desk_publish.PublishError, match='HTTP 500'):
+        with pytest.raises(desk_publish.PublishError, match='HTTP 500') as e:
             store.publish(_item())
+    assert e.value.maybe_posted            # a 5xx says nothing about whether the create landed
     assert store.get_receipt('item1') is None
 
 

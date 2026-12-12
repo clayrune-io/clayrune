@@ -352,13 +352,25 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         if out is None:
             raise _pieces.PieceError('this version changed while you were marking it: reload and try again', 409)
         if acc is not None and _releasable(piece, camp, acc):
+            body = _pieces._effective_body(piece, ver)
+            cost = 0.0                       # a post a person made by hand cost the platform nothing
+            if state == 'unknown_outcome':
+                # The send may have posted, so it is spent: what the hold kept, or the
+                # price of the post when nothing was held (a per-post approval with no
+                # budget set still costs the project).
+                held_amount = _publish.peek_unresolved(version_id)
+                cost = held_amount if held_amount is not None else _spend.post_cost(acc.get('platform') or '', body)
             try:
                 context = _post_ledger.fields(piece, ver, camp, acc)
                 _desk.record_published(
-                    platform=acc.get('platform'), body=_pieces._effective_body(piece, ver), url=url,
-                    published_at=receipt['posted_at'], cost=0, **context)
+                    platform=acc.get('platform'), body=body, url=url,
+                    published_at=receipt['posted_at'], cost=cost, **context)
             except Exception as e:
-                _log(f'[desk_tick] ledger row for reported version {version_id} failed: {e}', level='error')
+                # The hold stays: releasing it with no ledger row would undercount the spend.
+                _log(f'[desk_tick] ledger row for reported version {version_id} failed, its spend hold '
+                     f'(${cost:.3f}) is kept: {e}', level='error')
+                return _pieces.get_piece(piece_id)
+        _publish.settle_unresolved(version_id)          # the row is written: give back the hold
         return _pieces.get_piece(piece_id)
 
 

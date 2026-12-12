@@ -41,11 +41,18 @@ def is_locked() -> bool:
         return False
 
 
-def probe(name: str) -> str:
+def probe(name: str, *, open_entry: bool = True) -> str:
     """`'ok'`, `'locked'` (the vault, not the entry, is why it cannot be opened) or
-    `'unreadable'` (the entry is missing, damaged, or its key changed)."""
+    `'unreadable'` (the entry is missing, damaged, or its key changed).
+
+    `open_entry=False` is the metadata-only answer: it asks the vault whether it is
+    locked and nothing else, so no credential is decrypted (`is_readable` opens the
+    entry). A damaged entry then reads `ok` here; the send, which must open it
+    anyway, is where that surfaces."""
     if is_locked():
         return LOCKED
+    if not open_entry:
+        return OK
     if secrets_store.is_readable(name):
         return OK
     return LOCKED if is_locked() else UNREADABLE

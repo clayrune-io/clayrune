@@ -481,12 +481,12 @@ def test_x_start_needs_the_app_credentials_first(provider, vault, x_port):
     assert e.value.code == 'app_missing' and oauth._flows == {}
 
 
-def test_x_start_asks_for_the_four_scopes_including_offline_access(provider, vault, x_port):
+def test_x_start_asks_for_the_five_scopes_including_media_and_offline_access(provider, vault, x_port):
     _x_app(vault)
     out = oauth.start('x')
     q = _state_of(out['auth_url'])
     assert out['auth_url'].startswith('https://x.com/i/oauth2/authorize?')
-    assert q['scope'].split() == ['tweet.read', 'tweet.write', 'users.read', 'offline.access']
+    assert q['scope'].split() == ['tweet.read', 'tweet.write', 'users.read', 'media', 'offline.access']
     assert q['client_id'] == 'xclient123' and q['code_challenge_method'] == 'S256'
     assert out['profile'] == oauth.profile_name('x')
 
@@ -818,6 +818,6 @@ def test_overview_lists_states_and_x_app_facts_without_values(client, vault):
     assert ov['higgsfield']['state'] == 'not_connected'
     assert ov['x']['state'] == 'not_connected' and ov['x']['app'] == {'client_id': True, 'client_secret': False}
     assert ov['x']['callback_url'] == oauth.x_redirect_uri()
-    assert ov['x']['scopes'] == ['tweet.read', 'tweet.write', 'users.read', 'offline.access']
+    assert ov['x']['scopes'] == ['tweet.read', 'tweet.write', 'users.read', 'media', 'offline.access']
     assert ov['openai']['saved'] is True and ov['gemini']['saved'] is False
     assert OPENAI_KEY not in json.dumps(ov)

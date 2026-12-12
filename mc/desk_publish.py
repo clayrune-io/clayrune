@@ -101,6 +101,7 @@ flagged here rather than asserted as API contract.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import threading
@@ -113,9 +114,14 @@ from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
 from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
+from mc import desk_media_consent as _media_consent
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
+from mc import desk_publish_media as _media
+from mc import desk_publish_media_linkedin as _media_linkedin
+from mc import desk_publish_media_x as _media_x
 from mc import desk_spend_guard as _spend
+from mc import desk_unresolved_holds as _unresolved_holds
 from mc import secrets_store
 
 # -- wired by server.py -------------------------------------------------------
@@ -156,6 +162,54 @@ class PublishError(Exception):
         super().__init__(message)
         self.maybe_posted = maybe_posted
         self.code = code        # a short machine reason a screen can act on (MC-1114: 'post_permission')
+
+
+# Spend held for a send whose outcome is unknown lives in the receipts file
+# (`desk_unresolved_holds`), so a restart keeps it. `_unresolved` is only the
+# fallback for a hold that could not be written there: the in-memory reservation
+# stays in force until a human settles it.
+_unresolved: dict[str, _spend.Reservation] = {}
+
+
+def release_unresolved(item_id: str) -> None:
+    """A human settled an unknown outcome as NOT posted: give back the hold it kept."""
+    settle_unresolved(item_id)
+
+
+def settle_unresolved(item_id: str) -> float | None:
+    """Remove the hold an unknown outcome kept and return what it held (None when
+    there was none). The caller that says the post went out records that amount as
+    spent BEFORE calling this, so the budget never sees neither the hold nor the row."""
+    with _lock:
+        row = _unresolved_holds.take(str(item_id))
+    mem = _unresolved.pop(str(item_id), None)
+    _spend.release(mem)
+    if row is not None:
+        return float(row.get('amount') or 0)
+    return mem.amount if mem is not None else None
+
+
+def peek_unresolved(item_id: str) -> float | None:
+    """What an unknown outcome is holding, without removing it."""
+    row = _unresolved_holds.get(str(item_id))
+    if row is not None:
+        return float(row.get('amount') or 0)
+    mem = _unresolved.get(str(item_id))
+    return mem.amount if mem is not None else None
+
+
+def _keep_unresolved(item_id: str, held: _spend.Reservation) -> None:
+    """Persist the hold of a send that may have posted (caller holds `_lock`). The
+    in-memory reservation is dropped only once the file row exists."""
+    try:
+        _unresolved_holds.keep(str(item_id), held.campaign_id, held.amount, held.what)
+    except Exception as e:
+        _log(f'[desk_publish] CRITICAL: item {item_id} may have posted and its spend hold '
+             f'(${held.amount:.3f}) could not be saved; it is kept in memory only and a restart would '
+             f'forget it: {e}', level='error')
+        _unresolved[str(item_id)] = held
+        return
+    _spend.release(held)
 
 
 class ReadConsentDenied(PublishError):
@@ -219,10 +273,13 @@ def get_receipt(item_id: str) -> dict[str, Any] | None:
 
 # -- X API calls ----------------------------------------------------------------
 
-def _post_tweet(token: str, body: str, in_reply_to: str | None = None) -> dict[str, Any]:
+def _post_tweet(token: str, body: str, in_reply_to: str | None = None,
+                media_ids: list[str] | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {'text': body}
     if in_reply_to:
         payload['reply'] = {'in_reply_to_tweet_id': in_reply_to}
+    if media_ids:       # already uploaded by `desk_publish_media_x`, in the order approved
+        payload['media'] = {'media_ids': media_ids}
     req = urllib.request.Request(
         f'{X_API_BASE}/tweets',
         data=json.dumps(payload).encode('utf-8'),
@@ -243,7 +300,8 @@ def _get_username(token: str) -> str:
     return ((payload or {}).get('data') or {}).get('username') or ''
 
 
-def _post_linkedin(token: str, organization_id: str, body: str) -> dict[str, Any]:
+def _post_linkedin(token: str, organization_id: str, body: str,
+                   content: dict | None = None) -> dict[str, Any]:
     """`{'id': <post urn>}`. The API answers 201 with the URN in the
     `x-restli-id` header and no body; a response without it is an error to the
     caller, never a synthetic receipt."""
@@ -256,6 +314,8 @@ def _post_linkedin(token: str, organization_id: str, body: str) -> dict[str, Any
         'lifecycleState': 'PUBLISHED',
         'isReshareDisabledByAuthor': False,
     }
+    if content:         # the uploaded picture(s) or video, from `desk_publish_media_linkedin`
+        payload['content'] = content
     req = urllib.request.Request(
         f'{LINKEDIN_API_BASE}/posts',
         data=json.dumps(payload).encode('utf-8'),
@@ -285,28 +345,58 @@ def _cached_username(token: str, account_key: str) -> str:
     return name
 
 
-def _send_x(token: str, body: str, in_reply_to, account_key: str = '') -> tuple[str, str]:
+def _refused_for_good(code: int) -> bool:
+    """Only a 4xx is the platform saying it did NOT create the post. A 5xx (a gateway
+    504 after the origin accepted the create, a 502, a 503) says nothing about whether
+    it did, so it is an unknown outcome like a timeout, never a plain failure a
+    re-approval may retry."""
+    return 400 <= int(code) < 500
+
+
+def _error_body(e: urllib.error.HTTPError) -> str:
+    """The first 500 characters of an error response, or why they could not be read.
+    Never raises: a body that fails mid-read (a truncated 504) is only detail."""
+    try:
+        return e.read().decode('utf-8', errors='replace')[:500]
+    except Exception as read_error:
+        return f'(the error body could not be read: {read_error})'
+
+
+def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
+            media_ids: list[str] | None = None) -> tuple[str, str]:
     """(post id, permalink) for one X post; PublishError on any failure.
     `account_key` names the X sign-in for the handle cache."""
     try:
-        payload = (_post_tweet(token, body, str(in_reply_to)) if in_reply_to
-                   else _post_tweet(token, body))
+        if media_ids:
+            payload = _post_tweet(token, body, str(in_reply_to) if in_reply_to else None, media_ids=media_ids)
+        else:
+            payload = (_post_tweet(token, body, str(in_reply_to)) if in_reply_to
+                       else _post_tweet(token, body))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', errors='replace')[:500]
-        raise PublishError(f'X API HTTP {e.code}: {detail}') from e
-    except (urllib.error.URLError, TimeoutError) as e:
-        # No response is NOT proof nothing posted: X may have accepted the
-        # request before the connection dropped. Say so, so whoever
-        # retries checks the account first instead of double-posting.
+        # Decide from the status BEFORE the body is read: a truncated body must not
+        # turn an unknown outcome into a failure.
+        if not _refused_for_good(e.code):
+            raise PublishError(f'X API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
+                               f'check the account before retrying', maybe_posted=True) from e
+        raise PublishError(f'X API HTTP {e.code}: {_error_body(e)}') from e
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+        # No response, a connection dropped while the answer was read, or an
+        # answer that is not JSON: none of it is proof nothing posted. X may
+        # have accepted the request first. Say so, so whoever retries checks the
+        # account first instead of double-posting.
         raise PublishError(
-            f'X API request failed with no response ({e}) -- the post MAY '
+            f'X API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the account before retrying', maybe_posted=True) from e
     except Exception as e:
         raise PublishError(f'X API request failed unexpectedly: {e}') from e
 
-    post_id = ((payload or {}).get('data') or {}).get('id')
+    post_id = ((payload or {}).get('data') or {}).get('id') if isinstance(payload, dict) else None
     if not post_id:
-        raise PublishError(f'X API returned no post id: {json.dumps(payload)[:500]}')
+        # A 2xx that names no post: X probably created it, so this is an unknown
+        # outcome (not a failure a re-approval may retry, which would post twice).
+        raise PublishError(f'X API accepted the request but returned no post id '
+                           f'({json.dumps(payload)[:300]}) -- the post MAY have gone out; check the '
+                           f'account before retrying', maybe_posted=True)
 
     try:
         username = _cached_username(token, account_key)
@@ -322,16 +412,18 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '') -> tuple[
     return post_id, permalink
 
 
-def _send_linkedin(token: str, organization_id: str, body: str) -> str:
+def _send_linkedin(token: str, organization_id: str, body: str, content: dict | None = None) -> str:
     """The new post's URN; PublishError on any failure."""
     try:
-        payload = _post_linkedin(token, organization_id, body)
+        payload = _post_linkedin(token, organization_id, body, **({'content': content} if content else {}))
     except urllib.error.HTTPError as e:
-        detail = e.read().decode('utf-8', errors='replace')[:500]
-        raise PublishError(f'LinkedIn API HTTP {e.code}: {detail}') from e
-    except (urllib.error.URLError, TimeoutError) as e:
+        if not _refused_for_good(e.code):
+            raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
+                               f'check the Company Page before retrying', maybe_posted=True) from e
+        raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)}') from e
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise PublishError(
-            f'LinkedIn API request failed with no response ({e}) -- the post MAY '
+            f'LinkedIn API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the Company Page before retrying', maybe_posted=True) from e
     except Exception as e:
         raise PublishError(f'LinkedIn API request failed unexpectedly: {e}') from e
@@ -487,6 +579,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
 
         account = None
         per_post = False
+        media_files: list = []
         if piece is not None and version is not None:
             from datetime import datetime, timezone
             account = (store.get('accounts') or {}).get(version.get('account_id'))
@@ -506,6 +599,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 ledger_context['autopilot'] = decision.autopilot
             else:
                 per_post = True
+            try:
+                media_files = _media.plan(piece, version)
+            except _media.MediaUploadError as e:
+                raise PublishError(str(e), code='media') from e
         elif campaign_id:
             # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
@@ -526,6 +623,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             _permissions.require_publish(item)
         except _permissions.PermissionDenied as e:
             raise PublishError(str(e), code='post_permission') from e
+        if media_files:
+            # Media is its own consent, not part of Post: asked before a token is
+            # resolved or a byte is uploaded.
+            denied = _media_consent.refusal(item.get('account_id'), platform,
+                                            str((account or {}).get('label') or 'this account'))
+            if denied:
+                raise PublishError(denied, code='media_permission')
         x_account = None
         if platform == 'x':
             # Bind OAuth to the same account snapshot that cleared the grant.
@@ -553,13 +657,47 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             except (secrets_store.SecretsError, _oauth.OAuthError) as e:
                 raise PublishError(f'credential unavailable: {e}') from e
 
+            # Upload first, post last: a failed upload raises here, before the call
+            # that would publish, and there is no text-only fallback.
+            media_ids: list[str] = []
+            content: dict | None = None
+            if media_files:
+                try:
+                    if platform == 'linkedin':
+                        content = _media_linkedin.upload_all(token, organization_id, media_files,
+                                                             version=LINKEDIN_API_VERSION)
+                    else:
+                        label = (account or {}).get('label') or (account or {}).get('identity') or 'this account'
+                        lacks = _media_x.scope_problem(x_account, str(label))
+                        if lacks:
+                            raise _media.MediaUploadError(lacks)
+                        media_ids = _media_x.upload_all(token, media_files)
+                except _media.MediaUploadError as e:
+                    raise PublishError(str(e), code='media') from e
+                # Uploads can take minutes and Permissions can be saved meanwhile:
+                # the consent that counts is the one in force when the post is made.
+                try:
+                    _permissions.require_publish(item)
+                except _permissions.PermissionDenied as e:
+                    raise PublishError(str(e), code='post_permission') from e
+                denied = _media_consent.refusal(item.get('account_id'), platform,
+                                                str((account or {}).get('label') or 'this account'))
+                if denied:
+                    raise PublishError(denied, code='media_permission')
             if platform == 'linkedin':
-                post_id = _send_linkedin(token, organization_id, body)
+                post_id = _send_linkedin(token, organization_id, body, content)
                 permalink = f'https://www.linkedin.com/feed/update/{post_id}/'
             else:
-                post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '')
-        except BaseException:
-            _spend.release(held)
+                post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '',
+                                             **({'media_ids': media_ids} if media_ids else {}))
+        except BaseException as e:
+            if getattr(e, 'maybe_posted', False) and held is not None:
+                # The post may be live: keep what it would cost held, in the receipts
+                # file so a restart keeps it, until a human settles it
+                # (`settle_unresolved`), so a retry cannot also spend the same budget.
+                _keep_unresolved(item_id, held)
+            else:
+                _spend.release(held)
             raise
 
         receipt = {
@@ -570,6 +708,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             'posted_at': now_iso(),
             'body': body,
         }
+        if media_files:
+            receipt['media'] = [mf.asset_id for mf in media_files]
 
         _post_ledger.persist_receipt(receipt, ledger_context, held)
         return receipt
