@@ -44,7 +44,10 @@ def history_suffix(turn: dict) -> str:
     record = turn.get('outcome')
     if not isinstance(record, dict) or record.get('status') != 'failed':
         return ''
-    what = 'change not applied' if record.get('kind') == 'change' else 'instruction not sent'
+    # "the whole change" because a model read the bare note as "some scenes were
+    # dropped" and told the user part of it had landed (2026-12-12).
+    what = ('change not applied, the whole change was refused and nothing on the storyboard changed'
+            if record.get('kind') == 'change' else 'instruction not sent')
     note = record.get('note')
     return f' [{what}: {note}]' if note else f' [{what}]'
 

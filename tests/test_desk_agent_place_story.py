@@ -90,7 +90,7 @@ def test_a_long_reply_cannot_push_the_rejection_out(rig):
     # The next turn tells the model it did not happen.
     answer['text'] = _answer('Right.')
     assert _say(client, 'did you?').status_code == 200
-    assert f'[change not applied: {note}]' in json.loads(calls[-1]['stdin_text'])['conversation'][-1]['text']
+    assert f'[change not applied, the whole change was refused and nothing on the storyboard changed: {note}]' in json.loads(calls[-1]['stdin_text'])['conversation'][-1]['text']
 
 
 @pytest.mark.parametrize('over,status', [
@@ -193,3 +193,42 @@ def test_a_board_made_for_this_projects_post_answers(rig):
     response = _say(client)
     assert response.status_code == 200, response.get_json()
     assert len(calls) == 1
+
+
+# -- 2026-12-12: an empty board refused every "add" ----------------------------------
+# The Desk agent wrote 8 scenes for an empty board, chaining "after" 0, 1, 2 ... 7.
+# Only after=0 was in range (the board had 0 scenes), so the whole change was refused
+# three times while the reply said the scenes were written.
+
+def _eight(afters):
+    return {'add': [{'after': a, 'label': f'Beat {i + 1}', 'line': f'Shot {i + 1}.', 'duration_sec': 4}
+                    for i, a in enumerate(afters)]}
+
+
+@pytest.mark.parametrize('afters', [list(range(8)), [0] * 8], ids=['chained', 'all-zero'])
+def test_eight_adds_into_an_empty_board_apply_in_order(rig, afters):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('Wrote 8 scenes.', _eight(afters))
+    out = _say(client, 'write the scenes', scenes=[]).get_json()
+    assert 'outcome' not in out['turns'][1] or out['turns'][1]['outcome']['status'] == 'proposed', out['turns'][1]
+    assert out['change']['mode'] == 'board'
+    assert [s['label'] for s in out['change']['scenes']] == [f'Beat {i}' for i in range(1, 9)]
+    assert out['change']['numbers']['added'] == list(range(1, 9))
+
+
+def test_a_chain_appended_to_the_end_of_a_board_lands_in_order(rig):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('Added two.', {'add': [{'after': 3, 'label': 'A', 'line': 'a.', 'duration_sec': 2},
+                                                    {'after': 4, 'label': 'B', 'line': 'b.', 'duration_sec': 2}]})
+    out = _say(client, 'add two at the end').get_json()
+    assert [s['label'] for s in out['change']['scenes']] == ['Open', 'Turn', 'Close', 'A', 'B']
+
+
+@pytest.mark.parametrize('afters', [[1], [0, 2], [None]], ids=['first-past-end', 'skips-a-number', 'missing'])
+def test_an_add_past_the_end_that_is_not_an_exact_chain_is_refused(rig, afters):
+    client, _, answer, _ = rig
+    adds = [{'label': 'X', 'line': 'x.', 'duration_sec': 2, **({} if a is None else {'after': a})} for a in afters]
+    answer['text'] = _answer('Added.', {'add': adds})
+    out = _say(client, 'add', scenes=[]).get_json()
+    assert 'change' not in out
+    assert out['turns'][1]['outcome']['status'] == 'failed'

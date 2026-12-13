@@ -104,7 +104,9 @@
     const line = document.createElement('small');
     line.dataset.placeNote = note.ok ? 'ok' : 'error';
     line.textContent = note.text;
-    message.append(line);
+    // `lead`: a refusal goes ABOVE the reply, whose prose may claim the change happened.
+    const speaker = note.lead && !note.ok ? message.querySelector(':scope > strong') : null;
+    if (speaker) { line.dataset.placeNoteLead = ''; speaker.after(line); } else message.append(line);
     if (note.detail) {
       const more = document.createElement('details');
       more.open = !!note.action;
