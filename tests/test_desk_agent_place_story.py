@@ -259,3 +259,88 @@ def test_an_add_without_after_says_it_did_not_say_which_scene(rig):
     client, _, answer, _ = rig
     note = _refused(client, answer, [{'label': 'X', 'line': 'x.', 'duration_sec': 2}], [])
     assert 'did not say which scene it follows' in note
+
+
+# -- the agent sets a scene's picture (desk_story_change_picture) -------------------------
+
+IMG = 'desk/library/image/Storyboards/{}.png'
+PNG = b'\x89PNG\r\n\x1a\n' + b'0' * 20
+
+
+def _uploads():
+    from pathlib import Path
+    from mc import desk_pieces
+    return Path(desk_pieces.UPLOADS_ROOT)
+
+
+def _library(name):
+    f = _uploads() / IMG.format(name)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_bytes(PNG)
+
+
+def _attached(stem):
+    f = _uploads() / f'agent_{stem}.png'
+    f.write_bytes(PNG)
+    return str(f.resolve())
+
+
+def test_the_storyboard_block_lists_the_library_and_the_contract_names_picture(rig):
+    client, calls, answer, _ = rig
+    _library('a')
+    answer['text'] = _answer('ok')
+    assert _say(client).status_code == 200
+    block = json.loads(calls[-1]['stdin_text'])['storyboard']
+    assert block['library'] == [{'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}]
+    assert 'attached_pictures' not in block
+    assert '"picture" sets the scene' in calls[-1]['prompt'] and '"attached_pictures"' in calls[-1]['prompt']
+
+
+def test_a_library_picture_is_set_and_cleared_on_the_selected_scene(rig):
+    client, _, answer, _ = rig
+    _library('a')
+    answer['text'] = _answer('Set it.', {'scene': {'picture': IMG.format('a')}})
+    out = _say(client, 'use a', scene=2).get_json()
+    assert out['change']['scene']['picture']['path'] == IMG.format('a')
+    assert out['change']['summary'] == 'Set the picture on scene 2.'
+    answer['text'] = _answer('Swapped and cleared.', {'edit': [{'scene': 1, 'picture': IMG.format('a')}, {'scene': 3, 'line': 'Out.'}]})
+    ch = _say(client, 'board').get_json()['change']
+    assert ch['scenes'][0]['picture']['path'] == IMG.format('a') and 'picture' not in ch['scenes'][2]
+
+
+def test_a_bad_picture_refuses_the_whole_change_and_names_it(rig):
+    client, _, answer, _ = rig
+    answer['text'] = _answer('Done.', {'edit': [{'scene': 1, 'line': 'New.'}, {'scene': 2, 'picture': 'https://x.test/a.png'}]})
+    out = _say(client, 'x').get_json()
+    assert 'change' not in out
+    assert '"https://x.test/a.png"' in out['turns'][1]['outcome']['note']
+
+
+def test_a_picture_attached_in_this_conversation_is_copied_into_the_library(rig):
+    client, calls, answer, _ = rig
+    path = _attached('abcdef0123')
+    answer['text'] = _answer('Used your picture.', {'scene': {'picture': 'agent_abcdef0123.png'}})
+    folder = _uploads() / 'desk/library/image/Storyboards'
+    before = set(folder.iterdir()) if folder.is_dir() else set()
+    out = _say(client, 'use this for scene 2', scene=2, attachments=[{'path': path, 'name': 'hero.png'}])
+    assert out.status_code == 200, out.get_json()
+    block = json.loads(calls[-1]['stdin_text'])['storyboard']
+    assert block['attached_pictures'] == [{'name': 'hero.png', 'path': 'agent_abcdef0123.png'}]
+    ref = out.get_json()['change']['scene']['picture']
+    assert ref['path'].startswith('desk/library/image/Storyboards/hero-') and ref['src']
+    new = set(folder.iterdir()) - before
+    assert len(new) == 1 and next(iter(new)).read_bytes() == PNG
+    # A later message may still name it: the conversation holds it.
+    answer['text'] = _answer('Again.', {'scene': {'picture': 'agent_abcdef0123.png'}})
+    out = _say(client, 'and scene 3', scene=3).get_json()
+    assert out['change']['scene']['picture']['path'].startswith('desk/library/image/Storyboards/hero-')
+
+
+def test_an_uploads_file_this_conversation_does_not_hold_is_refused(rig):
+    client, _, answer, _ = rig
+    _attached('9999999999')                   # saved by the upload route, but never attached here
+    answer['text'] = _answer('Done.', {'scene': {'line': 'New.', 'picture': 'agent_9999999999.png'}})
+    folder = _uploads() / 'desk/library/image/Storyboards'
+    out = _say(client, 'x', scene=1).get_json()
+    assert 'change' not in out and '"agent_9999999999.png"' in out['turns'][1]['outcome']['note']
+    assert not folder.is_dir() or not any(folder.iterdir())

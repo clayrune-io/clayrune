@@ -292,6 +292,7 @@ def run_reply(ref: str, rec: dict, project: dict, camp: dict | None, payload: di
     user_turn = {'id': 'tn-' + uuid.uuid4().hex[:10], 'role': 'user', 'at': now_iso(), 'scope': scope,
                  'text': '' if attachments and message == _attached.NO_TEXT_NOTE else message}   # a file alone shows only its chips
     shown = _attached.prepare(attachments or [], engine.provider, project)
+    turn.attached(attachments or [])
     if shown.rows:
         payload['attachments'] = shown.rows
         user_turn['attachments'] = shown.stored

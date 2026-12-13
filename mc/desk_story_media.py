@@ -224,9 +224,12 @@ def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, f
     wanted.sort(key=lambda w: 0 if (w[0] is not None and w[0] == focus) else 1 if w[0] is None else 2)
     media.blind = bool(blind_reason(provider, project))
     if media.blind:
-        for number, title, _, kind in wanted:
+        for number, title, real, kind in wanted:
+            row = {'title': title, 'kind': kind, 'path': _pieces._rel_of(real), 'viewable': False}
             if number is not None:
-                media.rows[number] = {'title': title, 'kind': kind, 'viewable': False}
+                media.rows[number] = row
+            else:
+                media.referenced.append(row)
         media.notes.append('Pictures and clips are attached but cannot be viewed on this engine.')
         yield media
         return
@@ -236,7 +239,8 @@ def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, f
         out_dir = Path(tmp).resolve()
         pictures = clips = 0
         for n, (number, title, real, kind) in enumerate(wanted):
-            row: dict[str, Any] = {'title': title, 'kind': kind}
+            # `path` names the library file, so the agent can set it as a scene's picture.
+            row: dict[str, Any] = {'title': title, 'kind': kind, 'path': _pieces._rel_of(real)}
             if kind == 'image':
                 if pictures >= MAX_PICTURES:
                     row['viewable'] = False

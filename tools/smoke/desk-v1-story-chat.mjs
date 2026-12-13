@@ -12,6 +12,7 @@
  *   2. Question   -> POSTs {place: storyboard + board + scene, context}; changes nothing.
  *   3. About      -> a selected scene shows as "About: scene 2"; its X clears the selection.
  *   4. Scene      -> a change is applied once, saved, noted under the reply; Undo restores it.
+ *   4b. Picture   -> an agent-set library picture shows on the scene and is saved; Undo removes it.
  *   5. Board      -> with no scene selected a whole-board change is applied; Undo restores it.
  *   6. Moved      -> a change for a scene removed while the agent worked is not applied, and says so.
  *   7. Failed     -> the text is back in the box and nothing changed.
@@ -237,6 +238,26 @@ async function run(browser, viewport, real) {
     await undo();
     await page.waitForSelector(`${SCENE}[data-scene-label="The click"]`);
     assert.deepEqual(await labels(page), MADE.map((s) => s.label));
+
+    // 4b. The agent sets a scene's picture from the library; Undo takes it off again.
+    const PIC = { path: 'desk/library/image/storyboard/click.png', kind: 'image', title: 'click.png', src: '/api/desk/library/file/click.png' };
+    await closeWindow();
+    // Step 4 left scene 2 selected; a second click would clear it.
+    if (!await page.locator(`${SCENE}.desk-v1-sb-selected[data-scene-label="The click"]`).count()) await select(page, 'The click');
+    srv.reply = () => ({
+      reply: 'Put the click shot on it.',
+      change: { mode: 'scene', scene_number: 2, scene: { ...MADE[1], picture: PIC }, summary: 'Changed scene 2: set its picture.', numbers: { changed: [2], added: [], removed: [] } },
+    });
+    srv.puts.length = 0;
+    assert.equal((await send('use the click picture on scene 2')).place.scene, 2);
+    const pictured = page.locator(`${SCENE}[data-scene-label="The click"] img[src="${PIC.src}"]`);
+    await pictured.waitFor({ state: 'attached' });
+    await page.waitForTimeout(600);
+    assert.equal(srv.puts.length, 1, 'the picture change is saved once');
+    assert.equal(srv.puts[0].scenes[1].picture?.path, PIC.path, 'the saved scene carries the picture');
+    await undo();
+    await pictured.waitFor({ state: 'detached' });
+    assert.equal(await page.locator(`${SCENE}[data-scene-label="The click"] img`).count(), 0, 'Undo removes the picture');
 
     // 5. A whole-board change, with nothing selected.
     await page.evaluate(() => window.DeskV1Studio.board().bridge.deselect());

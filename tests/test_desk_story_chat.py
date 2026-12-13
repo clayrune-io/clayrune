@@ -316,3 +316,99 @@ def test_status_moves_a_proposed_change_once(env):
     answer['text'] = _reply('ok')
     _say(client, 'next')
     assert '[applied: Changed scene 1.]' in calls[-1]['stdin_text']
+
+
+# -- the agent sets a scene's picture (desk_story_change_picture) -------------------------
+
+IMG = 'desk/library/image/Storyboards/{}.png'
+
+
+def _library(*names):
+    from mc import desk_pieces
+    root = Path(desk_pieces.UPLOADS_ROOT)
+    for n in names:
+        f = root / IMG.format(n)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_bytes(b'\x89PNG\r\n\x1a\n' + b'0' * 20)
+
+
+def _saved_board(client, pictures):
+    """Save SCENES with ids, scene i carrying pictures[i] (a library name or None); returns what the page sends."""
+    _library(*[p for p in pictures if p])
+    scenes = [dict(s, id=f'sc{i + 1}', picture={'path': IMG.format(p), 'kind': 'image'} if p else None)
+              for i, (s, p) in enumerate(zip(SCENES, pictures))]
+    rev = client.get('/api/desk/studio/draft1/storyboard').get_json().get('rev', 0)
+    r = client.put('/api/desk/studio/draft1/storyboard', json={'rev': rev, 'scenes': scenes, 'story': 'A story.'})
+    assert r.status_code == 200, r.get_json()
+    return [{k: s[k] for k in ('id', 'label', 'line', 'duration_sec')} for s in scenes]
+
+
+def test_the_agent_is_told_about_pictures_and_shown_the_library(env):
+    client, calls, answer = env
+    sent = _saved_board(client, ['a', None, None])
+    answer['text'] = _reply('ok')
+    _say(client, 'hi', scenes=sent)
+    payload = json.loads(calls[-1]['stdin_text'])
+    assert payload['library'] == [{'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}]
+    assert payload['scenes'][0]['picture']['path'] == IMG.format('a')
+    assert '"picture" sets the scene' in calls[-1]['prompt'] and '"picture": "desk/library/image/..."' in calls[-1]['prompt']
+
+
+def test_a_selected_scene_picture_is_set_swapped_and_cleared(env):
+    client, _, answer = env
+    sent = _saved_board(client, ['a', None, None])
+    _library('b')
+    answer['text'] = _reply('Set.', {'scene': {'picture': IMG.format('b')}})
+    ch = _say(client, 'use b', scenes=sent, scene=2).get_json()['change']
+    assert ch['scene']['picture']['path'] == IMG.format('b') and ch['scene']['picture']['src']
+    assert ch['scene']['line'] == 'The door opens.' and ch['summary'] == 'Set the picture on scene 2.'
+    answer['text'] = _reply('Swapped.', {'scene': {'picture': IMG.format('b'), 'duration_sec': 9}})
+    ch = _say(client, 'swap', scenes=sent, scene=1).get_json()['change']
+    assert ch['scene']['picture']['path'] == IMG.format('b') and ch['summary'] == 'Changed scene 1. Set the picture on scene 1.'
+    answer['text'] = _reply('Cleared.', {'scene': {'picture': None}})
+    ch = _say(client, 'clear', scenes=sent, scene=1).get_json()['change']
+    assert ch['scene']['picture'] is None and ch['summary'] == 'Cleared the picture on scene 1.'
+
+
+def test_the_same_picture_named_again_or_omitted_is_no_picture_change(env):
+    client, _, answer = env
+    sent = _saved_board(client, ['a', None, None])
+    answer['text'] = _reply('Same.', {'scene': {'picture': IMG.format('a')}})
+    out = _say(client, 'x', scenes=sent, scene=1).get_json()
+    assert 'change' not in out
+    answer['text'] = _reply('Line only.', {'scene': {'line': 'A desk at night.'}})
+    ch = _say(client, 'x', scenes=sent, scene=1).get_json()['change']
+    assert 'picture' not in ch['scene']
+    answer['text'] = _reply('Nothing.', {'scene': {'picture': None}})
+    assert 'change' not in _say(client, 'x', scenes=sent, scene=2).get_json()   # already has none
+
+
+def test_a_board_change_carries_picture_only_where_the_agent_set_it(env):
+    client, _, answer = env
+    sent = _saved_board(client, ['a', None, None])
+    _library('b')
+    answer['text'] = _reply('Done.', {'edit': [{'scene': 2, 'picture': IMG.format('b')}, {'scene': 1, 'picture': None},
+                                               {'scene': 3, 'line': 'Fade.'}],
+                                      'add': [{'after': 3, 'label': 'End', 'line': 'Logo.', 'duration_sec': 2,
+                                               'picture': IMG.format('a')}]})
+    ch = _say(client, 'pictures', scenes=sent).get_json()['change']
+    rows = ch['scenes']
+    assert rows[0]['picture'] is None and rows[1]['picture']['path'] == IMG.format('b')
+    assert 'picture' not in rows[2]                                   # untouched picture: the page keeps it
+    assert rows[3]['from'] is None and rows[3]['picture']['path'] == IMG.format('a')
+    assert ch['numbers'] == {'changed': [1, 2, 3], 'added': [4], 'removed': []}
+    assert ch['summary'] == ('Changed scene 3. Added scene 4. Set the pictures on scenes 2 and 4. '
+                             'Cleared the picture on scene 1.')
+
+
+def test_a_bad_picture_path_refuses_the_whole_change_and_names_it(env):
+    client, _, answer = env
+    sent = _saved_board(client, ['a', None, None])
+    for bad in ('C:/Users/x/a.png', 'https://example.com/a.png', 'desk/library/image/Storyboards/nope.png', '../a.png'):
+        answer['text'] = _reply('Done.', {'edit': [{'scene': 3, 'line': 'Fade.'}, {'scene': 2, 'picture': bad}]})
+        out = _say(client, 'x', scenes=sent).get_json()
+        assert 'change' not in out, bad
+        assert f'"{bad}"' in out['turns'][1]['change_error'] and 'nothing was changed' in out['turns'][1]['change_error']
+    answer['text'] = _reply('Done.', {'scene': {'line': 'New.', 'picture': 'agent_0123456789.png'}})
+    out = _say(client, 'x', scenes=sent, scene=1).get_json()
+    assert 'change' not in out and '"agent_0123456789.png"' in out['turns'][1]['change_error']
