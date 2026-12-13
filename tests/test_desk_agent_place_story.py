@@ -291,7 +291,8 @@ def test_the_storyboard_block_lists_the_library_and_the_contract_names_picture(r
     answer['text'] = _answer('ok')
     assert _say(client).status_code == 200
     block = json.loads(calls[-1]['stdin_text'])['storyboard']
-    assert block['library'] == [{'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}]
+    assert [{k: r[k] for k in ('title', 'kind', 'path')} for r in block['library']] == \
+        [{'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}]
     assert 'attached_pictures' not in block
     assert '"picture" sets the scene' in calls[-1]['prompt'] and '"attached_pictures"' in calls[-1]['prompt']
 
@@ -325,7 +326,8 @@ def test_a_picture_attached_in_this_conversation_is_copied_into_the_library(rig)
     out = _say(client, 'use this for scene 2', scene=2, attachments=[{'path': path, 'name': 'hero.png'}])
     assert out.status_code == 200, out.get_json()
     block = json.loads(calls[-1]['stdin_text'])['storyboard']
-    assert block['attached_pictures'] == [{'name': 'hero.png', 'path': 'agent_abcdef0123.png'}]
+    assert [{k: r[k] for k in ('name', 'path', 'message', 'position')} for r in block['attached_pictures']] == \
+        [{'name': 'hero.png', 'path': 'agent_abcdef0123.png', 'message': 0, 'position': 1}]
     ref = out.get_json()['change']['scene']['picture']
     assert ref['path'].startswith('desk/library/image/Storyboards/hero-') and ref['src']
     new = set(folder.iterdir()) - before

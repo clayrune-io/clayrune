@@ -349,7 +349,10 @@ def test_the_agent_is_told_about_pictures_and_shown_the_library(env):
     answer['text'] = _reply('ok')
     _say(client, 'hi', scenes=sent)
     payload = json.loads(calls[-1]['stdin_text'])
-    assert payload['library'] == [{'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}]
+    row = payload['library'][0]
+    assert len(payload['library']) == 1 and {k: row[k] for k in ('title', 'kind', 'path')} == \
+        {'title': 'a.png', 'kind': 'image', 'path': IMG.format('a')}
+    assert row['file'].endswith('a.png') and row['file'] in calls[-1]['readable']   # a library image can be opened
     assert payload['scenes'][0]['picture']['path'] == IMG.format('a')
     assert '"picture" sets the scene' in calls[-1]['prompt'] and '"picture": "desk/library/image/..."' in calls[-1]['prompt']
 

@@ -54,6 +54,8 @@ from mc import desk_dispatch_owner as _owners
 from mc import desk_storyboard as _sb
 from mc import desk_story_media as _media
 from mc import desk_story_change_picture as _picture
+from mc import desk_story_picture_lists as _lists
+from mc import desk_story_render_clips as _render_clips
 from mc.core import _log, now_iso
 from mc.desk_storyboard import MAX_LINE
 
@@ -372,7 +374,6 @@ def chat(body, load_project: Callable[[str], Optional[dict]]) -> dict:
         saved = [s for s in (board.get('scenes') or []) if isinstance(s, dict)]
         camp = _campaign_engine.for_piece(store, oid) if kind == 'piece' else None
     payload, cut = _context(story, scenes, focus, thread, message)
-    payload['library'] = _picture.library_listing()
     pics = _picture.Pictures(_picture.current_paths(saved, raw_scenes))
     product = _product.product_context(project)
     if product is not None:
@@ -390,10 +391,14 @@ def chat(body, load_project: Callable[[str], Optional[dict]]) -> dict:
         # Only with a project: dispatch targets are that project's hired agents.
         with (_dispatch.typed_turn(_owners.storyboard(kind, oid), project, who or 'Studio agent', user_turn)
               if project else nullcontext(dispatch_turn)) as dispatch_turn, \
-                _media.turn_media(saved, raw_scenes, message, focus, engine.provider, project) as media:
+                _media.turn_media(saved, raw_scenes, message, focus, engine.provider, project,
+                                  _render_clips.newest(kind, oid, raw_scenes)) as media:
             media.apply(payload)
-            extra = {'readable': media.readable} if media.readable else {}
-            text = _story._call_model(engine.provider, prompt=_INSTR_CHAT + media.instruction + _product.PRODUCT_INSTRUCTION,
+            more, readable = _lists.add(payload, engine.provider, project)
+            allowed = list(dict.fromkeys([*media.readable, *readable]))
+            extra = {'readable': allowed} if allowed else {}
+            text = _story._call_model(engine.provider,
+                                      prompt=_INSTR_CHAT + media.instruction + more + _product.PRODUCT_INSTRUCTION,
                                       system_prompt=persona, model=engine.model, effort=effort,
                                       stdin_text=json.dumps(payload, ensure_ascii=False), project=project, **extra)
     except Exception as e:  # TransformFailure / TransformTimeout / provider refusal: the call did not happen

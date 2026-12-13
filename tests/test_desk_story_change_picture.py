@@ -79,7 +79,7 @@ def test_a_value_that_is_not_a_path_is_refused(root, bad):
 def test_an_attachment_this_conversation_holds_is_copied_into_the_library_at_settle(root):
     file = _attachment(root)
     held = pic.attached_pictures([{'name': 'shot.png', 'kind': 'image', 'file': file}])
-    assert held == [{'name': 'shot.png', 'path': 'agent_0123456789.png', 'file': file}]
+    assert held == [{'name': 'shot.png', 'path': 'agent_0123456789.png', 'file': file, 'message': 0, 'position': 1}]
     pics = pic.Pictures([None], held)
     picked = pics.resolve('agent_0123456789.png', 'scene 1')
     assert isinstance(picked, pic.Pending) and pics.differs(picked, None)
