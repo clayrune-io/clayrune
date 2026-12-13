@@ -11,12 +11,24 @@ export function modelMark(model) {
   return model.quote_supported ? ' · price only' : ' · not renderable yet';
 }
 
-// Labels of the models of this list that Clayrune can render: the same test as
-// discoveryBlocksRender, applied to each model.
+// Can Clayrune render this model? The same test as discoveryBlocksRender.
+function renderable(m) {
+  return !!m && m.render_supported !== false && !(m.price?.state === 'unknown' && !m.quote_supported);
+}
+
+// Labels of the models of this list that Clayrune can render.
 export function renderableLabels(models) {
-  return (models || []).filter((m) => m && m.render_supported !== false
-    && !(m.price?.state === 'unknown' && !m.quote_supported))
-    .map((m) => m.label || m.model_id);
+  return (models || []).filter(renderable).map((m) => m.label || m.model_id);
+}
+
+// The model a panel starts on: the saved pick, else the first model Clayrune can
+// render, else the first listed. Higgsfield's discovered video list leads with
+// its "auto" alias, which the vendor labels "Seedance 2.5" and Clayrune can only
+// price; starting there left Render and every "Render this scene" off while the
+// page read "Seedance 2.5" (2026-12-13, studio-mxljs7m01).
+export function startModel(models, wantedId) {
+  const list = models || [];
+  return list.find((m) => m.model_id === wantedId) || list.find(renderable) || list[0];
 }
 
 function joinLabels(labels) {
@@ -38,7 +50,12 @@ export function disabledReason(p, s) {
   const model = p.model;
   if (model.render_supported === false) {
     const names = joinLabels(renderableLabels(p.models));
-    return { code: 'not_renderable', text: `Clayrune can price ${model.label} but cannot generate with it yet.`
+    // A vendor alias can share a renderable model's name ("Seedance 2.5" vs
+    // "Seedance 2.5 (video)"): add its id so the line does not contradict itself.
+    const twin = (p.models || []).some((m) => m && m.model_id !== model.model_id
+      && String(m.label || '').startsWith(String(model.label || '')));
+    const name = twin ? `${model.label} (${model.model_id})` : model.label;
+    return { code: 'not_renderable', text: `Clayrune can price ${name} but cannot generate with it yet.`
       + (names ? ` Models it can render: ${names}.` : ' No model in this list can be rendered yet.') };
   }
   if (model.price?.state === 'unknown' && !model.quote_supported) {

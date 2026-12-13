@@ -32,7 +32,7 @@ import { submissionHeld, renderNeedsPolling, recoveryActionHTML, bindRenderRecov
 import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.js';
 import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
-import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readiness.js';
+import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
 
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -221,7 +221,7 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
     const engine = usable.find((e) => e.id === st.engineId) || usable.find((e) => e.connected && e.connected.ready) || usable[0];
     st.engineId = engine.id;
     const models = engine.models.filter((m) => m.kind === kind);
-    const model = models.find((m) => m.model_id === st.modelId) || models[0];
+    const model = startModel(models, st.modelId);
     st.modelId = model.model_id;
     if (kind === 'image') st.resolution = pickResolution(model, st.resolution);
     return { usable, engine, model, models };
@@ -496,6 +496,13 @@ import { modelMark, disabledReason, reasonHTML } from './desk-v1-engine-readines
           || st.render && !_TERMINAL.includes(st.render.status)
           || !(_pick(currentEngines, 'video', st).engine?.connected?.ready)
           || discoveryBlocksRender(_pick(currentEngines, 'video', st))),
+        // Why the scene buttons are off, in words: a silent disabled button is a bug.
+        blocked: () => {
+          if (st.render && !_TERMINAL.includes(st.render.status)) return 'A render is already running. Scene renders turn on when it finishes.';
+          if (submissionHeld(st.render) || st.acknowledging) return 'The last render needs attention in the panel above before another can start.';
+          const why = disabledReason(_pick(currentEngines, 'video', st), { busy: false });
+          return why && ['not_connected', 'not_renderable', 'no_price'].includes(why.code) ? why.text : null;
+        },
         onBusy: (on) => { st.scenesSubmitting = on; paint(currentEngines); },
         onRender: (render) => { st.render = render; if (opts.onChange) opts.onChange(render); paint(currentEngines); poll(currentEngines); },
       });
