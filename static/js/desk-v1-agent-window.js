@@ -11,7 +11,7 @@ import { mountStack } from './desk-v1-agent-window-stack.js';
     '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-composer-storyboard]', '[data-act-primary]', '[data-publish-now]',
     '[data-approve-bounds]', '[data-writer-save]', '[data-campaign-only]',
     '.desk-v1-popup-content :is(.btn-add, button[type="submit"])',
-    '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]',
+    '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]', '[data-composer-open-review]',
   ].join(', ');
   const block = (x, y, w, h) => ({ left: x, top: y, right: x + w, bottom: y + h });
   const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.top < b.bottom && a.bottom > b.top;

@@ -11,6 +11,7 @@ import { mountMissing } from './desk-v1-composer-missing.js';
 import { mountFilm } from './desk-v1-composer-film.js';
 import { requirement } from './desk-v1-composer-requirement.js';
 import { persist, submit } from './desk-v1-composer-save.js';
+import { openReview, paintOpenReview } from './desk-v1-composer-to-review.js';
 import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-composer-version-text.js';
 
 (function () {
@@ -119,6 +120,7 @@ import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-
     const tube = selected.find((ch) => ch.platform === 'youtube');
     const described = tube ? { text: textFor(d, tube.id), fam: d.fam } : d;
     if (window.DeskV1YouTubePost.update(root, selected, described).length) root.querySelector('[data-composer-review]').disabled = true;
+    paintOpenReview(root, d);
   }
 
   async function save(d, review, clicked) {
@@ -126,6 +128,7 @@ import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-
     if (review && chosen(d).some((ch) => ch.platform === 'youtube' &&
         window.DeskV1YouTubePost.errors(textFor(d, ch.id), d.fam?.assets).length)) return;
     d.busy = true; d.reviewing = !!review; d.failed = false; d.status = 'Saving\u2026'; update(d);
+    let submitted;
     try {
       const version = await window.deskV1QueuePiece(d.id, async () => {
         await persist(d, review || clicked);
@@ -133,9 +136,7 @@ import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-
       });
       d.status = version ? 'Submitted for review' : d.text !== d.saved ? 'Unsaved changes'
         : d.returned ? 'Saved. It is back in To review.' : store().live() ? 'Saved' : 'Saved in demo only';
-      if (version && d.campaignId && !d.fromCalendar) {
-        window.deskV1Nav('review', { campaignId: d.campaignId, projectId: d.projectId, versionId: version.id });
-      }
+      submitted = version;
     } catch (e) {
       d.failed = true;
       d.status = 'Save incomplete: ' + (e.message || e) + '. Your text is kept here.';
@@ -149,6 +150,9 @@ import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-
       update(d);
       const schedule = current(d)?.querySelector('[data-composer-schedule]');
       if (schedule && !schedule.hidden && d.fam) window.DeskV1ComposerWhen.render(schedule, d.fam);
+      // Continue into Review, unless the person left while it was saving. The status
+      // is cleared so Back never shows 'Submitted' over a post approved meanwhile.
+      if (submitted && !d.failed && current(d)) { d.status = ''; openReview(d, submitted); }
     }
   }
 

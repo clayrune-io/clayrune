@@ -36,9 +36,40 @@ await eachViewport(async ({ width, page, home, editor, pieces, writes, headerNew
   if (width === 390) await home.locator(`[data-home-day-pick="${day}"]`).click();
   await card.locator('[data-chip-version]').click();
   assert.equal(await editor.locator('[data-composer-text]').inputValue(), dated.body);
+  // A refused submit stays on the post with the server's reason.
+  const versionWrite = /\/api\/desk\/pieces\/[^/]+\/versions\/[^/]+$/;
+  await page.route(versionWrite, (route) => route.fulfill({ status: 409, json: { error: 'injected refusal' } }));
   await editor.locator('[data-composer-review]').click();
-  await page.waitForFunction(() => document.querySelector('[data-composer-status]')?.textContent === 'Submitted for review');
+  await page.waitForFunction(() => document.querySelector('[data-composer-status]')?.textContent.includes('injected refusal'));
+  assert(await editor.locator('[data-composer-review]').isVisible());
+  assert.equal(await page.locator('#desk-v1-body [data-act-primary]').count(), 0);
+  await page.unroute(versionWrite);
+  // Submit continues into Review on the version just submitted.
+  await editor.locator('[data-composer-review]').click();
+  const review = page.locator('#desk-v1-body [data-act-primary]');
+  await review.waitFor();
+  assert.equal(await editor.count(), 0);
   assert.equal(dated.versions[0].state, 'needs_review');
+  assert.equal(await page.locator('[data-composer-review], [data-composer-open-review]').count(), 0);
+  assert.match(await page.locator('#desk-v1-body').innerText(), /A post from the calendar\./);
+  await page.screenshot({ path: resolve(root, `_scratch/after-submit-${width}.png`), animations: 'disabled' });
+  // Back returns to the post, which now offers Review instead of a dead Submit.
+  await page.locator('.desk-v1-back').click();
+  await editor.waitFor();
+  const openReview = editor.locator('[data-composer-open-review]');
+  assert(await openReview.isVisible() && await openReview.isEnabled());
+  assert.equal(await editor.locator('[data-composer-review]').isVisible(), false);
+  await page.screenshot({ path: resolve(root, `_scratch/open-in-review-${width}.png`), animations: 'disabled' });
+  // An unsaved change brings Submit back; taking it back is still a change to save.
+  await editor.locator('[data-composer-text]').fill('A post from the calendar, edited.');
+  assert(await editor.locator('[data-composer-review]').isVisible());
+  assert.equal(await openReview.isVisible(), false);
+  await editor.locator('[data-composer-text]').fill('A post from the calendar.');
+  await save();
+  await openReview.click();
+  await review.waitFor();
+  await page.locator('.desk-v1-back').click();
+  await editor.waitFor();
   await close();
 
   await headerNew();
