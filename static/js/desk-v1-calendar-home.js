@@ -85,11 +85,11 @@
         ${campaignChoice(null, state.excludedCampaigns, colors)}
         <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
         ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
-        <nav class="dc-rail-links" aria-label="Desk">
-          <button type="button" data-home-ask-suggestions data-suggestion-agent-project="${esc(window.DeskV1CalendarSheet.selectedCampaign(workspace, state)?.projectId)}">${window.DeskV1RailIcons.row('ask', window.DeskV1AskSuggestions.label(workspace, state))}</button>
-          ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${window.DeskV1RailIcons.row(route, label)}</button>`).join('')}
-        </nav>
       </div>
+      <nav class="dc-rail-links" aria-label="Desk">
+        <button type="button" data-home-ask-suggestions data-suggestion-agent-project="${esc(window.DeskV1CalendarSheet.selectedCampaign(workspace, state)?.projectId)}">${window.DeskV1RailIcons.row('ask', window.DeskV1AskSuggestions.label(workspace, state))}</button>
+        ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${window.DeskV1RailIcons.row(route, label)}</button>`).join('')}
+      </nav>
     </aside>`;
   }
 
