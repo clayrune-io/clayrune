@@ -240,7 +240,6 @@ async function variants(browser) {
   const { ctx, page } = await newPage(browser, srv);
   await openReview(page, 'v-a');
   await clearToasts(page);
-  await page.click('[data-more-btn]');
   await page.click('[data-publish-now]');
   await settle(page, () => /Second post/.test((document.querySelector('.desk-v1-review-title') || {}).innerText || ''));
   const body = calls(srv, /v-a\/approve$/)[0].body;

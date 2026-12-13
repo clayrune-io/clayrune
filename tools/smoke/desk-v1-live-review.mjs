@@ -260,6 +260,12 @@ async function readAndGates(browser) {
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-past' }));
   await settle(page, () => /scheduled time has passed/.test((document.querySelector('.desk-v1-review-reason') || {}).innerText || ''));
   (await primary(page).isDisabled()) ? ok('a scheduled time that has passed disables Approve and says what to do') : fail('past time not gated');
+  const past = await page.evaluate(() => {
+    const b = document.querySelector('[data-publish-now]');
+    return { on: !b.disabled, leads: b.classList.contains('desk-v1-review-pubnow-leads'), text: document.querySelector('.desk-v1-review-reason').innerText };
+  });
+  (past.on && past.leads && !/Publish now/.test(past.text))
+    ? ok('time passed: Publish now is on and takes the primary style; the error no longer points to a menu') : fail('past: ' + JSON.stringify(past));
 
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-unk' }));
   await settle(page, () => !!document.querySelector('[data-review-unknown]'));
@@ -376,7 +382,6 @@ async function approve(browser) {
   await clearToasts(page);
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-sched' }));
   await settle(page, () => /Approve and schedule/.test((document.querySelector('[data-act-primary]') || {}).innerText || ''));
-  await page.click('[data-more-btn]');
   await page.click('[data-publish-now]');
   await approvedToast(page);
   const pn = calls(srv, 'POST', /v-sched\/approve$/);

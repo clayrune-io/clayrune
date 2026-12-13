@@ -1,0 +1,16 @@
+/* Review action row: "Publish now" beside Approve (desk-v1-review-publish-now.js).
+   The rail is 300px, so Approve's label wraps rather than being cut off. */
+.desk-v1-review-actions-row .desk-v1-review-primary { white-space: normal; line-height: 1.25; align-self: stretch; }
+.desk-v1-review-pubnow {
+  flex: 0 0 auto; align-self: stretch; white-space: nowrap;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; color: var(--text);
+  font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); font-weight: 700; padding: 9px 10px; cursor: pointer;
+}
+.desk-v1-review-pubnow:disabled { color: var(--text-faint); cursor: not-allowed; }
+.desk-v1-review-pubnow-leads { background: var(--green); border-color: var(--green); color: var(--bg); }
+.desk-v1-review-pubnow-reason {
+  color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); margin-top: 6px; text-align: center;
+}
+@media (max-width: 960px) {
+  .desk-v1-review-pubnow { min-height: 44px; }
+}

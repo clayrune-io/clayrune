@@ -7,7 +7,7 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
 (function () {
   const key = 'desk-window:agent-chat';
   const actions = [
-    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-composer-storyboard]', '[data-act-primary]',
+    '[data-home-new-post=""]', '[data-composer-review]', '[data-composer-save]', '[data-composer-storyboard]', '[data-act-primary]', '[data-publish-now]',
     '[data-approve-bounds]', '[data-writer-save]', '[data-campaign-only]',
     '.desk-v1-popup-content :is(.btn-add, button[type="submit"])',
     '#desk-v1-crumb-tools .btn-add', '[data-cal-tray-save]', '[data-reapproval-goto]', '[data-map-start-btn]',
