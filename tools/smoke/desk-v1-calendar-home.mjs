@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The real Desk landing route against a fixed-clock workspace fixture.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -59,6 +59,49 @@ function workspaceFixture() {
   return workspace;
 }
 
+// The Desk's destinations are on the phone's landing page with Filters closed,
+// and every screen they lead to has a way back.
+async function checkPhoneNav(page, calendar, shots) {
+  const filters = calendar.locator('[data-home-filters]');
+  // A real tap target: on screen, and the thing a finger at its centre would hit.
+  const tappable = (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.height >= 34 && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+  });
+  assert.equal(await filters.getAttribute('aria-expanded'), 'false');
+  mkdirSync(shots, { recursive: true });
+  await page.screenshot({ path: resolve(shots, 'phone_nav_390.png'), animations: 'disabled' });
+  const links = calendar.locator('.dc-rail-links > button');
+  assert.equal(await links.count(), 5);
+  for (let index = 0; index < 5; index++) {
+    assert.ok(await links.nth(index).isVisible(), `Desk link ${index + 1} shows with Filters closed`);
+    assert.ok(await tappable(links.nth(index)), `Desk link ${index + 1} is one tap away`);
+  }
+  await calendar.locator('[data-home-ask-suggestions]').tap();
+  const ask = page.getByRole('dialog', { name: 'Ask for suggestions' });
+  await ask.waitFor();
+  await ask.locator('[data-sheet-close]').tap();
+  await ask.waitFor({ state: 'hidden' });
+  for (const route of ['studio', 'connections', 'engagement', 'campaigns']) {
+    await calendar.locator(`[data-home-route="${route}"]`).tap();
+    await calendar.waitFor({ state: 'detached' });
+    const back = page.locator('.desk-v1-back');
+    await back.waitFor();
+    assert.ok(await tappable(back), `${route} has a tappable Back`);
+    await page.screenshot({ path: resolve(shots, `phone_${route}_390.png`), animations: 'disabled' });
+    await back.tap();
+    await calendar.waitFor();
+  }
+  await calendar.locator('[data-home-post="messenger"] [data-chip-version]').tap();
+  const close = page.locator('[data-composer-close]');
+  await close.waitFor();
+  assert.ok(await tappable(close), 'a post has a tappable way out');
+  await page.screenshot({ path: resolve(shots, 'phone_post_390.png'), animations: 'disabled' });
+  await close.tap();
+  await calendar.waitFor();
+  console.log('PASS 390 five Desk destinations reachable without Filters, each with a way back');
+}
+
 async function run(viewport) {
   const { width } = viewport;
   // Playwright creates and cleans a private Chromium user-data directory.
@@ -111,6 +154,7 @@ async function run(viewport) {
       if (path === '/api/desk/projects/' + workspace.projects[0].id + '/chat/read') {
         return json({ agent: { ref: 'global:dave', name: 'Dave' }, thread: [] });
       }
+      if (path === '/api/desk/library/folders') return json({ folders: [] });
       if (path.startsWith('/api/desk/')) return json({ thread: [], library: [] });
       return route.abort();
     });
@@ -138,6 +182,7 @@ async function run(viewport) {
     assert.equal(await post('messenger').locator('[data-home-status]').textContent(), 'To review');
     assert.equal(await post('messenger').locator('.dc-account-mark').count(), 2);
     console.log(`PASS ${width} landing, days and mixed accounts without campaign banners`);
+    if (width < 700) await checkPhoneNav(page, calendar, resolve(root, '_scratch'));
 
     const tray = calendar.locator('.dc-tray');
     const trayPost = (id) => tray.locator(`[data-home-tray-post="${id}"]`);

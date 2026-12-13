@@ -291,7 +291,6 @@ body:has(.modal-window[data-modal-id="__desk"]:not(.minimized) .desk-v1-calendar
   .dc-filter-options:not([data-open]) { display: none; }
   .dc-filter-options { padding: 0 .35em .4em; }
   .dc-campaign-choice button, .dc-campaign-choice label, .dc-account-choice { min-height: 36px; }
-  .dc-rail-links { display: flex; flex-wrap: wrap; }
   .dc-calendar-main { flex: 1; padding: .55em 0; }
   .dc-calendar-tools { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: .4em; }
   .dc-calendar-tools .dc-views { grid-area: 2 / 1 / auto / span 3; justify-self: start; }

@@ -1,0 +1,27 @@
+/* Phone: the Desk's destinations (Ask, Studio, Connections, Engagement, Campaign
+   table) are a row of icon-over-label tabs under the calendar views, outside the
+   Filters panel. An open Filters panel sits between the two rows. */
+@container desk-calendar (max-width: 699px) {
+  .desk-v1-calendar-home .dc-rail > .dc-rail-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: stretch;
+    gap: .15em;
+    margin: .3em 0 0;
+    padding-top: .3em;
+  }
+  /* As the views row above: a tab shrinks to its longest word before the row
+     breaks, which happens only when large text leaves no other way. */
+  .desk-v1-calendar-home .dc-rail > .dc-rail-links button:has(.dc-rail-icon) {
+    flex: 1 1 min-content;
+    min-width: min-content;
+    min-height: 44px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: .15em;
+    padding: .35em .15em;
+    text-align: center;
+  }
+  .dc-rail > .dc-rail-links .dc-rail-label { overflow-wrap: normal; font-size: .9em; line-height: 1.2; }
+}
