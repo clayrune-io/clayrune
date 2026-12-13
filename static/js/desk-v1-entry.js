@@ -60,7 +60,7 @@ const MODULES = [
   'desk-v1-slots', 'desk-v1-calendar-slot-chip', 'desk-v1-calendar-suggestion-card', 'desk-v1-calendar-planned-draft', 'desk-v1-calendar-sheet',
   'desk-v1-ask-suggestions', 'desk-v1-hold-time', 'desk-v1-new-post-menu', 'desk-v1-calendar-intake',
   'desk-v1-campaign-palette', 'desk-v1-calendar-home-data', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-calendar-resubmit', 'desk-v1-calendar-home-drag',
-  'desk-v1-calendar-first-run', 'desk-v1-calendar-settle', 'desk-v1-calendar-home',
+  'desk-v1-calendar-first-run', 'desk-v1-calendar-settle', 'desk-v1-rail-icons', 'desk-v1-calendar-home',
   'desk-v1-campaign-term', 'desk-v1-autopilot', 'desk-v1-campaign-drawer', 'desk-v1-campaign-sheet',
   'desk-v1-how-model', 'desk-v1-how', 'desk-v1-suggestion-pieces', 'desk-v1-piece-lifecycle',
   'desk-v1-article-media', 'desk-v1-where-tiles', 'desk-v1-where-services',
@@ -131,7 +131,7 @@ const STYLES = [
   'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-window-stack', 'desk-v1-agent-attach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-window-stack', 'desk-v1-agent-attach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-rail-icons', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
   'desk-v1-calendar-first-run',
   'desk-v1-approval-media', 'desk-v1-review-queue', 'desk-v1-literal-body',
 ];
@@ -142,7 +142,7 @@ const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 // logged and skipped, exactly as one failing <script> tag used to leave the
 // rest of the page running.
 const CORE = ['desk-v1-store', 'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-places', 'desk-v1-agent-dispatch', 'desk-v1-agent-delivery', 'desk-v1-agent-now-on', 'desk-v1-agent-field', 'desk-v1-agent-window',
-  'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-first-run', 'desk-v1-calendar-home', 'desk-v1-review-confirm', 'desk-v1-review-queue'];
+  'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-first-run', 'desk-v1-rail-icons', 'desk-v1-calendar-home', 'desk-v1-review-confirm', 'desk-v1-review-queue'];
 
 function _param(key) {
   try { return new URL(import.meta.url).searchParams.get(key) || ''; } catch (_) { return ''; }

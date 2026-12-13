@@ -350,7 +350,12 @@ async function runTone(browser, tone) {
     if (route === 'home') await page.evaluate(() => { while (true) { const btn = document.querySelector('.desk-v1-back'); if (!btn) break; btn.click(); } });
     else await page.evaluate((r) => window.deskV1Nav(r, { campaignId: 'camp-1' }), route);
     await page.waitForTimeout(20);
-    svgFound += await page.$$eval('.modal-window[data-modal-id="__desk"] svg path', els => els.length);
+    // Connector graphs, not icons: a glyph-sized SVG (32px or less) is exempt, as
+    // in desk-v1-exit-sweeps.mjs.
+    svgFound += await page.$$eval('.modal-window[data-modal-id="__desk"] svg path', els => els.filter((p) => {
+      const r = p.ownerSVGElement.getBoundingClientRect();
+      return r.width > 32 || r.height > 32;
+    }).length);
   }
   if (svgFound === 0) ok(`[${tone.name}] A1 holds: no SVG connector paths on any of the ${routesToCheck.length} v1 routes`);
   else fail(`[${tone.name}] A1 violated: ${svgFound} SVG <path> element(s) found across v1 routes`);

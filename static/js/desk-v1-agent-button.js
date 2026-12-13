@@ -43,7 +43,8 @@
       document.querySelectorAll('[data-home-ask-suggestions]').forEach((button) => {
         const { name } = agentFor(button.dataset.suggestionAgentProject);
         const label = `Ask ${name || 'the Desk agent'} for suggestions`;
-        if (button.textContent !== label) button.textContent = label;
+        const text = button.querySelector('.dc-rail-label') || button;
+        if (text.textContent !== label) text.textContent = label;
       });
     }
     const observer = new MutationObserver((records) => {
