@@ -94,8 +94,17 @@
     if (pid) body.project_id = pid;
     return window.DeskV1Store.api('POST', '/api/desk/storyboard/generate', body);
   }
+  // `s.picture` is a library ref ({path, kind, title, src}) only when the agent set
+  // one (mc/desk_story_change_picture.py); otherwise the new scene has none.
   function _clientScene(s) {
-    return { id: s.id, label: s.label, line: s.line, durationSec: s.duration_sec, edited: false, picture: null, thumb: '', source: '' };
+    const pic = s.picture || null;
+    return { id: s.id, label: s.label, line: s.line, durationSec: s.duration_sec, edited: false, picture: pic, thumb: (pic && pic.src) || '', source: '' };
+  }
+  // A scene change's picture: a key that is ABSENT keeps the scene's picture, null clears it.
+  function _withPicture(scene, r) {
+    if (!Object.prototype.hasOwnProperty.call(r, 'picture')) return scene;
+    const pic = r.picture || null;
+    return Object.assign(scene, { picture: pic, thumb: (pic && pic.src) || '' });
   }
   function _plural(n, one, many) { return `${n} ${n === 1 ? one : many}`; }
   // A command that was applied but refused by the server has been rolled back by
@@ -128,7 +137,7 @@
     const before = detail.scenes.slice();
     const after = scenes.map((r) => {
       const old = r.from ? sent[r.from - 1] : null;
-      return old ? Object.assign({}, old, { label: r.label, line: r.line, durationSec: r.duration_sec }) : _clientScene(r);
+      return old ? _withPicture(Object.assign({}, old, { label: r.label, line: r.line, durationSec: r.duration_sec }), r) : _clientScene(r);
     });
     return bridge.command({
       label: 'Changed the storyboard',
@@ -137,11 +146,11 @@
     });
   }
   function _applyScene(bridge, s, one, n) {
-    const prev = { label: s.label, line: s.line, durationSec: s.durationSec };
+    const prev = { label: s.label, line: s.line, durationSec: s.durationSec, picture: s.picture || null, thumb: s.thumb || '' };
     return bridge.command({
       label: `Changed scene ${n}`,
-      do: () => { s.label = one.label; s.line = one.line; s.durationSec = one.duration_sec; s.placeholder = false; bridge.stopEditing(); bridge.repaint(); },
-      undo: () => { s.label = prev.label; s.line = prev.line; s.durationSec = prev.durationSec; bridge.stopEditing(); bridge.repaint(); },
+      do: () => { s.label = one.label; s.line = one.line; s.durationSec = one.duration_sec; s.placeholder = false; _withPicture(s, one); bridge.stopEditing(); bridge.repaint(); },
+      undo: () => { s.label = prev.label; s.line = prev.line; s.durationSec = prev.durationSec; s.picture = prev.picture; s.thumb = prev.thumb; bridge.stopEditing(); bridge.repaint(); },
     });
   }
 

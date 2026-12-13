@@ -33,6 +33,10 @@ class PlaceTurn:
         kept = {k: v for k, v in data.items() if k not in OPERATIONS or k in self.operations}
         return kept, (f'Not done from this screen: {", ".join(extra)}.' if extra else '')
 
+    def attached(self, files: list[dict]) -> None:
+        """The files this message carries (`desk_agent_attachments.validate` rows),
+        before `call`. A screen that does nothing with them ignores them."""
+
     def dispatch_owner(self, owner, standalone):
         """Who may hand work on from this turn: `owner` is what an ordinary turn
         gets (None: nobody), `standalone` the owner for work with no campaign."""

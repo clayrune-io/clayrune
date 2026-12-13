@@ -214,7 +214,8 @@ def test_a_scene_picture_reaches_the_payload_and_the_allowlist(env):
     assert _chat(client, scenes).status_code == 200
     sent = _sent(calls)
     real = str((root / IMG.format('a')).resolve())
-    assert sent['scenes'][0]['picture'] == {'title': 'a', 'kind': 'image', 'file': real}
+    # `path` is the library name the agent sets as a picture; `file` the one it may Read.
+    assert sent['scenes'][0]['picture'] == {'title': 'a', 'kind': 'image', 'path': IMG.format('a'), 'file': real}
     assert 'picture' not in sent['scenes'][1]
     assert calls[0]['readable'] == [real]
     assert 'Read tool' in calls[0]['prompt'] and 'save it into the material library' in calls[0]['prompt']
@@ -287,7 +288,8 @@ def test_an_engine_that_cannot_read_files_is_told_so_and_gets_no_paths(env, monk
     scenes = _save(client, [_ref(IMG.format('a'))])
     _chat(client, scenes)
     sent = _sent(calls)
-    assert sent['scenes'][0]['picture'] == {'title': 'a', 'kind': 'image', 'viewable': False}
+    # The library name stays (the agent can still set it on a scene); no readable file.
+    assert sent['scenes'][0]['picture'] == {'title': 'a', 'kind': 'image', 'path': IMG.format('a'), 'viewable': False}
     assert 'readable' not in calls[0] and 'NOT viewable' in calls[0]['prompt']
     assert any('cannot be viewed on this engine' in n for n in sent['media_notes'])
 
