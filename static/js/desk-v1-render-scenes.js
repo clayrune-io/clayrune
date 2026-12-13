@@ -15,6 +15,7 @@ const price = (q) => {
 export function mountSceneRenderControls(root, toolbar, opts) {
   // request(ids) reads the shared engine/model/shape pick. refresh() must be
   // called after board/picker edits; onRender hands off to the existing poll.
+  // blocked() returns why the buttons are off (shown under them), or null.
   const st = opts.state || { selected: [], quotes: {}, confirmations: {} };
   st.selected ||= []; st.quotes ||= {}; st.confirmations ||= {}; st.bases ||= {};
   let epoch = 0, timer = null, disposed = false;
@@ -45,9 +46,10 @@ export function mountSceneRenderControls(root, toolbar, opts) {
         card.append(controls);
       }
       const q = st.quotes[key([id])];
+      const off = !st.submitting && opts.blocked ? opts.blocked() : null;
       controls.innerHTML = `<label><input type="checkbox" data-scene-render-select
         aria-label="Select scene ${esc(id)} for rendering"${st.selected.includes(id) ? ' checked' : ''}${busy() ? ' disabled' : ''}> Select</label>
-        <button type="button" class="btn-secondary" data-scene-render-one${busy() || pending.has(key([id])) ? ' disabled' : ''}>Render this scene${q ? ' · ' + esc(price(q)) : ''}</button>`;
+        <button type="button" class="btn-secondary" data-scene-render-one${busy() || pending.has(key([id])) ? ' disabled' : ''}${off ? ` title="${esc(off)}"` : ''}>Render this scene${q ? ' · ' + esc(price(q)) : ''}</button>`;
       controls.onclick = (ev) => ev.stopPropagation(); // keep selection out of the scene editor
       controls.onpointerdown = (ev) => ev.stopPropagation(); // keep buttons out of strip dragging
       controls.querySelector('[data-scene-render-select]').onchange = (ev) => {
@@ -59,6 +61,7 @@ export function mountSceneRenderControls(root, toolbar, opts) {
       controls.querySelector('[data-scene-render-one]').onclick = () => render([id]);
     });
     const selected = st.selected, k = key(selected), q = st.quotes[k];
+    const why = !st.submitting && opts.blocked ? opts.blocked() : null;
     // Keep the status node in place, including a server's price-changed message.
     let actions = toolbar.querySelector('[data-scene-render-actions]');
     if (!actions) {
@@ -66,7 +69,8 @@ export function mountSceneRenderControls(root, toolbar, opts) {
       actions = toolbar.querySelector('[data-scene-render-actions]');
     }
     actions.innerHTML = `<button type="button" class="btn-add" data-scene-render-selected${!selected.length || busy() || pending.has(k) || !q || q.refusal || !Number.isFinite(amount(q)) ? ' disabled' : ''}>${st.submitting ? 'Working…' : `Render selected (${selected.length})`}${q ? ' · ' + esc(price(q)) : ''}</button>
-      <button type="button" class="btn-secondary" data-scene-render-reprice${!selected.length || busy() || pending.has(k) ? ' disabled' : ''}>Price selected again</button>`;
+      <button type="button" class="btn-secondary" data-scene-render-reprice${!selected.length || busy() || pending.has(k) ? ' disabled' : ''}>Price selected again</button>
+      ${why ? `<div class="desk-v1-engine-est-detail" data-scene-render-why role="status">${esc(why)}</div>` : ''}`;
     actions.querySelector('[data-scene-render-selected]').onclick = () => render([...st.selected]);
     actions.querySelector('[data-scene-render-reprice]').onclick = () => reprice([...st.selected]);
   }
