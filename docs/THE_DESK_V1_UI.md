@@ -316,7 +316,7 @@ Opens **full width** (replaces the page; no drawer over an inactive board). Head
     - Manual handoff → `Approve and create publishing task`
     - No time → `Approve`
   - **Disabled while any claim is blocked or a revision is waiting**, with the reason shown under the button ("Accept or edit the restore-time revision first").
-  - Secondary: `Request changes` (opens the Desk agent) · `Skip` · `Archive`. `Publish now…` sits in `⋯`, never next to the primary button (CNT-05).
+  - Secondary: `Request changes` (opens the Desk agent) · `Skip` · `Archive`. `Publish now…` is a visible button beside the primary (Ron 2026-12-12, replaces the earlier `⋯` placement of CNT-05). Same gates and passcode step; when it is off the reason shows as text under the row, and when the scheduled time has passed it takes the primary style. A by-hand destination (manual or assisted) has no `Publish now…` button, and a passed time does not block its Approve: the publishing task is created due now.
 - Approval binds revision + destination + link + schedule scope + policy version (§5 binding). Say this once in an ⓘ tooltip; don't print it permanently.
 
 **Video review** uses the same layout, with a player in place of the article. The primary button is only available on a **rendered** output (MED-05). A storyboard can't be approved for publication.

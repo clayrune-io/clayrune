@@ -169,22 +169,6 @@
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .desk-v1-review-primary:disabled { background: var(--green-dim); color: var(--text-faint); cursor: not-allowed; }
-.desk-v1-review-more { position: relative; }
-.desk-v1-review-morebtn {
-  background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; color: var(--text);
-  font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); padding: 9px 12px; cursor: pointer; line-height: 1;
-}
-.desk-v1-review-moremenu {
-  position: absolute; bottom: calc(100% + 4px); right: 0; z-index: 20; min-width: 170px;
-  background: var(--surface3); border: 1px solid var(--border); border-radius: 8px; padding: 4px;
-  box-shadow: 0 6px 20px rgba(0,0,0,0.25);
-}
-.desk-v1-review-moremenu button {
-  display: block; width: 100%; text-align: left; background: none; border: none; color: var(--text);
-  font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); padding: 8px 9px; border-radius: 5px; cursor: pointer; font-family: inherit;
-}
-.desk-v1-review-moremenu button:disabled { color: var(--text-faint); cursor: not-allowed; }
-.desk-v1-review-moremenu button:not(:disabled):hover { background: var(--accent-dim); }
 .desk-v1-review-reason { color: var(--red-text); font-size: calc(var(--desk-zoom-font, 13px) * 11.5 / 13); margin-top: 6px; text-align: center; }
 .desk-v1-review-secondary { display: flex; justify-content: center; gap: 14px; margin-top: 10px; }
 .desk-v1-review-secondary button {
@@ -211,7 +195,6 @@
     border-top: 1px solid var(--border2);
   }
   .desk-v1-review-primary { padding: 13px 14px; min-height: 44px; }
-  .desk-v1-review-morebtn { min-height: 44px; min-width: 44px; }
   .desk-v1-review-modetoggle button, .desk-v1-review-showchanges,
   .desk-v1-review-stepper button, .desk-v1-review-secondary button,
   .desk-v1-claimbar-actions button, .desk-v1-review-seltoolbar button { min-height: 44px; }

@@ -98,7 +98,7 @@ None of these are defined in-repo. They are listed so the reconciliation pass ca
 
 - **Data:** DAT-01 (entity list: this file's §2 stands in for it), DAT-02 (state per version).
 - **UX:** UX-01 (glyph + word), UX-02 (destination identity), UX-03 (ambiguous drop → which campaign), UX-04 (drop preview, nothing publishes), UX-05 (keyboard/click path, invalid targets explain).
-- **Content:** CNT (approval binding), CNT-01 (family), CNT-02 (complete item), CNT-04 (show changes), CNT-05 (Publish now in ⋯), CNT-06 (new revision invalidates approval), CNT-07 (claims).
+- **Content:** CNT (approval binding), CNT-01 (family), CNT-02 (complete item), CNT-04 (show changes), CNT-05 (Publish now beside the primary, since 2026-12-12), CNT-06 (new revision invalidates approval), CNT-07 (claims).
 - **Media:** MED (source handling), MED-01 (four intake tiles), MED-03 (scene scope), MED-04 (render cost card), MED-05 (approve only rendered), MED-06 (job states).
 - **Knowledge / instructions:** KNW (project signals), KNW-02 (claims need evidence), INS-01 (scope), INS-02 (durable → rule chip), INS-03 (widening confirms), INS-04.
 - **Campaign:** CMP-03 (untracked goal is a warning, not a blocker), CMP-05 (start sheet; starting approves nothing).

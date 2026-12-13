@@ -205,7 +205,6 @@ const SURFACES = {
     async run(page, fake, text) {
       await review(page, 'one-v');
       await exact(page, text);
-      await page.locator('[data-more-btn]').click();
       await page.locator('[data-publish-now]').click();
       await approvedOnce(page, fake, text);
     },

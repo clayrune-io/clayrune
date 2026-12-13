@@ -526,6 +526,8 @@
     const rendered = !isVideo || window.DeskV1ReviewVideo.ready(family, version);
     const blockedClaim = (detail.claims || []).map((c) => _st.claims[c.id]).find((s) => s && _claimBlocks(s.status));
     const info = _primaryInfo(channel, hasSchedule, blockedClaim, detail.claims, isVideo, rendered, version, detail);
+    const publishNow = window.DeskV1PublishNow;
+    const nowOff = _publishNowOff(family, version, channel, detail, isVideo);
 
     let notice = '';
     if (_live() && version.state === 'held') {
@@ -589,11 +591,10 @@
         <div class="desk-v1-review-actions-row">
           <button type="button" class="desk-v1-review-primary" data-act-primary ${info.disabled ? 'disabled' : ''}>${esc(info.label)}</button>
           ${window.DeskV1Kit ? window.DeskV1Kit.infoIconHTML('review-approve-binding') : ''}
-          <div class="desk-v1-review-more">
-            <button type="button" class="desk-v1-review-morebtn" data-more-btn aria-haspopup="menu" aria-label="More actions">⋯</button>
-          </div>
+          ${publishNow ? publishNow.buttonHTML(nowOff, _timePassed(detail)) : ''}
         </div>
         ${info.reason ? `<div class="desk-v1-review-reason">${esc(info.reason)}</div>` : ''}
+        ${publishNow ? publishNow.reasonHTML(nowOff, info.reason) : ''}
         <div class="desk-v1-review-secondary">
           <button type="button" data-act-request>Request changes</button>
           <button type="button" data-act-skip>Skip</button>
@@ -601,6 +602,20 @@
           ${_live() && version.state === 'unknown_outcome' ? '<button type="button" data-act-posted>It is live: mark as posted</button>' : ''}
         </div>
       </div>`;
+  }
+
+  // Live only: a time was set and it is no longer ahead.
+  function _timePassed(detail) {
+    return _live() && !!(detail && detail.whenISO) && !_hasFutureSchedule(detail);
+  }
+
+  function _publishNowOff(family, version, channel, detail, isVideo) {
+    if (!window.DeskV1PublishNow) return '';
+    return window.DeskV1PublishNow.reason({
+      live: _live(), channel, versionState: version.state, byHand: _byHand(channel),
+      claimBlocked: (detail.claims || []).map((c) => _st.claims[c.id]).some((s) => s && _claimBlocks(s.status)),
+      rendered: !isVideo || window.DeskV1ReviewVideo.ready(family, version),
+    });
   }
 
   // Primary label: capability × schedule (§4). Doc lists two disable
@@ -622,7 +637,8 @@
       if (!channel) reasons.push('The account this version is for is not in the workspace');
       else if (pub && !pub.ready) reasons.push(`${channel.label || channel.identity} cannot publish: ${pub.reason || 'not connected'}`);
       if (version && version.state === 'unknown_outcome') reasons.push('This may already be live: check the account, then mark it posted');
-      if (detail && detail.whenISO && !hasSchedule) reasons.push('The scheduled time has passed: pick a new one on When, or use ⋯ Publish now');
+      // By hand, a passed time does not block: approving creates the task, due now.
+      if (_timePassed(detail) && !_byHand(channel)) reasons.push('The scheduled time has passed: pick a new one in the calendar');
     }
     if (channel && channel.health === 'held') reasons.push(`Reconnect ${channel.label || channel.identity} before scheduling`);
     if (isVideo && !rendered) reasons.push('Render this version before it can be approved');
@@ -666,8 +682,13 @@
     if (arch) arch.onclick = () => _dispose(family, version, 'archived', 'Archived');
     const posted = el.querySelector('[data-act-posted]');
     if (posted) posted.onclick = () => _markPosted(family, version, null);
-    const more = el.querySelector('[data-more-btn]');
-    if (more) more.onclick = (e) => _openMoreMenu(e.currentTarget, family, version, channel, detail, isVideo);
+    const now = el.querySelector('[data-publish-now]');
+    if (now) now.onclick = () => {
+      // Asked again at the click: the account may have changed since the paint.
+      if (_publishNowOff(family, version, channel, detail, isVideo) !== '') { _renderAll(); return; }
+      if (_live()) _approveLive(family, version, channel, detail, { now: true });
+      else _dispose(family, version, 'verified_published', 'Published now');
+    };
 
     if (window.DeskV1Kit) {
       window.DeskV1Kit.bindPosyBox(el.querySelector('#desk-v1-review-posy'), 'desk-v1-review-posy-input', (text) => {
@@ -1028,7 +1049,9 @@
 
   async function _approveLive(family, version, channel, detail, opts) {
     if (_st.approving) return;
-    const now = !!(opts && opts.now);
+    // "Now" is sent explicitly. By hand with a passed time it means the task is due
+    // now: the server refuses the version's own past time.
+    const now = !!(opts && opts.now) || (_byHand(channel) && _timePassed(detail));
     const when = !now && _hasFutureSchedule(detail) ? _fmtWhen(detail.whenISO) : null;
     const name = (channel && (channel.label || channel.identity)) || 'the account';
     const proof = {
@@ -1207,39 +1230,6 @@
     if (list.some((x) => x.version.id === _st.versionId)) { _renderAll(); return; }
     if (list.length) deskV1RenderReview(_st.el, { campaignId: _st.campaignId, versionId: list[0].version.id });
     else deskV1RenderReview(_st.el, { campaignId: _st.campaignId });
-  }
-
-  function _openMoreMenu(triggerEl, family, version, channel, detail, isVideo) {
-    const host = triggerEl.parentElement;
-    const existing = host.querySelector('.desk-v1-review-moremenu');
-    if (existing) { existing.remove(); return; }
-    const blockedClaim = (detail.claims || []).map((c) => _st.claims[c.id]).find((s) => s && _claimBlocks(s.status));
-    const held = channel && channel.health === 'held';
-    const rendered = !isVideo || window.DeskV1ReviewVideo.ready(family, version);
-    const manual =_byHand(channel);
-    const liveReason = _live() ? (!channel ? 'The account is not in the workspace'
-      : (channel.publish && !channel.publish.ready ? `${channel.label || channel.identity} cannot publish: ${channel.publish.reason || 'not connected'}`
-        : (version.state === 'unknown_outcome' ? 'This may already be live: check the account first' : ''))) : '';
-    const disabled = manual || held || !!blockedClaim || !rendered || !!liveReason;
-    const reason = manual ? 'Manual destinations can’t publish now — approving creates the task instead'
-      : liveReason ? liveReason
-      : held ? 'Reconnect the destination first' : (blockedClaim ? 'Resolve the blocked claim first' : (!rendered ? 'Render this version first' : ''));
-    const menu = document.createElement('div');
-    menu.className = 'desk-v1-review-moremenu';
-    menu.setAttribute('role', 'menu');
-    menu.innerHTML = `<button type="button" data-publish-now ${disabled ? 'disabled title="' + esc(reason) + '"' : ''}>Publish now…</button>`;
-    host.style.position = 'relative';
-    host.appendChild(menu);
-    DeskV1Kit.placePopover(menu, triggerEl, { prefer: 'above' });
-    if (!disabled) {
-      menu.querySelector('[data-publish-now]').onclick = () => {
-        menu.remove();
-        if (_live()) _approveLive(family, version, channel, detail, { now: true });
-        else _dispose(family, version, 'verified_published', 'Published now');
-      };
-    }
-    const closer = (e) => { if (!menu.contains(e.target) && e.target !== triggerEl) { menu.remove(); document.removeEventListener('click', closer); } };
-    setTimeout(() => document.addEventListener('click', closer), 0);
   }
 
   // ── selection toolbar (A6: below the selection, covers neither the

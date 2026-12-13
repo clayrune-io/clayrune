@@ -7,7 +7,8 @@
  * 'supports' or on accepting a revision, rN increments), A8 (manual
  * destinations never show "Approve and schedule"; primary label by
  * capability x schedule; disabled with a reason while a claim is blocked or
- * a revision is waiting; Publish now only in the ⋯ menu).
+ * a revision is waiting; Publish now beside the primary, its off reason in
+ * visible text, and no such button on a by-hand destination).
  *
  * Real headless boot (real index.html + real static/js|css, no network), same
  * hermetic shape as desk-v1-harness.mjs / desk-v1-kit.mjs.
@@ -170,23 +171,11 @@ async function runToneRenderChecks(browser, tone) {
     fail(`[${tone.name}] A8: disabled reason missing/wrong: ${JSON.stringify(reason)}`);
   }
 
-  // Publish now only in ⋯, disabled with a reason while blocked, never a
-  // second top-level button next to primary (CNT-05).
-  const secondTopLevelPublish = await page.$('.desk-v1-review-actions-row [data-publish-now]');
-  if (!secondTopLevelPublish) ok(`[${tone.name}] CNT-05: no "Publish now" button next to the primary`);
-  else fail(`[${tone.name}] CNT-05 violated: Publish now rendered outside the ⋯ menu`);
-
-  // v-restore-blog's channel (ch-blog) is manual, which _openMoreMenu gates
-  // ahead of the blocked-claim reason (a manual destination can never
-  // "Publish now" regardless of claim state) — that ordering, not the claim,
-  // is what this version exercises.
-  await page.click('[data-more-btn]');
-  const publishNow = await page.$eval('[data-publish-now]', (b) => ({ disabled: b.disabled, title: b.title })).catch(() => null);
-  if (publishNow && publishNow.disabled && /Manual destinations/i.test(publishNow.title)) {
-    ok(`[${tone.name}] ⋯ Publish now: disabled with reason "${publishNow.title}" for a manual destination`);
-  } else {
-    fail(`[${tone.name}] ⋯ Publish now gating wrong: ${JSON.stringify(publishNow)}`);
-  }
+  // v-restore-blog's channel (ch-blog) is by hand: nothing to publish there, so
+  // no Publish now button and no line about it (the notice above explains).
+  const extra = await page.$$('[data-publish-now], [data-publish-now-reason], [data-more-btn]');
+  if (!extra.length) ok(`[${tone.name}] manual destination: no Publish now button or line, no ⋯ menu`);
+  else fail(`[${tone.name}] manual destination should have no publish-now button/line, found ${extra.length}`);
 
   reportUncaught(pageErrors, `[${tone.name}]`);
   await ctx.close();
@@ -365,15 +354,14 @@ async function runA8Matrix(browser) {
     }
   }
 
-  // ⋯ Publish now: the held-destination reason, exercised on the last
-  // matrix case's held+direct channel (a distinct code path from the
-  // primary button's own reason text, checked above via _primaryInfo).
-  await page.click('[data-more-btn]');
-  const publishNowBlocked = await page.$eval('[data-publish-now]', (b) => ({ disabled: b.disabled, title: b.title })).catch(() => null);
-  if (publishNowBlocked && publishNowBlocked.disabled && /Reconnect/i.test(publishNowBlocked.title)) {
-    ok(`A8: ⋯ Publish now on a held direct channel: "${publishNowBlocked.title}"`);
+  // Publish now: the held-destination reason, exercised on the last matrix
+  // case's held+direct channel (its own wording, not the primary's).
+  const heldOff = await page.$eval('[data-publish-now]', (b) => b.disabled).catch(() => null);
+  const heldReason = (await page.textContent('[data-publish-now-reason]').catch(() => '') || '');
+  if (heldOff && /Reconnect the destination first/i.test(heldReason)) {
+    ok(`A8: Publish now on a held direct channel: "${heldReason.trim()}"`);
   } else {
-    fail(`A8: ⋯ Publish now (held direct) gating wrong: ${JSON.stringify(publishNowBlocked)}`);
+    fail(`A8: Publish now (held direct) gating wrong: ${JSON.stringify({ heldOff, heldReason })}`);
   }
 
   // Video not rendered (MED-05): approval blocked until the current revision
@@ -401,6 +389,8 @@ async function runA8Matrix(browser) {
 // ── Phone (§11): actions in a bottom bar, >=44px hit targets. ───────────────
 async function runPhoneLayout(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} }, { width: 390, height: 844 });
+  // A direct destination, so the row holds both buttons.
+  await page.evaluate(() => { window.DeskV1Fixtures.channels.find((c) => c.id === 'ch-blog').capability = 'direct'; });
   await navToReview(page, 'v-restore-blog');
   await page.waitForSelector('.desk-v1-review', { timeout: 8000 });
 
@@ -408,13 +398,14 @@ async function runPhoneLayout(browser) {
     const actions = document.querySelector('.desk-v1-review-actions');
     const cs = getComputedStyle(actions);
     const primary = document.querySelector('.desk-v1-review-primary');
-    const more = document.querySelector('.desk-v1-review-morebtn');
+    const now = document.querySelector('[data-publish-now]');
     return {
       position: cs.position,
       bottom: cs.bottom,
       primaryH: primary.getBoundingClientRect().height,
-      moreH: more.getBoundingClientRect().height,
-      moreW: more.getBoundingClientRect().width,
+      nowH: now.getBoundingClientRect().height,
+      nowRight: now.getBoundingClientRect().right,
+      primaryCut: primary.scrollWidth > primary.clientWidth + 1,
     };
   });
   if (layout.position === 'sticky' && parseFloat(layout.bottom) === 0) {
@@ -424,8 +415,8 @@ async function runPhoneLayout(browser) {
   }
   if (layout.primaryH >= 44) ok(`§11: primary button hit target ${layout.primaryH.toFixed(0)}px >= 44px`);
   else fail(`§11: primary button too short: ${layout.primaryH}px`);
-  if (layout.moreH >= 44 && layout.moreW >= 44) ok(`§11: ⋯ button hit target ${layout.moreH.toFixed(0)}x${layout.moreW.toFixed(0)}px >= 44px`);
-  else fail(`§11: ⋯ button hit target too small: ${layout.moreH}x${layout.moreW}`);
+  if (layout.nowH >= 44 && layout.nowRight <= 390 && !layout.primaryCut) ok(`§11: Publish now ${layout.nowH.toFixed(0)}px tall, on screen, primary label not cut off`);
+  else fail(`§11: action row wrong on phone: ${JSON.stringify(layout)}`);
 
   const rowsStacked = await page.$eval('.desk-v1-review-layout', (el) => getComputedStyle(el).flexDirection === 'column');
   if (rowsStacked) ok('§11: article + rail stack vertically on phone width');
