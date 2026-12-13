@@ -13,7 +13,10 @@ else in the server decides that:
     stored scenes) and resolved through `desk_storyboard_media.resolve_asset`, so it
     is library-contained and realpath-checked;
   * a library file the message points at with a `/api/serve-image?path=` (or
-    `/api/serve-file?path=`) URL, resolved the same way;
+    `/api/serve-file?path=`) URL, or by its bare file name (`gen-64e55566ad-0.mp4`),
+    resolved the same way;
+  * the clips of the board's newest render (`desk_story_render_clips`), whose
+    files are library files too;
   * for a VIDEO, a handful of evenly spaced still frames cut with the approved
     ffmpeg into a temp folder that lives only for the turn.
 
@@ -35,7 +38,7 @@ import tempfile
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Generator, Optional
+from typing import Any, Generator, Optional, Sequence
 
 from mc import desk_pieces as _pieces
 from mc import desk_storyboard as _sb
@@ -43,13 +46,15 @@ from mc import desk_storyboard_media as _media
 from mc.core import _log
 
 MAX_PICTURES = 6      # stills the agent is shown in one turn, the selected scene first
-MAX_CLIPS = 2         # video clips cut into frames in one turn
+MAX_CLIPS = 2         # video clips cut into frames in one turn: scene, named and render clips together
 CLIP_FRAMES = 6       # evenly spaced stills per clip
 MAX_REFERENCES = 3    # library files the message itself may point at
 FRAME_WIDTH = 640     # a frame is for looking at, not for judging pixels
 FFMPEG_TIMEOUT = 60
 
 _URL = re.compile(r'/api/serve-(?:image|file)\?[^\s)"\'<>]+')
+# A bare file name in the message: only a name, never a folder (no slash can match).
+_NAME = re.compile(r'(?<![\w.-])[\w-][\w.-]{0,150}\.[A-Za-z0-9]{2,5}(?![\w.-])')
 _DURATION = re.compile(r'Duration:\s*(\d+):(\d{2}):(\d{2}(?:\.\d+)?)')
 
 INSTRUCTION = (
@@ -61,7 +66,10 @@ _INSTRUCTION_READ = (
     '\nA scene\'s "picture" with a "file" is an image you can look at: open it with the Read tool, using that exact '
     'path string. A picture with "frames" is a video clip: each frame has a "file" (a still) and "at_sec" (where in '
     'the clip it was taken), so Read them to see the clip. Files in "referenced" are library files the user pointed at '
-    'in their message. No other file is readable. Do not open them unless the user\'s message or the work needs it.')
+    'in their message. "renders" lists the clips of this storyboard\'s newest render ("scene" is the scene it was made '
+    'for, "whole": true the whole rendered video); only a clip with "frames" can be seen, and one marked "viewable": '
+    'false says why. Only the clips listed with "frames" are viewable this turn: to see another library video, the user '
+    'names its file name in a message. Do not open files unless the user\'s message or the work needs it.')
 _INSTRUCTION_BLIND = (
     '\nThis agent\'s engine cannot open files in this chat, so the pictures and clips are NOT viewable: the user '
     'attached them but you cannot see them. Say so plainly rather than guessing what is in them.')
@@ -71,6 +79,7 @@ _INSTRUCTION_BLIND = (
 class TurnMedia:
     rows: dict[int, dict] = field(default_factory=dict)       # scene number -> its "picture" row
     referenced: list[dict] = field(default_factory=list)      # library files the message pointed at
+    renders: list[dict] = field(default_factory=list)         # the newest render's clips
     readable: list[str] = field(default_factory=list)         # the exact-file allowlist
     notes: list[str] = field(default_factory=list)            # what could not be shown, and why
     blind: bool = False
@@ -85,6 +94,8 @@ class TurnMedia:
             payload['scenes'][number - 1]['picture'] = row
         if self.referenced:
             payload['referenced'] = self.referenced
+        if self.renders:
+            payload['renders'] = self.renders
         if self.notes:
             payload['media_notes'] = self.notes
 
@@ -122,10 +133,33 @@ def _resolve(pic: Any) -> tuple[Path, str]:
     return real, kind
 
 
+def _library_named(names: set[str]) -> list[tuple[Path, str]]:
+    """Library files whose file name is one of `names` (lower-cased), newest first."""
+    try:
+        base = _pieces._uploads_root().joinpath(*_pieces.LIBRARY_ROOT)
+    except _sb.PieceError:
+        return []
+    found: list[tuple[float, Path, str]] = []
+    for kind in ('image', 'video'):
+        kdir = base / kind
+        if not kdir.is_dir():
+            continue
+        for f in kdir.rglob('*'):
+            if f.name.lower() not in names or _pieces.asset_kind_for(f.name) != kind:
+                continue
+            try:
+                real = _media.resolve_asset(f.resolve().relative_to(_pieces._uploads_root()).as_posix(), kind)
+                found.append((real.stat().st_mtime, real, kind))
+            except (OSError, ValueError, _sb.PieceError):
+                continue
+    found.sort(key=lambda t: -t[0])
+    return [(real, kind) for _, real, kind in found]
+
+
 def _referenced_files(message: str) -> list[tuple[Path, str]]:
-    """Library files the message names by an /api/serve-image?path= style URL. The
-    URL is only a way of NAMING the file: it must resolve inside the material
-    library like any scene asset, or it is ignored."""
+    """Library files the message names by an /api/serve-image?path= style URL, or
+    by a bare file name. The URL or the name is only a way of NAMING the file: it
+    must resolve inside the material library like any scene asset, or it is ignored."""
     out: list[tuple[Path, str]] = []
     for m in _URL.finditer(message):
         for value in urllib.parse.parse_qs(urllib.parse.urlsplit(m.group(0)).query).get('path', []):
@@ -137,6 +171,12 @@ def _referenced_files(message: str) -> list[tuple[Path, str]]:
                 found = _media.resolve_asset(real.relative_to(_pieces._uploads_root()).as_posix(), kind)
             except (OSError, ValueError, _sb.PieceError):
                 continue
+            if all(found != f for f, _ in out):
+                out.append((found, kind))
+    names = {m.group(0).lower() for m in _NAME.finditer(_URL.sub(' ', message))
+             if _pieces.asset_kind_for(m.group(0)) in ('image', 'video')}
+    if names and len(out) < MAX_REFERENCES:
+        for found, kind in _library_named(names):
             if all(found != f for f, _ in out):
                 out.append((found, kind))
     return out[:MAX_REFERENCES]
@@ -193,16 +233,38 @@ def _frames(ffmpeg: str, clip: Path, out_dir: Path, tag: str) -> tuple[list[dict
 
 # -- one turn ---------------------------------------------------------------------------------
 
+@dataclass
+class _Wanted:
+    where: str                 # 'scene' | 'ref' | 'render'
+    number: Optional[int]      # the scene number ('scene'; for a 'render' clip, the scene it was made for)
+    title: str
+    real: Path
+    kind: str
+    whole: bool = False
+
+    def rank(self, focus: Optional[int]) -> int:
+        """Who is looked at first: the selected scene, then what the message names,
+        then the render's clip of the selected scene, the whole render, the other
+        scenes' pictures, and last the render's other clips."""
+        mine = self.number is not None and self.number == focus
+        if self.where == 'scene':
+            return 0 if mine else 4
+        if self.where == 'ref':
+            return 1
+        return 2 if mine else 3 if self.whole else 5
+
+
 @contextlib.contextmanager
 def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, focus: Optional[int],
-               provider: str, project: Optional[dict]) -> Generator[TurnMedia]:
+               provider: str, project: Optional[dict], renders: Sequence[dict] = ()) -> Generator[TurnMedia]:
     """What the agent may look at this turn. The frames it holds live in a temp
     folder that exists only inside this `with`.
 
     `saved_scenes` is the board as STORED; `sent_scenes` the page's scene list, used
-    only for each scene's `id` and label. Never a picture path."""
+    only for each scene's `id` and label. Never a picture path. `renders` are the
+    newest render's clips (`desk_story_render_clips.newest`), library files only."""
     media = TurnMedia()
-    wanted: list[tuple[Optional[int], str, Path, str]] = []      # scene number | None, title, file, kind
+    wanted: list[_Wanted] = []
     for i, raw in enumerate(sent_scenes):
         saved = _saved_for(i, raw, len(sent_scenes), saved_scenes)
         pic = (saved or {}).get('picture')
@@ -214,22 +276,21 @@ def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, f
             media.notes.append(f'Scene {i + 1} has a picture that is no longer in the library ({e}).')
             _log(f'[desk] storyboard chat: scene {i + 1} picture no longer resolves: {e}', flush=True)
             continue
-        wanted.append((i + 1, str((saved or {}).get('picture', {}).get('title') or real.name), real, kind))
+        wanted.append(_Wanted('scene', i + 1, str((saved or {}).get('picture', {}).get('title') or real.name), real, kind))
     for real, kind in _referenced_files(message):
-        wanted.append((None, real.name, real, kind))
+        wanted.append(_Wanted('ref', None, real.name, real, kind))
+    for clip in renders:
+        wanted.append(_Wanted('render', clip.get('scene'), str(clip.get('title') or Path(clip['file']).name),
+                              Path(clip['file']), 'video', bool(clip.get('whole'))))
     if not wanted:
         yield media
         return
-    # The selected scene is looked at first, then what the message names, then the rest in order.
-    wanted.sort(key=lambda w: 0 if (w[0] is not None and w[0] == focus) else 1 if w[0] is None else 2)
+    first = {id(w): n for n, w in enumerate(wanted)}
+    wanted.sort(key=lambda w: (w.rank(focus), first[id(w)]))
     media.blind = bool(blind_reason(provider, project))
     if media.blind:
-        for number, title, real, kind in wanted:
-            row = {'title': title, 'kind': kind, 'path': _pieces._rel_of(real), 'viewable': False}
-            if number is not None:
-                media.rows[number] = row
-            else:
-                media.referenced.append(row)
+        for w in wanted:
+            _place(media, w, {'title': w.title, 'kind': w.kind, 'path': _pieces._rel_of(w.real), 'viewable': False})
         media.notes.append('Pictures and clips are attached but cannot be viewed on this engine.')
         yield media
         return
@@ -238,30 +299,36 @@ def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, f
     with tempfile.TemporaryDirectory(prefix='desk-story-media-') as tmp:
         out_dir = Path(tmp).resolve()
         pictures = clips = 0
-        for n, (number, title, real, kind) in enumerate(wanted):
+        seen: dict[Path, dict] = {}     # a file already looked at this turn: a second row shares what was cut
+        for n, w in enumerate(wanted):
             # `path` names the library file, so the agent can set it as a scene's picture.
-            row: dict[str, Any] = {'title': title, 'kind': kind, 'path': _pieces._rel_of(real)}
-            if kind == 'image':
+            row: dict[str, Any] = {'title': w.title, 'kind': w.kind, 'path': _pieces._rel_of(w.real)}
+            if w.real in seen:
+                row.update(seen[w.real])
+            elif w.kind == 'image':
                 if pictures >= MAX_PICTURES:
                     row['viewable'] = False
                     row['why'] = f'only {MAX_PICTURES} pictures are shown per message'
                 else:
                     pictures += 1
-                    row['file'] = str(real)
-                    media.readable.append(str(real))
+                    row['file'] = str(w.real)
+                    media.readable.append(str(w.real))
             else:
                 if not ffmpeg_checked:
                     ffmpeg, ffmpeg_checked = _ffmpeg(), True
                 if clips >= MAX_CLIPS:
                     row['viewable'] = False
-                    row['why'] = f'only {MAX_CLIPS} clips are shown per message'
+                    row['why'] = (f'only {MAX_CLIPS} clips are shown per message; the user can name its file name '
+                                  f'in a message to see it')
                 elif not ffmpeg:
                     row['viewable'] = False
                     row['why'] = 'ffmpeg is not installed or not approved, so the clip cannot be cut into frames'
-                    media.notes.append('A video clip is attached but ffmpeg is not available, so it cannot be viewed.')
+                    note = 'A video clip is attached but ffmpeg is not available, so it cannot be viewed.'
+                    if note not in media.notes:
+                        media.notes.append(note)
                 else:
                     clips += 1
-                    frames, seconds = _frames(ffmpeg, real, out_dir, f'clip{n + 1}')
+                    frames, seconds = _frames(ffmpeg, w.real, out_dir, f'clip{n + 1}')
                     if frames:
                         row['frames'] = frames
                         if seconds:
@@ -270,9 +337,20 @@ def turn_media(saved_scenes: list[dict], sent_scenes: list[Any], message: str, f
                     else:
                         row['viewable'] = False
                         row['why'] = 'ffmpeg could not read frames from this clip'
-                        media.notes.append(f'ffmpeg could not read frames from the clip "{title}".')
-            if number is not None:
-                media.rows[number] = row
-            else:
-                media.referenced.append(row)
+                        media.notes.append(f'ffmpeg could not read frames from the clip "{w.title}".')
+            seen.setdefault(w.real, {k: row[k] for k in ('file', 'frames', 'clip_sec', 'viewable', 'why') if k in row})
+            _place(media, w, row)
         yield media
+
+
+def _place(media: TurnMedia, w: _Wanted, row: dict) -> None:
+    if w.where == 'scene' and w.number is not None:
+        media.rows[w.number] = row
+    elif w.where == 'ref':
+        media.referenced.append(row)
+    else:
+        if w.number is not None:
+            row['scene'] = w.number
+        if w.whole:
+            row['whole'] = True
+        media.renders.append(row)

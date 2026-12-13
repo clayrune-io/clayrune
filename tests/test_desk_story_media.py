@@ -176,6 +176,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(desk_story, '_call_model',
                         lambda provider, **kw: calls.append(dict(kw, provider=provider)) or json.dumps({'reply': 'ok', 'change': None}))
     monkeypatch.setattr(media, 'blind_reason', lambda provider, project: '')
+    # These tests pin what `turn_media` allows; the "library"/"avatars" lists add their
+    # own images to the allowlist and are pinned in test_desk_story_picture_lists.py.
+    monkeypatch.setattr('mc.desk_story_change_picture.library_listing', lambda limit=40: [])
     client = app.test_client()
     for rel in (IMG.format('a'), IMG.format('b'), IMG.format('c'), CLIP.format('clip')):
         f = tmp_path / rel

@@ -17,6 +17,8 @@ from mc import desk_story as _story
 from mc import desk_story_chat as _chat
 from mc import desk_story_media as _media
 from mc import desk_story_change_picture as _picture
+from mc import desk_story_picture_lists as _lists
+from mc import desk_story_render_clips as _render_clips
 from mc import desk_agent_thread_store as _threads
 from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_storyboard as _sb
@@ -30,7 +32,7 @@ The user is on the storyboard of one of their videos. The input's "storyboard" o
 - If you change something, say in the reply what you changed and why.
 - When "selected_scene" is a number, "change" is {_chat.SCENE_SHAPE}: that scene only, leaving anything the user did not ask you to change as it was. If they want other scenes changed, say they should clear the selection first.
 - When "selected_scene" is null, "change" lists only what changes: {_chat.BOARD_SHAPE}. Leave out any key you do not use. An "edit" names the scene number and {_chat.EDIT_FIELDS}. {_chat.ADD_AFTER_RULE} A scene you do not list stays exactly as it is. Do not edit a scene marked "line_cut".
-- {_picture.PICTURE_RULE} {_chat.PICTURE_INPUT} The storyboard's "attached_pictures" lists the pictures attached in this conversation, by "name" and "path".
+- {_picture.PICTURE_RULE} {_chat.PICTURE_INPUT} The storyboard's "attached_pictures" lists the pictures attached in this conversation (this message and earlier ones), by "name", "path", "message" and "position".
 {_story._SCENE_RULES}"""
 
 
@@ -94,17 +96,18 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     # Earlier turns of this conversation: the pictures attached there may be set on a scene.
     rec = _threads.record(store, project['id'], agent_ref)
     history = [t for t in ((rec or {}).get('chat') or []) if isinstance(t, dict)]
-    return StoryboardTurn(story, scenes, raw_scenes, saved, focus, pick, str(message or ''), history)
+    return StoryboardTurn(story, scenes, raw_scenes, saved, focus, pick, str(message or ''), history, (kind, oid))
 
 
 class StoryboardTurn(PlaceTurn):
     instruction = _INSTRUCTION
     operations = ('change',)
 
-    def __init__(self, story, scenes, raw_scenes, saved, focus, pick, message, history=None):
+    def __init__(self, story, scenes, raw_scenes, saved, focus, pick, message, history=None, owner=None):
         self.story, self.scenes, self.raw_scenes = story, scenes, raw_scenes
         self.saved, self.focus, self.pick, self.message = saved, focus, pick, message
         self.history: list[dict] = list(history or [])
+        self.owner: tuple[str, str] | None = owner
         self.files: list[dict] = []
         self.cut: set = set()
         self.pics = _picture.Pictures()
@@ -122,17 +125,20 @@ class StoryboardTurn(PlaceTurn):
     @contextmanager
     def call(self, payload: dict, engine, project: dict) -> Iterator[tuple[str, dict]]:
         bounded, self.cut = _chat._context(self.story, self.scenes, self.focus, [], '')
-        block = {'story': bounded['story'], 'scenes': bounded['scenes'], 'selected_scene': self.focus,
-                 'library': _picture.library_listing()}
+        block = {'story': bounded['story'], 'scenes': bounded['scenes'], 'selected_scene': self.focus}
+        # Every picture this conversation holds, earlier messages' too, may be opened
+        # (not only this message's attachments), and so may the library images and
+        # the avatars; the newest render's clips are cut into frames by `turn_media`.
         held = _picture.attached_pictures(self.files, self.history)
-        if held:
-            block['attached_pictures'] = [{'name': a['name'], 'path': a['path']} for a in held]
+        more, readable = _lists.add(block, engine.provider, project, held)
         self.pics = _picture.Pictures(_picture.current_paths(self.saved, self.raw_scenes), held)
         payload['storyboard'] = block
+        renders = _render_clips.newest(*self.owner, self.raw_scenes) if self.owner else []
         with _media.turn_media(self.saved, self.raw_scenes, self.message, self.focus,
-                               engine.provider, project) as media:
+                               engine.provider, project, renders) as media:
             media.apply(block)
-            yield media.instruction, ({'readable': media.readable} if media.readable else {})
+            allowed = list(dict.fromkeys([*media.readable, *readable]))
+            yield media.instruction + more, ({'readable': allowed} if allowed else {})
 
     def finish(self, data: dict, reply: str) -> tuple[str, dict]:
         if not data.get('change'):

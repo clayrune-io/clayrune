@@ -20,9 +20,10 @@ path. One bad path refuses the WHOLE change (the caller lets the PieceError out)
 
 An attachment of this conversation (`agent_<hex>.<ext>`, straight under the uploads
 folder) is accepted only by that stored name and only when the conversation holds it.
-`resolve` returns it as PENDING; `settle` copies it into the library's storyboard
-folder (the library's own writer, `save_asset`) once the rest of the change has
-validated. A change the user then declines or undoes leaves the copy in the library:
+A Clayrune avatar (`avatar:<name>`) is accepted only when `<name>` is one of the
+listed figures (`desk_story_avatars`). `resolve` returns either as PENDING; `settle`
+copies it into the library's storyboard folder (the library's own writer,
+`save_asset`; an avatar as PNG) once the rest of the change has validated. A change the user then declines or undoes leaves the copy in the library:
 accepted (Dave, 2026-12-13), the library is where the user's material lives anyway.
 
 Omitted `picture` = unchanged; `null` = cleared. The ref carries `src` (as a loaded
@@ -35,6 +36,7 @@ from typing import Any, Callable, Optional, Union
 
 from mc import desk_agent_attachments as _attached
 from mc import desk_pieces as _pieces
+from mc import desk_story_avatars as _avatars
 from mc import desk_storyboard as _sb
 from mc import desk_storyboard_media as _media
 from mc.core import _log
@@ -45,12 +47,13 @@ LIBRARY_LIMIT = 40
 MAX_ATTACHED = 10
 
 PICTURE_RULE = ('"picture" sets the scene\'s picture or clip. Its value is a "path" copied exactly from the input: a '
-                'scene\'s own "picture", a file in "referenced", one of the "library" files (newest first; the list '
-                'holds only the newest, so if the file the user means is not in it, say so rather than guess a path), '
-                'or one of the "attached_pictures" the user attached in this conversation (it is copied into the '
-                'material library when the change is made). null clears the scene\'s picture. Leave "picture" out to '
-                'keep what the scene has. Never a URL or a path on the computer. A path that is not one of these '
-                'refuses the whole change.')
+                'scene\'s own "picture", a file in "referenced" or "renders", one of the "library" files (newest '
+                'first; the list holds only the newest, so if the file the user means is not in it, say so rather '
+                'than guess a path), one of the "attached_pictures" the user attached in this conversation, or one of '
+                'the "avatars" (Clayrune\'s clay figures, a path such as "avatar:baker"); an attached picture or an '
+                'avatar is copied into the material library when the change is made. null clears the scene\'s '
+                'picture. Leave "picture" out to keep what the scene has. Never a URL or a path on the computer. A '
+                'path that is not one of these refuses the whole change.')
 
 
 def library_listing(limit: int = LIBRARY_LIMIT) -> list[dict]:
@@ -81,21 +84,30 @@ def library_listing(limit: int = LIBRARY_LIMIT) -> list[dict]:
 
 
 def attached_pictures(current: Optional[list[dict]], history: Optional[list[dict]] = None) -> list[dict]:
-    """The pictures this conversation holds, newest first, as `{name, path, file}`:
-    `path` is the stored name the agent uses, `file` the checked real file. `current`
-    is this message's validated attachments (`{name, kind, file}`); `history` the
-    saved turns (each user turn's `attachments` rows carry `{name, kind, path}`).
-    Every row is checked again by `desk_agent_attachments.validate`: a file that is
-    gone, renamed or not one the upload route saved is left out."""
-    rows: list[dict] = [{'name': a.get('name'), 'path': a.get('file')} for a in (current or [])
-                        if isinstance(a, dict) and a.get('kind') == 'image']
+    """The pictures this conversation holds, newest first, as
+    `{name, path, file, message, position}`: `path` is the stored name the agent
+    uses, `file` the checked real file, `message` 0 for this message and 1, 2, ...
+    for the user's earlier messages counting back, `position` the picture's place
+    (from 1) among that message's attachments. Two pictures with the same name
+    (two "image.png") are told apart by `path`, `message` and `position`.
+    `current` is this message's validated attachments (`{name, kind, file}`);
+    `history` the saved turns (each user turn's `attachments` rows carry
+    `{name, kind, path}`). Every row is checked again by
+    `desk_agent_attachments.validate`: a file that is gone, renamed or not one the
+    upload route saved is left out."""
+    rows: list[tuple[dict, int, int]] = [({'name': a.get('name'), 'path': a.get('file')}, 0, k + 1)
+                                         for k, a in enumerate(current or [])
+                                         if isinstance(a, dict) and a.get('kind') == 'image']
+    back = 0
     for t in reversed(history or []):
         if not isinstance(t, dict) or t.get('role') != 'user':
             continue
-        rows.extend({'name': a.get('name'), 'path': a.get('path')} for a in (t.get('attachments') or [])
+        back += 1
+        rows.extend(({'name': a.get('name'), 'path': a.get('path')}, back, k + 1)
+                    for k, a in enumerate(t.get('attachments') or [])
                     if isinstance(a, dict) and a.get('kind') == 'image')
     out: list[dict] = []
-    for row in rows:
+    for row, message, position in rows:
         try:
             checked = _attached.validate([row])
         except PieceError:
@@ -104,7 +116,8 @@ def attached_pictures(current: Optional[list[dict]], history: Optional[list[dict
             continue
         real = Path(checked[0]['file'])
         if all(o['path'] != real.name for o in out):
-            out.append({'name': checked[0]['name'], 'path': real.name, 'file': str(real)})
+            out.append({'name': checked[0]['name'], 'path': real.name, 'file': str(real),
+                        'message': message, 'position': position})
         if len(out) >= MAX_ATTACHED:
             break
     return out
@@ -121,10 +134,11 @@ def current_paths(saved: list[dict], sent: list[Any]) -> list[Optional[str]]:
 
 
 class Pending:
-    """An attachment named as a picture; copied into the library by `Pictures.settle`."""
+    """An attachment (or, `avatar`, a Clayrune figure) named as a picture; copied
+    into the library by `Pictures.settle`."""
 
-    def __init__(self, name: str, file: str):
-        self.name, self.file = name, file
+    def __init__(self, name: str, file: str, avatar: bool = False):
+        self.name, self.file, self.avatar = name, file, avatar
 
 
 Picked = Union[dict, Pending, None]
@@ -160,8 +174,12 @@ class Pictures:
         parts = rel.replace('\\', '/').split('/')
         root = list(_pieces.LIBRARY_ROOT)
         try:
+            if _avatars.claims(rel):
+                name, file = _avatars.resolve(rel)
+                return Pending(name, file, avatar=True)
             if parts[:len(root)] != root or len(parts) <= len(root) + 1 or parts[len(root)] not in ('image', 'video'):
-                raise PieceError('it is not a material library path or a picture attached in this conversation')
+                raise PieceError('it is not a material library path, a listed avatar or a picture attached in this '
+                                 'conversation')
             kind = parts[len(root)]
             real = _media.resolve_asset(rel, kind)
             return _media.asset_out({'path': _pieces._rel_of(real), 'kind': kind, 'title': real.name})
@@ -185,6 +203,10 @@ class Pictures:
             return picked
         if picked.file in self._copied:
             return dict(self._copied[picked.file])
+        if picked.avatar:
+            ref = _avatars.copy_into_library(picked.name, picked.file)
+            self._copied[picked.file] = ref
+            return dict(ref)
         src = Path(picked.file)
         name = picked.name if _pieces.asset_kind_for(picked.name) == 'image' else src.name
         mime = mimetypes.guess_type(src.name)[0] or 'image/png'
