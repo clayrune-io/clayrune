@@ -264,7 +264,7 @@ async function run(browser, viewport, real) {
     await page.evaluate(() => { const scenes = window.DeskV1Studio.board().bridge.ctx().detail.scenes; scenes.splice(0, 1); });
     answer();
     srv.gate = null;
-    await lastNote.filter({ hasText: 'The change was not applied: the storyboard changed while the agent was working.' }).waitFor();
+    await lastNote.filter({ hasText: 'Not applied, nothing on the storyboard changed: the storyboard changed while the agent was working.' }).waitFor();
     assert.equal(await page.evaluate(() => window.DeskV1Studio.board().bridge.ctx().detail.scenes.length), 2);
 
     // 7. A failed send gives the text back.
@@ -321,15 +321,21 @@ async function run(browser, viewport, real) {
 
     // 9. A change the server refused says so beside the reply; a reload still says
     // what became of each change.
-    const refused = 'The change was not applied: there is no scene 9.';
+    const refused = 'Not applied, nothing on the storyboard changed: there is no scene 9.';
     srv.reply = () => ({ reply: 'Dropped scene 9.', rejected: 'there is no scene 9' });
     await send('drop scene 9');
     await lastNote.filter({ hasText: refused }).waitFor();
+    // The refusal is read BEFORE the reply, whose prose may say the change was made.
+    assert.equal(await win.locator('[data-role="agent"]').last().evaluate((m) => {
+      const lead = m.querySelector('[data-place-note-lead]');
+      const prose = m.querySelector('.desk-v1-agent-window-md');
+      return !!lead && (!prose || !!(lead.compareDocumentPosition(prose) & Node.DOCUMENT_POSITION_FOLLOWING));
+    }), true, 'the refused note leads the reply');
     await reloadDesk(page);
     await openWindow();
     const saved = win.locator('[data-place-note]');
     await saved.filter({ hasText: 'Applied: Changed scene 2.' }).waitFor();
-    await saved.filter({ hasText: 'The change was not applied: the storyboard changed while the agent was working.' }).waitFor();
+    await saved.filter({ hasText: 'Not applied, nothing on the storyboard changed: the storyboard changed while the agent was working.' }).waitFor();
     await saved.filter({ hasText: refused }).waitFor();
 
     assert.deepEqual(srv.oldChat, [], 'the old storyboard thread is not read');

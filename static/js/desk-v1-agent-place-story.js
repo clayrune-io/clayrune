@@ -25,7 +25,12 @@
   // What a saved reply says about its change.
   function note(record) {
     if (record.status === 'applied') return { ok: true, text: `Applied: ${record.summary}` };
-    if (record.status === 'failed') return { ok: false, text: `The change was not applied: ${record.note || 'the page could not apply it'}.` };
+    // Leads the reply: the prose was written before the change was checked, so it
+    // may say the scenes were written. This line has to be read first.
+    if (record.status === 'failed') {
+      return { ok: false, lead: true,
+        text: `Not applied, nothing on the storyboard changed: ${record.note || 'the page could not apply it'}. The reply below describes a change that did not happen.` };
+    }
     return { ok: false, text: `Not confirmed as applied, check the scenes: ${record.summary}` };
   }
 

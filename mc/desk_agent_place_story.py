@@ -27,7 +27,7 @@ The user is on the storyboard of one of their videos. The input's "storyboard" o
 - Omit "change" unless the user asked you to change something in the storyboard, or agreed to a change you proposed. A question, a request for an opinion or an explanation, and brainstorming change nothing: never change the storyboard to illustrate an answer.
 - If you change something, say in the reply what you changed and why.
 - When "selected_scene" is a number, "change" is {{"scene": {{"label": "...", "line": "...", "duration_sec": 5}}}}: that scene only, leaving anything the user did not ask you to change as it was. If they want other scenes changed, say they should clear the selection first.
-- When "selected_scene" is null, "change" lists only what changes: {{"edit": [{{"scene": 3, "line": "..."}}], "add": [{{"after": 4, "label": "...", "line": "...", "duration_sec": 5}}], "remove": [5]}}. Leave out any key you do not use. An "edit" names the scene number and ONLY the fields that change ("label", "line", "duration_sec"). "after" is the number of the scene the new one follows (0 for the start). A scene you do not list stays exactly as it is. Do not edit a scene marked "line_cut".
+- When "selected_scene" is null, "change" lists only what changes: {{"edit": [{{"scene": 3, "line": "..."}}], "add": [{{"after": 4, "label": "...", "line": "...", "duration_sec": 5}}], "remove": [5]}}. Leave out any key you do not use. An "edit" names the scene number and ONLY the fields that change ("label", "line", "duration_sec"). {_chat.ADD_AFTER_RULE} A scene you do not list stays exactly as it is. Do not edit a scene marked "line_cut".
 {_story._SCENE_RULES}"""
 
 
