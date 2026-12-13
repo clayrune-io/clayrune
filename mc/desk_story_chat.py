@@ -260,17 +260,18 @@ def _board_change(raw, scenes: list[dict], cut: set) -> Optional[dict]:
         after = _int(a.get('after')) if isinstance(a, dict) else None
         if after is None:
             raise PieceError('an added scene did not say which scene it follows', 502)
-        # A run of new scenes at the END may be chained, each numbered as if the
-        # ones before it were already in place: after n, n+1, n+2 (on an empty board
-        # 0, 1, 2 ...). Only an exact continuation is read that way; anything else
-        # past the end is refused, never guessed at.
-        at_end = sum(1 for slot, _ in inserts if slot == n)
-        if n < after == n + at_end and at_end:
-            after = n
-        elif not 0 <= after <= n:
-            raise PieceError(f'an added scene follows scene {after}, but the storyboard had {n} '
-                             f'scene{"" if n == 1 else "s"}: "after" uses the numbers you were shown '
-                             f'(0 for the start), and new scenes after the same scene all use that number', 502)
+        # "after" only ever names a scene the model was SHOWN (ADD_AFTER_RULE). A
+        # number past the end is refused, never read as a chain of new scenes: a
+        # chained 0, 1, 2 on an empty board was briefly accepted (26da3c61) and
+        # reverted, because the contract says 0 for every one, and a chain read at
+        # the end but not mid-board would make "after" mean two different things.
+        if not 0 <= after <= n:
+            if n == 0:
+                hint = 'the storyboard is empty, so every new scene uses "after": 0'
+            else:
+                hint = (f'the storyboard has {n} scene{"" if n == 1 else "s"}; "after" uses the numbers you were '
+                        f'shown (0 for the start), and new scenes after the same scene all use that number')
+            raise PieceError(f'an added scene gave "after": {after}, but scene {after} does not exist: {hint}', 502)
         inserts.append((after, {'label': a.get('label'), 'line': a.get('line'), 'duration_sec': a.get('duration_sec'),
                                 'frm': None, 'changed': True}))
     order: list[dict] = []

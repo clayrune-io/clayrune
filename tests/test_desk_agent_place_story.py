@@ -197,18 +197,19 @@ def test_a_board_made_for_this_projects_post_answers(rig):
 
 # -- 2026-12-12: an empty board refused every "add" ----------------------------------
 # The Desk agent wrote 8 scenes for an empty board, chaining "after" 0, 1, 2 ... 7.
-# Only after=0 was in range (the board had 0 scenes), so the whole change was refused
-# three times while the reply said the scenes were written.
+# The contract (ADD_AFTER_RULE) says 0 for every new scene on an empty board, so the
+# refusal was correct; what was wrong was the message ("did not say which scene it
+# follows") and the reply claiming the scenes were written. A chained "after" was
+# briefly accepted (26da3c61) and reverted: it loosened a correct check.
 
 def _eight(afters):
     return {'add': [{'after': a, 'label': f'Beat {i + 1}', 'line': f'Shot {i + 1}.', 'duration_sec': 4}
                     for i, a in enumerate(afters)]}
 
 
-@pytest.mark.parametrize('afters', [list(range(8)), [0] * 8], ids=['chained', 'all-zero'])
-def test_eight_adds_into_an_empty_board_apply_in_order(rig, afters):
+def test_eight_adds_after_zero_into_an_empty_board_apply_in_order(rig):
     client, _, answer, _ = rig
-    answer['text'] = _answer('Wrote 8 scenes.', _eight(afters))
+    answer['text'] = _answer('Wrote 8 scenes.', _eight([0] * 8))
     out = _say(client, 'write the scenes', scenes=[]).get_json()
     assert 'outcome' not in out['turns'][1] or out['turns'][1]['outcome']['status'] == 'proposed', out['turns'][1]
     assert out['change']['mode'] == 'board'
@@ -216,19 +217,45 @@ def test_eight_adds_into_an_empty_board_apply_in_order(rig, afters):
     assert out['change']['numbers']['added'] == list(range(1, 9))
 
 
-def test_a_chain_appended_to_the_end_of_a_board_lands_in_order(rig):
+def test_two_adds_after_the_last_scene_land_in_order(rig):
     client, _, answer, _ = rig
     answer['text'] = _answer('Added two.', {'add': [{'after': 3, 'label': 'A', 'line': 'a.', 'duration_sec': 2},
-                                                    {'after': 4, 'label': 'B', 'line': 'b.', 'duration_sec': 2}]})
+                                                    {'after': 3, 'label': 'B', 'line': 'b.', 'duration_sec': 2}]})
     out = _say(client, 'add two at the end').get_json()
     assert [s['label'] for s in out['change']['scenes']] == ['Open', 'Turn', 'Close', 'A', 'B']
 
 
-@pytest.mark.parametrize('afters', [[1], [0, 2], [None]], ids=['first-past-end', 'skips-a-number', 'missing'])
-def test_an_add_past_the_end_that_is_not_an_exact_chain_is_refused(rig, afters):
-    client, _, answer, _ = rig
-    adds = [{'label': 'X', 'line': 'x.', 'duration_sec': 2, **({} if a is None else {'after': a})} for a in afters]
+def _refused(client, answer, adds, scenes):
     answer['text'] = _answer('Added.', {'add': adds})
-    out = _say(client, 'add', scenes=[]).get_json()
+    out = _say(client, 'add', scenes=scenes).get_json()
     assert 'change' not in out
     assert out['turns'][1]['outcome']['status'] == 'failed'
+    return out['turns'][1]['outcome']['note']
+
+
+def test_a_chained_after_on_an_empty_board_is_refused_and_names_the_bad_number(rig):
+    client, _, answer, _ = rig
+    note = _refused(client, answer, _eight(list(range(8)))['add'], [])
+    assert '"after": 1' in note and 'scene 1 does not exist' in note
+    assert 'every new scene uses "after": 0' in note
+    assert 'did not say which scene' not in note
+
+
+def test_a_chain_past_the_end_of_a_board_is_refused_and_names_the_bad_number(rig):
+    client, _, answer, _ = rig
+    note = _refused(client, answer, [{'after': 3, 'label': 'A', 'line': 'a.', 'duration_sec': 2},
+                                     {'after': 4, 'label': 'B', 'line': 'b.', 'duration_sec': 2}], SCENES)
+    assert '"after": 4' in note and 'scene 4 does not exist' in note and 'has 3 scenes' in note
+
+
+@pytest.mark.parametrize('afters', [[1], [0, 2], [-1]], ids=['first-past-end', 'skips-a-number', 'negative'])
+def test_an_add_naming_a_scene_that_is_not_there_is_refused(rig, afters):
+    client, _, answer, _ = rig
+    adds = [{'after': a, 'label': 'X', 'line': 'x.', 'duration_sec': 2} for a in afters]
+    assert 'does not exist' in _refused(client, answer, adds, [])
+
+
+def test_an_add_without_after_says_it_did_not_say_which_scene(rig):
+    client, _, answer, _ = rig
+    note = _refused(client, answer, [{'label': 'X', 'line': 'x.', 'duration_sec': 2}], [])
+    assert 'did not say which scene it follows' in note
