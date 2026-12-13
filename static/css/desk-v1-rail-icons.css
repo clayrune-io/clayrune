@@ -1,0 +1,51 @@
+/* Calendar Home rail: icons on the text rows (desk-v1-rail-icons.js). The icon
+   slot is as wide as a campaign checkbox and starts where it starts, so both
+   columns line up. Each group of rows moves out to meet it, highlight and all: the
+   group, not the button, so that no button sits outside its parent. */
+.desk-v1-calendar-home :is(.dc-filter-nav, .dc-rail-links) {
+  /* The buttons' padding + border, less the checkbox rows' .2em. */
+  margin-inline-start: calc(-.4em - 1px);
+}
+.desk-v1-calendar-home :is(.dc-filter-nav, .dc-rail-links) button:has(.dc-rail-icon) {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .45em;
+}
+.dc-rail-icon {
+  flex: none;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  inline-size: 1.05em;
+  block-size: 1lh;
+}
+.dc-rail-icon svg { flex: none; inline-size: 1.23em; block-size: 1.23em; }
+.dc-rail-label { min-width: 0; overflow-wrap: anywhere; }
+.dc-filter-nav .dc-count { margin-inline-start: auto; }
+/* A wrapped name keeps the icon beside its first line. */
+.desk-v1-calendar-home .dc-rail-links button:has(.dc-rail-icon) { align-items: flex-start; }
+
+@container desk-calendar (max-width: 699px) {
+  /* The four views and Filters: icon over label, the count beside the icon. They
+     shrink toward their longest word before anything moves to a second line,
+     which happens only when large text leaves no other way. */
+  .desk-v1-calendar-home .dc-rail > .dc-filter-nav { margin-inline-start: 0; }
+  .desk-v1-calendar-home .dc-rail > .dc-filter-nav button:has(.dc-rail-icon) {
+    flex: 1 1 min-content;
+    min-width: min-content;
+    max-width: max-content;
+    padding-inline: .15em;
+    /* One column, so the longest word of the label sets the narrowest a tab gets. */
+    display: grid;
+    grid-template-columns: auto;
+    justify-content: center;
+    align-content: center;
+    justify-items: center;
+    text-align: center;
+  }
+  .dc-rail > .dc-filter-nav .dc-rail-icon { grid-area: 1 / 1; }
+  /* A badge beside the icon: moved there, so it adds nothing to the tab's width. */
+  .dc-rail > .dc-filter-nav .dc-count { grid-area: 1 / 1; margin: 0; font-size: .85em; translate: calc(50% + .8em) 0; }
+  .dc-rail > .dc-filter-nav .dc-rail-label { grid-area: 2 / 1; min-width: auto; overflow-wrap: normal; }
+}

@@ -67,7 +67,7 @@
 
   function navButton(filter, label, current, count) {
     return `<button type="button" data-home-filter="${filter}" aria-pressed="${current === filter}">
-      ${label}${count == null ? '' : ` <span class="dc-count">${count}</span>`}</button>`;
+      ${window.DeskV1RailIcons.row(filter, label)}${count == null ? '' : ` <span class="dc-count">${count}</span>`}</button>`;
   }
   function rail(workspace, state, attentionPosts, colors) {
     return `<aside class="dc-rail" aria-label="Desk calendar filters">
@@ -75,12 +75,10 @@
         ${navButton('all', 'Calendar', state.filter)}
         ${navButton('review', 'To review', state.filter, window.DeskV1ReviewQueue.items(workspace, state).length)}
         ${navButton('passed', 'Time passed', state.filter, attentionPosts.passed.length)}
+        ${navButton('archived', 'Archived', state.filter, attentionPosts.archived.length)}
         <button type="button" class="dc-filters-toggle" data-home-filters aria-controls="dc-filter-options" aria-expanded="${state.filtersOpen}">Filters ▾</button>
       </nav>
       <div id="dc-filter-options" class="dc-filter-options" ${state.filtersOpen ? 'data-open' : ''}>
-        <nav class="dc-filter-nav" aria-label="Archived posts">
-          ${navButton('archived', 'Archived', state.filter, attentionPosts.archived.length)}
-        </nav>
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
         ${state.previousCampaignTicks ? '<button type="button" data-home-restore-campaigns>Restore campaign filters</button>' : ''}
         ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
@@ -88,8 +86,8 @@
         <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
         ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
         <nav class="dc-rail-links" aria-label="Desk">
-          <button type="button" data-home-ask-suggestions data-suggestion-agent-project="${esc(window.DeskV1CalendarSheet.selectedCampaign(workspace, state)?.projectId)}">${esc(window.DeskV1AskSuggestions.label(workspace, state))}</button>
-          ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${label}</button>`).join('')}
+          <button type="button" data-home-ask-suggestions data-suggestion-agent-project="${esc(window.DeskV1CalendarSheet.selectedCampaign(workspace, state)?.projectId)}">${window.DeskV1RailIcons.row('ask', window.DeskV1AskSuggestions.label(workspace, state))}</button>
+          ${[['studio', 'Studio'], ['connections', 'Connections'], ['engagement', 'Engagement'], ['campaigns', 'Campaign table']].map(([route, label]) => `<button type="button" data-home-route="${route}">${window.DeskV1RailIcons.row(route, label)}</button>`).join('')}
         </nav>
       </div>
     </aside>`;

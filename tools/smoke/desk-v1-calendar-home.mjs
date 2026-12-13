@@ -129,6 +129,12 @@ async function run(viewport) {
     assert.equal(await day('08').locator('[data-home-post="messenger"]').count(), 1);
     assert.equal(await day('10').locator('[data-home-post="phone"]').count(), 1);
     assert.equal(await banners.count(), 0);
+    if (width < 700) {
+      const tops = await calendar.locator('.dc-rail > .dc-filter-nav > button')
+        .evaluateAll((tabs) => tabs.map((tab) => Math.round(tab.getBoundingClientRect().top)));
+      assert.equal(tops.length, 5, 'four views and Filters');
+      assert.equal(new Set(tops).size, 1, 'the phone keeps them on one line');
+    }
     assert.equal(await post('messenger').locator('[data-home-status]').textContent(), 'To review');
     assert.equal(await post('messenger').locator('.dc-account-mark').count(), 2);
     console.log(`PASS ${width} landing, days and mixed accounts without campaign banners`);
@@ -178,6 +184,10 @@ async function run(viewport) {
     assert.ok(await bar.isVisible());
     await bar.locator('[data-bar-project]').selectOption(workspace.projects[0].id);
     await bar.getByText('Dave', { exact: true }).waitFor();
+    // Renaming the Ask row for the chosen agent must leave its icon in place.
+    const askRow = calendar.locator('[data-home-ask-suggestions]');
+    await askRow.locator('.dc-rail-label', { hasText: 'Ask Dave for suggestions' }).waitFor({ state: 'attached' });
+    assert.equal(await askRow.locator('.dc-rail-icon[aria-hidden="true"] svg').count(), 1);
     const bodyBounds = await page.locator('#desk-v1-body').boundingBox();
     const barBounds = await bar.boundingBox();
     assert.ok(bodyBounds.y + bodyBounds.height <= barBounds.y + 1);
