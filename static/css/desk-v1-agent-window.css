@@ -33,6 +33,8 @@
 }
 .desk-v1-agent-window:popover-open > .desk-v1-agent-window-content { animation: desk-agent-rise 200ms ease-out; }
 @keyframes desk-agent-rise { from { clip-path: inset(100% 0 0); } to { clip-path: inset(0); } }
+/* Back from behind another window (desk-v1-agent-window-stack.js): it was on screen all along. */
+.desk-v1-agent-window[data-desk-chat-stayed] > .desk-v1-agent-window-content { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .desk-v1-agent-window:popover-open > .desk-v1-agent-window-content { animation: none; }
 }

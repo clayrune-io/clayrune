@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-12] - Desk: the agent chat stays open when you click another window
+
+- On desktop, clicking a project chat (or any other dashboard window) no longer makes the Desk agent chat vanish. It stays where it was with its draft and scroll, the window you clicked is in front, and clicking the chat brings it forward. A button inside the thread brings the Desk forward too, since that is what it acts on.
+- Cause: the chat is a top-layer popover, which cannot sit behind anything, so it was hidden whenever the Desk lost focus. It now drops into the normal window layer while the Desk is unfocused (`static/js/desk-v1-agent-window-stack.js`).
+- Phone is unchanged; minimising or closing the Desk still closes the chat.
+
 ## [2026-12-11] - Desk: a "Pictures and video" switch in an account's Permissions
 
 - Permissions now has **Pictures and video** beside **Publish** on X accounts. Ticking it and saving asks for your passcode in the same save as Publish; an agent session cannot save it. Without it, an automatic post with media is still refused, and Approve now says "Turn on Pictures and video in <account>'s Permissions, or post this one by hand".

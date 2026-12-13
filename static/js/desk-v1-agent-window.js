@@ -3,6 +3,7 @@ import { appendTurn as appendFill } from './desk-v1-post-fill.js';
 import { renderAgentText } from './desk-v1-agent-window-markdown.js';
 import { mountSheet, SHEET_GAP } from './desk-v1-agent-window-sheet.js';
 import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.js';
+import { mountStack } from './desk-v1-agent-window-stack.js';
 
 (function () {
   const key = 'desk-window:agent-chat';
@@ -58,6 +59,7 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
     const content = win.firstElementChild;
     const sheet = mountSheet(win, () => layout());
     const history = content.querySelector('[role="region"]');
+    const stack = mountStack(win, desk, history);
     const el = (name) => content.querySelector(`[data-chat-${name}]`);
     const input = el('input');
     const grow = window.DeskV1AgentField.mount(input, (value) => callbacks.draft(value));
@@ -90,13 +92,11 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
         .findLast((element) => element.getClientRects().length) || desk;
     }
 
+    // Another dashboard window has focus: stay on screen, but let it be in front.
+    // A phone's windows are full-screen sheets, so there the chat goes with the Desk.
     function moveLayer(parent) {
-      if (win.parentElement === parent && win.matches(':popover-open')) return;
-      const focus = win.contains(document.activeElement) ? document.activeElement : null;
-      if (win.matches(':popover-open')) win.hidePopover();
-      parent.append(win);
-      win.showPopover();
-      focus?.focus({ preventScroll: true });
+      if (desk.classList.contains('focused')) stack.front(parent);
+      else stack.back();
     }
 
     function actionRects(active, edge) {
@@ -125,9 +125,10 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
       frame = 0;
       if (!opened || gesture) return;
       const active = activeWindow();
+      const gone = !desk.getClientRects().length || (innerWidth <= 960 && !desk.classList.contains('focused'));
       // A passcode or another native modal owns focus until it closes.
-      if (!desk.classList.contains('focused') || active.matches('dialog:modal:not(.desk-v1-popup-window)')) {
-        win.hidePopover();
+      if (gone || active.matches('dialog:modal:not(.desk-v1-popup-window)')) {
+        stack.hide();
         return;
       }
       const parent = active.matches('dialog:modal') ? active : document.body;
@@ -275,7 +276,7 @@ import { isDetached, frameFor, afterMove } from './desk-v1-agent-window-detach.j
     function close(restore = true) {
       if (!opened) return;
       opened = false;
-      win.hidePopover();
+      stack.hide();
       win.remove();
       body.style.removeProperty('--desk-agent-reserved');
       reservedFor = null;
