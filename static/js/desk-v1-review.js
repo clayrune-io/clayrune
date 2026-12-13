@@ -637,7 +637,8 @@
       if (!channel) reasons.push('The account this version is for is not in the workspace');
       else if (pub && !pub.ready) reasons.push(`${channel.label || channel.identity} cannot publish: ${pub.reason || 'not connected'}`);
       if (version && version.state === 'unknown_outcome') reasons.push('This may already be live: check the account, then mark it posted');
-      if (_timePassed(detail)) reasons.push('The scheduled time has passed: pick a new one in the calendar');
+      // By hand, a passed time does not block: approving creates the task, due now.
+      if (_timePassed(detail) && !_byHand(channel)) reasons.push('The scheduled time has passed: pick a new one in the calendar');
     }
     if (channel && channel.health === 'held') reasons.push(`Reconnect ${channel.label || channel.identity} before scheduling`);
     if (isVideo && !rendered) reasons.push('Render this version before it can be approved');
@@ -684,7 +685,7 @@
     const now = el.querySelector('[data-publish-now]');
     if (now) now.onclick = () => {
       // Asked again at the click: the account may have changed since the paint.
-      if (_publishNowOff(family, version, channel, detail, isVideo)) { _renderAll(); return; }
+      if (_publishNowOff(family, version, channel, detail, isVideo) !== '') { _renderAll(); return; }
       if (_live()) _approveLive(family, version, channel, detail, { now: true });
       else _dispose(family, version, 'verified_published', 'Published now');
     };
@@ -1048,7 +1049,9 @@
 
   async function _approveLive(family, version, channel, detail, opts) {
     if (_st.approving) return;
-    const now = !!(opts && opts.now);
+    // "Now" is sent explicitly. By hand with a passed time it means the task is due
+    // now: the server refuses the version's own past time.
+    const now = !!(opts && opts.now) || (_byHand(channel) && _timePassed(detail));
     const when = !now && _hasFutureSchedule(detail) ? _fmtWhen(detail.whenISO) : null;
     const name = (channel && (channel.label || channel.identity)) || 'the account';
     const proof = {

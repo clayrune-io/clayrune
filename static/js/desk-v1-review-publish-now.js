@@ -5,10 +5,12 @@
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
 
-  // '' = enabled. Otherwise the first reason it is off, shown as text under the
-  // row (a hover title never reaches a phone).
+  // null = no button at all: a by-hand account is never posted to, and the "you
+  // publish this one" notice already says so. '' = enabled. Otherwise the first
+  // reason it is off, shown as text under the row (a hover title never reaches a
+  // phone).
   function reason({ live, channel, versionState, byHand, claimBlocked, rendered }) {
-    if (byHand) return 'Manual destinations can’t publish now — approving creates the task instead';
+    if (byHand) return null;
     if (live) {
       if (!channel) return 'The account is not in the workspace';
       if (channel.publish && !channel.publish.ready) return `${channel.label || channel.identity} cannot publish: ${channel.publish.reason || 'not connected'}`;
@@ -22,6 +24,7 @@
 
   // `leads`: the scheduled time has passed, so this is the way forward.
   function buttonHTML(off, leads) {
+    if (off === null) return '';
     const cls = 'desk-v1-review-pubnow' + (leads && !off ? ' desk-v1-review-pubnow-leads' : '');
     return `<button type="button" class="${cls}" data-publish-now ${off ? 'disabled' : ''}>Publish now…</button>`;
   }

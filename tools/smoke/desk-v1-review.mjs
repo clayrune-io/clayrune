@@ -8,7 +8,7 @@
  * destinations never show "Approve and schedule"; primary label by
  * capability x schedule; disabled with a reason while a claim is blocked or
  * a revision is waiting; Publish now beside the primary, its off reason in
- * visible text).
+ * visible text, and no such button on a by-hand destination).
  *
  * Real headless boot (real index.html + real static/js|css, no network), same
  * hermetic shape as desk-v1-harness.mjs / desk-v1-kit.mjs.
@@ -171,17 +171,11 @@ async function runToneRenderChecks(browser, tone) {
     fail(`[${tone.name}] A8: disabled reason missing/wrong: ${JSON.stringify(reason)}`);
   }
 
-  // Publish now sits beside the primary. v-restore-blog's channel (ch-blog) is
-  // manual, which gates ahead of the blocked claim, and the reason is on screen.
-  const publishNow = await page.$eval('.desk-v1-review-actions-row [data-publish-now]', (b) => ({ disabled: b.disabled, visible: b.getClientRects().length > 0 })).catch(() => null);
-  const nowReason = (await page.textContent('[data-publish-now-reason]').catch(() => '') || '');
-  if (publishNow && publishNow.visible && publishNow.disabled && /Publish now: Manual destinations/i.test(nowReason)) {
-    ok(`[${tone.name}] Publish now beside the primary, off for a manual destination: "${nowReason.trim()}"`);
-  } else {
-    fail(`[${tone.name}] Publish now gating wrong: ${JSON.stringify({ publishNow, nowReason })}`);
-  }
-  if (!await page.$('[data-more-btn]')) ok(`[${tone.name}] no ⋯ menu left in the action row`);
-  else fail(`[${tone.name}] the ⋯ button is still there`);
+  // v-restore-blog's channel (ch-blog) is by hand: nothing to publish there, so
+  // no Publish now button and no line about it (the notice above explains).
+  const extra = await page.$$('[data-publish-now], [data-publish-now-reason], [data-more-btn]');
+  if (!extra.length) ok(`[${tone.name}] manual destination: no Publish now button or line, no ⋯ menu`);
+  else fail(`[${tone.name}] manual destination should have no publish-now button/line, found ${extra.length}`);
 
   reportUncaught(pageErrors, `[${tone.name}]`);
   await ctx.close();
@@ -395,6 +389,8 @@ async function runA8Matrix(browser) {
 // ── Phone (§11): actions in a bottom bar, >=44px hit targets. ───────────────
 async function runPhoneLayout(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} }, { width: 390, height: 844 });
+  // A direct destination, so the row holds both buttons.
+  await page.evaluate(() => { window.DeskV1Fixtures.channels.find((c) => c.id === 'ch-blog').capability = 'direct'; });
   await navToReview(page, 'v-restore-blog');
   await page.waitForSelector('.desk-v1-review', { timeout: 8000 });
 

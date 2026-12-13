@@ -392,6 +392,30 @@ async function approve(browser) {
   await ctx.close();
 }
 
+// ── 4a: by hand with a passed time: Approve stays on, no Publish now ────────
+async function byHandPassed(browser) {
+  const srv = makeServer();
+  Object.assign(srv.pieces[0].versions.find((v) => v.id === 'v-xman'), { publishAt: PAST, claims: [] });
+  const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv });
+  await openReview(page, 'v-xman');
+  srv.log.length = 0;
+  const seen = await page.evaluate(() => ({
+    off: document.querySelector('[data-act-primary]').disabled,
+    extra: document.querySelectorAll('[data-publish-now], [data-publish-now-reason], .desk-v1-review-reason').length,
+  }));
+  (!seen.off && seen.extra === 0)
+    ? ok('by hand, time passed: Approve is on; no Publish now button and no error line') : fail('by hand passed: ' + JSON.stringify(seen));
+  await primary(page).click();
+  await approvedToast(page);
+  const ap = calls(srv, 'POST', /v-xman\/approve$/);
+  const v = find(srv, 'p-1', 'v-xman').v;
+  (ap.length === 1 && ap[0].body.scheduled_at === null && v.state === 'approved' && v.manual)
+    ? ok('it POSTs {scheduled_at:null} and the publishing task is created, due now') : fail('by hand approve: ' + JSON.stringify(ap.map((r) => r.body)) + ' ' + v.state);
+  const errs = realErrors(pageErrors);
+  errs.length === 0 ? ok('no uncaught page errors') : errs.forEach((e) => fail('page error: ' + e));
+  await ctx.close();
+}
+
 // ── 4b: scheduled, and the unattended consequence ───────────────────────────
 async function scheduled(browser) {
   const srv = makeServer();
@@ -560,6 +584,7 @@ try {
   console.log('1-2. read + gates'); await readAndGates(browser);
   console.log('3. claims'); await claims(browser);
   console.log('4. approve'); await approve(browser);
+  console.log('4a. by hand, time passed'); await byHandPassed(browser);
   console.log('4b. scheduled + unattended'); await scheduled(browser);
   console.log('5. manual'); await manual(browser);
   console.log('7-9. skip, ask the agent, edit'); await skipAskEdit(browser);
