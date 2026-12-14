@@ -242,7 +242,15 @@ def commit(request_id: str, clean: dict) -> tuple[dict, bool]:
 def view(account_id: str) -> dict:
     _need(isinstance(account_id, str) and _ID.fullmatch(account_id), 'that account id is not valid')
     with _desk._store_lock:
-        return {'account_id': account_id, 'policy': read_policy(_account(_desk._read_store(), account_id))}
+        account = _account(_desk._read_store(), account_id)
+        result = {'account_id': account_id, 'policy': read_policy(account)}
+    if (account.get('platform') == 'x' and account.get('capability') == 'direct' and not account.get('preview')
+            and (account.get('credentials') or {}).get('oauth_vault')):
+        from mc import desk_account_refs, desk_oauth
+        from mc.desk_publish_media_x import REQUIRED_SCOPES
+        granted = desk_oauth.granted_scopes('x', desk_account_refs.oauth_arg(account))
+        result['x_media_granted'] = None if granted is None else not granted.isdisjoint(REQUIRED_SCOPES)
+    return result
 
 
 def _forget_all_for_tests() -> None:

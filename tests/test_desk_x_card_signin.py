@@ -27,6 +27,126 @@ def poll(client, out):
     return client.get('/api/desk/connect/flows/' + out['flow_id']).get_json()
 
 
+@pytest.mark.parametrize('username, scope, resumes', [
+    ('ronbuilds', 'tweet.write media', True),
+    ('another', 'tweet.write media', False),
+    ('ronbuilds', 'tweet.write', False),
+    ('ronbuilds', None, False),
+    ('ronbuilds', '', False),
+])
+def test_release_bound_reconnect_replaces_working_token_only_after_matching_grant(api, tmp_path, monkeypatch, username, scope, resumes):
+    from mc import desk_pieces as pieces, desk_publish as publish
+    from tests.test_desk_publish_media import png
+    from tests.test_desk_oauth_hold import X_TOKEN
+    client, p = api
+    aid, _, arg, name = dead_saved(client, p)
+    oauth._store_record('x', {'client_id': CLIENT_ID, 'access_token': 'old-test-token', 'expires_at': 2147483647,
+                              'scope': 'tweet.write', 'needs_signin': False}, arg)
+    before = entry(name)
+    monkeypatch.setattr(pieces, 'UPLOADS_ROOT', tmp_path)
+    monkeypatch.setattr(publish, 'RECEIPTS_PATH', tmp_path / 'receipts.json')
+    calls = []
+    def create(token, body, in_reply_to, *, media_ids):
+        calls.append((token, body, media_ids))
+        return {'data': {'id': '123'}}
+    monkeypatch.setattr(publish._media_x, 'upload_all', lambda token, files: ['42'])
+    monkeypatch.setattr(publish, '_post_tweet', create)
+    monkeypatch.setattr(publish, '_get_username', lambda token: 'ronbuilds')
+    monkeypatch.setattr(publish, '_get_tweet', lambda token, post: {'data': {'id': post}})
+    (tmp_path / 'picture.png').write_bytes(png())
+    pieces.create_piece(None, 'post', 'Example', project_id='mission_control', piece_id='p', body='Approved copy')
+    pieces.add_version('p', aid, version_id='v')
+    with desk._store_lock:
+        store = desk._read_store()
+        store['accounts'][aid].update(capability='direct')
+        store['pieces']['p']['assets'] = [{'id': 'a', 'kind': 'image', 'path': 'picture.png'}]
+        store['pieces']['p']['versions'][0]['state'] = 'needs_review'
+        desk._write_store(store)
+    browser = {'Origin': 'http://localhost'}
+    digest = pieces.get_piece('p')['versions'][0]['approvalDigest']
+    approved = client.post('/api/desk/pieces/p/versions/v/approve', headers=browser,
+                           json={'passcode': PASSCODE, 'digest': digest, 'scheduled_at': None})
+    assert approved.status_code == 200, approved.json
+    failed = approved.json['versions'][0]
+    assert failed['state'] == 'failed' and failed['failure']['code'] == 'reconnect' and not calls
+    release = {'piece_id': 'p', 'version_id': 'v', 'failed_at': failed['failure']['at'], 'digest': digest}
+    p.on('POST', X_TOKEN, (200, {'access_token': ACCESS_1, **({'scope': scope} if scope is not None else {}), 'expires_in': 7200}))
+    p.on('GET', card.ME_URL, (200, {'data': {'username': username}}))
+    url = '/api/desk/connect/x/start-held'
+    data = {'account_id': aid, 'passcode': PASSCODE, 'auto_save': True, 'release': release}
+    assert client.post(url, json=data).status_code == 403
+    out = client.post(url, json=data, headers=browser)
+    assert out.status_code == 201, out.json
+    assert _sign_in(out.json)[0] == 200
+    result = poll(client, out.json)
+    if resumes:
+        assert result['status'] == 'done' and calls == [(ACCESS_1, 'Approved copy', ['42'])]
+        posted = pieces.get_piece('p')['versions'][0]
+        assert posted['approved'] == failed['approved']
+        assert posted['state'] in ('submitted', 'verified_published')
+        assert posted['receipt']['post_id'] == '123' and posted['receipt']['permalink'].endswith('/status/123')
+        from tests.test_desk_oauth import _state_of
+        assert not oauth.complete({'state': _state_of(out.json['auth_url'])['state'], 'code': 'duplicate'})[0]
+        assert len(calls) == 1
+        assert 'media' in oauth.granted_scopes('x', arg)
+        assert entry(name)['scope'] == before['scope'] and entry(name)['allow_unattended'] is False
+    else:
+        assert result['status'] == 'held' and not result['save_allowed']
+        assert not calls and entry(name)['hint'] == before['hint']
+
+
+@pytest.mark.parametrize('returned,expected', [
+    ('tweet.write media', 'saved'), ('tweet.write media.write', 'saved'),
+    ('tweet.write', 'insufficient_scope'), (None, 'scope_missing'),
+])
+def test_permissions_reconnect_checks_returned_grant_and_audits_result(api, returned, expected):
+    from tests.test_desk_oauth_hold import X_TOKEN, _state_of
+    from mc.desk_connect import permission_policy
+    client, p = api
+    saved('first')
+    aid, _, arg, name = dead_saved(client, p)
+    assert arg == aid and name == 'oauth.x.' + aid
+    oauth._store_record('x', {'access_token': 'old-test-token', 'client_id': CLIENT_ID,
+                              'expires_at': 2147483647, 'scope': 'tweet.write'}, arg)
+    before = entry(name)
+    assert permission_policy.view(aid)['x_media_granted'] is False
+    url = '/api/desk/connect/x/start-held'
+    body = {'account_id': aid, 'auto_save': True, 'media_reconnect': True, 'passcode': PASSCODE}
+    browser = {'Origin': 'http://localhost'}
+    assert client.post(url, json=body).status_code == 403
+    assert client.post(url, json={**body, 'passcode': 'wrong'}, headers=browser).status_code == 403
+    out = client.post(url, json=body, headers=browser)
+    assert out.status_code == 201, out.json
+    assert 'media' in _state_of(out.json['auth_url'])['scope'].split()
+    p.on('POST', X_TOKEN, (200, {'access_token': ACCESS_1, **({'scope': returned} if returned else {})}))
+    p.on('GET', card.ME_URL, (200, {'data': {'username': 'ronbuilds'}}))
+    _sign_in(out.json)
+    result = poll(client, out.json)
+    audit = next(row for row in vault.audit_tail() if row['event'] == 'x_signin_result')
+    assert audit['name'] == name and audit['returned_scopes'] == sorted((returned or '').split())
+    assert ACCESS_1 not in json.dumps(audit)
+    if expected == 'saved':
+        assert result['status'] == 'done' and 'media access' in result['message']
+        assert oauth.granted_scopes('x', arg) == set(returned.split())
+        assert audit['result'] == 'saved' and permission_policy.view(aid)['x_media_granted'] is True
+    else:
+        assert result['status'] == 'held' and result['save_allowed'] is False
+        assert audit['reason'] == expected and entry(name) == before
+
+
+def test_x_denies_authorize_reports_error_without_exchanging_or_saving(api):
+    from tests.test_desk_oauth_hold import X_TOKEN, _hit, _state_of
+    client, p = api
+    aid, _ = saved()
+    out = begin(client, p, aid)
+    before = len(p.to(X_TOKEN))
+    status, page = _hit(out['redirect_uri'], state=_state_of(out['auth_url'])['state'], error='invalid_scope')
+    assert status == 400 and 'invalid_scope' in page and poll(client, out)['status'] == 'error'
+    assert len(p.to(X_TOKEN)) == before
+    audit = next(row for row in vault.audit_tail() if row['event'] == 'x_signin_failed')
+    assert audit['reason'] == 'invalid_scope'
+
+
 @pytest.mark.parametrize('second', [False, True])
 def test_match_saves_once_without_second_passcode_and_keeps_account(api, second):
     client, p = api

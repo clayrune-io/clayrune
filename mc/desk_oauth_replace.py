@@ -1,6 +1,7 @@
 """Save a held sign-in without losing a dead saved X entry on rollback.
 
-Only explicit dead-entry hints permit replacement. Keep the encrypted vault
+Dead-entry hints permit replacement. A verified X reconnect for a selected release or the
+saved account's media permission can also replace an insufficient working token. Keep the encrypted vault
 record in the Save's undo closure, following secret_field_refs' rollback pattern.
 The snapshot needs no decryption and no token is revoked: X grants may be shared
 (MC-1117). The existing vault setter still handles token writes and redaction.
@@ -27,7 +28,8 @@ def _unusable(service: str, entry: dict) -> bool:
     return bool(exp and exp < time.time() and hint.get('refresh') != 'yes')
 
 
-def store_with_undo(service: str, rec: dict, account_id: str | None, undo: UndoStack) -> None:
+def store_with_undo(service: str, rec: dict, account_id: str | None, undo: UndoStack, *,
+                    reconnect: bool = False) -> None:
     """Called inside the account refresh lock; check and write under the vault lock.
 
     Undo restores the exact encrypted record, including metadata and policy. If
@@ -39,7 +41,7 @@ def store_with_undo(service: str, rec: dict, account_id: str | None, undo: UndoS
     name = oauth.vault_name(service, account_id)
     with vault._lock:
         previous = deepcopy(vault._load_store()['secrets'].get(name))
-        if previous is not None and not _unusable(service, previous):
+        if previous is not None and not (service == 'x' and reconnect) and not _unusable(service, previous):
             raise oauth.OAuthError('already_signed_in',
                                    f"{oauth.SERVICES[service]['label']} is already signed in under that name. "
                                    f"Delete the saved sign-in '{name}' in Secrets, then sign in again.", 409)

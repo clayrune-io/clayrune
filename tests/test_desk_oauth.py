@@ -103,6 +103,7 @@ def provider(monkeypatch):
 @pytest.fixture
 def vault(monkeypatch):
     """A fake vault: name -> record. `set_secret` is the real signature's subset."""
+    monkeypatch.setattr(secrets_store, 'audit_event', lambda *args, **kw: None)
     state: dict = {'entries': {}, 'writes': [], 'unreadable': set()}
 
     def list_secrets(project_id=None, **kw):

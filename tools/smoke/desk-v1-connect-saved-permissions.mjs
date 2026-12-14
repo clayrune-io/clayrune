@@ -131,8 +131,13 @@ async function newPage(browser, srv, width = 1400, height = 950) {
     if (path === '/api/desk/connect/purposes') return J({ service: 'x', accounts: [] });
     if (path === '/api/desk/connect/status') return J({ higgsfield: { state: 'not_connected' }, x: { state: 'connected', app: { client_id: true }, scopes: ['tweet.read'] }, gemini: { saved: false }, openai: { saved: false } });
     if (/^\/api\/desk\/engagement\/coverage\//.test(path)) return J({ coverage: [] });
+    if (path === '/api/desk/connect/x/start-held') return J({ flow_id: 'media-flow', claim: 'fake-claim', profile: 'desk-x-test', auth_url: 'https://x.example.test/authorize' }, 201);
+    if (path === '/api/desk/connect/flows/media-flow') {
+      return srv.mediaGranted ? J({ status: 'done', message: 'X confirmed posting and media access. The sign-in is saved.' })
+        : J({ status: 'pending' });
+    }
     const pv = path.match(/^\/api\/desk\/connect\/permissions\/([^/]+)$/);
-    if (pv && method === 'GET') return J({ account_id: pv[1], policy: srv.policies[pv[1]] || { state: 'legacy', read: null, post: null, scopes: [], fingerprint: null } });
+    if (pv && method === 'GET') return J({ account_id: pv[1], x_media_granted: Boolean(srv.mediaGranted), policy: srv.policies[pv[1]] || { state: 'legacy', read: null, post: null, scopes: [], fingerprint: null } });
     if (path === '/api/desk/connect/permissions/commit' && method === 'POST') {
       if (!body || body.passcode !== PASSCODE) return J({ error: 'bad_passcode' }, 403);
       const d = body.draft;
@@ -176,6 +181,33 @@ const cancel = async (page) => { await waitPrompt(page); await page.click('.moda
 
 async function run(browser, width, height) {
   console.log(`\n== ${width}px ==`);
+
+  {
+    const srv = makeServer();
+    const { ctx, page } = await newPage(browser, srv, width, height);
+    await toPermissions(page, 'acct-oauth', '[data-cs-reopen]');
+    await page.evaluate(() => {
+      window.__deskGuidePollMs = 20;
+      window.openBrowserPane = async (url, project, session, profile) => {
+        const retry = Boolean(window.testXPane);
+        window.testXPane = { url, profile };
+        return retry;
+      };
+    });
+    check((await text(page, '[data-x-media-reconnect]')).includes('lacks upload access'), 'Permissions shows the saved account lacks X upload access');
+    await page.click('[data-x-media-reconnect] [data-as-signin="api"]');
+    await answer(page, PASSCODE);
+    await page.locator('[data-x-media-reconnect] [role="alert"]').filter({ hasText: 'pane could not open' }).waitFor();
+    await page.click('[data-x-media-reconnect] [data-cfh-open]');
+    srv.mediaGranted = true;
+    await page.getByText('X confirmed posting and media access. The sign-in is saved.', {exact: true}).waitFor();
+    await page.getByText('The saved X sign-in includes upload access.', {exact: false}).waitFor();
+    const [start] = writes(srv);
+    check(writes(srv).length === 1 && start.path.endsWith('/x/start-held') && start.body.media_reconnect === true
+      && start.body.account_id === 'acct-oauth' && !start.body.release, 'Permissions opens the account-specific OAuth flow without a release');
+    check((await page.evaluate(() => window.testXPane))?.profile === 'desk-x-test', 'X opens on the returned account profile');
+    await ctx.close();
+  }
 
   // ── 1-4: RanLevi15's shape, the app sign-in plus the saved browser sign-in ───────────────
   {

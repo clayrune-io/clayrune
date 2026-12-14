@@ -20,7 +20,6 @@
 
   // ── data resolution ────────────────────────────────────────────────────
   function _fx() { return window.DeskV1Store.state(); }
-  function _ppFailed(v) { return !!window.DeskV1PostPermission?.failed(v); }
   function _ppLink(v) { return window.DeskV1PostPermission ? window.DeskV1PostPermission.linkHTML(v) : ''; }
   function _ceLink(v, campaignId) { return window.DeskV1CampaignEnded ? window.DeskV1CampaignEnded.linkHTML(v, campaignId) : ''; }
   function _channel(id) { return (_fx().channels || []).find((c) => c.id === id); }
@@ -218,6 +217,10 @@
       publishProblem: params.publishProblem,
       approving: false,
     };
+    const selected = _live() && _findFamilyVersion(versionId);
+    if (selected && window.DeskV1PublishRepair.reconnectRelease(selected.family, selected.version, _channel(selected.version.channelId))) {
+      _st.result = { versionId };
+    }
     // Seed claim runtime state from the fixture baseline, once per mount.
     _reseedClaims();
     _renderAll();
@@ -297,12 +300,16 @@
     const isVideo = family.kind === 'video';
 
     _st.paintedMediaKey = version.mediaKey;   // the files this paint draws
+    const problem = _st.publishProblem?.versionId === version.id ? _st.publishProblem : null;
     el.innerHTML = `
       <div class="desk-v1-review">
         <div class="desk-v1-review-savestatus" id="desk-v1-review-savestatus"></div>
         <div id="desk-v1-review-conflict"></div>
         <div class="desk-v1-review-layout">
           <div class="desk-v1-review-main" id="desk-v1-review-main">
+            ${problem ? `<section class="desk-v1-review-notice desk-v1-review-notice-held">
+              <div role="alert" tabindex="-1"><strong>${problem.refused ? 'Publish failed' : 'Publication unconfirmed'}</strong><p data-publish-error>${esc(problem.message)}</p></div>
+              ${window.DeskV1PublishNow.fixHTML(problem.code, channel)}<div data-publish-step></div></section>` : ''}
             ${isVideo ? _videoBodyHTML(family, version, detail) : _articleBodyHTML(family, version, detail)}
             ${_live() ? window.DeskV1LiteralBody.html(_literalText(family, version)) : ''}
             ${window.DeskV1ApprovalMedia.html(family, version)}
@@ -314,6 +321,7 @@
       </div>`;
     _renderCrumbTools(idx, list.length, isVideo);
     _wireAll(el, family, version, channel, detail, isVideo);
+    if (problem) el.querySelector('[role="alert"][tabindex="-1"]')?.focus();
   }
 
   // Frame 12b's one row (back link · doc label/count · controls): rendered
@@ -601,8 +609,7 @@
         </div>
         ${info.reason ? `<div class="desk-v1-review-reason">${esc(info.reason)}</div>` : ''}
         ${publishNow ? publishNow.reasonHTML(nowOff, info.reason) : ''}
-        ${problem ? `<div role="alert" data-publish-error>${esc(problem.message)}</div>` : ''}
-        ${publishNow?.fixHTML(fix, channel) || ''}<div data-publish-step></div>
+        ${problem ? '' : (publishNow?.fixHTML(fix, channel) || '') + '<div data-publish-step></div>'}
         <div class="desk-v1-review-secondary">
           <button type="button" data-act-request>Request changes</button>
           <button type="button" data-act-skip>Skip</button>
@@ -712,7 +719,14 @@
     const arch = el.querySelector('[data-act-archive]');
     if (arch) arch.onclick = () => _dispose(family, version, 'archived', 'Archived');
     const posted = el.querySelector('[data-act-posted]');
-    if (posted) posted.onclick = () => _markPosted(family, version, null);
+    if (posted) posted.onclick = () => {
+      if (channel?.platform === 'x') {
+        _st.result = { versionId: version.id };
+        window.deskV1PatchParams({ resultVersionId: version.id });
+        _renderAll();
+        el.querySelector('[data-outcome-url]')?.focus();
+      } else _markPosted(family, version, null);
+    };
     const now = el.querySelector('[data-publish-now]');
     if (now) now.onclick = () => {
       // Asked again at the click: the account may have changed since the paint.
@@ -1114,8 +1128,7 @@
       const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null, ...(opts?.byHand || channel?.capability === 'none' ? { by_hand: true } : {}) } : shown, proof);
       _adoptPiece(piece);
       moved = !opts?.now && !!window.DeskV1ReviewAdvance && window.DeskV1ReviewAdvance.moveOn(queue, version.id);
-      const saved = piece.versions.find((v) => v.id === version.id);
-      if (!moved && _st?.versionId === version.id && !(opts?.now && ['failed', 'held'].includes(saved?.state))) {
+      if (!moved && _st?.versionId === version.id) {
         _st.result = { versionId: version.id };
         window.deskV1PatchParams({ versionId: version.id, resultVersionId: version.id });
       }
@@ -1127,6 +1140,7 @@
           const piece = rows.find(p => p.id === family.id);
           const saved = piece?.versions.find(v => v.id === version.id);
           if (saved && _st?.versionId === version.id && (window.DeskV1PublishingTasks.pending(saved)
+              || (saved.state === 'failed' && saved.approved?.publish_now)
               || ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome'].includes(saved.state))) {
             _adoptPiece(piece);
             _st.result = { versionId: version.id };
@@ -1137,7 +1151,7 @@
         } catch (readError) { console.warn('[desk] Could not recover publish status', readError); }
       }
       if (opts?.now && _st?.versionId === version.id) {
-        _st.publishProblem = { versionId: version.id, code: e.code || 'retry', message: e.message || String(e) };
+        _st.publishProblem = { versionId: version.id, code: e.code || 'retry', refused: !!e.code, message: e.message || String(e) };
         window.deskV1PatchParams({ publishProblem: _st.publishProblem });
       } else if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
       // Show what the server holds now, so the next click approves what is seen.
@@ -1203,6 +1217,7 @@
     const link = /^https?:\/\//i.test(version.receipt?.permalink || '')
       ? ` <a href="${esc(version.receipt.permalink)}" target="_blank" rel="noopener noreferrer">${esc(version.receipt.permalink)}</a>` : '';
     const reason = esc((version.failure && version.failure.reason) || '');
+    const reconnect = window.DeskV1PublishRepair.reconnectRelease(family, version, channel);
     let head; let body = ''; let tone = '';
     const copyText = version.manual?.copy_text ?? (version.body || family.body || '');
     if (window.DeskV1PublishingTasks.pending(version)) {
@@ -1229,10 +1244,16 @@
           break;
         }
         case 'approved':
-          head = 'Approved.'; body = 'The publisher picks it up within a minute.';
+          head = 'Approved.'; body = version.approved?.publish_now ? 'Resuming the approved post.' : 'The publisher picks it up within a minute.';
           break;
         case 'held': head = '⚠ Held.'; body = `${reason}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}`; tone = ' desk-v1-review-notice-held'; break;
-        case 'failed': head = '✗ Failed.'; body = `${reason}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}`; tone = ' desk-v1-review-notice-held'; break;
+        case 'failed':
+          head = `Publish failed. Nothing was posted to ${where}.`;
+          body = `<strong>${esc(family.title)}</strong><p>${reason}</p>`;
+          if (reconnect) body += '<p>Reconnect this account to continue the approved post.</p>';
+          else body += _ppLink(version);
+          tone = ' desk-v1-review-notice-held';
+          break;
         case 'unknown_outcome':
           head = '? Unknown outcome.';
           body = `${reason}. The post may already be live: check ${where} before doing anything else. ${window.DeskV1PublishingTasks.checkAccount(channel)}<div><input type="url" data-outcome-url placeholder="Post link (optional)"><button type="button" class="desk-v1-review-primary" data-result-posted>It is live: mark as posted</button></div>`;
@@ -1247,11 +1268,13 @@
     }
     el.innerHTML = `
       <div class="desk-v1-review-empty" data-review-result data-state="${esc(version.state)}">
-        <div class="desk-v1-review-empty-title">${head}</div>
-        <div class="desk-v1-review-empty-body${tone}">${body}${window.DeskV1PublishNow?.fixHTML(version.failure?.code) || ''}</div>
+        <div class="desk-v1-review-empty-title" ${version.state === 'failed' ? 'role="alert" tabindex="-1"' : ''}>${head}</div>
+        <div class="desk-v1-review-empty-body${tone}">${body}${window.DeskV1PublishNow?.fixHTML(version.failure?.code || (version.state === 'failed' ? 'retry' : null), channel) || ''}<div data-publish-step></div></div>
         <button type="button" class="desk-v1-stub-link" data-result-continue>Continue ›</button>
       </div>`;
-    window.DeskV1PublishNow?.bindFix(el, family, version);
+    const alert = el.querySelector('[role="alert"][tabindex="-1"]');
+    if (alert) alert.focus();
+    window.DeskV1PublishNow?.bindFix(el, family, version, reconnect ? {} : null);
     window.DeskV1PostPermission?.bindLink(el);
     window.DeskV1CampaignEnded?.bind(el);
     const cont = el.querySelector('[data-result-continue]');
@@ -1263,13 +1286,19 @@
       try { await navigator.clipboard.writeText(copyText); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select the text above and copy it'; }
     };
     if (window.DeskV1AssistedPost) window.DeskV1AssistedPost.mount(el.querySelector('[data-review-task]'), family, version, channel);
-    if (['sending', 'submitted'].includes(version.state)) {
+    if (reconnect || (version.state === 'approved' && version.approved?.publish_now) || ['sending', 'submitted'].includes(version.state)) {
       window.DeskV1PublishNow.watchReceipt(el.querySelector('[data-review-result]'), family, version, piece => {
         _adoptPiece(piece);
         _renderAll();
       });
     }
     const done = el.querySelector('[data-task-posted]');
+    if (version.state === 'unknown_outcome' && channel?.platform === 'x') {
+      for (const input of el.querySelectorAll('[data-outcome-url], [data-task-url]')) {
+        input.placeholder = 'Live X post link (required)';
+        input.required = true;
+      }
+    }
     if (done) done.onclick = () => {
       const u = (el.querySelector('[data-task-url]') || {}).value || '';
       _markPosted(family, version, u.trim() || null);

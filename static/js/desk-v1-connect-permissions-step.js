@@ -42,6 +42,7 @@
 //     setTarget({ kind, account: { id } | { new: { identity, ... } }, identity? })   // after api.select({ account })
 // The screen matches an account type only once it has that target; MCP and reference-only match always.
 import { readUnavailable } from './desk-v1-connect-read-support.js';
+import { bindXReconnect, xReconnectHTML } from './desk-v1-connect-x-media-signin.js';
 import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POST } from './desk-v1-connect-permissions-media.js';
 (function () {
   const W = window.DeskV1ConnectWizard;
@@ -252,7 +253,7 @@ import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POS
     const n = ++_seq, ctx = api.ctx, id = (_target.account && _target.account.id) || '';
     const B = window.DeskV1ConnectBrowserPermission, v = _variant(api.sel, api.info), login = _loginName();
     Promise.all([
-      id ? ctx.api('GET', `/api/desk/connect/permissions/${encodeURIComponent(id)}`).then((r) => r.policy, () => 'failed') : null,
+      id ? ctx.api('GET', `/api/desk/connect/permissions/${encodeURIComponent(id)}`).catch(() => 'failed') : null,
       id ? ctx.api('POST', '/api/desk/connect/purposes', { service: _service(api.info) }).then((r) => (r.accounts || []).find((a) => a.id === id) || null, () => null) : null,
       B && _readsByBrowser(v) && _profile() && _site(api.info) ? B.load(_profile(), _site(api.info), { channels: ctx.channels ? ctx.channels() : [], selfId: id }).catch(() => 'failed') : null,
       login ? ctx.api('GET', '/api/secrets').then((r) => (r.secrets || []).find((s) => s.name === login) || null, () => null) : undefined,
@@ -260,7 +261,7 @@ import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POS
       if (n !== _seq) return;                                   // discarded or reloaded meanwhile
       M.loading = false; M.loaded = key;
       M.failed = policy === 'failed' || bperm === 'failed';
-      M.policy = policy === 'failed' ? null : policy; M.bound = bound; M.bperm = bperm === 'failed' ? null : bperm; M.vault = vault;
+      M.xMediaGranted = policy?.x_media_granted; M.policy = policy?.policy || null; M.bound = bound; M.bperm = bperm === 'failed' ? null : bperm; M.vault = vault;
       api.repaint();
     });
   }
@@ -343,7 +344,7 @@ import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POS
     if (M.failed) return failedHTML();
     const v = _variant(api.sel, api.info), offers = _offers(v, _target.kind, api.info);
     const rows = _readRowHTML(_readCan(v, api.info, offers), offers) + _postRowHTML(offers.post) + _mediaRowHTML(offers);
-    return `${sections.map(s => s.html(sectionContext(api))).join('')}${_stateHTML()}<div class="desk-v1-cfw-options" data-cfp-rows aria-label="Permissions">${rows}</div>${_vaultHTML()}<div data-cfp-notes aria-live="polite">${_notesHTML(api.sel, api.info)}</div>`;
+    return `${sections.map(s => s.html(sectionContext(api))).join('')}${_stateHTML()}<div class="desk-v1-cfw-options" data-cfp-rows aria-label="Permissions">${rows}</div>${api.sel.type === 'account' ? xReconnectHTML(v, _target.account, M.xMediaGranted) : ''}${_vaultHTML()}<div data-cfp-notes aria-live="polite">${_notesHTML(api.sel, api.info)}</div>`;
   }
   function failedHTML() {
     return '<div class="desk-v1-cfw-msg" data-cfp-failed role="alert">What is saved could not be read. <button type="button" class="desk-v1-cf-link" data-cfp-retry>Try again</button>.</div>';
@@ -426,6 +427,9 @@ import { mediaOffer, dropOrphanMedia, MEDIA_LABEL, MEDIA_DETAIL, MEDIA_NEEDS_POS
     bind: (root, api) => {
       M.info = api.info; M.sel = api.sel; _ctx = api.ctx;
       _load(api);
+      bindXReconnect(root, _target?.account, api.repaint, () => {
+        M.loaded = ''; _load(api, true);
+      });
       sections.forEach(s => s.bind(root, sectionContext(api)));
       const primary = root.querySelector('[data-cfw-primary]');
       const sync = () => {

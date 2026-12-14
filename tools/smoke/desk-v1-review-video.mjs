@@ -63,17 +63,17 @@ function makeServer() {
     id, platform, identity: '@' + id, label: id.toUpperCase(), capability, voice: '', connected: true,
     publish: { ready: true, reason: null, secret: null, unattended_ok: null },
   });
-  const accounts = [acct('ch-li-hand', 'linkedin', 'manual')];
+  const accounts = [acct('ch-li-hand', 'linkedin', 'manual'), acct('ch-x-api', 'x', 'direct')];
   const ver = (id, extra = {}) => ({ id, channelId: 'ch-li-hand', state: 'needs_review', revision: 0, body: '', claimsState: {}, approved: null, failure: null, claims: [], format: '16:9', ...extra });
   const film = { id: 'a1', kind: 'video', title: 'promo-hand-it-over.mp4', path: 'x', src: null, play: FILM_URL };
   const pieces = [
     // A: uploaded film, render null (what the live server sends)
     { id: 'p-film', campaignId: 'camp-1', kind: 'video', title: 'In their own words', body: 'Piece-level copy.', assets: [film], render: null, versions: [ver('v-film', { body: LI_TEXT })] },
     // B: nothing attached, nothing rendered
-    { id: 'p-bare', campaignId: 'camp-1', kind: 'video', title: 'Bare video', body: 'No film here.', assets: [], render: null, versions: [ver('v-bare', { body: 'Bare text.' })] },
+    { id: 'p-bare', campaignId: 'camp-1', kind: 'video', title: 'Bare video', body: 'No film here.', assets: [], render: null, versions: [ver('v-bare', { channelId: 'ch-x-api', body: 'Bare text.' })] },
     // C: a Studio render, ready at this revision / stale
-    { id: 'p-render', campaignId: 'camp-1', kind: 'video', title: 'Rendered video', body: 'Rendered.', assets: [], render: { jobId: 'job-1', status: 'ready', revision: 2 }, versions: [ver('v-render', { revision: 2, body: 'Rendered text.' })] },
-    { id: 'p-stale', campaignId: 'camp-1', kind: 'video', title: 'Stale video', body: 'Stale.', assets: [], render: { jobId: 'job-2', status: 'ready', revision: 1 }, versions: [ver('v-stale', { revision: 2, body: 'Stale text.' })] },
+    { id: 'p-render', campaignId: 'camp-1', kind: 'video', title: 'Rendered video', body: 'Rendered.', assets: [], render: { jobId: 'job-1', status: 'ready', revision: 2 }, versions: [ver('v-render', { channelId: 'ch-x-api', revision: 2, body: 'Rendered text.' })] },
+    { id: 'p-stale', campaignId: 'camp-1', kind: 'video', title: 'Stale video', body: 'Stale.', assets: [], render: { jobId: 'job-2', status: 'ready', revision: 1 }, versions: [ver('v-stale', { channelId: 'ch-x-api', revision: 2, body: 'Stale text.' })] },
   ];
   const ws = workspaceFromFixtures(fx);
   const camp = JSON.parse(JSON.stringify(ws.campaigns.find((c) => c.id === 'camp-1')));

@@ -12,6 +12,14 @@ Publish now releases the displayed version for the selected account after dashbo
 
 A blog has no Desk API publisher. A custom service connection is not a publishing account. A preview or missing account requires selecting an available destination.
 
+If X refuses the send, the selected post shows **Publish failed**, the account and the reason. **Reconnect account** opens sign-in for that release. After X confirms the same handle and grants the missing permission, the Desk retries the original approved text and attachments. A different identity, modified post, campaign pause or spending cap stops the retry. A failed release can be reopened in **Calendar → Publishing tasks**.
+
+In **Connections > Edit > Permissions**, the X sign-in section shows the upload permission recorded for that account. **Sign in** opens X authorization for a fresh posting and media grant. This account-only action does not send a post. To resume a failed release immediately, use **Reconnect account** on that post.
+
+X advertises `media` for uploads. The callback checks the returned token scope and account identity before replacing the saved sign-in. A missing scope, a different account or a refused callback leaves the prior sign-in in place. The vault audit records the start, result and recognized returned scopes. [X authorization-server metadata](https://api.x.com/.well-known/oauth-authorization-server)
+
+Reconnecting alone never confirms a post. The Desk shows the X receipt while verification is pending. If the create response was lost and X may have posted it, check the account and paste the live X post link to record human confirmation.
+
 The post displays the next action for a locked vault, rejected sign-in, platform refusal, invalid text or media, paused campaign, or explicit campaign spending cap. A campaign change requires a separate decision because it affects other posts. The current version continues after the repair and the required human proof. For external billing the person signals when the change is complete.
 
 Manual approvals remain accessible under **Calendar → Publishing tasks**, including older scheduled versions with no saved task. The list also holds accepted sends awaiting confirmation and sends with an unknown outcome. An uncertain send must be checked on the platform before any further posting. Confirmation never sends the post again. A platform receipt or a person-supplied permalink is retained. A by-hand confirmation without a URL identifies the human confirmation and has no inferred link.

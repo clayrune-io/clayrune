@@ -95,13 +95,13 @@ def refusals(piece: dict, acc: dict, *, store: dict | None = None, publish_now: 
     if not publish_now and (denied := _consent.refusal(acc.get('id'), platform, str(label), store=store)):
         problems.append(denied)
     problems += _x_problems(facts) if platform == 'x' else _linkedin_problems(facts)
-    if platform == 'x' and not problems:
+    # Immediate releases retain their human stamp. The publisher checks the
+    # effective grant after token refresh, before it can upload or create.
+    if platform == 'x' and not problems and not publish_now:
         from mc import desk_account_refs as _refs
         from mc import desk_publish_media_x as _x
-        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label), allow_unknown=publish_now)
+        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label))
         if scope:
-            if publish_now:
-                raise _pieces.PieceError(scope, 409, code='reconnect')
             problems.append(scope)
     return problems
 

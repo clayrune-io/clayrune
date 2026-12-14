@@ -477,12 +477,12 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         params = {k: v[0] for k, v in urllib.parse.parse_qs(parts.query).items()}
-        ok, msg, held = _complete(params)
-        tail = ('Go back to Clayrune and press Save. Nothing is saved until you do.' if ok and held
+        ok, msg, outcome = _complete(params)
+        tail = ('Go back to Clayrune and press Save. Nothing is saved until you do.' if outcome == 'held'
                 else 'You can close this tab and go back to Clayrune.' if ok
                 else 'Go back to Clayrune and try again.')
-        body = _PAGE.format(head='You are signed in' if ok else 'Sign in did not finish',
-                            msg=html.escape(msg), tail=tail).encode()
+        heading = {'error': 'Sign in did not finish', 'discard': 'Sign-in was not saved'}.get(outcome, 'You are signed in')
+        body = _PAGE.format(head=heading, msg=html.escape(msg), tail=tail).encode()
         self.send_response(200 if ok else 400)
         self.send_header('Content-Type', 'text/html; charset=utf-8')
         self.send_header('Content-Length', str(len(body)))
@@ -526,6 +526,8 @@ def _expire(state: str) -> None:
         srv = flow.pop('listener', None)
     _close_listener(srv)
     _forget_profile(flow)
+    if flow['service'] == 'x':
+        secrets_store.audit_event('x_signin_failed', name=vault_name('x', flow.get('account_id')), reason='callback_timeout')
 
 
 def _forget_profile(flow: dict) -> None:
@@ -638,6 +640,8 @@ def _start_flow(service: str, d: dict, srv: _CallbackServer, disc: dict | None,
     if hold is not None:
         flow['hold'] = {'claim': pysecrets.token_urlsafe(24), 'account_id': hold.get('account_id'),
                         'auto_save_account_id': hold.get('auto_save_account_id'),
+                        'release': hold.get('release'),
+                        'media_reconnect': hold.get('media_reconnect') is True,
                         'app': {k: hold[k] for k in ('client_id', 'client_secret') if hold.get(k)}}
         flow['profile'] = profile_name(service, account_id)
         flow['profile_created'] = bool(profile_created)
@@ -706,6 +710,8 @@ def _start_flow(service: str, d: dict, srv: _CallbackServer, disc: dict | None,
                     _flows.pop(state, None)
                 _retire([flow])
                 raise
+    if service == 'x':
+        secrets_store.audit_event('x_signin_started', name=vault_name(service, account_id), requested=d['scopes'])
     return out
 
 
@@ -746,10 +752,12 @@ def cancel_flow(flow_id: str, claim: str) -> dict[str, Any]:
                 break
         if f is None:
             return {'ok': False}
-        if f.get('saving'):
+        if f.get('saving') or f['status'] == 'resuming':
             return {'ok': False, 'busy': True}
         _flows.pop(next(k for k, v in _flows.items() if v is f))
     _retire([f])
+    if f['service'] == 'x':
+        secrets_store.audit_event('x_signin_cancelled', name=vault_name('x', f.get('account_id')))
     _log(f"[desk_oauth] held sign-in for {f['service']} cancelled", flush=True)
     return {'ok': True}
 
@@ -777,7 +785,8 @@ def commit_held(service: str, flow_id: str, claim: str, account_id: str | None, 
                 *, client_id: str | None = None) -> dict[str, Any]:
     """The Save claims a held sign-in: write it to the vault under the account's own entry and
     push an undo that restores the previous entry (or removes a new one). A dead saved X
-    sign-in may be replaced; a live saved sign-in is refused. `account_id` is the ARGUMENT of this module
+    sign-in may be replaced. A working token can be replaced by the matching
+    account's release-bound reconnect. `account_id` is the ARGUMENT of this module
     (None = the legacy singleton). `client_id` is the app the Save stores or uses
     (`save_client_id`): the held sign-in was minted for one app and is refused for another.
     The hold is TAKEN in one step (`desk_oauth_hold.take`), so an expiry cannot revoke it
@@ -800,7 +809,12 @@ def commit_held(service: str, flow_id: str, claim: str, account_id: str | None, 
             raise OAuthError('app_mismatch', _hold.APP_MISMATCH, 409)
         try:
             with _refresh_lock(name):
-                _replace.store_with_undo(service, e['rec'], account_id, undo)
+                if (f and (f.get('hold', {}).get('release') or f.get('hold', {}).get('media_reconnect'))
+                        and f.get('card_signin', {}).get('matched')
+                        and account_id == f.get('account_id')):
+                    _replace.store_with_undo(service, e['rec'], account_id, undo, reconnect=True)
+                else:
+                    _replace.store_with_undo(service, e['rec'], account_id, undo)
         except secrets_store.SecretsError as ex:
             raise OAuthError('vault_refused', f'the sign-in could not be saved: {_safe(ex)}', 400) from ex
     except BaseException:
@@ -826,7 +840,7 @@ def consume_held(flow_id: str, *, keep_result: bool = False) -> None:
             if f['flow_id'] == flow_id:
                 f.pop('profile_created', None)
                 if keep_result:
-                    f['status'] = 'done'
+                    f['status'] = 'resuming' if (f.get('hold') or {}).get('release') else 'done'
                 else:
                     _flows.pop(k, None)
 
@@ -909,12 +923,12 @@ def _token_response(service: str, st: int, body: Any, what: str) -> dict[str, An
 def complete(params: dict[str, str]) -> tuple[bool, str]:
     """The callback. `params` is the redirect's query. Returns `(ok, message)`
     for the page the user sees; the flow's own status is updated for the poll."""
-    ok, msg, _held = _complete(params)
+    ok, msg, _ = _complete(params)
     return ok, msg
 
 
-def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
-    """`complete` plus whether the sign-in was HELD for the Save (not stored yet)."""
+def _complete(params: dict[str, str]) -> tuple[bool, str, str]:
+    """Return the callback page outcome, including a held sign-in that can only be discarded."""
     state = params.get('state') or ''
     with _lock:
         flow = None
@@ -923,14 +937,14 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
                 flow = f
                 break
         if flow is None or time.time() - flow['created'] > FLOW_TTL_S or flow['status'] != 'pending':
-            return False, 'This sign-in link is not valid any more. Go back to Clayrune and start again.', False
+            return False, 'This sign-in link is not valid any more. Go back to Clayrune and start again.', 'error'
         flow['status'] = 'working'
     service = flow['service']
     account_id = flow.get('account_id')
     label = SERVICES[service]['label']
     vault = vault_name(service, account_id)
 
-    def fail(msg: str) -> tuple[bool, str, bool]:
+    def fail(msg: str, reason: str) -> tuple[bool, str, str]:
         with _lock:
             flow['status'], flow['message'] = 'error', msg
             flow.pop('verifier', None)
@@ -938,16 +952,19 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
             srv = flow.pop('listener', None)
         _close_listener(srv)
         _forget_profile(flow)
-        _log(f'[desk_oauth] sign-in for {service} failed', flush=True)
-        return False, msg, False
+        if service == 'x':
+            secrets_store.audit_event('x_signin_failed', name=vault, reason=reason)
+        _log(f'[desk_oauth] sign-in for {service} failed ({reason})', flush=True)
+        return False, msg, 'error'
 
     if params.get('error'):
-        return fail(f'{label} did not finish signing you in ({_safe(params.get("error"), 80)}).')
+        reason = params['error'] if params['error'] in ('access_denied', 'invalid_scope', 'invalid_request') else 'authorize_refused'
+        return fail(f'{label} did not finish signing you in ({reason}).', reason)
     if flow.get('issuer') and params.get('iss') and params['iss'] != flow['issuer']:
-        return fail(f'{label} answered from an address this app does not expect, so nothing was saved.')
+        return fail(f'{label} answered from an address this app does not expect, so nothing was saved.', 'unexpected_issuer')
     code = params.get('code')
     if not code:
-        return fail(f'{label} sent no sign-in code. Start again.')
+        return fail(f'{label} sent no sign-in code. Start again.', 'missing_code')
     form = {'grant_type': 'authorization_code', 'code': code, 'redirect_uri': flow['redirect'],
             'client_id': flow['client_id'], 'code_verifier': flow['verifier']}
     if flow.get('resource'):
@@ -964,7 +981,7 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
         rec = {'v': 1, 'access_token': tok['access_token'], 'refresh_token': tok.get('refresh_token') or '',
                'expires_at': int(time.time()) + life, 'client_id': flow['client_id'],
                'token_endpoint': flow['token_endpoint'], 'revocation_endpoint': flow.get('revocation_endpoint'),
-               'resource': flow.get('resource'), 'scope': tok.get('scope') or flow.get('scope'),
+               'resource': flow.get('resource'), 'scope': tok.get('scope') if service == 'x' else tok.get('scope') or flow.get('scope'),
                'needs_signin': False}
         secrets_store.register_dispensed(vault, rec['access_token'])
         if rec['refresh_token']:
@@ -982,19 +999,34 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
                 _saved_guard.revoke_unless_saved(service, account_id, rec, app=hold.get('app'))
                 rec = None
                 _forget_profile(flow)
-                return False, 'This sign-in was cancelled. Nothing was kept.', False
+                return False, 'This sign-in was cancelled. Nothing was kept.', 'error'
         else:
             with _refresh_lock(vault):      # a refresh in flight must not land after (or over) this sign-in
                 _store_record(service, rec, account_id)
     except OAuthError as e:
-        return fail(str(e))
+        return fail(str(e), e.code)
     except secrets_store.SecretsError as e:
-        return fail(f'Signed in, but the sign-in could not be saved: {_safe(e)}')
+        return fail(f'Signed in, but the sign-in could not be saved: {_safe(e)}', 'vault_refused')
     except Exception as e:      # e.g. a vault OSError: end the flow and free the port, never leave it 'working'
         _log(f'[desk_oauth] saving the {service} sign-in failed: {type(e).__name__}', flush=True)
-        return fail(f'Signed in, but the sign-in could not be saved ({type(e).__name__}). Try again.')
+        return fail(f'Signed in, but the sign-in could not be saved ({type(e).__name__}). Try again.', 'save_error')
     saved = x_card_signin.save(flow) if hold else False
     held = bool(hold) and not saved
+    if service == 'x':
+        card = flow.get('card_signin') or {}
+        reported = set(_scope_names(rec.get('scope')))
+        secrets_store.audit_event('x_signin_result', name=vault, result='held' if held else 'saved',
+                                  reason=card.get('reason'), returned_scopes=sorted(reported.intersection(
+                                      (*SERVICES['x']['scopes'], 'media.write'))))
+    if saved and hold and hold.get('release'):
+        from mc import desk_pieces, desk_reconnect_release
+        try:
+            desk_reconnect_release.resume(hold['auto_save_account_id'], hold['release'])
+        except desk_pieces.PieceError as e:
+            flow['card_signin']['message'] = f'Sign-in saved. {e}'
+        except Exception as e:
+            _log(f'[desk_oauth] resuming the selected release failed: {type(e).__name__}', flush=True)
+            flow['card_signin']['message'] = 'Sign-in saved. Open the post to check its publishing status.'
     msg = (x_card_signin.public(flow).get('message') or
            (f'{label} is signed in. Go back to Clayrune and press Save.' if held else f'{label} is connected.'))
     with _lock:
@@ -1007,7 +1039,8 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
     if not held:
         from mc import desk_engine_schemas
         desk_engine_schemas.connection_saved(service, 'oauth', token=rec['access_token'])
-    return True, msg, held and x_card_signin.public(flow).get('save_allowed', True)
+        return True, msg, 'saved'
+    return True, msg, 'held' if x_card_signin.public(flow).get('save_allowed', True) else 'discard'
 
 
 # -- use + refresh --------------------------------------------------------------

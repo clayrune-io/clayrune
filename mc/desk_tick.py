@@ -339,7 +339,14 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
                 f'this version is {state}: only a publishing task you were handed, or an unknown outcome, '
                 'can be marked as posted by you', 409)
         now = _now()
-        receipt = {'post_id': None, 'permalink': url, 'posted_at': now.isoformat(), 'reported': True}
+        post_id = None
+        if state == 'unknown_outcome' and (acc or {}).get('platform') == 'x':
+            match = re.fullmatch(r'https://(?:www\.)?(?:x|twitter)\.com/(?:[A-Za-z0-9_]{1,15}|i/web)/status/([0-9]+)(?:[/?#][^\s]*)?',
+                                 url or '', flags=re.IGNORECASE)
+            if not match:
+                raise _pieces.PieceError('Paste the live X post link to confirm publication.', 400)
+            post_id = match.group(1)
+        receipt = {'post_id': post_id, 'permalink': url, 'posted_at': now.isoformat(), 'reported': True}
         out = _pieces.transition_version(piece_id, version_id, to='you_reported',
                                          expect=('approved', 'scheduled', 'unknown_outcome'),
                                          receipt=receipt, failure=None)

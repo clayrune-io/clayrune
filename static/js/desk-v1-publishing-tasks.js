@@ -2,7 +2,8 @@
 (function () {
   const esc = value => window.esc(String(value ?? ''));
   const pending = version => !!version.manual && !version.deleted && ['approved', 'scheduled'].includes(version.state);
-  const waiting = version => pending(version) || (!version.deleted && ['submitted', 'unknown_outcome'].includes(version.state));
+  const failedRelease = version => version.state === 'failed' && version.approved?.publish_now;
+  const waiting = version => pending(version) || (!version.deleted && (failedRelease(version) || ['submitted', 'unknown_outcome'].includes(version.state)));
 
   function items(workspace, filters) {
     return workspace.families.filter(family => !family.archivedAt && !filters.excludedCampaigns.has(family.campaignId || ''))
@@ -14,7 +15,7 @@
     if (!rows.length) return '<p class="dc-attention-empty">No pending publishing tasks.</p>';
     return `<div class="dc-archived-posts">${rows.map(({ family, version }) =>
       `<article class="dc-archived-post"><button type="button" data-open-publishing-task="${esc(version.id)}"
-         data-campaign="${esc(family.campaignId)}">${esc(version.manual?.title || 'Confirm publication: ' + family.title)}</button></article>`).join('')}</div>`;
+         data-campaign="${esc(family.campaignId)}">${esc(version.manual?.title || (failedRelease(version) ? 'Publish failed: ' : 'Confirm publication: ') + family.title)}</button></article>`).join('')}</div>`;
   }
 
   function bind(root) {

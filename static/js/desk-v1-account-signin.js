@@ -77,15 +77,24 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
   }
 
   // ── the API route: the held sign-in, then its Save ─────────────────────
+  function matchingFlow(ch, facet) {
+    const flow = _flow(ch);
+    return flow && flow.mediaReconnect === Boolean(facet.mediaReconnect)
+      && JSON.stringify(flow.release) === JSON.stringify(facet.release || null) ? flow : null;
+  }
+
   function _apiHTML(ch, f, messages) {
-    const flow = _flow(ch), phase = flow ? flow.phase : 'idle';
+    const flow = matchingFlow(ch, f), phase = flow ? flow.phase : 'idle';
     if (messages) {
       let state = '';
-      if (phase === 'waiting') state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-as-state="waiting" role="status">The sign-in page is open in its own browser pane. Finish signing in there; this page updates by itself.</div>';
+      if (phase === 'resuming') state = '<div role="status">X sign-in saved. Resuming the approved post.</div>';
+      if (phase === 'waiting' && flow.message) state = `<div role="alert" data-as-state="waiting">${esc(flow.message)}</div>`;
+      else if (phase === 'waiting') state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-as-state="waiting" role="status">Waiting for X to return your sign-in.</div>';
       if (phase === 'held') state = `<div class="desk-v1-cf-msg" data-cf-msg="${flow.saveAllowed ? 'warn' : 'error'}" data-as-state="held" role="${flow.saveAllowed ? 'status' : 'alert'}">${esc(flow.message || `Signed in to ${API[ch.platform].label}. It is kept in memory only until you press Save sign-in.`)} It expires in about ${Math.max(1, Math.round((flow.ttl || 0) / 60))} minutes.</div>`;
       if (phase === 'failed' && flow.message) state = `<div class="desk-v1-cf-msg" data-cf-msg="error" data-as-state="failed" role="alert">${esc(flow.message)}</div>`;
       return state + _msgHTML(ch, 'api');
     }
+    if (phase === 'resuming') return '';
     if (phase === 'waiting') return '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-open>Open sign-in</button><button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-cancel>Cancel</button>';
     if (phase === 'held') {
       const saving = (_saving[ch.id] || {}).busy;
@@ -94,11 +103,11 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     return `<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline${_primary(f)}" data-as-signin="api" ${phase === 'starting' ? 'disabled' : ''}>${W.buttons.signin}</button>`;
   }
 
-  async function _saved(ch, repaint) {
+  async function _saved(ch, repaint, message) {
     delete _saving[ch.id];
     try { const rows = await window.DeskV1Store.api('GET', '/api/desk/accounts'); Object.assign(ch, (rows || []).find((r) => r.id === ch.id) || {}); }
     catch (e) { console.error('[account-signin] the account could not be re-read after the save', e); }
-    _say(ch, 'api', 'ok', `The ${API[ch.platform].label} sign-in is saved.`);
+    _say(ch, 'api', 'ok', message || `The ${API[ch.platform].label} sign-in is saved.`);
     repaint();
     window.dispatchEvent(new CustomEvent('desk-account-signed-in', { detail: ch.id }));
   }
@@ -135,11 +144,13 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     return `<div class="desk-v1-cs-fill-row" data-as-row="browser"><button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline${_primary(f)}" data-as-signin="browser" data-as-profile="${esc(f.profile)}">${W.buttons.signin}</button></div>`;
   }
 
-  function _ctx(ch, repaint) { return { api: window.DeskV1Store.api, repaint, saved: () => _saved(ch, repaint) }; }
+  function _ctx(ch, repaint, release, mediaReconnect, reload) {
+    return { api: window.DeskV1Store.api, repaint, release, mediaReconnect, saved: message => _saved(ch, reload || repaint, message) };
+  }
   // The API sign-in, started exactly as the row's "Sign in" button starts it; `api` is the `[data-as-row="api"]` element it draws into.
-  function _startApi(ch, api, repaint) {
+  function _startApi(ch, api, repaint, release, mediaReconnect, reload) {
     _say(ch, 'api', '', '');
-    _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint), ch.id);
+    _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release, mediaReconnect, reload), ch.id);
     _held().start(api);
   }
 
@@ -147,18 +158,18 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
   // second entry point (the "Needs sign-in" status word, desk-v1-status-signin.js) is offered exactly where the button is.
   function canStart(ch, f) {
     if (!ch || !f) return false;
-    if (f.id === 'api') { const flow = _flow(ch); return !!API[ch.platform] && !!_held() && !['waiting', 'held', 'starting'].includes(flow ? flow.phase : 'idle'); }
+    if (f.id === 'api') { const flow = matchingFlow(ch, f); return !!API[ch.platform] && !!_held() && !['waiting', 'held', 'starting', 'resuming'].includes(flow ? flow.phase : 'idle'); }
     return f.id === 'browser' && !!f.profile && _pages[ch.platform] !== null;
   }
 
   // Begin the sign-in for route `facetId` ('browser' | 'api'). `scope` is the account's card element (the API route draws into it).
-  function start(ch, facetId, profile, scope, repaint) {
+  function start(ch, facetId, profile, scope, repaint, release) {
     if (facetId === 'browser') return _signInBrowser(ch, profile, repaint);
     const api = scope?.querySelector('[data-as-row="api"]') || scope;
-    if (facetId === 'api' && api && API[ch.platform] && _held()) _startApi(ch, api, repaint);
+    if (facetId === 'api' && api && API[ch.platform] && _held()) _startApi(ch, api, repaint, release);
   }
 
-  function bind(row, ch, repaint) {
+  function bind(row, ch, repaint, release, mediaReconnect = false, reload) {
     if (!row || !ch) return;
     const browser = row.querySelector('[data-as-signin="browser"]');
     if (browser) {
@@ -167,9 +178,9 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     const api = row.querySelector('[data-as-row="api"]');
     if (!api || !API[ch.platform] || !_held()) return;
     const start = api.querySelector('[data-as-signin="api"]');
-    if (start) start.addEventListener('click', () => _startApi(ch, api, repaint));
-    if (_flow(ch)) {
-      _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint), ch.id);   // same sign-in: only the repaint target is refreshed
+    if (start) start.addEventListener('click', () => _startApi(ch, api, repaint, release, mediaReconnect, reload));
+    if (matchingFlow(ch, { release, mediaReconnect })) {
+      _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release, mediaReconnect, reload), ch.id);
       _held().bind(api);
     }
     const save = api.querySelector('[data-as-save]');

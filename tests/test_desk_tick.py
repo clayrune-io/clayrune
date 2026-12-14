@@ -752,9 +752,13 @@ def test_no_response_is_an_unknown_outcome_and_is_not_approvable(world):
     with pytest.raises(_pieces.PieceError, match='unknown_outcome'):
         _pieces.approve_version(piece, vid)
     # the person looks, finds it live, and says so
+    for invalid in (None, 'https://x.com/clayrune', 'https://example.com/status/9'):
+        with pytest.raises(_pieces.PieceError, match='live X post link'):
+            _tick.report_posted(piece, vid, url=invalid)
     _tick.report_posted(piece, vid, url='https://x.com/clayrune/status/9')
     v = stored(piece, vid)
     assert v['state'] == 'you_reported' and v['receipt']['reported'] is True
+    assert v['receipt']['post_id'] == '9'
     assert [r['url'] for r in ledger()] == ['https://x.com/clayrune/status/9']
 
 
