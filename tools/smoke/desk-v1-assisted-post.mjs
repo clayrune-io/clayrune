@@ -73,8 +73,8 @@ function makeServer() {
   return srv;
 }
 
-async function newPage(browser, srv) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1400 } });
+async function newPage(browser, srv, width = 1440) {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 1400 } });
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
@@ -199,22 +199,19 @@ async function piecePage(browser) {
 }
 
 // ── 4: review ───────────────────────────────────────────────────────────────
-async function review(browser) {
+async function review(browser, width) {
   const srv = makeServer();
-  const { ctx, page, pageErrors } = await newPage(browser, srv);
+  const { ctx, page, pageErrors } = await newPage(browser, srv, width);
   await settle(page, () => window.DeskV1Store.state().campaigns.length > 0);
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-ig-review' }));
   await page.waitForSelector('.desk-v1-review', { timeout: 8000 });
   const notice = await page.locator('[data-review-assisted]').innerText();
   check(/You press Share/.test(notice), 'the review screen says a person presses Share', 'notice: ' + notice);
   const label = await page.locator('[data-act-primary]').innerText();
-  check(/publishing task/i.test(label), `the primary action creates a task (${label.trim()})`, 'primary: ' + label);
+  check(/Publish now with browser assistance/i.test(label), `the primary action creates a task (${label.trim()})`, 'primary: ' + label);
   await page.click('[data-act-primary]');
-  // Approving moves the screen on with a toast whose "Open the task" button leads back to the task (desk-v1-review-advance.js).
-  await page.waitForSelector('.toast .toast-btn', { timeout: 8000 });
-  await page.click('.toast .toast-btn');
   await page.waitForSelector('[data-review-task] [data-assisted-fill]', { timeout: 8000 });
-  ok('after Approve, the task opens from the toast and offers the fill-in button');
+  ok('after Approve, the task stays open and offers the fill-in button');
   const proofs = await page.evaluate(() => window.__proofs);
   check(proofs.length === 1 && /approve$/.test(proofs[0].url) && /publishing task/i.test(proofs[0].title), 'Approve asked for the passcode as a task, not "publish"', 'proofs: ' + JSON.stringify(proofs));
   const errs = realErrors(pageErrors);
@@ -262,7 +259,7 @@ async function connections(browser) {
 const browser = await chromium.launch();
 try {
   console.log('piece page'); await piecePage(browser);
-  console.log('review'); await review(browser);
+  for (const width of [1440, 390]) { console.log('review at ' + width); await review(browser, width); }
   console.log('connections'); await connections(browser);
 } catch (e) {
   fail('threw: ' + (e && e.stack || e));

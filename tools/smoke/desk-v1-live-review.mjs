@@ -364,7 +364,7 @@ async function approve(browser) {
   (ap.length === 1 && JSON.stringify(ap[0].body) === '{"digest":"d-v-x"}')
     ? ok('exactly one POST /approve, naming what was shown and no scheduled_at (the version\'s own time is used)') : fail('approve POST: ' + JSON.stringify(ap.map((r) => r.body)));
   const head = await toastText(page);
-  (/Approved: .*sent, Clayrune confirms it is live/.test(head) && await page.locator('[data-review-result]').count() === 0)
+  (/Approved: .*sent, awaiting confirmation/.test(head) && await page.locator('[data-review-result]').count() === 0)
     ? ok('the screen moved on and the toast is what the server stored: sent, confirmation to follow') : fail('result: ' + head);
 
   // A refusal is shown, not hidden, and leaves the version where it was.
@@ -383,7 +383,7 @@ async function approve(browser) {
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-sched' }));
   await settle(page, () => /Approve and schedule/.test((document.querySelector('[data-act-primary]') || {}).innerText || ''));
   await page.click('[data-publish-now]');
-  await approvedToast(page);
+  await page.locator('[data-review-result]').waitFor();
   const pn = calls(srv, 'POST', /v-sched\/approve$/);
   (pn.length === 1 && pn[0].body.scheduled_at === null && pn[0].body.digest === 'd-v-sched')
     ? ok('Publish now POSTs {scheduled_at:null}: "now" is explicit, never inferred') : fail('publish now: ' + JSON.stringify(pn.map((r) => r.body)));
@@ -406,7 +406,7 @@ async function byHandPassed(browser) {
   (!seen.off && seen.extra === 0)
     ? ok('by hand, time passed: Approve is on; no Publish now button and no error line') : fail('by hand passed: ' + JSON.stringify(seen));
   await primary(page).click();
-  await approvedToast(page);
+  await page.locator('[data-review-task]').waitFor();
   const ap = calls(srv, 'POST', /v-xman\/approve$/);
   const v = find(srv, 'p-1', 'v-xman').v;
   (ap.length === 1 && ap[0].body.scheduled_at === null && v.state === 'approved' && v.manual)
@@ -447,13 +447,12 @@ async function scheduled(browser) {
 async function manual(browser) {
   const srv = makeServer();
   for (const v of ['v-blog', 'v-xman']) for (const c of find(srv, 'p-1', v).v.claims) { c.source = 'bench.md'; c.verdict = 'ok'; }
+  srv.accounts.find(a => a.id === 'ch-blog').identity = 'https://example.test/blog';
   const { ctx, page } = await newPage(browser, { live: true, srv });
   await openReview(page, 'v-xman');
-  (/Approve and create publishing task/.test(await primary(page).innerText()))
-    ? ok('a manual account\'s button reads "Approve and create publishing task"') : fail('label: ' + await primary(page).innerText());
+  (/Publish now by hand/.test(await primary(page).innerText()))
+    ? ok('a manual account\'s button reads "Publish now by hand"') : fail('label: ' + await primary(page).innerText());
   await primary(page).click();
-  await approvedToast(page);
-  await page.click('.toast .toast-btn');   // "Open the task": the text to post is not lost by moving on
   await settle(page, () => !!document.querySelector('[data-review-task]'));
   (await page.locator('[data-task-text]').inputValue()).includes('Every run now gets a restore point.')
     ? ok('the task carries the text to paste') : fail('task text missing');
@@ -461,7 +460,7 @@ async function manual(browser) {
     ? ok('X gets its share-intent link (opened by the person, in their own browser)') : fail('no share link');
   await page.fill('[data-task-url]', 'https://x.com/ron/status/9');
   await page.click('[data-task-posted]');
-  await settle(page, () => /Recorded as posted by you/.test((document.querySelector('[data-review-result]') || {}).innerText || ''));
+  await settle(page, () => /Published · confirmed by you/.test((document.querySelector('[data-review-result]') || {}).innerText || ''));
   const pr = calls(srv, 'POST', /\/posted$/);
   (pr.length === 1 && pr[0].body.url === 'https://x.com/ron/status/9')
     ? ok('"I posted it" POSTs the link and goes through the passcode prompt too') : fail('posted: ' + JSON.stringify(pr.map((r) => r.body)));
@@ -472,11 +471,9 @@ async function manual(browser) {
   await settle(page, () => !!document.querySelector('[data-act-primary]'));
   await clearToasts(page);
   await primary(page).click();
-  await approvedToast(page);
-  await page.click('.toast .toast-btn');
   await settle(page, () => !!document.querySelector('[data-review-task]'));
-  (await page.locator('[data-task-share]').count() === 0 && /has no link that carries text/.test(await page.locator('[data-review-task]').innerText()))
-    ? ok('a blog gets no invented share link, and the card says to paste it') : fail('blog task');
+  (await page.locator('[data-task-share]').getAttribute('href') === 'https://example.test/blog')
+    ? ok('Open blog uses its configured URL') : fail('blog destination');
   await ctx.close();
 }
 

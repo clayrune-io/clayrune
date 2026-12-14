@@ -35,6 +35,7 @@
   function _S() { return window.DeskV1Store; }
   // Manual and assisted accounts are posted by a person: approving creates a task, nothing publishes.
   function _byHand(channel) { return !!channel && (channel.capability === 'manual' || channel.capability === 'assisted'); }
+  const handClick = channel => _byHand(channel) || channel?.capability === 'none';
   function _live() { return !!(_S() && _S().live()); }
   // What a person can still act on here. Live, that includes what a refusal or
   // a send leaves behind: a version the tick held, one that failed, and one whose
@@ -196,7 +197,8 @@
     const campaignId = params.campaignId;
     const list = _needsReviewList(campaignId);
     let versionId = params.versionId;
-    if (!versionId || !list.some((x) => x.version.id === versionId)) {
+    const scheduled = _live() && _findFamilyVersion(versionId)?.version.state === 'scheduled';
+    if (!scheduled && !params.resultVersionId && (!versionId || !list.some((x) => x.version.id === versionId))) {
       versionId = (list[0] && list[0].version.id) || null;
     }
     _st = {
@@ -213,6 +215,7 @@
       // live: what Approve did, shown until the person continues. The To review
       // queue passes resultVersionId to open that answer for a post it approved.
       result: params.resultVersionId ? { versionId: params.resultVersionId } : null,
+      publishProblem: params.publishProblem,
       approving: false,
     };
     // Seed claim runtime state from the fixture baseline, once per mount.
@@ -271,7 +274,7 @@
     _closeSelToolbar();
     if (_st.result) { _renderResult(); return; }
     const list = _needsReviewList(_st.campaignId);
-    if (!_st.versionId || !list.length) {
+    if (!_st.versionId) {
       el.innerHTML = `
         <div class="desk-v1-review-empty">
           <div class="desk-v1-review-empty-title">Nothing needs review</div>
@@ -325,7 +328,7 @@
     const kindGlyph = isVideo ? '🎥' : '📄';
     const kindWord = isVideo ? 'Video' : 'Article';
     host.innerHTML = `
-      <div class="desk-v1-review-kind">${kindGlyph} ${kindWord} · ${idx + 1} of ${total} to review</div>
+      <div class="desk-v1-review-kind">${kindGlyph} ${kindWord} · ${idx < 0 ? 'Scheduled' : (idx + 1) + ' of ' + total + ' to review'}</div>
       <div class="desk-v1-review-controls">
         <div class="desk-v1-review-modetoggle" role="tablist" aria-label="Review or edit">
           <button type="button" data-mode-btn="review" aria-pressed="${_st.mode === 'review'}">👁 Review</button>
@@ -529,8 +532,8 @@
     const publishNow = window.DeskV1PublishNow;
     const nowOff = _publishNowOff(family, version, channel, detail, isVideo);
     const problem = _st.publishProblem?.versionId === version.id ? _st.publishProblem : null;
-    const fix = problem?.code || (channel?.publish?.vault_locked ? 'vault_locked'
-      : channel && (channel.publish?.ready === false || channel.health === 'held') ? 'account_not_ready' : version.failure?.code);
+    const fix = problem?.code || (!channel || channel.preview ? 'change_account' : channel.capability === 'none' ? null : channel.publish?.vault_locked ? 'vault_locked'
+      : channel && (channel.publish?.ready === false || channel.health === 'held') ? 'account_not_ready' : version.failure?.code || (version.state === 'failed' ? 'retry' : null));
 
     let notice = '';
     if (_live() && version.state === 'held') {
@@ -599,7 +602,7 @@
         ${info.reason ? `<div class="desk-v1-review-reason">${esc(info.reason)}</div>` : ''}
         ${publishNow ? publishNow.reasonHTML(nowOff, info.reason) : ''}
         ${problem ? `<div role="alert" data-publish-error>${esc(problem.message)}</div>` : ''}
-        ${publishNow?.fixHTML(fix) || ''}
+        ${publishNow?.fixHTML(fix, channel) || ''}<div data-publish-step></div>
         <div class="desk-v1-review-secondary">
           <button type="button" data-act-request>Request changes</button>
           <button type="button" data-act-skip>Skip</button>
@@ -617,7 +620,7 @@
   function _publishNowOff(family, version, channel, detail, isVideo) {
     if (!window.DeskV1PublishNow) return '';
     return window.DeskV1PublishNow.reason({
-      live: _live(), channel, versionState: version.state, byHand: _byHand(channel),
+      live: _live(), channel, versionState: version.state, byHand: _live() ? handClick(channel) : _byHand(channel),
       claimBlocked: (detail.claims || []).map((c) => _st.claims[c.id]).some((s) => s && _claimBlocks(s.status)),
       rendered: !isVideo || window.DeskV1ReviewVideo.ready(family, version),
     });
@@ -631,6 +634,7 @@
   function _primaryInfo(channel, hasSchedule, blockedClaim, claims, isVideo, rendered, version, detail) {
     const retry = _live() && version && (version.state === 'held' || version.state === 'failed');
     const label = !channel ? 'Approve'
+      : _live() && handClick(channel) ? (channel.capability === 'assisted' ? 'Publish now with browser assistance' : 'Publish now by hand')
       : _byHand(channel) ? 'Approve and create publishing task'
       : retry ? (hasSchedule ? 'Approve again and schedule' : 'Approve again')
       : (hasSchedule ? 'Approve and schedule' : 'Approve');
@@ -640,14 +644,15 @@
       // button is never a click that can only come back with a 409.
       const pub = channel && channel.publish;
       if (!channel) reasons.push('The account this version is for is not in the workspace');
-      else if (pub && !pub.ready) reasons.push(`${channel.label || channel.identity} cannot publish: ${pub.reason || 'not connected'}`);
+      else if (pub && !pub.ready && channel.capability !== 'none') reasons.push(`${channel.label || channel.identity} cannot publish: ${pub.reason || 'not connected'}`);
       if (version && version.state === 'unknown_outcome') reasons.push('This may already be live: check the account, then mark it posted');
       // By hand, a passed time does not block: approving creates the task, due now.
-      if (_timePassed(detail) && !_byHand(channel)) reasons.push('The scheduled time has passed: pick a new one in the calendar');
+      if (_timePassed(detail) && !handClick(channel)) reasons.push('The scheduled time has passed: pick a new one in the calendar');
     }
-    if (channel && channel.health === 'held') reasons.push(`Reconnect ${channel.label || channel.identity} before scheduling`);
-    if (isVideo && !rendered) reasons.push('Render this version before it can be approved');
-    if (blockedClaim) {
+    if (channel && channel.health === 'held' && !handClick(channel)) reasons.push(`Reconnect ${channel.label || channel.identity} before scheduling`);
+    const manualNow = _live() && handClick(channel);
+    if (!manualNow && isVideo && !rendered) reasons.push('Render this version before it can be approved');
+    if (!manualNow && blockedClaim) {
       const meta = (claims || []).find((c) => _st.claims[c.id] === blockedClaim);
       const slug = meta ? meta.label.toLowerCase().replace(/\s+/g, '-') : 'source';
       if (blockedClaim.status === 'blocked') reasons.push(`Add a source for the ${slug} claim first`);
@@ -674,7 +679,27 @@
     });
 
     window.DeskV1CampaignEnded?.bind(el);
-    window.DeskV1PublishNow?.bindFix(el, family, version);
+    window.DeskV1PublishNow?.bindFix(el, family, version, {
+      retry: byHand => _approveLive(family, version, channel, detail, { now: true, byHand }),
+      refresh: async (continueAfterEdit) => {
+        const mounted = el.querySelector('[data-publish-step]');
+        const pieces = await _S().api('GET', '/api/desk/pieces');
+        if (!mounted?.isConnected) return;
+        const piece = pieces.find(row => row.id === family.id);
+        if (!piece) throw new Error('The post no longer exists.');
+        _adoptPiece(piece);
+        _st.publishProblem = null;
+        window.deskV1PatchParams({ publishProblem: undefined });
+        _renderAll();
+        const saved = piece.versions.find(v => v.id === version.id);
+        if (continueAfterEdit && saved?.channelId === version.channelId && saved.signInKey === continueAfterEdit.signInKey
+            && saved.mediaKey === continueAfterEdit.mediaKey && piece.campaignId === family.campaignId
+            && (saved.body || piece.body || '') === continueAfterEdit.text
+            && JSON.stringify((piece.assets || []).map(a => a.id)) === JSON.stringify(continueAfterEdit.mediaIds)) {
+          await _approveLive(piece, saved, _channel(saved.channelId), _detail(saved.id), { now: true });
+        }
+      },
+    });
     const primary = el.querySelector('[data-act-primary]');
     if (primary) primary.onclick = () => _approve(family, version, channel, detail);
     const req = el.querySelector('[data-act-request]');
@@ -1061,8 +1086,8 @@
     const when = !now && _hasFutureSchedule(detail) ? _fmtWhen(detail.whenISO) : null;
     const name = (channel && (channel.label || channel.identity)) || 'the account';
     const proof = {
-      title: when ? 'Approve and schedule' : (_byHand(channel) ? 'Approve and create the publishing task' : 'Approve and publish'),
-      description: _byHand(channel)
+      title: when && !handClick(channel) ? 'Approve and schedule' : (handClick(channel) || opts?.byHand ? 'Approve and create the publishing task' : 'Approve and publish'),
+      description: handClick(channel) || opts?.byHand
         ? `Re-enter your dashboard passcode to approve this version for ${name}. Nothing is posted: you get the text and a link to post it yourself.`
         : (when
           ? `Re-enter your dashboard passcode to approve this version for ${name} at ${when}. It posts from the scheduler without asking again.`
@@ -1070,6 +1095,7 @@
     };
     _st.approving = true;
     _st.publishProblem = null;
+    window.deskV1PatchParams({ publishProblem: undefined });
     const st = _st;
     const queue = window.DeskV1ReviewAdvance ? window.DeskV1ReviewAdvance.snapshot() : [];   // the To review queue before this post leaves it
     let moved = false;   // the approve moved the screen on (desk-v1-review-advance.js): nothing here may paint over it
@@ -1085,16 +1111,34 @@
       if (_st !== st) return;
       if (st.editSeq !== editSeq) throw new Error('The text changed while saving. Check the edit and publish again.');
       const shown = { digest: digest || '' };
-      const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null } : shown, proof);
+      const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null, ...(opts?.byHand || channel?.capability === 'none' ? { by_hand: true } : {}) } : shown, proof);
       _adoptPiece(piece);
-      moved = !!window.DeskV1ReviewAdvance && window.DeskV1ReviewAdvance.moveOn(queue, version.id);
+      moved = !opts?.now && !!window.DeskV1ReviewAdvance && window.DeskV1ReviewAdvance.moveOn(queue, version.id);
       const saved = piece.versions.find((v) => v.id === version.id);
       if (!moved && _st?.versionId === version.id && !(opts?.now && ['failed', 'held'].includes(saved?.state))) {
         _st.result = { versionId: version.id };
+        window.deskV1PatchParams({ versionId: version.id, resultVersionId: version.id });
       }
     } catch (e) {
+      if (opts?.now && !e.code && _st?.versionId === version.id) {
+        // The response can be lost after acceptance. Recover the stored receipt or task first.
+        try {
+          const rows = await _S().api('GET', '/api/desk/pieces');
+          const piece = rows.find(p => p.id === family.id);
+          const saved = piece?.versions.find(v => v.id === version.id);
+          if (saved && _st?.versionId === version.id && (window.DeskV1PublishingTasks.pending(saved)
+              || ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome'].includes(saved.state))) {
+            _adoptPiece(piece);
+            _st.result = { versionId: version.id };
+            window.deskV1PatchParams({ resultVersionId: version.id, publishProblem: undefined });
+            _renderAll();
+            return;
+          }
+        } catch (readError) { console.warn('[desk] Could not recover publish status', readError); }
+      }
       if (opts?.now && _st?.versionId === version.id) {
-        _st.publishProblem = { versionId: version.id, code: e.code, message: e.message || String(e) };
+        _st.publishProblem = { versionId: version.id, code: e.code || 'retry', message: e.message || String(e) };
+        window.deskV1PatchParams({ publishProblem: _st.publishProblem });
       } else if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
       // Show what the server holds now, so the next click approves what is seen.
       if (e.code === 'changed_since_shown') {
@@ -1117,7 +1161,29 @@
       _adoptPiece(piece);
       st.result = { versionId: version.id };
     } catch (e) {
-      if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not recorded: ${e && e.message ? e.message : e}`, {});
+      if (_st !== st) return;
+      // A lost reply may already have recorded the confirmation.
+      try {
+        const rows = await _S().api('GET', '/api/desk/pieces');
+        const current = rows.find(p => p.id === family.id);
+        if (current?.versions.some(v => v.id === version.id && ['you_reported', 'verified_published'].includes(v.state))) {
+          _adoptPiece(current);
+          st.result = { versionId: version.id };
+          if (_st === st) _renderAll();
+          return;
+        }
+      } catch (readError) { console.warn('[desk] Could not recover confirmation', readError); }
+      if (_st === st) {
+        let message = st.el.querySelector('[data-confirm-error]');
+        if (!message) {
+          message = document.createElement('p');
+          message.dataset.confirmError = '';
+          message.setAttribute('role', 'alert');
+          (st.el.querySelector('[data-review-task], [data-review-result], .desk-v1-review-actions') || st.el).append(message);
+        }
+        message.textContent = 'Confirmation was not recorded: ' + (e.message || String(e));
+      }
+      return;
     } finally {
       st.approving = false;
     }
@@ -1134,34 +1200,50 @@
     const { family, version } = pair;
     const channel = _channel(version.channelId);
     const where = esc((channel && (channel.label || channel.identity)) || 'the account');
-    const link = version.receipt && version.receipt.permalink
+    const link = /^https?:\/\//i.test(version.receipt?.permalink || '')
       ? ` <a href="${esc(version.receipt.permalink)}" target="_blank" rel="noopener noreferrer">${esc(version.receipt.permalink)}</a>` : '';
     const reason = esc((version.failure && version.failure.reason) || '');
     let head; let body = ''; let tone = '';
-    switch (version.state) {
-      case 'verified_published': head = `✓ Published to ${where}.`; body = link; break;
-      case 'submitted': head = `✓ Sent to ${where}.`; body = `The platform has it; Clayrune confirms it is live within a few minutes.${link}`; break;
-      case 'scheduled': {
-        head = `✓ Approved. It goes out ${esc(_fmtWhen(version.publishAt) || 'at the time you set')}.`;
-        const pub = channel && channel.publish;
-        body = pub && pub.unattended_ok === false
-          ? `<div data-review-unattended>Heads up: the vault entry <code>${esc(pub.secret)}</code> does not allow unattended use, so this post will be HELD at that time. Allow it in the Vault, or approve this one now instead.</div>`
-          : 'It posts from the scheduler at that time, and is held with the reason if any check fails then.';
-        break;
+    const copyText = version.manual?.copy_text ?? (version.body || family.body || '');
+    if (window.DeskV1PublishingTasks.pending(version)) {
+      head = `Your turn to post on ${where}.`;
+      body = window.DeskV1PublishingTasks.html(version, channel, family);
+    } else {
+      switch (version.state) {
+        case 'verified_published': head = `✓ Published to ${where}.`; body = link; break;
+        case 'sending':
+          head = `Sending to ${where}.`;
+          body = '<span role="status" data-receipt-status>Waiting for the platform receipt.</span>';
+          break;
+        case 'submitted':
+          head = `Sent to ${where}. Awaiting confirmation.`;
+          body = `${esc(version.receipt?.verify_error || 'Open the platform receipt and check that the post is live.')} ${link}
+            <span role="status" data-receipt-status></span><div><button type="button" data-result-posted>I checked the live post</button></div>`;
+          break;
+        case 'scheduled': {
+          head = `✓ Approved. It goes out ${esc(_fmtWhen(version.publishAt) || 'at the time you set')}.`;
+          const pub = channel && channel.publish;
+          body = pub && pub.unattended_ok === false
+            ? `<div data-review-unattended>Heads up: the vault entry <code>${esc(pub.secret)}</code> does not allow unattended use, so this post will be HELD at that time. Allow it in the Vault, or approve this one now instead.</div>`
+            : 'It posts from the scheduler at that time, and is held with the reason if any check fails then.';
+          break;
+        }
+        case 'approved':
+          head = 'Approved.'; body = 'The publisher picks it up within a minute.';
+          break;
+        case 'held': head = '⚠ Held.'; body = `${reason}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}`; tone = ' desk-v1-review-notice-held'; break;
+        case 'failed': head = '✗ Failed.'; body = `${reason}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}`; tone = ' desk-v1-review-notice-held'; break;
+        case 'unknown_outcome':
+          head = '? Unknown outcome.';
+          body = `${reason}. The post may already be live: check ${where} before doing anything else. ${window.DeskV1PublishingTasks.checkAccount(channel)}<div><input type="url" data-outcome-url placeholder="Post link (optional)"><button type="button" class="desk-v1-review-primary" data-result-posted>It is live: mark as posted</button></div>`;
+          body += `<details><summary>I checked the account and the post is missing</summary>
+            ${window.DeskV1PublishingTasks.html({ manual: { platform: channel?.platform, copy_text: copyText,
+              title: 'Post it by hand, then confirm it here' } }, channel, family)}</details>`;
+          tone = ' desk-v1-review-notice-held';
+          break;
+        case 'you_reported': head = 'Published · confirmed by you.'; body = link; break;
+        default: head = `Now: ${esc(version.state)}.`;
       }
-      case 'approved':
-        if (version.manual) { head = `✋ Your turn: post it on ${where}.`; body = _manualTaskHTML(version); }
-        else { head = '✓ Approved.'; body = 'The publisher picks it up within a minute.'; }
-        break;
-      case 'held': head = '⚠ Held.'; body = `${reason}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}`; tone = ' desk-v1-review-notice-held'; break;
-      case 'failed': head = '✗ Failed.'; body = `${reason}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}`; tone = ' desk-v1-review-notice-held'; break;
-      case 'unknown_outcome':
-        head = '? Unknown outcome.';
-        body = `${reason}. The post may already be live: check ${where} before doing anything else.<div><button type="button" class="desk-v1-review-primary" data-result-posted>It is live: mark as posted</button></div>`;
-        tone = ' desk-v1-review-notice-held';
-        break;
-      case 'you_reported': head = '✓ Recorded as posted by you.'; body = link; break;
-      default: head = `Now: ${esc(version.state)}.`;
     }
     el.innerHTML = `
       <div class="desk-v1-review-empty" data-review-result data-state="${esc(version.state)}">
@@ -1173,14 +1255,20 @@
     window.DeskV1PostPermission?.bindLink(el);
     window.DeskV1CampaignEnded?.bind(el);
     const cont = el.querySelector('[data-result-continue]');
-    if (cont) cont.onclick = () => { _st.result = null; _advanceOrEmpty(); };
+    if (cont) cont.onclick = () => { window.deskV1PatchParams({ resultVersionId: undefined }); _st.result = null; _advanceOrEmpty(); };
     const posted = el.querySelector('[data-result-posted]');
-    if (posted) posted.onclick = () => _markPosted(family, version, null);
+    if (posted) posted.onclick = () => _markPosted(family, version, el.querySelector('[data-outcome-url]')?.value.trim() || null);
     const copy = el.querySelector('[data-task-copy]');
     if (copy) copy.onclick = async () => {
-      try { await navigator.clipboard.writeText(version.manual.copy_text || ''); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select the text above and copy it'; }
+      try { await navigator.clipboard.writeText(copyText); copy.textContent = 'Copied'; } catch (e) { copy.textContent = 'Select the text above and copy it'; }
     };
     if (window.DeskV1AssistedPost) window.DeskV1AssistedPost.mount(el.querySelector('[data-review-task]'), family, version, channel);
+    if (['sending', 'submitted'].includes(version.state)) {
+      window.DeskV1PublishNow.watchReceipt(el.querySelector('[data-review-result]'), family, version, piece => {
+        _adoptPiece(piece);
+        _renderAll();
+      });
+    }
     const done = el.querySelector('[data-task-posted]');
     if (done) done.onclick = () => {
       const u = (el.querySelector('[data-task-url]') || {}).value || '';
@@ -1188,23 +1276,10 @@
     };
   }
 
-  function _manualTaskHTML(version) {
-    const m = version.manual || {};
-    const share = m.share_url
-      ? `<a href="${esc(m.share_url)}" target="_blank" rel="noopener noreferrer" data-task-share>Open X with the text ready ›</a>` : '';
-    const note = m.share_url ? '' : `<div>${esc(m.platform || 'The platform')} has no link that carries text: open it yourself and paste.</div>`;
-    return `<div data-review-task>
-      <div><strong>${esc(m.title || 'Publishing task')}</strong></div>
-      <textarea readonly rows="5" data-task-text>${esc(m.copy_text || '')}</textarea>
-      <div><button type="button" data-task-copy>Copy text</button> ${share}</div>${note}
-      <div>When it is up: <input type="text" data-task-url placeholder="its link (optional)" />
-        <button type="button" data-task-posted>I posted it</button></div>
-    </div>`;
-  }
 
   // ── primary / secondary actions ────────────────────────────────────────
   function _approve(family, version, channel, detail) {
-    if (_live()) { _approveLive(family, version, channel, detail); return; }
+    if (_live()) { _approveLive(family, version, channel, detail, { now: handClick(channel), byHand: channel?.capability === 'none' }); return; }
     const hasSchedule = !!detail.whenISO;
     const nextState = hasSchedule ? 'scheduled' : 'approved';
     _dispose({ /* no family mutation needed */ }, version, nextState,

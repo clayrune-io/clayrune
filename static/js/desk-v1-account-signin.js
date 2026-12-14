@@ -100,6 +100,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     catch (e) { console.error('[account-signin] the account could not be re-read after the save', e); }
     _say(ch, 'api', 'ok', `The ${API[ch.platform].label} sign-in is saved.`);
     repaint();
+    window.dispatchEvent(new CustomEvent('desk-account-signed-in', { detail: ch.id }));
   }
 
   async function _save(ch, repaint) {

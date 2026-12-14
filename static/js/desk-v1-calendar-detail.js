@@ -28,6 +28,7 @@
       <div class="desk-v1-cal-detail-actions"><button type="button" class="btn-add" data-kbd-move ${locked && !resubmit ? 'disabled' : ''}>${resubmit ? 'Copy to this day' : 'Set time'}</button>
       <button type="button" class="btn-secondary" data-cal-unschedule ${locked || !when ? 'disabled' : ''}>Unschedule</button>
       <button type="button" class="btn-secondary" data-cal-edit-post>Edit post</button>
+      ${version.state === 'scheduled' && !fam.archivedAt && !version.manual ? '<button type="button" class="btn-secondary" data-cal-review-scheduled>Review scheduled post</button>' : ''}
       ${version.state === 'needs_review' ? '<button type="button" class="btn-secondary" data-cal-open-review>Open review</button>' : ''}</div>
       <p data-cal-detail-status role="status" aria-live="polite"></p>`;
     trigger.closest('.desk-v1-calendar').appendChild(el);
@@ -69,6 +70,11 @@
       close();
       const campaign = window.DeskV1Store.state().campaigns.find((item) => item.id === fam.campaignId);
       window.DeskV1PostActions.openPiece(fam, campaign, { versionId: version.id });
+    };
+    const scheduled = el.querySelector('[data-cal-review-scheduled]');
+    if (scheduled) scheduled.onclick = () => {
+      close();
+      window.deskV1Nav('review', { campaignId: fam.campaignId, versionId: version.id });
     };
     const review = el.querySelector('[data-cal-open-review]');
     if (review) review.onclick = () => window.DeskV1CalendarAttention.openReview(version.id);

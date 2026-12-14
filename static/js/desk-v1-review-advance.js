@@ -84,7 +84,7 @@
           : when;
       }
       case 'verified_published': return 'published';
-      case 'submitted': return 'sent, Clayrune confirms it is live within a few minutes';
+      case 'submitted': return 'sent, awaiting confirmation';
       case 'approved': return version.manual ? 'publishing task created, your turn to post it' : 'approved, the publisher picks it up within a minute';
       default: return version.state;
     }
@@ -113,12 +113,17 @@
       if (!approved || !MOVED_ON.includes(approved.version.state)) return false;
       const here = window.DeskV1Review && window.DeskV1Review.reviewing();
       const next = nextAfter(before, approvedId);
-      const task = approved.version.state === 'approved' && approved.version.manual
+      const task = window.DeskV1PublishingTasks.pending(approved.version)
         ? () => window.deskV1Nav('review', { campaignId: approved.family.campaignId, versionId: approvedId, resultVersionId: approvedId })
         : null;
       // Still looking at the approved post: move. Anywhere else (they stepped on, or
       // left, while the passcode prompt was open), the screen is theirs: say it, stay put.
       if (here && here.version.id === approvedId) {
+        if (task) {
+          window.deskV1PatchParams({ campaignId: approved.family.campaignId, versionId: approvedId, resultVersionId: approvedId });
+          window.deskV1Render();
+          return true;
+        }
         if (next) {
           window.deskV1PatchParams({ campaignId: next.family.campaignId, versionId: next.version.id, resultVersionId: undefined });
           window.deskV1Render();

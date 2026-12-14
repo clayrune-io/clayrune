@@ -171,7 +171,14 @@ def http_failure(platform: str, step: str, e: Exception) -> MediaUploadError:
             error = MediaUploadError(reason)
             error.code = code
             return error
-        return MediaUploadError(f'{platform} refused the {step} (HTTP {e.code}): {detail}')
+        error = MediaUploadError(f'{platform} refused the {step} (HTTP {e.code}): {detail}')
+        if e.code in (401, 403):
+            error.code = 'reconnect'
+        elif e.code == 429 or e.code >= 500:
+            error.code = 'retry'
+        return error
     if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)):
-        return MediaUploadError(f'{platform} did not answer the {step} ({e}). Nothing was posted.')
+        error = MediaUploadError(f'{platform} did not answer the {step} ({e}). Nothing was posted.')
+        error.code = 'retry'
+        return error
     return MediaUploadError(f'{platform} {step} failed unexpectedly: {e}')

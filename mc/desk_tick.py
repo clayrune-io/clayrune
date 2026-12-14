@@ -41,9 +41,9 @@ import re
 import threading
 from datetime import datetime, timedelta, timezone
 from typing import cast
-from urllib.parse import quote
 
 from mc import desk as _desk
+from mc import desk_manual_task
 from mc import desk_release_stamp as _stamp
 from mc import desk_autopilot as _autopilot
 from mc.desk_autopilot import cadence_refusal as _cadence_refusal  # existing test and caller import
@@ -66,8 +66,6 @@ X_LINK_POST_COST = _spend.X_LINK_POST_COST
 # attempt is a paid read), and how long after posting a verification is still tried.
 VERIFY_MAX_ATTEMPTS = 5
 VERIFY_WINDOW = timedelta(hours=6)
-
-X_INTENT_BASE = 'https://x.com/intent/post'
 
 # Serialises "check, send, record" for every version in this process. Held across
 # the network call on purpose: the cadence checks read the ledger the previous
@@ -132,21 +130,6 @@ def _releasable(piece: dict, camp: dict | None, acc: dict | None) -> bool:
 def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict | None,
              now: datetime, *, attended: bool, publish_now: bool = False) -> str | None:
     return _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended, publish_now=publish_now).reason
-
-
-# -- manual accounts ---------------------------------------------------------------
-
-def manual_task(acc: dict, piece: dict, body: str, now: datetime | None = None) -> dict:
-    """The publishing task for an account the Desk does not call: what to copy,
-    and where to open to post it. A share-intent link only where the platform has
-    one that carries text (X). LinkedIn's Company Page composer has no such URL,
-    so it is copy-and-open by hand, said plainly rather than guessed."""
-    label = acc.get('label') or acc.get('identity') or acc['id']
-    share = f'{X_INTENT_BASE}?text={quote(body)}' if acc.get('platform') == 'x' else None
-    return {'title': f"Post \"{piece.get('title') or 'this piece'}\" on {label}",
-            'platform': acc.get('platform'), 'account_id': acc['id'],
-            'copy_text': body, 'share_url': share,
-            'created_at': (now or _now()).isoformat()}
 
 
 # -- sending one version ---------------------------------------------------------------
@@ -251,11 +234,11 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
     assert acc is not None
     body = _pieces._effective_body(piece, ver)
 
-    if acc.get('capability') in ('manual', 'assisted'):    # assisted: a person fills it in and presses Share; never desk_publish
+    if acc.get('capability') in ('manual', 'assisted') or (ver.get('approved') or {}).get('by_hand'):
         if ver.get('manual'):
             return None                  # the task exists; waiting for the person
         out = _pieces.transition_version(piece_id, version_id, to='approved', expect=('approved', 'scheduled'),
-                                         manual=manual_task(acc, piece, body, now))
+                                         manual=desk_manual_task.build(acc, piece, body, now.isoformat()))
         return 'approved' if out else None
 
     if _pieces.transition_version(piece_id, version_id, to='sending', expect=state,
@@ -308,16 +291,16 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
 # -- entry points ------------------------------------------------------------------
 
 def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                     now: datetime | None = None, shown: str | None = None) -> dict:
+                     now: datetime | None = None, shown: str | None = None, by_hand: bool = False) -> dict:
     """The human's Approve click: approve (M19), and when no future time was
     given, send it straight away as an ATTENDED caller. Returns the v1 piece.
     Raises PieceError exactly as `approve_version` does."""
     now = now or _now()
     with _send_lock:
         out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now,
-                                      shown=shown, publish_now=scheduled_at is None)
+                                      shown=shown, publish_now=scheduled_at is None, by_hand=by_hand)
         snap = _snapshot(piece_id, version_id)
-        if snap and snap[2].get('state') == 'approved':
+        if snap and snap[2].get('state') == 'approved' and not snap[2].get('manual'):
             _process(piece_id, version_id, attended=True, now=now, publish_now=scheduled_at is None)
             return _pieces.get_piece(piece_id)
         return out
@@ -336,12 +319,22 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
             raise _pieces.PieceError('version not found', 404)
         store, piece, ver, camp, acc = snap
         state = ver.get('state')
+        if state == 'submitted' and (ver.get('receipt') or {}).get('post_id'):
+            # This accepted send already has a ledger row. Confirm its receipt
+            # without booking a second post or consuming the budget again.
+            receipt = {**ver['receipt'], 'reported': True, 'confirmed_at': _now().isoformat()}
+            confirmed = _pieces.transition_version(piece_id, version_id, to='you_reported',
+                                                   expect='submitted', receipt=receipt)
+            if confirmed is None:
+                raise _pieces.PieceError('This post changed while confirming it. Reload the post.', 409)
+            return _pieces.get_piece(piece_id)
         if not piece.get('campaign_id') and state in _pieces.APPROVED_STATES:
             unstamped = _stamp.stamp_refusal(piece, ver, store.get('accounts') or {})
             if unstamped:
                 raise _pieces.PieceError(unstamped, 409)
         if state not in ('approved', 'scheduled', 'unknown_outcome') or (
-                state in ('approved', 'scheduled') and not ver.get('manual')):
+                state in ('approved', 'scheduled')
+                and not desk_manual_task.pending(piece, ver, store.get('accounts') or {}, fresh=False)):
             raise _pieces.PieceError(
                 f'this version is {state}: only a publishing task you were handed, or an unknown outcome, '
                 'can be marked as posted by you', 409)

@@ -185,6 +185,28 @@ def test_an_assisted_version_with_media_is_approved_and_never_published(world):
     assert world.published == []
 
 
+@pytest.mark.parametrize('platform', ['instagram', 'youtube'])
+def test_immediate_assisted_task_is_durable_before_browser_fill(world, monkeypatch, platform):
+    monkeypatch.setattr('mc.project_safety_settings.is_agent_caller', lambda: False)
+    account = _accounts.create_account(platform, 'Example')['id']
+    _campaign(world, [account])
+    piece, vid = _piece(world, account, media=platform == 'instagram')
+    if platform == 'youtube':
+        clip = world.uploads / 'clip.mp4'
+        clip.write_bytes(b'fixture')
+        _pieces.add_asset(piece, path=str(clip))
+    url = f'/api/desk/pieces/{piece}/versions/{vid}'
+    digest = _pieces.get_piece(piece)['versions'][0]['approvalDigest']
+    result = world.client.post(url + '/approve', json={'digest': digest, 'scheduled_at': None})
+    assert result.status_code == 200, result.get_json()
+    task = result.get_json()['versions'][0]['manual']
+    assert task['platform'] == platform and _stored(piece, vid)['manual'] == task
+    assert ap.approved_post(piece, vid)['body'] == task['copy_text']
+    _tick.run_once(NOW)
+    assert world.published == []
+    assert world.client.post(url + '/posted', json={'url': 'https://example.test/p/1'}).status_code == 200
+
+
 def test_a_scheduled_assisted_version_is_never_published_when_it_falls_due(world):
     _accounts.create_account('instagram', 'clayrune', account_id='ch-ig')
     _campaign(world, ['ch-ig'])

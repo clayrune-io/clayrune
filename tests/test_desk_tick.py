@@ -908,6 +908,18 @@ def test_linkedin_post_is_submitted_and_never_claims_verification(world, monkeyp
     assert _tick.run_once(NOW + timedelta(minutes=1))['sent'] == [] and len(world.wire.posts) == 1
 
 
+def test_human_confirmation_preserves_linkedin_receipt_and_charge(world, monkeypatch):
+    _li_ready(world, monkeypatch)
+    campaign(world, accounts=('ch-li',))
+    piece, vid = version(world, account='ch-li')
+    sent = go(world, piece, vid)
+    before = ledger()
+    confirmed = _tick.report_posted(piece, vid)['versions'][0]
+    assert confirmed['state'] == 'you_reported'
+    assert confirmed['receipt']['permalink'] == sent['receipt']['permalink']
+    assert ledger() == before and len(world.wire.posts) == 1
+
+
 def test_linkedin_without_an_organization_id_cannot_be_approved(world, monkeypatch):
     monkeypatch.setattr(_accounts, 'LINKEDIN_ORG_POSTING_APPROVED', True)
     world.vault.add('linkedin.oauth-token')
@@ -932,6 +944,65 @@ def test_blog_gets_a_publishing_task_and_no_api_call(world):
     _tick.report_posted(piece, vid, url='https://clayrune.io/blog/a')
     assert stored(piece, vid)['state'] == 'you_reported'
     assert [r['url'] for r in ledger()] == ['https://clayrune.io/blog/a']
+
+
+@pytest.mark.parametrize('platform', ['blog', 'linkedin'])
+def test_future_hand_task_is_available_from_existing_approval(world, platform):
+    account = 'ch-blog'
+    if platform == 'linkedin':
+        account = _accounts.create_account('linkedin', 'Company', capability='manual')['id']
+    campaign(world, accounts=(account,))
+    piece, vid = version(world, account=account, body='Approved copy')
+    later = (NOW + timedelta(days=12)).isoformat()
+    _pieces.update_version(piece, vid, {'scheduled_at': later})
+    url = f'/api/desk/pieces/{piece}/versions/{vid}'
+    response = world.client.post(url + '/approve', json={'digest': shown(piece, vid)})
+    assert response.status_code == 200
+    v = response.get_json()['versions'][0]
+    assert v['state'] == 'scheduled' and v['publishAt'] == later
+    assert v['manual']['copy_text'] == 'Approved copy'
+    assert stored(piece, vid).get('manual') is None  # the December incident's on-disk shape
+    assert _pieces.get_piece(piece)['versions'][0]['manual'] == v['manual']
+    world.caller['unattended'] = True
+    assert world.client.post(url + '/posted', json={}).status_code == 403
+    world.caller['unattended'] = False
+    assert world.client.post(url + '/posted', json={}).status_code == 200
+    assert world.client.post(url + '/posted', json={}).status_code == 409
+    assert 'manual' not in _pieces.get_piece(piece)['versions'][0]
+    _tick.run_once(NOW + timedelta(days=13))
+    assert len(ledger()) == 1 and world.wire.posts == [] and world.vault.reads == []
+
+
+def test_publish_now_by_hand_creates_task_before_tick(world, monkeypatch):
+    monkeypatch.setattr('mc.project_safety_settings.is_agent_caller', lambda: False)
+    campaign(world, accounts=('ch-blog',))
+    piece, vid = version(world, account='ch-blog')
+    _pieces.update_version(piece, vid, {'scheduled_at': (NOW + timedelta(days=1)).isoformat()})
+    url = f'/api/desk/pieces/{piece}/versions/{vid}/approve'
+    response = world.client.post(url, json={'scheduled_at': None, 'digest': shown(piece, vid)})
+    assert response.status_code == 200
+    assert stored(piece, vid)['manual'] == response.get_json()['versions'][0]['manual']
+    assert stored(piece, vid)['state'] == 'approved' and not world.wire.posts
+
+
+@pytest.mark.parametrize('platform', ['instagram', 'youtube', 'tiktok', 'linkedin'])
+def test_explicit_hand_task_does_not_extend_account_capabilities(world, monkeypatch, platform):
+    from mc import desk_assisted_post
+    monkeypatch.setattr('mc.project_safety_settings.is_agent_caller', lambda: False)
+    cap = 'direct' if platform == 'linkedin' else 'none'
+    aid = _accounts.create_account(platform, 'Example', capability=cap)['id']
+    campaign(world)
+    piece, vid = version(world, account=aid)
+    url = f'/api/desk/pieces/{piece}/versions/{vid}'
+    answer = world.client.post(url + '/approve', json={'digest': shown(piece, vid), 'scheduled_at': None, 'by_hand': True})
+    assert answer.status_code == 200, answer.get_json()
+    assert answer.get_json()['versions'][0]['manual']['account_id'] == aid
+    assert _accounts.get_account(aid)['capability'] == cap
+    with pytest.raises(desk_assisted_post.AssistedError):
+        desk_assisted_post.approved_post(piece, vid)
+    _tick.run_once(NOW)
+    assert world.client.post(url + '/posted', json={'url': 'https://example.test/post/1'}).status_code == 200
+    assert len(ledger()) == 1 and world.wire.posts == [] and world.vault.reads == []
 
 
 def test_manual_x_account_gets_a_share_intent_link(world):

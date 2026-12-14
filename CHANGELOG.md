@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - Desk keeps a post open through publication and confirmation
+
+- Manual and browser-assisted posts immediately open their publishing task. Calendar's Publishing tasks list also recovers earlier approved handoffs, including future-dated blog and LinkedIn posts.
+- Direct sends show their receipt until confirmed. Review offers account, media and campaign repairs on the post. A person can confirm an accepted post from the platform link without sending it or charging it again. See [Desk Publish now](docs/DESK_PUBLISH_NOW.md).
+
 ## [2026-12-14] - Desk Publish now releases the selected post
 
 - Pressing **Publish now** and entering the dashboard passcode releases the displayed version and attachments for one immediate send. The account's automation permissions and campaign cadence apply to scheduled publishing.

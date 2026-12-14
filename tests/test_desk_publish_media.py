@@ -468,6 +468,14 @@ def test_a_video_goes_out_in_4mb_parts_with_etags_then_finalize(world, api, monk
     assert v['state'] == 'submitted'
 
 
+@pytest.mark.parametrize(('status', 'action'), [(401, 'reconnect'), (403, 'reconnect'), (429, 'retry'),
+                                              (500, 'retry'), (400, 'media')])
+def test_linkedin_rejected_upload_names_the_repair(status, action):
+    from mc.desk_publish_media import http_failure
+    error = http_failure('LinkedIn', 'upload', _http_error('https://example.test/upload', status, {}))
+    assert error.code == action
+
+
 def test_linkedin_image_upload_failure_posts_nothing(world, api, monkeypatch):
     piece, vid = li_post(world, monkeypatch, [('p1.png', png(b'1'), 'image'), ('p2.png', png(b'2'), 'image')])
     api.fail['/dms-uploads/img'] = 500
@@ -769,11 +777,12 @@ def _drops(exc):
     lambda: _Resp({'data': {}}),                                                   # 2xx, no id
     lambda: _Resp({}),
     lambda: _Resp({'errors': [{'message': 'something'}]}),
+    lambda: _Resp({'data': ['unexpected response']}),
     _drops(TimeoutError('timed out')),
     _drops(urllib.error.URLError('connection reset')),
     _drops(__import__('http.client').client.RemoteDisconnected('closed after send')),
     _drops(ConnectionResetError('reset by peer')),
-], ids=['no-id', 'empty-body', 'errors-only', 'timeout', 'urlerror', 'dropped-after-send', 'reset'])
+], ids=['no-id', 'empty-body', 'errors-only', 'malformed-data', 'timeout', 'urlerror', 'dropped-after-send', 'reset'])
 @pytest.mark.parametrize('media', [True, False], ids=['with-media', 'text-only'])
 def test_an_ambiguous_create_stays_unknown_keeps_its_spend_and_blocks_re_approval(world, api, answer, media):
     piece, vid, v, held = _held_after(world, api, answer, media=media)
