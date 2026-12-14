@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - Desk publishes into the website's checked-out branch
+
+- Desk fast-forwards the site's checked-out branch and builds from a detached worktree. Unrelated local edits stay in the site folder. When Git reports overlapping edits, the post shows the affected files and offers **Continue publishing**.
+
 ## [2026-12-14] - Publish Desk posts to an owned website
 
 - A locally configured website account can commit and deploy the selected post from a clean Git worktree. The Desk confirms the live page title before marking the post Published.

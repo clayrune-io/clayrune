@@ -29,10 +29,7 @@ def config(account: dict) -> dict:
     required = ('repo', 'post_template', 'index', 'build', 'deploy')
     if not isinstance(saved, dict) or any(not isinstance(saved.get(k), str) or not saved[k].strip() for k in required):
         raise WebsiteError('Set the site repository, post template, index, build and deploy commands in the local account configuration.')
-    branch = saved.get('branch', 'main')
     marker = saved.get('index_marker', '<!-- desk-posts -->')
-    if not isinstance(branch, str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9/_-]*', branch):
-        raise WebsiteError('Set a valid website source branch.')
     if not isinstance(marker, str) or not marker:
         raise WebsiteError('Set the index insertion marker.')
     repo = Path(saved['repo'])
@@ -41,7 +38,7 @@ def config(account: dict) -> dict:
     url = urlsplit(str(account.get('identity') or ''))
     if url.scheme != 'https' or not url.hostname or url.username or url.password:
         raise WebsiteError('Use the HTTPS blog address as the account identity.')
-    return {**{k: saved[k] for k in required}, 'branch': branch, 'marker': marker,
+    return {**{k: saved[k] for k in required}, 'marker': marker,
             'origin': f'{url.scheme}://{url.netloc}', 'extensionless': saved.get('extensionless') is True}
 
 

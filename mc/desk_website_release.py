@@ -6,40 +6,17 @@ import tempfile
 from pathlib import Path
 
 from mc import desk_website as website
+from mc import desk_website_git as site_git
 from mc import desk_website_jobs as jobs
 from mc.core import _log
 
 # Only read and written under the Desk send lock. An async job keeps its version
 # in flight across tick passes. A restarted server treats it as interrupted.
-_active: set[tuple[str, str]] = set()
+_active: dict[tuple[str, str], Path] = {}
 
 
 def in_flight(piece_id: str, version_id: str) -> bool:
     return (piece_id, version_id) in _active
-
-
-def _git(root: Path, *args: str) -> str:
-    result = subprocess.run(['git', '-C', str(root), *args], capture_output=True, text=True,
-                            encoding='utf-8', errors='replace', stdin=subprocess.DEVNULL, timeout=30)
-    if result.returncode:
-        detail = result.stderr.strip().splitlines()
-        raise website.WebsiteError(detail[-1] if detail else f'Git {args[0]} exited with code {result.returncode}.')
-    return result.stdout.strip()
-
-
-def _check_repo(repo: Path, branch: str) -> str | None:
-    if Path(_git(repo, 'rev-parse', '--show-toplevel')).resolve() != repo:
-        raise website.WebsiteError('Choose the root folder of the site Git repository.')
-    reference = f'refs/heads/{branch}'
-    if any(row == f'branch {reference}' for row in _git(repo, 'worktree', 'list', '--porcelain').splitlines()):
-        raise website.WebsiteError(f'The website source branch {branch} is checked out. Make it available for the publishing worktree, then continue.')
-    _git(repo, 'rev-parse', '--verify', reference)
-    upstream = _git(repo, 'remote').splitlines()
-    if 'origin' in upstream:
-        return 'origin'
-    if len(upstream) > 1:
-        raise website.WebsiteError('The website has multiple remotes. Configure which one is origin, then continue.')
-    return upstream[0] if upstream else None
 
 
 def start(piece: dict, version: dict, campaign: dict | None, account: dict, body: str) -> str:
@@ -53,10 +30,10 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
     project = tick._project_of(piece, campaign) or 'workspace'
 
     def cleanup() -> None:
-        _active.discard(key)
+        _active.pop(key, None)
         try:
             if repo is not None and worktree is not None and worktree.exists():
-                _git(repo, 'worktree', 'remove', '--force', str(worktree))
+                site_git.git(repo, 'worktree', 'remove', '--force', str(worktree))
             if temp is not None:
                 temp.rmdir()
         except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -90,22 +67,33 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
             raise website.WebsiteError('Press Publish now to approve this website release.')
         site = website.config(account)
         repo = Path(site['repo']).resolve()
-        branch = site['branch']
-        upstream = _check_repo(repo, branch)
+        if repo in _active.values():
+            raise website.WebsiteError('Another post is publishing to this website. Wait for it to finish, then continue publishing.')
+        reference, base, upstream = site_git.source(repo)
         build_argv = jobs.shell_argv(site['build'])
         deploy_argv = jobs.shell_argv(site['deploy'])
         temp = Path(tempfile.mkdtemp(prefix='clayrune-site-')).resolve()
         worktree = temp / 'site'
-        _git(repo, 'worktree', 'add', '--', str(worktree), branch)
+        site_git.git(repo, 'worktree', 'add', '--detach', '--', str(worktree), base)
         paths, url, title = website.prepare(worktree, site, piece, version, body)
         if paths:
-            _git(worktree, 'add', '--', *paths)
-            _git(worktree, 'commit', '-m', f'Publish {" ".join(title.split())}', '--', *paths)
+            site_git.git(worktree, 'add', '--', *paths)
+            site_git.git(worktree, 'commit', '-m', f'Publish {" ".join(title.split())}', '--', *paths)
         checkout = worktree
-        sha = _git(checkout, 'rev-parse', 'HEAD')
-        if _git(checkout, 'status', '--porcelain'):
+        sha = site_git.git(checkout, 'rev-parse', 'HEAD')
+        if site_git.git(checkout, 'status', '--porcelain'):
             raise website.WebsiteError('The publish worktree has uncommitted files. Check the website Git configuration.')
-        _active.add(key)
+        try:
+            site_git.fast_forward(repo, reference, base, sha)
+        except site_git.BranchMoved as moved:
+            site_git.rebase(checkout, base, moved.head)
+            paths, _, _ = website.prepare(checkout, site, piece, version, body)
+            if paths:
+                raise website.WebsiteError('The site branch no longer contains the approved post. Choose Continue publishing to prepare it again.')
+            sha = site_git.git(checkout, 'rev-parse', 'HEAD')
+            site_git.fast_forward(repo, reference, moved.head, sha)
+        source_repo = repo
+        _active[key] = source_repo
 
         def delivered():
             now = tick._now()
@@ -122,7 +110,7 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
             if upstream is None:
                 delivered()
             else:
-                jobs.start('Push website', ['git', 'push', upstream, f'{sha}:refs/heads/{branch}'],
+                jobs.start('Push website', ['git', 'push', upstream, f'{sha}:{reference}'],
                            checkout, project, key[1], checked('Website push', delivered))
 
         def deploy():
@@ -135,16 +123,19 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
             if reason or not website.is_website(acc):
                 fail(str(reason or 'The website connection changed. Review the post again.'))
                 return
-            if _git(checkout, 'rev-parse', 'HEAD') != sha or _git(checkout, 'diff', '--name-only', 'HEAD'):
+            if site_git.git(checkout, 'rev-parse', 'HEAD') != sha or site_git.git(checkout, 'diff', '--name-only', 'HEAD'):
                 fail('The build changed committed site source. Fix the build command, then continue publishing.')
                 return
+            latest = site_git.branch_head(source_repo, reference)
+            if latest != sha:
+                raise site_git.BranchMoved(latest)
             jobs.start('Deploy website', deploy_argv, checkout, project, key[1], checked('Website deploy', deployed))
 
         def built():
             if upstream is None:
                 deploy()
             else:
-                jobs.start('Check website push', ['git', 'push', '--dry-run', upstream, f'{sha}:refs/heads/{branch}'],
+                jobs.start('Check website push', ['git', 'push', '--dry-run', upstream, f'{sha}:{reference}'],
                            checkout, project, key[1], checked('Website push check', deploy))
 
         jobs.start('Build website', build_argv, checkout, project, key[1], checked('Website build', built))

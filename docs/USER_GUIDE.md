@@ -2043,9 +2043,10 @@ copy out of **To review**. Other account copies stay on the post.
 
 **Publish to your website.** On a configured owned-website account, choose
 **Publish now** and enter your dashboard passcode. The Desk commits the post
-and its attachments to the site repository, deploys from a separate Git
-worktree, and shows **Published** and the permalink after checking the public
-page. If publishing stops, the post shows what to fix before you continue.
+and its attachments to the branch checked out in the site folder, deploys from
+a separate Git worktree, and shows **Published** and the permalink after
+checking the public page. If local edits overlap the post, the post names the
+affected files. Commit or move those edits, then choose **Continue publishing**.
 See [owned website setup](DESK_PUBLISH_NOW.md#configure-an-owned-website).
 
 **A video post in the composer.** Each account has its own text: pick the
