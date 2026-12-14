@@ -14,3 +14,7 @@
 @media (max-width: 960px) {
   .desk-v1-review-pubnow { min-height: 44px; }
 }
+.desk-v1-review-empty[data-state="failed"] .desk-v1-review-empty-title {
+  color: var(--red);
+  font-weight: 700;
+}

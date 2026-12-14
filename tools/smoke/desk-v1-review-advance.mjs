@@ -115,6 +115,11 @@ async function newPage(browser, srv, width = 1440) {
       return J(srv.camp);
     }
     if (path === '/api/desk/workspace') return J(srv.workspace());
+    if (path === '/api/desk/accounts') return J(srv.accounts);
+    if (path === '/api/desk/connect/x/start-held' && srv.reconnect) {
+      return J({ flow_id: 'fixture-signin', claim: 'fixture', profile: 'fixture', auth_url: '' }, 201);
+    }
+    if (path === '/api/desk/connect/flows/fixture-signin') return J({ status: 'done' });
     if (path === '/api/desk/pieces' && method === 'GET') return J(JSON.parse(JSON.stringify(srv.pieces)));
     if (path === '/api/desk/pieces/p-c/versions/v-c/posted' && method === 'POST') {
       const p = srv.pieces[2];
@@ -129,6 +134,12 @@ async function newPage(browser, srv, width = 1440) {
       const acc = srv.accounts.find((a) => a.id === v.channelId);
       if (!body.digest) return J({ error: 'say which version of the post you are approving' }, 400);
       if (srv.hold.has(v.id)) { v.state = 'held'; v.failure = { reason: 'the campaign is paused', at: '2026-10-01T00:00:00Z' }; return J(p); }
+      if (srv.reconnect) {
+        v.state = 'failed';
+        v.failure = { reason: 'X was connected without permission to upload pictures and video.', code: 'reconnect', at: '2026-12-14T19:01:26Z' };
+        v.approved = { by: 'human', publish_now: true, digest: v.approvalDigest };
+        return J(p);
+      }
       const future = !('scheduled_at' in body) && v.publishAt && Date.parse(v.publishAt) > Date.now();
       if (future) { v.state = 'scheduled'; v.approved = { by: 'human' }; }
       else if (acc.capability === 'manual' || body.by_hand) {
@@ -283,6 +294,38 @@ async function lostReply(browser) {
   await ctx.close();
 }
 
+async function reconnectX(browser, width) {
+  const srv = makeServer();
+  srv.reconnect = true;
+  const { ctx, page, pageErrors } = await newPage(browser, srv, width);
+  await openReview(page, 'v-a');
+  await page.evaluate(() => { window.openBrowserPane = () => {}; window.__deskGuidePollMs = 30; });
+  await page.click('[data-publish-now]');
+  const result = page.locator('[data-review-result][data-state="failed"]');
+  const alert = result.getByRole('alert');
+  await alert.waitFor();
+  const box = await alert.boundingBox();
+  check(/Publish failed.*Nothing was posted/.test(await alert.innerText()) && box.y >= 0 && box.y < page.viewportSize().height
+    && /without permission to upload/.test(await result.innerText()) && /First post/.test(await result.innerText()),
+    'selected post announces the X media failure in view', 'failure is unclear or outside the viewport');
+  await result.getByRole('button', { name: 'Reconnect account' }).click();
+  await until(() => calls(srv, /start-held$/).length);
+  const start = calls(srv, /start-held$/)[0].body;
+  check(start.account_id === 'ch-x' && start.release.piece_id === 'p-a' && start.release.version_id === 'v-a'
+    && start.release.digest === 'd-v-a', 'reconnect names the same approved release', 'wrong release');
+  await until(() => srv.log.some(r => r.path.endsWith('/fixture-signin')));
+  const selected = srv.pieces[0].versions[0];
+  Object.assign(selected, { state: 'submitted', failure: null, receipt: { post_id: '123', permalink: 'https://x.com/i/status/123' } });
+  await page.locator('[data-review-result][data-state="submitted"]').waitFor();
+  selected.state = 'verified_published';
+  const confirmed = page.locator('[data-review-result][data-state="verified_published"]');
+  await confirmed.waitFor();
+  check(await confirmed.locator('a').getAttribute('href') === selected.receipt.permalink
+    && calls(srv, /approve$/).length === 1 && !realErrors(pageErrors).length,
+    'one approval through reconnect, pending receipt and confirmed permalink', JSON.stringify(pageErrors));
+  await ctx.close();
+}
+
 async function repairCases(browser, width) {
   for (const code of ['campaign_budget', 'campaign_held', 'edit_post', 'account_not_ready']) {
     const srv = makeServer();
@@ -397,6 +440,8 @@ async function until(pred, ms = 8000) {
 }
 
 const SCENARIOS = [
+  ['X release reconnect at 1440', browser => reconnectX(browser, 1440)],
+  ['X release reconnect at 390', browser => reconnectX(browser, 390)],
   ['1. approve with more queued', advances],
   ['2. approve the last', lastOne],
   ['3-4. refused and cancelled stay', stays],

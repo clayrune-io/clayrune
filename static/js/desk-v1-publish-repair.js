@@ -16,6 +16,14 @@
     return `<button type="button" class="desk-v1-conn-btn" data-publish-fix="${esc(code)}">${labels[code]}</button>`;
   }
 
+  function reconnectRelease(family, version, channel) {
+    if (channel?.platform === 'x' && version.state === 'failed' && version.failure?.code === 'reconnect' && version.approved?.publish_now
+        && version.approved.digest === version.approvalDigest) {
+      return { piece_id: family.id, version_id: version.id, digest: version.approvalDigest, failed_at: version.failure.at };
+    }
+    return null;
+  }
+
   function open(el, trigger, family, version, { retry, refresh }) {
     const host = el.querySelector('[data-publish-step]');
     if (!host) return;
@@ -50,16 +58,18 @@
       return;
     }
     if (code === 'reconnect') {
+      const release = reconnectRelease(family, version, channel);
       const signin = window.DeskV1AccountSignin;
       const facet = { id: 'api', key: 'reauth' };
       const paint = () => {
         if (!step.isConnected) return;
         step.innerHTML = signin.html(channel, facet) + signin.html(channel, facet, true);
-        signin.bind(step, channel, paint);
+        signin.bind(step, channel, paint, release);
       };
-      after('desk-account-signed-in', event => event.detail === channel.id);
+      // A bound reconnect resumes on the server. The result panel observes its receipt.
+      if (!release) after('desk-account-signed-in', event => event.detail === channel.id);
       paint();
-      if (signin.canStart(channel, facet)) signin.start(channel, 'api', null, step, paint);
+      if (signin.canStart(channel, facet)) signin.start(channel, 'api', null, step, paint, release);
       return;
     }
     if (code === 'campaign_budget' && camp) {
@@ -140,5 +150,5 @@
     }
     refresh(false).catch(fail);
   }
-  window.DeskV1PublishRepair = { button, open };
+  window.DeskV1PublishRepair = { button, open, reconnectRelease };
 })();

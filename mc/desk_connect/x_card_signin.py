@@ -21,7 +21,10 @@ def confirm(flow: dict, rec: dict) -> None:
     aid = (flow.get('hold') or {}).get('auto_save_account_id')
     if flow['service'] != 'x' or not aid:
         return
-    flow['card_signin'] = {'save_allowed': True, 'message': UNCONFIRMED, 'matched': False}
+    release = flow['hold'].get('release')
+    flow['card_signin'] = {'save_allowed': not release, 'matched': False, 'message':
+                           'The X identity could not be confirmed. Discard this sign-in and reconnect the post.'
+                           if release else UNCONFIRMED}
     try:
         target = x_account_attach.target('x', aid)
         st, body = oauth._call('GET', ME_URL, headers={'Authorization': f"Bearer {rec['access_token']}"})
@@ -32,6 +35,12 @@ def confirm(flow: dict, rec: dict) -> None:
             return
         expected = target['identity'].strip().lstrip('@')
         match = username.casefold() == expected.casefold()
+        if match and release:
+            from mc.desk_publish_media_x import REQUIRED_SCOPES
+            scopes = set((rec.get('scope') or '').split())
+            if 'tweet.write' not in scopes or (release['needs_media'] and scopes.isdisjoint(REQUIRED_SCOPES)):
+                flow['card_signin'].update(save_allowed=False, message='X did not grant the permissions for this post. Discard this sign-in and reconnect with posting and media access.')
+                return
         flow['card_signin'] = {'save_allowed': match, 'matched': match,
                                'identity': username, 'message': '' if match else
                                f'You signed in as @{username}, but this account is @{expected}. Nothing was saved. Discard this sign-in and sign in to the correct account.'}
@@ -79,6 +88,8 @@ def save(flow: dict) -> bool:
             card['message'] = 'The saved account identity changed during sign-in. Nothing was saved. Discard this sign-in and start again.'
             return False
         card['message'] = 'The X sign-in could not be saved automatically. It is still held in memory. Save it manually or discard it.'
+        if flow['hold'].get('release'):
+            card.update(save_allowed=False, message='The new sign-in could not be saved. Discard it and reconnect the post.')
         if isinstance(e, oauth.OAuthError):
             card['message'] += ' ' + str(e)
         if left:

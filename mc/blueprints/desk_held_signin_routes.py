@@ -84,6 +84,17 @@ def start_held(service):
     elif service in _oauth.PER_ACCOUNT:
         account_id = _desk._new_id('acct')
         arg = _refs.planned_oauth_arg(account_id)
+    if 'release' in d:
+        from mc import desk_pieces, desk_reconnect_release
+        from mc.project_safety_settings import is_agent_caller
+        if is_agent_caller():
+            return jsonify({'error': 'Reconnect this post from the dashboard.'}), 403
+        if not account_id or service != 'x' or d.get('auto_save') is not True or hold:
+            return jsonify({'error': 'Use the saved X account and app to reconnect this post.'}), 400
+        try:
+            hold['release'] = desk_reconnect_release.bind(account_id, d['release'])
+        except desk_pieces.PieceError as e:
+            return jsonify({'error': str(e)}), e.status
     try:
         if service == 'higgsfield' and _oauth.status('higgsfield')['state'] == 'connected':
             raise _oauth.OAuthError('already_signed_in', 'Higgsfield is already signed in. Disconnect it in '

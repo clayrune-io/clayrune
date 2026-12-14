@@ -54,7 +54,7 @@
   // Observe the stored receipt only. A delivery waiting on verification must
   // never cause another create request, even after reloading the dashboard.
   function watchReceipt(panel, family, version, update) {
-    const signature = v => JSON.stringify([v.state, v.receipt]);
+    const signature = v => JSON.stringify([v.state, v.receipt, v.failure, v.approvalDigest]);
     async function read() {
       if (!panel.isConnected) return;
       try {

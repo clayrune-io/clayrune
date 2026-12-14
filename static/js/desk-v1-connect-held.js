@@ -28,7 +28,10 @@
 
   // Called each time the Details step is drawn: the same service+method keeps its sign-in, anything else drops it.
   function begin(service, method, label, ctx, accountId = null) {
-    if (H && H.service === service && H.method === method && H.accountId === accountId) { H.ctx = ctx; H.label = label; return; }
+    if (H && H.service === service && H.method === method && H.accountId === accountId
+        && (!ctx.release || JSON.stringify(ctx.release) === JSON.stringify(H.ctx.release))) {
+      H.ctx = ctx; H.label = label; return;
+    }
     cancel();
     H = { service, method, label, ctx, accountId, phase: 'idle', message: '', flowId: '', claim: '', profile: '', authUrl: '', ttl: 0 };
   }
@@ -85,9 +88,12 @@
         const was = mine.phase;
         mine.phase = 'held'; mine.ttl = f.held_ttl_s || 0; mine.message = f.message || ''; mine.saveAllowed = f.save_allowed !== false;
         if (was !== 'held') mine.ctx.repaint();
+      } else if (f.status === 'resuming' && mine.phase !== 'resuming') {
+        mine.phase = 'resuming';
+        mine.ctx.repaint();
       } else if (f.status === 'done' && mine.accountId && mine.ctx.saved) {
         consumed();
-        await mine.ctx.saved();
+        await mine.ctx.saved(f.message);
         return;
       } else if (f.status === 'error' || f.status === 'unknown') {
         mine.phase = 'failed';
@@ -105,7 +111,7 @@
   async function _signIn(root) {
     const mine = H;
     if (!mine || mine.phase === 'starting') return;
-    const app = _app();
+    const app = mine.ctx.release ? { hold: {} } : _app();
     if (app.error) { mine.phase = 'failed'; mine.message = app.error; mine.ctx.repaint(); return; }
     const before = { flowId: mine.flowId, claim: mine.claim, phase: mine.phase };
     _token++;
@@ -114,8 +120,10 @@
     try {
       // Opening a sign-in needs the dashboard passcode: the one proof an agent cannot forge.
       res = await window.humanProofFetch(`/api/desk/connect/${encodeURIComponent(mine.service)}/start-held`,
-        { method: 'POST', body: JSON.stringify({ hold: app.hold, ...(mine.accountId ? { account_id: mine.accountId, auto_save: true } : {}) }) },
-        { title: 'Sign in', description: `Re-enter your dashboard passcode to sign in to ${mine.label}.` });
+        { method: 'POST', body: JSON.stringify({ hold: app.hold, ...(mine.accountId ? { account_id: mine.accountId, auto_save: true } : {}),
+          ...(mine.ctx.release ? { release: mine.ctx.release } : {}) }) },
+        { title: 'Sign in', description: mine.ctx.release ? 'Reconnect this X account to resume the approved post.'
+          : `Re-enter your dashboard passcode to sign in to ${mine.label}.` });
     } catch (e) {
       res = { ok: false, status: 0, body: { error: e && e.message ? e.message : 'could not reach the server' } };
     }

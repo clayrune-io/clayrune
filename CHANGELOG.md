@@ -2,6 +2,8 @@
 
 ## [2026-12-14] - Desk keeps a post open through publication and confirmation
 
+- Failed X releases show the post title, destination, reason and **Reconnect account** together. A matching sign-in resumes the original approval. An uncertain X send needs a live post link for human confirmation.
+
 - Manual and browser-assisted posts immediately open their publishing task. Calendar's Publishing tasks list also recovers earlier approved handoffs, including future-dated blog and LinkedIn posts.
 - Direct sends show their receipt until confirmed. Review offers account, media and campaign repairs on the post. A person can confirm an accepted post from the platform link without sending it or charging it again. See [Desk Publish now](docs/DESK_PUBLISH_NOW.md).
 

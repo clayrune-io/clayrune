@@ -407,8 +407,48 @@ def test_publish_now_known_missing_grant_offers_reconnect(world, api, monkeypatc
     _signed_in(world, monkeypatch, 'tweet.read tweet.write')
     piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
     response = publish_now(world, piece, vid)
-    assert response.status_code == 409 and response.json['code'] == 'reconnect'
+    assert response.status_code == 200
+    ver = response.json['versions'][0]
+    assert ver['state'] == 'failed' and ver['failure']['code'] == 'reconnect'
+    assert ver['approved']['publish_now'] and not ver.get('receipt')
     assert api.calls == []
+
+
+@pytest.mark.parametrize('change', [None, 'attachment', 'account', 'paused'])
+def test_refresh_records_no_media_then_reconnect_resumes_same_release(world, api, monkeypatch, change):
+    from mc import desk_reconnect_release as reconnect
+    _signed_in(world, monkeypatch, DEFAULT_SCOPE, hint_scopes=False)
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    def refresh(**kwargs):
+        return _refresh_with(world, monkeypatch, {'access_token': 'fresh', 'expires_in': 7200,
+            'scope': 'tweet.write users.read tweet.read offline.access'})['access_token']
+    monkeypatch.setattr(_oauth, 'x_token', refresh)
+    ver = publish_now(world, piece, vid).json['versions'][0]
+    assert ver['state'] == 'failed' and ver['failure']['code'] == 'reconnect' and not api.calls
+    release = reconnect.bind('ch-x', {'piece_id': piece, 'version_id': vid,
+        'failed_at': ver['failure']['at'], 'digest': ver['approved']['digest']})
+    assert not _tick.run_once(NOW)['sent']
+    _signed_in(world, monkeypatch, DEFAULT_SCOPE)
+    monkeypatch.setattr(_oauth, 'x_token', lambda **kw: 'reconnected')
+    if change == 'attachment':
+        (world.tmp / 'uploads' / 'clip.mp4').write_bytes(mp4(seconds=12))
+    if change in ('attachment', 'account'):
+        with pytest.raises(_pieces.PieceError):
+            reconnect.resume('another' if change == 'account' else 'ch-x', release)
+        assert not api.tweets
+        return
+    if change == 'paused':
+        edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
+    reconnect.resume('ch-x', release)
+    after = stored(piece, vid)
+    if change == 'paused':
+        assert after['state'] == 'held' and not api.tweets
+    else:
+        assert after['approved'] == ver['approved']
+        assert after['state'] == 'verified_published' and after['receipt']['post_id'] in after['receipt']['permalink']
+        assert len(api.tweets) == 1 and len(ledger()) == 1
+    with pytest.raises(_pieces.PieceError):
+        reconnect.resume('ch-x', release)
 
 
 def test_publish_now_keeps_the_dashboard_proof_and_rejects_agent_calls(world, api, monkeypatch):
@@ -884,7 +924,7 @@ def test_an_unresolved_hold_survives_a_restart(world, api):
     api.create_answer = None
     go(world, p2, v2)
     assert len(api.tweets) == 1
-    _tick.report_posted(piece, vid)
+    _tick.report_posted(piece, vid, url='https://x.com/i/status/123')
     assert json.loads(_publish.RECEIPTS_PATH.read_text(encoding='utf-8')).get('unresolved') == {}
 
 
@@ -893,7 +933,7 @@ def test_a_failed_ledger_write_on_confirm_keeps_the_hold(world, api, monkeypatch
     piece, vid = _tight_budget_post(world, api)
     go(world, piece, vid)
     monkeypatch.setattr('mc.desk.record_published', lambda **k: (_ for _ in ()).throw(OSError('disk full')))
-    _tick.report_posted(piece, vid)
+    _tick.report_posted(piece, vid, url='https://x.com/i/status/123')
     assert _holds.total(CID) == _spend.X_POST_COST                    # no row, so the spend is not released
 
 

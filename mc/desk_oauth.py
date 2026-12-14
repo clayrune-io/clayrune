@@ -638,6 +638,7 @@ def _start_flow(service: str, d: dict, srv: _CallbackServer, disc: dict | None,
     if hold is not None:
         flow['hold'] = {'claim': pysecrets.token_urlsafe(24), 'account_id': hold.get('account_id'),
                         'auto_save_account_id': hold.get('auto_save_account_id'),
+                        'release': hold.get('release'),
                         'app': {k: hold[k] for k in ('client_id', 'client_secret') if hold.get(k)}}
         flow['profile'] = profile_name(service, account_id)
         flow['profile_created'] = bool(profile_created)
@@ -746,7 +747,7 @@ def cancel_flow(flow_id: str, claim: str) -> dict[str, Any]:
                 break
         if f is None:
             return {'ok': False}
-        if f.get('saving'):
+        if f.get('saving') or f['status'] == 'resuming':
             return {'ok': False, 'busy': True}
         _flows.pop(next(k for k, v in _flows.items() if v is f))
     _retire([f])
@@ -777,7 +778,8 @@ def commit_held(service: str, flow_id: str, claim: str, account_id: str | None, 
                 *, client_id: str | None = None) -> dict[str, Any]:
     """The Save claims a held sign-in: write it to the vault under the account's own entry and
     push an undo that restores the previous entry (or removes a new one). A dead saved X
-    sign-in may be replaced; a live saved sign-in is refused. `account_id` is the ARGUMENT of this module
+    sign-in may be replaced. A working token can be replaced by the matching
+    account's release-bound reconnect. `account_id` is the ARGUMENT of this module
     (None = the legacy singleton). `client_id` is the app the Save stores or uses
     (`save_client_id`): the held sign-in was minted for one app and is refused for another.
     The hold is TAKEN in one step (`desk_oauth_hold.take`), so an expiry cannot revoke it
@@ -800,7 +802,11 @@ def commit_held(service: str, flow_id: str, claim: str, account_id: str | None, 
             raise OAuthError('app_mismatch', _hold.APP_MISMATCH, 409)
         try:
             with _refresh_lock(name):
-                _replace.store_with_undo(service, e['rec'], account_id, undo)
+                if (f and f.get('hold', {}).get('release') and f.get('card_signin', {}).get('matched')
+                        and account_id == f.get('account_id')):
+                    _replace.store_with_undo(service, e['rec'], account_id, undo, reconnect=True)
+                else:
+                    _replace.store_with_undo(service, e['rec'], account_id, undo)
         except secrets_store.SecretsError as ex:
             raise OAuthError('vault_refused', f'the sign-in could not be saved: {_safe(ex)}', 400) from ex
     except BaseException:
@@ -826,7 +832,7 @@ def consume_held(flow_id: str, *, keep_result: bool = False) -> None:
             if f['flow_id'] == flow_id:
                 f.pop('profile_created', None)
                 if keep_result:
-                    f['status'] = 'done'
+                    f['status'] = 'resuming' if (f.get('hold') or {}).get('release') else 'done'
                 else:
                     _flows.pop(k, None)
 
@@ -994,6 +1000,15 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, bool]:
         _log(f'[desk_oauth] saving the {service} sign-in failed: {type(e).__name__}', flush=True)
         return fail(f'Signed in, but the sign-in could not be saved ({type(e).__name__}). Try again.')
     saved = x_card_signin.save(flow) if hold else False
+    if saved and hold and hold.get('release'):
+        from mc import desk_pieces, desk_reconnect_release
+        try:
+            desk_reconnect_release.resume(hold['auto_save_account_id'], hold['release'])
+        except desk_pieces.PieceError as e:
+            flow['card_signin']['message'] = f'Sign-in saved. {e}'
+        except Exception as e:
+            _log(f'[desk_oauth] resuming the selected release failed: {type(e).__name__}', flush=True)
+            flow['card_signin']['message'] = 'Sign-in saved. Open the post to check its publishing status.'
     held = bool(hold) and not saved
     msg = (x_card_signin.public(flow).get('message') or
            (f'{label} is signed in. Go back to Clayrune and press Save.' if held else f'{label} is connected.'))
