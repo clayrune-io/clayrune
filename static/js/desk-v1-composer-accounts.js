@@ -16,7 +16,7 @@ export function mountAccounts(host, draft, change) {
     if (!button || button.disabled) return;
     const id = button.dataset.composerChannel;
     if (draft.selected.has(id)) draft.selected.delete(id); else draft.selected.add(id);
-    change();
+    change(id);
     host.querySelector(`[data-composer-channel="${CSS.escape(id)}"]`)?.focus({ preventScroll: true });
   };
   let previous = '';

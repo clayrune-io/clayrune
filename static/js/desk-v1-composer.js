@@ -10,7 +10,7 @@ import { defaultProject, mountProject } from './desk-v1-composer-project.js';
 import { mountMissing } from './desk-v1-composer-missing.js';
 import { mountFilm } from './desk-v1-composer-film.js';
 import { requirement } from './desk-v1-composer-requirement.js';
-import { persist, submit } from './desk-v1-composer-save.js';
+import { persist, removeDestination, submit } from './desk-v1-composer-save.js';
 import { openReview, paintOpenReview } from './desk-v1-composer-to-review.js';
 import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-composer-version-text.js';
 
@@ -181,7 +181,22 @@ import { arrive, follow, mountVersionText, textFor, textScope } from './desk-v1-
         if (chosen) d.projectId = chosen.projectId;
         scope(); dirty();
       }),
-      mountAccounts(root.querySelector('[data-composer-channels]'), d, () => {
+      mountAccounts(root.querySelector('[data-composer-channels]'), d, async (id) => {
+        const removed = d.fromCalendar && !d.selected.has(id)
+          && channels().versions(d.fam).some(version => version.channelId === id);
+        if (removed) {
+          const status = d.status;
+          d.busy = true; d.failed = false; d.status = 'Removing destination…'; d.ack = ''; update(d);
+          try {
+            await removeDestination(d, accounts(d).find(channel => channel.id === id), () => update(d));
+            d.status = status === 'Unsaved changes' ? status : 'Destination removed';
+          } catch (e) {
+            d.failed = true; d.status = 'Destination was not removed: ' + e.message;
+          } finally {
+            d.busy = false; update(d);
+          }
+          return;
+        }
         dirty();
         if (d.fam && !d.fromCalendar && (d.fam.campaignId ?? null) === d.campaignId) save(d, false);
       }),

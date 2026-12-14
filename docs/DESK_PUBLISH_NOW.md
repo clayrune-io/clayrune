@@ -12,6 +12,8 @@ Publish now releases the displayed version for the selected account after dashbo
 
 A blog has no Desk API publisher. A custom service connection is not a publishing account. A preview or missing account requires selecting an available destination.
 
+Removing a destination from an existing Calendar post archives that copy immediately. Review uses the remaining versions, and their approvals remain in effect.
+
 If X refuses the send, the selected post shows **Publish failed**, the account and the reason. **Reconnect account** opens sign-in for that release. After X confirms the same handle and grants the missing permission, the Desk retries the original approved text and attachments. A different identity, modified post, campaign pause or spending cap stops the retry. A failed release can be reopened in **Calendar → Publishing tasks**.
 
 In **Connections > Edit > Permissions**, the X sign-in section shows the upload permission recorded for that account. **Sign in** opens X authorization for a fresh posting and media grant. This account-only action does not send a post. To resume a failed release immediately, use **Reconnect account** on that post.
