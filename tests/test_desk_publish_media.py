@@ -363,6 +363,79 @@ def test_a_video_x_fails_to_process_posts_nothing(world, api):
     assert v['state'] == 'failed' and 'could not process "clip.mp4"' in v['failure']['reason']
 
 
+def publish_now(world, piece, vid, *, digest=None):
+    from tests.desk_approval_shown import shown
+    return world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
+                             headers={'Origin': 'http://localhost'},
+                             json={'scheduled_at': None, 'digest': digest or shown(piece, vid)})
+
+
+def test_publish_now_releases_one_video_with_legacy_scope_metadata(world, api, policy, monkeypatch):
+    _signed_in(world, monkeypatch, DEFAULT_SCOPE, hint_scopes=False)
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    policy('ch-x', post=False)
+    edit_store(lambda s: s['campaigns'][CID]['plan'].update(end={'date': '2000-01-01'}))
+    rejected = publish_now(world, piece, vid, digest='old digest')
+    assert rejected.status_code == 409 and rejected.json['code'] == 'changed_since_shown'
+    world.caller['unattended'] = True
+    assert publish_now(world, piece, vid).status_code == 403
+    assert api.calls == []
+    world.caller['unattended'] = False
+    response = publish_now(world, piece, vid)
+    assert response.status_code == 200, response.json
+    record = stored(piece, vid)
+    assert record['state'] == 'submitted' and record['receipt']['post_id']
+    assert 'permission' in record['receipt']['verify_error']  # a publish click grants no verification read
+    assert publish_now(world, piece, vid).status_code == 409
+    assert len(api.tweets) == 1 and api.tweets[0]['media']['media_ids']
+    # No lasting account grant for another post.
+    from mc.desk_connect import permission_check
+    with pytest.raises(permission_check.PermissionDenied):
+        permission_check.require_publish({'platform': 'x', 'account_id': 'ch-x'})
+
+
+def test_interrupted_publish_now_is_not_taken_over_by_scheduler(world, api):
+    from tests.desk_approval_shown import shown
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    _pieces.approve_version(piece, vid, scheduled_at=None, shown=shown(piece, vid), publish_now=True)
+    _tick.run_once(NOW)
+    assert stored(piece, vid)['state'] == 'held'
+    assert 'interrupted' in stored(piece, vid)['failure']['reason'] and api.calls == []
+
+
+def test_publish_now_known_missing_grant_offers_reconnect(world, api, monkeypatch):
+    _signed_in(world, monkeypatch, 'tweet.read tweet.write')
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    response = publish_now(world, piece, vid)
+    assert response.status_code == 409 and response.json['code'] == 'reconnect'
+    assert api.calls == []
+
+
+def test_publish_now_keeps_the_dashboard_proof_and_rejects_agent_calls(world, api, monkeypatch):
+    from mc.blueprints import desk_routes, local_auth, secrets_routes
+    from tests.desk_approval_shown import shown
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    url = f'/api/desk/pieces/{piece}/versions/{vid}/approve'
+    body = {'scheduled_at': None, 'digest': shown(piece, vid)}
+    assert world.client.post(url, json=body).status_code == 403
+    monkeypatch.setattr(desk_routes, '_require_human_passcode', secrets_routes._require_human_passcode)
+    monkeypatch.setattr(local_auth, '_local_auth_is_configured', lambda: True)
+    monkeypatch.setattr(local_auth, '_local_auth_try_passcode', lambda value: value == 'test-pass')
+    response = world.client.post(url, json={**body, 'passcode': 'incorrect'}, headers={'Origin': 'http://localhost'})
+    assert response.status_code == 403 and response.json == {'error': 'bad_passcode'}
+    assert stored(piece, vid)['state'] == 'needs_review' and api.calls == []
+
+
+def test_publish_now_reports_x_upload_auth_refusal_without_creating_a_post(world, api, monkeypatch):
+    _signed_in(world, monkeypatch, DEFAULT_SCOPE, hint_scopes=False)
+    piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
+    api.fail['/media/upload/initialize'] = 401
+    assert publish_now(world, piece, vid).status_code == 200
+    failure = stored(piece, vid)['failure']
+    assert failure['code'] == 'reconnect' and failure['reason'] == 'X no longer accepts this sign-in.'
+    assert not api.tweets
+
+
 # -- LinkedIn --------------------------------------------------------------------------------------
 
 def test_one_picture_goes_out_with_the_post_on_linkedin(world, api, monkeypatch):

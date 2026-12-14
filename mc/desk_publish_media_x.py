@@ -79,16 +79,18 @@ def media_category(mf: MediaFile) -> str:
 
 # -- scope -------------------------------------------------------------------------
 
-def scope_problem(account_arg: str | None, label: str) -> str | None:
+def scope_problem(account_arg: str | None, label: str, *, allow_unknown: bool = False) -> str | None:
     """A plain sentence when this X sign-in is not KNOWN to carry the media
     scope, else None. `account_arg` is `desk_account_refs.oauth_arg` (None = the
     legacy sign-in). The answer comes from the grant the sign-in recorded in its
     non-secret vault metadata (`desk_oauth.granted_scopes`): no access or refresh
-    token is opened, so approval reads no credential. An unknown grant (a
-    hand-pasted token, a sign-in saved before scopes were recorded, no sign-in)
-    is refused the same as a known-missing one: reconnecting the account is what
-    records the grant."""
+    token is opened. For an explicit immediate release an unknown grant can be
+    checked by X on upload. Scheduling still needs recorded media permission."""
     granted = _oauth.granted_scopes('x', account_arg)
+    # Older sign-ins omitted scopes from metadata. For one attended release
+    # the upload itself can answer whether the token is allowed.
+    if allow_unknown and granted is None:
+        return None
     if granted is not None and any(s in granted for s in REQUIRED_SCOPES):
         return None
     return (f'{label} was connected without permission to upload pictures and video: '

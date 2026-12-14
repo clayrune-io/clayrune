@@ -217,7 +217,8 @@ def _grant_refusal(piece: dict, version: dict, camp: dict, approved: dict, acc: 
 
 
 def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict | None,
-           now: datetime, *, attended: bool, ledger: list | None = None, sending: bool = False) -> Decision:
+           now: datetime, *, attended: bool, ledger: list | None = None, sending: bool = False,
+           publish_now: bool = False) -> Decision:
     """Authorization shared by actual sends, the preview and the review queue."""
     from mc import desk_accounts, desk_post_ledger, desk_release_stamp as stamp
     from mc.desk_connect import post_consent
@@ -231,7 +232,10 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
     scheduled = parse_time(version.get('scheduled_at'))
     send_time = max(now, scheduled) if scheduled else now
     approved = grant(camp) if campaign_id else None
-    if camp is not None and not approved and (reason := _end_refusal(camp, send_time)):
+    immediate = (version.get('approved') or {}).get('publish_now') is True
+    if immediate and not (publish_now and attended):
+        return Decision(Refusal('Publish now was interrupted. Press Publish now to try again.', 'review_required'))
+    if not immediate and camp is not None and not approved and (reason := _end_refusal(camp, send_time)):
         return Decision(reason)
     unstamped = stamp.stamp_refusal(piece, version, store.get('accounts') or {})
     attribution = None
@@ -248,7 +252,7 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
         if reason:
             return Decision(reason)
         attribution = {'by': approved['by'], 'at': approved['at'], 'agent': approved['autopilot']['agent']}
-    if approved and camp is not None:
+    if approved and camp is not None and not immediate:
         if not _valid_grant(camp, approved):
             return Decision(Refusal(LIMIT_RAISED, 'limits_changed'))
         if ledger is None:
@@ -260,13 +264,14 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
         return Decision(Refusal('the account is not in the workspace any more', 'account_missing'))
     pub = desk_accounts.publish_state(acc)
     if not pub['ready']:
-        return Decision(Refusal(f"{acc.get('label') or acc['id']} cannot publish: {pub['reason']}", 'account_not_ready'))
+        code = 'vault_locked' if pub.get('vault_locked') else 'account_not_ready'
+        return Decision(Refusal(f"{acc.get('label') or acc['id']} cannot publish: {pub['reason']}", code))
     if not attended and acc.get('capability') not in ('manual', 'assisted') and pub.get('unattended_ok') is False:
         return Decision(Refusal(
             f"the vault entry {pub['secret']} is set attended-only, so a scheduled post cannot use it: "
             'approve this version again with Approve now, or allow unattended use of the entry',
             'attended_only'))
-    if approved and (reason := post_consent.reason_for(acc)):
+    if approved and not immediate and (reason := post_consent.reason_for(acc)):
         return Decision(Refusal(reason, post_consent.CODE))
     return Decision(autopilot=attribution)
 

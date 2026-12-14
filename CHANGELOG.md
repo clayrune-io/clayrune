@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - Desk Publish now releases the selected post
+
+- Pressing **Publish now** and entering the dashboard passcode releases the displayed version and attachments for one immediate send. The account's automation permissions and campaign cadence apply to scheduled publishing.
+- Older X sign-ins with no recorded media scopes can try the upload. If X declines the sign-in, the review screen offers to reconnect that account.
+
 ## [2026-12-13] - Desk Studio: a refused render now says why at the button
 
 - **Render selected** is no longer silently off. Under it: which scenes are refused, why, what to do, and a button per connected model that takes pictures. Switching only re-prices; the passcode and price gate are unchanged.

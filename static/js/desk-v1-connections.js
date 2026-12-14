@@ -216,6 +216,12 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
       }});
       if (window.DeskV1AssistedPost) window.DeskV1AssistedPost.bindAccount(row, ch, repaint);
       if (window.DeskV1ConnectionStatus) window.DeskV1ConnectionStatus.bindAccount(row, ch, repaint);
+      if (params.reconnect && ch.id === params.account && live) {
+        delete params.reconnect;
+        if (window.DeskV1AccountSignin.canStart(ch, { id: 'api' })) {
+          window.DeskV1AccountSignin.start(ch, 'api', null, row, repaint);
+        }
+      }
     });
     const recheck = el.querySelector('[data-conn-recheck]');
     if (recheck) recheck.onclick = () => { if (window.DeskV1ConnectionStatus) window.DeskV1ConnectionStatus.invalidate(); _recheck(repaint); };

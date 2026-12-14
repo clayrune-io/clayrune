@@ -950,8 +950,13 @@ A post with pictures or a video now goes out WITH them on an X account or a
 LinkedIn company page that Clayrune publishes for you. Press **Approve** as
 before (passcode included): approving a post binds the exact files you were shown.
 If a file is swapped or edited afterwards, the post is not sent and the
-review screen says to approve again. A picture or video you did not see at
-Approve is never published.
+review screen shows the changed version.
+
+For an immediate send, press **Publish now** and enter your dashboard passcode.
+This releases the text and attachments shown for that account, even when the
+post has a future date or the account's automatic media switch is off. A
+campaign pause or an explicit spending cap still applies. If the server stops
+before it can start sending, the Desk returns the post for another click.
 
 - **Limits are checked when you press Approve**, and the message names the
   limit. X: up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or one
@@ -961,13 +966,11 @@ Approve is never published.
   (75 KB to 500 MB, 3 seconds to 30 minutes). A post cannot mix a video with
   pictures. Anything else is refused with the reason, or can go on an account you
   publish by hand.
-- **X needs the media permission.** An X sign-in made before this change was
-  not asked for it. Approve then says **reconnect <account> to allow media**:
-  reconnect that X account in Connections, then approve again. Clayrune does
-  not change a sign-in for you. The same message appears when a sign-in has no
-  recorded permissions (one made by hand or before they were recorded):
-  reconnecting records them.
-- **Pictures and video need their own account permission.** An account whose
+- **X needs the media permission.** If an older sign-in has no recorded scopes,
+  Publish now lets X check the upload. If the grant is missing, **Reconnect
+  account** opens sign-in for that account. If the vault is locked, **Unlock
+  vault** opens the unlock form.
+- **Scheduled media needs account permission.** An account whose
   Permissions you have saved allows posting text only until you tick **Pictures
   and video** beside **Publish** in that account's Permissions (X accounts; it
   needs Publish ticked, and unticking Publish turns it off too). Until then

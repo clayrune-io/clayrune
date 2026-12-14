@@ -77,7 +77,7 @@ def _facts(piece: dict) -> list[tuple[dict, dict]]:
     return out
 
 
-def refusals(piece: dict, acc: dict, *, store: dict | None = None) -> list[str]:
+def refusals(piece: dict, acc: dict, *, store: dict | None = None, publish_now: bool = False) -> list[str]:
     """Why this piece's media cannot go out on this automatic account."""
     platform = acc.get('platform')
     label = acc.get('label') or acc.get('identity') or acc.get('id')
@@ -92,14 +92,16 @@ def refusals(piece: dict, acc: dict, *, store: dict | None = None) -> list[str]:
     if not assets:
         return problems
     from mc import desk_media_consent as _consent
-    if denied := _consent.refusal(acc.get('id'), platform, str(label), store=store):
+    if not publish_now and (denied := _consent.refusal(acc.get('id'), platform, str(label), store=store)):
         problems.append(denied)
     problems += _x_problems(facts) if platform == 'x' else _linkedin_problems(facts)
     if platform == 'x' and not problems:
         from mc import desk_account_refs as _refs
         from mc import desk_publish_media_x as _x
-        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label))
+        scope = _x.scope_problem(_refs.oauth_arg(acc), str(label), allow_unknown=publish_now)
         if scope:
+            if publish_now:
+                raise _pieces.PieceError(scope, 409, code='reconnect')
             problems.append(scope)
     return problems
 

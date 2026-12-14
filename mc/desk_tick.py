@@ -130,8 +130,8 @@ def _releasable(piece: dict, camp: dict | None, acc: dict | None) -> bool:
 # -- the ordered checks ----------------------------------------------------------
 
 def _refusal(store: dict, piece: dict, ver: dict, camp: dict | None, acc: dict | None,
-             now: datetime, *, attended: bool) -> str | None:
-    return _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended).reason
+             now: datetime, *, attended: bool, publish_now: bool = False) -> str | None:
+    return _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended, publish_now=publish_now).reason
 
 
 # -- manual accounts ---------------------------------------------------------------
@@ -223,7 +223,7 @@ def _write_receipt(piece_id: str, version_id: str, receipt: dict) -> None:
         _desk._write_store(store)
 
 
-def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -> str | None:
+def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, publish_now: bool = False) -> str | None:
     """Take one `approved`/`scheduled` version through the checks and, if it
     clears them, out. Caller holds `_send_lock`. Returns the state this call moved
     it to, or None when it did nothing (not eligible, or another caller got there
@@ -239,7 +239,7 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     if _withdrawal.withdraw_stale(piece_id, version_id):    # changed since approval: To review, not held
         return 'needs_review'
 
-    reason = _refusal(store, piece, ver, camp, acc, now, attended=attended)
+    reason = _refusal(store, piece, ver, camp, acc, now, attended=attended, publish_now=publish_now)
     if reason:
         if not per_post:
             return _autopilot.return_due_to_review(piece_id, version_id, reason, now)
@@ -266,7 +266,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime) -
     try:
         receipt = _publish.publish(item, consumer='desk_tick' if not attended else 'desk_approve',
                                    project_id=_project_of(piece, camp), unattended=not attended,
-                                   ledger_context=_post_ledger.fields(piece, ver, camp, acc), now=now)
+                                   ledger_context=_post_ledger.fields(piece, ver, camp, acc), now=now,
+                                   publish_now=publish_now)
     except _publish.PublishError as e:
         if getattr(e, 'maybe_posted', False):
             _pieces.transition_version(piece_id, version_id, to='unknown_outcome', expect='sending',
@@ -314,10 +315,10 @@ def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = .
     now = now or _now()
     with _send_lock:
         out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now,
-                                      shown=shown)
+                                      shown=shown, publish_now=scheduled_at is None)
         snap = _snapshot(piece_id, version_id)
         if snap and snap[2].get('state') == 'approved':
-            _process(piece_id, version_id, attended=True, now=now)
+            _process(piece_id, version_id, attended=True, now=now, publish_now=scheduled_at is None)
             return _pieces.get_piece(piece_id)
         return out
 

@@ -153,7 +153,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
   // Begin the sign-in for route `facetId` ('browser' | 'api'). `scope` is the account's card element (the API route draws into it).
   function start(ch, facetId, profile, scope, repaint) {
     if (facetId === 'browser') return _signInBrowser(ch, profile, repaint);
-    const api = scope && scope.querySelector('[data-as-row="api"]');
+    const api = scope?.querySelector('[data-as-row="api"]') || scope;
     if (facetId === 'api' && api && API[ch.platform] && _held()) _startApi(ch, api, repaint);
   }
 
@@ -175,5 +175,5 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     if (save) save.addEventListener('click', () => _save(ch, repaint));
   }
 
-  window.DeskV1AccountSignin = { html, bind, canStart, start };
+  window.DeskV1AccountSignin = { html, bind, canStart, start, active: (ch) => !!_flow(ch) };
 })();

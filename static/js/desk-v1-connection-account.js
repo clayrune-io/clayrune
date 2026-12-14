@@ -48,7 +48,8 @@ export function accountHTML(ch,cov,{site=false,details='',status}={}) {
   const list=site?[]:Object.values(S.facets(ch,cov)).filter(Boolean);
   // Keep route bindings for real sign-in flows, but offer only routes that
   // actually need sign-in. Their labels come from the same button vocabulary.
-  const signin=live && st.kind==='signin'?list.filter(f=>f.key==='reauth' && !f.locked).map(f=>`<div data-cs-facet="${esc(f.id)}">${window.DeskV1AccountSignin?.html(ch,f)||''}</div>`).join(''):'';
+  const signin=live?list.filter(f=>!f.locked && ((st.kind==='signin' && f.key==='reauth')
+    || (f.id==='api' && window.DeskV1AccountSignin?.active(ch)))).map(f=>`<div data-cs-facet="${esc(f.id)}">${window.DeskV1AccountSignin?.html(ch,f)||''}</div>`).join(''):'';
   const messages=live?list.map(f=>window.DeskV1AccountSignin?.html(ch,f,true)||'').join(''):'';
   const off=window.DeskV1ReadsOff?.gateOf(cov);
   const sentence=site?W.reasons.noAccount:off?W.reasons.readOff:list.some(f=>f.locked)?W.reasons.locked:st.kind==='waiting'?W.waiting(W.serviceName(ch.platform)):!canCheck && st.kind==='unchecked'?W.reasons.noCheck:W.next[st.kind];

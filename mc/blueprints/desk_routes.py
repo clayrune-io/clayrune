@@ -794,15 +794,25 @@ def update_piece_version(piece_id, version_id):
 @bp.route('/api/desk/pieces/<piece_id>/versions/<version_id>/approve', methods=['POST'])
 def approve_piece_version(piece_id, version_id):
     d = request.get_json(silent=True) or {}
+    if not isinstance(d, dict):
+        return jsonify({'error': 'The publish request must identify a version.'}), 400
+    if 'scheduled_at' in d and d['scheduled_at'] is None:
+        from mc.project_safety_settings import is_agent_caller
+        if is_agent_caller():
+            _log(f'[desk_approve] {piece_id}/{version_id} refused: agent caller')
+            return jsonify({'error': 'Publish now must be pressed by a person in the dashboard.'}), 403
     refused = _human_only('approve', d, 'a version')
     if refused:
+        reason = refused[0].get_json().get('error')
+        _log(f'[desk_approve] {piece_id}/{version_id} refused: {reason}')
         return refused
     if not isinstance(d.get('digest'), str) or not d['digest']:
         return jsonify({'error': 'say which version of the post you are approving: reload and try again'}), 400
-    kw = {'scheduled_at': d['scheduled_at']} if 'scheduled_at' in d else {}
     try:
-        return jsonify(_tick.approve_and_send(piece_id, version_id, shown=d['digest'], **kw))
+        return jsonify(_tick.approve_and_send(piece_id, version_id, shown=d['digest'],
+                                              scheduled_at=d.get('scheduled_at', ...)))
     except _pieces.PieceError as e:
+        _log(f'[desk_approve] {piece_id}/{version_id} refused ({e.status}): {e}')
         out = {'error': str(e), 'problems': e.problems}
         if e.code:
             out['code'] = e.code

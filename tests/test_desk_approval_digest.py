@@ -40,7 +40,7 @@ def digest_of(piece, vid):
 
 
 def approve(w, piece, vid, status=200, **body):
-    reply = w.client.post(url(piece, vid, '/approve'), json=body)
+    reply = w.client.post(url(piece, vid, '/approve'), json=body, headers=DASHBOARD)
     assert reply.status_code == status, reply.get_json()
     return reply.get_json()
 
