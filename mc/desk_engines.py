@@ -2130,11 +2130,12 @@ def _plan_public(plan: dict) -> dict:
     }
 
 
-def estimate_render(d: dict, *, unattended: bool = False) -> dict:
+def estimate_render(d: dict, *, unattended: bool = False, board: dict | None = None) -> dict:
     """What a storyboard render would cost and whether it would be refused,
     BEFORE the user presses Render. Free: a vendor estimate call costs nothing,
-    so no passcode."""
-    plan = _plan_render(d, unattended=unattended)
+    so no passcode. `board` prices scenes not saved yet (the storyboard agent's
+    proposed change); no route passes it."""
+    plan = _plan_render(d, unattended=unattended, _board=board)
     out = {'plan': _plan_public(plan), 'estimate': _plan_estimate(plan),
            'board_fingerprint': plan['board_fingerprint']}
     return with_caps(out, plan['total_amount'], plan['engine_id'], plan['campaign_id'])

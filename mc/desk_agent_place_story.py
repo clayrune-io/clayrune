@@ -19,6 +19,7 @@ from mc import desk_story_media as _media
 from mc import desk_story_change_picture as _picture
 from mc import desk_story_picture_lists as _lists
 from mc import desk_story_render_clips as _render_clips
+from mc import desk_story_render_panel as _panel
 from mc import desk_agent_thread_store as _threads
 from mc import desk_agent_turn_outcome as _outcome
 from mc import desk_storyboard as _sb
@@ -94,20 +95,24 @@ def open_turn(store: dict, project: dict, agent_ref: str, camp: dict | None, raw
     place['board'] = {'kind': kind, 'id': oid}
     place['scene'] = focus
     # Earlier turns of this conversation: the pictures attached there may be set on a scene.
+    panel = _panel.parse(context.get('render'))
     rec = _threads.record(store, project['id'], agent_ref)
     history = [t for t in ((rec or {}).get('chat') or []) if isinstance(t, dict)]
-    return StoryboardTurn(story, scenes, raw_scenes, saved, focus, pick, str(message or ''), history, (kind, oid))
+    return StoryboardTurn(story, scenes, raw_scenes, saved, focus, pick, str(message or ''), history, (kind, oid), panel)
 
 
 class StoryboardTurn(PlaceTurn):
     instruction = _INSTRUCTION
-    operations = ('change',)
+    operations = ('change', 'render_pick')
 
-    def __init__(self, story, scenes, raw_scenes, saved, focus, pick, message, history=None, owner=None):
+    def __init__(self, story, scenes, raw_scenes, saved, focus, pick, message, history=None, owner=None,
+                 panel=None):
         self.story, self.scenes, self.raw_scenes = story, scenes, raw_scenes
         self.saved, self.focus, self.pick, self.message = saved, focus, pick, message
         self.history: list[dict] = list(history or [])
         self.owner: tuple[str, str] | None = owner
+        self.panel: dict | None = panel
+        self.project: dict = {}
         self.files: list[dict] = []
         self.cut: set = set()
         self.pics = _picture.Pictures()
@@ -133,26 +138,43 @@ class StoryboardTurn(PlaceTurn):
         more, readable = _lists.add(block, engine.provider, project, held)
         self.pics = _picture.Pictures(_picture.current_paths(self.saved, self.raw_scenes), held)
         payload['storyboard'] = block
+        self.project, rule = project, ''
+        if self.panel and self.owner:
+            block['render'], rule = _panel.context(self.panel, self.owner, project), _panel.RULE
         renders = _render_clips.newest(*self.owner, self.raw_scenes) if self.owner else []
         with _media.turn_media(self.saved, self.raw_scenes, self.message, self.focus,
                                engine.provider, project, renders) as media:
             media.apply(block)
             allowed = list(dict.fromkeys([*media.readable, *readable]))
-            yield media.instruction + more, ({'readable': allowed} if allowed else {})
+            yield rule + media.instruction + more, ({'readable': allowed} if allowed else {})
 
     def finish(self, data: dict, reply: str) -> tuple[str, dict]:
-        if not data.get('change'):
+        raw_change, raw_pick = data.get('change'), data.get('render_pick')
+        if not raw_change and not raw_pick:
             return reply, {}
         try:
-            change = (_chat._scene_change(data['change'], self.scenes, self.focus, self.pics) if self.focus
-                      else _chat._board_change(data['change'], self.scenes, self.cut, self.pics))
+            change = None
+            if raw_change:
+                change = (_chat._scene_change(raw_change, self.scenes, self.focus, self.pics) if self.focus
+                          else _chat._board_change(raw_change, self.scenes, self.cut, self.pics))
+            picked, line = None, ''
+            if raw_pick:
+                if not self.owner:
+                    raise PieceError('there is no render panel on this screen', 502)
+                picked, line = _panel.check_pick(raw_pick, self.panel, self.owner, self.project,
+                                                 self.raw_scenes, change)
         except PieceError as e:
             why = str(e) + (': ' + '; '.join(e.problems[:3]) if e.problems else '')
             # The reply may say something changed, so the saved turn says it did not,
             # in its own field: prose of any length cannot push it out.
             return reply or 'Nothing was changed.', {'outcome': _outcome.rejected(why)}
-        if change is None:
+        if change is None and picked is None:
             return reply, {}
-        kept = ('mode', 'scene', 'scene_number', 'scenes', 'summary', 'numbers')
-        return reply or change['summary'], {'change': {k: v for k, v in change.items() if k in kept},
-                                            'outcome': _outcome.proposed('change', summary=change['summary'])}
+        summary = ' '.join(p for p in ((change or {}).get('summary'), line) if p)
+        fields: dict = {'outcome': _outcome.proposed('change', summary=summary)}
+        if change:
+            kept = ('mode', 'scene', 'scene_number', 'scenes', 'summary', 'numbers')
+            fields['change'] = {k: v for k, v in change.items() if k in kept}
+        if picked:
+            fields['render_pick'] = picked
+        return reply or summary, fields

@@ -33,6 +33,7 @@ import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.j
 import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
 import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
+import { renderPanelAccess } from './desk-v1-render-pick.js';
 
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -319,6 +320,7 @@ import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-eng
     const alive = () => st.mount === mine && host.isConnected;
     let currentEngines = null;
     let sceneControls = null;
+    st.access = renderPanelAccess(st, host, () => currentEngines);
 
     const paint = (engines) => {
       if (!alive()) return;
@@ -676,5 +678,8 @@ import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-eng
     });
   }
 
-  window.DeskV1Engines = { list, tileState, kindsOf, rowHTML, bindConnections, mountVideoRender, mountImageGenerate };
+  // The mounted video panel of one storyboard, as the Desk agent's place sees it.
+  const videoPanel = (owner) => _panels.get(`v:${owner.kind}:${owner.id}`)?.access || null;
+
+  window.DeskV1Engines = { list, tileState, kindsOf, rowHTML, bindConnections, mountVideoRender, mountImageGenerate, videoPanel };
 })();

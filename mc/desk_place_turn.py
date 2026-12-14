@@ -18,7 +18,8 @@ KEPT_FIELDS = ('proposal', 'revise', 'outcome', 'acts')
 # Everything a reply object can ask for beyond its prose. A screen names the ones it
 # takes (`PlaceTurn.operations`); the rest are removed before anything is written.
 OPERATIONS = {'suggest': 'campaign suggestions', 'edit': 'a post text edit', 'change': 'a storyboard change',
-              'proposal': 'a draft proposal', 'revise': 'an instruction for the writer', 'act': 'an action on a post'}
+              'proposal': 'a draft proposal', 'revise': 'an instruction for the writer', 'act': 'an action on a post',
+              'render_pick': 'a render model change'}
 
 
 class PlaceTurn:
