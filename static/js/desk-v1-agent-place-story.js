@@ -47,6 +47,8 @@
     const owner = bridge.owner();
     const piece = owner.kind === 'piece';
     const engine = bridge.engine();
+    const panel = () => window.DeskV1Engines?.videoPanel?.(owner) || null;
+    const render = panel()?.state() || null;
     return {
       key: `storyboard:${owner.kind}:${owner.id}:${sent.scene?.id || ''}`,
       target: { sceneId: sent.scene?.id || null },
@@ -59,6 +61,7 @@
         story: sent.ctx.detail.story || '',
         scenes: sent.real.map((s) => ({ id: s.id, label: s.label, line: s.line, duration_sec: s.durationSec })),
         ...(engine ? { engine } : {}),
+        ...(render ? { render } : {}),
       },
       about: sent.scene ? { title: `scene ${sent.n}` } : null,
       clear: bridge.deselect,
@@ -69,17 +72,21 @@
         return () => A.setBusy(false);
       },
       async receive(response, report) {
-        const change = response.change;
-        // A change the server refused comes with no `change`, only its reason.
-        if (!change) return response.outcome?.status === 'failed' ? note(response.outcome) : null;
+        const { change, render_pick: pick, outcome } = response;
+        // A change the server refused comes with neither, only its reason.
+        if (!change && !pick) return outcome?.status === 'failed' ? note(outcome) : null;
         try {
-          await apply(change, board, sent);
+          // Checked before the scenes change, so a reply is applied whole or not at all.
+          if (pick && !panel()?.canPick(pick)) throw new Error('the render panel cannot take that model');
+          if (change) await apply(change, board, sent);
+          if (pick) panel().pick(pick);
         } catch (error) {
           await report('failed', error.message);
           return note({ status: 'failed', note: error.message });
         }
         await report('applied');
-        return { ok: true, text: `${change.summary} Undo takes it back.` };
+        const said = pick ? outcome.summary : change.summary;
+        return { ok: true, text: change ? `${said} Undo takes ${pick ? 'the scene change' : 'it'} back.` : said };
       },
     };
   }
