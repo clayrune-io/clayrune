@@ -2,6 +2,7 @@
 
 ## [2026-12-14] - Desk keeps a post open through publication and confirmation
 
+- Saved X accounts now show upload access and offer a sign-in on the Permissions screen. Reconnect checks the permissions X returns and records the outcome in the vault audit.
 - Failed X releases show the post title, destination, reason and **Reconnect account** together. A matching sign-in resumes the original approval. An uncertain X send needs a live post link for human confirmation.
 
 - Manual and browser-assisted posts immediately open their publishing task. Calendar's Publishing tasks list also recovers earlier approved handoffs, including future-dated blog and LinkedIn posts.

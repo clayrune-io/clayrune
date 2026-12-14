@@ -1,7 +1,7 @@
 """Save a held sign-in without losing a dead saved X entry on rollback.
 
-Dead-entry hints permit replacement. A verified X reconnect for an existing
-failed release can also replace the working token that refused it. Keep the encrypted vault
+Dead-entry hints permit replacement. A verified X reconnect for a selected release or the
+saved account's media permission can also replace an insufficient working token. Keep the encrypted vault
 record in the Save's undo closure, following secret_field_refs' rollback pattern.
 The snapshot needs no decryption and no token is revoked: X grants may be shared
 (MC-1117). The existing vault setter still handles token writes and redaction.

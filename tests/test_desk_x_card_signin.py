@@ -31,6 +31,8 @@ def poll(client, out):
     ('ronbuilds', 'tweet.write media', True),
     ('another', 'tweet.write media', False),
     ('ronbuilds', 'tweet.write', False),
+    ('ronbuilds', None, False),
+    ('ronbuilds', '', False),
 ])
 def test_release_bound_reconnect_replaces_working_token_only_after_matching_grant(api, tmp_path, monkeypatch, username, scope, resumes):
     from mc import desk_pieces as pieces, desk_publish as publish
@@ -68,7 +70,7 @@ def test_release_bound_reconnect_replaces_working_token_only_after_matching_gran
     failed = approved.json['versions'][0]
     assert failed['state'] == 'failed' and failed['failure']['code'] == 'reconnect' and not calls
     release = {'piece_id': 'p', 'version_id': 'v', 'failed_at': failed['failure']['at'], 'digest': digest}
-    p.on('POST', X_TOKEN, (200, {'access_token': ACCESS_1, 'scope': scope, 'expires_in': 7200}))
+    p.on('POST', X_TOKEN, (200, {'access_token': ACCESS_1, **({'scope': scope} if scope is not None else {}), 'expires_in': 7200}))
     p.on('GET', card.ME_URL, (200, {'data': {'username': username}}))
     url = '/api/desk/connect/x/start-held'
     data = {'account_id': aid, 'passcode': PASSCODE, 'auto_save': True, 'release': release}
@@ -91,6 +93,58 @@ def test_release_bound_reconnect_replaces_working_token_only_after_matching_gran
     else:
         assert result['status'] == 'held' and not result['save_allowed']
         assert not calls and entry(name)['hint'] == before['hint']
+
+
+@pytest.mark.parametrize('returned,expected', [
+    ('tweet.write media', 'saved'), ('tweet.write media.write', 'saved'),
+    ('tweet.write', 'insufficient_scope'), (None, 'scope_missing'),
+])
+def test_permissions_reconnect_checks_returned_grant_and_audits_result(api, returned, expected):
+    from tests.test_desk_oauth_hold import X_TOKEN, _state_of
+    from mc.desk_connect import permission_policy
+    client, p = api
+    saved('first')
+    aid, _, arg, name = dead_saved(client, p)
+    assert arg == aid and name == 'oauth.x.' + aid
+    oauth._store_record('x', {'access_token': 'old-test-token', 'client_id': CLIENT_ID,
+                              'expires_at': 2147483647, 'scope': 'tweet.write'}, arg)
+    before = entry(name)
+    assert permission_policy.view(aid)['x_media_granted'] is False
+    url = '/api/desk/connect/x/start-held'
+    body = {'account_id': aid, 'auto_save': True, 'media_reconnect': True, 'passcode': PASSCODE}
+    browser = {'Origin': 'http://localhost'}
+    assert client.post(url, json=body).status_code == 403
+    assert client.post(url, json={**body, 'passcode': 'wrong'}, headers=browser).status_code == 403
+    out = client.post(url, json=body, headers=browser)
+    assert out.status_code == 201, out.json
+    assert 'media' in _state_of(out.json['auth_url'])['scope'].split()
+    p.on('POST', X_TOKEN, (200, {'access_token': ACCESS_1, **({'scope': returned} if returned else {})}))
+    p.on('GET', card.ME_URL, (200, {'data': {'username': 'ronbuilds'}}))
+    _sign_in(out.json)
+    result = poll(client, out.json)
+    audit = next(row for row in vault.audit_tail() if row['event'] == 'x_signin_result')
+    assert audit['name'] == name and audit['returned_scopes'] == sorted((returned or '').split())
+    assert ACCESS_1 not in json.dumps(audit)
+    if expected == 'saved':
+        assert result['status'] == 'done' and 'media access' in result['message']
+        assert oauth.granted_scopes('x', arg) == set(returned.split())
+        assert audit['result'] == 'saved' and permission_policy.view(aid)['x_media_granted'] is True
+    else:
+        assert result['status'] == 'held' and result['save_allowed'] is False
+        assert audit['reason'] == expected and entry(name) == before
+
+
+def test_x_denies_authorize_reports_error_without_exchanging_or_saving(api):
+    from tests.test_desk_oauth_hold import X_TOKEN, _hit, _state_of
+    client, p = api
+    aid, _ = saved()
+    out = begin(client, p, aid)
+    before = len(p.to(X_TOKEN))
+    status, page = _hit(out['redirect_uri'], state=_state_of(out['auth_url'])['state'], error='invalid_scope')
+    assert status == 400 and 'invalid_scope' in page and poll(client, out)['status'] == 'error'
+    assert len(p.to(X_TOKEN)) == before
+    audit = next(row for row in vault.audit_tail() if row['event'] == 'x_signin_failed')
+    assert audit['reason'] == 'invalid_scope'
 
 
 @pytest.mark.parametrize('second', [False, True])

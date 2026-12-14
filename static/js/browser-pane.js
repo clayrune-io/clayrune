@@ -333,7 +333,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       if (!res.ok) throw new Error(data.error || 'launch failed');
     } catch (e) {
       alert('Browser pane unavailable: ' + e.message);
-      return;
+      return false;
     }
     // Superseded while launching: the session stays running and is listed in
     // the session menu; the newer call owns the view.

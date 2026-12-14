@@ -77,12 +77,19 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
   }
 
   // ── the API route: the held sign-in, then its Save ─────────────────────
+  function matchingFlow(ch, facet) {
+    const flow = _flow(ch);
+    return flow && flow.mediaReconnect === Boolean(facet.mediaReconnect)
+      && JSON.stringify(flow.release) === JSON.stringify(facet.release || null) ? flow : null;
+  }
+
   function _apiHTML(ch, f, messages) {
-    const flow = _flow(ch), phase = flow ? flow.phase : 'idle';
+    const flow = matchingFlow(ch, f), phase = flow ? flow.phase : 'idle';
     if (messages) {
       let state = '';
       if (phase === 'resuming') state = '<div role="status">X sign-in saved. Resuming the approved post.</div>';
-      if (phase === 'waiting') state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-as-state="waiting" role="status">The sign-in page is open in its own browser pane. Finish signing in there; this page updates by itself.</div>';
+      if (phase === 'waiting' && flow.message) state = `<div role="alert" data-as-state="waiting">${esc(flow.message)}</div>`;
+      else if (phase === 'waiting') state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-as-state="waiting" role="status">Waiting for X to return your sign-in.</div>';
       if (phase === 'held') state = `<div class="desk-v1-cf-msg" data-cf-msg="${flow.saveAllowed ? 'warn' : 'error'}" data-as-state="held" role="${flow.saveAllowed ? 'status' : 'alert'}">${esc(flow.message || `Signed in to ${API[ch.platform].label}. It is kept in memory only until you press Save sign-in.`)} It expires in about ${Math.max(1, Math.round((flow.ttl || 0) / 60))} minutes.</div>`;
       if (phase === 'failed' && flow.message) state = `<div class="desk-v1-cf-msg" data-cf-msg="error" data-as-state="failed" role="alert">${esc(flow.message)}</div>`;
       return state + _msgHTML(ch, 'api');
@@ -137,13 +144,13 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     return `<div class="desk-v1-cs-fill-row" data-as-row="browser"><button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline${_primary(f)}" data-as-signin="browser" data-as-profile="${esc(f.profile)}">${W.buttons.signin}</button></div>`;
   }
 
-  function _ctx(ch, repaint, release) {
-    return { api: window.DeskV1Store.api, repaint, release, saved: message => _saved(ch, repaint, message) };
+  function _ctx(ch, repaint, release, mediaReconnect, reload) {
+    return { api: window.DeskV1Store.api, repaint, release, mediaReconnect, saved: message => _saved(ch, reload || repaint, message) };
   }
   // The API sign-in, started exactly as the row's "Sign in" button starts it; `api` is the `[data-as-row="api"]` element it draws into.
-  function _startApi(ch, api, repaint, release) {
+  function _startApi(ch, api, repaint, release, mediaReconnect, reload) {
     _say(ch, 'api', '', '');
-    _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release), ch.id);
+    _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release, mediaReconnect, reload), ch.id);
     _held().start(api);
   }
 
@@ -151,7 +158,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
   // second entry point (the "Needs sign-in" status word, desk-v1-status-signin.js) is offered exactly where the button is.
   function canStart(ch, f) {
     if (!ch || !f) return false;
-    if (f.id === 'api') { const flow = _flow(ch); return !!API[ch.platform] && !!_held() && !['waiting', 'held', 'starting', 'resuming'].includes(flow ? flow.phase : 'idle'); }
+    if (f.id === 'api') { const flow = matchingFlow(ch, f); return !!API[ch.platform] && !!_held() && !['waiting', 'held', 'starting', 'resuming'].includes(flow ? flow.phase : 'idle'); }
     return f.id === 'browser' && !!f.profile && _pages[ch.platform] !== null;
   }
 
@@ -162,7 +169,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     if (facetId === 'api' && api && API[ch.platform] && _held()) _startApi(ch, api, repaint, release);
   }
 
-  function bind(row, ch, repaint, release) {
+  function bind(row, ch, repaint, release, mediaReconnect = false, reload) {
     if (!row || !ch) return;
     const browser = row.querySelector('[data-as-signin="browser"]');
     if (browser) {
@@ -171,9 +178,9 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
     const api = row.querySelector('[data-as-row="api"]');
     if (!api || !API[ch.platform] || !_held()) return;
     const start = api.querySelector('[data-as-signin="api"]');
-    if (start) start.addEventListener('click', () => _startApi(ch, api, repaint, release));
-    if (_flow(ch)) {
-      _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release), ch.id);
+    if (start) start.addEventListener('click', () => _startApi(ch, api, repaint, release, mediaReconnect, reload));
+    if (matchingFlow(ch, { release, mediaReconnect })) {
+      _held().begin(ch.platform, API[ch.platform].method, API[ch.platform].label, _ctx(ch, repaint, release, mediaReconnect, reload), ch.id);
       _held().bind(api);
     }
     const save = api.querySelector('[data-as-save]');

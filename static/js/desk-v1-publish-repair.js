@@ -60,7 +60,7 @@
     if (code === 'reconnect') {
       const release = reconnectRelease(family, version, channel);
       const signin = window.DeskV1AccountSignin;
-      const facet = { id: 'api', key: 'reauth' };
+      const facet = { id: 'api', key: 'reauth', release };
       const paint = () => {
         if (!step.isConnected) return;
         step.innerHTML = signin.html(channel, facet) + signin.html(channel, facet, true);

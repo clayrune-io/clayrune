@@ -84,17 +84,22 @@ def start_held(service):
     elif service in _oauth.PER_ACCOUNT:
         account_id = _desk._new_id('acct')
         arg = _refs.planned_oauth_arg(account_id)
-    if 'release' in d:
-        from mc import desk_pieces, desk_reconnect_release
+    if 'media_reconnect' in d or 'release' in d:
         from mc.project_safety_settings import is_agent_caller
         if is_agent_caller():
-            return jsonify({'error': 'Reconnect this post from the dashboard.'}), 403
-        if not account_id or service != 'x' or d.get('auto_save') is not True or hold:
+            return jsonify({'error': 'Reconnect this account from the dashboard.'}), 403
+        if not account_id or 'account_id' not in d or service != 'x' or d.get('auto_save') is not True or hold:
             return jsonify({'error': 'Use the saved X account and app to reconnect this post.'}), 400
-        try:
-            hold['release'] = desk_reconnect_release.bind(account_id, d['release'])
-        except desk_pieces.PieceError as e:
-            return jsonify({'error': str(e)}), e.status
+        if 'media_reconnect' in d:
+            if d['media_reconnect'] is not True or 'release' in d:
+                return jsonify({'error': 'Choose one reconnect action.'}), 400
+            hold['media_reconnect'] = True
+        else:
+            from mc import desk_pieces, desk_reconnect_release
+            try:
+                hold['release'] = desk_reconnect_release.bind(account_id, d['release'])
+            except desk_pieces.PieceError as e:
+                return jsonify({'error': str(e)}), e.status
     try:
         if service == 'higgsfield' and _oauth.status('higgsfield')['state'] == 'connected':
             raise _oauth.OAuthError('already_signed_in', 'Higgsfield is already signed in. Disconnect it in '
@@ -103,6 +108,8 @@ def start_held(service):
         out = _oauth.start(service, arg, hold={**hold, 'account_id': account_id,
                           **({'auto_save_account_id': account_id} if d.get('auto_save') is True else {})})
     except _oauth.OAuthError as e:
+        if service == 'x':
+            _oauth.secrets_store.audit_event('x_signin_start_failed', name=_oauth.vault_name('x', arg), reason=e.code)
         return jsonify({'error': str(e), 'code': e.code}), e.status
     if account_id:
         out['account_id'] = account_id

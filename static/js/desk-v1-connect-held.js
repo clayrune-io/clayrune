@@ -29,7 +29,8 @@
   // Called each time the Details step is drawn: the same service+method keeps its sign-in, anything else drops it.
   function begin(service, method, label, ctx, accountId = null) {
     if (H && H.service === service && H.method === method && H.accountId === accountId
-        && (!ctx.release || JSON.stringify(ctx.release) === JSON.stringify(H.ctx.release))) {
+        && Boolean(ctx.mediaReconnect) === Boolean(H.ctx.mediaReconnect)
+        && JSON.stringify(ctx.release || null) === JSON.stringify(H.ctx.release || null)) {
       H.ctx = ctx; H.label = label; return;
     }
     cancel();
@@ -56,14 +57,20 @@
   function draft() { return held() ? { flow_id: H.flowId, claim: H.claim } : null; }
 
   async function _openPane() {
-    if (!H) return;
+    const mine = H;
+    if (!mine) return;
+    let opened = false;
     try {
-      if (H.paneSessionId && typeof window.attachBrowserPane === 'function') {
-        await window.attachBrowserPane(H.paneSessionId);
-        return;
+      if (mine.paneSessionId && window.attachBrowserPane) {
+        opened = (await window.attachBrowserPane(mine.paneSessionId)) !== false;
+      } else if (mine.authUrl && window.openBrowserPane) {
+        opened = (await window.openBrowserPane(mine.authUrl, null, null, mine.profile)) !== false;
       }
-      if (typeof window.openBrowserPane === 'function') await window.openBrowserPane(H.authUrl, null, null, H.profile);
-    } catch (_) { /* the pane failing to open does not end the sign-in: "Open the sign-in page again" retries */ }
+    } catch { opened = false; }
+    if (H === mine && mine.phase === 'waiting') {
+      const message = opened ? '' : 'The sign-in pane could not open. Use Open sign-in to try again.';
+      if (message !== mine.message) { mine.message = message; mine.ctx.repaint(); }
+    }
   }
 
   // The app the sign-in is made with, as typed in the details above (X's Client ID/Secret). Only these
@@ -84,6 +91,7 @@
       if (token !== _token || H !== mine) return;
       let f;
       try { f = await mine.ctx.api('GET', `/api/desk/connect/flows/${encodeURIComponent(mine.flowId)}`); } catch (_) { continue; }
+      if (token !== _token || H !== mine) return;
       if (f.status === 'held') {
         const was = mine.phase;
         mine.phase = 'held'; mine.ttl = f.held_ttl_s || 0; mine.message = f.message || ''; mine.saveAllowed = f.save_allowed !== false;
@@ -111,7 +119,7 @@
   async function _signIn(root) {
     const mine = H;
     if (!mine || mine.phase === 'starting') return;
-    const app = mine.ctx.release ? { hold: {} } : _app();
+    const app = mine.ctx.release || mine.ctx.mediaReconnect ? { hold: {} } : _app();
     if (app.error) { mine.phase = 'failed'; mine.message = app.error; mine.ctx.repaint(); return; }
     const before = { flowId: mine.flowId, claim: mine.claim, phase: mine.phase };
     _token++;
@@ -121,9 +129,9 @@
       // Opening a sign-in needs the dashboard passcode: the one proof an agent cannot forge.
       res = await window.humanProofFetch(`/api/desk/connect/${encodeURIComponent(mine.service)}/start-held`,
         { method: 'POST', body: JSON.stringify({ hold: app.hold, ...(mine.accountId ? { account_id: mine.accountId, auto_save: true } : {}),
-          ...(mine.ctx.release ? { release: mine.ctx.release } : {}) }) },
+          ...(mine.ctx.release ? { release: mine.ctx.release } : {}), ...(mine.ctx.mediaReconnect ? { media_reconnect: true } : {}) }) },
         { title: 'Sign in', description: mine.ctx.release ? 'Reconnect this X account to resume the approved post.'
-          : `Re-enter your dashboard passcode to sign in to ${mine.label}.` });
+          : mine.ctx.mediaReconnect ? 'Reconnect the saved X account for posting and media uploads.' : `Re-enter your dashboard passcode to sign in to ${mine.label}.` });
     } catch (e) {
       res = { ok: false, status: 0, body: { error: e && e.message ? e.message : 'could not reach the server' } };
     }
@@ -159,7 +167,7 @@
     } else if (H.phase === 'starting') {
       buttons = '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline desk-v1-cf-primary" data-cfh-start disabled>Opening the sign-in…</button>';
     } else if (H.phase === 'waiting') {
-      state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-cfh-state="waiting" role="status">The sign-in page is open in its own browser pane. Finish signing in there; this page updates by itself.</div>';
+      state = '<div class="desk-v1-cf-msg" data-cf-msg="ok" data-cfh-state="waiting" role="status">Waiting for the provider to return your sign-in.</div>';
       buttons = '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-open>Open the sign-in page again</button>'
         + '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-cancel>Cancel</button>';
     } else {
@@ -167,7 +175,7 @@
       buttons = '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-start>Sign in again</button>'
         + '<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-cfh-cancel>Discard it</button>';
     }
-    const err = H.phase === 'failed' && H.message ? `<div class="desk-v1-cf-msg" data-cf-msg="error" data-cfh-state="failed" role="alert">${esc(H.message)}</div>` : '';
+    const err = (H.phase === 'failed' || H.phase === 'waiting') && H.message ? `<div class="desk-v1-cf-msg" data-cf-msg="error" data-cfh-state="failed" role="alert">${esc(H.message)}</div>` : '';
     return `<div class="desk-v1-cs-opt-body" data-cfh>
         <div class="desk-v1-rules-hint">Opens the ${L} sign-in in its own browser pane. Nothing is saved yet: the Save on step 4 stores it.</div>
         ${state}${err}
@@ -217,7 +225,7 @@
   }
 
   // Read-only view of the sign-in for a surface that draws its own copy (the Connections account card, desk-v1-account-signin.js).
-  function state() { return H ? { service: H.service, method: H.method, accountId: H.accountId, phase: H.phase, message: H.message, ttl: H.ttl, saveAllowed: H.saveAllowed !== false } : null; }
+  function state() { return H ? { service: H.service, method: H.method, accountId: H.accountId, release: H.ctx.release || null, mediaReconnect: !!H.ctx.mediaReconnect, phase: H.phase, message: H.message, ttl: H.ttl, saveAllowed: H.saveAllowed !== false } : null; }
   // Start (or restart) the sign-in `begin` set up, exactly as the "Sign in with …" button does: the same passcode-gated request.
   function start(root) { return _signIn(root); }
 

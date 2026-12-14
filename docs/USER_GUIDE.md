@@ -973,6 +973,7 @@ post**. The Desk records that confirmation once.
   (75 KB to 500 MB, 3 seconds to 30 minutes). A post cannot mix a video with
   pictures. Anything else is refused with the reason, or can go on an account you
   publish by hand.
+- In **Connections > Edit > Permissions**, **X sign-in** shows the upload access recorded for the account. Select **Sign in** there to authorize uploads at X. This updates the account only. Use **Reconnect account** on a failed post to resume that release.
 - **X needs the media permission.** If an older sign-in has no recorded scopes,
   Publish now lets X check the upload. If the grant is missing, **Reconnect
   account** is on the **Publish failed** message. Sign in to the same X
