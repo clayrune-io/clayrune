@@ -69,7 +69,7 @@ async function run(browser, viewport) {
     await page.waitForSelector('[data-eng-estimate][data-state="refused"]');
     await page.locator('[data-scene-id="s2"] [data-scene-render-select]').check();
     await page.locator('[data-scene-id="s3"] [data-scene-render-select]').check();
-    await page.waitForFunction(() => document.querySelector('[data-scene-render-note]')?.textContent.includes('usable picture'));
+    await page.waitForFunction(() => document.querySelector('[data-scene-render-toolbar]')?.textContent.includes('usable picture'));
     const chat = agentWindow(page, srv);
     const note = chat.win.locator('[data-place-note]').last();
 
@@ -83,7 +83,7 @@ async function run(browser, viewport) {
     assert.equal(sent.context.render.engine_id, 'higgsfield_mcp');
     assert.equal(sent.context.render.model_id, 'seedance_2_5');
     assert.deepEqual(sent.context.render.selected, ['s2', 's3']);
-    assert.match(sent.context.render.shown, /cannot use this picture/);
+    assert.match(sent.context.render.shown, /usable picture contract/);
     await note.filter({ hasText: 'Price for 2 scenes: $1.60' }).waitFor();
     assert.equal(await engineSelect.inputValue(), 'google');
     assert.equal(await modelSelect.inputValue(), 'veo-fast');

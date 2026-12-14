@@ -4,7 +4,7 @@
 // shown-price and passcode gates.
 
 // The words the panel is showing about price and why a button is off.
-const SHOWN = '[data-eng-not-connected], [data-eng-estimate], [data-eng-error], [data-scene-render-note], [data-scene-render-why]';
+const SHOWN = '[data-eng-not-connected], [data-eng-estimate], [data-eng-error], [data-scene-render-refusal], [data-scene-render-note], [data-scene-render-why]';
 
 export function renderPanelAccess(st, host, engines) {
   const video = (engineId, modelId) => {
