@@ -16,6 +16,7 @@ const index = readFileSync(resolve(root, 'static/index.html'), 'utf8');
 const files = loadStaticJsCss(root);
 const png = readFileSync(new URL('./fixtures/tiny-thumb.png', import.meta.url));
 const webm = readFileSync(new URL('./fixtures/tiny-poster.webm', import.meta.url));
+const mp4 = readFileSync(new URL('./fixtures/local-video.mp4', import.meta.url));
 export const PASS = 'fixture-passcode';
 
 const picture = (id, name) => ({ id, kind: 'image', title: name, src: `/api/serve-image?path=${name}` });
@@ -35,6 +36,7 @@ function server() {
   const stamp = (piece) => {
     const version = piece.versions[0];
     version.mediaKey = piece.assets.map((asset) => `${asset.id}.${asset.sha || 0}`).join('+') || 'none';
+    version.signInKey = 'fixture-sign-in';
     version.approvalDigest = `d:${version.body || piece.body}|${version.mediaKey}`;
     texts.set(version.approvalDigest, version.body || piece.body);
   };
@@ -71,10 +73,10 @@ export async function desk(viewport, theme, work, setup) {
     const fake = server();
     setup?.(fake);
     const { workspace, find } = fake;
-    const answer = (pieceId, digest) => {
+    const answer = (pieceId, digest, now = false) => {
       const version = find(pieceId).versions[0];
       if (digest !== version.approvalDigest) return false;
-      Object.assign(version, { state: 'scheduled', approved: { by: 'human' } });
+      Object.assign(version, { state: now ? 'submitted' : 'scheduled', approved: { by: 'human' } });
       fake.approved.push([version.id, digest]);
       return true;
     };
@@ -92,6 +94,7 @@ export async function desk(viewport, theme, work, setup) {
         const name = url.searchParams.get('path');
         fake.loads.push(`${name}?${url.searchParams.get('k') || ''}`);
         if (fake.broken.has(name)) return route.fulfill({ status: 404, body: '' });
+        if (name === 'local-video.mp4') return route.fulfill({ contentType: 'video/mp4', body: mp4 });
         return route.fulfill(path === '/api/serve-image' ? { contentType: 'image/png', body: png } : { contentType: 'video/webm', body: webm });
       }
       if (path === '/api/config') return json({ desk_v1_live: true, user_timezone: 'America/Los_Angeles' });
@@ -118,7 +121,8 @@ export async function desk(viewport, theme, work, setup) {
       }
       const approve = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/[^/]+\/approve$/);
       if (approve && method === 'POST') {
-        return answer(approve[1], req.postDataJSON().digest) ? json(find(approve[1]))
+        const body = req.postDataJSON();
+        return answer(approve[1], body.digest, body.scheduled_at === null) ? json(find(approve[1]))
           : json({ error: 'this post changed since you looked: review it again', code: 'changed_since_shown' }, 409);
       }
       if (path === '/api/desk/review/approve-all' && method === 'POST') {

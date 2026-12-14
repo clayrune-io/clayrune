@@ -29,6 +29,7 @@ Nothing retries. A retry is a new, human-approved attempt that uploads again.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import urllib.error
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,8 @@ HTTP_TIMEOUT_S = 60
 class MediaUploadError(Exception):
     """A picture or video could not be sent, so the post is not sent. `str(e)`
     is a plain sentence for the person who approved it."""
+
+    code = 'media'
 
 
 @dataclass(frozen=True)
@@ -158,7 +161,16 @@ def whole(mf: MediaFile) -> bytes:
 def http_failure(platform: str, step: str, e: Exception) -> MediaUploadError:
     """One plain error for a failed call: what step, what the platform said."""
     if isinstance(e, urllib.error.HTTPError):
-        detail = e.read().decode('utf-8', errors='replace')[:300]
+        try:
+            detail = e.read(2048).decode('utf-8', errors='replace')
+        except (OSError, ValueError, http.client.HTTPException):
+            detail = ''
+        if platform == 'X' and 400 <= e.code < 500:
+            from mc.desk_x_refusal import describe
+            reason, code = describe(e.code, detail, step=step)
+            error = MediaUploadError(reason)
+            error.code = code
+            return error
         return MediaUploadError(f'{platform} refused the {step} (HTTP {e.code}): {detail}')
     if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)):
         return MediaUploadError(f'{platform} did not answer the {step} ({e}). Nothing was posted.')

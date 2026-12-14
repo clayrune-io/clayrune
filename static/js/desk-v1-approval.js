@@ -17,6 +17,27 @@
 
   const unchanged = (local, fresh, key) => local[key] === undefined || local[key] === fresh[key];
 
+  // Publish now replaces the scheduled time. A stale page may have an old
+  // digest for the same post. Only take the new digest if everything that
+  // will actually be published still matches the version on that page.
+  async function digestForNow(family, version) {
+    const original = version.approvalDigest || '';
+    if (!version.mediaKey || !version.signInKey) return original;
+    const { channelId, signInKey, mediaKey } = version;
+    const { campaignId } = family;
+    const body = version.body || family.body || '';
+    const scope = campaignId ? '?campaign_id=' + encodeURIComponent(campaignId) : '';
+    let rows;
+    try { rows = await window.DeskV1Store.api('GET', '/api/desk/pieces' + scope); }
+    catch (e) { console.warn('[desk] Could not refresh the approval digest', e); return original; }
+    const piece = rows.find((p) => p.id === family.id);
+    const fresh = piece?.versions.find((v) => v.id === version.id);
+    if (fresh && fresh.channelId === channelId && fresh.signInKey === signInKey
+        && fresh.mediaKey === mediaKey && piece.campaignId === campaignId
+        && (fresh.body || piece.body || '') === body) return fresh.approvalDigest;
+    return original;
+  }
+
   // `media`: this save was the person adding or removing an attachment.
   function absorb(piece, { media = false } = {}) {
     if (!piece?.id || !Array.isArray(piece.versions)) return;
@@ -48,5 +69,5 @@
     return `Back in review: ${version.failure.reason}`;
   }
 
-  window.DeskV1Approval = { absorb, backInReview };
+  window.DeskV1Approval = { absorb, backInReview, digestForNow };
 })();

@@ -378,7 +378,9 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
         if not _refused_for_good(e.code):
             raise PublishError(f'X API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
                                f'check the account before retrying', maybe_posted=True) from e
-        raise PublishError(f'X API HTTP {e.code}: {_error_body(e)}') from e
+        from mc.desk_x_refusal import describe
+        reason, code = describe(e.code, _error_body(e))
+        raise PublishError(reason, code=code) from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         # No response, a connection dropped while the answer was read, or an
         # answer that is not JSON: none of it is proof nothing posted. X may
@@ -518,9 +520,19 @@ def verify_post(platform: str, post_id: str, *, consumer: str = 'desk_publish',
 
 # -- publish --------------------------------------------------------------------
 
+def _require_post_permissions(item: dict, has_media: bool, label: str) -> None:
+    from mc.desk_connect import permission_check
+    try:
+        permission_check.require_publish(item)
+    except permission_check.PermissionDenied as e:
+        raise PublishError(str(e), code='post_permission') from e
+    if has_media and (denied := _media_consent.refusal(item.get('account_id'), item['platform'], label)):
+        raise PublishError(denied, code='media_permission')
+
+
 def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             project_id: str | None = None, unattended: bool = False,
-            ledger_context: dict | None = None, now=None) -> dict[str, Any]:
+            ledger_context: dict | None = None, now=None, publish_now: bool = False) -> dict[str, Any]:
     """POST one queue item to X and return its receipt.
 
     `item` is a `social_queue` row (`mc.blueprints.project_routes`): only
@@ -579,6 +591,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
 
         account = None
         per_post = False
+        immediate = False
         media_files: list = []
         if piece is not None and version is not None:
             from datetime import datetime, timezone
@@ -589,7 +602,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 raise PublishError('this publisher route does not match the stored account', code='not_approved')
             decision = _autopilot.decide(store, piece, version, camp, account,
                                          now or datetime.now(timezone.utc), attended=not unattended,
-                                         sending=ledger_context is not None)
+                                         sending=ledger_context is not None, publish_now=publish_now)
             if decision.reason:
                 raise PublishError(decision.reason, code=getattr(decision.reason, 'code', 'not_approved'))
             if decision.autopilot and (ledger_context is None or version.get('state') != 'sending'):
@@ -599,6 +612,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 ledger_context['autopilot'] = decision.autopilot
             else:
                 per_post = True
+                immediate = bool(publish_now and not unattended and version.get('state') == 'sending'
+                                 and (version.get('approved') or {}).get('publish_now') is True)
             try:
                 media_files = _media.plan(piece, version)
             except _media.MediaUploadError as e:
@@ -618,18 +633,9 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 'without durable idempotency in place')
 
         # Check the original workspace id before OAuth's legacy-name mapping.
-        from mc.desk_connect import permission_check as _permissions
-        try:
-            _permissions.require_publish(item)
-        except _permissions.PermissionDenied as e:
-            raise PublishError(str(e), code='post_permission') from e
-        if media_files:
-            # Media is its own consent, not part of Post: asked before a token is
-            # resolved or a byte is uploaded.
-            denied = _media_consent.refusal(item.get('account_id'), platform,
-                                            str((account or {}).get('label') or 'this account'))
-            if denied:
-                raise PublishError(denied, code='media_permission')
+        label = str((account or {}).get('label') or (account or {}).get('identity') or 'this account')
+        if not immediate:
+            _require_post_permissions(item, bool(media_files), label)
         x_account = None
         if platform == 'x':
             # Bind OAuth to the same account snapshot that cleared the grant.
@@ -654,7 +660,12 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 else:
                     token = secrets_store.get_secret_value(
                         LINKEDIN_TOKEN_SECRET, consumer=consumer, project_id=project_id, unattended=unattended)
-            except (secrets_store.SecretsError, _oauth.OAuthError) as e:
+            except secrets_store.VaultLocked as e:
+                raise PublishError('Unlock the vault to use this sign-in.', code='vault_locked') from e
+            except _oauth.OAuthError as e:
+                code = {'vault_locked': 'vault_locked', 'needs_signin': 'reconnect'}.get(e.code)
+                raise PublishError(f'credential unavailable: {e}', code=code) from e
+            except secrets_store.SecretsError as e:
                 raise PublishError(f'credential unavailable: {e}') from e
 
             # Upload first, post last: a failed upload raises here, before the call
@@ -667,23 +678,25 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                         content = _media_linkedin.upload_all(token, organization_id, media_files,
                                                              version=LINKEDIN_API_VERSION)
                     else:
-                        label = (account or {}).get('label') or (account or {}).get('identity') or 'this account'
-                        lacks = _media_x.scope_problem(x_account, str(label))
+                        lacks = _media_x.scope_problem(x_account, str(label), allow_unknown=immediate)
                         if lacks:
-                            raise _media.MediaUploadError(lacks)
+                            raise PublishError(lacks, code='reconnect')
                         media_ids = _media_x.upload_all(token, media_files)
                 except _media.MediaUploadError as e:
-                    raise PublishError(str(e), code='media') from e
-                # Uploads can take minutes and Permissions can be saved meanwhile:
-                # the consent that counts is the one in force when the post is made.
-                try:
-                    _permissions.require_publish(item)
-                except _permissions.PermissionDenied as e:
-                    raise PublishError(str(e), code='post_permission') from e
-                denied = _media_consent.refusal(item.get('account_id'), platform,
-                                                str((account or {}).get('label') or 'this account'))
-                if denied:
-                    raise PublishError(denied, code='media_permission')
+                    raise PublishError(str(e), code=getattr(e, 'code', 'media')) from e
+                # An account or consent change during the upload supersedes the click.
+                if immediate:
+                    latest, post, ver, mismatch = item_binding(item)
+                    accounts = latest.get('accounts') or {}
+                    current = accounts.get(item['account_id']) or {}
+                    if mismatch or not post or not ver or ver.get('state') != 'sending':
+                        raise PublishError(mismatch or NOT_APPROVED, code='not_approved')
+                    if reason := stamp_refusal(post, ver, accounts):
+                        raise PublishError(reason, code='not_approved')
+                    if current.get('permission_policy') != (account or {}).get('permission_policy'):
+                        _require_post_permissions(item, True, label)
+                else:
+                    _require_post_permissions(item, True, label)
             if platform == 'linkedin':
                 post_id = _send_linkedin(token, organization_id, body, content)
                 permalink = f'https://www.linkedin.com/feed/update/{post_id}/'

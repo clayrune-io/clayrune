@@ -719,13 +719,15 @@ def _body_sha(text: str) -> str:
 CODE_CHANGED_SINCE_SHOWN = 'changed_since_shown'
 
 
-def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
+def _approval_refusals(store: dict, piece: dict, ver: dict, *, publish_now: bool = False) -> list[str]:
     """Why this version cannot be approved right now (empty = it can). Every
     reason is listed, not just the first, so one click shows the whole fix list."""
     from mc import desk_accounts  # lazy: desk_accounts imports this module's store
     problems: list[str] = []
     camp = (store.get('campaigns') or {}).get(piece.get('campaign_id'))
     hold = _autopilot.campaign_hold(camp, piece.get('campaign_id'))
+    if hold and publish_now:
+        raise PieceError(str(hold), 409, code=getattr(hold, 'code', None), campaign_id=piece.get('campaign_id'))
     if hold:
         problems.append(hold)
     acc = (store.get('accounts') or {}).get(ver.get('account_id'))
@@ -740,6 +742,9 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
             if validator:
                 problems.extend(validator(_effective_body(piece, ver), piece.get('assets') or []))
         if not pub['ready']:
+            if publish_now:
+                code = 'vault_locked' if pub.get('vault_locked') else 'account_not_ready'
+                raise PieceError(pub['reason'], 409, code=code)
             problems.append(f"{acc.get('label') or acc.get('identity') or acc['id']} cannot publish: {pub['reason']}")
         elif acc.get('capability') not in ('manual', 'assisted') and (piece.get('kind') == 'video' or piece.get('assets')):
             # The publisher sends pictures and video only where it can upload them
@@ -747,17 +752,22 @@ def _approval_refusals(store: dict, piece: dict, ver: dict) -> list[str]:
             # is named here, so the person learns it at Approve, not at send.
             # A person posts a manual or assisted account's version, media and all.
             from mc import desk_media_approval
-            problems.extend(desk_media_approval.refusals(piece, acc, store=store))
+            media = desk_media_approval.refusals(piece, acc, store=store, publish_now=publish_now)
+            if media and publish_now:
+                raise PieceError(media[0], 409, media, code='edit_media')
+            problems.extend(media)
     if not _effective_body(piece, ver):
+        if publish_now:
+            raise PieceError('Add the text you want to publish.', 409, code='edit_post')
         problems.append('there is no text to publish')
     blocked = [c['id'] for c in piece.get('claims') or [] if _claim_verdict(piece, ver, c) == 'blocked']
-    if blocked:
+    if blocked and not publish_now:
         problems.append(f"{len(blocked)} claim(s) still have no source or decision: {', '.join(blocked[:3])}")
     return problems
 
 
 def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                    now: datetime | None = None, shown: str | None = None) -> dict:
+                    now: datetime | None = None, shown: str | None = None, publish_now: bool = False) -> dict:
     """The approval gate (plan M19). The caller (a human-only passcode route) has
     already established that a person asked. Sets `approved` (no schedule: the
     caller sends it now) or `scheduled` (a future time: the tick sends it), and
@@ -780,13 +790,16 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         store = _desk._read_store()
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
+        acc = (store.get('accounts') or {}).get(ver.get('account_id')) or {}
+        publish_now = bool(publish_now and shown and by == 'human' and scheduled_at is None
+                           and acc.get('capability') == 'direct')
         parts = release_stamp.shown_parts(piece, ver, store.get('accounts') or {},
                                           fresh=True)      # hashed once: compared, then stamped
         if shown is not None and release_stamp.digest(parts) != shown:
             raise PieceError('this post changed since you looked: review it again', 409,
                              code=CODE_CHANGED_SINCE_SHOWN)
         cur = ver.get('state')
-        if cur not in APPROVABLE_FROM:
+        if cur not in APPROVABLE_FROM and not (publish_now and cur == 'scheduled'):
             raise PieceError(f'this version is {cur}: only a version that needs review, is held, or failed '
                              'can be approved', 409)
         if scheduled_at is ...:
@@ -798,8 +811,10 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
                 parsed = parsed.replace(tzinfo=timezone.utc)
             if parsed <= now - timedelta(seconds=60):
                 raise PieceError('that scheduled time has already passed: pick a later time, or approve now', 409)
-        problems = _approval_refusals(store, piece, ver)
+        problems = _approval_refusals(store, piece, ver, publish_now=publish_now)
         if any(sha == release_stamp.UNREADABLE for _, sha in parts['media']):
+            if publish_now:
+                raise PieceError('An attached file cannot be read. Replace it before publishing.', 409, code='edit_media')
             problems.append('an attached file cannot be read: remove it or add it again')
         if problems:
             raise PieceError('cannot approve: ' + '; '.join(problems), 409, problems)
@@ -808,6 +823,8 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         ver['scheduled_at'] = when if future else None
         ver['approved'] = release_stamp.make_stamp(
             {**parts, 'time': release_stamp.instant(ver['scheduled_at'])}, by=by, at=now_iso())
+        if publish_now:
+            ver['approved']['publish_now'] = True
         ver['failure'] = None
         ver['manual'] = None
         piece['updated_at'] = now_iso()

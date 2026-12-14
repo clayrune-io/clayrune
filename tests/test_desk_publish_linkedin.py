@@ -39,6 +39,8 @@ from mc import secrets_store  # noqa: E402
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
+    from mc import desk
+    monkeypatch.setattr(desk, 'STORE_PATH', tmp_path / 'desk.json')
     monkeypatch.setattr(desk_publish, 'RECEIPTS_PATH', tmp_path / 'desk_receipts.json')
     return desk_publish
 

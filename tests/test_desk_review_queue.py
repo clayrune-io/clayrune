@@ -57,7 +57,7 @@ def listed(*refs):
 def approve(w, piece, vid, **body):
     """The single route, with the request the page sends."""
     digest = listed((piece, vid))[0]['digest']
-    return w.client.post(url(piece, vid, '/approve'), json={'digest': digest, **body})
+    return w.client.post(url(piece, vid, '/approve'), json={'digest': digest, **body}, headers=DASHBOARD)
 
 
 def approve_all(w, items, status=200):

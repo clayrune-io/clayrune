@@ -17,7 +17,7 @@
       if (versionState === 'unknown_outcome') return 'This may already be live: check the account first';
     }
     if (channel && channel.health === 'held') return 'Reconnect the destination first';
-    if (claimBlocked) return 'Resolve the blocked claim first';
+    if (!live && claimBlocked) return 'Resolve the blocked claim first';
     if (!rendered) return 'Render this version first';
     return '';
   }
@@ -35,5 +35,27 @@
       ? `<div class="desk-v1-review-pubnow-reason" data-publish-now-reason>Publish now: ${esc(off)}</div>` : '';
   }
 
-  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML };
+  function fixHTML(code) {
+    if (code === 'x_billing') return ' <a class="desk-v1-conn-btn" href="https://console.x.com/" target="_blank" rel="noopener noreferrer">Open X billing console</a>';
+    const label = { reconnect: 'Reconnect account', account_not_ready: 'Open account',
+      vault_locked: 'Unlock vault', edit_media: 'Edit attachments', edit_post: 'Edit post',
+      media: 'Edit attachments', campaign_budget: 'Open campaign budget', campaign_held: 'Open campaign' }[code];
+    return label ? ` <button type="button" class="desk-v1-conn-btn" data-publish-fix="${esc(code)}">${label}</button>` : '';
+  }
+
+  function bindFix(el, family, version) {
+    const button = el.querySelector('[data-publish-fix]');
+    if (!button) return;
+    button.onclick = () => {
+      const code = button.dataset.publishFix;
+      if (code === 'vault_locked') window.openVaultUnlock();
+      else if (code === 'campaign_budget') window.deskV1GotoCampaignPanel('limits', { campaignId: family.campaignId });
+      else if (code === 'campaign_held') window.deskV1Nav('campaign', { campaignId: family.campaignId });
+      else if (code === 'reconnect' || code === 'account_not_ready') {
+        window.deskV1Nav('connections', { account: version.channelId, reconnect: code === 'reconnect' });
+      } else window.DeskV1Composer.open(null, family, { versionId: version.id });
+    };
+  }
+
+  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML, fixHTML, bindFix };
 })();

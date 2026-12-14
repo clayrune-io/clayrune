@@ -213,6 +213,64 @@ const SURFACES = {
     setup: (body) => say('film', body, { kind: 'video', assets: [{ ...film }] }),
     run: filmReview,
   },
+  'Publish now X video': {
+    bodies: ['angle-bracket link'],
+    setup: (body) => say('film', body, { kind: 'video', assets: [
+      { ...film, title: 'local-video.mp4', play: '/api/serve-file?inline=1&path=local-video.mp4' }] }),
+    async run(page, fake, text) {
+      await review(page, 'film-v');
+      await filmDrawn(page);
+      assert.equal(fake.workspace.accounts.find((row) => row.id === 'ch-x-ron').platform, 'x');
+      // Same text, sign-in and MP4, but another tab changed the schedule.
+      fake.find('film').versions[0].approvalDigest += ':new-time';
+      fake.texts.set(fake.find('film').versions[0].approvalDigest, text);
+      const sent = page.waitForRequest((req) => req.url().endsWith('/versions/film-v/approve'));
+      await page.locator('[data-publish-now]').click();
+      await approvedOnce(page, fake, text);
+      assert.equal((await sent).postDataJSON().scheduled_at, null);
+      assert.equal(fake.find('film').versions[0].state, 'submitted');
+    },
+  },
+  'Publish now X video changed attachment': {
+    bodies: ['angle-bracket link'],
+    setup: (body) => SURFACES['Publish now X video'].setup(body),
+    async run(page, fake) {
+      await review(page, 'film-v');
+      const row = fake.find('film');
+      row.assets[0].sha = 'changed';
+      fake.stamp(row);
+      await page.locator('[data-publish-now]').click();
+      await passcode(page);
+      await page.locator('[data-publish-error]').waitFor();
+      assert.match(await page.locator('[data-publish-error]').innerText(), /changed since you looked/);
+      assert.deepEqual(fake.approved, []);
+    },
+  },
+  'Publish now X video reconnect': {
+    bodies: ['angle-bracket link'],
+    setup: (body) => (fake) => {
+      SURFACES['Publish now X video'].setup(body)(fake);
+      fake.workspace.accounts.find((ch) => ch.id === 'ch-x-ron').capability = 'direct';
+    },
+    async run(page, fake) {
+      const message = 'Reconnect this X account to upload video.';
+      await page.route('**/versions/film-v/approve', (route) =>
+        route.fulfill({ status: 409, json: { error: message, code: 'reconnect' } }));
+      await review(page, 'film-v');
+      await page.locator('[data-publish-now]').click();
+      await passcode(page);
+      assert.equal(await page.locator('[data-publish-error]').innerText(), message);
+      await page.getByRole('button', { name: 'Reconnect account' }).click();
+      const input = page.locator('[id^="hp-passcode-"]');
+      await input.waitFor();
+      const started = page.waitForRequest((req) => req.url().endsWith('/connect/x/start-held'));
+      await page.route('**/connect/x/start-held', (route) =>
+        route.fulfill({ status: 409, json: { error: 'Fixture sign-in stopped.' } }));
+      await passcode(page);
+      assert.equal((await started).postDataJSON().account_id, 'ch-x-ron');
+      assert.equal(fake.approved.length, 0);
+    },
+  },
   'Video review, Studio render only': {
     setup: (body) => (fake) => only(fake, 'film', (row) => {
       Object.assign(row, { body, kind: 'video', assets: [], render: { jobId: 'job-1', status: 'ready', revision: 1 } });

@@ -528,6 +528,9 @@
     const info = _primaryInfo(channel, hasSchedule, blockedClaim, detail.claims, isVideo, rendered, version, detail);
     const publishNow = window.DeskV1PublishNow;
     const nowOff = _publishNowOff(family, version, channel, detail, isVideo);
+    const problem = _st.publishProblem?.versionId === version.id ? _st.publishProblem : null;
+    const fix = problem?.code || (channel?.publish?.vault_locked ? 'vault_locked'
+      : channel && (channel.publish?.ready === false || channel.health === 'held') ? 'account_not_ready' : version.failure?.code);
 
     let notice = '';
     if (_live() && version.state === 'held') {
@@ -535,7 +538,7 @@
         ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: family.campaignId, pieceId: family.id,
           projectId: family.projectId || _campaign(family.campaignId)?.projectId, title: family.title, compact: true })}</div>`;
     } else if (_live() && version.state === 'failed') {
-      notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-failed>✗ Failed — ${esc((version.failure && version.failure.reason) || 'the platform refused it')}. Nothing was posted. ${_ppFailed(version) ? 'Tick Post on the account’s Permissions, then approve again.' : 'Approving again retries it.'}${_ppLink(version)}</div>`;
+      notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-failed>${esc(version.failure?.reason || 'The platform refused the post.')}${_ppLink(version)}</div>`;
     } else if (_live() && version.state === 'unknown_outcome') {
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-unknown>? Unknown outcome — ${esc((version.failure && version.failure.reason) || 'the request may have gone out')}. It may already be live: check ${esc((channel && (channel.label || channel.identity)) || 'the account')} before doing anything else.</div>`;
     } else if (_live() && window.DeskV1Approval.backInReview(version)) {
@@ -595,6 +598,8 @@
         </div>
         ${info.reason ? `<div class="desk-v1-review-reason">${esc(info.reason)}</div>` : ''}
         ${publishNow ? publishNow.reasonHTML(nowOff, info.reason) : ''}
+        ${problem ? `<div role="alert" data-publish-error>${esc(problem.message)}</div>` : ''}
+        ${publishNow?.fixHTML(fix) || ''}
         <div class="desk-v1-review-secondary">
           <button type="button" data-act-request>Request changes</button>
           <button type="button" data-act-skip>Skip</button>
@@ -669,6 +674,7 @@
     });
 
     window.DeskV1CampaignEnded?.bind(el);
+    window.DeskV1PublishNow?.bindFix(el, family, version);
     const primary = el.querySelector('[data-act-primary]');
     if (primary) primary.onclick = () => _approve(family, version, channel, detail);
     const req = el.querySelector('[data-act-request]');
@@ -1063,6 +1069,7 @@
           : `Re-enter your dashboard passcode to approve and post this version to ${name} now. A post cannot be unsent from here.`),
     };
     _st.approving = true;
+    _st.publishProblem = null;
     const st = _st;
     const queue = window.DeskV1ReviewAdvance ? window.DeskV1ReviewAdvance.snapshot() : [];   // the To review queue before this post leaves it
     let moved = false;   // the approve moved the screen on (desk-v1-review-advance.js): nothing here may paint over it
@@ -1071,15 +1078,24 @@
       if (st.editDirty) throw new Error('your edit is not saved, so nothing was approved');
       // The files changed since this screen was painted: paint again (below) first.
       if (version.mediaKey !== st.paintedMediaKey) throw new Error('This post changed, read it again.');
-      const unseen = window.DeskV1ApprovalMedia.unseen(st.el, family.assets);
+      const unseen = !opts?.now && window.DeskV1ApprovalMedia.unseen(st.el, family.assets);
       if (unseen) throw new Error(unseen);
-      const shown = { digest: version.approvalDigest || '' };
+      const editSeq = st.editSeq;
+      const digest = opts?.now ? await window.DeskV1Approval.digestForNow(family, version) : version.approvalDigest;
+      if (_st !== st) return;
+      if (st.editSeq !== editSeq) throw new Error('The text changed while saving. Check the edit and publish again.');
+      const shown = { digest: digest || '' };
       const piece = await _humanPost(_versionUrl(family, version, '/approve'), now ? { ...shown, scheduled_at: null } : shown, proof);
       _adoptPiece(piece);
       moved = !!window.DeskV1ReviewAdvance && window.DeskV1ReviewAdvance.moveOn(queue, version.id);
-      if (!moved && _st === st) { st.result = { versionId: version.id }; }
+      const saved = piece.versions.find((v) => v.id === version.id);
+      if (!moved && _st?.versionId === version.id && !(opts?.now && ['failed', 'held'].includes(saved?.state))) {
+        _st.result = { versionId: version.id };
+      }
     } catch (e) {
-      if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
+      if (opts?.now && _st?.versionId === version.id) {
+        _st.publishProblem = { versionId: version.id, code: e.code, message: e.message || String(e) };
+      } else if (window.DeskV1Kit) window.DeskV1Kit.toast(`Not approved: ${e && e.message ? e.message : e}`, {});
       // Show what the server holds now, so the next click approves what is seen.
       if (e.code === 'changed_since_shown') {
         try { (await _S().api('GET', '/api/desk/pieces')).forEach(_adoptPiece); _reseedClaims(); }
@@ -1088,7 +1104,7 @@
     } finally {
       st.approving = false;
     }
-    if (!moved && _st === st) _renderAll();
+    if (!moved && _st?.versionId === version.id) _renderAll();
   }
 
   async function _markPosted(family, version, url) {
@@ -1150,9 +1166,10 @@
     el.innerHTML = `
       <div class="desk-v1-review-empty" data-review-result data-state="${esc(version.state)}">
         <div class="desk-v1-review-empty-title">${head}</div>
-        <div class="desk-v1-review-empty-body${tone}">${body}</div>
+        <div class="desk-v1-review-empty-body${tone}">${body}${window.DeskV1PublishNow?.fixHTML(version.failure?.code) || ''}</div>
         <button type="button" class="desk-v1-stub-link" data-result-continue>Continue ›</button>
       </div>`;
+    window.DeskV1PublishNow?.bindFix(el, family, version);
     window.DeskV1PostPermission?.bindLink(el);
     window.DeskV1CampaignEnded?.bind(el);
     const cont = el.querySelector('[data-result-continue]');
