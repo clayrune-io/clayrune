@@ -10,7 +10,9 @@
   };
   function button(code, channel) {
     if (!code) return '';
-    if (code === 'account_not_ready' || code === 'reconnect') code = channel?.platform === 'x' ? 'reconnect' : 'handoff';
+    if (code === 'account_not_ready' || code === 'reconnect') {
+      code = channel?.account_kind === 'own_website' ? 'retry' : channel?.platform === 'x' ? 'reconnect' : 'handoff';
+    }
     if (code === 'media') code = 'edit_media';
     if (!Object.hasOwn(labels, code)) code = 'retry';
     return `<button type="button" class="desk-v1-conn-btn" data-publish-fix="${esc(code)}">${labels[code]}</button>`;

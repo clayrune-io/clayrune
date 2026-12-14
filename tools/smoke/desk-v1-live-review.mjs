@@ -589,6 +589,8 @@ async function ownedWebsite(browser, width) {
     const publish = page.locator('[data-publish-now]');
     await publish.waitFor();
     if (await primary(page).isEnabled()) fail(`${width}: own-website scheduling must be disabled`);
+    const fix = await page.evaluate(() => window.DeskV1PublishNow.fixHTML('account_not_ready', { account_kind: 'own_website' }));
+    if (!fix.includes('Continue publishing')) fail(`${width}: own-website setup issues must offer a retry`);
     await publish.click();
     await page.locator('[data-review-result][data-state="sending"]').waitFor();
     const { v } = find(srv, 'p-1', 'v-blog');
