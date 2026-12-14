@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - Removed post destinations leave the Desk review queue
+
+- Removing an existing account copy from a Calendar post saves immediately. Review skips that copy, and the other destinations stay on the post.
+
 ## [2026-12-14] - X reconnect answers at once; by-hand publishing card is styled
 
 - The X sign-in's return page no longer waits for the approved post to upload. The browser pane shows the done page straight away and the post publishes after it.

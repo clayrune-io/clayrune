@@ -12,6 +12,15 @@ function check(result) { if (!result.ok) throw new Error(result.error); return r
 
 const RELEASED = ['approved', 'scheduled'];
 
+export async function removeDestination(draft, channel, repaint) {
+  const syncSelection = () => {
+    const remains = channels().versions(draft.fam).some(version => version.channelId === channel.id);
+    if (remains) draft.selected.add(channel.id); else draft.selected.delete(channel.id);
+    repaint();
+  };
+  await window.deskV1QueuePiece(draft.id, () => channels().syncAccounts([channel], { ...draft, repaint: syncSelection }));
+}
+
 // The server withdraws the approval of every version whose text this save changed;
 // demo mode has no server, so the same happens here. True when one went back.
 function adoptSaved(fam, saved) {

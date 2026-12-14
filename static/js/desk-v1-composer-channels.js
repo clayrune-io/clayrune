@@ -44,6 +44,7 @@
           label: 'Removed a post destination', destructive: true,
           apply: () => { v.state = 'archived'; v.approved = null; },
           unapply: () => Object.assign(v, prev),
+          repaint: d.repaint,
           request: () => store.api('PATCH', base + '/' + encodeURIComponent(v.id), { state: 'archived' }),
           undoRequest: () => window.deskV1QueuePiece(fam.id, async () => {
             const state = ['approved', 'scheduled'].includes(prev.state) ? 'needs_review' : prev.state;

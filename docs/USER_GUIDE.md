@@ -2037,6 +2037,10 @@ The status shows the version that needs attention first. Hover or focus a card
 to read its full title. Open a post card to edit it in the composer. Video
 posts open there too.
 
+To remove an existing destination from a Calendar post, click its checked
+account under **1. Accounts**. The removal saves immediately and takes that
+copy out of **To review**. Other account copies stay on the post.
+
 **A video post in the composer.** Each account has its own text: pick the
 account above **2. Text**, write, and choose **Save draft**. A card that says
 text is missing opens on the empty account. **3. Film** shows the film to watch.

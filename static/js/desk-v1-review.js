@@ -60,7 +60,7 @@
 
   function _findFamilyVersion(versionId) {
     for (const fam of (_fx().families || [])) {
-      const v = (fam.versions || []).find((x) => x.id === versionId);
+      const v = (fam.versions || []).find((x) => x.id === versionId && !_DISCARD_STATES.has(x.state));
       if (v) return { family: fam, version: v };
     }
     return null;
@@ -287,11 +287,7 @@
       return;
     }
     const pair = _pair();
-    if (!pair) {
-      el.innerHTML = `<div class="desk-v1-stub"><div class="desk-v1-stub-body">This version no longer exists.</div></div>`;
-      _clearCrumbTools();
-      return;
-    }
+    if (!pair) { _advanceOrEmpty(); return; }
     const { family, version } = pair;
     const channel = _channel(version.channelId);
     _syncPaintBody(family, version);
