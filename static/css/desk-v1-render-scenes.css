@@ -21,3 +21,12 @@
   [data-scene-render-controls] button, [data-scene-render-toolbar] button { min-height: 44px; white-space: normal; }
   [data-scene-render-controls] label { min-height: 44px; }
 }
+/* Why Render is off, at the button (desk-v1-render-refusal.js). */
+[data-scene-render-refusal] > div { padding-top: 6px; overflow-wrap: anywhere; }
+.desk-v1-scene-refusal { display: flex; flex-direction: column; gap: 4px; }
+.desk-v1-scene-switches { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+[data-scene-render-card-reason] { flex-basis: 100%; overflow-wrap: anywhere; }
+/* .btn-add has no disabled look of its own, and :hover (sticky after a tap) filled
+   an off button solid: it read as live and swallowed the click. */
+:is([data-eng-panel], [data-scene-render-toolbar], [data-scene-render-controls]) button:disabled { opacity: .45; cursor: not-allowed; }
+:is([data-eng-panel], [data-scene-render-toolbar]) .btn-add:disabled:hover { background: var(--accent-dim); color: var(--accent); }

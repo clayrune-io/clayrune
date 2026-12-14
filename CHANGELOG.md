@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-13] - Desk Studio: a refused render now says why at the button
+
+- **Render selected** is no longer silently off. Under it: which scenes are refused, why, what to do, and a button per connected model that takes pictures. Switching only re-prices; the passcode and price gate are unchanged.
+- **Render this scene** shows its own refusal on the card, and the engine panel says the reason once instead of once per scene.
+- Off render buttons now look off (a disabled button filled solid on hover or tap).
+
 ## [2026-12-12] - Desk: the agent chat stays open when you click another window
 
 - On desktop, clicking a project chat (or any other dashboard window) no longer makes the Desk agent chat vanish. It stays where it was with its draft and scroll, the window you clicked is in front, and clicking the chat brings it forward. A button inside the thread brings the Desk forward too, since that is what it acts on.
