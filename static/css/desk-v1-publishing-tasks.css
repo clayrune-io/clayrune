@@ -1,0 +1,48 @@
+/* The Review result panel and the by-hand publishing card inside it
+   (desk-v1-publishing-tasks.js html(), plus the outcome and repair-step controls
+   drawn in the same panel). Without this they were the browser's raw widgets. */
+[data-review-result] .desk-v1-review-empty-body { align-self: stretch; min-width: 0; overflow-wrap: anywhere; }
+[data-review-result] a { color: var(--accent); }
+
+[data-review-task] {
+  display: flex; flex-direction: column; align-items: stretch; gap: 10px;
+  max-width: 640px; margin-top: 4px; color: var(--text-dim);
+}
+[data-review-task] strong { color: var(--text); }
+[data-review-task] > div,
+[data-publish-step] > section { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+[data-publish-step] label { display: flex; flex-direction: column; gap: 4px; flex: 1 1 260px; }
+
+[data-review-result] :is(textarea, input[type="text"], input[type="url"], input[type="number"], select) {
+  box-sizing: border-box; max-width: 100%;
+  background: var(--bg); border: 1px solid var(--border2); border-radius: 8px; color: var(--text);
+  font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); line-height: 1.45; padding: 8px 10px;
+}
+[data-review-result] textarea { width: 100%; min-height: 120px; resize: vertical; }
+[data-review-result] input[data-task-url],
+[data-review-result] input[data-outcome-url] { flex: 1 1 220px; min-width: 0; }
+
+/* Buttons that carry a class of their own keep their own look. */
+[data-review-result] button:not([class]),
+a[data-task-share] {
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 8px; color: var(--text);
+  font-family: inherit; font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); font-weight: 600;
+  padding: 8px 12px; cursor: pointer; text-decoration: none;
+}
+[data-review-result] a[data-task-share] { color: var(--accent); }
+[data-review-result] button:not([class]):hover,
+a[data-task-share]:hover { background: var(--surface3); }
+[data-review-result] button[data-task-posted] { background: var(--green); border-color: var(--green); color: var(--bg); font-weight: 700; }
+[data-review-result] button:not([class]):disabled { opacity: 0.5; cursor: default; }
+[data-review-result] summary { cursor: pointer; margin: 8px 0; }
+
+/* Phone: full hit targets, and 16px fields so focusing one does not zoom the page. */
+@media (max-width: 960px) {
+  [data-review-result].desk-v1-review-empty { padding: 14px; }
+  [data-review-result] button:not([class]),
+  [data-review-result] :is(input[type="text"], input[type="url"], input[type="number"], select),
+  a[data-task-share] { min-height: 44px; }
+  [data-review-result] :is(textarea, input, select) { font-size: 16px; }
+  [data-review-task] a[download] { display: inline-flex; align-items: center; min-height: 44px; }
+}

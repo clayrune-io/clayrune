@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - X reconnect answers at once; by-hand publishing card is styled
+
+- The X sign-in's return page no longer waits for the approved post to upload. The browser pane shows the done page straight away and the post publishes after it.
+- The **Your turn to post** card and the other controls on Review's result panel use the Desk's fields and buttons on desktop and phone.
+
 ## [2026-12-14] - Desk keeps a post open through publication and confirmation
 
 - Saved X accounts now show upload access and offer a sign-in on the Permissions screen. Reconnect checks the permissions X returns and records the outcome in the vault audit.

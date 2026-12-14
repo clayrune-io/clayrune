@@ -18,6 +18,8 @@ In **Connections > Edit > Permissions**, the X sign-in section shows the upload 
 
 X advertises `media` for uploads. The callback checks the returned token scope and account identity before replacing the saved sign-in. A missing scope, a different account or a refused callback leaves the prior sign-in in place. The vault audit records the start, result and recognized returned scopes. [X authorization-server metadata](https://api.x.com/.well-known/oauth-authorization-server)
 
+The sign-in return page is sent before that retry runs, because a video upload can take minutes and the browser waits on the response. The flow stays `resuming` until the publish attempt ends.
+
 Reconnecting alone never confirms a post. The Desk shows the X receipt while verification is pending. If the create response was lost and X may have posted it, check the account and paste the live X post link to record human confirmation.
 
 The post displays the next action for a locked vault, rejected sign-in, platform refusal, invalid text or media, paused campaign, or explicit campaign spending cap. A campaign change requires a separate decision because it affects other posts. The current version continues after the repair and the required human proof. For external billing the person signals when the change is complete.

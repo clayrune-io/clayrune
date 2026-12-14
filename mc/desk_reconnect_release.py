@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from mc import desk, desk_pieces as pieces, desk_release_stamp as stamps, desk_tick
-from mc.core import now_iso
+from mc.core import _log, now_iso
 
 
 def _failed(store: dict, account_id: str, release: dict) -> tuple[dict, dict]:
@@ -42,3 +42,15 @@ def resume(account_id: str, release: dict) -> None:
             piece['updated_at'] = now_iso()
             desk._write_store(store)
         desk_tick._process(piece['id'], version['id'], attended=True, now=desk_tick._now(), publish_now=True)
+
+
+def resume_after_signin(flow: dict, account_id: str, release: dict) -> None:
+    """`resume` for the sign-in callback: the sign-in is already saved, so a publish that
+    cannot start is reported on the flow the card polls, never raised."""
+    try:
+        resume(account_id, release)
+    except pieces.PieceError as e:
+        flow['card_signin']['message'] = f'Sign-in saved. {e}'
+    except Exception as e:
+        _log(f'[desk_reconnect] resuming the selected release failed: {type(e).__name__}', flush=True)
+        flow['card_signin']['message'] = 'Sign-in saved. Open the post to check its publishing status.'

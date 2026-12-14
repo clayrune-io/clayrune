@@ -1,5 +1,6 @@
 """Card-only X auto-save: real callback/temp vault, scripted provider, no live login."""
 import json
+import time
 
 import pytest
 
@@ -24,7 +25,13 @@ def begin(client, p, aid):
 
 
 def poll(client, out):
-    return client.get('/api/desk/connect/flows/' + out['flow_id']).get_json()
+    """The return page is answered before a release-bound publish finishes, so wait out `resuming`."""
+    deadline = time.time() + 10
+    while True:
+        got = client.get('/api/desk/connect/flows/' + out['flow_id']).get_json()
+        if got['status'] != 'resuming' or time.time() > deadline:
+            return got
+        time.sleep(0.02)
 
 
 @pytest.mark.parametrize('username, scope, resumes', [

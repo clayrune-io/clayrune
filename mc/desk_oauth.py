@@ -69,7 +69,7 @@ import threading
 import time
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any
+from typing import Any, Callable
 
 from mc import desk_oauth_hold as _hold
 from mc import desk_oauth_profile as _profile
@@ -477,7 +477,8 @@ class _CallbackHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         params = {k: v[0] for k, v in urllib.parse.parse_qs(parts.query).items()}
-        ok, msg, outcome = _complete(params)
+        later: list[Callable[[], Any]] = []
+        ok, msg, outcome = _complete(params, later)
         tail = ('Go back to Clayrune and press Save. Nothing is saved until you do.' if outcome == 'held'
                 else 'You can close this tab and go back to Clayrune.' if ok
                 else 'Go back to Clayrune and try again.')
@@ -488,8 +489,12 @@ class _CallbackHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(body)))
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Referrer-Policy', 'no-referrer')
-        self.end_headers()
-        self.wfile.write(body)
+        try:
+            self.end_headers()
+            self.wfile.write(body)
+        finally:        # after the page: a publish can take minutes, and the browser waits on this response
+            for job in later:
+                job()
 
 
 def _open_listener(port: int) -> _CallbackServer:
@@ -927,8 +932,10 @@ def complete(params: dict[str, str]) -> tuple[bool, str]:
     return ok, msg
 
 
-def _complete(params: dict[str, str]) -> tuple[bool, str, str]:
-    """Return the callback page outcome, including a held sign-in that can only be discarded."""
+def _complete(params: dict[str, str], later: list | None = None) -> tuple[bool, str, str]:
+    """Return the callback page outcome, including a held sign-in that can only be discarded.
+    With `later`, a release-bound publish is appended to it instead of run here, so the caller
+    can answer the browser first; the flow stays `resuming` until that job has run."""
     state = params.get('state') or ''
     with _lock:
         flow = None
@@ -1018,27 +1025,34 @@ def _complete(params: dict[str, str]) -> tuple[bool, str, str]:
         secrets_store.audit_event('x_signin_result', name=vault, result='held' if held else 'saved',
                                   reason=card.get('reason'), returned_scopes=sorted(reported.intersection(
                                       (*SERVICES['x']['scopes'], 'media.write'))))
-    if saved and hold and hold.get('release'):
-        from mc import desk_pieces, desk_reconnect_release
-        try:
-            desk_reconnect_release.resume(hold['auto_save_account_id'], hold['release'])
-        except desk_pieces.PieceError as e:
-            flow['card_signin']['message'] = f'Sign-in saved. {e}'
-        except Exception as e:
-            _log(f'[desk_oauth] resuming the selected release failed: {type(e).__name__}', flush=True)
-            flow['card_signin']['message'] = 'Sign-in saved. Open the post to check its publishing status.'
-    msg = (x_card_signin.public(flow).get('message') or
-           (f'{label} is signed in. Go back to Clayrune and press Save.' if held else f'{label} is connected.'))
-    with _lock:
-        flow['status'], flow['message'] = ('held' if held else 'done'), msg
-        flow.pop('verifier', None)
-        (flow.get('hold') or {}).pop('app', None)       # the held record keeps its own copy for the Save
-        srv = flow.pop('listener', None)
-    _close_listener(srv)
-    _log(f'[desk_oauth] {service} {"signed in, held for the Save" if held else "connected"}', flush=True)
+    release = hold.get('release') if saved and hold else None
+
+    def settle() -> str:
+        if release:
+            from mc import desk_reconnect_release
+            desk_reconnect_release.resume_after_signin(flow, hold['auto_save_account_id'], release)
+        msg = (x_card_signin.public(flow).get('message') or
+               (f'{label} is signed in. Go back to Clayrune and press Save.' if held else f'{label} is connected.'))
+        with _lock:
+            flow['status'], flow['message'] = ('held' if held else 'done'), msg
+            flow.pop('verifier', None)
+            (flow.get('hold') or {}).pop('app', None)       # the held record keeps its own copy for the Save
+            srv = flow.pop('listener', None)
+        _close_listener(srv)
+        _log(f'[desk_oauth] {service} {"signed in, held for the Save" if held else "connected"}', flush=True)
+        if not held:
+            from mc import desk_engine_schemas
+            desk_engine_schemas.connection_saved(service, 'oauth', token=rec['access_token'])
+        return msg
+
+    if release and later is not None:
+        with _lock:     # free the fixed X port now: the next post's reconnect must not wait for this publish
+            srv = flow.pop('listener', None)
+        _close_listener(srv)
+        later.append(settle)
+        return True, f'{label} is signed in. Your approved post is publishing now.', 'saved'
+    msg = settle()
     if not held:
-        from mc import desk_engine_schemas
-        desk_engine_schemas.connection_saved(service, 'oauth', token=rec['access_token'])
         return True, msg, 'saved'
     return True, msg, 'held' if x_card_signin.public(flow).get('save_allowed', True) else 'discard'
 
