@@ -106,7 +106,7 @@ try {
     creditPricing = true; bump = 0; denyQuote = true;
     await page.evaluate(() => window.subset.refresh());
     await one.click();
-    await page.waitForFunction(() => document.querySelector('[data-scene-render-note]').textContent.includes('job limit'));
+    await page.waitForFunction(() => document.querySelector('[data-scene-id="s2"] [data-scene-render-card-reason]')?.textContent.includes('job limit'));
     check(posts.length === 3 && !await one.isDisabled(), `${width}: refused subset cannot spend, but permits repricing after a limit correction`);
     denyQuote = false;
     await one.click();

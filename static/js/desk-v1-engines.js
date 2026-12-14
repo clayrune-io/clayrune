@@ -30,6 +30,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
 import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
 import { submissionHeld, renderNeedsPolling, recoveryActionHTML, bindRenderRecovery } from './desk-v1-render-recovery.js';
 import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.js';
+import { pictureModels, panelRefusalText } from './desk-v1-render-refusal.js';
 import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
 import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
@@ -258,9 +259,9 @@ import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-eng
     return window.DeskV1LibraryRefs ? window.DeskV1LibraryRefs.html(st.refs, _refsOpts(p, st)) : '';
   }
 
-  function _estimateHTML(st, eng) {
+  function _estimateHTML(st, eng, modelName) {
     if (st.estimating) return '<div class="desk-v1-engine-est" data-eng-estimate data-state="pricing">Pricing this render…</div>';
-    if (st.estimateError) return `<div class="desk-v1-engine-est" data-eng-estimate data-state="refused"><span data-eng-reason>${_errorHTML(st.estimateError)}</span></div>`;
+    if (st.estimateError) return `<div class="desk-v1-engine-est" data-eng-estimate data-state="refused"><span data-eng-reason>${panelRefusalText(st.estimateError, modelName) ? esc(panelRefusalText(st.estimateError, modelName)) : _errorHTML(st.estimateError)}</span></div>`;
     const e = st.estimate;
     if (!e) return '<div class="desk-v1-engine-est" data-eng-estimate data-state="none"></div>';
     if (e.price_unknown) return `<div class="desk-v1-engine-est" data-eng-estimate data-state="unknown">${esc(e.note || 'Price unknown.')}</div>`;
@@ -333,7 +334,7 @@ import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-eng
         <div class="desk-v1-engine-head">Render with an engine</div>
         ${_pickersHTML(p, st, 'video')}
         ${conn.ready ? '' : `<div class="desk-v1-engine-refusal" data-eng-not-connected>${window.VaultUnlockUI && window.VaultUnlockUI.locked(conn) ? _errorHTML({ ...conn, message: conn.reason || 'Your vault is locked.' }) : esc(p.engine.label) + ' is not connected yet. Open Connections in the Desk header to set it up.'}</div>`}
-        ${_estimateHTML(st, p.engine)}
+        ${_estimateHTML(st, p.engine, p.model.label)}
         ${st.error ? `<div class="desk-v1-engine-refusal" data-eng-error>${_errorHTML(st.error)}</div>` : ''}
         ${reasonHTML(canRender ? null : disabledReason(p, { busy: busy || submissionHeld(st.render) || st.acknowledging,
           estimating: st.estimating, estimate: st.estimate, estimateError: st.estimateError }), esc)}
@@ -502,6 +503,11 @@ import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-eng
           if (submissionHeld(st.render) || st.acknowledging) return 'The last render needs attention in the panel above before another can start.';
           const why = disabledReason(_pick(currentEngines, 'video', st), { busy: false });
           return why && ['not_connected', 'not_renderable', 'no_price'].includes(why.code) ? why.text : null;
+        },
+        model: () => _pick(currentEngines, 'video', st).model?.label,
+        alternatives: () => pictureModels(currentEngines, st),
+        switchModel: (engineId, modelId) => {
+          st.engineId = engineId; st.modelId = modelId; st.estimate = null; paint(currentEngines); estimate(currentEngines);
         },
         onBusy: (on) => { st.scenesSubmitting = on; paint(currentEngines); },
         onRender: (render) => { st.render = render; if (opts.onChange) opts.onChange(render); paint(currentEngines); poll(currentEngines); },
