@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-14] - Publish Desk posts to an owned website
+
+- A locally configured website account can commit and deploy the selected post from a clean Git worktree. The Desk confirms the live page title before marking the post Published.
+
 ## [2026-12-14] - Removed post destinations leave the Desk review queue
 
 - Removing an existing account copy from a Calendar post saves immediately. Review skips that copy, and the other destinations stay on the post.

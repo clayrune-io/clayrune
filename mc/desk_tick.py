@@ -52,6 +52,8 @@ from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish as _publish
 from mc import desk_spend_guard as _spend
 from mc import desk_withdrawal as _withdrawal
+from mc import desk_website as _website
+from mc import desk_website_release as _website_release
 from mc.core import _log, now_iso
 
 TICK_SECONDS = 60
@@ -157,7 +159,8 @@ def _verify(piece, ver, camp, acc, *, attended: bool, now: datetime) -> str:
     if cur.get('state') != 'submitted' or receipt.get('verify') in ('unsupported', 'unconfirmed'):
         return cur.get('state') or ''
     try:
-        ok = _publish.verify_post(acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
+        ok = bool(receipt.get('verified_at')) if receipt.get('website_title') else _publish.verify_post(
+                                  acc.get('platform'), cast(str, receipt.get('post_id')), consumer='desk_tick',
                                   project_id=_project_of(piece, camp), unattended=not attended,
                                   account_id=acc.get('id'), campaign_id=(camp or {}).get('id'),
                                   per_post=(cur.get('approved') or {}).get('by') == 'human')
@@ -244,6 +247,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
     if _pieces.transition_version(piece_id, version_id, to='sending', expect=state,
                                   failure=None, now=now, attended=attended) is None:
         return None
+    if _website.is_website(acc):
+        return _website_release.start(piece, ver, camp, acc, body)
     item = {'id': version_id, 'platform': acc.get('platform'), 'body': body, 'campaign_id': piece.get('campaign_id'),
             'organization_id': acc.get('organization_id') or '', 'account_id': acc.get('id')}
     try:
@@ -281,6 +286,10 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
     receipt = _publish.get_receipt(version_id)
     if receipt and _releasable(piece, camp, acc):
         return _complete_from_receipt(piece, ver, camp, acc, receipt, attended=False, now=now)
+    if _website.is_website(acc):
+        _pieces.transition_version(piece_id, version_id, to='failed', expect='sending',
+                                   failure=_failure('The website release was interrupted. Check the publishing worktree, then continue publishing.', now, 'website'))
+        return 'failed'
     _pieces.transition_version(piece_id, version_id, to='unknown_outcome', expect='sending',
                                failure=_failure('the server stopped while this was sending and no receipt '
                                                 'was saved: the post MAY have gone out. Check the account '
@@ -297,6 +306,9 @@ def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = .
     Raises PieceError exactly as `approve_version` does."""
     now = now or _now()
     with _send_lock:
+        before = _snapshot(piece_id, version_id)
+        if before and _website.is_website(before[4]) and (scheduled_at is not None or by_hand):
+            raise _pieces.PieceError('Use Publish now to release this website post.', 409, code='website')
         out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now,
                                       shown=shown, publish_now=scheduled_at is None, by_hand=by_hand)
         snap = _snapshot(piece_id, version_id)
@@ -318,6 +330,8 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         if snap is None:
             raise _pieces.PieceError('version not found', 404)
         store, piece, ver, camp, acc = snap
+        if _website.is_website(acc):
+            raise _pieces.PieceError('A website post is confirmed by checking its live page.', 409)
         state = ver.get('state')
         if state == 'submitted' and (ver.get('receipt') or {}).get('post_id'):
             # This accepted send already has a ledger row. Confirm its receipt
@@ -431,6 +445,8 @@ def run_once(now: datetime | None = None) -> dict:
     for pid, vid in stale:
         try:
             with _send_lock:
+                if _website_release.in_flight(pid, vid):
+                    continue
                 out = _recover_sending(pid, vid, now=now)
             result['recovered'].append((vid, out))
         except Exception as e:

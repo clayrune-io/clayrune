@@ -2041,6 +2041,13 @@ To remove an existing destination from a Calendar post, click its checked
 account under **1. Accounts**. The removal saves immediately and takes that
 copy out of **To review**. Other account copies stay on the post.
 
+**Publish to your website.** On a configured owned-website account, choose
+**Publish now** and enter your dashboard passcode. The Desk commits the post
+and its attachments to the site repository, deploys from a separate Git
+worktree, and shows **Published** and the permalink after checking the public
+page. If publishing stops, the post shows what to fix before you continue.
+See [owned website setup](DESK_PUBLISH_NOW.md#configure-an-owned-website).
+
 **A video post in the composer.** Each account has its own text: pick the
 account above **2. Text**, write, and choose **Save draft**. A card that says
 text is missing opens on the empty account. **3. Film** shows the film to watch.

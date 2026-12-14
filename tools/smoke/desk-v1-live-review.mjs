@@ -101,8 +101,8 @@ const find = (srv, pid, vid) => {
   return { p, v: p && p.versions.find((x) => x.id === vid) };
 };
 
-async function newPage(browser, { live, srv }) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1400 } });
+async function newPage(browser, { live, srv, width = 1440 }) {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 1400 } });
   const page = await ctx.newPage();
   if (!live) await installDemoFixtures(page);   // demo mode is the harness's: the page ships no fixtures (S10)
   const pageErrors = [];
@@ -171,6 +171,10 @@ async function newPage(browser, { live, srv }) {
       srv.approves.push({ vid: v.id, body });
       if (!body.digest) return J({ error: 'say which version of the post you are approving' }, 400);
       if (body.digest !== v.approvalDigest) return J({ error: 'this post changed since you looked: review it again', code: 'changed_since_shown' }, 409);
+      if (acc.account_kind === 'own_website') {
+        v.state = 'sending'; v.approved = { by: 'human', publish_now: true };
+        return J(p);
+      }
       const future = !('scheduled_at' in body) && v.publishAt && Date.parse(v.publishAt) > Date.now();
       if (future) { v.state = 'scheduled'; v.approved = { by: 'human' }; }
       else if (acc.capability === 'manual') {
@@ -576,6 +580,40 @@ async function flagOff(browser) {
   await ctx.close();
 }
 
+async function ownedWebsite(browser, width) {
+  const srv = makeServer();
+  Object.assign(srv.accounts.find(a => a.id === 'ch-blog'), { capability: 'direct', account_kind: 'own_website' });
+  const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv, width });
+  try {
+    await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-blog' }));
+    const publish = page.locator('[data-publish-now]');
+    await publish.waitFor();
+    if (await primary(page).isEnabled()) fail(`${width}: own-website scheduling must be disabled`);
+    await publish.click();
+    await page.locator('[data-review-result][data-state="sending"]').waitFor();
+    const { v } = find(srv, 'p-1', 'v-blog');
+    v.state = 'failed';
+    v.failure = { code: 'website', reason: 'The post URL returned a different page title.' };
+    const failure = page.locator('[data-review-result][data-state="failed"]');
+    await failure.getByText('The post URL returned a different page title.').waitFor();
+    if ((await failure.innerText()).includes('Nothing was posted')) fail(`${width}: a verification failure cannot rule out publication`);
+    await failure.getByRole('button', { name: 'Continue publishing' }).click();
+    await publish.click();
+    await page.locator('[data-review-result][data-state="sending"]').waitFor();
+    const permalink = 'https://site.example.test/blog-restore-points.html';
+    v.state = 'verified_published'; v.failure = null; v.receipt = { permalink };
+    const result = page.locator('[data-review-result][data-state="verified_published"]');
+    await result.locator(`a[href="${permalink}"]`).waitFor();
+    const edits = srv.approves.filter(a => a.vid === v.id);
+    const proofs = await page.evaluate(() => window.__proofs.length);
+    if (proofs === 2 && edits.length === 2 && edits.every(entry => entry.body.scheduled_at === null) && !realErrors(pageErrors).length) {
+      ok(`${width}: website failure guides a new Publish now approval, and confirmation shows the permalink`);
+    } else fail(`${width}: website approval, status or proof mismatch`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   console.log('1-2. read + gates'); await readAndGates(browser);
@@ -587,6 +625,7 @@ try {
   console.log('7-9. skip, ask the agent, edit'); await skipAskEdit(browser);
   console.log('4c. what was shown'); await shownIsApproved(browser);
   console.log('10. flag off'); await flagOff(browser);
+  console.log('Owned website'); await ownedWebsite(browser, 1440); await ownedWebsite(browser, 390);
 } finally {
   await browser.close();
 }

@@ -299,7 +299,7 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
             # What an approve request must name, and what X charges to send this text.
             'approvalDigest': release_stamp.digest(parts),
             'mediaKey': release_stamp.digest(parts['media']),     # a file swapped in place keeps its src
-            'signInKey': release_stamp.digest([parts['sign_in']]),
+            'signInKey': release_stamp.destination_key(parts),
             'xPostPrice': post_cost('x', _effective_body(piece, v)),
         }
         if v.get('format'):

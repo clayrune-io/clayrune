@@ -36,6 +36,16 @@
       ? `<div class="desk-v1-review-pubnow-reason" data-publish-now-reason>Publish now: ${esc(off)}</div>` : '';
   }
 
+  function approvalReasons(channel, live) {
+    return live && channel?.account_kind === 'own_website' && channel.publish?.ready !== false
+      ? ['Use Publish now to release this website post.'] : [];
+  }
+
+  function failedHeading(channel, where) {
+    return channel?.account_kind === 'own_website' ? `Publication could not be confirmed on ${where}.`
+      : `Publish failed. Nothing was posted to ${where}.`;
+  }
+
   function fixHTML(code, channel) {
     return window.DeskV1PublishRepair.button(code, channel);
   }
@@ -72,5 +82,5 @@
     setTimeout(read, 5000);
   }
 
-  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML, fixHTML, bindFix, watchReceipt };
+  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML, approvalReasons, failedHeading, fixHTML, bindFix, watchReceipt };
 })();

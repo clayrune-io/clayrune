@@ -82,6 +82,11 @@ def refusals(piece: dict, acc: dict, *, store: dict | None = None, publish_now: 
     platform = acc.get('platform')
     label = acc.get('label') or acc.get('identity') or acc.get('id')
     assets = piece.get('assets') or []
+    if platform == 'blog' and acc.get('account_kind') == 'own_website':
+        kinds = [_pieces.asset_kind_for(asset.get('path') or '') for asset in assets]
+        if piece.get('kind') == 'video' and 'video' not in kinds:
+            return ['Attach the video before publishing this post to the website.']
+        return ['Replace unsupported attachments with pictures or videos.'] if None in kinds else []
     if platform not in PLATFORMS:
         return [f'the publisher cannot send pictures or video to {platform}: '
                 'put it on an account you publish by hand, or remove the media'] if assets or piece.get('kind') == 'video' else []

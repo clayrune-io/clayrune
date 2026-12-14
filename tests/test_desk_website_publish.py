@@ -1,0 +1,165 @@
+"""Exercise the human release, actual local Git and owned jobs with a fake deploy."""
+import subprocess
+import time
+
+import pytest
+import requests
+
+from mc import desk_pieces, desk_tick, desk_website_release, project_ledger
+from mc.blueprints import agent_routes
+from test_desk_tick import edit_store, ledger, stored, version, world  # noqa: F401
+
+
+def git(repo, *args):
+    return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
+
+
+@pytest.fixture
+def website(world, monkeypatch):
+    repo = world.tmp / 'website'
+    repo.mkdir()
+    git(repo, 'init', '-b', 'main')
+    git(repo, 'config', 'user.name', 'Desk website test')
+    git(repo, 'config', 'user.email', 'desk-test@example.test')
+    git(repo, 'config', 'core.autocrlf', 'false')
+    (repo / '.gitignore').write_text('_deploy/\n', encoding='utf-8')
+    (repo / 'template.html').write_text('<title>{{title}}</title><article>{{body}}</article>', encoding='utf-8')
+    (repo / 'blog.html').write_text('<main><!-- desk-posts --></main>', encoding='utf-8')
+    git(repo, 'add', '--', '.gitignore', 'template.html', 'blog.html')
+    git(repo, 'commit', '-m', 'Site baseline')
+    git(repo, 'switch', '-c', 'editing')
+    (repo / 'blog.html').write_text('dirty editor index', encoding='utf-8')
+    (repo / 'local-draft.html').write_text('private draft', encoding='utf-8')
+    deployed = world.tmp / 'deployed'
+    monkeypatch.setenv('DESK_TEST_DEPLOY_FOLDER', deployed.as_posix())
+    settings = {'repo': str(repo), 'post_template': 'template.html', 'index': 'blog.html',
+                'build': 'mkdir _deploy && cp blog*.html _deploy/ && cp -r assets _deploy/',
+                'deploy': 'mkdir -p "$DESK_TEST_DEPLOY_FOLDER" && cp -r _deploy/. "$DESK_TEST_DEPLOY_FOLDER/"'}
+    edit_store(lambda data: data['accounts']['ch-blog'].update(
+        identity='https://site.example.test/blog', capability='direct',
+        account_kind='own_website', website=settings))
+    active = set()
+    completed = []
+    monkeypatch.setattr(project_ledger, '_project_dir', None)
+    monkeypatch.setattr(agent_routes, '_register_process', lambda proc, *args: active.add(proc.pid))
+
+    def unregister(pid):
+        active.remove(pid)
+        completed.append(pid)
+
+    monkeypatch.setattr(agent_routes, '_unregister_process', unregister)
+    picture = world.tmp / 'uploads' / 'picture.png'
+    picture.write_bytes(b'test attachment')
+    piece, vid = version(world, account='ch-blog', cid=None, project_id='alpha', body='Public <text>.')
+    desk_pieces.add_asset(piece, path='picture.png')
+    return repo, deployed, piece, vid, active, completed
+
+
+def approve(world, piece, vid, **kwargs):
+    digest = desk_pieces.get_piece(piece)['versions'][0]['approvalDigest']
+    headers = {} if world.caller['unattended'] else {'Origin': 'http://localhost:5199'}
+    return world.client.post(f'/api/desk/pieces/{piece}/versions/{vid}/approve',
+                             headers=headers, json={'digest': digest, 'scheduled_at': None, 'passcode': 'proof', **kwargs})
+
+
+def result(piece, vid):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        with desk_tick._send_lock:
+            if not desk_website_release.in_flight(piece, vid):
+                return stored(piece, vid)
+        time.sleep(0.025)
+    pytest.fail('Website job did not complete')
+
+
+class Response:
+    encoding = 'utf-8'
+
+    def __init__(self, text, status=200):
+        self.status_code = status
+        self.text = text
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def iter_content(self, **_):
+        data = self.text.encode()
+        yield data[:8]
+        yield data[8:]
+
+
+@pytest.mark.parametrize('with_remote', [False, True])
+def test_site_job_checks_live_title_and_retries_a_single_commit(world, website, monkeypatch, with_remote):
+    repo, deployed, piece, vid, active, completed = website
+    bare = world.tmp / 'remote.git'
+    if with_remote:
+        subprocess.run(['git', 'init', '--bare', str(bare)], check=True, capture_output=True)
+        git(repo, 'remote', 'add', 'origin', str(bare))
+        git(repo, 'push', 'origin', 'main')
+    original = git(repo, 'rev-parse', 'main')
+    original_status = git(repo, 'status', '--short')
+    checks = []
+
+    def read(url, **args):
+        assert args['allow_redirects'] is False
+        assert url.startswith('https://site.example.test/blog-a-post-')
+        if with_remote:
+            assert git(bare, 'rev-parse', 'main') == git(repo, 'rev-parse', 'main')
+        page = deployed / url.rsplit('/', 1)[-1]
+        assert page.exists()
+        checks.append(url)
+        return Response('<title>Wrong page</title>' if len(checks) == 1 else page.read_text(encoding='utf-8'))
+
+    monkeypatch.setattr(requests, 'get', read)
+    first = approve(world, piece, vid)
+    assert first.status_code == 200, first.get_json()
+    assert first.get_json()['versions'][0]['state'] == 'sending'
+    failed = result(piece, vid)
+    assert failed['state'] == 'failed'
+    assert 'different page title' in failed['failure']['reason']
+    assert ledger() == []
+    head = git(repo, 'rev-parse', 'main')
+    assert git(repo, 'rev-list', '--count', f'{original}..{head}') == '1'
+    assert git(repo, 'log', '-1', '--format=%s', 'main') == 'Publish A post'
+    assert approve(world, piece, vid).status_code == 200
+    published = result(piece, vid)
+    assert published['state'] == 'verified_published', published
+    assert published['receipt']['permalink'] == checks[0] == checks[1]
+    assert [entry['url'] for entry in ledger()] == checks[:1]
+    assert git(repo, 'rev-parse', 'main') == head
+    assert git(repo, 'status', '--short') == original_status
+    assert (repo / 'blog.html').read_text(encoding='utf-8') == 'dirty editor index'
+    assert not (deployed / 'local-draft.html').exists()
+    assert 'Public &lt;text&gt;.' in next(deployed.glob('blog-a-post-*.html')).read_text(encoding='utf-8')
+    assert len(list((deployed / 'assets').glob('*.png'))) == 1
+    assert (deployed / 'blog.html').read_text(encoding='utf-8').count('<h3>A post</h3>') == 1
+    assert not active and len(completed) == (8 if with_remote else 4)
+    assert git(repo, 'worktree', 'list').count('\n') == 0
+
+
+def test_site_release_needs_human_publish_now_and_a_free_branch(world, website, monkeypatch):
+    repo, deployed, piece, vid, _, completed = website
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: pytest.fail('Unexpected network call'))
+    assert approve(world, piece, vid, scheduled_at='2028-01-01T00:00:00Z').status_code == 409
+    world.caller['unattended'] = True
+    assert approve(world, piece, vid).status_code == 403
+    world.caller['unattended'] = False
+    edit_store(lambda data: data['accounts']['ch-blog']['website'].update(branch='editing'))
+    assert approve(world, piece, vid).status_code == 200
+    failure = result(piece, vid)
+    assert failure['state'] == 'failed'
+    assert 'branch editing is checked out' in failure['failure']['reason']
+    assert not completed and not deployed.exists()
+    assert git(repo, 'rev-list', '--count', 'editing') == '1'
+
+
+def test_website_title_is_part_of_the_displayed_version(world, website):
+    _, _, piece, vid, _, _ = website
+    shown = desk_pieces.get_piece(piece)['versions'][0]
+    renamed = desk_pieces.update_piece(piece, {'title': 'Changed headline'})['versions'][0]
+    assert shown['signInKey'] != renamed['signInKey']
+    assert approve(world, piece, vid, digest=shown['approvalDigest']).status_code == 409
+    assert stored(piece, vid)['state'] == 'needs_review'

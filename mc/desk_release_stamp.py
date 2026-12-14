@@ -87,10 +87,12 @@ def instant(value) -> str | None:
 
 def shown_parts(piece: dict, ver: dict, accounts: dict, *, fresh: bool = False) -> dict:
     """`accounts` is the store's account map."""
+    sign_in = _sign_in.where(accounts.get(ver.get('account_id')))
     return {
         'text': _pieces._body_sha(_pieces._effective_body(piece, ver)),
         'account': ver.get('account_id'),
-        'sign_in': _sign_in.where(accounts.get(ver.get('account_id'))),
+        'sign_in': sign_in,
+        **({'title': piece.get('title')} if sign_in and 'website' in sign_in else {}),
         'time': instant(ver.get('scheduled_at')),
         'campaign': piece.get('campaign_id') or None,
         'media': [[a.get('id'), _file_sha(a.get('path'), fresh)] for a in piece.get('assets') or []],
@@ -100,6 +102,11 @@ def shown_parts(piece: dict, ver: dict, accounts: dict, *, fresh: bool = False) 
 def digest(parts: dict | list) -> str:
     packed = json.dumps(parts, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(packed.encode('utf-8')).hexdigest()[:32]
+
+
+def destination_key(parts: dict) -> str:
+    """The review may refresh its digest only while the destination and title match."""
+    return digest([parts['sign_in'], parts['title']] if 'title' in parts else [parts['sign_in']])
 
 
 def make_stamp(parts: dict, *, by: str, at: str) -> dict:
@@ -132,6 +139,8 @@ def stamp_refusal(piece: dict, ver: dict, accounts: dict, *, fresh: bool = True)
         return TIME_CHANGED
     if shown.get('campaign') != now['campaign']:
         return CAMPAIGN_CHANGED
+    if shown.get('title') != now.get('title'):
+        return _changed('title')
     if shown.get('media') != now['media']:
         return MEDIA_CHANGED
     return None if stamp.get('digest') == digest(now) else NOT_APPROVED

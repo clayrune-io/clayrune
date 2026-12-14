@@ -6,11 +6,35 @@ Publish now releases the displayed version for the selected account after dashbo
 | --- | --- | --- |
 | X direct | Send through the account's API. Keep the receipt while X checks the post. | Matching post ID from X, or a person checks the receipt link and confirms. |
 | LinkedIn Company Page direct | Send through the API when the app and account have posting access. If access is unavailable, offer to publish this version by hand. | A person checks the platform receipt link when read-back is unavailable. |
-| X or LinkedIn by hand, site blog | Show approved text, downloadable files and the destination. Open the X composer, LinkedIn Page or configured blog address. | The person posts there, optionally pastes the permalink and presses **I posted it**. |
+| Owned website | Commit the approved page, index entry and attachments in an isolated worktree, build and deploy, then push the source branch when the repository has a remote. | The post URL responds with HTTP 200 and its page title matches the approved title. |
+| X or LinkedIn by hand, manual blog | Show approved text, downloadable files and the destination. Open the X composer, LinkedIn Page or configured blog address. | The person posts there, optionally pastes the permalink and presses **I posted it**. |
 | Instagram or YouTube with browser assistance | Show the same task. The person can request browser assistance to prepare the approved media and text, then presses the platform's final button. | The person confirms publication in the task. |
 | Instagram, YouTube or TikTok configured read-only | Offer a copy-and-open task. The account keeps its read-only capability. | The person confirms publication in the task. |
 
-A blog has no Desk API publisher. A custom service connection is not a publishing account. A preview or missing account requires selecting an available destination.
+A custom service connection is not a publishing account. A preview or missing account requires selecting an available destination.
+
+## Configure an owned website
+
+Use a blog account with `account_kind` set to `own_website`, `capability` set to
+`direct`, and `identity` set to the public HTTPS blog address. The local
+`data/desk.json` account record holds the `website` object. Its configuration
+can run host commands, so it is configured on the host and kept out of source control.
+
+| Field | Value |
+| --- | --- |
+| `repo` | Absolute folder of the site's Git repository. |
+| `branch` | Local source branch, defaults to `main`. Leave it free for the release worktree. |
+| `post_template` | HTML template path relative to the repo root. Include `{{title}}` in the document title and `{{body}}` in the article. Optional fields are `{{description}}`, `{{date}}` (the draft date) and `{{url}}`. |
+| `index` | HTML index path relative to the repo root. |
+| `index_marker` | Unique insertion marker in the index, defaults to `<!-- desk-posts -->`. |
+| `build`, `deploy` | Bash commands run from the release worktree. Deploy the build output. Keep credentials in the provider's sign-in or the host's secret store. |
+| `extensionless` | Set to `true` when the public post URL omits `.html`. |
+
+The build must include generated root-level `blog-*.html` pages and `assets/`.
+The connection uses the passcode-protected **Publish now** action. If a step
+fails, fix the cause shown on the post and continue publishing. An unchanged
+retry reuses the original Git commit and page. To undo a release, revert its
+site commit and deploy the resulting site from a clean checkout.
 
 Removing a destination from an existing Calendar post archives that copy immediately. Review uses the remaining versions, and their approvals remain in effect.
 

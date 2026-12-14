@@ -27,7 +27,10 @@ def where(acc: dict | None) -> dict | None:
     if capability == 'assisted':
         out['browser_profile'] = acc.get('browser_profile') or DEFAULT_PROFILE
     elif capability == 'direct':
-        if platform == 'x':
+        if platform == 'blog' and acc.get('account_kind') == 'own_website':
+            from mc.desk_website import fingerprint
+            out['website'] = fingerprint(acc)
+        elif platform == 'x':
             out['credential'] = _oauth.vault_name('x', _refs.oauth_arg(acc))
         elif platform == 'linkedin':
             from mc.desk_publish import LINKEDIN_TOKEN_SECRET     # lazy: it imports desk

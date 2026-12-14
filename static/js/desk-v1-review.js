@@ -641,7 +641,7 @@
       : _byHand(channel) ? 'Approve and create publishing task'
       : retry ? (hasSchedule ? 'Approve again and schedule' : 'Approve again')
       : (hasSchedule ? 'Approve and schedule' : 'Approve');
-    const reasons = [];
+    const reasons = window.DeskV1PublishNow.approvalReasons(channel, _live());
     if (_live()) {
       // The server refuses all of these too (M19); saying them here is so the
       // button is never a click that can only come back with a 409.
@@ -1244,7 +1244,7 @@
           break;
         case 'held': head = '⚠ Held.'; body = `${reason}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}`; tone = ' desk-v1-review-notice-held'; break;
         case 'failed':
-          head = `Publish failed. Nothing was posted to ${where}.`;
+          head = window.DeskV1PublishNow.failedHeading(channel, where);
           body = `<strong>${esc(family.title)}</strong><p>${reason}</p>`;
           if (reconnect) body += '<p>Reconnect this account to continue the approved post.</p>';
           else body += _ppLink(version);
