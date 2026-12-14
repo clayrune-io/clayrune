@@ -74,6 +74,10 @@ class SpendRefused(Exception):
     user reads: it names the campaign and says what to change."""
 
 
+class BudgetExceeded(SpendRefused):
+    """A readable campaign budget does not cover the requested charge."""
+
+
 @dataclass
 class Reservation:
     id: str
@@ -176,7 +180,7 @@ def reserve(campaign_id: str | None, amount: float, *, what: str,
             return None
         b = campaign_budget(campaign_id)
         if reason := post_budget_refusal(camp, b, amount, what=what, campaign_id=campaign_id):
-            raise SpendRefused(reason)
+            raise BudgetExceeded(reason)
         res = Reservation(uuid.uuid4().hex, campaign_id, float(amount), what)
         _reservations[res.id] = res
         return res

@@ -176,7 +176,8 @@ def test_move_refuses_other_projects_and_versions_in_the_send_pipeline(client, r
     assert desk_pieces.get_piece(review[0])['campaignId'] == CID
 
 
-def test_approve_now_route_releases_a_campaignless_version(client, review):
+def test_approve_now_route_releases_a_campaignless_version(client, review, monkeypatch):
+    monkeypatch.setattr('mc.project_safety_settings.is_agent_caller', lambda: False)
     reply = client.post(version_url(review, '/approve'),
                         json={'scheduled_at': None, 'digest': shown(*review)})
     assert reply.status_code == 200, reply.get_json()
@@ -198,7 +199,7 @@ def test_rescheduling_an_unstamped_campaignless_version_does_not_release_it(clie
 
 def test_tick_holds_unstamped_campaignless_due_version_before_publish_or_manual_task(client, review, monkeypatch):
     monkeypatch.setattr(desk_publish, 'publish', lambda *a, **k: pytest.fail('publish was called'))
-    monkeypatch.setattr(desk_tick, 'manual_task', lambda *a, **k: pytest.fail('manual task was issued'))
+    monkeypatch.setattr(desk_tick.desk_manual_task, 'build', lambda *a, **k: pytest.fail('manual task was issued'))
     set_release_state(review, state='scheduled')
     result = desk_tick.run_once(datetime.fromisoformat(WHEN))
     assert result['held'] == [review[1]] and not result['errors']

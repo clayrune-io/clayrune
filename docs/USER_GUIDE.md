@@ -958,6 +958,13 @@ post has a future date or the account's automatic media switch is off. A
 campaign pause or an explicit spending cap still applies. If the server stops
 before it can start sending, the Desk returns the post for another click.
 
+A by-hand or browser-assisted account opens a publishing task immediately.
+Under **Calendar → Publishing tasks**, reopen the approved copy, open the
+destination, post it, then select **I posted it**. Paste the live link to keep it
+with the post. A direct send shows its receipt while confirmation is pending.
+If the platform cannot verify it, open the link and select **I checked the live
+post**. The Desk records that confirmation once.
+
 - **Limits are checked when you press Approve**, and the message names the
   limit. X: up to 20 pictures (5 MB each; JPG, PNG, WebP, GIF), or one
   animated GIF (15 MB, up to 350 frames, 1280 × 1080), or one MP4/MOV video

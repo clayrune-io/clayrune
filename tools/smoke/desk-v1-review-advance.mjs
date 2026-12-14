@@ -4,7 +4,7 @@
  *
  * Ron approved a post and saw the same review screen again, and only after a few
  * tries understood he was still on that post. The decision (2026-12-11): a
- * successful approve (any variant) advances to the next post in the To review
+ * scheduling approval advances to the next post in the To review
  * queue, in the order the queue shows; with nothing left it returns to where the
  * review was opened from. A toast says what was approved and what is next. A
  * failed or cancelled approve stays where it is, as before.
@@ -15,7 +15,7 @@
  *      queue), with the toast "All reviewed".
  *   3. A refused approve             -> stays on the same post, no advance.
  *   4. Cancelled passcode            -> stays on the same post, no advance.
- *   5. Approve and publish now (the "..." menu) and a manual account advance too.
+ *   5. Approve and publish now (the "..." menu) and a manual account keep the selected post open.
  *   6. A post the server HELD (nothing posted) keeps the result panel with its reason.
  *   7. The screen is re-painted while the approve is still in flight (the Desk does
  *      that on its own): the answer still moves the screen on, instead of leaving
@@ -75,8 +75,8 @@ function makeServer() {
   return srv;
 }
 
-async function newPage(browser, srv) {
-  const ctx = await browser.newContext({ viewport: { width: 1440, height: 1400 } });
+async function newPage(browser, srv, width = 1440) {
+  const ctx = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 1400 } });
   const page = await ctx.newPage();
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
@@ -105,9 +105,22 @@ async function newPage(browser, srv) {
     try { body = req.postDataJSON(); } catch (_) { /* none */ }
     srv.log.push({ method, path, body });
     const key = `${method} ${path}`;
-    if (srv.next[key]) { const msg = srv.next[key]; delete srv.next[key]; return J({ error: msg }, 409); }
+    if (srv.next[key]) { const msg = srv.next[key]; delete srv.next[key]; return J(typeof msg === 'string' ? { error: msg } : msg, 409); }
+    if (path === '/api/desk/pieces/p-a/versions/v-a' && method === 'PATCH') {
+      srv.pieces[0].versions[0].body = body.body;
+      return J(srv.pieces[0]);
+    }
+    if (path === '/api/desk/campaigns/camp-1' && method === 'PATCH') {
+      Object.assign(srv.camp, body);
+      return J(srv.camp);
+    }
     if (path === '/api/desk/workspace') return J(srv.workspace());
     if (path === '/api/desk/pieces' && method === 'GET') return J(JSON.parse(JSON.stringify(srv.pieces)));
+    if (path === '/api/desk/pieces/p-c/versions/v-c/posted' && method === 'POST') {
+      const p = srv.pieces[2];
+      p.versions[0].state = 'you_reported';
+      return J(p);
+    }
     const m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/approve$/);
     if (m && method === 'POST') {
       if (srv.gate) await srv.gate;   // a slow answer: the screen can be re-painted before it comes
@@ -118,12 +131,12 @@ async function newPage(browser, srv) {
       if (srv.hold.has(v.id)) { v.state = 'held'; v.failure = { reason: 'the campaign is paused', at: '2026-10-01T00:00:00Z' }; return J(p); }
       const future = !('scheduled_at' in body) && v.publishAt && Date.parse(v.publishAt) > Date.now();
       if (future) { v.state = 'scheduled'; v.approved = { by: 'human' }; }
-      else if (acc.capability === 'manual') {
+      else if (acc.capability === 'manual' || body.by_hand) {
         v.state = 'approved'; v.approved = { by: 'human' };
         v.manual = { title: `Post "${p.title}"`, platform: acc.platform, account_id: acc.id, copy_text: v.body || p.body, share_url: null };
       } else { v.state = 'submitted'; v.approved = { by: 'human' }; v.receipt = { post_id: '1', permalink: 'https://x.com/i/status/1' }; }
       v.approvalDigest = `${v.approvalDigest}|approved`;   // what the poll sees change once it is approved
-      return J(p);
+      return srv.loseApprovalReply ? route.abort() : J(p);
     }
     return route.abort();
   });
@@ -235,31 +248,109 @@ async function stays(browser) {
 }
 
 // ── 5: publish now, and a manual account ────────────────────────────────────
-async function variants(browser) {
+async function guided(browser, width) {
   const srv = makeServer();
+  const selected = srv.pieces[0].versions[0];
+  selected.state = 'scheduled';
+  const { ctx, page } = await newPage(browser, srv, width);
+  await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-a' }));
+  await page.evaluate(() => {
+    window.openVaultUnlock = () => window.dispatchEvent(new Event('vault-unlocked'));
+  });
+  srv.next['POST /api/desk/pieces/p-a/versions/v-a/approve'] = { code: 'vault_locked', error: 'Unlock the vault to publish this post.' };
+  await page.click('[data-publish-now]');
+  await page.click('[data-publish-fix="vault_locked"]');
+  await page.locator('[data-review-result][data-state="submitted"]').waitFor();
+  selected.state = 'verified_published';
+  const confirmed = page.locator('[data-review-result][data-state="verified_published"]');
+  await confirmed.waitFor({ timeout: 12000 });
+  check(await confirmed.locator('a').getAttribute('href') === selected.receipt.permalink
+    && calls(srv, /v-a\/approve$/).length === 2,
+    'vault unlock resumes the selected scheduled post and confirmation keeps its receipt', 'unexpected receipt or create count');
+  await ctx.close();
+}
+
+async function lostReply(browser) {
+  const srv = makeServer();
+  srv.loseApprovalReply = true;
   const { ctx, page } = await newPage(browser, srv);
+  await openReview(page, 'v-a');
+  await page.click('[data-publish-now]');
+  const receipt = page.locator('[data-review-result][data-state="submitted"]');
+  await receipt.waitFor({ timeout: 8000 });
+  check(await receipt.locator('a').getAttribute('href') === srv.pieces[0].versions[0].receipt.permalink
+    && calls(srv, /v-a\/approve$/).length === 1, 'lost response recovers the stored receipt without a second send', 'missing or duplicate send');
+  await ctx.close();
+}
+
+async function repairCases(browser, width) {
+  for (const code of ['campaign_budget', 'campaign_held', 'edit_post', 'account_not_ready']) {
+    const srv = makeServer();
+    if (code === 'campaign_held') srv.camp.state = 'paused';
+    if (code === 'account_not_ready') Object.assign(srv.accounts[0], { platform: 'linkedin', organization_id: '123' });
+    const { ctx, page } = await newPage(browser, srv, width);
+    await openReview(page, 'v-a');
+    srv.next['POST /api/desk/pieces/p-a/versions/v-a/approve'] = { code, error: 'Resolve this publishing step.' };
+    await page.click('[data-publish-now]');
+    const repair = page.locator('[data-publish-fix]');
+    await repair.click();
+    if (code === 'campaign_budget') {
+      await page.locator('[data-publish-step] input').fill('5000');
+      await page.getByRole('button', { name: 'Save budget and continue' }).click();
+    } else if (code === 'edit_post') {
+      await page.locator('[data-publish-step] textarea').fill('Corrected caption');
+      await page.locator('[data-publish-step] [data-save]').click();
+    } else if (code === 'campaign_held') {
+      await page.click('[data-confirm-accept]');
+    }
+    if (code === 'account_not_ready') {
+      await page.locator('[data-review-task]').waitFor();
+      check(await page.locator('[data-task-share]').getAttribute('href') === 'https://www.linkedin.com/company/123/admin/'
+        && calls(srv, /v-a\/approve$/)[1]?.body.by_hand === true,
+        'unavailable LinkedIn API offers the selected Page by hand', 'missing Page task');
+    } else {
+      await page.locator('[data-review-result][data-state="submitted"]').waitFor({ timeout: 8000 });
+      check(calls(srv, /v-a\/approve$/).length === 2 && (code === 'edit_post' ? srv.pieces[0].versions[0].body === 'Corrected caption'
+        : code === 'campaign_held' ? srv.camp.state === 'active' : srv.camp.how?.budget?.amount === 5000),
+        code + ' resumes publication after saving the requested change', 'change or receipt missing');
+    }
+    await ctx.close();
+  }
+}
+
+async function variants(browser, width = 1440) {
+  const srv = makeServer();
+  srv.accounts.find(a => a.id === 'ch-blog').identity = 'https://example.test/blog';
+  srv.pieces[2].versions[0].publishAt = '2099-01-17T15:00:00Z';
+  const { ctx, page } = await newPage(browser, srv, width);
   await openReview(page, 'v-a');
   await clearToasts(page);
   await page.click('[data-publish-now]');
-  await settle(page, () => /Second post/.test((document.querySelector('.desk-v1-review-title') || {}).innerText || ''));
+  await page.locator('[data-review-result][data-state="submitted"]').waitFor();
   const body = calls(srv, /v-a\/approve$/)[0].body;
-  check(body.scheduled_at === null && /Approved: First post/.test(await toasts(page)),
-    'Publish now advances too, and still sends scheduled_at:null', 'publish now: ' + JSON.stringify(body) + ' / ' + await toasts(page));
-
-  // The remaining ones: v-b then the manual v-c.
-  await page.evaluate(() => { window.__cancel = false; });
-  await primary(page).click();
-  await settle(page, () => /Third post/.test((document.querySelector('.desk-v1-review-title') || {}).innerText || ''));
-  check(/Approve and create publishing task/.test(await primary(page).innerText()), 'the manual account is next, labelled as a publishing task', 'label: ' + await primary(page).innerText());
+  check(body.scheduled_at === null && await page.locator('[data-result-posted]').isVisible(),
+    'direct Publish now stays on the receipt until confirmed', 'receipt missing');
+  await page.evaluate(() => window.deskV1Nav('review', {campaignId: 'camp-1', versionId: 'v-c'}));
+  check(/Publish now by hand/.test(await primary(page).innerText()), 'the manual account is next, labelled as a publishing task', 'label: ' + await primary(page).innerText());
   await clearToasts(page);
   await primary(page).click();
-  await settle(page, () => !!document.querySelector('[data-rq]'));
-  const t = await toasts(page);
-  check(/Approved: Third post/.test(t) && /publishing task/i.test(t) && /All reviewed/.test(t),
-    'approving the manual one says a publishing task was created, then "All reviewed"', 'toast: ' + t);
-  await page.click('.toast [class*="toast-btn"]');   // "Open the task": the text to post is not lost by moving on
-  await settle(page, () => !!document.querySelector('[data-review-task]'));
-  check(await page.locator('[data-task-text]').inputValue() === 'The third post body.', 'the toast\'s "Open the task" opens the text to post', 'task text missing');
+  const task = page.locator('[data-review-task]');
+  await task.waitFor();
+  check(calls(srv, /v-c\/approve$/)[0]?.body.scheduled_at === null, 'by hand opens now despite the future time', 'manual approval retained its future time');
+  check(await task.locator('[data-task-share]').getAttribute('href') === 'https://example.test/blog',
+    'Open blog points to the configured destination', 'wrong destination');
+  await page.evaluate(() => window.deskV1Nav('home'));
+  await page.locator('[data-home-filter="tasks"]').click();
+  await page.locator('[data-open-publishing-task="v-c"]').click();
+  await task.waitFor();
+  check(await task.locator('[data-task-text]').inputValue() === 'The third post body.' && await task.locator('[data-task-copy]').isVisible(),
+    'Publishing tasks reopens the approved copy', 'missing approved copy');
+  await task.locator('[data-task-posted]').click();
+  await settle(page, () => document.querySelector('[data-review-result]')?.dataset.state === 'you_reported');
+  await page.evaluate(() => window.deskV1Nav('home'));
+  await page.locator('.desk-v1-calendar-home').waitFor();
+  check(!await page.locator('[data-open-publishing-task="v-c"]').count() && await page.locator('[data-home-filter="tasks"] .dc-count').innerText() === '1',
+    'recording completion removes only the completed task', 'completed task still listed');
   await ctx.close();
 }
 
@@ -309,7 +400,13 @@ const SCENARIOS = [
   ['1. approve with more queued', advances],
   ['2. approve the last', lastOne],
   ['3-4. refused and cancelled stay', stays],
-  ['5. publish now and manual', variants],
+  ['5. publish now and manual at 1440', variants],
+  ['5. publish now and manual at 390', browser => variants(browser, 390)],
+  ['guided vault repair and receipt at 1440', browser => guided(browser, 1440)],
+  ['guided vault repair and receipt at 390', browser => guided(browser, 390)],
+  ['campaign and LinkedIn repairs at 1440', browser => repairCases(browser, 1440)],
+  ['campaign and LinkedIn repairs at 390', browser => repairCases(browser, 390)],
+  ['lost approval reply', lostReply],
   ['6. held keeps the panel', held],
   ['7. re-painted while in flight', racing],
 ];

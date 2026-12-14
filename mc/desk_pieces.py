@@ -39,6 +39,7 @@ from urllib.parse import quote
 
 from mc import desk as _desk
 from mc import desk_autopilot as _autopilot
+from mc import desk_manual_task
 from mc import desk_piece_names as _names
 from mc import desk_schedule_rule as _schedule_rule
 from mc import desk_withdrawal
@@ -303,8 +304,9 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
         }
         if v.get('format'):
             ver['format'] = v['format']
-        if v.get('manual'):
-            ver['manual'] = v['manual']
+        task = desk_manual_task.pending(piece, v, accounts, fresh=False)
+        if task:
+            ver['manual'] = task
         if v.get('deleted'):
             ver['deleted'] = dict(v['deleted'])
         if v.get('scheduled_at'):
@@ -703,7 +705,7 @@ _SEND_TRANSITIONS = {
     'unknown_outcome': ('sending',),
     'held': ('approved', 'scheduled'),
     'approved': ('approved', 'scheduled'),      # same-state field write (a manual publishing task)
-    'you_reported': ('approved', 'scheduled', 'unknown_outcome'),
+    'you_reported': ('approved', 'scheduled', 'submitted', 'unknown_outcome'),
 }
 _SEND_FIELDS = ('receipt', 'failure', 'manual', 'approved')
 
@@ -719,7 +721,8 @@ def _body_sha(text: str) -> str:
 CODE_CHANGED_SINCE_SHOWN = 'changed_since_shown'
 
 
-def _approval_refusals(store: dict, piece: dict, ver: dict, *, publish_now: bool = False) -> list[str]:
+def _approval_refusals(store: dict, piece: dict, ver: dict, *, publish_now: bool = False,
+                       by_hand: bool = False) -> list[str]:
     """Why this version cannot be approved right now (empty = it can). Every
     reason is listed, not just the first, so one click shows the whole fix list."""
     from mc import desk_accounts  # lazy: desk_accounts imports this module's store
@@ -736,17 +739,17 @@ def _approval_refusals(store: dict, piece: dict, ver: dict, *, publish_now: bool
     else:
         # Metadata only: approving must not open a credential (Fenn, 2026-12-11).
         pub = desk_accounts.publish_state(acc, open_entry=False)
-        if acc.get('capability') == 'assisted':
+        if acc.get('capability') == 'assisted' and not by_hand:
             from mc.desk_assisted_post import ROUTES
             validator = getattr(ROUTES.get(acc.get('platform')), 'validation_errors', None)
             if validator:
                 problems.extend(validator(_effective_body(piece, ver), piece.get('assets') or []))
-        if not pub['ready']:
+        if not pub['ready'] and not by_hand:
             if publish_now:
                 code = 'vault_locked' if pub.get('vault_locked') else 'account_not_ready'
                 raise PieceError(pub['reason'], 409, code=code)
             problems.append(f"{acc.get('label') or acc.get('identity') or acc['id']} cannot publish: {pub['reason']}")
-        elif acc.get('capability') not in ('manual', 'assisted') and (piece.get('kind') == 'video' or piece.get('assets')):
+        elif not by_hand and acc.get('capability') not in ('manual', 'assisted') and (piece.get('kind') == 'video' or piece.get('assets')):
             # The publisher sends pictures and video only where it can upload them
             # AND the approval can bind them (`desk_media_approval`): each limit
             # is named here, so the person learns it at Approve, not at send.
@@ -767,7 +770,8 @@ def _approval_refusals(store: dict, piece: dict, ver: dict, *, publish_now: bool
 
 
 def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..., by: str = 'human',
-                    now: datetime | None = None, shown: str | None = None, publish_now: bool = False) -> dict:
+                    now: datetime | None = None, shown: str | None = None, publish_now: bool = False,
+                    by_hand: bool = False) -> dict:
     """The approval gate (plan M19). The caller (a human-only passcode route) has
     already established that a person asked. Sets `approved` (no schedule: the
     caller sends it now) or `scheduled` (a future time: the tick sends it), and
@@ -791,15 +795,20 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
         piece = _writable(store, piece_id)
         ver = _find_version(piece, version_id)
         acc = (store.get('accounts') or {}).get(ver.get('account_id')) or {}
-        publish_now = bool(publish_now and shown and by == 'human' and scheduled_at is None
-                           and acc.get('capability') == 'direct')
+        immediate = bool(publish_now and shown and by == 'human' and scheduled_at is None)
+        if immediate and (not acc or acc.get('preview')):
+            raise PieceError('Choose an available publishing account for this version.', 409, code='change_account')
+        if by_hand and not immediate:
+            raise PieceError('Open this post in the dashboard and choose an available account.', 409, code='edit_post')
+        manual_now = immediate and (by_hand or acc.get('capability') in ('manual', 'assisted'))
+        publish_now = immediate and not manual_now and acc.get('capability') == 'direct'
         parts = release_stamp.shown_parts(piece, ver, store.get('accounts') or {},
                                           fresh=True)      # hashed once: compared, then stamped
         if shown is not None and release_stamp.digest(parts) != shown:
             raise PieceError('this post changed since you looked: review it again', 409,
                              code=CODE_CHANGED_SINCE_SHOWN)
         cur = ver.get('state')
-        if cur not in APPROVABLE_FROM and not (publish_now and cur == 'scheduled'):
+        if cur not in APPROVABLE_FROM and not ((publish_now or manual_now) and cur == 'scheduled'):
             raise PieceError(f'this version is {cur}: only a version that needs review, is held, or failed '
                              'can be approved', 409)
         if scheduled_at is ...:
@@ -811,12 +820,14 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
                 parsed = parsed.replace(tzinfo=timezone.utc)
             if parsed <= now - timedelta(seconds=60):
                 raise PieceError('that scheduled time has already passed: pick a later time, or approve now', 409)
-        problems = _approval_refusals(store, piece, ver, publish_now=publish_now)
+        problems = _approval_refusals(store, piece, ver, publish_now=publish_now or manual_now, by_hand=by_hand)
         if any(sha == release_stamp.UNREADABLE for _, sha in parts['media']):
-            if publish_now:
+            if publish_now or manual_now:
                 raise PieceError('An attached file cannot be read. Replace it before publishing.', 409, code='edit_media')
             problems.append('an attached file cannot be read: remove it or add it again')
         if problems:
+            if manual_now:
+                raise PieceError(problems[0], 409, problems, code='edit_post')
             raise PieceError('cannot approve: ' + '; '.join(problems), 409, problems)
         future = parsed is not None and parsed > now
         ver['state'] = 'scheduled' if future else 'approved'
@@ -825,8 +836,11 @@ def approve_version(piece_id: str, version_id: str, *, scheduled_at: object = ..
             {**parts, 'time': release_stamp.instant(ver['scheduled_at'])}, by=by, at=now_iso())
         if publish_now:
             ver['approved']['publish_now'] = True
+        if manual_now:
+            ver['approved']['by_hand'] = True
         ver['failure'] = None
-        ver['manual'] = None
+        ver['manual'] = (desk_manual_task.build(acc, piece, _effective_body(piece, ver), ver['approved']['at'])
+                         if manual_now else None)
         piece['updated_at'] = now_iso()
         _desk._write_store(store)
         return v1_piece(piece)
@@ -862,6 +876,9 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect,
             acc = store['accounts'].get(ver.get('account_id'))
             if _autopilot.decide(store, piece, ver, camp, acc, now, attended=attended).reason:
                 return None
+        elif to == 'you_reported' and ver.get('state') in ('approved', 'scheduled'):
+            if not desk_manual_task.pending(piece, ver, store.get('accounts') or {}, fresh=True):
+                raise PieceError('This publishing task changed. Review the current post.', 409)
         elif to in ('sending', 'approved'):
             from mc.desk_release_stamp import stamp_refusal
             unstamped = stamp_refusal(piece, ver, store.get('accounts') or {})

@@ -390,10 +390,12 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
             f'X API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the account before retrying', maybe_posted=True) from e
     except Exception as e:
-        raise PublishError(f'X API request failed unexpectedly: {e}') from e
+        raise PublishError(f'The X response was unclear. Check the account before trying again: {e}',
+                           maybe_posted=True) from e
 
-    post_id = ((payload or {}).get('data') or {}).get('id') if isinstance(payload, dict) else None
-    if not post_id:
+    data = payload.get('data') if isinstance(payload, dict) else None
+    post_id = data.get('id') if isinstance(data, dict) else None
+    if not post_id or type(post_id) not in (str, int):
         # A 2xx that names no post: X probably created it, so this is an unknown
         # outcome (not a failure a re-approval may retry, which would post twice).
         raise PublishError(f'X API accepted the request but returned no post id '
@@ -422,13 +424,15 @@ def _send_linkedin(token: str, organization_id: str, body: str, content: dict | 
         if not _refused_for_good(e.code):
             raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)} -- the post MAY have gone out; '
                                f'check the Company Page before retrying', maybe_posted=True) from e
-        raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)}') from e
+        code = 'reconnect' if e.code in (401, 403) else 'retry' if e.code == 429 else 'edit_post'
+        raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)}', code=code) from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
         raise PublishError(
             f'LinkedIn API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the Company Page before retrying', maybe_posted=True) from e
     except Exception as e:
-        raise PublishError(f'LinkedIn API request failed unexpectedly: {e}') from e
+        raise PublishError(f'The LinkedIn response was unclear. Check the account before trying again: {e}',
+                           maybe_posted=True) from e
     post_id = (payload or {}).get('id')
     if not post_id:
         # A 2xx with no x-restli-id: the post probably exists but cannot be
@@ -596,7 +600,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         if piece is not None and version is not None:
             from datetime import datetime, timezone
             account = (store.get('accounts') or {}).get(version.get('account_id'))
-            if (not account or platform != account.get('platform') or account.get('capability') in ('manual', 'assisted')
+            if (not account or platform != account.get('platform') or account.get('capability') != 'direct'
+                    or (version.get('approved') or {}).get('by_hand')
                     or (platform == 'linkedin' and organization_id != str(account.get('organization_id') or ''))
                     or 'in_reply_to' in item):
                 raise PublishError('this publisher route does not match the stored account', code='not_approved')
@@ -647,7 +652,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         try:
             held = _spend.reserve(campaign_id, cost, what=f'posting to {platform}', per_post=per_post)
         except _spend.SpendRefused as e:
-            raise PublishError(str(e), code='campaign_budget') from e
+            code = 'campaign_budget' if isinstance(e, _spend.BudgetExceeded) else 'retry'
+            raise PublishError(str(e), code=code) from e
         if ledger_context is not None:
             ledger_context['cost'] = None if campaign_id and cost and held is None else cost
         try:

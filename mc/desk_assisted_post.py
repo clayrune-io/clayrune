@@ -130,6 +130,8 @@ def approved_post(piece_id: str, version_id: str) -> dict:
     route = ROUTES.get(acc.get('platform'))
     if route is None:
         raise AssistedError(f"there is no assisted route for {acc.get('platform')!r}", 'no_route')
+    if acc.get('capability') != 'assisted':
+        raise AssistedError('This account uses the by-hand task. Open the platform and copy the post.', 'no_route')
     if not body:
         raise AssistedError('there is no text to post', 'no_text')
     validator = getattr(route, 'validation_errors', None)

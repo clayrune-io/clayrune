@@ -197,7 +197,7 @@
     if (['held', 'failed', 'unknown_outcome'].includes(version.state)) {
       return { ...row, result: 'refused', message: `Not posted. ${reason || 'Open the post to see why.'}` };
     }
-    if (version.state === 'approved' && version.manual) return { ...row, task: true, message: 'Approved. Your turn to post it.' };
+    if (window.DeskV1PublishingTasks.pending(version)) return { ...row, task: true, message: 'Approved. Your turn to post it.' };
     if (version.state === 'scheduled') {
       const held = channel?.publish?.unattended_ok === false
         ? ' Its vault entry does not allow unattended use, so it will be held at that time.' : '';

@@ -69,11 +69,12 @@
     return `<button type="button" data-home-filter="${filter}" aria-pressed="${current === filter}">
       ${window.DeskV1RailIcons.row(filter, label)}${count == null ? '' : ` <span class="dc-count">${count}</span>`}</button>`;
   }
-  function rail(workspace, state, attentionPosts, colors) {
+  function rail(workspace, state, attentionPosts, colors, tasks) {
     return `<aside class="dc-rail" aria-label="Desk calendar filters">
       <nav class="dc-filter-nav" aria-label="Calendar views">
         ${navButton('all', 'Calendar', state.filter)}
         ${navButton('review', 'To review', state.filter, window.DeskV1ReviewQueue.items(workspace, state).length)}
+        ${tasks.length || state.filter === 'tasks' ? navButton('tasks', 'Publishing tasks', state.filter, tasks.length) : ''}
         ${navButton('passed', 'Time passed', state.filter, attentionPosts.passed.length)}
         ${navButton('archived', 'Archived', state.filter, attentionPosts.archived.length)}
         <button type="button" class="dc-filters-toggle" data-home-filters aria-controls="dc-filter-options" aria-expanded="${state.filtersOpen}">Filters ▾</button>
@@ -228,6 +229,7 @@
     window.DeskV1CalendarChipActions.decorate(el, repaint);
     tray.bind(root, state, repaint, openPost);
     actions.bind(root, repaint);
+    window.DeskV1PublishingTasks.bind(root);
     window.DeskV1ReviewQueue.bind(root, state, repaint);
   }
 
@@ -265,15 +267,17 @@
       const next = el.id === 'desk-v1-body' && !attention ? firstRun.step(workspace) : null;
       const hasSuggestions = !attention && [...model.suggestions.keys()].some((day) => !day || day >= dayKey(first) && day <= dayKey(last));
       const view = attention ? 'list' : state.view;
-      const board = state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
+      const tasks = window.DeskV1PublishingTasks.items(workspace, state);
+      const board = state.filter === 'tasks' ? window.DeskV1PublishingTasks.list(tasks)
+        : state.filter === 'archived' ? archivedList(model.attentionPosts.archived, colors)
         : state.filter === 'review' ? window.DeskV1ReviewQueue.html(workspace, state, colors)
         : attention ? attentionList(model.attentionPosts[state.filter], colors) : grid(days, model, state, todayKey(), colors);
       el.innerHTML = `<div class="desk-v1-calendar desk-v1-calendar-home" data-home-view-mode="${view}" data-home-selected="${state.selectedDay}" ${state.trayCollapsed ? 'data-tray-collapsed' : ''}>
-        ${rail(workspace, state, model.attentionPosts, colors)}
+        ${rail(workspace, state, model.attentionPosts, colors, tasks)}
         <main class="dc-calendar-main" aria-label="Post calendar">
           <header class="dc-calendar-tools">
             ${attention ? '' : '<div class="dc-date-nav"><button type="button" data-home-shift="-1" aria-label="Previous range">‹</button><button type="button" data-home-shift="0">Today</button><button type="button" data-home-shift="1" aria-label="Next range">›</button></div>'}
-            <h2 data-home-range aria-live="polite">${esc(state.filter === 'archived' ? 'Archived' : attention ? words[state.filter] : range)}</h2>
+            <h2 data-home-range aria-live="polite">${esc(state.filter === 'archived' ? 'Archived' : state.filter === 'tasks' ? 'Publishing tasks' : attention ? words[state.filter] : range)}</h2>
             <div class="dc-views" aria-label="Calendar layout">${[['week', 'Week'], ['month', 'Month'], ['list', 'List']].map(([key, label]) =>
               `<button type="button" data-home-view="${key}" aria-pressed="${key === view}">${label}</button>`).join('')}</div>
             <button type="button" class="dc-new-post" data-home-new-post="" aria-haspopup="dialog">+ New post</button>

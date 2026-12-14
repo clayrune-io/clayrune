@@ -810,7 +810,8 @@ def approve_piece_version(piece_id, version_id):
         return jsonify({'error': 'say which version of the post you are approving: reload and try again'}), 400
     try:
         return jsonify(_tick.approve_and_send(piece_id, version_id, shown=d['digest'],
-                                              scheduled_at=d.get('scheduled_at', ...)))
+                                              scheduled_at=d.get('scheduled_at', ...),
+                                              by_hand=d.get('by_hand') is True))
     except _pieces.PieceError as e:
         _log(f'[desk_approve] {piece_id}/{version_id} refused ({e.status}): {e}')
         out = {'error': str(e), 'problems': e.problems}

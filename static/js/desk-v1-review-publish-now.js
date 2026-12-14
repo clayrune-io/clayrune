@@ -13,8 +13,9 @@
     if (byHand) return null;
     if (live) {
       if (!channel) return 'The account is not in the workspace';
-      if (channel.publish && !channel.publish.ready) return `${channel.label || channel.identity} cannot publish: ${channel.publish.reason || 'not connected'}`;
-      if (versionState === 'unknown_outcome') return 'This may already be live: check the account first';
+      if (channel.preview) return 'Choose an available publishing account.';
+      if (versionState === 'unknown_outcome') return 'Check the account before confirming the post.';
+      return '';
     }
     if (channel && channel.health === 'held') return 'Reconnect the destination first';
     if (!live && claimBlocked) return 'Resolve the blocked claim first';
@@ -35,27 +36,41 @@
       ? `<div class="desk-v1-review-pubnow-reason" data-publish-now-reason>Publish now: ${esc(off)}</div>` : '';
   }
 
-  function fixHTML(code) {
-    if (code === 'x_billing') return ' <a class="desk-v1-conn-btn" href="https://console.x.com/" target="_blank" rel="noopener noreferrer">Open X billing console</a>';
-    const label = { reconnect: 'Reconnect account', account_not_ready: 'Open account',
-      vault_locked: 'Unlock vault', edit_media: 'Edit attachments', edit_post: 'Edit post',
-      media: 'Edit attachments', campaign_budget: 'Open campaign budget', campaign_held: 'Open campaign' }[code];
-    return label ? ` <button type="button" class="desk-v1-conn-btn" data-publish-fix="${esc(code)}">${label}</button>` : '';
+  function fixHTML(code, channel) {
+    return window.DeskV1PublishRepair.button(code, channel);
   }
 
-  function bindFix(el, family, version) {
+  function bindFix(el, family, version, callbacks) {
     const button = el.querySelector('[data-publish-fix]');
-    if (!button) return;
-    button.onclick = () => {
-      const code = button.dataset.publishFix;
-      if (code === 'vault_locked') window.openVaultUnlock();
-      else if (code === 'campaign_budget') window.deskV1GotoCampaignPanel('limits', { campaignId: family.campaignId });
-      else if (code === 'campaign_held') window.deskV1Nav('campaign', { campaignId: family.campaignId });
-      else if (code === 'reconnect' || code === 'account_not_ready') {
-        window.deskV1Nav('connections', { account: version.channelId, reconnect: code === 'reconnect' });
-      } else window.DeskV1Composer.open(null, family, { versionId: version.id });
+    if (button) button.onclick = () => {
+      if (!callbacks) {
+        window.deskV1Nav('review', { campaignId: family.campaignId, versionId: version.id });
+        return;
+      }
+      window.DeskV1PublishRepair.open(el, button, family, version, callbacks);
     };
   }
 
-  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML, fixHTML, bindFix };
+  // Observe the stored receipt only. A delivery waiting on verification must
+  // never cause another create request, even after reloading the dashboard.
+  function watchReceipt(panel, family, version, update) {
+    const signature = v => JSON.stringify([v.state, v.receipt]);
+    async function read() {
+      if (!panel.isConnected) return;
+      try {
+        const rows = await window.DeskV1Store.api('GET', '/api/desk/pieces' + (family.campaignId ? '?campaign_id=' + encodeURIComponent(family.campaignId) : ''));
+        if (!panel.isConnected) return;
+        const piece = rows.find(p => p.id === family.id);
+        const fresh = piece?.versions.find(v => v.id === version.id);
+        if (fresh && signature(fresh) !== signature(version)) { update(piece); return; }
+      } catch (e) {
+        const status = panel.querySelector('[data-receipt-status]');
+        if (status) status.textContent = 'Could not refresh confirmation. Checking again shortly.';
+      }
+      if (panel.isConnected) setTimeout(read, 5000);
+    }
+    setTimeout(read, 5000);
+  }
+
+  window.DeskV1PublishNow = { reason, buttonHTML, reasonHTML, fixHTML, bindFix, watchReceipt };
 })();

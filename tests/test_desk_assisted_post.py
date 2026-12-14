@@ -147,7 +147,7 @@ def _store(assets, *, platform='instagram', state='approved', body=BODY, approve
     ver = {'id': 'v1', 'account_id': 'acc-ig', 'state': state, 'body': body, 'revision': 0, 'approved': None}
     piece = {'id': 'p1', 'campaign_id': 'camp-ig', 'kind': 'post', 'body': '', 'assets': assets,
              'versions': [ver]}
-    accounts = {'acc-ig': {'id': 'acc-ig', 'platform': platform, 'browser_profile': 'main'}}
+    accounts = {'acc-ig': {'id': 'acc-ig', 'platform': platform, 'capability': 'assisted', 'browser_profile': 'main'}}
     if stamp:       # what the approve route writes for this version
         seen = {**ver, 'body': body if approved_body is None else approved_body}
         ver['approved'] = _stamps.make_stamp(_stamps.shown_parts(piece, seen, accounts, fresh=True),
