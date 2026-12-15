@@ -81,15 +81,17 @@ def remove(path: Path) -> None:
         pass
 
 
-def compact(record_path: Path, snapshot: dict[str, Any]) -> None:
+def compact(record_path: Path, snapshot: dict[str, Any], *, preserve_mtime: bool = False) -> None:
     """Fold the tail into the record (atomic, fsynced), then drop the tail.
 
     The tail lines are already canonical JSON, so they are copied as bytes, not
     parsed and re-dumped: ending a run costs one pass over its bytes, not a
     parse plus a dump. The record keeps any extra keys it carries (the
     chat-anchor claim) and any events it already held (a run opened before this
-    format existed). A torn last line is dropped, as on load.
+    format existed). A torn last line is dropped, as on load. Retention keeps
+    the record's age so a failed deletion is eligible again on the next sweep.
     """
+    old_stat = record_path.stat() if preserve_mtime else None
     record = json.loads(read_text_with_retry(record_path))
     head = {k: v for k, v in record.items() if k not in ('events', 'snapshot')}
     try:
@@ -107,6 +109,8 @@ def compact(record_path: Path, snapshot: dict[str, Any]) -> None:
             handle.write(body)
             handle.flush()
             os.fsync(handle.fileno())
+        if old_stat is not None:
+            os.utime(tmp, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
         replace_with_retry(tmp, record_path)
     except BaseException:
         try:

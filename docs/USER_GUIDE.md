@@ -1488,8 +1488,13 @@ Unknown totals and partial capture have no progress percentage. **Finalizing**
 does not mean passed; the process verdict and exit code appear when available.
 Recent failure names and any omitted-detail count remain visible. A stale-data
 notice means the last received results are still shown while updates retry;
-**Refresh** requests current results. Older history may be unavailable.
+**Refresh** requests current results.
 With the feature disabled, this menu entry and panel are absent.
+
+Clayrune checks for expired finished runs at startup and daily. The default
+retention is 14 days. To change it, open **The Floor > Floor defaults** and set
+**Keep test runs for (days)** under **Working defaults**, then save with your
+dashboard passcode. Enter `0` to keep all finished runs. Active runs stay in history.
 
 ### Floor defaults
 

@@ -769,6 +769,7 @@ class TestRunStore:
             except KeyError:
                 return None
             trusted = _LEDGER.get(path, version)
+            snapshot = None
             if trusted is not None:
                 finished = trusted.finished_at
             else:
@@ -781,6 +782,14 @@ class TestRunStore:
             if finished >= cutoff or self._peek(path) != version:
                 return None
             tail = tail_log.log_path(path)
+            if snapshot is not None and tail.is_file():
+                record = self._parse(snapshot['project_id'], path.stem, path)
+                if self._peek(path) != version:
+                    return None
+                if record['snapshot']['state'] not in TERMINAL_STATES:
+                    # An interrupted compaction left the terminal event only
+                    # in the tail. Keep the verdict if record deletion fails.
+                    tail_log.compact(path, snapshot, preserve_mtime=True)
             freed = 0
             for target in (tail, path):  # tail first: a half-done delete never leaves a tail with no record
                 try:
