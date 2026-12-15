@@ -149,6 +149,33 @@ def test_old_format_and_tail_files_are_deleted_together_and_nothing_else_is_touc
     assert (store._path('p', survivor).read_bytes(),) == before
 
 
+def test_failed_delete_preserves_a_terminal_event_left_in_the_tail(store, monkeypatch):
+    rid = active(store, 30)
+    path = store._path('p', rid)
+    with monkeypatch.context() as interrupted:
+        def fail_compaction(*args):
+            raise PermissionError('could not replace record')
+
+        interrupted.setattr(tail_log, 'compact', fail_compaction)
+        with pytest.raises(PermissionError, match='could not replace record'):
+            store.finish('p', rid, state='failed', exit_code=1, observed_at=NOW - 30 * DAY + 1)
+
+    real_unlink = Path.unlink
+    with monkeypatch.context() as blocked:
+        def fail_record_unlink(self, *args, **kwargs):
+            if self == path:
+                raise PermissionError('could not delete record')
+            return real_unlink(self, *args, **kwargs)
+
+        blocked.setattr(Path, 'unlink', fail_record_unlink)
+        result = retention.sweep(store, 14, now=NOW)
+        assert (result.runs, result.failed) == (0, 1)
+        assert store.get('p', rid)['state'] == 'failed'
+
+    assert retention.sweep(store, 14, now=NOW).runs == 1
+    assert not path.exists() and not tail_log.log_path(path).exists()
+
+
 def test_sweep_spans_every_project_and_trims_the_ledger(store):
     a, b = finished(store, 30, project='p'), finished(store, 30, project='q')
     keep = finished(store, 1, project='p')

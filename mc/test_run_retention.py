@@ -13,8 +13,8 @@ rewritten after it ends, so a recent mtime means a recent end (or a recent
 write) and the file is kept without being read. For each candidate the store
 checks, under that one run's lock, that the run is terminal and old and that
 the file is the version it judged, then removes it. A file that cannot be read
-or removed is logged and left; the sweep goes on. Records on disk are never
-rewritten or converted: they are deleted or left alone.
+or removed is logged and left; the sweep goes on. If an interrupted compaction
+left the terminal event in the log, the store completes compaction before deletion.
 """
 from __future__ import annotations
 

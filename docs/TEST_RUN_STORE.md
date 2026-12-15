@@ -225,8 +225,10 @@ and it then ages out like any other. The sweep runs once at startup off the boot
 path, then at most once a day, and logs one line with the runs and bytes removed.
 Files modified inside the window are not opened. For an older candidate the store
 rechecks under that run's lock that it is terminal, old and unchanged, then
-removes the tail and the record. A file that cannot be read or removed is logged
-and the sweep continues. Nothing else is deleted, and no file is rewritten.
+removes the tail and the record. If an interrupted compaction left the verdict
+only in the tail, retention folds it into the record before deletion. This
+preserves the verdict if deletion fails and keeps the record eligible for the
+next sweep. The sweep logs files it cannot read or remove and continues.
 
 Snapshots retain the latest 100 failure-phase details and 100 diagnostics with
 explicit totals/omission counts. Canonical events retain full accepted history
