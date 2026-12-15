@@ -6,6 +6,7 @@ Neither side launches an agent: delivery and parent processing are separate.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 import threading
@@ -58,6 +59,14 @@ def uncertain_cause(last_error: str) -> tuple[str, bool]:
         if (last_error or '').startswith(prefix):
             return code, never_handed
     return 'unrecorded', False
+
+
+def retry_version(row: dict) -> str:
+    """Version of a reviewed attempt without exposing the claim's fence token."""
+    version = (row['event_id'], row['state'], row['attempts'], row['fence_token'],
+               row.get('check_status', ''), row.get('check_requested', 0))
+    encoded = json.dumps(version).encode('utf-8')
+    return hashlib.sha256(encoded).hexdigest()
 
 
 MAX_ATTEMPTS = 8
@@ -498,7 +507,7 @@ class DeliveryStore(SettlementStore):
         self._finish('inbox', event_id, token, False, error, state)
 
     def retry(self, table: str, event_id: str, project_id: str, *, reviewed: bool = False,
-              absence_proof: Optional[dict] = None) -> bool:
+              expected_version: Optional[str] = None, absence_proof: Optional[dict] = None) -> bool:
         """Explicit operator recovery for blocked/uncertain/recovery rows."""
         if table not in ('outbox', 'inbox'):
             raise ValueError('invalid delivery table')
@@ -522,6 +531,10 @@ class DeliveryStore(SettlementStore):
             if row['state'] in ('uncertain', 'recovery_required') and not reviewed:
                 db.execute('ROLLBACK')
                 raise ValueError('reviewed resolution required before retrying uncertain delivery')
+            if reviewed and (row['state'] not in ('blocked', 'uncertain', 'recovery_required')
+                             or expected_version != retry_version(dict(row))):
+                db.execute('ROLLBACK')
+                raise ValueError('Report changed since it was reviewed. Review the latest report before retrying.')
             clear_check = (",handoff_boundary='',turn_completion='',check_status='confirming',live_parent_only=0"
                            if table == 'inbox' else '')
             changed = db.execute(f"UPDATE {table} SET state='pending',recovery_required=0,next_attempt=?,lease_until=0,last_error=''{clear_check} WHERE event_id=? AND project_id=? AND state IN ('blocked','uncertain','recovery_required')",
@@ -711,10 +724,11 @@ class DeliveryStore(SettlementStore):
                 params).fetchone()[0]
             rows = db.execute(
                 f"SELECT 'outbox' AS table_name,event_id,parent_session_id,state,attempts,"
-                f"next_attempt,last_error,recovery_required,created_at,'' AS check_status FROM outbox "
+                f"next_attempt,last_error,recovery_required,created_at,fence_token,'' AS check_status,"
+                f"0 AS check_requested FROM outbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) UNION ALL "
                 f"SELECT 'inbox' AS table_name,event_id,parent_session_id,state,attempts,"
-                f"next_attempt,last_error,recovery_required,created_at,check_status FROM inbox "
+                f"next_attempt,last_error,recovery_required,created_at,fence_token,check_status,check_requested FROM inbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) "
                 "ORDER BY created_at DESC, table_name ASC, event_id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset]).fetchall()
@@ -730,23 +744,25 @@ class DeliveryStore(SettlementStore):
             if raw:
                 return 'delivery_failed', 'Delivery attempt failed; explicit recovery may be required.'
             return 'awaiting_delivery', 'Awaiting delivery.'
-        def acting_on(table: str, event_id: str, state: str, raw: str, check_status: str) -> dict[str, Any]:
-            if state != 'uncertain' and check_status != REVIEW_NEEDED:
+        def acting_on(row, version: str) -> dict[str, Any]:
+            if row['state'] != 'uncertain' and row['check_status'] != REVIEW_NEEDED:
                 return {'cause_code': '', 'action': ''}
-            code, never_handed = uncertain_cause(raw)
+            code, never_handed = uncertain_cause(row['last_error'])
             check = ('Nothing was handed to the parent, so a retry cannot duplicate it.'
                      if never_handed else
                      'Open the parent session and check whether the completion arrived; '
                      'a retry can duplicate it.')
             policy = ('A proven pre-handoff failure may retry when the parent is available.' if never_handed
                       else 'It is never retried automatically.')
+            request_body = json.dumps({'event_id': row['event_id'], 'table': row['table_name'],
+                                       'reviewed_resolution': True, 'retry_version': version})
             return {'cause_code': code,
                     'action': f"{check} To retry: POST /api/project/{project_id}/agent/"
-                              f"delegation/retry with {{\"event_id\": \"{event_id}\", "
-                              f"\"table\": \"{table}\", \"reviewed_resolution\": true}}. "
-                              f"{policy}"}
-        return {
-            'items': [{
+                              f"delegation/retry with {request_body}. {policy}"}
+        items = []
+        for row in rows:
+            version = retry_version(dict(row))
+            items.append({
                 'table': row['table_name'],
                 'event_id': row['event_id'],
                 'child_session_id': row['event_id'].rsplit(':turn:', 1)[0]
@@ -759,9 +775,11 @@ class DeliveryStore(SettlementStore):
                 'reason': safe_reason(row['state'], row['last_error'], row['check_status'])[1],
                 'recovery_required': bool(row['recovery_required']),
                 'created_at': row['created_at'],
-                **acting_on(row['table_name'], row['event_id'], row['state'],
-                            row['last_error'], row['check_status']),
-            } for row in rows],
+                'retry_version': version,
+                **acting_on(row, version),
+            })
+        return {
+            'items': items,
             'total': int(total), 'limit': limit, 'offset': offset,
         }
 

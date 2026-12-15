@@ -308,7 +308,8 @@ def test_mark_handled_is_terminal_idempotent_and_preserves_payload(setup, parked
     assert store.mark_handled('child:turn:1', 'p')
     assert state(store) == state(store, 'outbox') == 'handled'
     assert store.status('inbox', 'child:turn:1', 'p')['payload'] == original
-    store.retry('inbox', 'child:turn:1', 'p', reviewed=True)
+    with pytest.raises(ValueError, match='Report changed'):
+        store.retry('inbox', 'child:turn:1', 'p', reviewed=True)
     assert state(store) == 'handled'
     assert store.claim_inbox() is None and store.claim_outbox() is None
 

@@ -81,7 +81,7 @@ function paintReportsWaiting(sessionId, reports) {
       const response = await fetch(`/api/project/${encodeURIComponent(projectId)}/agent/delegation/${action}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ event_id: report.event_id, ...(action === 'retry' ? {
-          table: report.table || 'inbox', reviewed_resolution: true } : {}) }),
+          table: report.table || 'inbox', reviewed_resolution: true, retry_version: report.retry_version } : {}) }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error || 'Report action failed');

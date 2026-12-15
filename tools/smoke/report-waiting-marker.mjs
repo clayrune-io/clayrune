@@ -174,6 +174,7 @@ try {
     // Multiple parked rows occupy one line until reviewed, even after a modal rebuild.
     const reviews = Array.from({ length: 13 }, (_, n) => ({ ...held,
       event_id: `child${n}:turn:1`, table: 'inbox', stage: 'failed', retry_action: 'retry',
+      retry_version: `version-${n}`,
       label: `report from Agent ${n} was not delivered` }));
     s = await poll(reviews);
     const notice = page.locator(`#report-waiting-${SID}`);
@@ -210,8 +211,8 @@ try {
     page.once('dialog', d => d.accept());
     await notice.locator('[data-action="retry"]').first().click();
     await page.waitForFunction(() => document.querySelector('.report-waiting-summary')?.textContent === '11 not delivered');
-    check(actions[1]?.action === 'retry' && actions[1]?.table === 'inbox' && actions[1]?.reviewed_resolution,
-      'Retry sends reviewed resolution only after confirmation');
+    check(actions[1]?.action === 'retry' && actions[1]?.table === 'inbox' && actions[1]?.reviewed_resolution &&
+      actions[1]?.retry_version === 'version-1', 'Retry sends the displayed version only after confirmation');
     await summary.click();
     await page.evaluate(({pid,sid}) => { closeModalById(pid); openProjectModal(pid); switchAgentTab(pid,sid); }, {pid:PID,sid:SID});
     check(await summary.getAttribute('aria-expanded') === 'false', 'collapsed notice survives modal close/reopen');

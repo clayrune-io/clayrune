@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from mc import delegation_receipt_header as receipt_header
 from mc.core import _log
@@ -45,6 +45,11 @@ def uncertain_deadline(row: dict, now: float) -> float:
         return deadline
     # Older rows used zero, an immediate timestamp, or a far-future sentinel.
     return min(now + UNCERTAIN_CHECK_SECONDS, row['created_at'] + UNCERTAIN_CHECK_SECONDS)
+
+
+def waiting_for_human(parent: Mapping[str, Any]) -> bool:
+    return bool(parent.get('waiting_for_question') or parent.get('pending_questions')
+                or parent.get('waiting_for_plan_approval'))
 
 
 def _encode(value: dict) -> str:
@@ -233,7 +238,7 @@ def evaluate(row: dict, parent: dict | None) -> tuple[str, dict | None]:
         if parent and parent.get('status') in ('error', 'stopped'):
             return 'turn_incomplete', None
         return 'confirming', None
-    if parent and (parent.get('waiting_for_question') or parent.get('pending_questions')):
+    if parent and waiting_for_human(parent):
         return 'confirming', None
     if completion.get('error'):
         return completion['error'], None
@@ -326,7 +331,7 @@ class SettlementStore:
 
     def record_turn_completion(self, session: dict) -> None:
         attempt = session.get('_report_attempt')
-        if not attempt or session.get('waiting_for_question') or session.get('pending_questions'):
+        if not attempt or waiting_for_human(session):
             return
         completion = {'token': attempt[2], 'at': self.clock(), 'native': _native_id(session),
                       'provider': session.get('provider', 'claude'),
@@ -340,9 +345,14 @@ class SettlementStore:
 
     def request_report_check(self, event_id: str, project_id: str) -> bool:
         with self._db() as db:
-            return db.execute("UPDATE inbox SET check_status='confirming',check_requested=check_requested+1 "
+            # Reopen an inconclusive review under the same bounded receipt check
+            # as a lost acknowledgment. An in-progress check keeps its deadline.
+            return db.execute("UPDATE inbox SET state=CASE WHEN check_status=? THEN 'uncertain' ELSE state END, "
+                              "next_attempt=CASE WHEN check_status=? THEN ? ELSE next_attempt END, "
+                              "check_status='confirming',check_requested=check_requested+1 "
                               "WHERE event_id=? AND project_id=? AND state IN ('submitted','uncertain','blocked','recovery_required')",
-                              (event_id, project_id)).rowcount == 1
+                              (REVIEW_NEEDED, REVIEW_NEEDED, self.clock() + UNCERTAIN_CHECK_SECONDS,
+                               event_id, project_id)).rowcount == 1
 
 
 def authorize_absence(db, row: dict, proof: dict) -> bool:

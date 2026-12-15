@@ -31,7 +31,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from mc.core import _log
-from mc.delegation_delivery import uncertain_cause
+from mc.delegation_delivery import retry_version, uncertain_cause
 from mc.delegation_settlement import CHECK_ERRORS, REVIEW_NEEDED
 from mc.delegation_wake import is_parent_status_block
 
@@ -99,10 +99,12 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
     marks = ','.join('?' for _ in states)
     scope = ' AND project_id=?' if project_id else ''
     args = [*states, *([project_id] if project_id else [])]
-    sql = (f"SELECT event_id,parent_session_id,state,payload,created_at,1 AS stage_rank,check_status,last_error,handoff_boundary "
+    sql = (f"SELECT event_id,parent_session_id,state,payload,created_at,1 AS stage_rank,check_status,last_error,handoff_boundary,"
+           f"live_parent_only,attempts,fence_token,check_requested "
            f"FROM inbox WHERE state IN ({marks}){scope} "
            "AND (state!='submitted' OR handoff_boundary!='') UNION ALL "
-           f"SELECT event_id,parent_session_id,state,payload,created_at,0 AS stage_rank,'' AS check_status,'' AS last_error,'' AS handoff_boundary "
+           f"SELECT event_id,parent_session_id,state,payload,created_at,0 AS stage_rank,'' AS check_status,'' AS last_error,"
+           f"'' AS handoff_boundary,0 AS live_parent_only,attempts,fence_token,0 AS check_requested "
            f"FROM outbox WHERE state IN ({marks}){scope} "
            "AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.event_id=outbox.event_id "
            "AND i.state IN ('confirmed_in_transcript','handled','submitted','processed')) ORDER BY created_at")
@@ -112,6 +114,7 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
         # normal state between drains.
         db = sqlite3.connect(str(path), timeout=2)
         try:
+            db.row_factory = sqlite3.Row
             db.execute('PRAGMA query_only=ON')
             rows = db.execute(sql, args + args).fetchall()
         finally:
@@ -124,22 +127,24 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
             _log(f'[delegation-waiting] queue read failed: {msg}', flush=True)
         return {}
     # An event present in both tables is one report; the inbox row is further along.
-    best: dict[str, tuple] = {}
+    best: dict[str, sqlite3.Row] = {}
     for row in rows:
-        if row[0] not in best or row[5] >= best[row[0]][5]:
-            best[row[0]] = row
+        event_id = row['event_id']
+        if event_id not in best or row['stage_rank'] >= best[event_id]['stage_rank']:
+            best[event_id] = row
     out: dict[str, list[dict[str, Any]]] = {}
-    for event_id, parent, state, payload, created_at, _rank, check_status, error, boundary in sorted(
-            best.values(), key=lambda r: r[4]):
-        who, child = _who(payload)
+    for row in sorted(best.values(), key=lambda r: r['created_at']):
+        event_id, state, error = row['event_id'], row['state'], row['last_error']
+        in_inbox, boundary = bool(row['stage_rank']), row['handoff_boundary']
+        who, child = _who(row['payload'])
         stage = STAGE_BY_STATE[state]
-        if state in ('pending', 'dispatch_intent'):
-            check_status = ''
+        check_status = '' if state in ('pending', 'dispatch_intent') else row['check_status']
         reason = CHECK_ERRORS.get(check_status, '')
         detail = ''
-        never_handed = _rank and not boundary and (
+        # A re-armed attempt can still be refused before handoff, e.g. by model quota.
+        never_handed = in_inbox and not boundary and (
             (state in ('uncertain', 'recovery_required') and uncertain_cause(error)[1]) or
-            (state == 'blocked' and is_parent_status_block(error)))
+            (state == 'blocked' and (row['live_parent_only'] or is_parent_status_block(error))))
         if never_handed:
             stage = 'failed'
             reason, detail = ('the parent could not take it',
@@ -155,21 +160,23 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
             continue
         elif reason:
             stage = 'check_failed'
-        elif not _rank and state in ('blocked', 'uncertain', 'recovery_required'):
+        elif not in_inbox and state in ('blocked', 'uncertain', 'recovery_required'):
             stage, reason = 'check_failed', 'delivery transport could not complete'
-        out.setdefault(parent, []).append({
+        action = (('check' if boundary else '') if stage == 'review'
+                  else 'check' if stage == 'check_failed' and in_inbox else 'retry')
+        out.setdefault(row['parent_session_id'], []).append({
             'event_id': event_id,
-            'table': 'inbox' if _rank else 'outbox',
+            'table': 'inbox' if in_inbox else 'outbox',
             'child_session_id': child or (event_id.rsplit(':turn:', 1)[0]
                                           if ':turn:' in event_id else ''),
             'who': who,
             'stage': stage,
             'label': _LABEL[stage].format(who=who) + (f': {reason}' if reason else ''),
             'detail': detail or ('Retry continues delivery of this queued report.'
-                                 if stage == 'check_failed' and not _rank else _DETAIL[stage]),
-            'retry_action': (('check' if boundary else '') if stage == 'review'
-                             else 'check' if stage == 'check_failed' and _rank else 'retry'),
-            'since': created_at,
+                                 if stage == 'check_failed' and not in_inbox else _DETAIL[stage]),
+            'retry_action': action,
+            'retry_version': retry_version(dict(row)) if action == 'retry' and stage in ('failed', 'check_failed') else '',
+            'since': row['created_at'],
         })
     return out
 

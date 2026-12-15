@@ -9967,10 +9967,13 @@ def _process_inbox_locked(row):
                 from_session_id=from_child)}
         if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
             raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
-        if parent.get('status') == 'running':
+        status = parent.get('status')
+        if status == 'running':
             raise DeliveryDeferred('parent is busy; completion remains pending')
-        if parent.get('status') not in ('idle', 'completed'):
-            raise DeliveryBlocked(_delegation_wake.parent_status_block_message(parent.get('status', 'unknown')))
+        if status not in _delegation_wake.DELIVERABLE_STATUSES:
+            raise DeliveryBlocked(_delegation_wake.parent_status_block_message(status))
+        if _delegation_settlement.waiting_for_human(parent):
+            raise DeliveryBlocked(_delegation_wake.HUMAN_INPUT_BLOCK)
         if _delegation_wake.has_unsettled_stdin(parent):
             raise DeliveryBlocked(_delegation_wake.UNSETTLED_STDIN_BLOCK)
         # Preserve the parent's existing provider/model/effort by addressing its
@@ -14651,10 +14654,13 @@ def delegation_retry(project_id):
     if _delivery_store.status(table, event_id, project_id) is None:
         return jsonify({'error': 'event not found'}), 404
     try:
-        _delivery_store.retry(table, event_id, project_id,
-                              reviewed=bool(data.get('reviewed_resolution')))
+        reviewed = data.get('reviewed_resolution') is True
+        changed = _delivery_store.retry(table, event_id, project_id, reviewed=reviewed,
+                                        expected_version=data.get('retry_version'))
     except ValueError as exc:
         return jsonify({'error': str(exc)}), 409
+    if reviewed and not changed:
+        return jsonify({'error': 'event not found'}), 404
     return jsonify({'ok': True, 'event_id': event_id, 'table': table})
 
 

@@ -9,7 +9,8 @@ from mc.blueprints import agent_routes as ar
 from mc.delegation_delivery import DeliveryStore, DeliveryUncertain, drain_once
 from mc.delegation_settlement import REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS
 from mc.delegation_transcript_reconcile import TranscriptReconciler
-from mc.delegation_wake import ABSENT_PARENT_BLOCK, ParentWaker, parent_status_block_message
+from mc.delegation_wake import (ABSENT_PARENT_BLOCK, HUMAN_INPUT_BLOCK, ParentWaker,
+                                parent_status_block_message)
 
 
 PROJECT = 'p'
@@ -160,3 +161,98 @@ def test_only_proven_pre_handoff_failures_rearm_and_require_a_live_parent(setup,
     drain(reopened, lambda row: {'stdin_write_ack': 'written'})
     assert inbox(reopened, LATER)['state'] == 'submitted'
     assert inbox(reopened)['state'] == 'recovery_required'
+
+
+@pytest.mark.parametrize('human_input', [{'waiting_for_question': True},
+                                         {'pending_questions': [{'id': 'question'}]},
+                                         {'waiting_for_plan_approval': True}])
+def test_human_input_blocks_rearm_and_handoff_until_answered(setup, monkeypatch, human_input):
+    store, _, _ = setup
+    queue(store)
+    claim = store.claim_inbox()
+    store.finish_inbox(FIRST, claim['fence_token'], ABSENT_PARENT_BLOCK, state='blocked')
+    parent = {'project_id': PROJECT, 'status': 'idle', **human_input}
+    sessions = {PARENT: parent}
+    monkeypatch.setattr(ar, 'agent_sessions', sessions)
+    monkeypatch.setattr(store, 'record_handoff', lambda *_: pytest.fail('parent is waiting for an answer'))
+    waker = ParentWaker()
+    assert waker.tick(store, sessions) == 0
+    assert store.claim_inbox() is None
+
+    for flag in human_input:
+        del parent[flag]
+    assert waker.tick(store, sessions) == 1
+    parent.update(human_input)  # Question arrived after the row was re-armed.
+    drain(store, ar._process_inbox)
+    assert (inbox(store)['state'], inbox(store)['last_error']) == ('blocked', HUMAN_INPUT_BLOCK)
+    assert all(parent[key] == value for key, value in human_input.items())
+    assert waker.tick(store, sessions) == 0
+    for flag in human_input:
+        del parent[flag]
+    assert waker.tick(store, sessions) == 1
+
+
+def test_reviewed_retry_refuses_stale_banner_after_automatic_handoff(setup, monkeypatch):
+    store, reconciler, now = setup
+    queue(store)
+    claim = store.claim_inbox()
+    with store._db() as db:
+        db.execute('UPDATE inbox SET attempts=? WHERE event_id=?', (store.max_attempts - 1, FIRST))
+    store.finish_inbox(FIRST, claim['fence_token'], 'parent durable outcome is ambiguous: stopped')
+    (report,) = delegation_waiting.waiting_by_parent(PROJECT)[PARENT]
+    old_version = report['retry_version']
+    (listed,) = [r for r in store.list_recovery_status(PROJECT)['items'] if r['table'] == 'inbox']
+    assert listed['retry_version'] == old_version
+
+    monkeypatch.setattr(ar, 'load_project', lambda project: {'id': project})
+    app = Flask(__name__)
+    app.register_blueprint(ar.bp)
+    client = app.test_client()
+    url = '/api/project/p/agent/delegation/retry'
+    request = {'event_id': FIRST, 'table': 'inbox', 'reviewed_resolution': True}
+    assert client.post(url, json=request).status_code == 409
+
+    parent = {'project_id': PROJECT, 'status': 'idle'}
+    sessions = {PARENT: parent}
+    assert ParentWaker().tick(store, sessions) == 1
+
+    def handoff_then_lose_ack(row):
+        store.record_handoff(row, parent)
+        lose_ack(row)
+
+    drain(store, handoff_then_lose_ack)
+    uncertain = inbox(store)
+    assert uncertain['state'] == 'uncertain' and uncertain['handoff_boundary']
+    response = client.post(url, json={**request, 'retry_version': old_version})
+    assert response.status_code == 409 and 'changed' in response.get_json()['error']
+    assert inbox(store) == uncertain and store.claim_inbox() is None
+
+    now[0] = uncertain['next_attempt']
+    assert reconciler.tick(store, sessions, lambda _: {}, lambda _: []) == 1
+    assert inbox(store)['state'] == 'recovery_required'  # Same state as the old review.
+    assert client.post(url, json={**request, 'retry_version': old_version}).status_code == 409
+    (current,) = [r for r in store.list_recovery_status(PROJECT)['items'] if r['table'] == 'inbox']
+    assert client.post(url, json={**request, 'retry_version': current['retry_version']}).status_code == 200
+    assert inbox(store)['state'] == 'pending'
+
+
+def test_quota_refused_rearm_stays_visible_in_saved_chat(setup, monkeypatch):
+    store, reconciler, _ = setup
+    queue(store)
+    claim = store.claim_inbox()
+    store.finish_inbox(FIRST, claim['fence_token'], ABSENT_PARENT_BLOCK, state='blocked')
+    sessions = {PARENT: {'project_id': PROJECT, 'status': 'idle'}}
+    monkeypatch.setattr(ar, 'agent_sessions', sessions)
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *_: 'model quota exhausted')
+    monkeypatch.setattr(store, 'record_handoff', lambda *_: pytest.fail('quota refused the handoff'))
+    waker = ParentWaker()
+    assert waker.tick(store, sessions) == 1
+    drain(store, ar._process_inbox)
+    assert (inbox(store)['state'], inbox(store)['last_error']) == ('blocked', 'model quota exhausted')
+    assert waker.tick(store, sessions) == 0
+    sessions.clear()
+    reconciler.tick(store, sessions, lambda _: {}, lambda _: [])
+    assert inbox(store)['check_status'] == 'no_boundary'
+    (report,) = delegation_waiting.waiting_by_parent(PROJECT)[PARENT]
+    assert (report['event_id'], report['stage'], report['retry_action']) == (FIRST, 'failed', 'retry')
+    assert report['retry_version']

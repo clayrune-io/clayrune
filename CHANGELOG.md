@@ -4,6 +4,8 @@
 
 - Clayrune checks uncertain callback receipts for up to five minutes, then flags unresolved reports for review in the parent chat, even after the chat has left live status.
 - When the parent becomes available, Clayrune retries callbacks known to have failed before handoff. Later reports can proceed while earlier callbacks await review.
+- Callbacks wait while the parent needs an answer or plan approval. If model quota blocks an automatic retry, the report stays visible in the saved chat.
+- **Check receipt** returns an inconclusive report to review within five minutes. **Retry** refuses if the delivery attempt changed since it was displayed.
 
 ## [2026-12-14] - Desk publishes into the website's checked-out branch
 

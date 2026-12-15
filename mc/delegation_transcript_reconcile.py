@@ -22,7 +22,7 @@ from mc import delegation_receipt_header as receipt_header
 from mc.agent_runtime import ClaudeRuntime
 from mc.core import _log
 from mc.delegation_delivery import DeliveryStore
-from mc.delegation_settlement import REVIEW_NEEDED, settle, uncertain_deadline
+from mc.delegation_settlement import REVIEW_NEEDED, settle, uncertain_deadline, waiting_for_human
 
 INTERVAL_SECONDS = 300.0
 GroupKey = tuple[str, str]
@@ -189,8 +189,7 @@ class TranscriptReconciler:
                 artifact = None
             return tuple(row[k] for k in ('state', 'fence_token', 'attempts', 'handoff_boundary',
                                          'turn_completion', 'check_requested')) + (
-                                             parent.get('status'), bool(parent.get('waiting_for_question')),
-                                             bool(parent.get('pending_questions')),
+                                             parent.get('status'), waiting_for_human(parent),
                                              bool(parent.get('_stdin_write_uncertain')), artifact)
         live = {r['event_id'] for r in rows}
         self._seen = {key: value for key, value in self._seen.items() if key in live}

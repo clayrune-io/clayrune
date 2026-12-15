@@ -8,7 +8,7 @@ parked `blocked` because the parent was in `error` status stayed parked even
 after a person started a turn on that parent and it came back to idle.
 
 `ParentWaker.tick()` runs once per delivery-loop iteration for parents that are
-live and idle (or completed, which delivery also accepts):
+live, idle or completed, and ready for another turn:
 
 - `pending` row with a backoff still running: pull `next_attempt` to now, so
   the next drain hands it over. The defer-while-running rule in
@@ -26,6 +26,7 @@ from typing import Any, Mapping
 
 from mc.core import _log
 from mc.delegation_delivery import uncertain_cause
+from mc.delegation_settlement import waiting_for_human
 
 # The blocked reason this module recognises. `_process_inbox` builds its
 # message through `parent_status_block_message`, so the two cannot drift.
@@ -44,6 +45,7 @@ def is_parent_status_block(last_error: Any) -> bool:
 
 ABSENT_PARENT_BLOCK = parent_status_block_message('absent')
 UNSETTLED_STDIN_BLOCK = parent_status_block_message('waiting for stdin acknowledgment')
+HUMAN_INPUT_BLOCK = parent_status_block_message('waiting for human input')
 
 
 def has_unsettled_stdin(parent: Mapping[str, Any]) -> bool:
@@ -89,7 +91,7 @@ class ParentWaker:
             stamp = float(s.get('last_status_change_time') or 0.0)
             prev = self._stamp.get(event_id)
             self._stamp[event_id] = stamp
-            if s.get('status') not in DELIVERABLE_STATUSES:
+            if s.get('status') not in DELIVERABLE_STATUSES or waiting_for_human(s):
                 continue
             if r['state'] == 'pending':
                 if prev is not None and stamp > prev and r['attempts'] > 0 and r['next_attempt'] > now:
@@ -114,7 +116,7 @@ class ParentWaker:
     def _can_rearm(row) -> bool:
         error = row['last_error']
         if row['handoff_boundary'] or (row['live_parent_only'] and error not in
-                                      (ABSENT_PARENT_BLOCK, UNSETTLED_STDIN_BLOCK)):
+                                      (ABSENT_PARENT_BLOCK, UNSETTLED_STDIN_BLOCK, HUMAN_INPUT_BLOCK)):
             return False
         if row['state'] == 'blocked':
             return is_parent_status_block(error)

@@ -283,7 +283,9 @@ Click any tile to open it. Tab strip across the middle:
 | **Plans** | Plan files written by `ExitPlanMode` |
 | **Activity** | This project's chronological event log |
 
-Open a saved parent chat to see its unresolved reports above the transcript. If Clayrune cannot confirm receipt within five minutes, the banner asks you to review the report. **Check receipt** checks the chat log again when evidence is available. **Mark handled** clears the notice without sending the report. Reports that failed before handoff can retry when the parent chat is available again.
+Open a saved parent chat to see its unresolved reports above the transcript. If Clayrune cannot confirm receipt within five minutes, the banner asks you to review the report. **Check receipt** checks the chat log again and returns an inconclusive report to review within five minutes. **Mark handled** clears the notice without sending the report.
+
+Reports that failed before handoff can retry once the parent chat is available and any pending question or plan approval is resolved. A report stays visible if model quota blocks the retry. If **Retry** says the report changed, review the latest notice before trying again.
 
 The **3-dot menu** (top-right of the modal) holds:
 
