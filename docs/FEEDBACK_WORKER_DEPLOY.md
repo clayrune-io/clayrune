@@ -41,7 +41,7 @@ node --test workers/feedback/test/worker.test.mjs
 Copy-Item workers/feedback/wrangler.toml.example workers/feedback/wrangler.toml
 npx wrangler@4 login
 npx wrangler@4 whoami
-npx wrangler@4 deploy --dry-run --config workers/feedback/wrangler.toml --outdir _scratch/mc999-worker-dry-run
+npx wrangler@4 deploy --dry-run --config workers/feedback/wrangler.toml --outdir (Join-Path (Get-Location).Path '_scratch/mc999-worker-dry-run')
 npx wrangler@4 deploy --config workers/feedback/wrangler.toml
 ```
 
