@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Send feedback from the dashboard
+
+- **Send feedback** can send from Clayrune through the feedback Worker. The form accepts an optional reply email and sends the message as written. If Clayrune cannot confirm delivery, it offers an email draft and **Copy message**.
+
 ## [2026-12-15] - Delegated reports surface in saved chats
 
 - Clayrune checks uncertain callback receipts for up to five minutes, then flags unresolved reports for review in the parent chat, even after the chat has left live status.

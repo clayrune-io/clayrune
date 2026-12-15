@@ -1,11 +1,4 @@
-"""Request-level tests for the feedback context endpoint (mc/blueprints/feedback_routes.py).
-
-Backlog f638e8d9 (MC-904), REWORK 2026-09-29: the POST /api/feedback send
-path (SMTP/vault, rate limit, honeypot) was removed — feedback now goes out
-via a client-built mailto: link with no server call. Only the read-only
-/api/feedback/context endpoint (version/OS for the modal's prefilled line)
-remains, and is all this file covers now.
-"""
+"""Request-level tests for the feedback context endpoint."""
 import sys
 from pathlib import Path
 
@@ -15,6 +8,9 @@ PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from mc import state
+from mc.blueprints.feedback_routes import DEFAULT_WORKER_URL
+
 
 @pytest.fixture()
 def client():
@@ -23,14 +19,22 @@ def client():
     return server.app.test_client()
 
 
-class TestContextEndpoint:
-    def test_context_returns_version_and_os(self, client):
-        r = client.get('/api/feedback/context')
-        assert r.status_code == 200
-        j = r.get_json()
-        assert 'version' in j and j['version']
-        assert 'os' in j and j['os']
+def test_context_returns_prefill_and_default_worker(client, monkeypatch):
+    monkeypatch.delitem(state.CONFIG, 'feedback_worker_url', raising=False)
+    r = client.get('/api/feedback/context')
+    assert r.status_code == 200
+    context = r.get_json()
+    assert context['version']
+    assert context['os']
+    assert context['worker_url'] == DEFAULT_WORKER_URL
 
-    def test_post_feedback_route_no_longer_exists(self, client):
-        r = client.post('/api/feedback', json={'message': 'hi'})
-        assert r.status_code == 404
+
+@pytest.mark.parametrize('url', ['https://feedback.example.com/submit', ''])
+def test_context_returns_configured_worker_or_mailto_only(client, monkeypatch, url):
+    monkeypatch.setitem(state.CONFIG, 'feedback_worker_url', url)
+    assert client.get('/api/feedback/context').get_json()['worker_url'] == url
+
+
+def test_no_local_feedback_send_route(client):
+    r = client.post('/api/feedback', json={'message': 'hi'})
+    assert r.status_code == 404

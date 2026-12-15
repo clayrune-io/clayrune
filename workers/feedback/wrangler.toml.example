@@ -1,0 +1,25 @@
+name = "clayrune-feedback"
+main = "worker.mjs"
+compatibility_date = "2026-12-15"
+workers_dev = false
+preview_urls = false
+
+[[routes]]
+pattern = "feedback.clayrune.io"
+custom_domain = true
+
+[[send_email]]
+name = "FEEDBACK_EMAIL"
+destination_address = "hello@clayrune.io"
+allowed_sender_addresses = ["feedback@clayrune.io"]
+
+[[ratelimits]]
+name = "FEEDBACK_RATE_LIMIT"
+namespace_id = "99901"
+
+[ratelimits.simple]
+limit = 5
+period = 60
+
+[observability]
+enabled = false
