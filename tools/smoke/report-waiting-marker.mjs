@@ -34,6 +34,7 @@ const check = (cond, m) => (cond ? ok(m) : fail(m));
 
 const PID = '__reportsmoke__';
 const SID = 'reportsmoke001';
+const SAVED = 'reportsmoke-saved';
 const LINES = ['> Ron: dispatch the builder', 'dispatched; waiting for its report'];
 let status = { sessions: [] };
 const row = (reports) => ({
@@ -49,6 +50,8 @@ const delivering = { ...waiting, stage: 'delivering', label: 'Delivering report 
 const held = { ...waiting, stage: 'check_failed', retry_action: 'check',
   label: 'Could not check report from Sol_Tobin: chat log unreadable',
   detail: 'Retry checks the chat log again without resending the report.' };
+const unconfirmed = { ...waiting, stage: 'review', retry_action: '',
+  label: 'Review report from Sol_Tobin', detail: 'Delivery could not be confirmed.' };
 const floorBody = (label) => ({
   poll_seconds: 600, activity_states: true, counts: { figures: 1, rooms: 1, quiet: 0 },
   rooms: [{ id: PID, name: 'Report smoke', emoji: '', color: '', figures: [{
@@ -75,11 +78,15 @@ try {
       if (req.method() === 'POST' && /\/agent\/delegation\/(retry|mark-handled|check)$/.test(url.pathname)) {
         const body = req.postDataJSON();
         actions.push({ action: url.pathname.split('/').pop(), ...body });
-        status = { sessions: [row(status.sessions[0].reports_waiting.filter(r => r.event_id !== body.event_id))] };
+        if (status.reports_waiting_by_parent) status = { sessions: [], reports_waiting_by_parent: {} };
+        else status = { sessions: [row(status.sessions[0].reports_waiting.filter(r => r.event_id !== body.event_id))] };
         return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
       }
       if (url.pathname === `/api/project/${PID}/agent/status`)
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(status) });
+      if (url.pathname === `/api/project/${PID}/session/${SAVED}/reconstruct`)
+        return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+          session_id: SAVED, claude_session_id: 'saved-native', task: 'saved parent', log_lines: LINES }) });
       if (url.pathname === '/api/floor')
         return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(floor) });
       if (url.pathname === '/api/projects') {
@@ -210,6 +217,20 @@ try {
     check(await summary.getAttribute('aria-expanded') === 'false', 'collapsed notice survives modal close/reopen');
     s = await poll([]);
     check(!s.present, 'marker is removed once the report has been handed over');
+
+    // A project poll may precede opening a saved chat that has no live status row.
+    status = { sessions: [], reports_waiting_by_parent: { [SAVED]: [unconfirmed] } };
+    await page.evaluate(pid => window.fetchAgentStatus(pid), PID);
+    await page.evaluate(({pid, sid}) => window.openConversation(pid, 'saved-native', sid, false), {pid: PID, sid: SAVED});
+    const savedNotice = page.locator(`#report-waiting-${SAVED}`);
+    await savedNotice.waitFor({ state: 'visible' });
+    check((await savedNotice.textContent()).includes('Review report from Sol_Tobin'),
+      'saved chat shows review notice with no live session');
+    check(await savedNotice.locator('[data-action="retry"]').count() === 0,
+      'a saved report without receipt evidence has no resend action');
+    await savedNotice.locator('[data-action="mark-handled"]').click();
+    await savedNotice.waitFor({ state: 'detached' });
+    check(actions.at(-1)?.action === 'mark-handled', 'the saved chat notice clears after Mark handled');
 
     // 4. The Floor card carries the same line.
     await page.evaluate(() => { try { window.openFloor(); } catch (e) { /* surfaced by the wait below */ } });

@@ -20,7 +20,8 @@ from mc import delegation_receipt_header as receipt_header
 from mc import empty_turn
 from mc.callback_shape import task_line
 from mc.core import _log
-from mc.delegation_settlement import SettlementStore, authorize_absence
+from mc.delegation_settlement import (REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS,
+                                      SettlementStore, authorize_absence)
 
 
 RESTART_UNCERTAIN_ERROR = 'provider submission status unknown after restart'
@@ -179,6 +180,7 @@ class DeliveryStore(SettlementStore):
                 ('inbox', 'auto_resends', "INTEGER NOT NULL DEFAULT 0"),
                 ('inbox', 'check_status', "TEXT NOT NULL DEFAULT ''"),
                 ('inbox', 'check_requested', "INTEGER NOT NULL DEFAULT 0"),
+                ('inbox', 'live_parent_only', "INTEGER NOT NULL DEFAULT 0"),
             ):
                 columns = {r[1] for r in db.execute(f'PRAGMA table_info({table})')}
                 if column not in columns:
@@ -449,6 +451,8 @@ class DeliveryStore(SettlementStore):
             attempts = int(row['attempts']) + 1
             if ok:
                 state, next_at, detail = 'delivered' if table == 'outbox' else 'processed', now, ''
+            elif forced_state == 'uncertain':
+                state, next_at, detail = forced_state, now + UNCERTAIN_CHECK_SECONDS, error[:1000]
             elif forced_state:
                 state = forced_state
                 next_at = now + (min(300.0, BASE_BACKOFF_SECONDS * (2 ** (attempts - 1)))
@@ -511,14 +515,15 @@ class DeliveryStore(SettlementStore):
                     db.execute('ROLLBACK')
                     return False
                 db.execute("UPDATE inbox SET state='pending',recovery_required=0,next_attempt=?,lease_until=0,"
-                           "last_error='',handoff_boundary='',turn_completion='',check_status='confirming' "
+                           "last_error='',handoff_boundary='',turn_completion='',check_status='confirming',live_parent_only=1 "
                            "WHERE event_id=? AND project_id=?", (self.clock(), event_id, project_id))
                 db.execute('COMMIT')
                 return True
             if row['state'] in ('uncertain', 'recovery_required') and not reviewed:
                 db.execute('ROLLBACK')
                 raise ValueError('reviewed resolution required before retrying uncertain delivery')
-            clear_check = ",handoff_boundary='',turn_completion='',check_status='confirming'" if table == 'inbox' else ''
+            clear_check = (",handoff_boundary='',turn_completion='',check_status='confirming',live_parent_only=0"
+                           if table == 'inbox' else '')
             changed = db.execute(f"UPDATE {table} SET state='pending',recovery_required=0,next_attempt=?,lease_until=0,last_error=''{clear_check} WHERE event_id=? AND project_id=? AND state IN ('blocked','uncertain','recovery_required')",
                        (self.clock(), event_id, project_id))
             db.execute('COMMIT')
@@ -628,9 +633,9 @@ class DeliveryStore(SettlementStore):
             marked = [dict(r) for r in db.execute(
                 "SELECT event_id,project_id,parent_session_id,attempts FROM inbox "
                 "WHERE state='dispatch_intent' AND lease_until<?", (now,)).fetchall()]
-            cur = db.execute("UPDATE inbox SET state='uncertain',recovery_required=1,lease_until=0,last_error=? "
+            cur = db.execute("UPDATE inbox SET state='uncertain',recovery_required=1,lease_until=0,last_error=?,next_attempt=? "
                              "WHERE state='dispatch_intent' AND lease_until<?",
-                             (RESTART_UNCERTAIN_ERROR, now))
+                             (RESTART_UNCERTAIN_ERROR, now + UNCERTAIN_CHECK_SECONDS, now))
             db.execute('COMMIT')
         # Nothing re-delivers these on its own, so each one says so, once.
         for r in marked:
@@ -706,14 +711,16 @@ class DeliveryStore(SettlementStore):
                 params).fetchone()[0]
             rows = db.execute(
                 f"SELECT 'outbox' AS table_name,event_id,parent_session_id,state,attempts,"
-                f"next_attempt,last_error,recovery_required,created_at FROM outbox "
+                f"next_attempt,last_error,recovery_required,created_at,'' AS check_status FROM outbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) UNION ALL "
                 f"SELECT 'inbox' AS table_name,event_id,parent_session_id,state,attempts,"
-                f"next_attempt,last_error,recovery_required,created_at FROM inbox "
+                f"next_attempt,last_error,recovery_required,created_at,check_status FROM inbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) "
                 "ORDER BY created_at DESC, table_name ASC, event_id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset]).fetchall()
-        def safe_reason(state: str, raw: str) -> tuple[str, str]:
+        def safe_reason(state: str, raw: str, check_status: str) -> tuple[str, str]:
+            if check_status == REVIEW_NEEDED:
+                return 'submission_outcome_unknown', 'Receipt could not be confirmed; review required.'
             if state == 'uncertain':
                 return 'submission_outcome_unknown', 'Submission outcome is unknown; review required.'
             if state == 'blocked':
@@ -723,21 +730,21 @@ class DeliveryStore(SettlementStore):
             if raw:
                 return 'delivery_failed', 'Delivery attempt failed; explicit recovery may be required.'
             return 'awaiting_delivery', 'Awaiting delivery.'
-        def acting_on(table: str, event_id: str, state: str, raw: str) -> dict[str, Any]:
-            # An uncertain row is never retried by the drain loop, so the list
-            # has to carry what a person needs to settle it: why, and how.
-            if state != 'uncertain':
+        def acting_on(table: str, event_id: str, state: str, raw: str, check_status: str) -> dict[str, Any]:
+            if state != 'uncertain' and check_status != REVIEW_NEEDED:
                 return {'cause_code': '', 'action': ''}
             code, never_handed = uncertain_cause(raw)
             check = ('Nothing was handed to the parent, so a retry cannot duplicate it.'
                      if never_handed else
                      'Open the parent session and check whether the completion arrived; '
                      'a retry can duplicate it.')
+            policy = ('A proven pre-handoff failure may retry when the parent is available.' if never_handed
+                      else 'It is never retried automatically.')
             return {'cause_code': code,
                     'action': f"{check} To retry: POST /api/project/{project_id}/agent/"
                               f"delegation/retry with {{\"event_id\": \"{event_id}\", "
                               f"\"table\": \"{table}\", \"reviewed_resolution\": true}}. "
-                              "It is never retried automatically."}
+                              f"{policy}"}
         return {
             'items': [{
                 'table': row['table_name'],
@@ -748,12 +755,12 @@ class DeliveryStore(SettlementStore):
                 'state': row['state'],
                 'attempts': int(row['attempts']),
                 'next_attempt': row['next_attempt'],
-                'reason_code': safe_reason(row['state'], row['last_error'])[0],
-                'reason': safe_reason(row['state'], row['last_error'])[1],
+                'reason_code': safe_reason(row['state'], row['last_error'], row['check_status'])[0],
+                'reason': safe_reason(row['state'], row['last_error'], row['check_status'])[1],
                 'recovery_required': bool(row['recovery_required']),
                 'created_at': row['created_at'],
                 **acting_on(row['table_name'], row['event_id'], row['state'],
-                            row['last_error']),
+                            row['last_error'], row['check_status']),
             } for row in rows],
             'total': int(total), 'limit': limit, 'offset': offset,
         }

@@ -179,7 +179,6 @@ import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child rep
 import mc.delegation_running as _delegation_running  # running children shown on the parent
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
 import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
-import mc.delegation_wake_absent as _delegation_wake_absent  # status-blocked reports of a parent gone from memory
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
@@ -200,7 +199,7 @@ import mc.project_sync as _project_sync  # MC-998 phase 3: LOC attribution git n
 from mc.delegation_delivery import (DeliveryStore, callback_payload,
                                     DeliveryBlocked, DeliveryDeferred,
                                     DeliveryNotHandedOff, DeliveryUncertain,
-                                    drain_once, event_id_for_turn)
+                                    drain_once, event_id_for_turn, uncertain_cause)
 import mc.question_callback as _question_callback  # a paused child's question -> its spawner
 from mc.delegation_completion_pin import delegation_row_fields  # MC-1196
 
@@ -9959,6 +9958,8 @@ def _process_inbox_locked(row):
         from_child = (payload.get('child_session_id')
                       or row['event_id'].rsplit(':turn:', 1)[0])
         if parent is None:
+            if row.get('live_parent_only') or uncertain_cause(row.get('last_error', ''))[1]:
+                raise DeliveryBlocked(_delegation_wake.ABSENT_PARENT_BLOCK)
             handoff_at = store.clock()
             return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
                 row['project_id'], row['parent_session_id'], payload['message'],
@@ -9970,6 +9971,8 @@ def _process_inbox_locked(row):
             raise DeliveryDeferred('parent is busy; completion remains pending')
         if parent.get('status') not in ('idle', 'completed'):
             raise DeliveryBlocked(_delegation_wake.parent_status_block_message(parent.get('status', 'unknown')))
+        if _delegation_wake.has_unsettled_stdin(parent):
+            raise DeliveryBlocked(_delegation_wake.UNSETTLED_STDIN_BLOCK)
         # Preserve the parent's existing provider/model/effort by addressing its
         # live session. Never call the fresh-dispatch branch and never substitute a
         # provider when the parent is unavailable.
@@ -10081,11 +10084,9 @@ def start_delegation_delivery(interval_s: float = 5.0):
                     _log(f'[delegation-delivery] log recovery failed for {log_file.name}: {exc}')
             stop_event = threading.Event()
             waker = _delegation_wake.ParentWaker()
-            absent_waker = _delegation_wake_absent.AbsentParentWaker()
             reconciler = TranscriptReconciler(parent_guard=lambda pid: get_manager(pid).lock)
 
-            def _loop(local_store=store, local_stop=stop_event, local_waker=waker,
-                      local_absent_waker=absent_waker):
+            def _loop(local_store=store, local_stop=stop_event, local_waker=waker):
                 while True:
                     # The iteration gate closes the stop-before-new-drain race:
                     # stop() sets the Event without taking this gate; a loop
@@ -10100,7 +10101,6 @@ def start_delegation_delivery(interval_s: float = 5.0):
                             drain_once(local_store, send_outbox=_deliver_outbox,
                                        process_inbox=_process_inbox)
                             local_waker.tick(local_store, agent_sessions)
-                            local_absent_waker.tick(local_store, agent_sessions)
                         except Exception as exc:
                             _log(f'[delegation-delivery] drain failed: {exc}')
                     if local_stop.wait(max(0.0, float(interval_s))):
@@ -17018,6 +17018,7 @@ def agent_status(project_id):
     # P2-1: surface memory-condensation state (default {'state':'idle'} so
     # the field is always present for the frontend).
     return jsonify({'sessions': sessions,
+                    'reports_waiting_by_parent': _reports_waiting,
                     'agent_mail_holds': _mail_hold_notice.by_session(project_id),
                     'condense': _get_condense_status(project_id)})
 
@@ -17596,6 +17597,7 @@ def reconstruct_from_transcript(project_id, claude_session_id):
     return jsonify({
         'session_id': '',
         'claude_session_id': claude_session_id,
+        'report_parent_session_id': latest.get('session_id', '') if latest else '',
         'spawned_by_session_id': _row_spawned_by(latest, {}, by_sid),
         'task': '',
         'started_at': '',

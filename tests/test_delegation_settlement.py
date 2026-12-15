@@ -101,6 +101,17 @@ def test_positive_receipt_does_not_need_idle_or_a_completed_turn(setup):
     assert row(setup)['state'] == 'confirmed_in_transcript'
 
 
+def test_deadline_checks_for_a_receipt_before_requiring_review(setup):
+    store, _, path, now = setup
+    rec = TranscriptReconciler(projects_home=path.parent / 'empty')
+    assert tick(setup, rec) == 0
+    append(setup, delivered=True)
+    now[0] = row(setup)['next_attempt']
+    assert tick(setup, rec) == 1
+    assert row(setup)['state'] == 'confirmed_in_transcript'
+    assert store.claim_inbox() is None
+
+
 @pytest.mark.parametrize('stamp', ['', '1970-01-01T00:16:40Z', '1970-01-01T00:16:39Z'])
 def test_unusable_matching_receipt_timestamp_cannot_become_absence(setup, stamp):
     store, parent, path, _ = setup

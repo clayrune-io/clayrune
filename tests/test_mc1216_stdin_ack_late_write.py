@@ -15,7 +15,8 @@ import pytest
 from flask import Flask
 
 from mc import stdin_ack_owner
-from mc.delegation_delivery import DeliveryDeferred, DeliveryStore
+from mc.delegation_delivery import DeliveryBlocked, DeliveryStore
+from mc.delegation_wake import ParentWaker, UNSETTLED_STDIN_BLOCK
 
 
 class SlowStdin:
@@ -186,7 +187,7 @@ def test_the_report_after_a_late_write_is_delivered_not_parked(monkeypatch, tmp_
         'report child:turn:1', 'report child:turn:2']
 
 
-def test_an_unresolved_write_defers_the_next_report_without_marking_running(monkeypatch, tmp_path):
+def test_an_unresolved_write_parks_the_next_report_until_the_pipe_is_available(monkeypatch, tmp_path):
     stdin = SlowStdin()
     stdin.release.set()
     ar, parent, app = _idle_parent_harness(monkeypatch, tmp_path, stdin)
@@ -199,10 +200,18 @@ def test_an_unresolved_write_defers_the_next_report_without_marking_running(monk
     store.enqueue('child:turn:9', 'p', 'parent', p)
     store.accept('child:turn:9', 'p', 'parent', p)
     row = store.claim_inbox()
-    with pytest.raises(DeliveryDeferred):
+    with pytest.raises(DeliveryBlocked, match=UNSETTLED_STDIN_BLOCK):
         ar._process_inbox(row)
     assert parent['status'] == 'completed'
     assert stdin.writes == []
+    store.finish_inbox(row['event_id'], row['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
+    waker = ParentWaker()
+    assert waker.tick(store, ar.agent_sessions) == 0
+    del parent['_stdin_write_uncertain']
+    assert waker.tick(store, ar.agent_sessions) == 1
+    evidence = ar._process_inbox(store.claim_inbox())
+    assert evidence['stdin_write_ack'] == 'written'
+    assert len(stdin.writes) == 1
 
 
 def test_a_timeout_does_not_take_ownership_of_a_flag_another_path_set():

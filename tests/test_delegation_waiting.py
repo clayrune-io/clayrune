@@ -72,17 +72,17 @@ def test_report_leaves_the_list_once_handed_to_the_parent(store):
     assert dw.waiting_by_parent('p') == {}
 
 
-@pytest.mark.parametrize('exc,stage,wording', [
-    (DeliveryBlocked('parent status error cannot accept'), 'delivering', 'confirming receipt'),
-    (DeliveryUncertain('outcome unknown'), 'delivering', 'confirming receipt'),
+@pytest.mark.parametrize('exc,stage,wording,detail', [
+    (DeliveryBlocked('parent status error cannot accept'), 'failed', 'was not delivered', 'Nothing was handed'),
+    (DeliveryUncertain('outcome unknown'), 'delivering', 'confirming receipt', 'Checking the chat log'),
 ])
-def test_parked_reports_stay_listed_with_their_own_wording(store, exc, stage, wording):
+def test_parked_reports_stay_listed_with_their_own_wording(store, exc, stage, wording, detail):
     _queue(store)
     _drain_raising(store, exc)
     r = dw.waiting_by_parent('p')['parentA'][0]
     assert r['stage'] == stage
     assert wording in r['label']
-    assert 'Checking the chat log' in r['detail']
+    assert detail in r['detail']
     assert 'may not have arrived' not in r['label']
 
 
@@ -216,7 +216,7 @@ def _park_unchecked(store, state, last_error, event='child1:turn:1'):
 
 
 @pytest.mark.parametrize('state,last_error', [
-    ('blocked', 'parent status stopped cannot accept a delegated completion'),
+    ('blocked', 'parent outcome is unverifiable'),
     ('uncertain', 'parent stdin write acknowledgment is unknown'),
     ('uncertain', ''),
 ])

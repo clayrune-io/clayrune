@@ -3,15 +3,14 @@
 // A finished child's report is queued until its parent's turn ends. While it
 // waits the parent's chat showed nothing, so a person looking at the child's
 // "done" chat and the parent's quiet one could not tell whether the report was
-// lost. The server sends the queue for THIS session as `reports_waiting` on
-// /agent/status (mc/delegation_waiting.py); this paints one notice above the
-// transcript, same slot as the fork notice, and removes it once the list is
-// empty, i.e. once the report has been handed to the parent.
+// lost. The project-level status response also includes saved parent chats
+// that are absent from the live session list. Render either in the same slot.
 
 const _reportWaitingExpanded = new Set();
+const _reportsWaitingByProject = new Map();
 function _reportWaitingKey(reports) { return JSON.stringify(reports); }
 function _reportWaitingSummary(reports) {
-  return [['failed', 'not delivered'], ['check_failed', 'could not check'],
+  return [['failed', 'not delivered'], ['review', 'to review'], ['check_failed', 'could not check'],
     ['delivering', 'delivering'], ['waiting', 'queued']]
     .map(([stage, word]) => [reports.filter(r => r.stage === stage).length, word])
     .filter(([count]) => count).map(([count, word]) => `${count} ${word}`).join(', ');
@@ -21,8 +20,9 @@ function _reportWaitingHTML(sessionId, reports) {
   const rows = reports.map(r =>
     `<div class="report-waiting-row" data-stage="${esc(r.stage)}" data-child="${esc(r.child_session_id || '')}">` +
     `<strong>${esc(r.label)}</strong> <span class="report-waiting-detail">${esc(r.detail)}</span>` +
-    (r.stage === 'failed' || r.stage === 'check_failed' ?
-      `<div class="report-waiting-actions"><button type="button" data-action="retry" data-event="${esc(r.event_id)}">Retry</button>` +
+    (['failed', 'check_failed', 'review'].includes(r.stage) ?
+      `<div class="report-waiting-actions">` +
+      (r.retry_action !== '' ? `<button type="button" data-action="retry" data-event="${esc(r.event_id)}">${r.stage === 'review' ? 'Check receipt' : 'Retry'}</button>` : '') +
       `<button type="button" data-action="mark-handled" data-event="${esc(r.event_id)}">Mark handled</button></div>` : '') +
     `</div>`).join('');
   const multiple = reports.length > 1;
@@ -99,11 +99,22 @@ function paintReportsWaiting(sessionId, reports) {
 // ES-module cross-boundary rule: conversation.js reaches this via window.
 window.paintReportsWaiting = paintReportsWaiting;
 
+function _paintReportsWaitingOutput(out, projectId) {
+  const sid = out.id.slice('agent-output-'.length);
+  const session = agentStatusCache[sid] || {};
+  if (projectId && session.projectId !== projectId) return;
+  const projectReports = _reportsWaitingByProject.get(session.projectId);
+  const parent = session.reportParentSessionId || sid;
+  paintReportsWaiting(sid, projectReports && Object.hasOwn(projectReports, parent) ? projectReports[parent] : []);
+}
+
+window.updateReportsWaiting = function(projectId, reports) {
+  _reportsWaitingByProject.set(projectId, reports);
+  document.querySelectorAll('[id^="agent-output-"]').forEach(out => _paintReportsWaitingOutput(out, projectId));
+};
+
 // Modal rebuilds preserve the transcript node, but replace its surrounding
 // notices. Restore both chat panes from the last authoritative status poll.
 window.restoreReportsWaiting = function(root) {
-  root.querySelectorAll('[id^="agent-output-"]').forEach(out => {
-    const sid = out.id.slice('agent-output-'.length);
-    paintReportsWaiting(sid, (agentStatusCache[sid] || {}).reportsWaiting);
-  });
+  root.querySelectorAll('[id^="agent-output-"]').forEach(out => _paintReportsWaitingOutput(out));
 };

@@ -279,9 +279,11 @@ Click any tile to open it. Tab strip across the middle:
 |---|---|
 | **Agent** | Dispatch input + active agent session(s) — tab strip on desktop, drill-down list on mobile when there's >1 conversation |
 | **Backlog** | This project's task list (per-item priority, status, GitHub sync) |
-| **Agent Log** | Completed sessions (click any to view transcript or continue), plus the read-only **Delivery recovery** status list. Submitted means the parent handoff was accepted—not that the result was verified; uncertain items are not retried automatically. The list also shows a project-scoped logical delivery-payload usage advisory; it never blocks dispatch or completion. |
+| **Agent Log** | Completed sessions (click any to view the transcript or continue), plus the read-only **Delivery recovery** status list. Submitted means the parent accepted the handoff. The list also shows the total bytes of the project's stored callback payloads. |
 | **Plans** | Plan files written by `ExitPlanMode` |
 | **Activity** | This project's chronological event log |
+
+Open a saved parent chat to see its unresolved reports above the transcript. If Clayrune cannot confirm receipt within five minutes, the banner asks you to review the report. **Check receipt** checks the chat log again when evidence is available. **Mark handled** clears the notice without sending the report. Reports that failed before handoff can retry when the parent chat is available again.
 
 The **3-dot menu** (top-right of the modal) holds:
 

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Delegated reports surface in saved chats
+
+- Clayrune checks uncertain callback receipts for up to five minutes, then flags unresolved reports for review in the parent chat, even after the chat has left live status.
+- When the parent becomes available, Clayrune retries callbacks known to have failed before handoff. Later reports can proceed while earlier callbacks await review.
+
 ## [2026-12-14] - Desk publishes into the website's checked-out branch
 
 - Desk fast-forwards the site's checked-out branch and builds from a detached worktree. Unrelated local edits stay in the site folder. When Git reports overlapping edits, the post shows the affected files and offers **Continue publishing**.
