@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clayrune | Waiting for a Yes</title>
+<style>
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #121821; }
+body { font-family: Inter, "Helvetica Neue", Arial, sans-serif; }
+#stage {
+  width: 1080px; height: 1920px; position: absolute; top: 50%; left: 50%;
+  overflow: hidden; transform-origin: center; color: #2a211a;
+  background: radial-gradient(ellipse at 47% 41%, #fffaf2 0%, #f5efe3 51%, #e8dbc3 100%);
+}
+.shot { position: absolute; inset: 0; text-align: center; }
+.shot[hidden] { display: none; }
+.shot.cold {
+  background: radial-gradient(ellipse at 47% 41%, #253145 0%, #182230 48%, #111722 100%);
+  color: #f5f0e8;
+}
+.safe { position: absolute; inset: 288px 168px auto 108px; }
+h1 { margin: 0; font-size: 78px; line-height: .99; letter-spacing: -.06em; text-wrap: balance; }
+.cold h1 em { color: #ffbe7c; }
+em { color: #9d4421; font-style: normal; }
+.art { position: absolute; inset: 498px 168px auto 108px; height: 548px; display: grid; place-items: center; }
+.caption {
+  position: absolute; inset: 1084px 168px auto 108px; margin: 0 auto; max-width: 715px;
+  font-size: 48px; line-height: 1.14; font-weight: 650; letter-spacing: -.025em; text-wrap: balance;
+}
+.stack { display: grid; justify-items: center; gap: 24px; width: 100%; }
+.card {
+  width: min(650px, 100%); padding: 30px 36px; border: 2px solid #d6c39b; border-radius: 30px;
+  background: #fffaf1; box-shadow: 0 18px 28px #77542123; text-align: left; font-size: 43px;
+  font-weight: 750; letter-spacing: -.025em;
+}
+.cold .card { background: #222d3d; border-color: #58687e; box-shadow: 0 18px 30px #0c111977; }
+.detail { font-size: 31px; line-height: 1.18; color: #654c39; margin-top: 8px; }
+.cold .detail { color: #c2ccd9; }
+.answer {
+  justify-self: end; border-radius: 19px; padding: 14px 24px; font-size: 44px;
+  font-weight: 800; color: white; background: #28764d;
+}
+.phone {
+  position: relative; display: grid; align-items: center; width: 440px; height: 522px;
+  border: 7px solid #30251e; padding: 44px 25px;
+  border-radius: 48px; background: #f9f1e3; box-shadow: 0 28px 40px #77542135;
+}
+.phone::before { content: ''; position: absolute; top: 16px; left: 40%; width: 20%; height: 8px; background: #30251e; border-radius: 12px; }
+.phone::after { content: ''; position: absolute; bottom: 16px; left: 34%; width: 32%; height: 5px; background: #30251e66; border-radius: 12px; }
+.phone .card { padding: 24px; font-size: 35px; }
+.phone .stack { gap: 14px; }
+.phone .detail { font-size: 27px; }
+.clock { font: 750 132px/.95 Consolas, monospace; letter-spacing: -.09em; }
+.end-card { position: absolute; inset: 651px 168px auto 108px; }
+.end-card h1 { font-size: 151px; line-height: .98; }
+.end-card p { margin: 32px 0 0; font-size: 47px; font-weight: 700; line-height: 1.12; }
+.end-card .cta { margin-top: 46px; color: #9d4421; font-size: 55px; }
+#prompt { position: absolute; inset: 0; display: grid; place-items: center; width: 100%; border: 0; background: #121821d9; color: white; font: 700 48px Inter, Arial, sans-serif; cursor: pointer; }
+#prompt[hidden] { display: none; }
+</style>
+</head>
+<body>
+<main id="stage">
+  <section class="shot" data-at="0" hidden>
+    <div class="safe"><h1>Tell your agent <em>yes</em> from your phone</h1></div>
+    <div class="art" aria-hidden="true"><div class="phone"><div class="stack"><div class="card">Shall I continue?<div class="detail">Agent question</div></div><span class="answer" data-rise="-.16">Yes.</span></div></div></div>
+    <p class="caption">Clayrune brings the question to you.</p>
+  </section>
+  <section class="shot cold" data-at="3.15" hidden>
+    <div class="safe"><h1>One question can <em>hold up the work</em></h1></div>
+    <div class="art" aria-hidden="true"><div class="stack"><div class="clock">10:46</div><div class="card">Shall I continue?<div class="detail">Agent question</div></div></div></div>
+    <p class="caption">This one was waiting since 09:14.</p>
+  </section>
+  <section class="shot" data-at="6.5" hidden>
+    <div class="safe"><h1>Reply and <em>keep moving</em></h1></div>
+    <div class="art" aria-hidden="true"><div class="phone"><div class="stack"><div class="card">Shall I continue?<div class="detail">Agent question</div></div><span class="answer" data-rise="-.16">Yes.</span></div></div></div>
+    <p class="caption">Answer when your agent needs you.</p>
+  </section>
+  <section class="shot" data-at="9.5" aria-label="Clayrune end card" hidden>
+    <div class="end-card">
+      <h1>Clayrune</h1>
+      <p>Free and open source.<br>Runs on your machine.</p>
+      <p class="cta">link in bio</p>
+    </div>
+  </section>
+  <button id="prompt" type="button">Play film</button>
+</main>
+<script>
+(() => {
+  'use strict';
+  var DUR = 12.5;
+  const stage = document.querySelector('#stage');
+  const prompt = document.querySelector('#prompt');
+  const shots = [...document.querySelectorAll('.shot')];
+  const starts = shots.map(shot => Number(shot.dataset.at));
+  const query = new URLSearchParams(location.search);
+  const clamp = x => Math.min(1, Math.max(0, x));
+  const ease = x => 1 - (1 - clamp(x)) ** 3;
+  let time = clamp((Number(query.get('t')) || 0) / DUR) * DUR;
+
+  function fit() {
+    const scale = Math.min(innerWidth / 1080, innerHeight / 1920);
+    stage.style.transform = `translate(-50%, -50%) scale(${scale})`;
+  }
+
+  function render(t) {
+    time = t;
+    const index = starts.findLastIndex(start => t >= start);
+    shots.forEach((shot, i) => { shot.hidden = i !== index; });
+    const shot = shots[index];
+    const local = t - starts[index];
+    for (const element of shot.querySelectorAll('[data-rise]')) {
+      const progress = ease((local - Number(element.dataset.rise)) / .48);
+      element.style.opacity = String(progress);
+      element.style.transform = `translateY(${24 * (1 - progress)}px)`;
+    }
+  }
+
+  function sound(offset) {
+    if (query.has('mute')) return;
+    const audio = new AudioContext();
+    const base = audio.currentTime + .08 - offset;
+    function note(t, pitch, duration, peak, type = 'sine') {
+      if (t < offset) return;
+      const oscillator = audio.createOscillator();
+      const envelope = audio.createGain();
+      const start = base + t;
+      oscillator.type = type;
+      oscillator.frequency.value = pitch;
+      envelope.gain.setValueAtTime(.0001, start);
+      envelope.gain.exponentialRampToValueAtTime(peak, start + .045);
+      envelope.gain.exponentialRampToValueAtTime(.0001, start + duration);
+      oscillator.connect(envelope).connect(audio.destination);
+      oscillator.start(start);
+      oscillator.stop(start + duration);
+    }
+    const root = 146.83;
+    for (let beat = 0; beat < DUR - 2.4; beat += .545) {
+      note(beat, root / 2, .25, .10, 'triangle');
+      note(beat + .27, root * 4, .08, .018);
+    }
+    for (const [t, factor] of [[.34, 4], [3.0, 2], [6.35, 4]]) {
+      note(t, root * factor, .45, .095, 'triangle');
+      note(t + .065, root * factor * 1.5, .32, .046);
+    }
+    for (const [index, factor] of [1, 1.5, 2, 2.5].entries()) {
+      note(starts.at(-1) + .12 * index, root * factor, 1.55, .079);
+    }
+  }
+
+  function play() {
+    prompt.hidden = true;
+    const offset = time >= DUR ? 0 : time;
+    const start = performance.now();
+    sound(offset);
+    function frame(now) {
+      const next = Math.min(DUR, offset + (now - start) / 1000);
+      render(next);
+      if (next < DUR) requestAnimationFrame(frame);
+      else prompt.hidden = false;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  window.__render = render;
+  window.__t = () => time;
+  window.addEventListener('resize', fit);
+  fit();
+  render(time);
+  prompt.hidden = query.has('freeze');
+  prompt.addEventListener('click', play);
+  window.addEventListener('keydown', event => {
+    if (event.code === 'Space' && !prompt.hidden && event.target !== prompt) {
+      event.preventDefault();
+      play();
+    }
+  });
+})();
+</script>
+</body>
+</html>
