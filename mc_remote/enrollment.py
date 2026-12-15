@@ -361,10 +361,8 @@ def create_mobile_token_via_cp(*, cp_base_url: str, device_id: str, label: str,
                                timeout: float = 20.0) -> dict:
     """POST /v1/devices/{device_id}/mobile-tokens.
 
-    Mints a new CF Access service token for a phone and attaches it to the
-    host's Access app server-side. Returns
-    {token_id, client_id, client_secret, hostname, label} on success — the
-    client_secret is returned ONCE; surface it to the QR immediately.
+    Returns a mobile session's one-time pair_token, refresh_url, and device
+    metadata. Older control planes return client_id and client_secret.
 
     Auth: prefer device-token (`auth_device_id` + `enrollment_token`) over
     `email` (dev shim). `auth_device_id` defaults to `device_id` when blank
@@ -378,12 +376,14 @@ def create_mobile_token_via_cp(*, cp_base_url: str, device_id: str, label: str,
         r = requests.post(url, headers=_auth_headers(
             email=email, device_id=auth_device_id, enrollment_token=enrollment_token,
         ), json={"label": label}, timeout=timeout)
-    except requests.RequestException as e:
-        return {"error": "network_error", "message": str(e)}
+    except requests.RequestException:
+        return {"error": "network_error"}
     try:
         body = r.json()
-    except Exception:
-        body = {"error": "bad_response", "raw": r.text[:200]}
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        body = {"error": "bad_response"}
     if r.status_code >= 300:
         body.setdefault("error", "http_error")
         body.setdefault("status", r.status_code)

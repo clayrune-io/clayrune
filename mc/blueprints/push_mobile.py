@@ -22,6 +22,7 @@ from flask import Blueprint, jsonify, request
 from mc import push_delivery_queue, state
 from mc.human_only_gate import human_only
 from mc.core import _harden_secret_perms, _log
+from mc.mobile_pairing import auto_pair_link, legacy_pair_uri
 from mc.state import (
     PRESENCE_FRESH_SEC,
     agent_sessions,
@@ -1044,14 +1045,7 @@ def _mobile_pair_verify(tunnel_url: str, client_id: str,
 
 def _mobile_pair_uri(d: dict) -> str:
     """Compose the clayrune://pair?... URI the APK SetupActivity scans."""
-    from urllib.parse import urlencode
-    qs = urlencode({
-        'v': '1',
-        'u': d.get('tunnel_url') or '',
-        'i': d.get('client_id') or '',
-        's': d.get('client_secret') or '',
-    })
-    return f'clayrune://pair?{qs}'
+    return legacy_pair_uri(d['tunnel_url'], d['client_id'], d['client_secret'])
 
 
 @bp.route('/api/mobile-pair/config', methods=['GET'])
@@ -1115,31 +1109,8 @@ def mobile_pair_delete():
 
 # ─── Auto-pair (Path B / control plane) ─────────────────────────────────────
 #
-# Sister flow to /api/mobile-pair/config (manual operator paste). When the
-# user is Path B-enrolled the dashboard hides the manual form and uses these
-# endpoints instead: MC asks the CP to mint a per-device CF service token
-# and returns the QR URI. No CF dashboard, no service-token paste.
-#
-# The CF client_secret returned by the CP is the only thing that can pair
-# the phone. It is NOT persisted server-side — the QR is shown once at
-# creation, then forgotten. Re-pairing = revoke + create new. This matches
-# CF's own "secret shown once" semantics and keeps data/mobile_pairing.json
-# free of secrets we don't strictly need to hold.
-
-def _mobile_pair_auto_uri(*, tunnel_url: str, client_id: str, client_secret: str) -> str:
-    """Compose the clayrune://pair?... URI from auto-minted creds.
-
-    Same scheme as _mobile_pair_uri (the manual flow) so the APK's
-    SetupActivity sees one consistent payload format regardless of source.
-    """
-    from urllib.parse import urlencode
-    qs = urlencode({
-        'v': '1',
-        'u': tunnel_url,
-        'i': client_id,
-        's': client_secret,
-    })
-    return f'clayrune://pair?{qs}'
+# The dashboard shows the control-plane credential once, in the QR URI.
+# Older control planes return a service token and use the legacy URI.
 
 
 def _mobile_pair_load_keystore_identity():
@@ -1173,7 +1144,7 @@ def mobile_pair_generate():
 
     Body: {"label": "Ron's Pixel"} — free-form, shown in the dashboard list.
 
-    Response (one-time — the client_secret is not retrievable later):
+    Response (the credential is returned only in the one-time URI):
       { ok: true, token_id, label, hostname, pair_uri, client_id, created_at }
     """
     body = request.get_json(silent=True) or {}
@@ -1202,38 +1173,33 @@ def mobile_pair_generate():
         label=label,
         **auth_kwargs,  # pyright: ignore[reportArgumentType]  # moved-verbatim typing debt (1.2)
     )
-    if body_out.get('error') or not body_out.get('ok'):
-        status = body_out.get('status') or 502
-        try: status = int(status)
-        except Exception: status = 502
-        return jsonify(body_out), status
+    if not isinstance(body_out, dict) or body_out.get('error') or not body_out.get('ok'):
+        cp_status = body_out.get('status') if isinstance(body_out, dict) else None
+        status = cp_status if isinstance(cp_status, int) and 400 <= cp_status <= 599 else 502
+        return jsonify({'error': 'cp_pairing_failed',
+                        'message': 'The control plane could not create a pairing link.'}), status
 
-    hostname = body_out.get('hostname') or ''
-    client_id = body_out.get('client_id') or ''
-    client_secret = body_out.get('client_secret') or ''
-    if not (hostname and client_id and client_secret):
-        # Field NAMES only, never the body: a newer control plane answers with a
-        # one-time pair_token here, and echoing it hands a live pairing
-        # credential back in an error (MC-1179 MB35).
+    link = auto_pair_link(body_out)
+    if link is None:
+        known_fields = {'hostname', 'client_id', 'client_secret', 'pair_token', 'refresh_url'}
         return jsonify({'error': 'cp_incomplete_response',
-                        'message': 'Control plane response missing creds.',
-                        'cp_fields': sorted(str(k) for k in body_out)}), 502
+                        'message': 'The control plane returned an incomplete pairing link.',
+                        'cp_fields': sorted(known_fields.intersection(body_out))}), 502
 
-    tunnel_url = hostname if hostname.startswith(('http://', 'https://')) else 'https://' + hostname
-    pair_uri = _mobile_pair_auto_uri(tunnel_url=tunnel_url, client_id=client_id,
-                                     client_secret=client_secret)
-
-    return jsonify({
+    tunnel_url, client_id, pair_uri = link
+    response = jsonify({
         'ok': True,
         'token_id': body_out.get('token_id'),
         'cf_token_id': body_out.get('cf_token_id'),
         'label': body_out.get('label') or label,
-        'hostname': hostname,
+        'hostname': body_out['hostname'],
         'tunnel_url': tunnel_url,
         'client_id': client_id,
         'pair_uri': pair_uri,
         'created_at': body_out.get('created_at'),
     })
+    response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @bp.route('/api/mobile-pair/tokens', methods=['GET'])

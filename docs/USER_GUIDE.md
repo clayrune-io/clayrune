@@ -1157,6 +1157,13 @@ Clayrune can be reached from your phone via the **clayrune.io tunnel**
 Remote Access → enable. Once enabled, opening clayrune.io on your phone
 authenticates via email OTP and you see the same dashboard.
 
+To pair the updated Android app, open **Settings → Connectivity → Pair Mobile App** on
+your dashboard, click **Pair a phone**, and scan the QR from the Android app's
+setup screen. Treat the QR and copied link like a password. If the app returns
+to setup after the pairing expires or is revoked, generate a fresh QR. Legacy
+Cloudflare Access setups can still use their existing QR or enter the tunnel
+URL, Client ID, and Client Secret in the app.
+
 Clayrune manages updates for its cloudflared tunnel executable when the
 supervisor starts or refreshes the connector. Versions below 2026.10.2 or
 90 days past their release month are eligible for a verified update. A
