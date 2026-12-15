@@ -9,7 +9,7 @@ from flask import Flask
 from mc import delegation_settlement as ds
 from mc import delegation_waiting as dw
 from mc.blueprints.delegation_report_routes import register_routes
-from mc.delegation_delivery import DeliveryStore
+from mc.delegation_delivery import DeliveryStore, retry_version
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 
 EVENT = 'child:turn:1'
@@ -101,6 +101,52 @@ def test_positive_receipt_does_not_need_idle_or_a_completed_turn(setup):
     assert row(setup)['state'] == 'confirmed_in_transcript'
 
 
+def test_deadline_checks_for_a_receipt_before_requiring_review(setup):
+    store, _, path, now = setup
+    rec = TranscriptReconciler(projects_home=path.parent / 'empty')
+    assert tick(setup, rec) == 0
+    append(setup, delivered=True)
+    now[0] = row(setup)['next_attempt']
+    assert tick(setup, rec) == 1
+    assert row(setup)['state'] == 'confirmed_in_transcript'
+    assert store.claim_inbox() is None
+
+
+@pytest.mark.parametrize('receipt_arrives', [False, True])
+def test_check_receipt_reopens_review_with_a_bounded_deadline(setup, receipt_arrives):
+    store, _, path, now = setup
+    rec = TranscriptReconciler(projects_home=path.parent / 'empty', interval=3600)
+    now[0] = row(setup)['next_attempt']
+    assert tick(setup, rec) == 1
+    assert row(setup)['check_status'] == ds.REVIEW_NEEDED
+    assert not row(setup)['turn_completion']
+
+    app = Flask(__name__)
+    register_routes(app, store_fn=lambda: store)
+    client = app.test_client()
+    url = '/api/project/p/agent/delegation/check'
+    assert client.post(url, json={'event_id': EVENT}).status_code == 200
+    deadline = now[0] + ds.UNCERTAIN_CHECK_SECONDS
+    assert tick(setup, rec) == 0
+    assert row(setup)['check_status'] == 'confirming'
+    now[0] = deadline - 1
+    assert client.post(url, json={'event_id': EVENT}).status_code == 200
+    assert row(setup)['next_attempt'] == deadline
+    assert tick(setup, rec) == 0
+
+    if receipt_arrives:
+        append(setup, delivered=True, terminal=False)
+    now[0] = deadline
+    assert tick(setup, rec) == 1
+    assert store.claim_inbox() is None
+    if receipt_arrives:
+        assert row(setup)['state'] == 'confirmed_in_transcript'
+    else:
+        assert (row(setup)['state'], row(setup)['check_status']) == ('recovery_required', ds.REVIEW_NEEDED)
+        (report,) = dw.waiting_by_parent('p')['parent']
+        assert (report['stage'], report['retry_action']) == ('review', 'check')
+
+
 @pytest.mark.parametrize('stamp', ['', '1970-01-01T00:16:40Z', '1970-01-01T00:16:39Z'])
 def test_unusable_matching_receipt_timestamp_cannot_become_absence(setup, stamp):
     store, parent, path, _ = setup
@@ -145,7 +191,7 @@ def test_absent_after_completed_turn_uses_existing_retry_once(setup):
     report = dw.waiting_by_parent('p')['parent'][0]
     assert report['stage'] == 'failed' and report['label'] == 'report from Sol_Tobin was not delivered'
     # Human retry works, but does not restore the automatic budget.
-    assert store.retry('inbox', EVENT, 'p', reviewed=True)
+    assert store.retry('inbox', EVENT, 'p', reviewed=True, expected_version=report['retry_version'])
     assert row(setup)['auto_resends'] == 1
     assert dw.waiting_by_parent('p')['parent'][0]['stage'] == 'waiting'
 
@@ -177,7 +223,7 @@ def test_failed_reads_are_not_absence_and_offer_check_only_retry(setup, monkeypa
     assert 'may not have arrived' not in report['label']
 
 
-@pytest.mark.parametrize('flag', ['waiting_for_question', 'pending_questions'])
+@pytest.mark.parametrize('flag', ['waiting_for_question', 'pending_questions', 'waiting_for_plan_approval'])
 def test_question_wait_is_neither_completion_nor_absence(setup, flag):
     store, parent, _, _ = setup
     append(setup)
@@ -348,7 +394,7 @@ def test_native_codex_transcript_uses_its_own_identity_and_user_text(setup):
     parent.update(provider='codex', provider_session_id='codex-native')
     path.write_text(json.dumps({'type': 'session_meta', 'payload': {
         'id': 'codex-native', 'cwd': parent['_agent_cwd']}}) + '\n', encoding='utf-8')
-    store.retry('inbox', EVENT, 'p', reviewed=True)
+    store.retry('inbox', EVENT, 'p', reviewed=True, expected_version=retry_version(row(setup)))
     claim = store.claim_inbox()
     store.record_handoff(claim, parent)
     store.finish_inbox(EVENT, claim['fence_token'], 'lost ack', state='uncertain')
@@ -368,7 +414,7 @@ def test_native_codex_transcript_uses_its_own_identity_and_user_text(setup):
 
 def test_expired_boundary_claim_cannot_start_a_handoff(setup):
     store, parent, _, now = setup
-    store.retry('inbox', EVENT, 'p', reviewed=True)
+    store.retry('inbox', EVENT, 'p', reviewed=True, expected_version=retry_version(row(setup)))
     claim = store.claim_inbox()
     now[0] += 31
     with pytest.raises(RuntimeError, match='lost its claim'):
@@ -424,7 +470,7 @@ def test_real_parent_handoff_records_boundary_before_call_and_claude_result_comp
     from types import SimpleNamespace
     from mc.blueprints import agent_routes as ar
     store, parent, _, now = setup
-    store.retry('inbox', EVENT, 'p', reviewed=True)
+    store.retry('inbox', EVENT, 'p', reviewed=True, expected_version=retry_version(row(setup)))
     claim = store.claim_inbox()
     parent['mode'] = 'B'
     monkeypatch.setattr(ar, '_delivery_store', store)

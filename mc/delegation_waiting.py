@@ -15,11 +15,9 @@ raises: a status poll must not fail because the delivery database is busy.
 
 A row with a recorded handoff boundary stays visible through `submitted` while
 its receipt is checked. Legacy submitted notifications retain their existing
-behavior. Check failures name the reason and offer a check-only Retry; only a
-second proven absence is shown as non-delivery. A parked row with no recorded
-handoff at all (check_status `no_boundary`, everything parked before MC-1106)
-can never be checked and offers no action, so it is not shown at all (Ron
-2026-11-10: a notice whose only button is Mark handled is noise).
+behavior. Check failures name the reason and offer a check-only Retry. Proven
+refusals or transcript absences show non-delivery. An inconclusive check at the
+uncertainty deadline asks for review, including when no boundary was recorded.
 
 MC-1106: the delivery-loop reconciler can end a lost acknowledgment as
 `confirmed_in_transcript`; a person's Mark handled action ends it as `handled`.
@@ -33,8 +31,9 @@ from pathlib import Path
 from typing import Any, Optional
 
 from mc.core import _log
-from mc.delegation_delivery import uncertain_cause
-from mc.delegation_settlement import CHECK_ERRORS
+from mc.delegation_delivery import retry_version, uncertain_cause
+from mc.delegation_settlement import CHECK_ERRORS, REVIEW_NEEDED
+from mc.delegation_wake import is_parent_status_block
 
 # inbox state -> what the reader needs to know. `dispatch_intent` is a claim in
 # flight, still "waiting" from the parent's side. Outbox rows (child finished,
@@ -75,12 +74,14 @@ _LABEL = {
     'delivering': 'Delivering report from {who}; confirming receipt',
     'failed': 'report from {who} was not delivered',
     'check_failed': 'Could not check report from {who}',
+    'review': 'Review report from {who}',
 }
 _DETAIL = {
     'waiting': 'Queued. It is delivered into this chat when the current turn ends.',
     'delivering': 'Checking the chat log to confirm receipt.',
     'failed': 'The completed chat log proves non-delivery after one automatic resend. Retry sends it again.',
     'check_failed': 'Retry checks the chat log again without resending the report.',
+    'review': 'Delivery could not be confirmed. Check this chat before marking the report handled.',
 }
 
 
@@ -98,10 +99,12 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
     marks = ','.join('?' for _ in states)
     scope = ' AND project_id=?' if project_id else ''
     args = [*states, *([project_id] if project_id else [])]
-    sql = (f"SELECT event_id,parent_session_id,state,payload,created_at,1 AS stage_rank,check_status,last_error "
+    sql = (f"SELECT event_id,parent_session_id,state,payload,created_at,1 AS stage_rank,check_status,last_error,handoff_boundary,"
+           f"live_parent_only,attempts,fence_token,check_requested "
            f"FROM inbox WHERE state IN ({marks}){scope} "
            "AND (state!='submitted' OR handoff_boundary!='') UNION ALL "
-           f"SELECT event_id,parent_session_id,state,payload,created_at,0 AS stage_rank,'' AS check_status,'' AS last_error "
+           f"SELECT event_id,parent_session_id,state,payload,created_at,0 AS stage_rank,'' AS check_status,'' AS last_error,"
+           f"'' AS handoff_boundary,0 AS live_parent_only,attempts,fence_token,0 AS check_requested "
            f"FROM outbox WHERE state IN ({marks}){scope} "
            "AND NOT EXISTS (SELECT 1 FROM inbox i WHERE i.event_id=outbox.event_id "
            "AND i.state IN ('confirmed_in_transcript','handled','submitted','processed')) ORDER BY created_at")
@@ -111,6 +114,7 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
         # normal state between drains.
         db = sqlite3.connect(str(path), timeout=2)
         try:
+            db.row_factory = sqlite3.Row
             db.execute('PRAGMA query_only=ON')
             rows = db.execute(sql, args + args).fetchall()
         finally:
@@ -123,50 +127,56 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
             _log(f'[delegation-waiting] queue read failed: {msg}', flush=True)
         return {}
     # An event present in both tables is one report; the inbox row is further along.
-    best: dict[str, tuple] = {}
+    best: dict[str, sqlite3.Row] = {}
     for row in rows:
-        if row[0] not in best or row[5] >= best[row[0]][5]:
-            best[row[0]] = row
+        event_id = row['event_id']
+        if event_id not in best or row['stage_rank'] >= best[event_id]['stage_rank']:
+            best[event_id] = row
     out: dict[str, list[dict[str, Any]]] = {}
-    for event_id, parent, state, payload, created_at, _rank, check_status, _err in sorted(
-            best.values(), key=lambda r: r[4]):
-        who, child = _who(payload)
+    for row in sorted(best.values(), key=lambda r: r['created_at']):
+        event_id, state, error = row['event_id'], row['state'], row['last_error']
+        in_inbox, boundary = bool(row['stage_rank']), row['handoff_boundary']
+        who, child = _who(row['payload'])
         stage = STAGE_BY_STATE[state]
-        if state in ('pending', 'dispatch_intent'):
-            check_status = ''
+        check_status = '' if state in ('pending', 'dispatch_intent') else row['check_status']
         reason = CHECK_ERRORS.get(check_status, '')
         detail = ''
-        if check_status == 'not_delivered':
+        # A re-armed attempt can still be refused before handoff, e.g. by model quota.
+        never_handed = in_inbox and not boundary and (
+            (state in ('uncertain', 'recovery_required') and uncertain_cause(error)[1]) or
+            (state == 'blocked' and (row['live_parent_only'] or is_parent_status_block(error))))
+        if never_handed:
             stage = 'failed'
+            reason, detail = ('the parent could not take it',
+                              'Nothing was handed to the parent, so Retry cannot duplicate it.')
+        elif check_status == 'not_delivered':
+            stage = 'failed'
+        elif check_status == REVIEW_NEEDED:
+            stage = 'review'
         elif check_status == 'no_boundary':
             # Parked before a handoff was recorded: nothing to check, retry or
             # open, so the reader gets no notice. Skipped after the dedup above
             # so the matching outbox row cannot surface in its place.
-            if not (state in ('uncertain', 'recovery_required')
-                    and uncertain_cause(_err)[1]):
-                continue
-            # Except a report the parent was provably never handed (MC-1216:
-            # retries ran out before it could be revived). Hiding it loses it;
-            # a Retry is safe, so say it was not delivered and offer one.
-            stage = 'failed'
-            reason, detail = ('the parent could not take it',
-                              'Nothing was handed to the parent, so Retry cannot duplicate it.')
+            continue
         elif reason:
             stage = 'check_failed'
-        elif not _rank and state in ('blocked', 'uncertain', 'recovery_required'):
+        elif not in_inbox and state in ('blocked', 'uncertain', 'recovery_required'):
             stage, reason = 'check_failed', 'delivery transport could not complete'
-        out.setdefault(parent, []).append({
+        action = (('check' if boundary else '') if stage == 'review'
+                  else 'check' if stage == 'check_failed' and in_inbox else 'retry')
+        out.setdefault(row['parent_session_id'], []).append({
             'event_id': event_id,
-            'table': 'inbox' if _rank else 'outbox',
+            'table': 'inbox' if in_inbox else 'outbox',
             'child_session_id': child or (event_id.rsplit(':turn:', 1)[0]
                                           if ':turn:' in event_id else ''),
             'who': who,
             'stage': stage,
             'label': _LABEL[stage].format(who=who) + (f': {reason}' if reason else ''),
             'detail': detail or ('Retry continues delivery of this queued report.'
-                                 if stage == 'check_failed' and not _rank else _DETAIL[stage]),
-            'retry_action': 'check' if stage == 'check_failed' and _rank else 'retry',
-            'since': created_at,
+                                 if stage == 'check_failed' and not in_inbox else _DETAIL[stage]),
+            'retry_action': action,
+            'retry_version': retry_version(dict(row)) if action == 'retry' and stage in ('failed', 'check_failed') else '',
+            'since': row['created_at'],
         })
     return out
 
@@ -177,7 +187,7 @@ def figure_label(reports: Optional[list[dict[str, Any]]]) -> str:
         return ''
     if len(reports) == 1:
         return reports[0]['label']
-    words = [('failed', 'not delivered'), ('check_failed', 'could not check'),
+    words = [('failed', 'not delivered'), ('review', 'to review'), ('check_failed', 'could not check'),
              ('delivering', 'delivering'), ('waiting', 'queued')]
     return ', '.join(f'{n} {word}' for stage, word in words
                      if (n := sum(r.get('stage') == stage for r in reports)))

@@ -12,12 +12,14 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from mc import delegation_receipt_header as receipt_header
 from mc.core import _log
 
 PARKED = ('uncertain', 'blocked', 'recovery_required')
+UNCERTAIN_CHECK_SECONDS = 300.0
+REVIEW_NEEDED = 'review_needed'
 CHECK_ERRORS = {
     'missing': 'chat log missing',
     'unreadable': 'chat log unreadable',
@@ -35,6 +37,19 @@ CHECK_ERRORS = {
     'ambiguous_receipt': 'matching report has no newer receipt timestamp',
     'unverified_header': 'report header carries no event id, so a match cannot be trusted',
 }
+
+
+def uncertain_deadline(row: dict, now: float) -> float:
+    deadline = row['next_attempt']
+    if row['created_at'] < deadline <= now + UNCERTAIN_CHECK_SECONDS:
+        return deadline
+    # Older rows used zero, an immediate timestamp, or a far-future sentinel.
+    return min(now + UNCERTAIN_CHECK_SECONDS, row['created_at'] + UNCERTAIN_CHECK_SECONDS)
+
+
+def waiting_for_human(parent: Mapping[str, Any]) -> bool:
+    return bool(parent.get('waiting_for_question') or parent.get('pending_questions')
+                or parent.get('waiting_for_plan_approval'))
 
 
 def _encode(value: dict) -> str:
@@ -223,7 +238,7 @@ def evaluate(row: dict, parent: dict | None) -> tuple[str, dict | None]:
         if parent and parent.get('status') in ('error', 'stopped'):
             return 'turn_incomplete', None
         return 'confirming', None
-    if parent and (parent.get('waiting_for_question') or parent.get('pending_questions')):
+    if parent and waiting_for_human(parent):
         return 'confirming', None
     if completion.get('error'):
         return completion['error'], None
@@ -316,22 +331,28 @@ class SettlementStore:
 
     def record_turn_completion(self, session: dict) -> None:
         attempt = session.get('_report_attempt')
-        if not attempt or session.get('waiting_for_question') or session.get('pending_questions'):
+        if not attempt or waiting_for_human(session):
             return
         completion = {'token': attempt[2], 'at': self.clock(), 'native': _native_id(session),
                       'provider': session.get('provider', 'claude'),
                       'error': 'writer_pending' if session.get('_stdin_write_uncertain') else ''}
         with self._db() as db:
-            db.execute("UPDATE inbox SET turn_completion=?,check_status='confirming' "
+            db.execute("UPDATE inbox SET turn_completion=?,check_status=CASE WHEN check_status=? "
+                       "THEN check_status ELSE 'confirming' END "
                        "WHERE event_id=? AND project_id=? AND fence_token=? AND handoff_boundary!='' "
                        "AND turn_completion='' AND state IN ('dispatch_intent','submitted','uncertain','blocked','recovery_required')",
-                       (_encode(completion), *attempt))
+                       (_encode(completion), REVIEW_NEEDED, *attempt))
 
     def request_report_check(self, event_id: str, project_id: str) -> bool:
         with self._db() as db:
-            return db.execute("UPDATE inbox SET check_status='confirming',check_requested=check_requested+1 "
+            # Reopen an inconclusive review under the same bounded receipt check
+            # as a lost acknowledgment. An in-progress check keeps its deadline.
+            return db.execute("UPDATE inbox SET state=CASE WHEN check_status=? THEN 'uncertain' ELSE state END, "
+                              "next_attempt=CASE WHEN check_status=? THEN ? ELSE next_attempt END, "
+                              "check_status='confirming',check_requested=check_requested+1 "
                               "WHERE event_id=? AND project_id=? AND state IN ('submitted','uncertain','blocked','recovery_required')",
-                              (event_id, project_id)).rowcount == 1
+                              (REVIEW_NEEDED, REVIEW_NEEDED, self.clock() + UNCERTAIN_CHECK_SECONDS,
+                               event_id, project_id)).rowcount == 1
 
 
 def authorize_absence(db, row: dict, proof: dict) -> bool:
@@ -389,13 +410,28 @@ def settle(store, row: dict, sessions, parent_guard: Callable) -> int:
         verdict, proof = evaluate(row, parent)
         if verdict == 'delivered':
             return int(store.resolve_report(row['event_id'], row['project_id'], confirmed=True))
-        if verdict == 'absent' and proof and row['auto_resends'] == 0:
-            return int(store.retry('inbox', row['event_id'], row['project_id'], absence_proof=proof))
-        status = 'not_delivered' if verdict == 'absent' else verdict
+        if (verdict == 'absent' and proof and row['auto_resends'] == 0
+                and parent and parent.get('status') in ('idle', 'completed')):
+            if store.retry('inbox', row['event_id'], row['project_id'], absence_proof=proof):
+                return 1
+            verdict = 'changed'
+        now = store.clock()
+        uncertain = row['state'] == 'uncertain'
+        deadline = uncertain_deadline(row, now) if uncertain else row['next_attempt']
+        if verdict == 'absent':
+            status = 'not_delivered'
+        elif uncertain and deadline <= now:
+            status = REVIEW_NEEDED
+        else:
+            status = verdict
+        finished = status in ('not_delivered', REVIEW_NEEDED)
         with store._db() as db:
-            db.execute("UPDATE inbox SET check_status=?,state=CASE WHEN ?='not_delivered' "
-                       "THEN 'recovery_required' ELSE state END WHERE event_id=? AND project_id=? "
-                       "AND state=? AND fence_token=? AND handoff_boundary=? AND turn_completion=?",
-                       (status, status, row['event_id'], row['project_id'], row['state'], row['fence_token'],
-                        row['handoff_boundary'], row['turn_completion']))
-        return 0
+            changed = db.execute("UPDATE inbox SET check_status=?,state=?,next_attempt=?,"
+                                 "recovery_required=? WHERE event_id=? AND project_id=? "
+                                 "AND state=? AND fence_token=? AND handoff_boundary=? AND turn_completion=? "
+                                 "AND check_requested=?",
+                                 (status, 'recovery_required' if finished else row['state'],
+                                  now if finished else deadline, 1 if finished else row['recovery_required'],
+                                  row['event_id'], row['project_id'], row['state'], row['fence_token'],
+                                  row['handoff_boundary'], row['turn_completion'], row['check_requested'])).rowcount
+        return int(finished and row['state'] == 'uncertain' and status == REVIEW_NEEDED and changed)

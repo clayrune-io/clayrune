@@ -232,7 +232,7 @@ they return 503 when unavailable. They do not certify task-result acceptance.
 | POST | `/api/project/<project_id>/agent/delegation/check` | Request another transcript check for an unresolved report: `event_id`. Never resends the report or resets its automatic resend allowance. |
 | GET | `/api/project/<project_id>/agent/delegation/status?event_id=...` | Project-scoped outbox/inbox state, error and submission evidence. |
 | GET | `/api/project/<project_id>/agent/delegation/status-list?limit=50&offset=0` | Read-only project-scoped recovery metadata plus `usage` advisory: aggregate UTF-8 `payload_bytes`/`row_count` and per-table `completion_sources`/`outbox`/`inbox` counts; `usage.status=unknown` on read failure. Never includes task/result payloads, and warning never gates delivery. |
-| POST | `/api/project/<project_id>/agent/delegation/retry` | Retry a retained event: `event_id`, `table` (`inbox` or `outbox`). Uncertain/recovery-required state requires `reviewed_resolution: true` after explicit review; never blindly replay potentially actionful work. |
+| POST | `/api/project/<project_id>/agent/delegation/retry` | Retry a retained event with `event_id` and `table` (`inbox` or `outbox`). Uncertain or recovery-required events require explicit review with `reviewed_resolution: true` and the `retry_version` from the recovery list or report banner. A stale or missing version on a reviewed retry returns HTTP 409. |
 
 General live restart/provider validation remains a release gate. A `submitted`
 inbox entry means the continuation was handed off, not that it succeeded.

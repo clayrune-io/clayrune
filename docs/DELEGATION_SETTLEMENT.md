@@ -82,6 +82,26 @@ check failure; it is never mislabeled proven non-delivery.
 
 ## Checks and presentation
 
+An `uncertain` inbox row stores a five-minute receipt-check deadline in
+`next_attempt`. At the first delivery tick on or after that deadline, the
+reconciler makes one final check. If the evidence is inconclusive, it moves
+the row to `recovery_required` with `check_status=review_needed` and stops
+automatic checks. A late provider completion preserves that state. A person
+can still request a check or mark the report handled. Legacy zero timestamps
+and far-future sentinels are bounded using the event's creation time.
+
+The inbox claims each due pending event independently. The parent waker
+automatically re-arms parked pre-handoff failures when the matching parent is
+live and available. The persisted `live_parent_only` flag fences each re-arm
+and proof-authorized resend against cold revival if the parent leaves memory
+before the next claim. Ordinary first delivery still uses the existing cold
+revival eligibility checks.
+
+The project status response includes `reports_waiting_by_parent` so the
+report banner also works for saved chats without a live session row. Review
+rows with no recorded boundary offer Mark handled. With a boundary, the
+banner also offers Check receipt.
+
 The delivery loop checks new/changed parked rows and boundary-bearing submitted
 reports on its next tick (normally five seconds). Changes to completion,
 parent state, explicit recheck revision or transcript metadata bypass the

@@ -22,7 +22,7 @@ from mc import delegation_receipt_header as receipt_header
 from mc.agent_runtime import ClaudeRuntime
 from mc.core import _log
 from mc.delegation_delivery import DeliveryStore
-from mc.delegation_settlement import settle
+from mc.delegation_settlement import REVIEW_NEEDED, settle, uncertain_deadline, waiting_for_human
 
 INTERVAL_SECONDS = 300.0
 GroupKey = tuple[str, str]
@@ -173,8 +173,12 @@ class TranscriptReconciler:
                    load_project: Callable, load_log: Callable, *, full: bool = True) -> int:
         with store._db() as db:
             rows = [dict(r) for r in db.execute(
-                "SELECT * FROM inbox WHERE state IN ('uncertain','blocked','recovery_required') "
-                "OR (state='submitted' AND handoff_boundary!='')").fetchall()]
+                "SELECT * FROM inbox WHERE (state IN ('uncertain','blocked','recovery_required') "
+                "AND check_status!=?) OR (state='submitted' AND handoff_boundary!='')",
+                (REVIEW_NEEDED,)).fetchall()]
+        now = store.clock()
+        due = {r['event_id'] for r in rows if r['state'] == 'uncertain'
+               and uncertain_deadline(r, now) <= now}
         def signature(row):
             parent = sessions.get(row['parent_session_id']) or {}
             try:
@@ -185,24 +189,28 @@ class TranscriptReconciler:
                 artifact = None
             return tuple(row[k] for k in ('state', 'fence_token', 'attempts', 'handoff_boundary',
                                          'turn_completion', 'check_requested')) + (
-                                             parent.get('status'), bool(parent.get('waiting_for_question')),
-                                             bool(parent.get('pending_questions')),
+                                             parent.get('status'), waiting_for_human(parent),
                                              bool(parent.get('_stdin_write_uncertain')), artifact)
         live = {r['event_id'] for r in rows}
         self._seen = {key: value for key, value in self._seen.items() if key in live}
-        candidates = [r for r in rows if full or self._seen.get(r['event_id']) != signature(r)]
+        candidates = [r for r in rows if full or r['event_id'] in due
+                      or self._seen.get(r['event_id']) != signature(r)]
         if not candidates:
             return 0
         # MC-1106's broad positive-only scan still handles historical rollovers
         # with no recorded boundary. New attempts use their exact owned log.
-        legacy = [r for r in candidates if full or not r['handoff_boundary'] or
+        legacy = [r for r in candidates if full or r['event_id'] in due or not r['handoff_boundary'] or
                   json.loads(r['handoff_boundary']).get('error') or
                   (json.loads(r['turn_completion'] or '{}').get('native') not in
                    (None, json.loads(r['handoff_boundary']).get('native')))]
-        result = self.scan_rows(legacy, sessions, load_project, load_log)
+        try:
+            matches = self.scan_rows(legacy, sessions, load_project, load_log)['matches']
+        except Exception as exc:
+            _log(f'[delegation-reconcile] historical receipt scan failed: {exc}', flush=True)
+            matches = []  # Exact recorded boundaries can still be checked below.
         changed = 0
-        found = set(result['matches'])
-        for pid, event_id in result['matches']:
+        found = set(matches)
+        for pid, event_id in matches:
             try:
                 changed += int(store.resolve_report(event_id, pid, confirmed=True))
             except ValueError:

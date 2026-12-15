@@ -195,10 +195,11 @@ def test_blocked_for_another_reason_is_not_retried(env):
 def test_a_row_that_became_uncertain_between_read_and_update_is_not_replayed(env):
     env.parent('error')
     env.cycle()
+    blocked = env.row()
     env.parent('idle')
     with sqlite3.connect(env.store.path) as db:      # lost the race to a handoff outcome
         db.execute("UPDATE inbox SET state='uncertain'")
-    assert dwk.ParentWaker._retry_blocked(env.store, 'c1:turn:1', env.now) == 0
+    assert dwk.ParentWaker._rearm_parked(env.store, blocked, env.now) == 0
     assert env.row()['state'] == 'uncertain'
 
 

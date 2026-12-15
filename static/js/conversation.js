@@ -3965,6 +3965,7 @@ async function _openConversationByCsid(projectId, csid, _seq) {
       agentStatusCache[csid] = {
         status: 'completed', task: rd.task || '', projectId,
         startedAt: rd.started_at || '', claudeSessionId: csid,
+        reportParentSessionId: rd.report_parent_session_id || '',
         spawnedBySessionId: rd.spawned_by_session_id || '',
         _readOnlyRevived: true,
       };
@@ -4397,6 +4398,7 @@ async function _resolveConversationSid(projectId, csid, mcSessionId, isLive) {
       agentStatusCache[csid] = {
         status: 'completed', task: rd.task || '', projectId,
         startedAt: rd.started_at || '', claudeSessionId: csid,
+        reportParentSessionId: rd.report_parent_session_id || '',
         spawnedBySessionId: rd.spawned_by_session_id || '',
         _readOnlyRevived: true,
       };
@@ -6155,9 +6157,7 @@ async function fetchAgentStatus(projectId) {
       // consumes it now. To bring the nudge back, render it somewhere
       // non-intrusive (e.g. an inline session-panel hint) rather than a toast.
       agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
-      agentStatusCache[sid].reportsWaiting = s.reports_waiting || [];
       window.paintBgWait?.(sid, s.bg_wait || '');   // MC-946 (bg-wait-status.js)
-      window.paintReportsWaiting?.(sid, s.reports_waiting || []);   // MC-1063 (report-waiting.js)
       window.paintChildrenRunning?.(sid, s.children_running || []);   // children-running.js
       // MC-937 Phase 4 (frontend): patch this session's nested subagent
       // card(s) + its rail helper-count badge in place from server truth —
@@ -6328,6 +6328,8 @@ async function fetchAgentStatus(projectId) {
     // initiated BEFORE dispatch may arrive after the temp→real promotion and
     // carry an empty session list, which would race-detach the newly promoted
     // real session ID (not _pending_ any more) and cause a BLOCKED flash.
+    window.updateReportsWaiting?.(projectId, data.reports_waiting_by_parent ??
+      Object.fromEntries(sessions.map(s => [s.session_id, s.reports_waiting || []])));
     const _isInjectedRO = sid => !!(agentStatusCache[sid] || {})._readOnlyRevived;
     const _isPending = sid => (sid || '').startsWith('_pending_');
     const _isLocallyRunning = sid => {
