@@ -135,38 +135,15 @@ def new_skills_since(project: dict, since_iso: str) -> list[dict]:
 
 
 def build_cycle_task(project: dict, charter_item: Optional[dict],
-                     refresh: str = '') -> str:
-    """The `[Steward cycle]` prompt. The marker triggers the mc-steward skill;
-    the scheduler prepends its own local-time header on continued runs.
+                     refresh: str = '', *, cycle_snapshot=None) -> str:
+    """Compatibility seam; role conduct is composed outside human-owned core.
 
-    `refresh` is what the steward has LEARNED since its last cycle (new skills,
-    relevant memory, past explorations). It is rebuilt per fire and carried in
-    the TASK TEXT — deliberately, not in the system prompt: `claude -r` restores
-    a session's ORIGINAL system prompt and ignores `--append-system-prompt`
-    (verified 2026-06-04, see the discovery memory), so anything injected there
-    would silently never reach a resumed steward. The user turn is the only
-    channel that survives a resume, which is why this lives here.
+    Refresh stays in task text so live append and cold revival receive it.
+    The optional resolved snapshot is supplied by the shared role dispatcher.
     """
-    objective = get_objective(project) or (
-        str(charter_item.get('text', '')).replace(CHARTER_PREFIX, '') if charter_item else '')
-    cid = (charter_item or {}).get('id', '')
-    task = (
-        "[Steward cycle] You are the autonomous STEWARD of this project — run ONE "
-        "cycle now, following the mc-steward skill exactly.\n\n"
-        f"Charter (your field of responsibility): {objective}\n"
-        f"Charter backlog item id: {cid} (append your progress note here via "
-        f"POST /api/project/<pid>/backlog/{cid}/note).\n\n"
-        "Reminder of the cycle: orient (charter + backlog + your past notes) → "
-        "pick the SINGLE highest-value next step → if reversible, do it; if "
-        "irreversible/mutating, post a DECISION NEEDED note with the exact "
-        "command and STOP that step → log what you did → message the human only "
-        "if they must KNOW or DECIDE → ensure your next wake is scheduled. Never "
-        "block the loop waiting; if stuck, post BLOCKED and end the cycle."
-    )
-    if refresh:
-        task += "\n\n" + refresh
-    return task
-
+    from mc.steward_role_task import build_cycle_task as compose_cycle
+    return compose_cycle(project, charter_item, refresh,
+                         cycle_snapshot=cycle_snapshot)
 
 # ── Notify seam (server-side lifecycle messages; the AGENT uses curl+Push) ─────
 def steward_notify(project_id: str, kind: str, body: str, action: str = '') -> bool:
@@ -280,12 +257,21 @@ def _fence_command() -> str:
 FENCE_MATCHER = "Bash|PowerShell|Write|Edit|MultiEdit|NotebookEdit"
 
 
+# Claude Code hook timeouts are SECONDS. This was 10000, written as if
+# milliseconds, which is 2 h 47 min (measured 2026-10-09 on 2.1.295: timeout 2
+# timed out a 5 s hook). Ten seconds is the intent. A timed-out hook does not
+# block on this entry, so it only bounds a hung fence. Unattended launches on a
+# CLI with `onFailure` get a longer, blocking timeout: mc/fence_fail_closed.py.
+FENCE_HOOK_TIMEOUT_SEC = 10
+
+
 def _fence_settings_content() -> dict:
     return {
         "hooks": {
             "PreToolUse": [{
                 "matcher": FENCE_MATCHER,
-                "hooks": [{"type": "command", "command": _fence_command(), "timeout": 10000}],
+                "hooks": [{"type": "command", "command": _fence_command(),
+                           "timeout": FENCE_HOOK_TIMEOUT_SEC}],
             }],
         },
     }
@@ -420,9 +406,12 @@ def loop_health() -> dict:
         out['projects_enabled'] += 1
         charter = find_charter(p)
         notes = (charter.get('notes') if charter else []) or []
-        pend = sum(1 for n in notes if str(n.get('text', '')).startswith('DECISION NEEDED'))
-        blk = sum(1 for n in notes if str(n.get('text', '')).startswith('BLOCKED'))
-        last_ts = notes[-1].get('ts') if notes else None
+        # A steward obeying the binding rule writes a journal file, not notes
+        # (P65), so the numbers come from the journal and the role ledger, with
+        # the note counts as the fallback. Never raises.
+        from mc.steward_health_journal import project_health
+        h = project_health(p, charter, notes, CFG.data_root)
+        pend, blk, last_ts = h['decisions_pending'], h['blocked'], h['last_note_ts']
         out['decisions_pending'] += pend
         out['blocked'] += blk
         out['enabled'].append({
@@ -434,8 +423,13 @@ def loop_health() -> dict:
             'decisions_pending': pend,
             'blocked': blk,
             'last_note_ts': last_ts,
+            'activity_source': h['activity_source'],
+            'unknown': h['unknown'],
             'standalone': bool(p.get('_is_steward_workspace')),
         })
+        if h['unknown']:
+            out['alerts'].append(f"{p.get('name') or p.get('id')}: health partly unknown "
+                                 f"({'; '.join(h['unknown'])})")
         if pend:
             out['alerts'].append(f"{p.get('name') or p.get('id')}: {pend} decision(s) awaiting you")
     return out

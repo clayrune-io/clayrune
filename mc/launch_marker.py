@@ -41,6 +41,7 @@ RETRY_WATCHDOG_ENV = 'CLAUDE_CODE_RETRY_WATCHDOG'
 
 UNATTENDED_TRIGGER_TYPES = frozenset({
     'schedule', 'workflow', 'dispatch', 'hivemind_orchestrator', 'hivemind_worker',
+    'hivemind_reviewer',
 })
 
 
