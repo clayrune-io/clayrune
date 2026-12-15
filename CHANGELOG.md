@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Send feedback from the dashboard
+
+- **Send feedback** can send from Clayrune through the feedback Worker. The form accepts an optional reply email and sends the message as written. If Clayrune cannot confirm delivery, it offers an email draft and **Copy message**.
+
 ## [2026-12-15] - Test-run retention preserves verdicts on retry (MC-1193)
 
 - After interrupted compaction, retention saves the finished verdict before removing the event log. If the record cannot be deleted, its verdict stays visible and the next sweep can retry.

@@ -1,11 +1,7 @@
 #!/usr/bin/env node
 /**
- * Feedback modal smoke (backlog f638e8d9, MC-904 1/3).
- *
- * REWORK (2026-09-29): Send no longer calls the server. It builds a
- * mailto:hello@clayrune.io link from exactly the textarea text and hands it
- * to the OS mail client — /api/feedback (POST) is gone; only the read-only
- * /api/feedback/context (version/OS for the prefill) remains.
+ * Feedback modal smoke (MC-999). Covers the Worker POST, offline and Worker
+ * failure fallbacks, and the existing mailto length and clipboard behavior.
  *
  * Hermetic: real index.html + every real static/js/*.js + static/css/*.css
  * served verbatim (same technique as claydo-mobile.mjs), /api/feedback/context
@@ -28,7 +24,8 @@
  * RUN   node tools/smoke/feedback-modal.mjs
  * Exit  0 = all checks pass; 1 = a regression.
  */
-import { readFileSync, readdirSync } from 'node:fs';
+import { deepEqual, equal, match } from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -36,10 +33,9 @@ import { loadStaticJsCss } from './_static.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
-const JS_DIR = resolve(REPO_ROOT, 'static', 'js');
-const CSS_DIR = resolve(REPO_ROOT, 'static', 'css');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
 const ORIGIN = 'http://localhost:9821'; // localhost secure-context exception, for navigator.clipboard
+const WORKER_URL = 'https://feedback.example.test/v1/feedback';
 const VW_MOBILE = 390, VH_MOBILE = 844; // brief's 390px phone width
 
 const STATIC = {};
@@ -57,11 +53,21 @@ function parseMailto(url) {
   return { address: addrPart, subject: params.get('subject'), body: params.get('body') };
 }
 
-async function routeCommon(page) {
+async function routeCommon(page, { workerStatus = 503, workerRequests = [] } = {}) {
   await page.route('**/*', (route) => {
     const req = route.request();
     const url = req.url();
     const path = new URL(url).pathname;
+    if (url === WORKER_URL) {
+      const headers = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      };
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      workerRequests.push({ method: req.method(), payload: req.postDataJSON() });
+      return route.fulfill({ status: workerStatus, headers, json: { ok: workerStatus === 200 } });
+    }
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
@@ -69,7 +75,7 @@ async function routeCommon(page) {
     if (path === '/api/config') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     if (path === '/api/characters') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     if (path === '/api/feedback/context') {
-      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ version: 'v9.9.9-smoke', os: 'SmokeOS 1.0' }) });
+      return route.fulfill({ status: 200, json: { version: 'v9.9.9-smoke', os: 'SmokeOS 1.0', worker_url: WORKER_URL } });
     }
     if (path === '/api/feedback') {
       // The POST send path is gone — a route still being hit here would be
@@ -91,7 +97,7 @@ async function openAndInspectModal(page) {
 // navigate to. The would-be navigation never actually leaves the page (no
 // handler for the protocol in headless Chromium), so page.url() stays put —
 // waitForRequest is what observes the attempt.
-async function clickSendAndCaptureMailto(ctx, page) {
+async function clickSendAndCaptureMailto(page) {
   const reqPromise = page.waitForRequest((r) => r.url().startsWith('mailto:'), { timeout: 3000 }).catch(() => null);
   await page.click('#fb-send-btn');
   const req = await reqPromise;
@@ -104,12 +110,37 @@ async function grantClipboard(ctx) {
   await ctx.grantPermissions(['clipboard-write', 'clipboard-read'], { origin: ORIGIN });
 }
 
+async function testWorkerSend(browser) {
+  console.log('\n[1] Worker delivery');
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  try {
+    const workerRequests = [];
+    await routeCommon(page, { workerStatus: 200, workerRequests });
+    await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+    await page.click('.sidebar-footer [data-nav="feedback"]');
+    match(await openAndInspectModal(page), /^Clayrune v9\.9\.9-smoke on SmokeOS 1\.0/);
+    const message = '  Edited feedback 🚀\nExactly as typed.\n';
+    const reply = 'reader@example.com';
+    await page.fill('#fb-message', message);
+    await page.fill('#fb-reply-to', reply);
+    await page.click('#fb-send-btn');
+    await page.waitForFunction(() => document.querySelector('#fb-status').textContent === 'Feedback sent.');
+    deepEqual(workerRequests, [{ method: 'POST', payload: { message, website: '', reply_to: reply } }]);
+    equal(await page.locator('#fb-send-btn').isDisabled(), true);
+    equal(await page.locator('#fb-open-email').isVisible(), false);
+    ok('configured Worker receives only the edited text, honeypot and optional Reply-To');
+  } finally {
+    await page.close();
+  }
+}
+
 async function testDesktop(browser) {
-  console.log('\n[1] Desktop: sidebar footer entry -> modal -> prefill -> send -> mailto');
+  console.log('\n[2] Desktop: Worker 503 opens the email fallback');
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   await grantClipboard(ctx);
   const page = await ctx.newPage();
-  await routeCommon(page);
+  const workerRequests = [];
+  await routeCommon(page, { workerRequests });
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
 
@@ -123,11 +154,6 @@ async function testDesktop(browser) {
     ? ok(`prefilled line is visible in the textarea ("${prefill.split('\\n')[0]}")`)
     : fail(`prefill missing or wrong (got ${JSON.stringify(prefill)})`);
 
-  // No reply-to field left — the user's own From address is the reply-to
-  // in a mailto (brief item 1).
-  const replyTo = await page.$('#fb-reply-to');
-  replyTo ? fail('reply-to field still present — should have been removed') : ok('reply-to field is gone (mailto From IS the reply-to)');
-
   // Editable: user can clear it and type their own message (privacy constraint).
   const testMessage = 'a completely different user-typed message';
   await page.fill('#fb-message', testMessage);
@@ -136,7 +162,8 @@ async function testDesktop(browser) {
     ? ok('textarea is editable — user can delete the prefilled line entirely')
     : fail(`textarea did not accept the edit (got ${JSON.stringify(afterEdit)})`);
 
-  const href = await clickSendAndCaptureMailto(ctx, page);
+  const href = await clickSendAndCaptureMailto(page);
+  deepEqual(workerRequests, [{ method: 'POST', payload: { message: testMessage, website: '' } }]);
   if (href) {
     const parsed = parseMailto(href);
     (parsed.address === 'hello@clayrune.io')
@@ -152,9 +179,9 @@ async function testDesktop(browser) {
     fail('Send never opened a mailto: link');
   }
 
-  await page.waitForFunction(() => (document.getElementById('fb-status') || {}).textContent.includes('mail app should open'), { timeout: 3000 })
-    .then(() => ok('status shows "Your mail app should open..." with the nothing-sent disclosure'))
-    .catch(() => fail('mail-app status message never appeared after send'));
+  match(await page.locator('#fb-status').textContent(), /could not confirm delivery/);
+  equal(await page.locator('#fb-open-email').getAttribute('href'), href);
+  ok('fallback status and direct email link are visible');
 
   const copyBtn = await page.$('#fb-copy-btn');
   const copyVisible = copyBtn ? await copyBtn.isVisible() : false;
@@ -166,6 +193,13 @@ async function testDesktop(browser) {
     ? ok('Copy message copies exactly the textarea text to the clipboard')
     : fail(`clipboard did not match textarea (got ${JSON.stringify(clipboardText)})`);
 
+  const updated = 'Updated feedback after the first send attempt';
+  await page.fill('#fb-message', updated);
+  const retryMail = page.waitForRequest((req) => req.url().startsWith('mailto:'), { timeout: 3000 });
+  await page.click('#fb-open-email');
+  equal(parseMailto((await retryMail).url()).body, updated);
+  ok('opening the email app again uses the latest textarea text');
+
   const uncaught = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   uncaught.forEach((e) => fail('uncaught page error: ' + e));
 
@@ -173,7 +207,7 @@ async function testDesktop(browser) {
 }
 
 async function testLongMessage(browser) {
-  console.log('\n[2] Long message (>1800 char encoded mailto): no silent truncation');
+  console.log('\n[3] Long message (>1800 char encoded mailto): no silent truncation');
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
   await routeCommon(page);
@@ -184,7 +218,7 @@ async function testLongMessage(browser) {
 
   const longMessage = 'x'.repeat(2500);
   await page.fill('#fb-message', longMessage);
-  const href = await clickSendAndCaptureMailto(ctx, page);
+  const href = await clickSendAndCaptureMailto(page);
 
   if (href) {
     const parsed = parseMailto(href);
@@ -211,10 +245,12 @@ async function testLongMessage(browser) {
 }
 
 async function testMobile(browser) {
-  console.log('\n[3] Mobile (390px): drawer footer entry -> modal -> prefill -> send -> mailto');
+  console.log('\n[4] Mobile (390px): offline fallback from the drawer');
   const ctx = await browser.newContext({ viewport: { width: VW_MOBILE, height: VH_MOBILE }, hasTouch: true });
   const page = await ctx.newPage();
-  await routeCommon(page);
+  const workerRequests = [];
+  await routeCommon(page, { workerRequests });
+  await page.addInitScript(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
 
@@ -235,7 +271,8 @@ async function testMobile(browser) {
 
   const mobileMessage = 'mobile bug report';
   await page.fill('#fb-message', mobileMessage);
-  const href = await clickSendAndCaptureMailto(ctx, page);
+  const href = await clickSendAndCaptureMailto(page);
+  deepEqual(workerRequests, []);
 
   if (href) {
     const parsed = parseMailto(href);
@@ -256,6 +293,7 @@ let browser;
 let exitCode = 1;
 try {
   browser = await chromium.launch();
+  await testWorkerSend(browser);
   await testDesktop(browser);
   await testLongMessage(browser);
   await testMobile(browser);

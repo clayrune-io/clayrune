@@ -1,22 +1,4 @@
-// ── Send feedback modal (MC-904, backlog f638e8d9) ──────────────────────────
-//
-// Sidebar footer + mobile drawer footer entry point. Modeled on
-// human-proof-modal.js's lightweight modal-window/modal-content pattern —
-// this doesn't need the full project-chat modal-manager machinery.
-//
-// REWORK (2026-09-29, Ron): mailto now, a Cloudflare Worker send-in-app path
-// later. There is no credential that ships with — or can be assumed present
-// on — a stranger's install that would let their machine send mail; see
-// position `position_howastrangerinstalldeliversinappsendfeedbacktohe`. So
-// this modal makes ZERO server call to send: it builds a mailto: link from
-// exactly the textarea text and hands it to the OS mail client. The user's
-// own From address IS the reply-to in a mailto, so there is no reply-to
-// field here.
-//
-// PRIVACY CONSTRAINT (backlog item (c), still binding): the version/OS line
-// is prefilled into the textarea as VISIBLE, EDITABLE text the user can
-// delete — never appended silently. The mailto body is exactly the textarea
-// text, nothing appended.
+// Both transports use the textarea verbatim. The version/OS line is an editable prefill.
 
 const FEEDBACK_MODAL_ID = '__feedback';
 const FEEDBACK_TO = 'hello@clayrune.io';
@@ -42,11 +24,6 @@ function _fbOpenMailto(href) {
   window.location.href = href;
 }
 
-function _fbShowCopyButton() {
-  const btn = document.getElementById('fb-copy-btn');
-  if (btn) btn.style.display = '';
-}
-
 async function _fbCopy() {
   const status = document.getElementById('fb-status');
   const message = (document.getElementById('fb-message') || {}).value || '';
@@ -59,62 +36,106 @@ async function _fbCopy() {
 }
 window._fbCopy = _fbCopy;
 
-function _fbSend() {
-  const status = document.getElementById('fb-status');
-  const message = (document.getElementById('fb-message') || {}).value || '';
+function _fbOpenFallback(win, message) {
+  const status = win.querySelector('#fb-status');
+  const fullHref = _fbMailtoHref(FEEDBACK_SUBJECT, message);
+  const needsCopy = fullHref.length > FEEDBACK_MAILTO_MAX;
+  const href = needsCopy ? _fbMailtoHref(FEEDBACK_SUBJECT, null) : fullHref;
+  const link = win.querySelector('#fb-open-email');
+  link.href = href;
+  link.style.display = '';
+  win.querySelector('#fb-copy-btn').style.display = '';
+  status.style.color = 'var(--text-faint)';
+  status.textContent = needsCopy
+    ? 'Clayrune could not confirm delivery. The message is too long for an email link. Use Copy message and paste it into your email.'
+    : 'Clayrune could not confirm delivery. You can send the draft from your email app.';
+  _fbOpenMailto(href);
+}
+
+async function _fbSend() {
+  const win = document.querySelector(`[data-modal-id="${FEEDBACK_MODAL_ID}"]`);
+  const send = win.querySelector('#fb-send-btn');
+  if (send.disabled) return;
+  const status = win.querySelector('#fb-status');
+  const textarea = win.querySelector('#fb-message');
+  const reply = win.querySelector('#fb-reply-to');
+  const message = textarea.value;
 
   if (!message.trim()) {
-    if (status) { status.textContent = 'Write a message first.'; status.style.color = 'var(--danger,#c94a3a)'; }
+    status.textContent = 'Write a message first.';
+    status.style.color = 'var(--danger,#c94a3a)';
+    return;
+  }
+  if (!reply.reportValidity()) return;
+
+  if (!win.dataset.feedbackWorkerUrl || navigator.onLine === false) {
+    _fbOpenFallback(win, message);
     return;
   }
 
-  const fullHref = _fbMailtoHref(FEEDBACK_SUBJECT, message);
-  if (fullHref.length > FEEDBACK_MAILTO_MAX) {
-    _fbOpenMailto(_fbMailtoHref(FEEDBACK_SUBJECT, null));
-    if (status) {
-      status.textContent = "That message is too long for a mail link — your mail app opened with just the address and subject. Use Copy message and paste it into the email.";
-      status.style.color = 'var(--text-faint)';
-    }
-    _fbShowCopyButton();
+  const payload = { message, website: win.querySelector('#fb-website').value };
+  if (reply.value) payload.reply_to = reply.value;
+  win.querySelector('#fb-open-email').style.display = 'none';
+  win.querySelector('#fb-copy-btn').style.display = 'none';
+  send.disabled = textarea.readOnly = reply.readOnly = true;
+  status.textContent = 'Sending…';
+  status.style.color = 'var(--text-faint)';
+  try {
+    const workerUrl = new URL(win.dataset.feedbackWorkerUrl);
+    if (workerUrl.protocol !== 'https:') throw new Error('Feedback requires HTTPS');
+    const response = await fetch(workerUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+      redirect: 'error',
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok || (await response.json())?.ok !== true) throw new Error('Feedback unavailable');
+  } catch {
+    send.disabled = textarea.readOnly = reply.readOnly = false;
+    if (win.isConnected) _fbOpenFallback(win, message);
     return;
   }
-
-  _fbOpenMailto(fullHref);
-  if (status) {
-    status.textContent = "Your mail app should open with your message. Nothing was sent by Clayrune.";
-    status.style.color = 'var(--text-faint)';
-  }
-  _fbShowCopyButton();
+  status.textContent = 'Feedback sent.';
+  status.style.color = 'var(--green,#3a9a5c)';
 }
 window._fbSend = _fbSend;
 
 async function openFeedbackModal() {
-  let ctx = { version: 'unknown', os: 'unknown OS' };
+  const selector = `[data-modal-id="${FEEDBACK_MODAL_ID}"]`;
+  if (document.querySelector(selector)) {
+    focusModal(FEEDBACK_MODAL_ID);
+    return;
+  }
+  let ctx;
   try {
-    const r = await fetch(API_BASE + '/api/feedback/context');
+    const r = await fetch(API_BASE + '/api/feedback/context', { signal: AbortSignal.timeout(5000) });
     if (r.ok) ctx = await r.json();
   } catch (_) {
     // Prefill is best-effort — an unreachable context endpoint shouldn't
     // block the form; the line is still editable either way.
   }
 
-  let win = document.querySelector(`[data-modal-id="${FEEDBACK_MODAL_ID}"]`);
-  if (!win) {
-    win = document.createElement('div');
-    win.className = 'modal-window';
-    win.dataset.modalId = FEEDBACK_MODAL_ID;
-    const content = document.createElement('div');
-    content.className = 'modal-content';
-    _clampModalSize(content, 460);
-    win.appendChild(content);
-    document.getElementById('modal-layer').appendChild(win);
-    const z = nextModalZ++;
-    win.style.zIndex = z;
-    openModals.set(FEEDBACK_MODAL_ID, { projectId: null, element: win, minimized: false, zIndex: z });
-    centerModalElement(win);
+  if (document.querySelector(selector)) {
+    focusModal(FEEDBACK_MODAL_ID);
+    return;
   }
+  const win = document.createElement('div');
+  win.className = 'modal-window';
+  win.dataset.modalId = FEEDBACK_MODAL_ID;
+  win.dataset.feedbackWorkerUrl = ctx?.worker_url || '';
+  const content = document.createElement('div');
+  content.className = 'modal-content';
+  _clampModalSize(content, 460);
+  win.appendChild(content);
+  document.getElementById('modal-layer').appendChild(win);
+  const z = nextModalZ++;
+  win.style.zIndex = z;
+  openModals.set(FEEDBACK_MODAL_ID, { projectId: null, element: win, minimized: false, zIndex: z });
+  centerModalElement(win);
 
-  const content = win.querySelector('.modal-content');
   content.innerHTML = `
     <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:16px 24px 12px 28px">
       <span style="font-size:16px;font-weight:700;color:var(--text)">Send feedback</span>
@@ -124,19 +145,30 @@ async function openFeedbackModal() {
     </div>
     <div style="padding:4px 24px 20px 28px;display:flex;flex-direction:column;gap:14px">
       <div>
-        <label style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Message — a bug, a question, anything. Send opens your mail app addressed to ${FEEDBACK_TO}; nothing leaves this machine until you send that email.</label>
+        <label for="fb-message" style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Message</label>
         <textarea id="fb-message" rows="9"
           style="width:100%;padding:9px 10px;font-size:13px;background:var(--surface2);
                  border:1px solid var(--border);border-radius:4px;color:var(--text);
                  font-family:inherit;resize:vertical">${esc(_fbPrefillLine(ctx))}\n\n</textarea>
       </div>
-      <div id="fb-status" style="font-size:11px;line-height:1.5"></div>
-      <div style="display:flex;gap:8px;justify-content:flex-end">
+      <div>
+        <label for="fb-reply-to" style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Your email, for a reply (optional)</label>
+        <input id="fb-reply-to" type="email" maxlength="254" autocomplete="email"
+          style="width:100%;padding:9px 10px;font-size:13px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text);font-family:inherit">
+      </div>
+      <div hidden aria-hidden="true"><input id="fb-website" type="text" autocomplete="off" tabindex="-1"></div>
+      <div id="fb-status" role="status" style="font-size:11px;line-height:1.5"></div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;align-items:center">
+        <a id="fb-open-email" style="display:none">Open email app</a>
         <button class="btn-secondary" id="fb-copy-btn" onclick="_fbCopy()" style="display:none">Copy message</button>
-        <button class="btn-secondary" onclick="closeModalById('${FEEDBACK_MODAL_ID}')">Cancel</button>
+        <button class="btn-secondary" onclick="closeModalById('${FEEDBACK_MODAL_ID}')">Close</button>
         <button class="btn-add" id="fb-send-btn" onclick="_fbSend()">Send</button>
       </div>
     </div>`;
+  content.querySelector('#fb-open-email').addEventListener('click', (event) => {
+    event.preventDefault();
+    _fbOpenFallback(win, content.querySelector('#fb-message').value);
+  });
   focusModal(FEEDBACK_MODAL_ID);
   const ta = document.getElementById('fb-message');
   if (ta) { ta.focus(); ta.selectionStart = ta.selectionEnd = ta.value.length; }

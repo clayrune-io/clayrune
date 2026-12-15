@@ -269,6 +269,18 @@ mobile app bar — a one-tap shortcut. The 3-dot menu inside any project
 modal contains the per-project tabs (Agent / Backlog / Agent Log / Plans /
 Activity) plus the Hiveminds shortcut.
 
+### Send feedback
+
+Open **Send feedback** at the bottom of the sidebar or mobile drawer. Write your
+message and optionally add an email address so the Clayrune team can reply.
+You can edit or remove the prefilled Clayrune version and operating system
+before you select **Send**. Clayrune sends the text as you left it.
+
+If Clayrune cannot confirm delivery, it offers to open a draft in your email
+app. Use **Open email app** if the app did not launch. For longer messages,
+select **Copy message** and paste the text into the draft. The fallback uses
+the sending address you choose in your email app for replies.
+
 ---
 
 ## Project modal
