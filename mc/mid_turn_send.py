@@ -144,6 +144,31 @@ def steer_live(session: dict, *, content: str,
     return ack
 
 
+def steer_with_callback(session: dict, *, content: str, notify_session: str,
+                        write: Callable[..., Optional[dict]],
+                        allocate_turn: Callable[[dict], int], owner: Tuple[str, str]) -> dict:
+    """Arm the running turn's callback only once the steer is written.
+
+    The caller holds the project lock shared with the result reader. Reserve
+    any new event ID before writing, without changing the live callback on a
+    failed or unknown acknowledgment.
+    """
+    callback: dict[str, Any] = {'_notify_session': notify_session}
+    if (session.get('_notify_session') != notify_session
+            or session.get('_notify_session_sent')):
+        reservation = dict(session, _notify_session=notify_session)
+        allocate_turn(reservation)
+        for key in ('_delegation_turn', '_delivery_generation'):
+            if key in reservation:
+                callback[key] = reservation[key]
+
+    ack = steer_live(session, content=content, write=write, owner=owner)
+    if ack.get('ack') == 'written':
+        session.update(callback)
+        session.pop('_notify_session_sent', None)
+    return ack
+
+
 # ── vendor queue drain ──────────────────────────────────────────────────────
 
 def drain_next(session: dict, deliver: Callable[[dict, str], Tuple[bool, str]]) -> bool:

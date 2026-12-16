@@ -25,6 +25,10 @@ Esc / Stop are untouched.
   `_sendInFlight` gate on a steer/queue response (no `turn_start` follows one).
 - Request field: `send_mode` = `'interrupt'` | absent. Response carries
   `route: 'steer'|'queue'` (queue also `queued: true`).
+- An API caller can include `notify_session` on a steer. When the stdin write
+  is acknowledged as `written`, the running turn's completion callback goes
+  to that session. Repeated sends to the same callback target during the turn
+  share one completion report.
 
 ## Evidence: stdin steering on Claude Code 2.1.296
 

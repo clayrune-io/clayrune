@@ -144,6 +144,91 @@ def _agent_followup(ar, session):
     return go
 
 
+@pytest.fixture
+def callback_routes(ar, tmp_path, monkeypatch):
+    from server import app
+
+    writes = []
+
+    def write(proc, payload, **kwargs):
+        writes.append(json.loads(payload() if callable(payload) else payload))
+        return {'ack': 'written'}
+
+    monkeypatch.setattr(ar, '_delegation_app', app)
+    monkeypatch.setattr(ar, 'load_project', lambda pid: {
+        'id': pid, 'project_path': str(tmp_path)})
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *args: '')
+    monkeypatch.setattr(ar, '_bounded_stdin_write', write)
+    monkeypatch.setattr(ar, '_unregister_process', lambda pid: None)
+    monkeypatch.setattr(ar, '_pid_is_alive', lambda pid: True)
+    return app.test_client(), ar._delivery_store, writes
+
+
+def _take_outbox_event(store):
+    row = store.claim_outbox()
+    assert row is not None, 'expected a durable completion event'
+    store.ack_outbox(row['event_id'], row['fence_token'])
+    return row, json.loads(row['payload'])['payload']
+
+
+def test_job_completion_wake_enqueues_exactly_one_new_report(ar, callback_routes, monkeypatch):
+    _, store, writes = callback_routes
+    child = _child(process_alive=True)
+    monkeypatch.setitem(ar.agent_sessions, child['session_id'], child)
+    ar._allocate_delegation_turn(child)
+
+    def finish_job():
+        _, first = _take_outbox_event(store)
+        assert first['summary'] == 'waiting for the job'
+        ar._job_on_complete({
+            'pid': -1, 'session_id': child['session_id'], 'project_id': child['project_id'],
+            'job_id': 'mc1242', 'timed_out': False, 'exit_code': 0, 'duration_s': 1.0,
+            'command': 'test command', 'log_path': 'job.log', 'tail': 'passed',
+        })
+        job, payload = _take_outbox_event(store)
+        assert job['event_id'] == 'job:mc1242'
+        store.accept(job['event_id'], job['project_id'], job['parent_session_id'], payload)
+        ar._process_inbox(store.claim_inbox())
+        assert child['status'] == 'running'
+        assert '[background job finished]' in writes[-1]['message']['content']
+
+    _run(ar, child, [_assistant('waiting for the job'), _result('waiting for the job'),
+                    finish_job, _assistant('job result'), _result('job result'),
+                    _result('job result')])
+
+    report, payload = _take_outbox_event(store)
+    assert (report['parent_session_id'], payload['summary']) == ('parent-wake', 'job result')
+    assert store.claim_outbox() is None
+
+
+def test_send_steer_with_notify_session_enqueues_exactly_one_report(ar, callback_routes, monkeypatch):
+    client, store, writes = callback_routes
+    child = _child()
+    monkeypatch.setitem(ar.agent_sessions, child['session_id'], child)
+    ar._allocate_delegation_turn(child)
+
+    def steer():
+        _, first = _take_outbox_event(store)
+        assert first['summary'] == 'original answer'
+        response = client.post('/api/project/p-wake/agent/send', json={
+            'session_id': child['session_id'], 'message': 'new direction',
+            'notify_session': 'requesting-parent',
+        })
+        assert response.status_code == 200, response.get_json()
+        assert response.get_json()['route'] == 'steer'
+        assert response.get_json()['stdin_write_ack'] == 'written'
+        assert 'new direction' in writes[-1]['message']['content']
+
+    _run(ar, child, [_assistant('original answer'), _result('original answer'),
+                    _human_followup(ar, child), steer,
+                    _assistant('steered answer'), _result('steered answer'),
+                    _result('steered answer')])
+
+    report, payload = _take_outbox_event(store)
+    assert (report['parent_session_id'], payload['summary']) == ('requesting-parent', 'steered answer')
+    assert store.claim_outbox() is None
+
+
 # ── A ───────────────────────────────────────────────────────────────────────
 
 def test_peer_message_wake_then_finish_sends_one_new_callback(ar, monkeypatch):
