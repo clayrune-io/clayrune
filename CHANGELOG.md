@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-16] - GitHub fallback for standalone Qwen updates (MC-1227)
+
+- If Qwen's Aliyun updater fails or leaves the install unchanged while npm lists a newer release, the daily check tries the matching GitHub installer once and records the attempt in its JSON report.
+
 ## [2026-12-16] - Resume Gemini chats from agent-mail (MC-1249)
 
 - Agent-mail can wake a Gemini chat when Clayrune has its full session ID and can verify a single matching history in the recorded workspace. Project lead check-ins offer email follow-up for Gemini.

@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from mc import cli_install, cli_update_pin, cli_update_retry, process_sweep, qwen_cli_install
+from mc import qwen_github_fallback
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
 
@@ -113,7 +114,8 @@ def _day(iso: Optional[str]) -> str:
 
 # ── probes ───────────────────────────────────────────────────────────────────
 
-def _run(argv: List[str], timeout: int = 60, env: Optional[dict] = None) -> Tuple[int, str]:
+def _run(argv: List[str], timeout: int = 60, env: Optional[dict] = None, *,
+         cwd: Optional[str] = None) -> Tuple[int, str]:
     """(rc, combined output). Never raises. stdin=DEVNULL for the same reason as
     tools/cli-version-check.py: an inherited stdin handle is invalid under a
     console-less launch and raises before the child runs."""
@@ -121,7 +123,7 @@ def _run(argv: List[str], timeout: int = 60, env: Optional[dict] = None) -> Tupl
     try:
         r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout,
                            stdin=subprocess.DEVNULL, encoding='utf-8', errors='replace',
-                           env=env, creationflags=flags)
+                           env=env, cwd=cwd, creationflags=flags)
         return r.returncode, ((r.stdout or '') + (r.stderr or '')).strip()
     except Exception as e:
         return 1, '%s: %s' % (type(e).__name__, e)
@@ -179,10 +181,15 @@ def latest_version(name: str, binary: Any, run_fn: Callable = _run,
         npm = npm_exe(binary)
         if npm:
             rc, out = run_fn([npm, 'view', pkg, 'version'], 60)
-            v = _ver(out) if rc == 0 else None
-            if v:
-                return v, 'npm'
-            notes.append('npm view failed')
+            if rc == 0:
+                # Qwen needs an exact release line (no prerelease suffix); npm may
+                # also print warning lines into the combined output.
+                v = (next((ln.strip() for ln in out.splitlines()
+                           if qwen_github_fallback.is_release_version(ln.strip())), None)
+                     if name == 'qwen' else _ver(out))
+                if v:
+                    return v, 'npm'
+            notes.append('npm view failed' if rc != 0 else 'npm view returned no release version')
         else:
             notes.append('npm not found')
     repo = _GITHUB_RELEASES.get(name)
@@ -331,7 +338,7 @@ def check_one(name: str, binary: Any, *, in_use_fn: Callable[[str], List[str]],
         latest, src = (cached_latest if cached_latest is not None
                        else latest_version(name, binary, run_fn, http_fn))
         rec['latest'], rec['latest_source'] = latest, src
-        if not latest:
+        if not latest or (name == 'qwen' and not qwen_github_fallback.is_release_version(latest)):
             return {**rec, 'status': 'latest_unknown',
                     'detail': 'could not learn the latest version (%s)' % src}
         if _cmp(latest, inst) <= 0:
@@ -361,6 +368,14 @@ def check_one(name: str, binary: Any, *, in_use_fn: Callable[[str], List[str]],
 
         rc, out = run_fn(argv, UPDATE_TIMEOUT_S, env)
         after = installed_version(binary, run_fn)
+        if (name == 'qwen' and method in qwen_cli_install.UPDATE_COMMANDS and src == 'npm'
+                and _cmp(latest, after or inst) > 0 and (rc != 0 or _cmp(after, inst) <= 0)):
+            rec['update_method'] = 'github_fallback'
+            rc, out = qwen_github_fallback.install(latest, platform=platform or sys.platform,
+                                                  env=env, timeout=UPDATE_TIMEOUT_S, run_fn=run_fn)
+            after = installed_version(binary, run_fn)
+            if rc == 0 and after not in (inst, latest):
+                rc, out = 1, f'GitHub fallback expected {latest} but found {after or "no version"}'
         rec['installed_after'] = after
         if rc == 0 and _cmp(after, inst) > 0:
             return {**rec, 'status': 'updated',
