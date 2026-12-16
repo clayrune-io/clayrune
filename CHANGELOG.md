@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Recent emoji in chat
+
+- The chat picker shows up to eight recently used emoji at the top on desktop and phone, newest first. Each browser keeps its own list. The chat palette now includes face palm, shrug and six more reactions.
+
 ## [2026-12-15] - Expanded emoji pickers
 
 - The chat composer offers 285 emoji in eight groups. **Edit Profile…** offers 138 project icons in ten groups. Both pickers scroll inside their existing space on desktop and phone.

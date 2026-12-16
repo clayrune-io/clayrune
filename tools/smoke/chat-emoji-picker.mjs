@@ -8,6 +8,8 @@
  *     and the second pick lands at the end;
  *   * it stays open for several picks, closes on an outside click, on Esc, and
  *     on a second press of its own button;
+ *   * Recent appears after a pick, keeps one deduped row newest first, and
+ *     survives reopening the picker and reloading the page;
  *   * at <=960px the button sits inside the composer pill, left (mobile-composer-room.mjs
  *     also covers the phone picker's placement).
  * Both pickers scroll within their original height at 1440 and 390px.
@@ -111,6 +113,11 @@ async function openComposer(viewport) {
     pageErrors.push(m);
   });
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+  await showComposer(page);
+  return page;
+}
+
+async function showComposer(page) {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await page.evaluate(async (pid) => {
     openProjectModal(pid);
@@ -120,7 +127,6 @@ async function openComposer(viewport) {
     await new Promise(r => setTimeout(r, 600));
   }, PID);
   await page.waitForSelector(`#agent-task-${PID}`, { timeout: 10000 });
-  return page;
 }
 
 async function checkPickerLayout(page, label, picker, scroller, maxHeight) {
@@ -183,6 +189,10 @@ async function checkProjectPicker(page) {
   const ta = `#agent-task-${PID}`;
   const btn = `#btn-emoji-agent-task-${PID}`;
   const pop = '.chat-emoji-pop';
+  const palette = page.locator(`${pop} > .cep-grid .cep-cell`);
+  const recent = page.locator('.cep-recent');
+  const recentCells = recent.locator('.cep-cell');
+  const recentOrder = async () => (await recentCells.allTextContents()).join(' ');
   const val = () => page.inputValue(ta);
   const focused = () => page.evaluate((s) => document.activeElement === document.querySelector(s), ta);
 
@@ -195,25 +205,32 @@ async function checkProjectPicker(page) {
   await page.click(btn);
   check('click opens the picker', await page.locator(pop).count() === 1);
   check('chat: renders all categories and emoji',
-    await page.locator('.cep-label').count() === CHAT_EMOJI_GROUPS.length
-      && await page.locator('.cep-cell').count() === CHAT_EMOJI_GROUPS.flatMap(([, list]) => list).length);
-  await checkPickerLayout(page, 'chat', pop, pop, 280);
+    await page.locator(`${pop} > .cep-label`).count() === CHAT_EMOJI_GROUPS.length
+      && await palette.count() === CHAT_EMOJI_GROUPS.flatMap(([, list]) => list).length);
+  const gestures = page.locator('.cep-label', { hasText: /^People & gestures$/ })
+    .locator('xpath=following-sibling::*[1]');
+  check('chat: People & gestures contains face palm and shrug',
+    await gestures.locator('[data-emoji="🤦"]').count() === 1
+      && await gestures.locator('[data-emoji="🤷"]').count() === 1);
+  check('Recent is hidden in a fresh browser context', !await recent.isVisible());
 
-  const first = await page.locator('.cep-cell').first().getAttribute('data-emoji');
-  await page.locator('.cep-cell').first().click();
+  const first = await palette.first().getAttribute('data-emoji');
+  await palette.first().click();
   check('inserts at the caret, not at the end', (await val()) === `a${first}b`, JSON.stringify(await val()));
   check('textarea keeps focus after a pick', await focused());
   check('picker stays open for another pick', await page.locator(pop).count() === 1);
 
-  const second = await page.locator('.cep-cell').nth(1).getAttribute('data-emoji');
-  await page.locator('.cep-cell').nth(1).click();
+  const second = await palette.nth(1).getAttribute('data-emoji');
+  await palette.nth(1).click();
   check('second pick lands after the first (caret advanced)',
     (await val()) === `a${first}${second}b`, JSON.stringify(await val()));
+  check('Recent updates newest first while the picker is open',
+    await recent.isVisible() && await recentOrder() === `${second} ${first}`);
 
   // A selection is replaced.
   await page.evaluate((s) => document.querySelector(s).setSelectionRange(0, 1), ta);
-  await page.locator('.cep-cell').nth(2).click();
-  const third = await page.locator('.cep-cell').nth(2).getAttribute('data-emoji');
+  const third = await palette.nth(2).getAttribute('data-emoji');
+  await palette.nth(2).click();
   check('a selection is replaced by the pick', (await val()).startsWith(third), JSON.stringify(await val()));
 
   await page.mouse.click(5, 400);
@@ -222,6 +239,16 @@ async function checkProjectPicker(page) {
 
   await page.click(ta);
   await page.click(btn);
+  check('Recent survives closing and reopening the picker',
+    await recentOrder() === `${third} ${second} ${first}`);
+  const beforeRecentPick = await val();
+  await page.evaluate(s => {
+    const field = document.querySelector(s);
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, ta);
+  await recentCells.last().click();
+  check('picking from Recent inserts the emoji and moves it first without duplicates',
+    await val() === beforeRecentPick + first && await recentOrder() === `${first} ${third} ${second}`);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(100);
   check('Esc closes', await page.locator(pop).count() === 0);
@@ -230,6 +257,17 @@ async function checkProjectPicker(page) {
   await page.click(btn);
   await page.click(btn);
   check('second press of the button closes', await page.locator(pop).count() === 0);
+
+  await page.click(btn);
+  for (let i = 3; i < 9; i++) await palette.nth(i).click();
+  const expected = (await palette.allTextContents()).slice(3, 9).reverse().concat(first, third).join(' ');
+  check('Recent keeps exactly the eight newest distinct picks', await recentOrder() === expected);
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await showComposer(page);
+  await page.click(btn);
+  check('Recent survives a page reload', await recent.isVisible() && await recentOrder() === expected);
+  await checkPickerLayout(page, 'chat', pop, pop, 280);
+  await page.click(btn);
 
   await checkProjectPicker(page);
   check('no uncaught exceptions (desktop)', pageErrors.length === 0, pageErrors.join(' | '));
@@ -254,12 +292,20 @@ async function checkProjectPicker(page) {
   check('mobile: no second emoji button outside the pill',
     await page.locator('.btn-emoji').count() === 1);
   await page.tap(btn);
-  await checkPickerLayout(page, 'chat', '.chat-emoji-pop', '.chat-emoji-pop', 280);
   const last = page.locator('.cep-cell').last();
   const emoji = await last.getAttribute('data-emoji');
   await last.tap();
   check('mobile: a scrolled-to emoji inserts and closes the picker',
     await page.inputValue(ta) === emoji && await page.locator('.chat-emoji-pop').count() === 0);
+  await page.tap(btn);
+  await page.locator('.chat-emoji-pop > .cep-grid [data-emoji="🤷"]').tap();
+  await page.tap(btn);
+  await page.locator('.chat-emoji-pop > .cep-grid [data-emoji="🤦"]').tap();
+  await page.tap(btn);
+  check('mobile: Recent shows the latest picks first after reopening',
+    (await page.locator('.cep-recent .cep-cell').allTextContents()).join(' ') === `🤦 🤷 ${emoji}`);
+  await checkPickerLayout(page, 'chat', '.chat-emoji-pop', '.chat-emoji-pop', 280);
+  await page.tap(btn);
   await checkProjectPicker(page);
   check('no uncaught exceptions (mobile)', pageErrors.length === 0, pageErrors.join(' | '));
   await page.context().close();
