@@ -136,10 +136,17 @@ file the child is started with. Every Claude launch passes its session to
   `python tools/desk-peer-fence-canary.py` from the Clayrune checkout to check the
   installed CLI. The runner needs Claude authentication and the local Clayrune
   process registry. It starts two disposable headless sessions on Claude Code
-  2.1.339 or later, attempts one local message, and requires an explicit refusal
-  from the CLI. `tools/cli-version-check.py` invokes the same check for an
-  unverified installed version. Results live in `data/desk_peer_fence_verified.json`,
-  beside `data/projects/`.
+  2.1.339 or later and attempts one local message. Run with `--control` to omit
+  the receiver's refusal setting and confirm that the receiver echoes the
+  message. The expected control result is `FAIL` (exit 1), which confirms
+  delivery. Then run with the fence to check for `PASS` (exit 0), which requires
+  an explicit CLI refusal and no receiver echo during the observation window.
+  `INCONCLUSIVE` (exit 2) means the run could establish neither outcome. When
+  the sender turn is available, the output includes its tool inputs and results.
+  The runner records conclusive fenced results in
+  `data/desk_peer_fence_verified.json`, beside `data/projects/`. Control runs
+  leave the record untouched. `tools/cli-version-check.py` invokes the fenced
+  check for an unverified installed version.
 - Limits: managed (policy) settings outrank the launch file, so an administrator
   who changes `crossSessionInbound` there after a pass can reopen the path.
   The canary checks local peer refusal for the installed version. It does not
