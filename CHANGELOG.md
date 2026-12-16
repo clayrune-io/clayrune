@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Desk spend holds survive interrupted publishing (MC-1252)
+
+- Desk reserves campaign spend on disk before sending a paid X post. If publishing is interrupted, another post cannot spend the reserved budget while the first post's outcome is unknown.
+
 ## [2026-12-15] - Desk calendar copy media cleanup (MC-1247)
 
 - Copying a published post to another day leaves Desk writes available during media copying. Undo removes the files created for that copy when nothing else in Desk uses them.

@@ -141,6 +141,10 @@ def _complete_from_receipt(piece, ver, camp, acc, receipt, *, attended: bool, no
     verification attempt. Returns the version's resulting state."""
     if 'ledger_pending' not in receipt:
         _post_ledger.stage_legacy(receipt, _post_ledger.fields(piece, ver, camp, acc))
+    if ver['id'] in _post_ledger.unwritten_receipt_ids():
+        # The next tick repairs the receipt before it recovers sending versions.
+        # A restart before repair must still recover this version as unknown.
+        return 'sending'
     public_receipt = {k: v for k, v in receipt.items() if k != 'ledger_pending'}
     sub = _pieces.transition_version(piece['id'], ver['id'], to='submitted', expect='sending',
                                      receipt=public_receipt, failure=None)
@@ -286,6 +290,8 @@ def _recover_sending(piece_id: str, version_id: str, *, now: datetime) -> str:
     receipt = _publish.get_receipt(version_id)
     if receipt and _releasable(piece, camp, acc):
         return _complete_from_receipt(piece, ver, camp, acc, receipt, attended=False, now=now)
+    if version_id in _post_ledger.unwritten_receipt_ids():
+        return 'sending'  # This process has the receipt and will retry saving it.
     if _website.is_website(acc):
         _pieces.transition_version(piece_id, version_id, to='failed', expect='sending',
                                    failure=_failure('The website release was interrupted. Check the publishing worktree, then continue publishing.', now, 'website'))

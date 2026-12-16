@@ -165,13 +165,6 @@ class PublishError(Exception):
         self.code = code        # a short machine reason a screen can act on (MC-1114: 'post_permission')
 
 
-# Spend held for a send whose outcome is unknown lives in the receipts file
-# (`desk_unresolved_holds`), so a restart keeps it. `_unresolved` is only the
-# fallback for a hold that could not be written there: the in-memory reservation
-# stays in force until a human settles it.
-_unresolved: dict[str, _spend.Reservation] = {}
-
-
 def release_unresolved(item_id: str) -> None:
     """A human settled an unknown outcome as NOT posted: give back the hold it kept."""
     settle_unresolved(item_id)
@@ -183,34 +176,13 @@ def settle_unresolved(item_id: str) -> float | None:
     spent BEFORE calling this, so the budget never sees neither the hold nor the row."""
     with _lock:
         row = _unresolved_holds.take(str(item_id))
-    mem = _unresolved.pop(str(item_id), None)
-    _spend.release(mem)
-    if row is not None:
-        return float(row.get('amount') or 0)
-    return mem.amount if mem is not None else None
+    return float(row.get('amount') or 0) if row is not None else None
 
 
 def peek_unresolved(item_id: str) -> float | None:
     """What an unknown outcome is holding, without removing it."""
     row = _unresolved_holds.get(str(item_id))
-    if row is not None:
-        return float(row.get('amount') or 0)
-    mem = _unresolved.get(str(item_id))
-    return mem.amount if mem is not None else None
-
-
-def _keep_unresolved(item_id: str, held: _spend.Reservation) -> None:
-    """Persist the hold of a send that may have posted (caller holds `_lock`). The
-    in-memory reservation is dropped only once the file row exists."""
-    try:
-        _unresolved_holds.keep(str(item_id), held.campaign_id, held.amount, held.what)
-    except Exception as e:
-        _log(f'[desk_publish] CRITICAL: item {item_id} may have posted and its spend hold '
-             f'(${held.amount:.3f}) could not be saved; it is kept in memory only and a restart would '
-             f'forget it: {e}', level='error')
-        _unresolved[str(item_id)] = held
-        return
-    _spend.release(held)
+    return float(row.get('amount') or 0) if row is not None else None
 
 
 class ReadConsentDenied(PublishError):
@@ -252,7 +224,8 @@ def _read_store(*, strict: bool = False) -> dict[str, Any]:
                 f'was not already posted') from e
         _log(f'[desk_publish] receipts store unreadable, treating as empty: {e}')
         return _empty_store()
-    if not isinstance(data, dict) or not isinstance(data.get('receipts', {}), dict):
+    if (not isinstance(data, dict) or not isinstance(data.get('receipts', {}), dict)
+            or not isinstance(data.get('unresolved', {}), dict)):
         if strict:
             raise PublishError(
                 f'receipts store {RECEIPTS_PATH} is malformed -- refusing to post')
@@ -549,9 +522,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
     `{item_id, post_id, permalink, posted_at, body}`. Raises `PublishError` —
     never a bare exception, never a partial or synthetic receipt — on any
     failure, including a repeat call for an id whose earlier attempt failed
-    (idempotency only caches SUCCESS; nothing here retries on its own, so a
-    caller that wants to try a previously-failed item again calls `publish()`
-    again on purpose).
+    (a success returns the saved receipt and a durable hold blocks a repeat
+    whose outcome is still unknown). Nothing here retries on its own.
 
     `consumer` / `project_id` / `unattended` pass straight through to
     `secrets_store.get_secret_value` for its scope check and audit trail.
@@ -593,9 +565,13 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             raise PublishError(mismatch, code='not_approved')
         if piece is None and (ledger_context is not None or (not campaign_id and 'campaign_id' in item)):
             raise PublishError(NOT_APPROVED, code='not_approved')
-        existing = _read_store(strict=True)['receipts'].get(item_id)
+        receipts_store = _read_store(strict=True)
+        existing = receipts_store['receipts'].get(item_id)
         if existing is not None:
             return existing
+        if _unresolved_holds.get(item_id, store=receipts_store) is not None:
+            raise PublishError('The earlier post may already be live. Check the account before trying again.',
+                               maybe_posted=True)
 
         account = None
         per_post = False
@@ -650,8 +626,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             # Bind OAuth to the same account snapshot that cleared the grant.
             x_account = _refs.oauth_arg(account) if account is not None else _refs.oauth_arg_for(item.get('account_id'))
 
-        # Reserve before sending. A confirmed campaign post transfers the
-        # reservation to its receipt until the tick settles it in the ledger.
+        # Reserve before preflight, then persist the hold just before create.
         cost = _spend.post_cost(platform, body)
         try:
             held = _spend.reserve(campaign_id, cost, what=f'posting to {platform}', per_post=per_post)
@@ -711,17 +686,11 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 post_id = _send_linkedin(token, organization_id, body, content)
                 permalink = f'https://www.linkedin.com/feed/update/{post_id}/'
             else:
-                post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '',
-                                             **({'media_ids': media_ids} if media_ids else {}))
-        except BaseException as e:
-            if getattr(e, 'maybe_posted', False) and held is not None:
-                # The post may be live: keep what it would cost held, in the receipts
-                # file so a restart keeps it, until a human settles it
-                # (`settle_unresolved`), so a retry cannot also spend the same budget.
-                _keep_unresolved(item_id, held)
-            else:
-                _spend.release(held)
-            raise
+                with _unresolved_holds.before_create(item_id, held):
+                    post_id, permalink = _send_x(token, body, item.get('in_reply_to'), x_account or '',
+                                                 **({'media_ids': media_ids} if media_ids else {}))
+        finally:
+            _spend.release(held)
 
         receipt = {
             'item_id': item_id,
@@ -734,5 +703,5 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
         if media_files:
             receipt['media'] = [mf.asset_id for mf in media_files]
 
-        _post_ledger.persist_receipt(receipt, ledger_context, held)
+        _post_ledger.persist_receipt(receipt, ledger_context)
         return receipt
