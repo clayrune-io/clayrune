@@ -405,6 +405,35 @@ def test_check_one_ok_when_both_versions_read_and_equal(cvc, monkeypatch):
     assert row['status'] == 'ok'
 
 
+def test_only_unverified_installed_claude_version_runs_the_canary(cvc, monkeypatch, tmp_path):
+    verified = cvc.desk_peer_fence_verified
+    monkeypatch.setattr(verified, 'path', lambda: tmp_path / verified.FILENAME)
+    calls = []
+
+    def run(argv, timeout):
+        calls.append(argv)
+        verified.record((2, 1, 347), False, 'no peer tool')
+        return 1, 'FAIL Claude Code 2.1.347: no peer tool'
+
+    monkeypatch.setattr(cvc, '_run', run)
+    row = {'name': 'claude', 'installed': '2.1.337', 'path': 'claude.exe'}
+    host = 'http://localhost:5199'
+    cvc.check_desk_peer_fence(row, host)
+    assert calls == []
+    cvc.check_desk_peer_fence({**row, 'name': 'codex', 'installed': '2.1.347'}, host)
+    assert calls == []
+
+    row['installed_after'] = '2.1.347'
+    cvc.check_desk_peer_fence(row, host)
+    assert calls[0][-6:] == ['--claude', 'claude.exe', '--expected-version', '2.1.347', '--host', host]
+    assert row['desk_peer_fence'] == {'passed': False, 'detail': 'FAIL Claude Code 2.1.347: no peer tool'}
+    assert not verified.verified((2, 1, 347))
+
+    verified.record((2, 1, 347), True, 'refused')
+    cvc.check_desk_peer_fence(row, host)
+    assert len(calls) == 1
+
+
 def test_check_one_non_npm_cli_without_latest_stays_ok(cvc, monkeypatch):
     _stub_row_inputs(cvc, monkeypatch, '1.2.3', None)
     row = cvc.check_one(cvc.CLI('thing', None, []))

@@ -3177,13 +3177,15 @@ class ClaudeRuntime(AgentRuntime):
                 if system_prompt else prompt)
 
     def _oneshot_argv(self, *, model: str = '', max_turns: int = 1,
-                      effort: str = '') -> List[str]:
+                      effort: str = '', probe_version: bool = True) -> List[str]:
+        binary = self.resolve_binary_str()
+        version = _desk_peer_fence.cli_version(binary) if probe_version else None
         cmd = [
-            self.resolve_binary_str(), '-p',
+            binary, '-p',
             '--model', model or 'claude-haiku-5-5',
             '--max-turns', str(max(1, int(max_turns))),
             *self.TRANSFORM_ISOLATION,
-            '--settings', json.dumps({_desk_peer_fence.SETTING: 'refuse'}),
+            '--settings', json.dumps(_desk_peer_fence.fence_settings(version)),
         ]
         if effort:
             cmd.extend(['--effort', str(effort)])
@@ -3230,7 +3232,7 @@ class ClaudeRuntime(AgentRuntime):
                               Support.SUPPORTED if auth_ok else Support.UNSUPPORTED,
                               now, now + timedelta(minutes=5))
         isolated = all(_argv_contains(argv, self.TRANSFORM_ISOLATION) for argv in (
-            self._oneshot_argv(model=model, effort=effort),
+            self._oneshot_argv(model=model, effort=effort, probe_version=False),
             self._stream_argv(model=model, effort=effort)))
         support = Support.SUPPORTED if isolated else Support.UNSUPPORTED
         caps = required_capabilities(Profile.TOOL_FREE_TRANSFORM) | {Capability.EFFORT_SELECTION}

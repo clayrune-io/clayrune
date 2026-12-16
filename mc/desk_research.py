@@ -62,7 +62,8 @@ def capability(provider: str, project: dict | None = None) -> dict:
             'reason': reason}
 
 
-def _settings(root: Path | None, dispatch: bool = False, readable: Path | None = None) -> dict:
+def _settings(root: Path | None, dispatch: bool = False, readable: Path | None = None,
+              *, version: tuple[int, int, int] | None = None) -> dict:
     from mc import desk_read_guard, guardrail_hooks
     tokens = guardrail_hooks.hook_invocation_tokens(
         'desk-read', None, Path(desk_read_guard.__file__).resolve())
@@ -74,7 +75,7 @@ def _settings(root: Path | None, dispatch: bool = False, readable: Path | None =
     command = shlex.join(tokens)
     # This process is listed to other Claude sessions on the machine, and a peer
     # message lands inside the running turn (measured 2.1.337), so it refuses them.
-    return {'permissions': {'defaultMode': 'dontAsk'}, desk_peer_fence.SETTING: 'refuse',
+    return {'permissions': {'defaultMode': 'dontAsk'}, **desk_peer_fence.fence_settings(version),
             'hooks': {'PreToolUse': [{'matcher': '.*', 'hooks': [
                 {'type': 'command', 'command': command, 'timeout': 30, 'onFailure': 'block'}]}]}}
 
@@ -128,14 +129,16 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
                  and os.environ.get('CLAUDE_CODE_SAFE_MODE') != '1'
                  and _claude_guard_supported(cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude')).resolve_binary_str()))
     turn, dispatch_reason = desk_dispatch.admission(provider, project, supported)
+    binary = ''
+    version = None
+    if turn or not caps['toolless']:
+        runtime = cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude'))
+        binary = runtime.resolve_binary_str()
+        version = desk_peer_fence.cli_version(binary)
     if turn:
-        # An older CLI may ignore the refusal, so it never gets the dispatch tool.
-        have = desk_peer_fence.unfenced_version(
-            cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude')).resolve_binary_str())
-        if have is not None:
-            need = '.'.join(map(str, desk_peer_fence.MIN_CLI))
-            turn, dispatch_reason = None, (f'Dispatch is unavailable: Claude Code needs updating to {need} '
-                                           f'or newer (this one is {have}).')
+        reason = desk_peer_fence.refusal_reason(version)
+        if reason:
+            turn, dispatch_reason = None, reason
     if desk_dispatch._current.get():
         if turn:
             targets = desk_dispatch_model.prompt_targets(project or {}, desk_dispatch.roster(project or {}))
@@ -176,7 +179,6 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
         root = Path(project['project_path']).resolve(strict=True) if project and project.get('project_path') else None
     except OSError as e:
         raise ValueError('Project folder is unavailable. Check the project path and try again.') from e
-    runtime = cast(agent_runtime.ClaudeRuntime, agent_runtime.get_runtime('claude'))
     instruction = (system_prompt + '\n\n' + prompt + DATA_RULE +
                    f'\nCapabilities: {caps["label"]}. Project folder: {root or "none"}.')
     body = instruction + '\n\n=== UNTRUSTED TASK DATA ===\n' + stdin_text + '\n=== END DATA ===\n' + prompt + DATA_RULE
@@ -188,7 +190,7 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
             write_json_atomic(allow, list(readable))
         else:
             readable = ()
-        write_json_atomic(settings, _settings(root, bool(token), allow))
+        write_json_atomic(settings, _settings(root, bool(token), allow, version=version))
         env = transform_sandbox.transform_env()
         mcp = None
         if token:
@@ -198,7 +200,7 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
             mcp = {'mcpServers': {'desk': {'command': tokens[0], 'args': tokens[1:]}}}
             env['CLAYRUNE_DESK_TURN'] = token
             env['CLAYRUNE_DESK_TOOL_URL'] = f'{local_url("127.0.0.1")}/api/desk/dispatch-tool'
-        cmd = _argv(runtime.resolve_binary_str(), settings, root, model, effort, mcp, not caps['toolless'], readable)
+        cmd = _argv(binary, settings, root, model, effort, mcp, not caps['toolless'], readable)
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                 text=True, encoding='utf-8', errors='replace',
                                 cwd=transform_sandbox.neutral_cwd(), env=env,

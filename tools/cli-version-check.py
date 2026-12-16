@@ -22,7 +22,9 @@ installer build in ~/.local/bin, whose updater is `claude update`; running
 creates exactly the shadowing this tool exists to catch. So each entry carries
 its own update command and we never derive one from the package name.
 
-Report-only by default. `--apply` asks the running server to perform its due
+No CLI installs by default. An unverified Claude version runs the local Desk
+peer fence check, which uses two short Claude sessions and records its result.
+`--apply` asks the running server to perform its due
 guarded checks and joins its persisted hourly in-use retry cycle (MC-1103).
 It respects the auto-update setting and never falls back to local installs
 when the server cannot be reached. `--json` prints machine output for the
@@ -39,11 +41,14 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from mc import process_sweep as _process_sweep  # noqa: E402
+from mc import desk_peer_fence, desk_peer_fence_verified  # noqa: E402
+from mc.claude_cli_min_version import version_tuple  # noqa: E402
 from mc import qwen_cli_install  # noqa: E402
 from mc.cli_install import install_method as _install_method  # noqa: E402
 
@@ -657,6 +662,21 @@ def cli_updates_apply(host) -> dict:
         return {'error': f'could not run guarded CLI updates at {url}: {type(e).__name__}: {e}'}
 
 
+def check_desk_peer_fence(row, host):
+    """Test the installed Claude version, including the version after an update."""
+    if row['name'] != 'claude' or not row.get('path'):
+        return
+    version = version_tuple(row.get('installed_after') or row.get('installed'))
+    if version is None or version < desk_peer_fence.MIN_CLI or desk_peer_fence_verified.verified(version):
+        return
+    script = Path(__file__).with_name('desk-peer-fence-canary.py').resolve()
+    rc, detail = _run([sys.executable, str(script), '--claude', row['path'],
+                       '--expected-version', desk_peer_fence_verified.version_text(version),
+                       '--host', host], timeout=180)
+    row['desk_peer_fence'] = {'passed': rc == 0 and desk_peer_fence_verified.verified(version),
+                              'detail': detail}
+
+
 def main():
     ap = argparse.ArgumentParser(description='Check/update Clayrune agent CLIs.')
     ap.add_argument('--apply', action='store_true', help='run due guarded updates on the server')
@@ -699,6 +719,9 @@ def main():
     else:
         report = {}
         live = [check_one(c) for c in CLIS]
+    if urllib.parse.urlsplit(args.host).hostname in ('localhost', '127.0.0.1', '::1'):
+        for row in live:
+            check_desk_peer_fence(row, args.host)
 
     # Report every row, including not_installed. Hiding those was how a
     # resolution failure looked identical to "we don't run that CLI here".
@@ -721,9 +744,12 @@ def main():
                 print('           UPDATE FAILED: %s' % r['update_error'])
             elif r.get('detail'):
                 print('           %s' % r['detail'])
+            if r.get('desk_peer_fence'):
+                print('           DESK PEER FENCE: %s' % r['desk_peer_fence']['detail'])
 
     return 1 if any(r['status'] not in ('ok', 'not_installed', 'updated', 'up_to_date')
-                    or r.get('shadowed_by') for r in live) else 0
+                    or r.get('shadowed_by') or r.get('desk_peer_fence', {}).get('passed') is False
+                    for r in live) else 0
 
 
 if __name__ == '__main__':

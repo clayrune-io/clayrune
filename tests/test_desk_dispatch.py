@@ -301,7 +301,7 @@ def test_typed_campaign_chat_uses_existing_research_runner_and_independent_switc
 
 
 @pytest.mark.parametrize('version,offered', [
-    ('2.1.337 (Claude Code)', True), ('2.1.338 (Claude Code)', True),
+    ('2.1.337 (Claude Code)', True), ('2.1.338 (Claude Code)', False),
     ('2.1.336 (Claude Code)', False), ('2.1.295 (Claude Code)', False), (None, False),
 ], ids=['floor', 'newer', 'below', 'research-floor', 'unreadable'])
 def test_dispatch_tool_needs_a_cli_that_can_refuse_peers(rig, monkeypatch, version, offered):
@@ -314,7 +314,10 @@ def test_dispatch_tool_needs_a_cli_that_can_refuse_peers(rig, monkeypatch, versi
     assert ('CLAYRUNE_DESK_TURN' in calls[0].env) is offered
     assert len(rig.launched) == (2 if offered else 0)
     reply = response.json['turns'][1]['text']
-    assert ('Claude Code needs updating to 2.1.337' in reply) is not offered
+    if version == '2.1.338 (Claude Code)':
+        assert '2.1.338' in reply and 'python tools/desk-peer-fence-canary.py' in reply
+    else:
+        assert ('Desk dispatch to Claude needs Claude Code 2.1.337' in reply) is not offered
     assert 'Delegated for review' in reply   # the turn still ran
 
 

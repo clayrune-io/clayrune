@@ -113,6 +113,8 @@ data/desk_receipts.json
 data/desk_engine_jobs.json
 data/desk_purpose_verification.json
 data/desk_purpose_verification.json.corrupt
+data/desk_peer_fence_verified.json
+data/desk_peer_fence_verified.lock
 # Vendor schema diagnostics: runtime state, never product source.
 data/desk/
 # MC-1151 agent-listings checklists (mc/desk_agent_store.py): per-campaign
