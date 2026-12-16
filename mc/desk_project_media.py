@@ -20,6 +20,7 @@ from flask import Blueprint, jsonify, request, send_file
 from mc import desk_pieces as pieces
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
+from mc.desk_store_guard import is_present
 
 bp = Blueprint('desk_project_media', __name__)
 MAX_FILES = 2000
@@ -296,6 +297,15 @@ def _source(item_id: str) -> tuple[dict, Path]:
     return row, _authorize(row['path'], _roots(projects))
 
 
+def _read_copy_receipts(path: Path) -> dict:
+    if not is_present(path):
+        return {}
+    receipts = json.loads(path.read_text(encoding='utf-8'))
+    if not isinstance(receipts, dict):
+        raise ValueError(f'{path.name} is not a JSON object')
+    return receipts
+
+
 def copy_to_library(item_id: str) -> dict:
     """Return a durable library item. Same source + mtime + size reuses a copy."""
     if _media_dir is None:
@@ -311,7 +321,7 @@ def copy_to_library(item_id: str) -> dict:
         key = hashlib.sha256(json.dumps({k: provenance[k] for k in
                              ('source_path', 'project_id', 'mtime_ns', 'size')}, sort_keys=True).encode()).hexdigest()
         receipt_path = _media_dir / '_desk_project_copies.json'
-        receipts = json.loads(receipt_path.read_text(encoding='utf-8')) if receipt_path.exists() else {}
+        receipts = _read_copy_receipts(receipt_path)
         previous = receipts.get(key)
         if previous:
             try:
@@ -360,10 +370,8 @@ def _provenance_map() -> dict:
     if _media_dir is None:
         return {}
     path = _media_dir / '_desk_project_copies.json'
-    if not path.exists():
-        return {}
     try:
-        receipts = json.loads(path.read_text(encoding='utf-8'))
+        receipts = _read_copy_receipts(path)
         return {item['path']: item['provenance'] for item in receipts.values()}
     except (OSError, ValueError, KeyError, AttributeError) as e:
         _log(f'[desk-project-media] copy provenance read failed: {e}', flush=True)
