@@ -22,6 +22,7 @@ they're checking.
 """
 import email.message
 import json
+import os
 import sys
 import urllib.error
 from io import BytesIO
@@ -135,6 +136,44 @@ def test_different_items_each_post_once(store):
         r2 = store.publish(_item('item2'))
     assert r1['item_id'] != r2['item_id']
     assert r1['post_id'] != r2['post_id']
+
+
+@pytest.mark.parametrize('operation,error', [
+    ('stat', PermissionError),
+    ('read_text', PermissionError),
+    ('read_text', FileNotFoundError),
+])
+def test_retry_with_unreadable_receipts_never_posts_twice(store, monkeypatch, operation, error):
+    path = store.RECEIPTS_PATH
+    owner = os if operation == 'stat' else Path
+    original = getattr(owner, operation)
+    exists = os.path.exists
+
+    def fail_for_receipts(self, *args, **kwargs):
+        if self == path:
+            raise error('receipt storage unavailable')
+        return original(self, *args, **kwargs)
+
+    with patch.object(secrets_store, 'get_secret_value', return_value='tok'), \
+         patch.object(store, '_post_tweet', return_value={'data': {'id': '42'}}) as post:
+        first = store.publish(_item())
+        before = path.read_bytes()
+        with monkeypatch.context() as fault:
+            fault.setattr(owner, operation, fail_for_receipts)
+            if operation == 'stat':
+                # Windows Python 3.14 uses a native exists() that bypasses os.stat.
+                fault.setattr(os.path, 'exists', lambda p: False if p == path else exists(p))
+            error_message = None
+            try:
+                store.publish(_item())
+            except store.PublishError as exc:
+                error_message = str(exc)
+            assert post.call_count == 1, 'a failed receipt read allowed a second POST'
+            assert error_message and 'unreadable' in error_message
+        assert path.read_bytes() == before
+        assert list(path.parent.iterdir()) == [path]
+        assert store.publish(_item()) == first
+        post.assert_called_once()
 
 
 # -- failure: loud, terminal, no receipt ---------------------------------------
