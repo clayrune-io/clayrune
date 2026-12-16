@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Claude one-shot peer-message refusal (MC-1244)
+
+- Claude one-shots ask the CLI to refuse messages from other sessions. This covers Scribe, condense, Distiller, mail laundering and browser page digests.
+
 ## [2026-12-15] - Recent emoji in chat
 
 - The chat picker shows up to eight recently used emoji at the top on desktop and phone, newest first. Each browser keeps its own list. The chat palette now includes face palm, shrug and six more reactions. On a phone the picker now stays open after a pick, as it does on desktop.

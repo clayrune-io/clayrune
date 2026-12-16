@@ -64,6 +64,7 @@ from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
+from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
@@ -3182,6 +3183,7 @@ class ClaudeRuntime(AgentRuntime):
             '--model', model or 'claude-haiku-5-5',
             '--max-turns', str(max(1, int(max_turns))),
             *self.TRANSFORM_ISOLATION,
+            '--settings', json.dumps({_desk_peer_fence.SETTING: 'refuse'}),
         ]
         if effort:
             cmd.extend(['--effort', str(effort)])

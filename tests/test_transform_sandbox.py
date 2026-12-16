@@ -7,6 +7,7 @@ project's CLAUDE.md + auto-memory (14,042 vs 6,687 prompt tokens, measured
 from __future__ import annotations
 
 import io
+import json
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -67,6 +68,21 @@ def test_oneshot_ignores_caller_project_cwd(tmp_path):
     assert calls[0]['cwd'] == ts.neutral_cwd() != proj
     assert calls[0]['env']['CLAUDE_CODE_DISABLE_AUTO_MEMORY'] == '1'
     assert calls[0]['env']['CLAUDE_CODE_DISABLE_CLAUDE_MDS'] == '1'
+
+
+def test_oneshot_cli_refuses_cross_session_messages(monkeypatch):
+    runtime = ar.ClaudeRuntime()
+    monkeypatch.setattr(runtime, 'resolve_binary_str', lambda: 'claude-fake')
+    monkeypatch.setattr(ar._api_credits_offload, 'try_offload', lambda **kw: None)
+    monkeypatch.setattr(ar._api_credits_offload, 'note_subscription_call', lambda **kw: None)
+    calls = []
+    with patch('mc.transform_process_deadline.run', side_effect=_fake_run(calls)):
+        result = runtime.oneshot(prompt='summarize', stdin_text='sample transcript')
+    assert result is not None and result.text == 'ok'
+    assert len(calls) == 1
+    argv = calls[0]['cmd']
+    assert argv.count('--settings') == 1
+    assert json.loads(argv[argv.index('--settings') + 1])['crossSessionInbound'] == 'refuse'
 
 
 def test_oneshot_brief_still_travels_in_the_prompt(tmp_path):
@@ -130,7 +146,6 @@ def test_haiku_5_5_is_the_default_transform_and_vision_model():
 def test_describe_image_returns_only_text_blocks_when_haiku_thinks(tmp_path):
     """Haiku 5.5 emits a thinking block before its answer. The vision parser
     must keep the answer and drop the reasoning."""
-    import json
     img = tmp_path / 'a.png'
     img.write_bytes(b'\x89PNG')
 
