@@ -774,11 +774,10 @@ function insertEmojiAtCaret(textareaId, emoji) {
   const end = ta.selectionEnd == null ? start : ta.selectionEnd;
   ta.setRangeText(emoji, start, end, 'end');
   ta.dispatchEvent(new Event('input', { bubbles: true }));
-  // Phone: one pick and the tray is done (Ron, 2026-10-02: it stayed open and
-  // covered the thread). Close it, and keep the caret in the field so the
-  // keyboard stays up for the next word. Desktop keeps the tray open for
-  // several picks.
-  if (_emojiPhone()) closeChatEmojiPicker();
+  // The tray stays open for several picks on phone and desktop alike (Ron,
+  // 2026-12-15, reversing his 2026-10-02 close-after-one-pick on phones). It
+  // closes on an outside tap, Esc, or the emoji button. Keep the caret in the
+  // field so the keyboard stays up.
   ta.focus();
   return true;
 }

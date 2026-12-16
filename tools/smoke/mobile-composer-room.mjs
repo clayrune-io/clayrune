@@ -218,17 +218,15 @@ async function runComposer(page, label, taId, shotName) {
   g = await pickerGeo();
   check(`${label}: short viewport (keyboard) keeps the picker open, on screen, above the pill`,
     g && g.t >= 0 && g.b <= g.pillTop && g.b <= g.vh, JSON.stringify(g));
-  // One pick on a phone closes the tray (Ron, 2026-10-02) and leaves the caret in
-  // the field so the keyboard stays up.
+  // A pick on a phone leaves the tray open for more picks (Ron, 2026-12-15) and
+  // leaves the caret in the field so the keyboard stays up.
   const first = await page.locator('.cep-cell').first().getAttribute('data-emoji');
   await page.locator('.cep-cell').first().tap();
   check(`${label}: tapping a cell inserts it`, (await page.inputValue(ta)) === first, JSON.stringify(await page.inputValue(ta)));
-  check(`${label}: one pick closes the picker (phone)`, await page.locator('.chat-emoji-pop').count() === 0);
+  check(`${label}: the picker stays open after a pick (phone)`, await page.locator('.chat-emoji-pop').count() === 1);
   check(`${label}: ...and the textarea keeps focus (keyboard stays up)`,
     await page.evaluate((id) => document.activeElement === document.getElementById(id), taId));
-  // Reopen to prove outside-tap still closes it.
-  await page.tap(emojiBtn);
-  await page.waitForSelector('.chat-emoji-pop', { timeout: 2000 });
+  // Outside tap still closes it.
   await page.setViewportSize(vp);
   await page.waitForTimeout(100);
   await page.mouse.click(5, 5);

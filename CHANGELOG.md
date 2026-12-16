@@ -2,7 +2,7 @@
 
 ## [2026-12-15] - Recent emoji in chat
 
-- The chat picker shows up to eight recently used emoji at the top on desktop and phone, newest first. Each browser keeps its own list. The chat palette now includes face palm, shrug and six more reactions.
+- The chat picker shows up to eight recently used emoji at the top on desktop and phone, newest first. Each browser keeps its own list. The chat palette now includes face palm, shrug and six more reactions. On a phone the picker now stays open after a pick, as it does on desktop.
 
 ## [2026-12-15] - Expanded emoji pickers
 

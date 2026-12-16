@@ -339,8 +339,8 @@ strip is hidden.
 through the categories. The emoji goes at the cursor or replaces selected text.
 After you pick an emoji, **Recent** appears at the top with up to eight of
 your last picks, newest first. Each browser remembers its own picks.
-On desktop the picker stays open for another selection. On a phone it closes
-after one selection.
+The picker stays open for more selections on desktop and phone. Tap outside it,
+press Esc, or select the smile button again to close it.
 
 **Waking a parked chat:** a slow follow-up shows `[waking session...]` after
 the dashboard confirms the server is reachable. The original send can wait up

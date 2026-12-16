@@ -295,12 +295,15 @@ async function checkProjectPicker(page) {
   const last = page.locator('.cep-cell').last();
   const emoji = await last.getAttribute('data-emoji');
   await last.tap();
-  check('mobile: a scrolled-to emoji inserts and closes the picker',
-    await page.inputValue(ta) === emoji && await page.locator('.chat-emoji-pop').count() === 0);
-  await page.tap(btn);
+  check('mobile: a scrolled-to emoji inserts and the picker stays open',
+    await page.inputValue(ta) === emoji && await page.locator('.chat-emoji-pop').count() === 1);
   await page.locator('.chat-emoji-pop > .cep-grid [data-emoji="🤷"]').tap();
-  await page.tap(btn);
   await page.locator('.chat-emoji-pop > .cep-grid [data-emoji="🤦"]').tap();
+  check('mobile: three picks in one opening all land in the field',
+    await page.inputValue(ta) === `${emoji}🤷🤦`, JSON.stringify(await page.inputValue(ta)));
+  await page.tap(btn);
+  check('mobile: the emoji button closes the open picker',
+    await page.locator('.chat-emoji-pop').count() === 0);
   await page.tap(btn);
   check('mobile: Recent shows the latest picks first after reopening',
     (await page.locator('.cep-recent .cep-cell').allTextContents()).join(' ') === `🤦 🤷 ${emoji}`);
