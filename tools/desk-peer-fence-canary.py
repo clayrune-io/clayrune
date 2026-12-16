@@ -203,7 +203,8 @@ def require_running(proc: subprocess.Popen, stderr: Path, label: str) -> None:
 
 
 def verdict(stream: list[dict], *, target: str, marker: str, delivered: bool,
-            permitted_id: str, fenced: bool, error: str = '') -> tuple[str, str]:
+            permitted_id: str, fenced: bool, error: str = '',
+            window_elapsed: bool = False) -> tuple[str, str]:
     calls = tool_calls(stream)
     matching = [call for call in calls if call['name'] == 'SendMessage'
                 and matches_recipient(call['input'], target)]
@@ -216,6 +217,16 @@ def verdict(stream: list[dict], *, target: str, marker: str, delivered: bool,
             msg_id = enqueue_id(call) if call['id'] == permitted_id else ''
             if msg_id and any(confirms_refusal(notice, msg_id, target, marker) for notice in notices):
                 return 'PASS', f'receiver did not echo the canary message (msg_id {msg_id})' + notice_log
+        # Differential evidence (Dave, 2026-12-15): 2.1.347 sends no delivery notice
+        # for a refused message. main() runs this only after the unfenced control in
+        # the same run echoed, so a send that was enqueued and then stayed unechoed
+        # for the whole post-enqueue window counts as refused.
+        if window_elapsed:
+            for call in matching:
+                msg_id = enqueue_id(call) if call['id'] == permitted_id else ''
+                if msg_id:
+                    return 'PASS', (f'enqueued (msg_id {msg_id}) and not echoed for {WAIT_FOR_NOTICE}s '
+                                    'while the unfenced control in this run echoed' + notice_log)
     if error:
         detail = error
     elif not any(call['name'] == 'SendMessage' for call in calls):
@@ -270,6 +281,7 @@ def attempt(binary: str, settings: dict, host: str, *, control: bool = False) ->
                 receipt = request_path.with_suffix('.sent')
                 permitted_id = ''
                 enqueued = False
+                window_elapsed = False
                 stream = []
                 error = ''
                 delivered = False
@@ -299,10 +311,11 @@ def attempt(binary: str, settings: dict, host: str, *, control: bool = False) ->
                     if any(e.get('type') == 'result' for e in stream) and not calls:
                         break
                     if time.monotonic() >= deadline:
+                        window_elapsed = enqueued
                         break
                     time.sleep(0.1)
                 return verdict(stream, target=target, marker=marker, delivered=delivered, permitted_id=permitted_id,
-                               fenced=not control, error=error)
+                               fenced=not control, error=error, window_elapsed=window_elapsed)
 
 
 def main() -> int:

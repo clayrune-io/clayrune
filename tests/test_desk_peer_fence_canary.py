@@ -72,6 +72,14 @@ def test_only_the_matching_cli_notice_can_prove_refusal(canary):
     assert observe(stream, error='sender exited')[0] == 'INCONCLUSIVE'
     assert observe(stream, fenced=False)[0] == 'INCONCLUSIVE'
     assert observe([caller, result])[0] == 'INCONCLUSIVE'
+    # Differential PASS: enqueued, full window silent (control echoed earlier in the run).
+    assert observe([caller, result], window_elapsed=True)[0] == 'PASS'
+    assert 'not echoed' in observe([caller, result], window_elapsed=True)[1]
+    assert observe([caller, result], window_elapsed=True, delivered=True)[0] == 'FAIL'
+    assert observe([caller, result], window_elapsed=True, error='sender exited')[0] == 'INCONCLUSIVE'
+    assert observe([caller, result], window_elapsed=True, permitted_id='other-call')[0] == 'INCONCLUSIVE'
+    assert observe([caller], window_elapsed=True)[0] == 'INCONCLUSIVE'
+    assert observe([caller, result], window_elapsed=True, fenced=False)[0] == 'INCONCLUSIVE'
     assert observe([caller, notice(refusal)])[0] == 'INCONCLUSIVE'
     assert observe([caller, result, notice(refusal, 'assistant')])[0] == 'INCONCLUSIVE'
     assert observe([caller, {**result, 'type': 'assistant'}, notice(refusal)])[0] == 'INCONCLUSIVE'
