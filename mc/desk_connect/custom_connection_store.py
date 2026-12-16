@@ -23,7 +23,8 @@ and an atomic replace. Only a MISSING file reads as empty. A corrupt or unreadab
 `StoreUnreadable`, so the MCP write guard (`custom_connection_guard.check_write`) refuses instead
 of letting an approved server be overwritten. The next approval (`put`) moves the damaged file
 aside as `<name>.corrupt-<UTC time>` before it writes, so the records in it are never
-overwritten and can be recovered by hand.
+overwritten and can be recovered by hand. Stat or read errors leave the file in place
+and refuse the approval.
 """
 from __future__ import annotations
 
@@ -35,6 +36,7 @@ from datetime import datetime, timezone
 from mc import secrets_store as _vault
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
+from mc.desk_store_guard import is_present
 
 FILE_NAME = 'desk_custom_connections.json'
 _lock = threading.Lock()
@@ -52,18 +54,26 @@ class StoreUnreadable(RuntimeError):
     """The record file exists but cannot be read as a record of approvals. Never read as empty."""
 
 
+class _CorruptStore(StoreUnreadable):
+    """The file was read successfully but does not contain a record of approvals."""
+
+
 def _read() -> dict:
+    p = path()
     try:
-        doc = json.loads(path().read_text(encoding='utf-8'))
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as e:
+        if not is_present(p):
+            return {}
+        doc = json.loads(p.read_text(encoding='utf-8'))
+    except OSError as e:
         _log(f'[desk_connect] custom connection record unreadable: {type(e).__name__}', flush=True)
         raise StoreUnreadable('the record of approved MCP servers could not be read') from e
+    except ValueError as e:
+        _log(f'[desk_connect] custom connection record corrupt: {type(e).__name__}', flush=True)
+        raise _CorruptStore('the record of approved MCP servers is invalid JSON') from e
     conns = doc.get('connections') if isinstance(doc, dict) else None
     if not isinstance(conns, dict):
         _log('[desk_connect] custom connection record has no connections object', flush=True)
-        raise StoreUnreadable('the record of approved MCP servers is not in the expected shape')
+        raise _CorruptStore('the record of approved MCP servers is not in the expected shape')
     return conns
 
 
@@ -73,7 +83,7 @@ def _read_for_write() -> dict:
     must be able to land; every other write acts on an existing record and refuses instead."""
     try:
         return _read()
-    except StoreUnreadable:
+    except _CorruptStore:
         p = path()
         aside = p.with_name(f'{p.name}.corrupt-{datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")}')
         try:

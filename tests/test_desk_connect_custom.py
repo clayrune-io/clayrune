@@ -383,6 +383,46 @@ def test_a_changed_version_asks_again_and_says_what_moved(env):
     assert len([d for d in packages_dir(env).iterdir() if d.is_dir()]) == 2
 
 
+@pytest.mark.parametrize('operation,error', [
+    ('stat', PermissionError),
+    ('read_text', PermissionError),
+    ('read_text', FileNotFoundError),
+])
+def test_failed_approval_record_read_leaves_existing_approvals_in_place(env, monkeypatch, operation, error):
+    path = store.path()
+    op = {'scope': {'kind': 'project', 'project_id': PID}, 'server_name': 'existing'}
+    first = store.put(op, 'first', 'saved')
+    before = path.read_bytes()
+    original = getattr(Path, operation)
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise error('approval records unavailable')
+        return original(self, *args, **kwargs)
+
+    new = dict(op, server_name='another')
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, operation, fail_read)
+        with pytest.raises(store.StoreUnreadable, match='could not be read'):
+            store.put(new, 'second', 'saved')
+    assert path.read_bytes() == before
+    assert not list(path.parent.glob(path.name + '.corrupt-*'))
+    assert store.all_records() == [first]
+    store.put(new, 'second', 'saved')
+    assert {row['server_name'] for row in store.all_records()} == {'existing', 'another'}
+
+
+def test_approval_still_preserves_confirmed_corruption_before_starting_fresh(env):
+    path = store.path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'{torn json')
+    op = {'scope': {'kind': 'project', 'project_id': PID}, 'server_name': 'another'}
+    saved = store.put(op, 'second', 'saved')
+    aside, = path.parent.glob(path.name + '.corrupt-*')
+    assert aside.read_bytes() == b'{torn json'
+    assert store.all_records() == [saved]
+
+
 def test_the_same_approval_saved_again_is_one_server_and_not_a_new_approval(env):
     card, _ = approved(env)
     again = review(env).get_json()
