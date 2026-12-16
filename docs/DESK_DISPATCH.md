@@ -160,9 +160,6 @@ argv and settings, no dispatch tool and no Desk route:
   starts by saying Claude Code needs updating.
 - Research still runs from 2.1.295. On 2.1.295 to 2.1.336 the setting is written
   but unmeasured, so a peer message may still be able to change the reply.
-- Not covered: the toolless fallback and the other one-shot Claude transforms
-  (`ClaudeRuntime.TRANSFORM_ISOLATION`) pass no `--settings` file. They have no
-  tools; their addressability has not been probed.
 
 The campaign's `dispatch_sessions` map retains child identities beyond bounded
 chat history; `dispatch_receipts` deduplicates events even after result trimming.
@@ -180,6 +177,15 @@ planner/child is pending, skips requests otherwise, and stops when the chat
 element disconnects. All task/result text is escaped. Campaign-chat hooks retain
 the draft lifecycle. Monolith edits are wiring only: key/default, asset references
 and sink selector; feature bodies live in separate modules.
+
+### Claude one-shot transforms (MC-1244)
+
+The CLI path in `ClaudeRuntime.oneshot()` passes
+`--settings '{"crossSessionInbound": "refuse"}'` alongside its tool isolation
+flags. Scribe, condense, Distiller, mail laundering and the browser page digest
+inherit that setting. A successful offload runs in the Messages API.
+The regression test checks the settings passed to the subprocess. Live peer
+delivery to a one-shot remains unverified.
 
 ## Studio chats (storyboard and article)
 
