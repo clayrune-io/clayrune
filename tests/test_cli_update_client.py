@@ -82,3 +82,12 @@ def test_apply_keeps_shadow_diagnostics(cvc, monkeypatch, capsys):
     monkeypatch.setattr(cvc, 'shadow_check', lambda *a: ['/other/claude'])
     assert cvc.main() == 1
     assert json.loads(capsys.readouterr().out)['clis'][0]['shadowed_by'] == ['/other/claude']
+
+
+def test_apply_json_includes_qwen_fallback_method(cvc, monkeypatch, capsys):
+    row = {'name': 'qwen', 'status': 'updated', 'update_method': 'github_fallback'}
+    monkeypatch.setattr(cvc.sys, 'argv', ['cli-version-check.py', '--apply', '--json'])
+    monkeypatch.setattr(cvc.urllib.request, 'urlopen',
+                        lambda *a, **k: io.BytesIO(json.dumps({'ok': True, 'clis': [row]}).encode()))
+    assert cvc.main() == 0
+    assert json.loads(capsys.readouterr().out)['clis'] == [row]

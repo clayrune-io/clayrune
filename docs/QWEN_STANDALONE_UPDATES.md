@@ -52,6 +52,18 @@ in-use check covers the managed Qwen runtime, including bundled Node, rather
 than just the public launcher directory. Existing live-session and failed
 process-enumeration refusal remain in force.
 
+## Daily GitHub fallback (MC-1227)
+
+`tools/cli-version-check.py --apply` uses the guarded server pass. When the
+standalone Aliyun installer fails or leaves Qwen unchanged and npm reports a
+newer numeric release, the server tries the GitHub installer once. It fetches
+the `.bat` on Windows or `.sh` on macOS and Linux from that exact `v<version>`
+tag. Windows batch files are converted to CRLF before launch. The installer
+uses GitHub for the archive and checks it against the release's `SHA256SUMS`.
+
+The daily JSON row records `update_method: "github_fallback"` for each attempt.
+The server rechecks the original launcher before reporting the outcome.
+
 ## In-app Update button
 
 Qwen health checks compare the current CLI version against the last built-in

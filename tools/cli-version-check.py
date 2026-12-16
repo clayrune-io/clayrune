@@ -648,7 +648,8 @@ def cli_updates_apply(host) -> dict:
     req = urllib.request.Request(url, data=b'{}', method='POST',
                                  headers={'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(req, timeout=3660) as r:
+        # Allow one additional installer run for Qwen's GitHub fallback.
+        with urllib.request.urlopen(req, timeout=4320) as r:
             report = json.load(r)
         if (not isinstance(report, dict) or report.get('ok') is not True
                 or not isinstance(report.get('clis'), list)

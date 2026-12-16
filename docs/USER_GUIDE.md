@@ -1601,6 +1601,11 @@ method it already uses. Standalone Windows, macOS and Linux installations use
 Qwen's official installer; npm installations keep npm. Unknown installations
 are reported for manual attention. An active Qwen session defers the daily update.
 
+If the standalone Aliyun installer fails or leaves the version unchanged and
+npm reports a newer release, the daily check tries that exact release's GitHub
+installer once. The maintenance script's JSON report records the attempt as
+`update_method: "github_fallback"`.
+
 When the daily check knows a newer Qwen version, its provider row in
 **Settings > Providers** offers **Update**. The button requires your dashboard
 passcode. There is no update button before a newer version is known, and an

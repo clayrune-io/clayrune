@@ -1,12 +1,14 @@
 """MC-1102: temporary Qwen layouts; no real installer or network calls."""
 import importlib.util
+import io
 import json
+import urllib.error
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from mc import cli_install, cli_update, qwen_cli_install as qwen
+from mc import cli_install, cli_update, qwen_github_fallback, qwen_cli_install as qwen
 
 
 @pytest.fixture
@@ -163,3 +165,120 @@ def test_server_in_use_probe_covers_bundled_node_not_shared_wrapper_dir(layout):
                  {'pid': 4567, 'name': 'unrelated.exe', 'exe': str(wrapper.parent / 'unrelated.exe')}]
     users, error = cli_update.os_users('qwen', wrapper, lambda: processes)
     assert not error and users == ['pid 1234 (node.exe)']
+
+
+@pytest.fixture
+def guarded_qwen(layout, monkeypatch):
+    def run_check(*, platform='win32', npm_latest='0.30.3', aliyun_rc=1,
+                  aliyun_after='0.30.2', github_after='0.30.3', download_error=None,
+                  npm_install=False, in_use=False):
+        binary = (Path('/test/node_modules/@qwen-code/qwen-code/bin/qwen')
+                  if npm_install else layout(platform)[0])
+        version = '0.30.2'
+        calls = SimpleNamespace(downloads=[], aliyun=[], github=[])
+        monkeypatch.setattr(cli_update.shutil, 'which', lambda name: name)
+        monkeypatch.setenv('QWEN_INSTALL_VERSION', 'latest')
+        monkeypatch.setenv('QWEN_INSTALL_BASE_URL', 'https://other.invalid')
+        monkeypatch.setenv('QWEN_INSTALL_ARCHIVE', 'custom.tar.gz')
+        monkeypatch.setenv('QWEN_INSTALL_GITHUB_REPO', 'other/fork')
+
+        def download(url, timeout):
+            calls.downloads.append(url)
+            if download_error:
+                raise urllib.error.URLError(download_error)
+            return io.BytesIO(b'line one\r\nline two\n')
+
+        def run(argv, timeout, env=None, *, cwd=None):
+            nonlocal version
+            if argv == [str(binary), '--version']:
+                return 0, version
+            if argv == ['npm', 'view', '@qwen-code/qwen-code', 'version']:
+                return 0, npm_latest
+            if cwd is None:
+                calls.aliyun.append(argv)
+                version = aliyun_after
+                return aliyun_rc, 'Aliyun stub'
+            # Read the staged installer while its private directory still exists.
+            script = Path(cwd) / argv[-1][2:]
+            calls.github.append((argv, env, script.read_bytes(), script))
+            version = github_after
+            return 0, 'GitHub stub'
+
+        monkeypatch.setattr(qwen_github_fallback.urllib.request, 'urlopen', download)
+        row = cli_update.check_one('qwen', binary, now=1_790_000_000, platform=platform,
+                                   in_use_fn=lambda _: ['Qwen session'] if in_use else [],
+                                   list_fn=lambda: [], run_fn=run)
+        return row, calls
+
+    return run_check
+
+
+@pytest.mark.parametrize('aliyun_rc', [1, 0], ids=['failed', 'no-change'])
+@pytest.mark.parametrize('platform,filename,argv_prefix,expected_body', [
+    ('win32', 'install-qwen-standalone.bat', ['cmd.exe', '/d', '/v:off', '/c'],
+     b'line one\r\nline two\r\n'),
+    ('linux', 'install-qwen-standalone.sh', ['bash'], b'line one\r\nline two\n'),
+])
+def test_guarded_qwen_fallback_uses_one_pinned_installer(
+        guarded_qwen, aliyun_rc, platform, filename, argv_prefix, expected_body):
+    row, calls = guarded_qwen(platform=platform, aliyun_rc=aliyun_rc)
+    assert row['status'] == 'updated'
+    assert row['installed_after'] == '0.30.3'
+    assert row['update_method'] == 'github_fallback'
+    method = 'standalone-windows' if platform == 'win32' else 'standalone'
+    assert calls.aliyun == [qwen.update_argv(method)]
+    assert calls.downloads == [f'https://raw.githubusercontent.com/QwenLM/qwen-code/v0.30.3/'
+                               f'scripts/installation/{filename}']
+    (argv, env, body, script), = calls.github
+    relative_path = '.\\' if platform == 'win32' else './'
+    assert argv == [*argv_prefix, relative_path + filename]
+    assert env['QWEN_INSTALL_METHOD'] == 'standalone'
+    assert env['QWEN_INSTALL_MIRROR'] == 'github'
+    assert env['QWEN_INSTALL_VERSION'] == 'v0.30.3'
+    assert env['QWEN_INSTALL_GITHUB_REPO'] == 'QwenLM/qwen-code'
+    assert 'QWEN_INSTALL_BASE_URL' not in env and 'QWEN_INSTALL_ARCHIVE' not in env
+    assert body == expected_body
+    assert not script.parent.exists()
+
+
+@pytest.mark.parametrize('options,expected', [
+    ({'npm_latest': '0.30.2'}, 'up_to_date'),
+    ({'npm_latest': '0.30.1'}, 'up_to_date'),
+    ({'npm_latest': '0.30.3-preview'}, 'latest_unknown'),
+    ({'npm_latest': '0.30.3&echo local'}, 'latest_unknown'),
+    ({'aliyun_after': '0.30.3'}, 'update_failed'),
+    ({'aliyun_rc': 0, 'aliyun_after': '0.30.3'}, 'updated'),
+    ({'npm_install': True}, 'update_failed'),
+    ({'in_use': True}, 'skipped_in_use'),
+])
+def test_guarded_qwen_fallback_skips_ineligible_updates(guarded_qwen, options, expected):
+    row, calls = guarded_qwen(**options)
+    assert row['status'] == expected
+    assert 'update_method' not in row
+    assert calls.downloads == [] and calls.github == []
+
+
+def test_guarded_qwen_fallback_reports_download_failure_without_retry(guarded_qwen):
+    row, calls = guarded_qwen(download_error='stub connection reset')
+    assert row['status'] == 'update_failed'
+    assert row['update_method'] == 'github_fallback'
+    assert 'stub connection reset' in row['detail']
+    assert len(calls.downloads) == 1 and calls.github == []
+
+
+@pytest.mark.parametrize('github_after,status', [('0.30.2', 'update_no_change'),
+                                                ('0.30.4', 'update_failed')])
+def test_guarded_qwen_fallback_checks_original_launcher(guarded_qwen, github_after, status):
+    row, calls = guarded_qwen(github_after=github_after)
+    assert row['status'] == status
+    assert row['installed_after'] == github_after
+    assert len(calls.github) == 1
+
+
+def test_github_fallback_rejects_malformed_version_before_download(monkeypatch):
+    monkeypatch.setattr(qwen_github_fallback.urllib.request, 'urlopen',
+                        lambda *a, **k: pytest.fail('unexpected download'))
+    rc, detail = qwen_github_fallback.install(
+        '0.30.3\n', platform='win32', env={}, timeout=600,
+        run_fn=lambda *a, **k: pytest.fail('unexpected subprocess'))
+    assert rc != 0 and 'numeric Qwen release version' in detail
