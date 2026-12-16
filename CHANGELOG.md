@@ -4,6 +4,10 @@
 
 - Claude one-shots ask the CLI to refuse messages from other sessions. This covers Scribe, condense, Distiller, mail laundering and browser page digests.
 
+## [2026-12-15] - Restart polling jobs can restart when idle (MC-1250)
+
+- A background job polling for an unforced restart no longer blocks its own request. Other jobs and active sessions still block it.
+
 ## [2026-12-15] - Recent emoji in chat
 
 - The chat picker shows up to eight recently used emoji at the top on desktop and phone, newest first. Each browser keeps its own list. The chat palette now includes face palm, shrug and six more reactions. On a phone the picker now stays open after a pick, as it does on desktop.
