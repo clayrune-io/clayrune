@@ -14210,7 +14210,8 @@ def agent_send(project_id):
     data = request.get_json() or {}
     message = (data.get('message') or '').strip()
     session_id = (data.get('session_id') or '').strip()
-    if _desk_dispatch_launch.is_desk_sink((data.get('notify_session') or '').strip()):
+    notify_session = (data.get('notify_session') or '').strip()
+    if _desk_dispatch_launch.is_desk_sink(notify_session):
         return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
     incognito = (
         bool(data.get('incognito'))
@@ -14297,6 +14298,7 @@ def agent_send(project_id):
 
     # Decision under the lock — this is the ONLY place that picks the route.
     _prompt_before = None
+    steer_ack = None
     with get_manager(project_id).lock:
         session = agent_sessions.get(session_id) if session_id else None
         if session and session.get('project_id') != project_id:
@@ -14363,6 +14365,12 @@ def agent_send(project_id):
             # once the new turn is actually live.
             if decision == 'followup':
                 session['_dispatching_followup'] = True
+            elif decision == 'steer' and notify_session:
+                steer_ack = _mid_turn_send.steer_with_callback(
+                    session,
+                    content=_clock_wrap(p, session, _apply_mobile_brief(message, data), message),
+                    notify_session=notify_session, write=_bounded_stdin_write,
+                    allocate_turn=_allocate_delegation_turn, owner=(_TURN_OWNER_KEY, _OWNER_SPAWNER))
 
     # Route to the appropriate handler. Each does its own lock acquisition
     # for the actual mutation; the decision above is just to pick the path.
@@ -14374,7 +14382,7 @@ def agent_send(project_id):
                         'route': 'queue'})
     if decision == 'steer':
         assert session is not None
-        ack = _mid_turn_send.steer_live(
+        ack = steer_ack or _mid_turn_send.steer_live(
             session,
             content=_clock_wrap(p, session,
                                 _apply_mobile_brief(message, data), message),
