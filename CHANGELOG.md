@@ -16,6 +16,10 @@
 
 - After interrupted compaction, retention saves the finished verdict before removing the event log. If the record cannot be deleted, its verdict stays visible and the next sweep can retry.
 
+## [2026-12-15] - Android phone pairing supports Clayrune sessions
+
+- **Pair a phone** generates a QR for the updated Android app when the control plane issues Clayrune sessions. Legacy Cloudflare Access pairing still uses the existing QR and manual setup.
+
 ## [2026-12-15] - Delegated reports surface in saved chats
 
 - Clayrune checks uncertain callback receipts for up to five minutes, then flags unresolved reports for review in the parent chat, even after the chat has left live status.
