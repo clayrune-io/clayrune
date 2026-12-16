@@ -182,8 +182,12 @@ def latest_version(name: str, binary: Any, run_fn: Callable = _run,
         if npm:
             rc, out = run_fn([npm, 'view', pkg, 'version'], 60)
             if rc == 0:
-                v = out.strip() if name == 'qwen' else _ver(out)
-                if v and (name != 'qwen' or qwen_github_fallback.is_release_version(v)):
+                # Qwen needs an exact release line (no prerelease suffix); npm may
+                # also print warning lines into the combined output.
+                v = (next((ln.strip() for ln in out.splitlines()
+                           if qwen_github_fallback.is_release_version(ln.strip())), None)
+                     if name == 'qwen' else _ver(out))
+                if v:
                     return v, 'npm'
             notes.append('npm view failed' if rc != 0 else 'npm view returned no release version')
         else:

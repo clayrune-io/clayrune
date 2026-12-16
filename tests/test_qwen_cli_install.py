@@ -282,3 +282,12 @@ def test_github_fallback_rejects_malformed_version_before_download(monkeypatch):
         '0.30.3\n', platform='win32', env={}, timeout=600,
         run_fn=lambda *a, **k: pytest.fail('unexpected subprocess'))
     assert rc != 0 and 'numeric Qwen release version' in detail
+
+
+def test_guarded_qwen_fallback_tolerates_npm_warning_lines(guarded_qwen):
+    # _run merges stderr into stdout, so npm warnings precede the version line.
+    row, calls = guarded_qwen(npm_latest='npm warn config ignoring something\n0.30.3\n')
+    assert row['latest'] == '0.30.3'
+    assert row['status'] == 'updated'
+    assert row['update_method'] == 'github_fallback'
+    assert len(calls.github) == 1
