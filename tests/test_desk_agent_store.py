@@ -21,7 +21,7 @@ from mc import desk_agent_store as store_mod
 from mc.desk_agent_public_data import carries_credential, validate_public_url, PublicDataRefused
 from mc.desk_agent_store import (
     AgentChannelStore, ArchivedError, ChecklistExists, NotFound, OwnershipError,
-    RevisionConflict, StoreCorrupt,
+    RevisionConflict, StoreCorrupt, StoreIOError,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -277,6 +277,30 @@ def test_corrupt_record_raises_logs_and_is_never_replaced(st, tmp_path, logs, ga
             call()
     assert path.read_bytes() == garbage
     assert any('corrupt record' in line and 'left in place' in line for line in logs)
+
+
+@pytest.mark.parametrize('operation,error', [('stat', PermissionError), ('read_text', FileNotFoundError)])
+def test_unreadable_checklist_is_never_recreated(st, tmp_path, monkeypatch, operation, error):
+    first = st.open_checklist('proj1', 'camp-a')
+    path = tmp_path / 'data' / 'desk_agent' / 'proj1' / 'camp-a' / 'checklist.json'
+    before = path.read_bytes()
+    original = getattr(Path, operation)
+    exists = Path.exists
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise error('checklist unavailable')
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, operation, fail_read)
+        if operation == 'stat':
+            fault.setattr(Path, 'exists', lambda p: False if p == path else exists(p))
+        with pytest.raises(StoreIOError, match='could not be read'):
+            st.open_checklist('proj1', 'camp-a')
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
+    assert st.open_checklist('proj1', 'camp-a') == first
 
 
 def test_record_moved_between_campaigns_is_corrupt_not_adopted(st, tmp_path):

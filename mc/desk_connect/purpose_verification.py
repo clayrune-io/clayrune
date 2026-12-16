@@ -51,15 +51,19 @@ class CheckError(ValueError):
         self.code = code
 
 
-def _ensure_loaded() -> None:
-    """Read the sidecar once per path. Caller holds `_lock`."""
+def _ensure_loaded() -> bool:
+    """Cache the sidecar after a successful load. Caller holds `_lock`."""
     global _loaded_from
     here = _store.path()
     if _loaded_from is not _NOT_LOADED and _loaded_from == here:
-        return
+        return True
+    records = _store.load(_REMEMBER)
+    if records is None:
+        return False
     _records.clear()
-    _records.update(_store.load(_REMEMBER))
+    _records.update(records)
     _loaded_from = here
+    return True
 
 
 def _forget_all_for_tests() -> None:
@@ -131,7 +135,8 @@ def capability_state(rec: dict, purpose: str, cap: str) -> dict:
     if b is None:
         return {'state': 'not_checked'}
     with _lock:
-        _ensure_loaded()
+        if not _ensure_loaded():
+            return {'state': 'not_checked'}
         got = _records.get((rec['id'], purpose, cap))
     if got and got['fingerprint'] == b.get('fingerprint') and got['stamps'] == _stamps(b.get('refs')):
         return {'state': 'verified', 'at': got['at'], 'identity': got['identity']}
@@ -178,7 +183,9 @@ def check(account_id: str, purpose: str) -> dict:
             routes.append({'route_id': g['route_id'], 'result': 'failed', 'message': str(e)[:300] or type(e).__name__})
             continue
         with _lock:
-            _ensure_loaded()
+            if not _ensure_loaded():
+                raise CheckError('Saved verification records could not be read. Try again.',
+                                 503, 'verification_store_unreadable')
             for cap in g['capabilities']:
                 _records.pop((rec['id'], purpose, cap), None)
             for cap, identity in (proved or {}).items():

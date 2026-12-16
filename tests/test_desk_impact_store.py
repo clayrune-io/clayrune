@@ -21,7 +21,7 @@ from mc.desk_impact_sources import base as B
 from mc.desk_impact_sources.registry import AdapterRegistry
 from mc.desk_impact_store import (
     ImpactStore, LinkConflict, NotFound, OwnershipError, RevisionConflict,
-    StoreCorrupt,
+    StoreCorrupt, StoreIOError,
 )
 from tests.desk_impact_fakes import (
     CAMPAIGNS, CONNECTIONS, FAKE_SOURCE, FakeSource, link_record, observation, spec,
@@ -401,6 +401,45 @@ def test_no_retention_cap_on_snapshots(st):
 
 def _snap_path(tmp_path):
     return _dir(tmp_path) / 'snapshots.jsonl'
+
+
+@pytest.mark.parametrize(('name', 'operation'), [
+    ('definitions.json', 'stat'),
+    ('snapshots.jsonl', 'stat'),
+    ('snapshots.jsonl', 'read_bytes'),
+])
+def test_read_error_preserves_impact_records(st, tmp_path, monkeypatch, name, operation):
+    definition = st.set_definition('proj1', 'camp-a', spec(), expected_revision=0)
+    first, _ = st.append_snapshot('proj1', observation(value=10))
+    snapshot = _snap_path(tmp_path)
+    # Even the newline repair must wait for a successful read.
+    snapshot.write_bytes(snapshot.read_bytes().rstrip(b'\n'))
+    path = _dir(tmp_path) / name
+    before = path.read_bytes()
+    original = getattr(Path, operation)
+    exists = Path.exists
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError('impact records unavailable')
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, operation, fail_read)
+        if operation == 'stat':
+            fault.setattr(Path, 'exists', lambda p: False if p == path else exists(p))
+        if name == 'definitions.json':
+            with pytest.raises(StoreIOError, match='could not be read'):
+                st.set_definition('proj1', 'camp-a', spec(label='Renamed'), expected_revision=0)
+        else:
+            with pytest.raises(StoreIOError, match='could not be read'):
+                st.read_snapshots('proj1')
+            with pytest.raises(StoreIOError, match='could not be read'):
+                st.append_snapshot('proj1', observation(value=11))
+    assert path.read_bytes() == before
+    assert not list(path.parent.glob('*.part'))
+    assert st.read_snapshots('proj1').records == (first,)
+    assert st.set_definition('proj1', 'camp-a', spec(), expected_revision=1) == definition
 
 
 def test_truncated_final_line_is_reported_and_excluded(st, tmp_path, logs):

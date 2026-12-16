@@ -199,10 +199,12 @@ class AgentChannelStore:
     # -- raw read / write ------------------------------------------------------
 
     def _read(self, path: Path, pid: str, cid: str) -> dict | None:
-        if not path.exists():
-            return None
         try:
-            if path.stat().st_size > S.MAX_RECORD_BYTES:
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:
+                return None
+            if size > S.MAX_RECORD_BYTES:
                 raise StoreCorrupt('agent-channel record exceeds the size limit')
             text = read_text_with_retry(path)
         except StoreCorrupt:
@@ -210,7 +212,7 @@ class AgentChannelStore:
             raise
         except OSError as e:
             _log(f'[desk-agent] read failed for {path}: {type(e).__name__}: {e}', level='error')
-            raise StoreIOError('agent-channel record could not be read')
+            raise StoreIOError('agent-channel record could not be read') from e
         try:
             doc = json.loads(text)
         except ValueError as e:

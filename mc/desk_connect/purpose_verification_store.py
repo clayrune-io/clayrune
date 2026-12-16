@@ -11,9 +11,9 @@ A record carries what the status derivation needs (`fingerprint`, vault `stamps`
 person reads (`identity`, what the check proved about the account, and `at`, when). A loaded
 record is still only a CLAIM: `purpose_verification.capability_state` re-checks it against the
 binding and the vault on every read, so a stale file can never make a changed route read
-verified. Every failure here reads as "nothing remembered", the safe direction: a missing,
-unreadable or corrupt file loads empty (a corrupt one is kept beside it as `.corrupt` so it
-is not silently overwritten), a malformed entry is dropped alone, and a failed write is logged
+verified. A missing file or a corrupt file successfully moved to `.corrupt` loads empty.
+A failed stat, read or quarantine returns None so callers can retry loading and refuse writes
+from an incomplete cache. A malformed entry is dropped alone, and a failed write is logged
 and leaves the in-memory records in force.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ from pathlib import Path
 from mc import desk as _desk
 from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.core import _log
+from mc.desk_store_guard import is_present
 
 FILE_NAME = 'desk_purpose_verification.json'
 VERSION = 1
@@ -65,21 +66,30 @@ def _entry_in(raw) -> tuple[tuple, dict] | None:
     return key, {'fingerprint': raw['fingerprint'], 'stamps': stamps, 'at': at, 'identity': identity}
 
 
-def load(limit: int) -> 'OrderedDict[tuple, dict]':
-    """The remembered records, oldest first, at most `limit` (the newest). Never raises."""
+def _read_rows(p: Path) -> list:
+    if not is_present(p):
+        return []
+    data = json.loads(read_text_with_retry(p, encoding='utf-8'))
+    rows = data.get('records') if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        raise ValueError('records is not a list')
+    return rows
+
+
+def load(limit: int) -> OrderedDict[tuple, dict] | None:
+    """Return up to `limit` remembered records, or None if loading should be retried."""
     out: 'OrderedDict[tuple, dict]' = OrderedDict()
     p = path()
-    if p is None or not p.exists():
+    if p is None:
         return out
     try:
-        data = json.loads(read_text_with_retry(p, encoding='utf-8'))
-        rows = data['records']
-        if not isinstance(rows, list):
-            raise ValueError('records is not a list')
-    except (OSError, ValueError, KeyError, TypeError) as e:
-        _log(f'[desk_connect] purpose verification file {p.name} is unreadable ({type(e).__name__}); starting with none', flush=True)
-        _set_aside(p)
-        return out
+        rows = _read_rows(p)
+    except OSError as e:
+        _log(f'[desk_connect] purpose verification file {p.name} could not be read: {e}', flush=True)
+        return None
+    except ValueError as e:
+        _log(f'[desk_connect] purpose verification file {p.name} is unreadable: {e}', flush=True)
+        return out if _set_aside(p) else None
     dropped = 0
     for raw in rows:
         got = _entry_in(raw)
@@ -94,11 +104,13 @@ def load(limit: int) -> 'OrderedDict[tuple, dict]':
     return out
 
 
-def _set_aside(p: Path) -> None:
+def _set_aside(p: Path) -> bool:
     try:
         p.replace(p.with_name(p.name + '.corrupt'))
     except OSError as e:
         _log(f'[desk_connect] purpose verification: could not set the unreadable file aside: {e}', flush=True)
+        return False
+    return True
 
 
 def save(records: 'OrderedDict[tuple, dict]') -> bool:
@@ -110,6 +122,7 @@ def save(records: 'OrderedDict[tuple, dict]') -> bool:
              'stamps': {n: (list(v) if v is not None else None) for n, v in r['stamps'].items()},
              'at': r['at'], 'identity': r['identity']} for k, r in records.items()]
     try:
+        _read_rows(p)
         p.parent.mkdir(parents=True, exist_ok=True)
         write_json_atomic(p, {'version': VERSION, 'records': rows}, indent=2, ensure_ascii=False)
     except (OSError, TypeError, ValueError) as e:

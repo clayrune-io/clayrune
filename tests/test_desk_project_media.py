@@ -179,6 +179,33 @@ def test_copy_is_durable_deduplicated_concurrent_and_visible_in_materials(env):
     assert list(receipts.values())[0]['provenance'] == item['provenance']
 
 
+@pytest.mark.parametrize('operation', ['stat', 'read_text'])
+def test_unreadable_copy_receipts_refuse_to_create_another_copy(env, monkeypatch, operation):
+    root, uploads, media_dir, _, client = env
+    put(root, 'original.png')
+    row = media.refresh()['items'][0]
+    first = media.copy_to_library(row['id'])
+    path = media_dir / '_desk_project_copies.json'
+    before = path.read_bytes()
+    original = getattr(Path, operation)
+    exists = Path.exists
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError('copy receipts unavailable')
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, operation, fail_read)
+        if operation == 'stat':
+            fault.setattr(Path, 'exists', lambda p: False if p == path else exists(p))
+        response = client.post('/api/desk/project-media/copy', json={'id': row['id']})
+        assert response.status_code == 503
+    assert path.read_bytes() == before
+    assert list(uploads.rglob('*.png')) == [uploads / first['path']]
+    assert media.copy_to_library(row['id']) == first
+
+
 def test_copied_asset_uses_existing_delete_guard_and_survives_source_loss(env):
     from mc import desk_studio_items
     root, uploads, media_dir, projects, client = env

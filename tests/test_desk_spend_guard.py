@@ -9,6 +9,8 @@ metrics read). Nothing here reaches a network; the transport is always a fake.
 from __future__ import annotations
 
 import email.message
+import json
+import os
 import sys
 import threading
 import urllib.error
@@ -163,6 +165,53 @@ def test_publish_over_budget_is_refused_before_any_token_or_network(store, monke
     monkeypatch.setattr(_publish, '_post_tweet', lambda *a, **k: pytest.fail('the post was sent'))
     with pytest.raises(_publish.PublishError, match='has \\$0.010 left'):
         _publish.publish(_item(cid))
+    assert _publish.get_receipt('i1') is None
+
+
+@pytest.mark.parametrize('operation,error', [
+    ('stat', PermissionError),
+    ('read_text', PermissionError),
+    ('read_text', FileNotFoundError),
+])
+def test_publish_cannot_spend_again_when_job_store_is_unreadable(store, monkeypatch, operation, error):
+    from mc import desk_engines
+
+    cid = _camp(amount=POST)
+    path = store / 'jobs.json'
+    path.write_text(json.dumps({'jobs': {'first': {'campaign_id': cid, 'cost_usd': POST}}}),
+                    encoding='utf-8')
+    monkeypatch.setattr(desk_engines, 'JOBS_PATH', path)
+    before = path.read_bytes()
+    owner = os if operation == 'stat' else Path
+    original = getattr(owner, operation)
+    exists = os.path.exists
+    sent = []
+
+    def fail_for_jobs(self, *args, **kwargs):
+        if self == path:
+            raise error('engine job storage unavailable')
+        return original(self, *args, **kwargs)
+
+    def post(token, body):
+        sent.append(body)
+        return {'data': {'id': '42'}}
+
+    monkeypatch.setattr(_publish, '_post_tweet', post)
+    with pytest.raises(_publish.PublishError, match='has \\$0.000 left'):
+        _publish.publish(_item(cid))
+    with monkeypatch.context() as fault:
+        fault.setattr(owner, operation, fail_for_jobs)
+        if operation == 'stat':
+            # Windows Python 3.14 uses a native exists() that bypasses os.stat.
+            fault.setattr(os.path, 'exists', lambda p: False if p == path else exists(p))
+        error_message = None
+        try:
+            _publish.publish(_item(cid))
+        except _publish.PublishError as exc:
+            error_message = str(exc)
+        assert sent == [], 'a failed job store read reopened the spent budget'
+        assert error_message and 'spend records could not be read' in error_message
+    assert path.read_bytes() == before
     assert _publish.get_receipt('i1') is None
 
 

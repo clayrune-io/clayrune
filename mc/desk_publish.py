@@ -123,6 +123,7 @@ from mc import desk_publish_media_x as _media_x
 from mc import desk_spend_guard as _spend
 from mc import desk_unresolved_holds as _unresolved_holds
 from mc import secrets_store
+from mc.desk_store_guard import is_present
 
 # -- wired by server.py -------------------------------------------------------
 # Same placeholder shape as mc.desk.STORE_PATH / mc.automation_suggestions.STORE_PATH.
@@ -236,11 +237,14 @@ def _read_store(*, strict: bool = False) -> dict[str, Any]:
     empty store there means "no receipt yet", which would let a corrupt file
     re-post every item it used to guard. Read-only callers keep the lenient
     default."""
-    if RECEIPTS_PATH is None or not RECEIPTS_PATH.exists():
+    path = RECEIPTS_PATH
+    if path is None:
         return _empty_store()
     try:
-        data = json.loads(RECEIPTS_PATH.read_text(encoding='utf-8'))
-    except Exception as e:
+        if not is_present(path):
+            return _empty_store()
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as e:
         if strict:
             raise PublishError(
                 f'receipts store {RECEIPTS_PATH} is unreadable ({e}) -- refusing '
