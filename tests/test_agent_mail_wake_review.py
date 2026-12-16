@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from test_agent_mail_wake import setup  # noqa: F401
+from test_agent_mail_wake import GEMINI_ID, gemini_history, ready, setup  # noqa: F401
 from test_runtime_completion_log import env  # noqa: F401
 from mc import agent_runtime
 from mc.agent_mail_target import MailHeld, snapshot, validate
@@ -55,19 +55,51 @@ def test_codex_isolated_history_uses_real_recorded_cwd(setup, monkeypatch):
     setup.wake.bind('real-codex')
 
 
-def test_real_gemini_history_is_explicitly_unsupported(setup, monkeypatch):
-    runtime = agent_runtime.GeminiRuntime()
-    monkeypatch.setattr(agent_runtime, 'get_runtime', lambda *a: runtime)
-    setup.session.update(provider='gemini', provider_session_id='gemini-native')
-    assert runtime.transcript_path(setup.project['project_path'], 'gemini-native') is None
+@pytest.mark.parametrize('native_id', ['', 'latest', '1', GEMINI_ID[:8]])
+def test_gemini_requires_full_native_id(setup, gemini_history, native_id):
+    setup.session.update(provider='gemini', provider_session_id=native_id)
     setup.store.bind_thread('installation', 'gemini-thread', 'proj1', 'mail-session')
-    with pytest.raises(MailHeld, match='^gemini_mail_wake_unsupported$'):
+    with pytest.raises(MailHeld, match='^native_identity_missing$'):
         setup.wake.bind('gemini-thread')
-    # A snapshot created by an older build must refuse with the same reason.
-    bound = dict(snapshot(setup.project, dict(setup.session, provider='codex')),
-                 provider='gemini', native_id='gemini-native')
-    with pytest.raises(MailHeld, match='^gemini_mail_wake_unsupported$'):
-        validate(setup.project, setup.session, bound)
+    assert setup.session['proc'].stdin.getvalue() == ''
+
+
+@pytest.mark.parametrize('change', ['different_id', 'duplicate_file', 'different_workspace',
+                                   'different_project_hash', 'no_turns', 'only_context'])
+def test_gemini_history_mismatch_holds_before_waking(setup, gemini_history, change):
+    setup.session.update(provider='gemini', provider_session_id=GEMINI_ID)
+    setup.store.bind_thread('installation', 'gemini-thread', 'proj1', 'mail-session')
+    setup.wake.bind('gemini-thread')
+    content = gemini_history.read_text(encoding='utf-8')
+    if change == 'different_id':
+        gemini_history.write_text(content.replace(GEMINI_ID, '576b7448-f04a-4e23-abfe-adb82ed33133'),
+                                  encoding='utf-8')
+    elif change == 'duplicate_file':
+        gemini_history.with_name('session-duplicate.jsonl').write_text(content, encoding='utf-8')
+    elif change == 'different_workspace':
+        (gemini_history.parent.parent / '.project_root').write_text(str(setup.tmp_path / 'other'),
+                                                                      encoding='utf-8')
+    elif change == 'different_project_hash':
+        header, records = content.split('\n', 1)
+        metadata = json.loads(header)
+        metadata['projectHash'] = 'other-project'
+        gemini_history.write_text(json.dumps(metadata) + '\n' + records, encoding='utf-8')
+    elif change == 'only_context':
+        gemini_history.write_text(content.replace('Previous turn', '<session_context>Setup</session_context>'),
+                                  encoding='utf-8')
+    else:
+        gemini_history.write_text(content.splitlines()[0] + '\n', encoding='utf-8')
+    inserted = setup.store.insert_event(event_id='gemini-mail', registration_id='installation',
+                                        thread_token='gemini-thread', message_id='<gemini@example.invalid>',
+                                        body='Friday works.')
+    assert inserted.ack
+    event = setup.store.claim_for_laundering()
+    assert event is not None
+    setup.store.complete_laundering('gemini-mail', event['fence_token'], dict(
+        version=1, reply_text='Friday works.', event_id='gemini-mail'))
+    assert setup.wake.process_next(setup.app) == {
+        'event_id': 'gemini-mail', 'state': 'blocked', 'reason': 'native_history_missing',
+    }
     assert setup.session['proc'].stdin.getvalue() == ''
 
 

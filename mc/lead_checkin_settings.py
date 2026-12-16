@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from mc import characters, engine_selection, state
+from mc.agent_mail_target import MAIL_WAKE_PROVIDERS
 
 DEFAULT_INTERVAL = 180
 DEFAULT_EMAIL_LIMIT = 3
@@ -14,7 +15,6 @@ CHANNELS = ('chat', 'email', 'both')
 KEYS = frozenset({'checkin_enabled', 'checkin_interval_minutes', 'checkin_start_hour',
                   'checkin_end_hour', 'checkin_channel', 'checkin_email_limit'})
 FENCED = frozenset({'claude', 'codex', 'gemini', 'qwen'})
-MAIL_WAKE = frozenset({'claude', 'codex', 'qwen'})
 ENGINE_NAME = {'claude': 'Claude', 'codex': 'Codex', 'gemini': 'Gemini', 'qwen': 'Qwen',
                'aider': 'Aider', 'opencode': 'OpenCode', 'goose': 'Goose', 'kiro': 'Kiro'}
 
@@ -79,7 +79,7 @@ def capability(project: dict[str, Any], provider: str = '') -> Capability:
         return Capability(provider, f'Check-ins unavailable because {label} has no verified unattended fence yet.')
     if not state.CONFIG.get('fence_unattended_enabled', True):
         return Capability(provider, 'Enable the unattended fence in Settings to run lead check-ins.')
-    if provider not in MAIL_WAKE:
+    if provider not in MAIL_WAKE_PROVIDERS:
         return Capability(provider, email_reason=(
             f'Email follow-up unavailable because {label} chats cannot be woken by a mail reply yet.'),
             mail_supported=False)

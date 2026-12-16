@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-16] - Resume Gemini chats from agent-mail (MC-1249)
+
+- Agent-mail can wake a Gemini chat when Clayrune has its full session ID and can verify a single matching history in the recorded workspace. Project lead check-ins offer email follow-up for Gemini.
+
 ## [2026-12-15] - Desk spend holds survive interrupted publishing (MC-1252)
 
 - Desk reserves campaign spend on disk before sending a paid X post. If publishing is interrupted, another post cannot spend the reserved budget while the first post's outcome is unknown.
