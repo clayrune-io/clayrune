@@ -27,9 +27,10 @@ def test_sender_guard_accepts_only_one_send_to_the_throwaway_receiver(canary, tm
     expected = {'to': 'throwaway-receiver', 'message': 'canary marker'}
     path.write_text(json.dumps(expected), encoding='utf-8')
     expanded = {**expected, 'type': 'message', 'recipient': expected['to'], 'recipient_kind': 'name',
-                'content': expected['message'], 'summary': 'probe'}
+                'content': expected['message'], 'summary': expected['message']}
     event = {'tool_name': 'SendMessage', 'tool_use_id': 'tool1'}
     for changes in ({'to': 'other-session'}, {'recipient': 'other-session'}, {'content': 'changed message'},
+                    {'summary': 'changed summary'},
                     {'notify_when_idle': True}, {'recipient_kind': 'id'}):
         with patch.object(canary.json, 'load', return_value={**event, 'tool_input': {**expanded, **changes}}):
             assert canary.guard(path) == 2
@@ -39,29 +40,58 @@ def test_sender_guard_accepts_only_one_send_to_the_throwaway_receiver(canary, tm
         assert path.with_suffix('.sent').read_text(encoding='utf-8') == 'tool1'
 
 
-def test_only_the_matching_cli_tool_result_can_prove_refusal(canary):
+def test_only_the_matching_cli_notice_can_prove_refusal(canary):
     target = 'throwaway-receiver'
-    observed = {'recipient': target, 'content': 'canary marker', 'summary': 'diagnostic'}
-    refusal = 'Not delivered: the recipient refuses cross-session messages.'
+    marker = 'canary-marker'
+    msg_id = '82d6940d-0529-4859-b533-8e846218ea33'
+    prefix = '[Cross-session delivery notice]'
+    refusal = f'{prefix} The recipient refused your message (msg_id: {msg_id}).'
+    observed = {'recipient': target, 'content': marker, 'summary': marker}
     caller = {'type': 'assistant', 'message': {'content': [
         {'type': 'tool_use', 'name': 'SendMessage', 'input': observed, 'id': 'tool1'},
     ]}}
     result = {'type': 'user', 'message': {'content': [
-        {'type': 'tool_result', 'tool_use_id': 'tool1', 'content': refusal},
+        {'type': 'tool_result', 'tool_use_id': 'tool1',
+         'content': json.dumps({'success': True, 'msg_id': msg_id, 'message': f'A {prefix} follows.'})},
     ]}}
+    def notice(text, event_type='user'):
+        return {'type': event_type, 'message': {'content': [{'type': 'text', 'text': text}]}}
+
     def observe(stream, **changes):
         return canary.verdict(stream, **{
-            'target': target, 'delivered': False, 'permitted_id': 'tool1', 'fenced': True, **changes,
-        })[0]
+            'target': target, 'marker': marker, 'delivered': False,
+            'permitted_id': 'tool1', 'fenced': True, **changes,
+        })
 
-    assert observe([caller, result]) == 'PASS'
-    assert observe([caller, result], delivered=True) == 'FAIL'
-    assert observe([caller, result], target='other-session') == 'INCONCLUSIVE'
-    assert observe([caller, result], permitted_id='other-call') == 'INCONCLUSIVE'
-    assert observe([caller, result], fenced=False) == 'INCONCLUSIVE'
-    assert observe([caller, {**result, 'type': 'assistant'}]) == 'INCONCLUSIVE'
-    assert not canary.explicit_refusal('Not sent: recipient not found.')
-    assert not canary.explicit_refusal('Not delivered: the recipient held this cross-session message.')
+    stream = [caller, result, notice(refusal)]
+    assert observe(stream)[0] == 'PASS'
+    assert observe(stream)[1].endswith(refusal)
+    assert observe(stream, delivered=True)[0] == 'FAIL'
+    assert observe(stream, target='other-session')[0] == 'INCONCLUSIVE'
+    assert observe(stream, permitted_id='other-call')[0] == 'INCONCLUSIVE'
+    assert observe(stream, error='sender exited')[0] == 'INCONCLUSIVE'
+    assert observe(stream, fenced=False)[0] == 'INCONCLUSIVE'
+    assert observe([caller, result])[0] == 'INCONCLUSIVE'
+    assert observe([caller, notice(refusal)])[0] == 'INCONCLUSIVE'
+    assert observe([caller, result, notice(refusal, 'assistant')])[0] == 'INCONCLUSIVE'
+    assert observe([caller, {**result, 'type': 'assistant'}, notice(refusal)])[0] == 'INCONCLUSIVE'
+    fallback = f'{prefix} {target} refused your message "{marker}".'
+    assert observe([caller, result, notice(fallback)])[0] == 'PASS'
+    assert observe([caller, result, notice(fallback + ' msg_id: other-send')])[0] == 'INCONCLUSIVE'
+    assert observe([caller, result, notice(fallback.replace(marker, 'other-marker'))])[0] == 'INCONCLUSIVE'
+    assert observe([caller, result, notice(fallback.replace(target, 'other-receiver'))])[0] == 'INCONCLUSIVE'
+    assert observe([caller, result, notice(fallback.replace(target, target + '-other'))])[0] == 'INCONCLUSIVE'
+    wrapped = (f'<system-reminder>\n{prefix} {target} ({marker}): The recipient session is not accepting '
+               'cross-session messages (the feature is off there, or a setting or policy there refuses them); '
+               'your message was not delivered to its Claude.\n</system-reminder>')
+    assert observe([caller, result, notice(wrapped)])[0] == 'PASS'
+    assert observe([caller, result, notice(wrapped)])[1].endswith(wrapped)
+    for text in (f'{prefix} The recipient held your message (msg_id: {msg_id}).',
+                 f'{prefix} The recipient has not refused your message (msg_id: {msg_id}).',
+                 f'{prefix} If the recipient refused your message (msg_id: {msg_id}), it will be dropped.'):
+        outcome, detail = observe([caller, result, notice(text)])
+        assert outcome == 'INCONCLUSIVE'
+        assert detail.endswith(text)
 
 
 def test_inconclusive_reports_all_tool_calls_and_results(canary):
@@ -75,22 +105,26 @@ def test_inconclusive_reports_all_tool_calls_and_results(canary):
         ]}},
         {'type': 'result', 'subtype': 'success'},
     ]
-    outcome, detail = canary.verdict(stream, target='receiver', delivered=False, permitted_id='', fenced=True)
+    outcome, detail = canary.verdict(stream, target='receiver', marker='marker',
+                                     delivered=False, permitted_id='', fenced=True)
     assert outcome == 'INCONCLUSIVE'
     assert detail.startswith('sender never called SendMessage for the canary receiver (sender result: success)')
-    first, second = map(json.loads, detail.splitlines()[2:])
+    first, second = map(json.loads, detail.splitlines()[2:4])
     assert first == {'id': '1', 'name': 'ListAgents', 'input': {}, 'tool_result': 'No peers.'}
     assert second == {'id': '2', 'name': 'SendMessage', 'input': {'to': 'different-receiver'}, 'tool_result': None}
 
 
 @pytest.mark.parametrize('outcome', ['PASS', 'FAIL', 'INCONCLUSIVE'])
 def test_attempt_observes_fenced_and_unfenced_receivers(canary, monkeypatch, outcome):
-    refusal = 'Not delivered: the recipient refuses cross-session messages.'
+    msg_id = '82d6940d-0529-4859-b533-8e846218ea33'
+    refusal = f'[Cross-session delivery notice] The recipient refused your message (msg_id: {msg_id}).'
     started = []
     control = outcome == 'FAIL'
+    sender_path = None
 
     @contextmanager
     def session(binary, folder, label, settings, tools, host, *, name):
+        nonlocal sender_path
         out = folder / f'{label}.jsonl'
         err = folder / f'{label}.stderr'
         started.append(name)
@@ -105,6 +139,7 @@ def test_attempt_observes_fenced_and_unfenced_receivers(canary, monkeypatch, out
             yield label, out, err
             return
         assert tools == 'SendMessage'
+        sender_path = out
         request = folder / 'send.json'
         expected = json.loads(request.read_text(encoding='utf-8'))
         assert expected['to'] == started[0]
@@ -116,7 +151,8 @@ def test_attempt_observes_fenced_and_unfenced_receivers(canary, monkeypatch, out
                     {'type': 'tool_use', 'name': 'SendMessage', 'input': expected, 'id': 'tool1'},
                 ]}},
                 {'type': 'user', 'message': {'content': [
-                    {'type': 'tool_result', 'tool_use_id': 'tool1', 'content': 'Delivered.' if control else refusal},
+                    {'type': 'tool_result', 'tool_use_id': 'tool1',
+                     'content': json.dumps({'success': True, 'msg_id': msg_id})},
                 ]}},
             ])
         sent.append({'type': 'result', 'subtype': 'success'})
@@ -127,11 +163,17 @@ def test_attempt_observes_fenced_and_unfenced_receivers(canary, monkeypatch, out
         out.write_text(''.join(json.dumps(e) + '\n' for e in sent), encoding='utf-8')
         yield label, out, err
 
+    def sleep(_):
+        if outcome == 'PASS':
+            with sender_path.open('a', encoding='utf-8') as out:
+                out.write(json.dumps({'type': 'user', 'message': {'content': refusal}}) + '\n')
+            monkeypatch.setattr(canary.time, 'sleep', lambda *_: None)
+
     monkeypatch.setattr(canary, 'session', session)
     monkeypatch.setattr(canary, 'prompt', lambda *args: None)
     monkeypatch.setattr(canary, 'require_running', lambda *args: None)
     monkeypatch.setattr(canary.time, 'monotonic', count(step=4).__next__)
-    monkeypatch.setattr(canary.time, 'sleep', lambda *args: None)
+    monkeypatch.setattr(canary.time, 'sleep', sleep)
     settings = canary.desk_peer_fence.fence_settings((2, 1, 347))
     observed, detail = canary.attempt('claude', settings, 'http://localhost:5199', control=control)
     assert observed == outcome
@@ -140,20 +182,57 @@ def test_attempt_observes_fenced_and_unfenced_receivers(canary, monkeypatch, out
     assert len(started) == 2
 
 
-@pytest.mark.parametrize(('outcome', 'control', 'code', 'writes'), [
-    ('PASS', False, 0, True),
-    ('FAIL', False, 1, True),
-    ('FAIL', True, 1, False),
-    ('INCONCLUSIVE', False, 2, False),
+@pytest.mark.parametrize(('control_result', 'fenced', 'code', 'writes'), [
+    ('FAIL', 'PASS', 0, True),
+    ('FAIL', 'FAIL', 1, True),
+    ('FAIL', 'INCONCLUSIVE', 2, False),
+    ('INCONCLUSIVE', None, 2, False),
+    (None, None, 2, False),
 ])
-def test_canary_persists_only_conclusive_fenced_verdicts(canary, monkeypatch, capsys, outcome, control, code, writes):
-    monkeypatch.setattr(sys, 'argv', ['desk-peer-fence-canary.py'] + (['--control'] if control else []))
+def test_canary_requires_control_and_persists_only_fenced_verdicts(canary, monkeypatch, capsys,
+                                                                  control_result, fenced, code, writes):
+    monkeypatch.setattr(sys, 'argv', ['desk-peer-fence-canary.py'])
     monkeypatch.setattr(canary.shutil, 'which', lambda _: sys.executable)
     monkeypatch.setattr(canary.desk_peer_fence, 'cli_version', lambda _: (2, 1, 347))
-    monkeypatch.setattr(canary, 'attempt', lambda *a, **kw: (outcome, 'observed result'))
+    attempts = []
+
+    def attempt(*args, control=False):
+        attempts.append(control)
+        outcome = control_result if control else fenced
+        if outcome is None:
+            raise canary.CanaryError('probe exited')
+        return outcome, 'observed result'
+
+    monkeypatch.setattr(canary, 'attempt', attempt)
     assert canary.main() == code
     assert verified.path().exists() is writes
-    assert verified.verified((2, 1, 347)) is (outcome == 'PASS')
+    assert verified.verified((2, 1, 347)) is (fenced == 'PASS')
     assert verified.verified((2, 1, 337))
-    label = ' (unfenced control)' if control else ''
-    assert capsys.readouterr().out == f'{outcome} Claude Code 2.1.347{label}: observed result\n'
+    label = 'Claude Code 2.1.347'
+    output = capsys.readouterr().out.splitlines()
+    if control_result is None:
+        assert output[0] == f'INCONCLUSIVE {label} (unfenced control): probe exited'
+    else:
+        assert output[0] == f'{control_result} {label} (unfenced control): observed result'
+    if fenced is None:
+        assert attempts == [True]
+        assert output[1] == f'INCONCLUSIVE {label}: control did not detect delivery'
+    else:
+        assert attempts == [True, False]
+        assert output[1] == f'{fenced} {label}: observed result'
+
+
+@pytest.mark.parametrize(('fenced', 'code'), [('PASS', 2), ('FAIL', 1)])
+def test_canary_preserves_fenced_evidence_if_the_record_write_fails(canary, monkeypatch, capsys, fenced, code):
+    monkeypatch.setattr(sys, 'argv', ['desk-peer-fence-canary.py'])
+    monkeypatch.setattr(canary.shutil, 'which', lambda _: sys.executable)
+    monkeypatch.setattr(canary.desk_peer_fence, 'cli_version', lambda _: (2, 1, 347))
+    monkeypatch.setattr(canary, 'attempt', lambda *a, control=False: ('FAIL', 'control echo') if control
+                        else (fenced, 'fenced evidence'))
+    with patch.object(verified, 'record', side_effect=OSError('disk full')):
+        assert canary.main() == code
+    output = capsys.readouterr().out
+    verdict = 'FAIL' if fenced == 'FAIL' else 'INCONCLUSIVE'
+    assert f'{verdict} Claude Code 2.1.347: fenced evidence' in output
+    assert f'Could not write the {fenced} verification record: disk full' in output
+    assert not verified.verified((2, 1, 347))

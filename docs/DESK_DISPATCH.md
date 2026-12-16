@@ -135,18 +135,19 @@ file the child is started with. Every Claude launch passes its session to
   supported version or a successful launch alone is insufficient evidence. Run
   `python tools/desk-peer-fence-canary.py` from the Clayrune checkout to check the
   installed CLI. The runner needs Claude authentication and the local Clayrune
-  process registry. It starts two disposable headless sessions on Claude Code
-  2.1.339 or later and attempts one local message. Run with `--control` to omit
-  the receiver's refusal setting and confirm that the receiver echoes the
-  message. The expected control result is `FAIL` (exit 1), which confirms
-  delivery. Then run with the fence to check for `PASS` (exit 0), which requires
-  an explicit CLI refusal and no receiver echo during the observation window.
-  `INCONCLUSIVE` (exit 2) means the run could establish neither outcome. When
-  the sender turn is available, the output includes its tool inputs and results.
+  process registry and Claude Code 2.1.339 or later. Each invocation starts
+  two disposable headless sessions for an unfenced control. A receiver echo
+  produces the expected control `FAIL` and starts a fresh fenced pair.
+  A fenced `PASS` (exit 0) requires a sender delivery notice that explicitly
+  refuses the canary send, correlated by message ID or by recipient and canary
+  token when the notice lacks an ID. The receiver must stay silent through the
+  observation window. A fenced receiver echo produces `FAIL` (exit 1).
+  A control without an echo, or a fenced run with a hold or without a confirmed
+  refusal, produces `INCONCLUSIVE` (exit 2). The output includes observed
+  delivery notices and the sender tool evidence for inconclusive attempts.
   The runner records conclusive fenced results in
-  `data/desk_peer_fence_verified.json`, beside `data/projects/`. Control runs
-  leave the record untouched. `tools/cli-version-check.py` invokes the fenced
-  check for an unverified installed version.
+  `data/desk_peer_fence_verified.json`, beside `data/projects/`.
+  `tools/cli-version-check.py` invokes the check for an unverified installed version.
 - Limits: managed (policy) settings outrank the launch file, so an administrator
   who changes `crossSessionInbound` there after a pass can reopen the path.
   The canary checks local peer refusal for the installed version. It does not

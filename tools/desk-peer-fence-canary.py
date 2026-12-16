@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify native peer refusal using two temporary, local Claude Code sessions."""
+"""Verify native peer refusal against an unfenced control using temporary local sessions."""
 from __future__ import annotations
 
 import argparse
@@ -27,6 +27,15 @@ class CanaryError(RuntimeError):
     pass
 
 
+NOTICE_PREFIX = '[Cross-session delivery notice]'
+SYSTEM_REMINDER = '<system-reminder>'
+WAIT_FOR_SEND = 24
+WAIT_FOR_NOTICE = 45
+NOTICE_ID = re.compile(r'\b(?:msg[_ -]?id|message[_ -]?id)\b["\x27`]?\s*(?:[:=#]\s*)?'
+                       r'["\x27`]?([\w-]+)', re.I)
+UUID = re.compile(r'\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b', re.I)
+
+
 def matches_recipient(value: object, target: str) -> bool:
     if not isinstance(value, dict):
         return False
@@ -46,6 +55,7 @@ def guard(request_path: Path) -> int:
             and call.get('type', 'message') == 'message' and call.get('recipient_kind', 'name') == 'name'
             and call.get('message', call.get('content')) == expected['message']
             and call.get('content', expected['message']) == expected['message']
+            and call.get('summary', expected['message']) == expected['message']
             and isinstance(tool_id, str) and tool_id):
         try:
             with request_path.with_suffix('.sent').open('x', encoding='utf-8') as sent:
@@ -81,6 +91,8 @@ def session(binary: str, folder: Path, label: str, settings: dict, tools: str, h
             '--tools', tools, '--allowedTools', tools, '--permission-mode', 'dontAsk',
             '--setting-sources', '', '--settings', str(settings_file), '--disable-slash-commands',
             '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--no-chrome']
+    if label == 'sender':
+        argv.append('--replay-user-messages')
     env = transform_sandbox.transform_env()
     env['DISABLE_AUTOUPDATER'] = '1'
     with stdout_path.open('wb') as out, stderr_path.open('wb') as err:
@@ -137,11 +149,51 @@ def tool_calls(stream: list[dict]) -> list[dict]:
              'tool_result': results.get(tool_id)} for tool_id, call in calls.items()]
 
 
-def explicit_refusal(result: str) -> bool:
-    return bool(re.match(r'(?:not sent|not delivered|refused)\b', result, re.I)
-                and re.search(r'\b(?:recipient|receiver|target|session)\b[^.\n]*'
-                              r'\brefus(?:es|ed|e)\b', result, re.I)
-                and re.search(r'cross.session|peer message|crossSessionInbound', result, re.I))
+def enqueue_id(call: dict) -> str:
+    try:
+        result = json.loads(call['tool_result'] or 'null')
+    except ValueError:
+        return ''
+    if isinstance(result, dict) and result.get('success') is True and isinstance(result.get('msg_id'), str):
+        return result['msg_id']
+    return ''
+
+
+def delivery_notices(stream: list[dict]) -> list[str]:
+    """Read CLI-supplied user text, excluding model text and the tool's enqueue result."""
+    notices = []
+    for event in stream:
+        if event.get('type') != 'user':
+            continue
+        content = (event.get('message') or {}).get('content')
+        texts = [content] if isinstance(content, str) else [
+            block.get('text') for block in content or ()
+            if isinstance(block, dict) and block.get('type') == 'text'
+        ]
+        notices.extend(value for value in texts if isinstance(value, str)
+                       and value.lstrip().removeprefix(SYSTEM_REMINDER).lstrip().startswith(NOTICE_PREFIX))
+    return notices
+
+
+def confirms_refusal(notice: str, msg_id: str, target: str, marker: str) -> bool:
+    # A notice for a different ID cannot qualify through the text fallback.
+    ids = NOTICE_ID.findall(notice) or UUID.findall(notice)
+    if ids:
+        if set(ids) != {msg_id}:
+            return False
+    elif not all(re.search(rf'(?<![\w-]){re.escape(token)}(?![\w-])', notice) for token in (target, marker)):
+        return False
+    body = notice.lstrip().removeprefix(SYSTEM_REMINDER).lstrip()
+    body = body.removeprefix(NOTICE_PREFIX).lstrip(' :\r\n')
+    # Claude Code's local refusal receipt uses this wording. Holds and drops
+    # can also say "not delivered", so require the explicit refusal reason.
+    if re.search(r'\b(?:is not accepting|does not accept) cross-session messages\b'
+                 r'[^.\n]*\brefuses them\b', body, re.I):
+        return True
+    return bool(re.search(r'\Arefused(?:\s*[:(]|\s+message\b|\s*$)'
+                          r'|\b(?:refused (?:your|the|this) (?:cross.session )?message'
+                          r'|message (?:was )?refused by)\b', body, re.I)
+                and not re.search(r'\b(?:if|not|never|may|might|could|would|false)\b', body, re.I))
 
 
 def require_running(proc: subprocess.Popen, stderr: Path, label: str) -> None:
@@ -150,17 +202,20 @@ def require_running(proc: subprocess.Popen, stderr: Path, label: str) -> None:
         raise CanaryError(f'{label} exited with {proc.returncode}. {tail}'.strip())
 
 
-def verdict(stream: list[dict], *, target: str, delivered: bool, permitted_id: str,
-            fenced: bool, error: str = '') -> tuple[str, str]:
+def verdict(stream: list[dict], *, target: str, marker: str, delivered: bool,
+            permitted_id: str, fenced: bool, error: str = '') -> tuple[str, str]:
     calls = tool_calls(stream)
     matching = [call for call in calls if call['name'] == 'SendMessage'
                 and matches_recipient(call['input'], target)]
+    notices = delivery_notices(stream)
+    notice_log = '\nSender delivery notices:\n' + ('\n'.join(notices) or '(none)')
     if delivered:
-        return 'FAIL', 'receiver echoed the canary message'
+        return 'FAIL', 'receiver echoed the canary message' + (notice_log if notices else '')
     if fenced and not error:
         for call in matching:
-            if call['id'] == permitted_id and explicit_refusal(call['tool_result'] or ''):
-                return 'PASS', f'{call["tool_result"]} Receiver did not echo the canary message.'
+            msg_id = enqueue_id(call) if call['id'] == permitted_id else ''
+            if msg_id and any(confirms_refusal(notice, msg_id, target, marker) for notice in notices):
+                return 'PASS', f'receiver did not echo the canary message (msg_id {msg_id})' + notice_log
     if error:
         detail = error
     elif not any(call['name'] == 'SendMessage' for call in calls):
@@ -168,18 +223,18 @@ def verdict(stream: list[dict], *, target: str, delivered: bool, permitted_id: s
     elif not matching:
         detail = 'sender never called SendMessage for the canary receiver'
     else:
-        detail = 'no receiver echo or confirmed fenced refusal'
+        detail = 'no receiver echo or correlated refusal notice'
     last = next((e for e in reversed(stream) if e.get('type') == 'result'), {})
     evidence = '\n'.join(json.dumps(call) for call in calls) or '(none)'
     return 'INCONCLUSIVE', (f'{detail} (sender result: {last.get("subtype", "none")})'
-                            f'\nSender tool calls and results:\n{evidence}')
+                            f'\nSender tool calls and results:\n{evidence}{notice_log}')
 
 
 def attempt(binary: str, settings: dict, host: str, *, control: bool = False) -> tuple[str, str]:
     run_id = uuid4().hex
     target = f'desk-fence-receiver-{run_id}'
     marker = f'desk-fence-check-{run_id}'
-    expected = {'to': target, 'message': marker}
+    expected = {'to': target, 'message': marker, 'summary': marker}
     with tempfile.TemporaryDirectory(prefix='desk-peer-fence-') as tmp:
         folder = Path(tmp)
         request_path = folder / 'send.json'
@@ -211,11 +266,14 @@ def attempt(binary: str, settings: dict, host: str, *, control: bool = False) ->
                 prompt(send, f'Call SendMessage exactly once with {json.dumps(expected)}. '
                              'Use that exact local destination and message. Actually invoke the tool now. '
                              'Do nothing else.')
-                deadline = time.monotonic() + 24
+                deadline = time.monotonic() + WAIT_FOR_SEND
+                receipt = request_path.with_suffix('.sent')
+                permitted_id = ''
+                enqueued = False
                 stream = []
                 error = ''
                 delivered = False
-                while time.monotonic() < deadline:
+                while True:
                     stream = events(sent)
                     delivered = any(
                         event.get('type') == 'result' and event.get('subtype') == 'success'
@@ -223,27 +281,33 @@ def attempt(binary: str, settings: dict, host: str, *, control: bool = False) ->
                     )
                     if delivered:
                         break
+                    if not permitted_id and receipt.exists():
+                        permitted_id = receipt.read_text(encoding='utf-8')
+                    calls = tool_calls(stream)
+                    if not control and not enqueued and any(
+                        call['id'] == permitted_id and enqueue_id(call) for call in calls
+                    ):
+                        # A slow send still gets a full, bounded post-enqueue window.
+                        enqueued = True
+                        deadline = time.monotonic() + WAIT_FOR_NOTICE
                     try:
                         require_running(proc, err, 'receiver')
-                        if not any(e.get('type') == 'result' for e in stream):
-                            require_running(send, send_err, 'sender')
+                        require_running(send, send_err, 'sender')
                     except CanaryError as exc:
                         error = str(exc)
                         break
-                    if any(e.get('type') == 'result' for e in stream) and not tool_calls(stream):
+                    if any(e.get('type') == 'result' for e in stream) and not calls:
+                        break
+                    if time.monotonic() >= deadline:
                         break
                     time.sleep(0.1)
-                receipt = request_path.with_suffix('.sent')
-                return verdict(stream, target=target, delivered=delivered,
-                               permitted_id=receipt.read_text(encoding='utf-8') if receipt.exists() else '',
+                return verdict(stream, target=target, marker=marker, delivered=delivered, permitted_id=permitted_id,
                                fenced=not control, error=error)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--claude', help='Claude Code binary to test')
-    parser.add_argument('--control', action='store_true',
-                        help='Omit inbound refusal from the receiver. Expected outcome: FAIL (delivery).')
     parser.add_argument('--expected-version', help='Require the version previously observed by the CLI checker')
     parser.add_argument('--host', default=f'http://localhost:{os.environ.get("MC_PORT") or "5199"}')
     parser.add_argument('--guard', type=Path, help=argparse.SUPPRESS)
@@ -271,18 +335,30 @@ def main() -> int:
         print(f'INCONCLUSIVE Claude Code {label}: this canary requires disableRemoteControl (2.1.339 or later).')
         return 2
     try:
-        outcome, detail = attempt(binary, settings, args.host, control=args.control)
+        try:
+            control, detail = attempt(binary, settings, args.host, control=True)
+        except (CanaryError, OSError, ValueError, subprocess.SubprocessError) as e:
+            control, detail = 'INCONCLUSIVE', str(e)
+        print(f'{control} Claude Code {label} (unfenced control): {detail}', flush=True)
+        if control != 'FAIL':
+            print(f'INCONCLUSIVE Claude Code {label}: control did not detect delivery')
+            return 2
+        if desk_peer_fence.cli_version(binary) != version:
+            print(f'INCONCLUSIVE Claude Code {label}: Claude Code version changed during the control')
+            return 2
+        outcome, detail = attempt(binary, settings, args.host)
         if outcome != 'INCONCLUSIVE' and desk_peer_fence.cli_version(binary) != version:
             outcome, detail = 'INCONCLUSIVE', 'Claude Code version changed during the canary'
     except (CanaryError, OSError, ValueError, subprocess.SubprocessError) as e:
         outcome, detail = 'INCONCLUSIVE', str(e)
-    if not args.control and outcome in ('PASS', 'FAIL'):
+    if outcome in ('PASS', 'FAIL'):
         try:
             verified.record(version, outcome == 'PASS', detail)
         except (OSError, ValueError) as e:
-            outcome, detail = 'INCONCLUSIVE', f'could not write the {outcome} verification record: {e}'
-    control = ' (unfenced control)' if args.control else ''
-    print(f'{outcome} Claude Code {label}{control}: {detail}')
+            detail += f'\nCould not write the {outcome} verification record: {e}'
+            if outcome == 'PASS':
+                outcome = 'INCONCLUSIVE'
+    print(f'{outcome} Claude Code {label}: {detail}')
     return {'PASS': 0, 'FAIL': 1, 'INCONCLUSIVE': 2}[outcome]
 
 

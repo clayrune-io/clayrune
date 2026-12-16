@@ -672,7 +672,7 @@ def check_desk_peer_fence(row, host):
     script = Path(__file__).with_name('desk-peer-fence-canary.py').resolve()
     rc, detail = _run([sys.executable, str(script), '--claude', row['path'],
                        '--expected-version', desk_peer_fence_verified.version_text(version),
-                       '--host', host], timeout=60)
+                       '--host', host], timeout=180)
     row['desk_peer_fence'] = {'passed': rc == 0 and desk_peer_fence_verified.verified(version),
                               'detail': detail}
 
