@@ -30,7 +30,7 @@ from mc.human_only_gate import human_only
 from mc import allowance_state as _allowance_state
 from mc import codex_live_usage as _codex_live_usage
 from mc import provider_allowance as _provider_allowance
-from mc import cli_update, mac_update, obs, process_sweep, state
+from mc import agent_jobs, cli_update, mac_update, obs, process_sweep, state
 from mc.blueprints.terminal_routes import launch_pty_session
 from mc.blueprints.workflow_routes import _is_agent_caller
 from mc.blueprints.secrets_routes import _require_human_passcode
@@ -1680,7 +1680,7 @@ def system_status_refresh():
     return jsonify(_build_system_status_payload())
 
 
-def _get_active_restart_blockers():
+def _get_active_restart_blockers(*, excluding_job_id: Optional[str] = None):
     """Snapshot of sessions/hiveminds that would be killed if we restarted now.
 
     "Active" = a live agent turn (status='running') or an active hivemind
@@ -1735,9 +1735,10 @@ def _get_active_restart_blockers():
     # never be moved to adoptable_sessions. Rows go in 'active_sessions' so every
     # existing caller (status route, restart/update 409 + force) blocks on them.
     try:
-        from mc import agent_jobs as _agent_jobs
         now = _time.time()
-        for j in _agent_jobs.list_open_jobs():
+        for j in agent_jobs.list_open_jobs():
+            if excluding_job_id is not None and j['job_id'] == excluding_job_id:
+                continue
             pid = j.get('project_id') or ''
             sid = j.get('session_id') or ''
             age_min = int(max(0, now - (j.get('started_at') or now)) // 60)
@@ -2823,7 +2824,10 @@ def system_restart():
         wait = int(_RESTART_RATE_LIMIT_SECONDS - (now - state._LAST_RESTART_TIME))
         return jsonify({'error': f'restart was triggered recently; try again in {wait}s'}), 429
 
-    blockers = _get_active_restart_blockers()
+    requesting_job = agent_jobs.requesting_job_id(
+        request.remote_addr or '', request.environ.get('REMOTE_PORT'),
+        request.environ.get('SERVER_PORT'))
+    blockers = _get_active_restart_blockers(excluding_job_id=requesting_job)
     if (blockers['active_sessions'] or blockers['active_hiveminds']) and not data.get('force'):
         return jsonify({
             'error': 'active flows present; stop them or pass "force": true',

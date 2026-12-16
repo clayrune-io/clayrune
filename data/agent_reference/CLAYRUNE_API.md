@@ -607,7 +607,7 @@ global and project engine defaults are edited in Providers.
 | GET | `/api/system/update/status` | Installed vs latest commit + dates. |
 | GET | `/api/system/update/cached` | Cached update status (no fetch). |
 | POST | `/api/system/update` | Pull and apply an update. Dashboard only. Stash, hard resync and in-place app updates may also require the passcode. |
-| POST | `/api/system/restart` | Restart the server. **Requires user approval — never call without explicit go-ahead.** |
+| POST | `/api/system/restart` | Restart the server. **Requires user approval — never call without explicit go-ahead.** Send `{"confirmed": true}` to restart when no active flows would be interrupted. For a loopback request Clayrune can attribute to a running background job, the POST excludes that job alone from its blocker check. Other jobs and active sessions still block an unforced restart. |
 | GET | `/api/system/restart/status` | Heartbeat-based restart detection. |
 | POST | `/api/cli-updates/run` | Run due CLI checks through the built-in auto-update setting and in-use guards; no arguments or force override. Returns `checked` statuses plus persisted `clis` rows (including rows not due). `skipped_in_use` retries hourly with the cached daily registry answer. The maintenance script's `--apply` uses this route. No process sweep or session interruption. |
 

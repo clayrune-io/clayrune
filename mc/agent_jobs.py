@@ -27,7 +27,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from mc.core import _log
-from mc import project_ledger
+from mc import caller_attribution, project_ledger
 from mc.test_run_capture import RunCapture, finish_capture, start_capture
 from mc import job_anchor, test_run_anchor
 
@@ -185,6 +185,29 @@ def list_open_jobs() -> List[Dict[str, Any]]:
                 for j in _jobs.values() if j.get('status') == 'running']
     rows.sort(key=lambda r: r.get('started_at') or 0)
     return rows
+
+
+def requesting_job_id(peer_addr: str, peer_port: Any, server_port: Any) -> Optional[str]:
+    """Identify the running job that owns a loopback HTTP caller."""
+    if not peer_port or not server_port:
+        return None
+    with _lock:
+        jobs = {j['pid']: (j['job_id'], j['proc']) for j in _jobs.values()
+                if j['status'] == 'running'}
+    roots = {pid: job_id for pid, (job_id, _) in jobs.items()}
+    caller = caller_attribution.attribute_caller(peer_addr, peer_port, server_port, roots)
+    if caller.status != caller_attribution.ATTRIBUTED or caller.pid is None:
+        return None
+
+    # A PID can be reused while the socket table is being read. The original
+    # Popen handle must still be live after the lookup.
+    job_id, proc = jobs[caller.pid]
+    try:
+        if proc.poll() is None:
+            return job_id
+    except OSError as e:
+        _log(f'[agent-jobs] could not verify caller for job {job_id[:8]}: {e}')
+    return None
 
 
 def start_job(*, project_id: str, session_id: str, command: str, cwd: str,

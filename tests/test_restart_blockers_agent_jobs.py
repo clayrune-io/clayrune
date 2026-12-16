@@ -10,19 +10,29 @@ and which `force` already overrides.
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 import pytest
 from flask import Flask
 
 import mc.agent_jobs as aj
 import mc.blueprints.system_routes as sr
+from mc import caller_attribution as ca
+from tests.test_caller_attribution import FakePsutil, _conn
+
+
+RESTART = '/api/system/restart'
+PEER_PORT = 51234
+SERVER_PORT = 5199
+JOB_PID = 9001
+CURL_PID = 9002
 
 
 def _job(job_id, session_id='s1', project_id='p1', status='running', command='pytest -q',
-         age_s=125):
+         age_s=125, pid=JOB_PID, exit_code=None):
     return {'job_id': job_id, 'session_id': session_id, 'project_id': project_id,
             'command': command, 'status': status, 'started_at': time.time() - age_s,
-            'proc': object()}
+            'pid': pid, 'proc': SimpleNamespace(poll=lambda: exit_code)}
 
 
 @pytest.fixture()
@@ -117,6 +127,68 @@ def test_restart_proceeds_without_force_when_no_jobs(env, monkeypatch):
     resp = env['client'].post('/api/system/restart', json={'confirmed': True})
     assert resp.status_code == 202
     assert len(fired) == 1
+
+
+@pytest.fixture
+def job_restart(env, monkeypatch):
+    fired = []
+    monkeypatch.setattr(sr, '_perform_server_restart_async', fired.append)
+    monkeypatch.setattr(sr.state, '_LAST_RESTART_TIME', 0)
+    psutil = FakePsutil(conns=[_conn(PEER_PORT, SERVER_PORT, CURL_PID)],
+                       parents={CURL_PID: [JOB_PID]})
+    monkeypatch.setattr(ca, '_load_psutil', lambda: psutil)
+
+    def post(**body):
+        return env['client'].post(
+            RESTART, json={'confirmed': True, **body},
+            environ_overrides={'REMOTE_ADDR': '127.0.0.1', 'REMOTE_PORT': str(PEER_PORT),
+                               'SERVER_PORT': str(SERVER_PORT)})
+
+    return post, fired
+
+
+def test_restart_ignores_only_the_calling_job(env, job_restart):
+    post, fired = job_restart
+    # Another job with the same command and parent session still blocks.
+    env['jobs']['caller'] = _job('caller')
+    env['jobs']['other'] = _job('other', pid=9003)
+
+    status = env['client'].get(RESTART + '/status').get_json()
+    assert {row['job_id'] for row in status['active_sessions']} == {'caller', 'other'}
+    resp = post(job_id='other')
+    assert resp.status_code == 409
+    assert [row['job_id'] for row in resp.get_json()['active_sessions']] == ['other']
+    assert not fired
+
+    del env['jobs']['other']
+    assert post().status_code == 202
+    assert len(fired) == 1 and fired[0]['forced'] is False
+
+
+def test_restart_still_blocks_on_the_calling_jobs_active_session(env, job_restart):
+    post, fired = job_restart
+    env['jobs']['caller'] = _job('caller')
+    sr.agent_sessions['s1']['status'] = 'running'
+
+    resp = post()
+    assert resp.status_code == 409
+    (blocker,) = resp.get_json()['active_sessions']
+    assert (blocker['session_id'], blocker['status']) == ('s1', 'running')
+    assert not fired
+
+
+@pytest.mark.parametrize('attributed', [True, False])
+def test_restart_keeps_job_when_caller_cannot_be_verified(env, job_restart, monkeypatch,
+                                                         attributed):
+    post, fired = job_restart
+    env['jobs']['caller'] = _job('caller', exit_code=0 if attributed else None)
+    if not attributed:
+        monkeypatch.setattr(ca, '_load_psutil', lambda: None)
+
+    resp = post(job_id='caller')
+    assert resp.status_code == 409
+    assert [row['job_id'] for row in resp.get_json()['active_sessions']] == ['caller']
+    assert not fired
 
 
 @pytest.mark.usefixtures('env')
