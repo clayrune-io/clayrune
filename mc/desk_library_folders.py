@@ -12,6 +12,7 @@ from mc import desk, desk_pieces as pieces, desk_project_media as project_media
 from mc import desk_studio_items as studio_items
 from mc.atomic_json import write_json_atomic
 from mc.core import _log
+from mc.desk_store_guard import is_present
 
 _lock = threading.RLock()
 
@@ -33,12 +34,19 @@ def _save_metadata(data: dict) -> None:
     write_json_atomic(path, data)
 
 
-def _metadata() -> dict:
-    path = _metadata_path()
-    data = json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+def _read_state(path: Path) -> dict:
+    try:
+        data = json.loads(path.read_text(encoding='utf-8')) if is_present(path) else {}
+    except (OSError, ValueError) as e:
+        _log(f'[desk-library] read failed for {path.name}: {e}', flush=True)
+        raise pieces.PieceError('The library folder records could not be read.', 503) from e
     if not isinstance(data, dict) or any(not isinstance(v, dict) for v in data.values()):
         raise pieces.PieceError('The library folder records could not be read.', 503)
     return data
+
+
+def _metadata() -> dict:
+    return _read_state(_metadata_path())
 
 
 def _name(value) -> str:
@@ -142,8 +150,7 @@ def decorate_materials(library: dict) -> None:
 
 
 def _provenance() -> dict:
-    path = _state_path('_explorer_copies.json')
-    return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
+    return _read_state(_state_path('_explorer_copies.json'))
 
 
 def with_provenance(item: dict) -> dict:

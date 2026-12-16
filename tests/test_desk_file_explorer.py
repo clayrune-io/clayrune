@@ -239,6 +239,35 @@ def test_legacy_folders_stay_listed_and_paths_unchanged(env):
     assert next(f for f in folders.list_folders() if f['id'] == 'Uploads')['files'] == 2
 
 
+@pytest.mark.parametrize('name', ['_library_folders.json', '_explorer_copies.json'])
+@pytest.mark.parametrize('operation', ['stat', 'read_text'])
+def test_failed_folder_state_read_refuses_mutation(env, monkeypatch, name, operation):
+    home, _, uploads, _, client = env
+    put(home, 'photo.png')
+    folder = folders.create('Existing')
+    copied = folders.copy_files(folder['id'], [{'root': 'home', 'path': 'photo.png'}])
+    assert len(copied['items']) == 1
+    path = uploads / 'desk' / name
+    before = path.read_bytes()
+    original = getattr(Path, operation)
+    exists = Path.exists
+
+    def fail_read(self, *args, **kwargs):
+        if self == path:
+            raise PermissionError('library state unavailable')
+        return original(self, *args, **kwargs)
+
+    with monkeypatch.context() as fault:
+        fault.setattr(Path, operation, fail_read)
+        if operation == 'stat':
+            fault.setattr(Path, 'exists', lambda p: False if p == path else exists(p))
+        response = client.post('/api/desk/library/folders', json={'title': 'Another'})
+        assert response.status_code == 503
+        assert response.get_json()['error'] == 'The library folder records could not be read.'
+    assert path.read_bytes() == before
+    assert [row['id'] for row in folders.list_folders()] == [folder['id']]
+
+
 @pytest.mark.parametrize('store', [
     {'pieces': {'p': {'assets': [{'path': 'desk/library/image/Uploads/a.png'}]}}},
     {'storyboards': {'studio:s': {'scenes': [{'picture': {'path': 'desk/library/image/Uploads/a.png'}}]}}},
