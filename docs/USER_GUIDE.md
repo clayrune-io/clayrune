@@ -117,9 +117,10 @@ Choose **Chat**, **Email**, or **Chat, then email**. With both, opening the
 lead conversation or sending an accepted message after the nudge records
 that you saw it. A nudge can escalate after four hours without either
 signal, or as soon as it blocks work. Replies to an Agent-mail nudge return
-to the lead conversation. The default cap is three emails per project per
-day, with one escalation per open item. Project Profile gives the reason
-when a channel or check-in is temporarily unavailable.
+to the lead conversation. A Gemini reply needs the chat's saved session ID
+and its matching history in the original workspace. The default cap is three
+emails per project per day, with one escalation per open item. Project Profile
+gives the reason when a channel or check-in is temporarily unavailable.
 
 ### Starter experts on the Floor
 

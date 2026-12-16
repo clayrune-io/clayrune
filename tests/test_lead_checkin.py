@@ -354,10 +354,13 @@ def test_settings_explain_missing_engine_capabilities(monkeypatch):
     project = {'default_character': 'global:guide', 'checkin_enabled': True}
     monkeypatch.setattr(prefs.characters, 'read_character', lambda *a, **k: {'engine': {'provider': 'gemini'}})
     monkeypatch.setitem(prefs.state.CONFIG, 'fence_unattended_enabled', True)
-    assert 'Gemini' in prefs.capability(project).email_reason
     assert 'OpenCode' in prefs.capability(project, 'opencode').checkin_reason
-    with pytest.raises(ValueError, match='Gemini chats cannot be woken'):
+    monkeypatch.setitem(prefs.state.CONFIG, 'agent_mail_outbound_enabled', False)
+    with pytest.raises(ValueError, match='Enable outbound Agent-mail'):
         prefs.validate(project, {'checkin_channel': 'email'})
+    monkeypatch.setitem(prefs.state.CONFIG, 'agent_mail_outbound_enabled', True)
+    assert prefs.capability(project) == prefs.Capability('gemini')
+    prefs.validate(project, {'checkin_channel': 'email'})
 
 
 def test_process_exit_publishes_one_visible_ask(checkin_project, monkeypatch):

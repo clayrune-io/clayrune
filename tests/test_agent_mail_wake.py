@@ -1,6 +1,8 @@
 """Unit 6 synthetic SQLite + real follow-up routes, no mail or model calls."""
+import hashlib
 import io
 import json
+import os
 import threading
 import time
 from types import SimpleNamespace
@@ -18,6 +20,28 @@ from mc.delegation_delivery import DeliveryStore
 
 TOKEN = 'synthetic-thread-token'
 TEXT = 'Friday works for me.'
+GEMINI_ID = '576b7448-d612-4bf5-9925-4fe01439def2'
+
+
+@pytest.fixture
+def gemini_history(setup, monkeypatch):
+    home = setup.tmp_path / 'gemini-home'
+    monkeypatch.setenv('GEMINI_CLI_HOME', str(home))
+    monkeypatch.delenv('SANDBOX', raising=False)
+    root = home / '.gemini'
+    directory = root / 'tmp' / 'workspace'
+    chats = directory / 'chats'
+    chats.mkdir(parents=True)
+    cwd = str(setup.tmp_path.resolve())
+    workspace = os.path.normcase(cwd)
+    (root / 'projects.json').write_text(json.dumps({'projects': {workspace: 'workspace'}}), encoding='utf-8')
+    (directory / '.project_root').write_text(workspace, encoding='utf-8')
+    record = chats / f'session-2026-12-16T16-03-{GEMINI_ID[:8]}.jsonl'
+    record.write_text('\n'.join(map(json.dumps, [
+        {'sessionId': GEMINI_ID, 'projectHash': hashlib.sha256(cwd.encode()).hexdigest(), 'kind': 'main'},
+        {'id': 'message', 'type': 'user', 'content': [{'text': 'Previous turn'}]},
+    ])) + '\n', encoding='utf-8')
+    return record
 
 
 @pytest.fixture
@@ -380,7 +404,7 @@ def test_postchild_factory_failure_cannot_roll_back_durable_admission(setup):
 @pytest.mark.parametrize('provider', ['codex', 'qwen', 'gemini'])
 @pytest.mark.parametrize('ended', [False, True])
 @pytest.mark.parametrize('trigger', ['manual', 'schedule'])
-def test_native_runtime_followup_support_contract(setup, monkeypatch, provider, ended, trigger):
+def test_native_runtime_followup_support_contract(setup, monkeypatch, request, provider, ended, trigger):
     from pathlib import Path
     from test_runtime_delivery_truth import _Stdin, _Proc
     from mc import session_mcp_launch
@@ -389,6 +413,10 @@ def test_native_runtime_followup_support_contract(setup, monkeypatch, provider, 
     monkeypatch.setattr(runtime, 'resolve_binary', lambda: Path('fake-provider'))
     if provider != 'gemini':
         monkeypatch.setattr(runtime, 'transcript_path', lambda *a: setup.transcript)
+    else:
+        request.getfixturevalue('gemini_history')
+        monkeypatch.setattr(runtime, '_read_stream', lambda *a: None)
+    native_id = GEMINI_ID if provider == 'gemini' else 'native-thread'
     monkeypatch.setattr(runtime, 'session_model', lambda handle: '')
     if provider == 'codex':
         monkeypatch.setattr(runtime, '_gate_model', lambda model: ('', ''))
@@ -405,16 +433,10 @@ def test_native_runtime_followup_support_contract(setup, monkeypatch, provider, 
     monkeypatch.setattr(setup.ar._native_followup_context, 'message_for_turn', lambda p, s, m: m)
     monkeypatch.setattr(setup.ar, '_bridge_images_for_blind_model', lambda m, *a, **k: m)
     monkeypatch.setattr(setup.ar, '_followup_cwd_for', lambda *a: str(setup.tmp_path))
-    setup.session.update(provider=provider, mode='A', provider_session_id='native-thread',
+    setup.session.update(provider=provider, mode='A', provider_session_id=native_id,
                          _system_prompt='', agent_model='', trigger_type=trigger,
                          trigger_id='schedule-one' if trigger == 'schedule' else '')
     setup.store.bind_thread('installation', 'native-token', 'proj1', 'mail-session')
-    if provider == 'gemini':
-        assert runtime.transcript_path(str(setup.tmp_path), 'native-thread') is None
-        with pytest.raises(MailHeld, match='^gemini_mail_wake_unsupported$'):
-            setup.wake.bind('native-token')
-        assert setup.session['proc'].stdin.getvalue() == ''
-        return
     setup.wake.bind('native-token')
     setup.store.insert_event(event_id='native-mail', registration_id='installation',
                              thread_token='native-token', message_id='<native@example.invalid>', body=TEXT)
@@ -435,13 +457,15 @@ def test_native_runtime_followup_support_contract(setup, monkeypatch, provider, 
     monkeypatch.setattr(agent_runtime, 'spawn_engine_proc', spawn)
     if ended:
         setup.ar._save_agent_log('proj1', [dict(
-            session_id='mail-session', provider=provider, provider_session_id='native-thread',
+            session_id='mail-session', provider=provider, provider_session_id=native_id,
             status='completed', project_generation=1, character=None, source='',
             agent_cwd=str(setup.tmp_path), task='previous task', trigger_type=trigger,
             trigger_id=setup.session['trigger_id'])])
         del setup.sessions['mail-session']
     assert setup.wake.process_next(setup.app)['state'] == SUBMITTED
-    assert len(commands) == 1 and 'native-thread' in commands[0]
+    assert len(commands) == 1 and native_id in commands[0]
+    if provider == 'gemini':
+        assert commands[0][commands[0].index('--resume') + 1] == native_id
     assert len(pipe.written) == 1 and TEXT in pipe.written[0] and pipe.closed
     resumed = setup.sessions['mail-session']
     assert resumed['trigger_type'] == trigger

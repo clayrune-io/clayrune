@@ -320,8 +320,7 @@ async function runDispatchGuard(browser, reopenedLead = false) {
     }
     if (reopenedLead && path === `/api/project/${PID}/lead-checkin`) {
       return route.fulfill({ status: 200, contentType: 'application/json',
-        body: JSON.stringify({ provider: 'gemini', checkin_reason: '', mail_supported: false,
-          email_reason: 'Email follow-up unavailable because Gemini chats cannot be woken by a mail reply yet.' }) });
+        body: JSON.stringify({ provider: 'gemini', checkin_reason: '', mail_supported: true, email_reason: '' }) });
     }
     // The shared fixture has project_path="" (agentPanelHTML then shows the
     // "set project_path" notice, not the composer). Patch a non-empty path for
@@ -388,16 +387,16 @@ async function runDispatchGuard(browser, reopenedLead = false) {
     try {
       await page.evaluate(pid => window.openProjectProfileDialog(pid), PID);
       const settings = page.locator('#pfd-lead-checkin');
-      await settings.getByText('Email follow-up unavailable', { exact: false }).waitFor();
+      await settings.getByText('Your project lead follows up in its existing conversation', { exact: false }).waitFor();
       await settings.getByRole('checkbox', { name: 'Lead check-ins' }).check();
       const channel = settings.locator('[name=checkin_channel]');
       const channelValue = await channel.inputValue();
       const emailDisabled = await channel.locator('option[value=email]').evaluate(option => option.disabled);
       const interval = await settings.locator('[name=checkin_interval_minutes]').inputValue();
-      if (channelValue !== 'chat' || !emailDisabled || interval !== '180') {
+      if (channelValue !== 'both' || emailDisabled || interval !== '180') {
         throw new Error(`Project Profile check-ins: channel=${channelValue}, emailDisabled=${emailDisabled}, interval=${interval}`);
       }
-      console.log('✅ lead check-ins: Project Profile explained the mail gap and offered chat.');
+      console.log('✅ lead check-ins: Project Profile offered Gemini email follow-up.');
     } catch (e) {
       result.err = e.message;
     }
