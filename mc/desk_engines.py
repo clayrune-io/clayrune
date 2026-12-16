@@ -77,6 +77,7 @@ from mc.addons import hold as _addons_hold
 from mc import secrets_store
 from mc import desk_engine_connections as _desk_connections
 from mc.core import _atomic_write_text, _log, now_iso
+from mc.desk_store_guard import is_present
 
 # -- wired by server.py -------------------------------------------------------
 # Same placeholder shape as mc.desk_publish.RECEIPTS_PATH. Outside DATA_DIR
@@ -1248,11 +1249,14 @@ def _empty_store() -> dict:
 
 
 def _read_store() -> dict:
-    if JOBS_PATH is None or not Path(JOBS_PATH).exists():
+    if JOBS_PATH is None:
         return _empty_store()
+    path = Path(JOBS_PATH)
     try:
-        data = json.loads(Path(JOBS_PATH).read_text(encoding='utf-8'))
-    except Exception as e:
+        if not is_present(path):
+            return _empty_store()
+        data = json.loads(path.read_text(encoding='utf-8'))
+    except (OSError, ValueError) as e:
         # Unlike the Desk's lenient reads this one is spend accounting: an
         # empty store would read as "nothing spent" and re-open a used budget.
         raise RuntimeError(f'engine job store {JOBS_PATH} is unreadable ({e}); '
