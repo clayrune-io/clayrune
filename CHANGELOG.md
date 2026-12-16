@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Verify Claude Code before Desk dispatch (MC-1243)
+
+- Desk dispatch requires a recorded peer-message refusal for the installed Claude Code version. An unverified version shows the command to run the local check.
+- Desk Claude processes and Claude one-shots explicitly disable Remote Control on Claude Code 2.1.339 and later.
+
 ## [2026-12-15] - Desk calendar copy media cleanup (MC-1247)
 
 - Copying a published post to another day leaves Desk writes available during media copying. Undo removes the files created for that copy when nothing else in Desk uses them.

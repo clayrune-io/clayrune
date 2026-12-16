@@ -2443,6 +2443,12 @@ the hired agent's provider. Research and dispatch have separate switches. If the
 provider cannot enforce the dispatch boundary, or dispatch is off, the planner
 says so and receives no dispatch tool.
 
+An updated Claude Code version may need a peer-message check before Desk can
+dispatch through Claude. If the Desk names an unverified version, run
+`python tools/desk-peer-fence-canary.py` from the Clayrune checkout. The check
+requires Claude sign-in and the running Clayrune server. Dispatch becomes
+available for the version after the check records a pass.
+
 A dispatch card shows the agent, task, model, and effort and links to **Open child session**.
 The original result returns to the same chat, including after a reload. Open
 the child session to see and answer its questions. If you or another session

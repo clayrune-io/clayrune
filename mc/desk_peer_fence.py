@@ -20,11 +20,13 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
 
 from mc import claude_cli_min_version as _cli
+from mc import desk_peer_fence_verified as _verified
 from mc.desk_dispatch_launch import LAUNCH_PREFIX, SINK_KEYS
 from mc.desk_dispatch_owner import is_desk_sink
 from mc.guardrail_hooks import hooks_dir
@@ -32,7 +34,8 @@ from mc.guardrail_hooks import hooks_dir
 SETTING = 'crossSessionInbound'
 # The oldest version the refusal has been observed on. An older CLI may ignore
 # the key without a word, so it counts as unfenced until someone measures it.
-MIN_CLI = (2, 1, 337)
+MIN_CLI = _verified.BASELINE
+_REMOTE_CONTROL_MIN_CLI = (2, 1, 339)
 
 
 class DeskPeerFenceError(RuntimeError):
@@ -45,13 +48,30 @@ def is_desk_child(session: Mapping[str, Any]) -> bool:
             or any(is_desk_sink(session.get(key) or '') for key in SINK_KEYS))
 
 
-def unfenced_version(binary: str) -> Optional[str]:
-    """None when `binary` is new enough to refuse peer messages, else the
-    version found ('unreadable' when it would not say)."""
-    found = _cli.version_tuple(_cli.installed_version(binary))
-    if found is not None and found >= MIN_CLI:
+def cli_version(binary: str) -> Optional[_cli.Version]:
+    raw = _cli.installed_version(binary) or ''
+    if not re.fullmatch(r'\d+\.\d+\.\d+(?:\s+\(Claude Code\))?', raw.strip()):
         return None
-    return '.'.join(map(str, found)) if found else 'unreadable'
+    return _cli.version_tuple(raw)
+
+
+def refusal_reason(version: Optional[_cli.Version]) -> str:
+    """Desk dispatch requires a recorded pass for the installed version."""
+    have = _verified.version_text(version) if version is not None else 'unreadable'
+    if version is None or version < MIN_CLI:
+        return (f'Desk dispatch to Claude needs Claude Code {_verified.version_text(MIN_CLI)} '
+                f'or newer to refuse messages from other sessions. This CLI version is {have}.')
+    if not _verified.verified(version):
+        return (f'Desk dispatch is unavailable because Claude Code {have} has no passing peer-message '
+                f'check. From the Clayrune directory, run {_verified.CANARY_COMMAND}.')
+    return ''
+
+
+def fence_settings(version: Optional[_cli.Version]) -> Dict[str, Any]:
+    settings: Dict[str, Any] = {SETTING: 'refuse'}
+    if version is not None and version >= _REMOTE_CONTROL_MIN_CLI:
+        settings['disableRemoteControl'] = True
+    return settings
 
 
 def _write(settings: Dict[str, Any]) -> Path:
@@ -94,18 +114,17 @@ def launch_cmd(cmd: List[str], session: Optional[Mapping[str, Any]]) -> List[str
     messages; raises rather than start one that can be reached."""
     if not session or not is_desk_child(session):
         return cmd
-    have = unfenced_version(cmd[0])
-    if have is not None:
-        raise DeskPeerFenceError(
-            f"Desk dispatch to Claude needs Claude Code {'.'.join(map(str, MIN_CLI))} "
-            f"or newer to refuse messages from other sessions; this CLI is {have}.")
+    version = cli_version(cmd[0])
+    reason = refusal_reason(version)
+    if reason:
+        raise DeskPeerFenceError(reason)
     out = _without_remote_input(cmd)
     try:
         at = out.index('--settings') + 1 if '--settings' in out else None
         # `--settings` takes one value, so the refusal rides in the same file
         # as the guardrail hooks the command already names.
         settings = json.loads(Path(out[at]).read_text(encoding='utf-8')) if at else {}
-        settings[SETTING] = 'refuse'
+        settings.update(fence_settings(version))
         path = str(_write(settings))
     except Exception as e:
         raise DeskPeerFenceError(

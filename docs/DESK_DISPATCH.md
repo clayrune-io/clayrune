@@ -113,9 +113,10 @@ file the child is started with. Every Claude launch passes its session to
 
 - A Desk child is one carrying the `desk-launch:` trigger stamp or a Desk sink.
   Other sessions get the same command as before.
-- The launch is refused when the CLI is older than 2.1.337 (the oldest version
-  the refusal has been observed on), when its version cannot be read, or when
-  the settings file cannot be read or written.
+- The launch requires a recorded peer-message refusal for the exact installed
+  CLI version. The built-in baseline is 2.1.337, which passed the original live
+  probe. Missing or failed records, unreadable or older versions, and unreadable
+  or unwritable launch settings all stop dispatch.
 - It stops receiving only. The child can still send, and a reply to it is
   refused like any other peer message.
 - Why not detection: with the setting unset (2.1.337), a message absorbed
@@ -124,19 +125,25 @@ file the child is started with. Every Claude launch passes its session to
 - Channels and Remote Control are two more ways into a session that no Clayrune
   route sees. A Desk child is started without `--channels <value>` and
   `--remote-control [name]`, whatever the project or global `agent_channels` and
-  `agent_remote_control` settings say. Other sessions keep both.
+  `agent_remote_control` settings say. From Claude Code 2.1.339, Desk children,
+  Desk chat processes and Claude one-shots also set `"disableRemoteControl": true`.
+  [Claude Code settings precedence](https://code.claude.com/docs/en/settings#exceptions-to-managed-settings-precedence).
 - Source of the setting: documented, values `accept`, `hold` and `refuse`, at
   <https://code.claude.com/docs/en/cross-session-messaging> (read 2026-12-07).
   The page gives no minimum version for the key itself.
-- An unknown settings key is ignored silently. Measured on 2.1.337 headless: a
-  `--settings` file holding a made-up key started, answered and exited 0, with
-  nothing on stderr, stdout or the debug log naming it. So a CLI that renamed or
-  dropped this key would start a reachable child without saying so; the version
-  floor does not catch that.
+- Claude Code 2.1.337 ignored an unknown settings key without a warning. A
+  supported version or a successful launch alone is insufficient evidence. Run
+  `python tools/desk-peer-fence-canary.py` from the Clayrune checkout to check the
+  installed CLI. The runner needs Claude authentication and the local Clayrune
+  process registry. It starts two disposable headless sessions on Claude Code
+  2.1.339 or later, attempts one local message, and requires an explicit refusal
+  from the CLI. `tools/cli-version-check.py` invokes the same check for an
+  unverified installed version. Results live in `data/desk_peer_fence_verified.json`,
+  beside `data/projects/`.
 - Limits: managed (policy) settings outrank the launch file, so an administrator
-  who sets `crossSessionInbound: "accept"` there reopens the path. The CLI's own
-  `remoteControlAtStartup` setting is not overridden here and its effect on a
-  headless child has not been probed.
+  who changes `crossSessionInbound` there after a pass can reopen the path.
+  The canary checks local peer refusal for the installed version. It does not
+  exercise Remote Control.
 
 ### The Desk's own chat process (B1I)
 
@@ -155,9 +162,9 @@ argv and settings, no dispatch tool and no Desk route:
   `refuse`; `refuse` stops delivery, not the listing.
 - `_settings` always carries `"crossSessionInbound": "refuse"`, with or without
   dispatch.
-- The dispatch tool is offered only on Claude Code 2.1.337 or newer. Below that,
-  or when the version cannot be read, the turn runs without it and the reply
-  starts by saying Claude Code needs updating.
+- The planner gets the dispatch tool only when its Claude Code version has a
+  recorded peer-message refusal. The reply explains why dispatch is unavailable
+  and gives the canary command for an unverified version.
 - Research still runs from 2.1.295. On 2.1.295 to 2.1.336 the setting is written
   but unmeasured, so a peer message may still be able to change the reply.
 

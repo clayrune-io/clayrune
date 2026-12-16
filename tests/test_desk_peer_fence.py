@@ -17,6 +17,7 @@ import pytest
 from mc import agent_runtime, claude_cli_min_version, desk_peer_fence, launch_marker, state
 from mc import desk_dispatch_launch as launch
 from mc import desk_dispatch_owner as owners
+from mc import desk_peer_fence_verified as verified
 from tests.test_launch_marker import env  # noqa: F401  (real spawn paths, fake Popen)
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +37,7 @@ def cli(tmp_path, monkeypatch):
 
     monkeypatch.setattr(claude_cli_min_version, 'installed_version', installed)
     monkeypatch.setattr(desk_peer_fence, 'hooks_dir', lambda: tmp_path / 'hooks')
+    monkeypatch.setattr(verified, 'path', lambda: tmp_path / verified.FILENAME)
     return probe
 
 
@@ -90,11 +92,29 @@ def test_any_other_session_keeps_the_same_command(tmp_path, cli, session):
     assert cli['calls'] == 0
 
 
-@pytest.mark.parametrize('version', ['2.1.336 (Claude Code)', '2.0.999', None, 'claude'])
+@pytest.mark.parametrize('version', ['2.1.336 (Claude Code)', '2.0.999', None, 'claude', '2.1.337-beta'])
 def test_a_cli_not_shown_to_honour_the_setting_is_refused(tmp_path, cli, version):
     cli['version'] = version
     with pytest.raises(desk_peer_fence.DeskPeerFenceError, match='2.1.337'):
         desk_peer_fence.launch_cmd(_base_cmd(tmp_path), {'trigger_id': STAMP})
+
+
+def test_new_cli_needs_its_own_pass_and_failure_withholds_dispatch(tmp_path, cli):
+    cli['version'] = '2.1.347 (Claude Code)'
+    cmd = _base_cmd(tmp_path, {**HOOKS, 'disableRemoteControl': False})
+    with pytest.raises(desk_peer_fence.DeskPeerFenceError, match=r'2\.1\.347.*desk-peer-fence-canary\.py'):
+        desk_peer_fence.launch_cmd(cmd, {'trigger_id': STAMP})
+
+    verified.record((2, 1, 347), True, 'refused')
+    settings = _settings(desk_peer_fence.launch_cmd(cmd, {'trigger_id': STAMP}))
+    assert settings == {**HOOKS, 'crossSessionInbound': 'refuse', 'disableRemoteControl': True}
+    assert verified.verified((2, 1, 337))
+    assert not verified.verified((2, 1, 346))
+    assert not verified.verified((2, 1, 348))
+
+    verified.record((2, 1, 347), False, 'timed out')
+    with pytest.raises(desk_peer_fence.DeskPeerFenceError, match=r'2\.1\.347.*desk-peer-fence-canary\.py'):
+        desk_peer_fence.launch_cmd(cmd, {'trigger_id': STAMP})
 
 
 def test_unreadable_settings_are_refused_not_replaced(tmp_path):
