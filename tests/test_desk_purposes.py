@@ -669,6 +669,38 @@ def test_verification_survives_a_restart_but_is_not_stored_on_the_account(env, p
     assert 'identity' in after['capabilities']['mentions']
 
 
+def test_verify_retries_sidecar_load_without_discarding_other_records(env, pane, monkeypatch):
+    from mc.desk_connect import purpose_verification as pv
+    from mc.desk_connect import purpose_verification_store as store
+
+    client, _, _ = env
+    acc = _x()
+    _save(client, _draft('x', {'id': acc['id']}, 'account',
+                         [_b('read_own', 'x-browser', ['mentions'], browser_profile='x-ron')]))
+    payload = {'account_id': acc['id'], 'purpose': 'read_own'}
+    assert client.post('/api/desk/connect/purpose/verify', json=payload).status_code == 200
+    records = store.load(10)
+    other = ('other-account', 'read_own', 'mentions')
+    records[other] = next(iter(records.values()))
+    assert store.save(records)
+    path = store.path()
+    before = path.read_bytes()
+    pv._restart_for_tests()
+
+    def fail_read(*args, **kwargs):
+        raise PermissionError('verification storage unavailable')
+
+    with monkeypatch.context() as fault:
+        fault.setattr(store, 'read_text_with_retry', fail_read)
+        assert pv.purpose_state(_rec(acc['id']), 'read_own')['state'] == 'not_checked'
+        response = client.post('/api/desk/connect/purpose/verify', json=payload)
+        assert response.status_code == 503
+    assert path.read_bytes() == before
+    assert pv.purpose_state(_rec(acc['id']), 'read_own')['state'] == 'verified'
+    assert client.post('/api/desk/connect/purpose/verify', json=payload).status_code == 200
+    assert store.load(10)[other] == records[other]
+
+
 def test_a_restored_record_still_loses_to_a_changed_binding(env, pane):
     from mc.desk_connect import purpose_verification as pv
     client, _, _ = env

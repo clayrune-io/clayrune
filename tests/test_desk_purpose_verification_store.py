@@ -70,6 +70,55 @@ def test_missing_file_loads_empty(store):
     assert store.logs == []
 
 
+@pytest.mark.parametrize('operation,error', [
+    ('stat', PermissionError),
+    ('read_text', PermissionError),
+    ('read_text', FileNotFoundError),
+])
+def test_io_error_leaves_good_records_in_place_and_refuses_save(store, monkeypatch, operation, error):
+    recs = OrderedDict({('a', 'read_own', 'mentions'): _rec(1)})
+    assert store.save(recs)
+    path = store.path()
+    before = path.read_bytes()
+    exists = Path.exists
+
+    def fail_read(*args, **kwargs):
+        raise error('verification storage unavailable')
+
+    with monkeypatch.context() as fault:
+        if operation == 'stat':
+            stat = Path.stat
+
+            def stat_verify(self, *args, **kwargs):
+                if self == path:
+                    fail_read()
+                return stat(self, *args, **kwargs)
+
+            fault.setattr(Path, 'exists', lambda p: False if p == path else exists(p))
+            fault.setattr(Path, 'stat', stat_verify)
+        else:
+            fault.setattr(store, 'read_text_with_retry', fail_read)
+        assert store.load(10) is None
+        assert store.save(OrderedDict()) is False
+    assert path.read_bytes() == before
+    assert list(path.parent.iterdir()) == [path]
+    assert store.load(10) == recs
+
+
+def test_failed_quarantine_refuses_save(store, monkeypatch):
+    path = store.path()
+    path.parent.mkdir(parents=True)
+    path.write_bytes(b'{torn json')
+
+    def fail_replace(*args, **kwargs):
+        raise PermissionError('verification store is locked')
+
+    monkeypatch.setattr(Path, 'replace', fail_replace)
+    assert store.load(10) is None
+    assert store.save(OrderedDict()) is False
+    assert path.read_bytes() == b'{torn json'
+
+
 @pytest.mark.parametrize('body', ['{not json', '', '[]', '{"records": "nope"}', '{"version": 1}'])
 def test_corrupt_file_loads_empty_and_is_set_aside_not_overwritten(store, body):
     p = store.path()
