@@ -3,13 +3,9 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING
 
 from mc import desk
 from mc.core import _log
-
-if TYPE_CHECKING:
-    from mc.desk_spend_guard import Reservation
 
 
 def fields(piece: dict, version: dict, campaign: dict | None, account: dict) -> dict:
@@ -51,26 +47,38 @@ def platform_cost(row: dict) -> float:
 _unwritten: dict[str, dict] = {}
 
 
-def persist_receipt(receipt: dict, context: dict | None, held: Reservation | None) -> None:
+def unwritten_receipt_ids() -> frozenset[str]:
+    """Receipts already counted as spent, whose durable holds may still exist."""
+    return frozenset(_unwritten)
+
+
+def _save_receipt(receipt: dict) -> None:
+    """Replace the hold and save the receipt in one write under both locks."""
+    from mc import desk_publish, desk_unresolved_holds
+
+    item_id = receipt['item_id']
+    store = desk_publish._read_store(strict=True)
+    store['receipts'][item_id] = receipt
+    desk_unresolved_holds.discard(store, item_id)
+    desk_publish._write_store(store)
+
+
+def persist_receipt(receipt: dict, context: dict | None) -> None:
     """Called with the publisher lock held, after the platform confirms a send."""
-    from mc import desk_publish, desk_spend_guard
+    from mc import desk_spend_guard
 
     if context is not None:
         receipt['ledger_pending'] = _entry(receipt, context)
     with desk_spend_guard._lock:
         try:
-            store = desk_publish._read_store(strict=True)
-            store['receipts'][receipt['item_id']] = receipt
-            desk_publish._write_store(store)
+            _save_receipt(receipt)
+            _unwritten.pop(receipt['item_id'], None)
         except Exception as e:
             if context is not None:
                 _unwritten[receipt['item_id']] = receipt
             _log(f"[desk_publish] CRITICAL: post {receipt['post_id']} for item {receipt['item_id']} "
-                 f'succeeded but the receipt failed to persist. A retry after restart risks a duplicate '
-                 f'post. Receipt: {json.dumps(receipt)}. Write error: {e}', level='error')
-        # Transfer the reservation to the pending receipt. Both the check and
-        # this transfer take the spend lock, so it is counted once throughout.
-        desk_spend_guard.release(held)
+                 f'succeeded but the receipt failed to persist. Check the account before retrying. '
+                 f'Receipt: {json.dumps(receipt)}. Write error: {e}', level='error')
 
 
 def _pending() -> list[dict]:
@@ -78,8 +86,11 @@ def _pending() -> list[dict]:
 
     # Read the fallback first so a concurrent repair moving it to disk cannot
     # make the post disappear between reads. The receipt file is atomic.
-    receipts = _unwritten.copy()
-    receipts.update(desk_publish._read_store()['receipts'])
+    unwritten = _unwritten.copy()
+    receipts = desk_publish._read_store()['receipts']
+    for item_id, receipt in unwritten.items():
+        if 'ledger_pending' not in receipts.get(item_id, {}):
+            receipts[item_id] = receipt
     return [r for r in receipts.values() if r.get('ledger_pending')]
 
 
@@ -110,21 +121,24 @@ def stage_legacy(receipt: dict, context: dict) -> None:
     from mc import desk_publish
 
     with desk_publish._lock:
-        persist_receipt(receipt, context, None)
+        persist_receipt(receipt, context)
 
 
 def repair(receipt: dict) -> None:
     """Settle one receipt. The ledger and marker may be on separate writes."""
-    from mc import desk_publish
+    from mc import desk_publish, desk_spend_guard
 
     try:
-        desk.record_published(**receipt['ledger_pending'])
         item_id = receipt['item_id']
-        with desk_publish._lock:
-            store = desk_publish._read_store(strict=True)
-            store['receipts'][item_id] = {**receipt, 'ledger_pending': None}
-            desk_publish._write_store(store)
-            _unwritten.pop(item_id, None)
+        with desk_publish._lock, desk_spend_guard._lock:
+            if item_id in _unwritten:
+                # A ledger row must not outlive the in-memory receipt while
+                # the same spend is still on disk as a hold.
+                _save_receipt(receipt)
+                _unwritten.pop(item_id)
+        desk.record_published(**receipt['ledger_pending'])
+        with desk_publish._lock, desk_spend_guard._lock:
+            _save_receipt({**receipt, 'ledger_pending': None})
     except Exception as e:
         _log(f"[desk_tick] post {receipt['post_id']} is live and its ledger repair is pending: {e}",
              level='error')

@@ -306,7 +306,8 @@ def test_repair_replays_ledger_success_without_double_counting(world, monkeypatc
     original = _publish._write_store
 
     def fail_marker_clear(store):
-        if not store['receipts'][vid]['ledger_pending']:
+        receipt = store['receipts'].get(vid)
+        if receipt and not receipt['ledger_pending']:
             raise OSError('failed to clear pending receipt')
         return original(store)
 

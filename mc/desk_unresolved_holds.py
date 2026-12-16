@@ -1,10 +1,8 @@
-"""Spend held for a send whose outcome is unknown, kept in the receipts store.
+"""Spend held for an in-flight or unresolved send, kept in the receipts store.
 
-A paid post whose create call got no definitive answer (a 5xx, a timeout, a dropped
-connection) may be live. Its price stays held against the campaign's budget until a
-person settles it (`desk_tick.report_posted` records what it cost, or
-`desk_publish.release_unresolved` gives it back). The hold used to live in process
-memory only, so a restart forgot it and the same budget could be spent again.
+A paid post gets a hold before its create request. A confirmed success replaces
+the hold with a receipt. A definitive rejection releases it. An interruption or
+ambiguous response leaves it for `desk_tick.report_posted` or an explicit release.
 
 Each hold is one row under `unresolved` in the receipts file `desk_publish` already
 keeps (atomic writes, one file, one writer lock), keyed by the item id:
@@ -12,15 +10,20 @@ keeps (atomic writes, one file, one writer lock), keyed by the item id:
 what it counts as reserved, so a hold survives a restart because it is a file row, not a
 dict entry.
 
-LOCKING. The functions that change the store (`keep`, `take`) do not lock: the caller
-holds `desk_publish._lock`, the lock every other writer of that file already takes
-(`publish` holds it when it keeps a hold; `desk_publish.settle_unresolved` takes it
-for `take`). `total` and `get` only read, and the file is replaced atomically.
+LOCKING. Writers hold `desk_publish._lock`. Transferring a reservation to the
+file also takes the spend lock, so a budget check counts it once throughout.
 """
 
 from __future__ import annotations
 
-from mc.core import now_iso
+from collections.abc import Collection
+from contextlib import contextmanager
+from typing import TYPE_CHECKING
+
+from mc.core import _log, now_iso
+
+if TYPE_CHECKING:
+    from mc.desk_spend_guard import Reservation
 
 
 def _rows(store: dict) -> dict:
@@ -29,8 +32,7 @@ def _rows(store: dict) -> dict:
 
 
 def keep(item_id: str, campaign_id: str, amount: float, what: str) -> None:
-    """Persist one hold. Raises when the store cannot be written; the caller then
-    keeps the in-memory reservation, so the spend is never forgotten."""
+    """Persist one hold. A write failure must prevent the create request."""
     from mc import desk_publish
     store = desk_publish._read_store(strict=True)
     rows = _rows(store)
@@ -39,9 +41,9 @@ def keep(item_id: str, campaign_id: str, amount: float, what: str) -> None:
     desk_publish._write_store(store)
 
 
-def get(item_id: str) -> dict | None:
+def get(item_id: str, *, store: dict | None = None) -> dict | None:
     from mc import desk_publish
-    row = _rows(desk_publish._read_store()).get(str(item_id))
+    row = _rows(desk_publish._read_store() if store is None else store).get(str(item_id))
     return dict(row) if isinstance(row, dict) else None
 
 
@@ -49,16 +51,19 @@ def take(item_id: str) -> dict | None:
     """Remove and return one hold (None when there is none)."""
     from mc import desk_publish
     store = desk_publish._read_store(strict=True)
-    rows = _rows(store)
-    row = rows.pop(str(item_id), None)
-    if row is None:
-        return None
-    store['unresolved'] = rows
-    desk_publish._write_store(store)
+    row = discard(store, item_id)
+    if row is not None:
+        desk_publish._write_store(store)
+    return row
+
+
+def discard(store: dict, item_id: str) -> dict | None:
+    """Remove a hold from the snapshot to include in the caller's store write."""
+    row = _rows(store).pop(str(item_id), None)
     return dict(row) if isinstance(row, dict) else None
 
 
-def total(campaign_id: str) -> float:
+def total(campaign_id: str, *, exclude: Collection[str] = ()) -> float:
     """What this campaign has held for unresolved sends. Raises `RuntimeError` when
     the receipts file cannot be read: an unreadable file must not read as "nothing
     held" (the caller turns it into a refusal)."""
@@ -67,5 +72,32 @@ def total(campaign_id: str) -> float:
         store = desk_publish._read_store(strict=True)
     except desk_publish.PublishError as e:
         raise RuntimeError(str(e)) from e
-    return sum(float(r.get('amount') or 0) for r in _rows(store).values()
-               if isinstance(r, dict) and r.get('campaign_id') == campaign_id)
+    return sum(float(r.get('amount') or 0) for item_id, r in _rows(store).items()
+               if item_id not in exclude and isinstance(r, dict) and r.get('campaign_id') == campaign_id)
+
+
+@contextmanager
+def before_create(item_id: str, reservation: Reservation | None):
+    """Make a charged send's hold durable before allowing its create request."""
+    if reservation is None:
+        yield
+        return
+    from mc import desk_publish, desk_spend_guard
+
+    with desk_spend_guard._lock:
+        try:
+            keep(item_id, reservation.campaign_id, reservation.amount, reservation.what)
+        except Exception as e:
+            raise desk_publish.PublishError(
+                f'Could not save the campaign spend hold. The post was not sent: {e}', code='retry') from e
+        desk_spend_guard.release(reservation)
+    try:
+        yield
+    except desk_publish.PublishError as e:
+        if not e.maybe_posted:
+            try:
+                take(item_id)
+            except Exception as release_error:
+                _log(f'[desk_publish] could not release the spend hold for rejected item {item_id}: '
+                     f'{release_error}', level='error')
+        raise

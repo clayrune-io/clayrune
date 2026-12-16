@@ -1017,10 +1017,11 @@ post**. The Desk records that confirmation once.
 - **If a post might be live.** When X or LinkedIn accepts a post but no post id
   comes back, or answers with a server error (5xx), or the connection drops or
   times out after the request was sent, Clayrune marks it as an unknown result,
-  keeps its cost reserved (the hold is saved, so a restart keeps it), and will
-  not let you approve it again. Only a clear refusal from the platform (a 4xx
-  answer) counts as "not posted". Check the account, then record it as posted if
-  it is live: the post's cost is then counted against the campaign's budget.
+  and prevents a second approval. An interrupted send can also become an unknown
+  result on restart. For a paid X post, Clayrune reserves campaign spend before
+  sending, so the hold survives a restart. A confirmed platform refusal releases
+  it. Check the account, then record the post as posted if it is live. Clayrune
+  counts the cost as spent and releases the hold.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted, the post shows the failure in plain words,
   and you can approve it again to retry. There is no text-only fallback. Video can

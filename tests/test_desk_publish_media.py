@@ -828,12 +828,12 @@ def test_an_ambiguous_create_stays_unknown_keeps_its_spend_and_blocks_re_approva
     piece, vid, v, held = _held_after(world, api, answer, media=media)
     assert v['state'] == 'unknown_outcome'
     assert 'MAY have gone out' in v['failure']['reason']
-    assert _holds.total(CID) == _spend.X_POST_COST and not _publish._unresolved   # the budget it may have used stays held, in the file
+    assert _holds.total(CID) == _spend.X_POST_COST and not held   # the budget it may have used stays held, in the file
     with pytest.raises(_pieces.PieceError):                           # a plain re-approval is refused
         _pieces.approve_version(piece, vid, scheduled_at=None)
     assert len(api.tweets) == 1                                       # and nothing was posted a second time
     _tick.report_posted(piece, vid, url='https://x.com/clayrune/status/1')     # a human settles it
-    assert _holds.total(CID) == 0 and not _publish._unresolved
+    assert _holds.total(CID) == 0
 
 
 def test_a_refused_create_is_still_a_plain_failure_that_gives_the_spend_back(world, api):
@@ -918,7 +918,6 @@ def test_an_unresolved_hold_survives_a_restart(world, api):
     on_disk = json.loads(_publish.RECEIPTS_PATH.read_text(encoding='utf-8'))
     assert on_disk['unresolved'][vid]['amount'] == _spend.X_POST_COST
     _spend._reservations.clear()                                      # a restart: every in-memory hold is gone
-    _publish._unresolved.clear()
     assert _spend.campaign_budget(CID)['reserved'] == _spend.X_POST_COST
     p2, v2 = version(world, piece='p2', vid='v2', body='After the restart.')
     api.create_answer = None
