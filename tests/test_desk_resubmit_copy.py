@@ -3,7 +3,9 @@
 The original stays published and untouched; the copy has its own media files,
 carries no approval, and Undo removes it only while nothing on it is approved.
 """
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 
 import pytest
 
@@ -69,6 +71,34 @@ def test_the_copy_has_its_own_media_files(published):
         assert old.read_bytes() == b'fixture'
 
 
+def test_another_desk_write_finishes_while_resubmit_copies_media(published, monkeypatch):
+    client, _, _, vid = published
+    copying, resume_copy, writer_started = Event(), Event(), Event()
+    write_file = pieces._write_library_file
+
+    def pause_copy(*args, **kwargs):
+        copying.set()
+        assert resume_copy.wait(10), 'test did not release the media copy'
+        return write_file(*args, **kwargs)
+
+    def write_post():
+        writer_started.set()
+        pieces.create_piece('source', 'post', 'Concurrent write', piece_id='concurrent')
+
+    monkeypatch.setattr(pieces, '_write_library_file', pause_copy)
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        submitted = threads.submit(resubmit, client, vid)
+        try:
+            assert copying.wait(5), 'resubmit never entered the media writer'
+            writer = threads.submit(write_post)
+            assert writer_started.wait(5), 'concurrent writer never started'
+            writer.result(timeout=2)
+        finally:
+            resume_copy.set()
+        assert submitted.result(timeout=5).status_code == 201
+    assert raw('concurrent')['title'] == 'Concurrent write'
+
+
 def test_a_day_without_a_time_is_kept_on_the_post(published):
     client, _, _, vid = published
     post = resubmit(client, vid, planned_at=NOON).get_json()
@@ -87,6 +117,32 @@ def test_a_failed_write_leaves_no_half_made_media(published, monkeypatch):
     assert files(uploads) == before
 
 
+def test_a_conflicting_write_during_the_copy_leaves_no_staged_media(published, monkeypatch):
+    client, uploads, _, vid = published
+    write_file = pieces._write_library_file
+    before = files(uploads)
+    replacement = uploads / 'replacement.png'
+
+    def change_source(*args, **kwargs):
+        if not replacement.exists():
+            replacement.write_bytes(b'replacement')
+            assert desk._store_lock.acquire(timeout=2), 'store lock held during the media copy'
+            try:
+                store = desk._read_store()
+                store['pieces']['original']['assets'][0]['path'] = 'replacement.png'
+                desk._write_store(store)
+            finally:
+                desk._store_lock.release()
+        return write_file(*args, **kwargs)
+
+    monkeypatch.setattr(pieces, '_write_library_file', change_source)
+    reply = resubmit(client, vid)
+    assert reply.status_code == 409, reply.get_json()
+    assert set(desk._read_store()['pieces']) == {'original'}
+    assert files(uploads) == sorted([*before, replacement])
+    assert not list(uploads.rglob('.resubmit-*'))
+
+
 @pytest.mark.parametrize('data, status', [
     ({'version_id': 'nope'}, 404),
     ({'planned_at': NOON}, 400),            # a time only goes with version_id
@@ -100,6 +156,50 @@ def test_refusals_never_write(published, data, status):
 
 def discard(client, piece_id):
     return client.delete(f'/api/desk/pieces/{piece_id}/duplicate')
+
+
+def test_undo_deletes_owned_media_and_keeps_shared_files(published):
+    client, uploads, _, vid = published
+    original_files = files(uploads)
+    post = resubmit(client, vid).get_json()
+    shared, owned = [pieces._resolve_under_uploads(a['path']) for a in raw(post['id'])['assets']]
+    pieces.add_asset(post['id'], path='image.png')
+    (uploads / 'added-later.png').write_bytes(b'library material')
+    pieces.add_asset(post['id'], path='added-later.png')
+    pieces.create_piece('source', 'post', 'Reuses copied media', piece_id='reuse')
+    pieces.add_asset('reuse', path=pieces._rel_of(shared))
+
+    assert discard(client, post['id']).status_code == 200
+    assert not owned.exists()
+    assert files(uploads) == sorted([*original_files, shared, uploads / 'added-later.png'])
+
+
+def test_undo_keeps_media_if_saving_the_deletion_fails(published, monkeypatch):
+    client, uploads, _, vid = published
+    post = resubmit(client, vid).get_json()
+    before = files(uploads)
+
+    def boom(store):
+        raise pieces.PieceError('disk full', 500)
+
+    monkeypatch.setattr(desk, '_write_store', boom)
+    assert discard(client, post['id']).status_code == 500
+    assert raw(post['id'])['copied_from']
+    assert files(uploads) == before
+
+
+def test_undo_of_legacy_copy_keeps_media_without_ownership(published):
+    client, uploads, _, vid = published
+    post = resubmit(client, vid).get_json()
+    before = files(uploads)
+    with desk._store_lock:
+        store = desk._read_store()
+        del store['pieces'][post['id']]['resubmit_media_paths']
+        desk._write_store(store)
+
+    assert discard(client, post['id']).status_code == 200
+    assert post['id'] not in desk._read_store()['pieces']
+    assert files(uploads) == before
 
 
 @pytest.mark.parametrize('state', ['drafting', 'needs_review'])
