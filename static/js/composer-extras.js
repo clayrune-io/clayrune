@@ -1,3 +1,5 @@
+import { CHAT_EMOJI_GROUPS } from './emoji-sets.js';
+
 // ── Mic / voice transcription ───────────────────────────────────────────────
 // Two backends:
 //  • Native: the @capacitor-community/speech-recognition plugin in the Clayrune
@@ -675,16 +677,6 @@ async function openRulesModal(projectId) {
 // a single-pick dialog bound to a project id, this one inserts at the caret and
 // stays open for several picks. At <=960px the button lives INSIDE the composer
 // pill, left (WhatsApp pattern, Ron 2026-10-02); outside a pill it stays hidden.
-const CHAT_EMOJI_GROUPS = [
-  ['Faces', ['😀', '😃', '😄', '😁', '😆', '😅', '😂', '🙂', '😉', '😊', '😍', '🤔',
-             '😎', '🥳', '😴', '😬', '🙄', '😢', '😭', '😡', '🤯', '🥲', '😇', '🤗']],
-  ['Gestures', ['👍', '👎', '👏', '🙌', '🙏', '💪', '👀', '🤝', '👋', '✌️', '🤞', '👌']],
-  ['Work', ['💻', '🛠️', '⚙️', '🔧', '🐛', '📝', '📚', '🔍', '📌', '📎', '📅', '📊',
-            '📈', '💡', '🔒', '🔑', '📦', '🚀', '🧪', '🔥']],
-  ['Symbols', ['✅', '❌', '⚠️', '❓', '❗', '💯', '✨', '⭐', '⚡', '🎉', '🎯', '💬',
-               '❤️', '💔', '🧡', '➡️', '🔁']],
-  ['Nature & food', ['🌱', '🌞', '🌙', '🌈', '☕', '🍕', '🍰', '🐶', '🐱', '🦄']],
-];
 let _chatEmojiPop = null;   // { el, textareaId, btn, phone, w }
 // Phone layout: the picker opens as a full-width strip above the composer pill,
 // placed against the VISUAL viewport so an open keyboard never hides it or

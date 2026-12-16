@@ -1,6 +1,7 @@
 // ── Multi-modal window manager ──────────────────────────────────────────────
 import { bindCheckinSettings, checkinChanges, checkinSettingsMarkup } from './lead-checkin-settings.js';
 import { characterPickerOptions } from './character-picker-options.js';
+import { PROJECT_EMOJI_GROUPS } from './emoji-sets.js';
 
 
 // ── Persistent modal prefs (per-project size+zoom) and open-list snapshot ───
@@ -673,16 +674,6 @@ async function setProjectStreamingMode(projectId, mode) {
   } catch(e) { console.warn('[project] process-mode write failed:', e); }
 }
 
-const EMOJI_CHOICES = [
-  '\u26bd', '\ud83c\udfc0', '\ud83c\udfc8', '\ud83c\udfbe', '\ud83c\udfaf', '\ud83c\udfae', '\ud83c\udfa8',
-  '\ud83d\udcca', '\ud83d\udcc8', '\ud83d\udcb0', '\ud83d\udcb3', '\ud83c\udfe6', '\ud83d\udcbc', '\ud83d\udcc5',
-  '\ud83d\ude80', '\u2728', '\u26a1', '\ud83d\udd25', '\ud83c\udf1f', '\ud83d\udca1', '\ud83c\udfaf',
-  '\ud83e\udd16', '\ud83e\uddd1\u200d\ud83d\udcbb', '\ud83d\udee0\ufe0f', '\ud83d\udd27', '\u2699\ufe0f', '\ud83d\udcbb', '\ud83d\udce1',
-  '\ud83d\udcdd', '\ud83d\udcda', '\ud83d\udd0d', '\ud83d\udce8', '\ud83d\udcac', '\ud83d\udce3', '\ud83d\udccc',
-  '\ud83c\udf31', '\ud83c\udf3f', '\ud83c\udf3c', '\ud83c\udf34', '\ud83c\udf0d', '\ud83c\udf0a', '\ud83c\udf1e',
-  '\ud83e\uddd1\u200d\ud83c\udf73', '\ud83c\udf55', '\u2615', '\ud83c\udf70', '\ud83c\udf4e', '\ud83c\udf47', '\ud83c\udf53',
-  '\ud83d\udc36', '\ud83d\udc31', '\ud83e\udd81', '\ud83d\udc3c', '\ud83e\udd89', '\ud83d\udc19', '\ud83e\udd84',
-];
 let _emojiPickerProjectId = null;
 
 function editProjectEmoji(projectId) {
@@ -691,7 +682,11 @@ function editProjectEmoji(projectId) {
   if (!p) return;
   _emojiPickerProjectId = projectId;
   const grid = document.getElementById('epk-grid');
-  grid.innerHTML = EMOJI_CHOICES.map(e => `<button class="epk-cell" onclick="pickEmoji('${e}')">${e}</button>`).join('');
+  grid.innerHTML = PROJECT_EMOJI_GROUPS.map(([label, list]) => `
+    <div class="epk-label">${label}</div>
+    ${list.map(e => `<button type="button" class="epk-cell" onclick="pickEmoji('${e}')">${e}</button>`).join('')}`
+  ).join('');
+  grid.scrollTop = 0;
   document.getElementById('epk-clear-btn').onclick = () => pickEmoji('');
   document.getElementById('emoji-picker-overlay').classList.add('visible');
 }

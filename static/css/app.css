@@ -4505,6 +4505,7 @@
   .chat-emoji-pop {
     position: fixed; z-index: 10001;
     width: 296px; max-height: 280px; overflow-y: auto;
+    overscroll-behavior-y: contain;
     background: var(--surface); border: 1px solid var(--border2);
     border-radius: 12px; padding: 8px 10px 10px;
     box-shadow: 0 12px 40px rgba(0,0,0,0.45);
@@ -7854,6 +7855,8 @@
   .emoji-picker-overlay.visible { opacity: 1; pointer-events: auto; }
   .emoji-picker {
     width: 360px; max-width: 90vw;
+    max-height: min(422px, calc(100dvh - 24px));
+    display: flex; flex-direction: column;
     background: var(--surface); border: 1px solid var(--border2);
     border-radius: 12px; padding: 14px 16px;
     box-shadow: 0 20px 60px rgba(0,0,0,0.5);
@@ -7861,10 +7864,17 @@
   .epk-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; color: var(--text); font-weight: 600; font-size: 13px; }
   .epk-clear { background: transparent; color: var(--text-dim); border: 1px solid var(--border); border-radius: 6px; padding: 3px 10px; font-size: 11px; cursor: pointer; }
   .epk-clear:hover { color: var(--red); border-color: var(--red); }
-  .epk-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+  .epk-grid {
+    min-height: 0; overflow-y: auto; overscroll-behavior-y: contain;
+    display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px;
+  }
+  .epk-label {
+    grid-column: 1 / -1;
+    color: var(--text-dim); font-size: 11px; font-weight: 600; margin: 6px 2px 2px;
+  }
   .epk-cell {
     display: flex; align-items: center; justify-content: center;
-    width: 100%; aspect-ratio: 1; font-size: 22px; line-height: 1;
+    width: 100%; aspect-ratio: 1; font-size: 22px; line-height: 1; padding: 0;
     background: transparent; border: 1px solid transparent; border-radius: 8px;
     cursor: pointer; transition: all 0.1s;
   }

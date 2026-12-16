@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Chat emoji picker — headless behaviour test.
+ * Chat and project emoji pickers — headless behaviour test.
  *
  * The picker (composer-extras.js) is a popover beside the agent-chat input:
  *   * a cell must insert AT THE CARET (not append), replacing any selection,
@@ -9,15 +9,20 @@
  *   * it stays open for several picks, closes on an outside click, on Esc, and
  *     on a second press of its own button;
  *   * at <=960px the button sits inside the composer pill, left (mobile-composer-room.mjs
- *     covers the phone picker's placement).
+ *     also covers the phone picker's placement).
+ * Both pickers scroll within their original height at 1440 and 390px.
  *
  * Hermetic, same harness shape as slash-autocomplete.mjs.
  * RUN:  cd tools/smoke && node chat-emoji-picker.mjs
+ * Set SHOT_DIR to save screenshots. Set EMOJI_TEST_DATA to a local copy of
+ * https://www.unicode.org/Public/emoji/13.0/emoji-test.txt to check its versioned
+ * repertoire. The fixture is read locally so the smoke stays offline.
  */
-import { readFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
+import { CHAT_EMOJI_GROUPS, PROJECT_EMOJI_GROUPS } from '../../static/js/emoji-sets.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -27,6 +32,8 @@ const PID = 'smoke_alpha';
 const read = (...p) => readFileSync(resolve(REPO_ROOT, ...p), 'utf8');
 const INDEX_HTML = read('static', 'index.html');
 const PROJECTS_JSON = read('tools', 'smoke', 'fixtures', 'projects.json');
+const SHOT_DIR = process.env.SHOT_DIR;
+if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
 
 function router(route) {
   const path = new URL(route.request().url()).pathname;
@@ -61,11 +68,41 @@ function check(name, cond, detail) {
   else { console.error(`❌ ${name}${detail ? ` — ${detail}` : ''}`); failures.push(name); }
 }
 
+const unicodeDataPath = process.env.EMOJI_TEST_DATA;
+let emoji13;
+if (unicodeDataPath) {
+  const data = readFileSync(unicodeDataPath, 'utf8');
+  if (!/^# Version: 13\.0\s*$/m.test(data)) throw new Error('Expected Emoji 13.0 test data');
+  const entries = data.split(/^# group: Flags\s*$/m)[0].matchAll(/^([0-9A-F ]+)\s*; fully-qualified/gm);
+  emoji13 = new Set(Array.from(entries, ([, hex]) =>
+    String.fromCodePoint(...hex.trim().split(' ').map(cp => Number.parseInt(cp, 16)))));
+} else {
+  console.log('Unicode repertoire check skipped (EMOJI_TEST_DATA is unset).');
+}
+
+const catalogs = [
+  ['chat', CHAT_EMOJI_GROUPS, 8, 250, 300],
+  ['project', PROJECT_EMOJI_GROUPS, 10, 120, 150],
+];
+for (const [name, groups, groupCount, min, max] of catalogs) {
+  const icons = groups.flatMap(([, list]) => list);
+  const distinct = new Set(icons.map(icon => icon.replaceAll('\uFE0F', '')));
+  const flags = icons.filter(icon => /[\p{Regional_Indicator}🏁🚩🎌🏳🏴]/u.test(icon));
+  check(`${name}: ${icons.length} entries in ${groups.length} groups`,
+    icons.length >= min && icons.length <= max && groups.length === groupCount);
+  check(`${name}: no duplicate emoji`, distinct.size === icons.length);
+  check(`${name}: no flags`, flags.length === 0, flags.join(' '));
+  if (emoji13) {
+    const invalid = icons.filter(icon => !emoji13.has(icon));
+    check(`${name}: all entries are fully-qualified Emoji 13.0 or older`, invalid.length === 0, invalid.join(' '));
+  }
+}
+
 const browser = await chromium.launch();
 const pageErrors = [];
 
 async function openComposer(viewport) {
-  const ctx = await browser.newContext({ viewport });
+  const ctx = await browser.newContext({ viewport, hasTouch: viewport.width === 390 });
   const page = await ctx.newPage();
   await page.route('**/*', router);
   page.on('pageerror', (e) => {
@@ -86,9 +123,63 @@ async function openComposer(viewport) {
   return page;
 }
 
+async function checkPickerLayout(page, label, picker, scroller, maxHeight) {
+  const { width, height } = page.viewportSize();
+  const box = await page.locator(picker).boundingBox();
+  check(`${label} at ${width}px: fully on screen and at most ${maxHeight}px tall`,
+    box && box.x >= 0 && box.y >= 0 && box.x + box.width <= width
+      && box.y + box.height <= height && box.height <= maxHeight,
+    JSON.stringify(box));
+  const overflow = await page.locator(scroller).evaluate(el => ({
+    vertical: el.scrollHeight > el.clientHeight && getComputedStyle(el).overflowY === 'auto',
+    horizontal: el.scrollWidth > el.clientWidth,
+  }));
+  check(`${label} at ${width}px: scrolls vertically inside the picker`,
+    overflow.vertical && !overflow.horizontal, JSON.stringify(overflow));
+  if (SHOT_DIR) {
+    await page.screenshot({
+      path: resolve(SHOT_DIR, `${label}-${width}.png`),
+      animations: 'disabled',
+    });
+  }
+}
+
+async function checkProjectPicker(page) {
+  const writes = [];
+  await page.route(`**/api/project/${PID}`, route => {
+    writes.push(route.request().postDataJSON().emoji);
+    return route.fulfill({ json: { ok: true } });
+  });
+  await page.evaluate(pid => openProjectProfileDialog(pid), PID);
+  const emojiButton = page.locator('#profile-dialog-box button[onclick^="editProjectEmoji("]');
+  await emojiButton.click();
+  await page.waitForSelector('#emoji-picker-overlay.visible');
+  check('project: renders all categories and icons',
+    await page.locator('.epk-label').count() === PROJECT_EMOJI_GROUPS.length
+      && await page.locator('.epk-cell').count() === PROJECT_EMOJI_GROUPS.flatMap(([, list]) => list).length);
+  await checkPickerLayout(page, 'project', '.emoji-picker', '#epk-grid', 422);
+
+  const last = page.locator('.epk-cell').last();
+  const emoji = await last.textContent();
+  const save = page.waitForResponse(`**/api/project/${PID}`);
+  await last.click();
+  await save;
+  check('project: a scrolled-to icon saves and closes the picker',
+    writes[0] === emoji && await page.locator('#emoji-picker-overlay.visible').count() === 0);
+
+  await emojiButton.click();
+  check('project: reopens at the first category',
+    await page.locator('#epk-grid').evaluate(el => el.scrollTop === 0));
+  const remove = page.waitForResponse(`**/api/project/${PID}`);
+  await page.locator('#epk-clear-btn').click();
+  await remove;
+  check('project: Remove clears the icon and closes the picker',
+    writes[1] === '' && await page.locator('#emoji-picker-overlay.visible').count() === 0);
+}
+
 // ── Desktop ────────────────────────────────────────────────────────────────
 {
-  const page = await openComposer({ width: 1280, height: 800 });
+  const page = await openComposer({ width: 1440, height: 900 });
   const ta = `#agent-task-${PID}`;
   const btn = `#btn-emoji-agent-task-${PID}`;
   const pop = '.chat-emoji-pop';
@@ -103,8 +194,10 @@ async function openComposer(viewport) {
   await page.evaluate((s) => document.querySelector(s).setSelectionRange(1, 1), ta);
   await page.click(btn);
   check('click opens the picker', await page.locator(pop).count() === 1);
-  const n = await page.locator('.cep-cell').count();
-  check('has a modest curated set (60-100)', n >= 60 && n <= 100, `saw ${n}`);
+  check('chat: renders all categories and emoji',
+    await page.locator('.cep-label').count() === CHAT_EMOJI_GROUPS.length
+      && await page.locator('.cep-cell').count() === CHAT_EMOJI_GROUPS.flatMap(([, list]) => list).length);
+  await checkPickerLayout(page, 'chat', pop, pop, 280);
 
   const first = await page.locator('.cep-cell').first().getAttribute('data-emoji');
   await page.locator('.cep-cell').first().click();
@@ -138,13 +231,15 @@ async function openComposer(viewport) {
   await page.click(btn);
   check('second press of the button closes', await page.locator(pop).count() === 0);
 
+  await checkProjectPicker(page);
   check('no uncaught exceptions (desktop)', pageErrors.length === 0, pageErrors.join(' | '));
   await page.context().close();
 }
 
 // ── Mobile (<=960px): the button moves INSIDE the composer pill, left ──────
 {
-  const page = await openComposer({ width: 600, height: 900 });
+  const page = await openComposer({ width: 390, height: 900 });
+  const ta = `#agent-task-${PID}`;
   const btn = `#btn-emoji-agent-task-${PID}`;
   const m = await page.evaluate((sel) => {
     const b = document.querySelector(sel);
@@ -158,6 +253,15 @@ async function openComposer(viewport) {
     m.found && m.inField && m.first && m.shown, JSON.stringify(m));
   check('mobile: no second emoji button outside the pill',
     await page.locator('.btn-emoji').count() === 1);
+  await page.tap(btn);
+  await checkPickerLayout(page, 'chat', '.chat-emoji-pop', '.chat-emoji-pop', 280);
+  const last = page.locator('.cep-cell').last();
+  const emoji = await last.getAttribute('data-emoji');
+  await last.tap();
+  check('mobile: a scrolled-to emoji inserts and closes the picker',
+    await page.inputValue(ta) === emoji && await page.locator('.chat-emoji-pop').count() === 0);
+  await checkProjectPicker(page);
+  check('no uncaught exceptions (mobile)', pageErrors.length === 0, pageErrors.join(' | '));
   await page.context().close();
 }
 
@@ -166,4 +270,4 @@ if (failures.length) {
   console.error(`\n❌ FAIL — ${failures.length} behaviour(s) broken: ${failures.join(', ')}`);
   process.exit(1);
 }
-console.log('\n✅ PASS — chat emoji picker behaves correctly.');
+console.log('\n✅ PASS — chat and project emoji pickers behave correctly.');

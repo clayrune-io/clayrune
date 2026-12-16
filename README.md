@@ -60,6 +60,7 @@ The Desk opens on the calendar, where you can connect an account and write a fir
 - Skills and MCP servers managed per project or globally.
 - Token and cost tracking across sessions.
 - Multi-window layouts that survive a refresh and a reboot.
+- Browse grouped emoji in chat and when choosing a project icon.
 - 🐝 Hivemind mode for fanning out tasks and explorations.
 
 ## Screens

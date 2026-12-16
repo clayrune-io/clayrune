@@ -312,6 +312,8 @@ The **3-dot menu** (top-right of the modal) holds:
   tile and in lists), its description, and ✨ **Auto-generate**, which
   asks the selected provider to read the workspace and write the one-paragraph summary
   shown in tile previews.
+  Select the current icon or **Pick…** to browse categories. Choose an icon
+  to save it, or choose **Remove** to clear it.
 - ⚙ **Providers**: choose this project's default provider, or **Use global**.
   Each provider has its own optional model and effort overrides. **Use global**
   inherits its global preference; **Provider-managed default** deliberately uses
@@ -332,6 +334,11 @@ strip is hidden.
 ---
 
 ## Agent dispatch
+
+**Insert emoji.** Select the smile button in the chat composer and scroll
+through the categories. The emoji goes at the cursor or replaces selected text.
+On desktop the picker stays open for another selection. On a phone it closes
+after one selection.
 
 **Waking a parked chat:** a slow follow-up shows `[waking session...]` after
 the dashboard confirms the server is reachable. The original send can wait up
