@@ -2178,6 +2178,7 @@ that account's text and media. The copy needs approval. It goes to **To
 review** when nothing is missing, and stays a draft otherwise. It keeps the
 original's time of day; if that time has already passed on the new day, the copy
 has the day and no time. **Undo** removes the copy while it is still unapproved.
+It also removes media files created for the copy if nothing else in the Desk uses them.
 
 Dashed placeholders mark open and proposed slots in Week, Month and List.
 They follow the campaign and account ticks. Open a slot to fill the date,

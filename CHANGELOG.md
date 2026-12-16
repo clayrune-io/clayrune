@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Desk calendar copy media cleanup (MC-1247)
+
+- Copying a published post to another day leaves Desk writes available during media copying. Undo removes the files created for that copy when nothing else in Desk uses them.
+
 ## [2026-12-15] - Claude one-shot peer-message refusal (MC-1244)
 
 - Claude one-shots ask the CLI to refuse messages from other sessions. This covers Scribe, condense, Distiller, mail laundering and browser page digests.
