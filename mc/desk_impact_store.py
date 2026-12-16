@@ -64,6 +64,7 @@ from typing import Any, Callable, Generator, Mapping, Optional
 
 from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.core import _log, now_iso, path_is_within
+from mc.desk_store_guard import is_present
 from mc import desk_impact_schema as S
 from mc.desk_impact_sources import base as src_base
 from mc.desk_impact_sources.registry import REGISTRY, AdapterRegistry, UnknownSource
@@ -242,10 +243,12 @@ class ImpactStore:
     # -- raw JSON state files ---------------------------------------------------------
 
     def _read_json(self, path: Path, validate: Callable[[Any], Any]) -> dict | None:
-        if not path.exists():
-            return None
         try:
-            if path.stat().st_size > S.MAX_RECORD_BYTES:
+            try:
+                size = path.stat().st_size
+            except FileNotFoundError:
+                return None
+            if size > S.MAX_RECORD_BYTES:
                 raise StoreCorrupt('channel-impact record exceeds the size limit')
             text = read_text_with_retry(path)
         except StoreCorrupt:
@@ -255,7 +258,7 @@ class ImpactStore:
         except OSError as e:
             _log(f'[desk-impact] read failed for {path}: {type(e).__name__}: {e}',
                  level='error')
-            raise StoreIOError('channel-impact record could not be read')
+            raise StoreIOError('channel-impact record could not be read') from e
         try:
             doc = json.loads(text)
         except ValueError as e:
@@ -447,15 +450,23 @@ class ImpactStore:
         rec = json.loads(raw.decode('utf-8'))
         return S.validate_snapshot_record(rec)
 
-    def _read_snapshots_unlocked(self, path: Path) -> SnapshotRead:
-        if not path.exists():
-            return SnapshotRead(())
+    def _snapshot_exists(self, path: Path) -> bool:
         try:
-            data = path.read_bytes()
+            return is_present(path)
+        except OSError as e:
+            _log(f'[desk-impact] stat failed for {path}: {type(e).__name__}: {e}',
+                 level='error')
+            raise StoreIOError('snapshots could not be read') from e
+
+    def _read_snapshot_bytes(self, path: Path) -> bytes:
+        try:
+            return path.read_bytes()
         except OSError as e:
             _log(f'[desk-impact] read failed for {path}: {type(e).__name__}: {e}',
                  level='error')
-            raise StoreIOError('snapshots could not be read')
+            raise StoreIOError('snapshots could not be read') from e
+
+    def _parse_snapshots(self, path: Path, data: bytes) -> SnapshotRead:
         lines = data.split(b'\n')
         tail = lines.pop()              # b'' when the file ends with a newline
         records: list[dict] = []
@@ -476,26 +487,17 @@ class ImpactStore:
                      f'excluded: {path}', level='warn')
         return SnapshotRead(tuple(records), truncated)
 
-    def _set_aside_tail(self, path: Path) -> None:
-        """Called under the lock before an append. If the file does not end with
-        a newline the last line is unterminated: a complete record just gets its
-        newline; a partial one is moved to a `.part` sidecar (preserved) and cut
-        off, so the new row never concatenates onto it."""
-        if not path.exists() or path.stat().st_size == 0:
+    def _repair_tail(self, path: Path, data: bytes, truncated: bool) -> None:
+        """Repair the tail of the snapshot bytes already read and validated under the lock."""
+        if not data or data.endswith(b'\n'):
             return
-        data = path.read_bytes()
-        if data.endswith(b'\n'):
-            return
-        cut = data.rfind(b'\n') + 1
-        tail = data[cut:]
-        try:
-            self._parse_snapshot_line(tail)
-        except (ValueError, UnicodeDecodeError):
+        if truncated:
+            cut = data.rfind(b'\n') + 1
             side = path.with_name(f'{path.name}.truncated-'
                                   f'{self._clock().replace(":", "")}.part')
             try:
                 with open(side, 'wb') as f:
-                    f.write(tail)
+                    f.write(data[cut:])
                     f.flush()
                     os.fsync(f.fileno())
                 with open(path, 'r+b') as f:
@@ -544,8 +546,10 @@ class ImpactStore:
         content = S.snapshot_content_hash(snap)
         path = self._snapshots_path(pid)
         with self._locked(path):
-            self._set_aside_tail(path)
-            for row in self._read_snapshots_unlocked(path).records:
+            data = self._read_snapshot_bytes(path) if self._snapshot_exists(path) else b''
+            read = self._parse_snapshots(path, data)
+            self._repair_tail(path, data, read.truncated_tail)
+            for row in read.records:
                 if row['key'] == key and S.snapshot_content_hash(row) == content:
                     return copy.deepcopy(row), False
             row = {'schema_version': S.SCHEMA_VERSION,
@@ -573,10 +577,10 @@ class ImpactStore:
         final line is excluded and flagged; corruption elsewhere raises."""
         pid = S.require_id('project_id', project_id)
         path = self._snapshots_path(pid)
-        if not path.exists():
+        if not self._snapshot_exists(path):
             return SnapshotRead(())     # a read never creates the project directory
         with self._locked(path):
-            return self._read_snapshots_unlocked(path)
+            return self._parse_snapshots(path, self._read_snapshot_bytes(path))
 
     def effective_snapshots(self, project_id: Any, *, definition_id: str | None = None,
                             definition_revision: int | None = None,
