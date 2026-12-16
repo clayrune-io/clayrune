@@ -1,4 +1,5 @@
 import { CHAT_EMOJI_GROUPS } from './emoji-sets.js';
+import { readRecentChatEmoji, rememberChatEmoji } from './chat-emoji-recent.js';
 
 // ── Mic / voice transcription ───────────────────────────────────────────────
 // Two backends:
@@ -672,7 +673,7 @@ async function openRulesModal(projectId) {
 }
 
 
-// ── Emoji picker (agent-chat composers, desktop) ────────────────────────────
+// ── Emoji picker (agent-chat composers) ──────────────────────────────────────
 // A small popover, not the project-emoji modal in modal-manager.js: that one is
 // a single-pick dialog bound to a project id, this one inserts at the caret and
 // stays open for several picks. At <=960px the button lives INSIDE the composer
@@ -768,7 +769,7 @@ function _chatEmojiKey(ev) {
 // `input` so the composer's autosize / draft handlers see the change.
 function insertEmojiAtCaret(textareaId, emoji) {
   const ta = document.getElementById(textareaId);
-  if (!ta) { closeChatEmojiPicker(); return; }
+  if (!ta) { closeChatEmojiPicker(); return false; }
   const start = ta.selectionStart == null ? ta.value.length : ta.selectionStart;
   const end = ta.selectionEnd == null ? start : ta.selectionEnd;
   ta.setRangeText(emoji, start, end, 'end');
@@ -779,6 +780,16 @@ function insertEmojiAtCaret(textareaId, emoji) {
   // several picks.
   if (_emojiPhone()) closeChatEmojiPicker();
   ta.focus();
+  return true;
+}
+
+function chatEmojiCellsHTML(list) {
+  return list.map(emoji => `<button type="button" class="cep-cell" data-emoji="${emoji}">${emoji}</button>`).join('');
+}
+
+function renderRecentChatEmoji(row, list) {
+  row.hidden = list.length === 0;
+  row.innerHTML = `<div class="cep-label">Recent</div><div class="cep-grid">${chatEmojiCellsHTML(list)}</div>`;
 }
 
 function toggleChatEmojiPicker(textareaId) {
@@ -793,13 +804,20 @@ function toggleChatEmojiPicker(textareaId) {
   el.setAttribute('aria-label', 'Emoji picker');
   el.innerHTML = CHAT_EMOJI_GROUPS.map(([label, list]) => `
     <div class="cep-label">${label}</div>
-    <div class="cep-grid">${list.map(e => `<button type="button" class="cep-cell" data-emoji="${e}">${e}</button>`).join('')}</div>`
+    <div class="cep-grid">${chatEmojiCellsHTML(list)}</div>`
   ).join('');
+  const recentRow = document.createElement('section');
+  recentRow.className = 'cep-recent';
+  recentRow.setAttribute('aria-label', 'Recent emoji');
+  renderRecentChatEmoji(recentRow, readRecentChatEmoji());
+  el.prepend(recentRow);
   // Cells must not steal focus from the textarea, or the caret is lost.
   el.addEventListener('mousedown', ev => ev.preventDefault());
   el.addEventListener('click', ev => {
     const cell = ev.target.closest('.cep-cell');
-    if (cell) insertEmojiAtCaret(textareaId, cell.dataset.emoji);
+    if (!cell || !insertEmojiAtCaret(textareaId, cell.dataset.emoji)) return;
+    const recent = rememberChatEmoji(cell.dataset.emoji);
+    if (recentRow.isConnected) renderRecentChatEmoji(recentRow, recent);
   });
   document.body.appendChild(el);
   _chatEmojiPop = { el, textareaId, btn, phone: _emojiPhone(), w: window.innerWidth };
