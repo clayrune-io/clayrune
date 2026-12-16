@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-15] - Expanded emoji pickers
+
+- The chat composer offers 285 emoji in eight groups. **Edit Profile…** offers 138 project icons in ten groups. Both pickers scroll inside their existing space on desktop and phone.
+
 ## [2026-12-15] - Send feedback from the dashboard
 
 - **Send feedback** can send from Clayrune through the feedback Worker. The form accepts an optional reply email and sends the message as written. If Clayrune cannot confirm delivery, it offers an email draft and **Copy message**.
