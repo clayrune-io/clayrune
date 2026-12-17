@@ -2445,6 +2445,8 @@ from mc.blueprints import desk_connect_browser_check_routes as _bp_desk_connect_
 app.register_blueprint(_bp_desk_connect_browser_check.bp)
 from mc.blueprints import desk_assisted_post_routes as _bp_desk_assisted_post  # noqa: E402
 app.register_blueprint(_bp_desk_assisted_post.bp)
+from mc.blueprints import desk_not_posted_routes as _bp_desk_not_posted  # noqa: E402
+app.register_blueprint(_bp_desk_not_posted.bp)
 from mc.blueprints import desk_connect_permission_routes as _bp_desk_connect_permission  # noqa: E402
 app.register_blueprint(_bp_desk_connect_permission.bp)
 from mc.blueprints import desk_connect_signin_reuse_routes as _bp_desk_connect_signin_reuse  # noqa: E402

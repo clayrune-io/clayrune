@@ -116,7 +116,7 @@
     return versions.map((v) => {
       const fmt = v.format ? ` · ${esc(v.format)}` : '';
       const when = _versionWhen(v);
-      const frozen = !!v.publishedAt || ['verified_published', 'you_reported', 'archived', 'skipped'].includes(v.state);
+      const frozen = !!v.publishedAt || ['verified_published', 'you_reported', 'not_posted', 'archived', 'skipped'].includes(v.state);
       return `<div class="desk-v1-piece-facetrow" data-version-row="${esc(v.id)}">
         <span>${_versionBadge(v)}${fmt}</span>
         <span class="desk-v1-piece-rowend">
@@ -125,6 +125,8 @@
           </label>
           ${window.DeskV1PostDelete.stateHTML(v)}
           ${window.DeskV1PostDelete.html(v, _channel(v.channelId))}
+          ${window.DeskV1NotPosted.html(v, _channel(v.channelId))}
+          ${window.DeskV1NotPosted.recordHTML(v)}
         </span>
       </div>`;
     }).join('');
@@ -154,6 +156,13 @@
     });
     if (window.DeskV1AssistedPost) (fam.versions || []).forEach((v) => window.DeskV1AssistedPost.bindFill(el, fam, v, _channel(v.channelId)));
     window.DeskV1PostDelete.bind(el, fam, _repaint);
+    for (const v of fam.versions || []) {
+      const row = el.querySelector(`[data-version-row="${CSS.escape(v.id)}"]`);
+      window.DeskV1NotPosted.bind(row, fam, v, saved => {
+        Object.assign(fam, saved);
+        _repaint();
+      });
+    }
     const videoBtn = el.querySelector('[data-video-btn]');
     if (videoBtn) videoBtn.onclick = () => window.DeskV1VideoOpen.open(fam, _campaign(fam.campaignId), { fromEditor: !!params.fromEditor });
     window.DeskV1PieceMedia.wire(el, fam, () => _repaint());

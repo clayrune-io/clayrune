@@ -1,6 +1,6 @@
 // Post actions for dated, unscheduled and archived cards.
 (function () {
-  const terminal = new Set(['verified_published', 'you_reported', 'failed', 'skipped', 'archived']);
+  const terminal = new Set(['verified_published', 'you_reported', 'not_posted', 'failed', 'skipped', 'archived']);
   const restorable = new Set(['drafting', 'needs_review', 'planned']);
   const pendingSkip = new Set();
   const store = () => window.DeskV1Store;

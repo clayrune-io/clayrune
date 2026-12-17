@@ -172,6 +172,7 @@
     verified_published: { glyph: '✓', word: 'Verified published' },  // ✓
     you_reported:       { glyph: '✋', word: 'You reported' },        // ✋
     unknown_outcome:    { glyph: '?', word: 'Unknown outcome' },
+    not_posted:         { glyph: '○', word: 'Did not post' },
     failed:             { glyph: '✕', word: 'Failed' },              // ✕
     held:               { glyph: '⚠', word: 'Held' },                // ⚠
     skipped:            { glyph: '·', word: 'Skipped' },             // ·

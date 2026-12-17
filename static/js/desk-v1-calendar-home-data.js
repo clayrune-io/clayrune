@@ -5,12 +5,12 @@
   const card = window.DeskV1CalendarCard;
   const words = {
     draft: 'Draft', review: 'To review', approved: 'Approved', scheduled: 'Scheduled',
-    published: 'Published', failed: 'Failed', passed: 'Time passed', held: 'Held',
+    published: 'Published', failed: 'Failed', not_posted: 'Did not post', passed: 'Time passed', held: 'Held',
   };
-  const priority = ['passed', 'held', 'failed', 'review', 'draft', 'approved', 'scheduled', 'published'];
+  const priority = ['passed', 'held', 'failed', 'review', 'draft', 'approved', 'scheduled', 'published', 'not_posted'];
   const states = {
     needs_review: 'review', approved: 'approved', scheduled: 'scheduled',
-    sending: 'scheduled', submitted: 'scheduled', failed: 'failed', unknown_outcome: 'failed',
+    sending: 'scheduled', submitted: 'scheduled', failed: 'failed', unknown_outcome: 'failed', not_posted: 'not_posted',
     verified_published: 'published', you_reported: 'published', published: 'published', blocked: 'held',
   };
   const palette = ['#aa5618', '#236f94', '#7753a3', '#28775f', '#a44e69', '#586f28'];
@@ -51,7 +51,7 @@
   function status(item, campaign, channel) {
     const state = item.version.state;
     const known = Object.hasOwn(states, state) ? states[state] : 'draft';
-    if (['published', 'failed'].includes(known) || ['sending', 'submitted'].includes(state)) return known;
+    if (['published', 'failed', 'not_posted'].includes(known) || ['sending', 'submitted'].includes(state)) return known;
     if (attention.passed(item.version, item.when)) return 'passed';
     if (card.effectiveState(item, channel) === 'held') return 'held';
     if (window.DeskV1AutopilotMarks.covered(item.version)) return 'scheduled';

@@ -40,7 +40,7 @@
   // A version counts on the board while it is live and sits on a channel.
   function _isLive(v) { return !!v.channelId && v.state !== 'archived' && v.state !== 'skipped'; }
   // Already out the door (or on its way): moving it would rewrite history.
-  const _LOCKED = new Set(['verified_published', 'you_reported', 'sending', 'submitted', 'unknown_outcome', 'failed']);
+  const _LOCKED = new Set(['verified_published', 'you_reported', 'sending', 'submitted', 'unknown_outcome', 'not_posted', 'failed']);
 
   function _columnChannels(camp) {
     return ((camp.plan && camp.plan.accounts) || []).map((id) => _channel(id) || { id, platform: '', identity: id, label: id });

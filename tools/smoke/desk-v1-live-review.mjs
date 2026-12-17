@@ -189,6 +189,14 @@ async function newPage(browser, { live, srv, width = 1440 }) {
       v.state = 'you_reported'; v.receipt = { permalink: (body && body.url) || null, reported: true };
       return J(p);
     }
+    m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/not-posted$/);
+    if (m && method === 'POST') {
+      const { p, v } = find(srv, m[1], m[2]);
+      if (v?.state !== 'unknown_outcome' || v.receipt) return J({ error: 'Only an unknown send can be resolved' }, 409);
+      v.state = 'not_posted'; v.failure = null;
+      v.notPosted = { by: 'human', at: '2026-12-17T16:00:00Z', reason: body.reason, released_amount: 0.015 };
+      return J(p);
+    }
     m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/revise$/);
     if (m && method === 'POST') {
       srv.revises.push({ vid: m[2], body });
@@ -616,6 +624,42 @@ async function ownedWebsite(browser, width) {
   }
 }
 
+async function didNotPost(browser, surface, width) {
+  const srv = makeServer();
+  const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv, width });
+  try {
+    if (surface === 'piece') {
+      await page.evaluate(() => window.deskV1Nav('piece', { familyId: 'p-2', campaignId: 'camp-1' }));
+    } else {
+      await page.evaluate(() => window.deskV1Nav('review', {
+        campaignId: 'camp-1', versionId: 'v-unk', resultVersionId: 'v-unk',
+      }));
+    }
+    const url = '/api/desk/pieces/p-2/versions/v-unk/not-posted';
+    const action = page.locator('[data-not-posted]');
+    await action.locator('summary').click();
+    const reason = 'Checked the account timeline for this post.';
+    await action.getByLabel('What did you check?').fill(reason);
+    const confirm = action.getByRole('button', { name: 'Confirm and release' });
+    srv.next['POST ' + url] = 'Could not record the resolution. Try again.';
+    await confirm.click();
+    await action.getByRole('status').getByText('Could not record the resolution. Try again.').waitFor();
+    await confirm.click();
+    const audit = page.locator('[data-not-posted-record]');
+    await audit.locator('summary').click();
+    await audit.getByText(reason).waitFor();
+    const proofs = await page.evaluate(() => window.__proofs);
+    const requests = calls(srv, 'POST', /\/not-posted$/);
+    if (await action.count() || proofs.length !== 2 || proofs.some(p => p.url !== url || p.title !== 'Did not post')
+        || requests.length !== 2 || requests.some(r => r.body.reason !== reason)
+        || srv.approves.length || realErrors(pageErrors).length) {
+      fail(`${surface} at ${width}: release visibility, proof, or audit was incorrect`);
+    } else ok(`${surface} at ${width}: Did not post shows refusals and saves a passcode-gated resolution`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   console.log('1-2. read + gates'); await readAndGates(browser);
@@ -624,6 +668,7 @@ try {
   console.log('4a. by hand, time passed'); await byHandPassed(browser);
   console.log('4b. scheduled + unattended'); await scheduled(browser);
   console.log('5. manual'); await manual(browser);
+  console.log('6. Did not post'); await didNotPost(browser, 'piece', 390); await didNotPost(browser, 'review', 1440);
   console.log('7-9. skip, ask the agent, edit'); await skipAskEdit(browser);
   console.log('4c. what was shown'); await shownIsApproved(browser);
   console.log('10. flag off'); await flagOff(browser);

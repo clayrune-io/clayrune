@@ -51,11 +51,11 @@ from mc.desk_media_formats import MEDIA_FORMAT_ERROR, VIDEO_EXTS
 UPLOADS_ROOT: Path | None = None
 
 PIECE_KINDS = ('post', 'article', 'video', 'image')
-# desk-v1-kit.js VERSION_STATES, the 15 words every surface renders.
+# desk-v1-kit.js VERSION_STATES, the labels every surface renders.
 VERSION_STATES = (
     'planned', 'drafting', 'needs_review', 'blocked', 'approved', 'scheduled',
     'sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome',
-    'failed', 'held', 'skipped', 'archived',
+    'not_posted', 'failed', 'held', 'skipped', 'archived',
 )
 # The ONLY states the plain PATCH may write (plan M18). Everything else is set by
 # the human approve route or the publish tick.
@@ -64,7 +64,7 @@ WRITABLE_STATES = ('drafting', 'needs_review', 'planned', 'skipped', 'archived')
 # and its piece may not be deleted (plan M16: "409 once any version is `sending`
 # or later").
 SENT_STATES = ('sending', 'submitted', 'verified_published', 'you_reported',
-               'unknown_outcome', 'failed')
+               'unknown_outcome', 'not_posted', 'failed')
 # A human approved this exact text for this exact account. Editing either needs
 # the approval withdrawn first.
 APPROVED_STATES = ('approved', 'scheduled')
@@ -309,6 +309,8 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
             ver['manual'] = task
         if v.get('deleted'):
             ver['deleted'] = dict(v['deleted'])
+        if v.get('not_posted'):
+            ver['notPosted'] = dict(v['not_posted'])
         if v.get('scheduled_at'):
             ver['publishAt'] = v['scheduled_at']
         receipt = v.get('receipt')

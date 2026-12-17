@@ -3,7 +3,7 @@
 (function () {
   const esc = (s) => window.esc(String(s == null ? '' : s));
   const active = (v) => !['archived', 'skipped'].includes(v.state);
-  const sent = (v) => ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed'].includes(v.state);
+  const sent = (v) => ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'not_posted', 'failed'].includes(v.state);
   const versions = (fam) => (fam?.versions || []).filter(active);
   const accounts = (camp) => (window.DeskV1Store.state().channels || []).filter((c) => (camp?.plan?.accounts || []).includes(c.id));
 

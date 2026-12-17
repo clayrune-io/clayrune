@@ -611,6 +611,7 @@
           <button type="button" data-act-skip>Skip</button>
           <button type="button" data-act-archive>Archive</button>
           ${_live() && version.state === 'unknown_outcome' ? '<button type="button" data-act-posted>It is live: mark as posted</button>' : ''}
+          ${window.DeskV1NotPosted.html(version, channel)}
         </div>
       </div>`;
   }
@@ -715,6 +716,7 @@
     const arch = el.querySelector('[data-act-archive]');
     if (arch) arch.onclick = () => _dispose(family, version, 'archived', 'Archived');
     const posted = el.querySelector('[data-act-posted]');
+    _bindNotPosted(el, family, version);
     if (posted) posted.onclick = () => {
       if (channel?.platform === 'x') {
         _st.result = { versionId: version.id };
@@ -1200,6 +1202,17 @@
     if (_st === st) _renderAll();
   }
 
+  function _bindNotPosted(el, family, version) {
+    const st = _st;
+    window.DeskV1NotPosted.bind(el, family, version, piece => {
+      _adoptPiece(piece);
+      if (_st !== st) return;
+      st.result = { versionId: version.id };
+      window.deskV1PatchParams({ resultVersionId: version.id });
+      _renderAll();
+    });
+  }
+
   // What Approve did, said plainly and shown until the person continues. Built from
   // the version AS STORED after the call, never from what was expected.
   function _renderResult() {
@@ -1253,11 +1266,13 @@
         case 'unknown_outcome':
           head = '? Unknown outcome.';
           body = `${reason}. The post may already be live: check ${where} before doing anything else. ${window.DeskV1PublishingTasks.checkAccount(channel)}<div><input type="url" data-outcome-url placeholder="Post link (optional)"><button type="button" class="desk-v1-review-primary" data-result-posted>It is live: mark as posted</button></div>`;
+          body += window.DeskV1NotPosted.html(version, channel, { checkLink: false });
           body += `<details><summary>I checked the account and the post is missing</summary>
             ${window.DeskV1PublishingTasks.html({ manual: { platform: channel?.platform, copy_text: copyText,
               title: 'Post it by hand, then confirm it here' } }, channel, family)}</details>`;
           tone = ' desk-v1-review-notice-held';
           break;
+        case 'not_posted': head = 'Did not post.'; body = window.DeskV1NotPosted.recordHTML(version); break;
         case 'you_reported': head = 'Published · confirmed by you.'; body = link; break;
         default: head = `Now: ${esc(version.state)}.`;
       }
@@ -1276,6 +1291,7 @@
     const cont = el.querySelector('[data-result-continue]');
     if (cont) cont.onclick = () => { window.deskV1PatchParams({ resultVersionId: undefined }); _st.result = null; _advanceOrEmpty(); };
     const posted = el.querySelector('[data-result-posted]');
+    _bindNotPosted(el, family, version);
     if (posted) posted.onclick = () => _markPosted(family, version, el.querySelector('[data-outcome-url]')?.value.trim() || null);
     const copy = el.querySelector('[data-task-copy]');
     if (copy) copy.onclick = async () => {
