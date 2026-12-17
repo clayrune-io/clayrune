@@ -46,6 +46,7 @@ def is_parent_status_block(last_error: Any) -> bool:
 ABSENT_PARENT_BLOCK = parent_status_block_message('absent')
 UNSETTLED_STDIN_BLOCK = parent_status_block_message('waiting for stdin acknowledgment')
 HUMAN_INPUT_BLOCK = parent_status_block_message('waiting for human input')
+STOPPED_PARENT_BLOCK = parent_status_block_message('stopped')
 
 
 def has_unsettled_stdin(parent: Mapping[str, Any]) -> bool:
@@ -53,11 +54,26 @@ def has_unsettled_stdin(parent: Mapping[str, Any]) -> bool:
                 and parent.get('_stdin_write_uncertain'))
 
 
+def parent_wait_reason(parent: Mapping[str, Any]) -> str:
+    if (parent.get('_respawn_in_flight') or parent.get('_interrupting')
+            or parent.get('_dispatching_followup') or parent.get('_native_context_pending')
+            or parent.get('guardian_state') == 'recovering'
+            or parent.get('status') == 'respawning'):
+        return parent_status_block_message('respawning')
+    if parent.get('status') in ('running', 'starting', 'waiting_for_reset'):
+        return parent_status_block_message(parent['status'])
+    if waiting_for_human(parent):
+        return HUMAN_INPUT_BLOCK
+    if has_unsettled_stdin(parent):
+        return UNSETTLED_STDIN_BLOCK
+    return ''
+
+
 class ParentWaker:
     """Per-loop memory of each queued row's parent state. Not thread-shared."""
 
     def __init__(self) -> None:
-        self._stamp: dict[str, float] = {}   # event_id -> parent's last_status_change_time when last seen
+        self._stamp: dict[str, tuple[float, bool]] = {}
         self._last_error = ''
 
     def tick(self, store, sessions: Mapping[str, Any]) -> int:
@@ -89,14 +105,26 @@ class ParentWaker:
                 self._stamp.pop(event_id, None)
                 continue
             stamp = float(s.get('last_status_change_time') or 0.0)
+            status = s.get('status')
+            # An old pre-handoff refusal can now use the stopped chat's
+            # native resume path. The live-parent fence still applies.
+            stopped = status == 'stopped' and (r['state'] == 'pending' or r['last_error'] in
+                                              (STOPPED_PARENT_BLOCK, UNSETTLED_STDIN_BLOCK))
+            ready = (status in DELIVERABLE_STATUSES or stopped) and not parent_wait_reason(s)
             prev = self._stamp.get(event_id)
-            self._stamp[event_id] = stamp
-            if s.get('status') not in DELIVERABLE_STATUSES or waiting_for_human(s):
+            self._stamp[event_id] = (stamp, ready)
+            if r['state'] == 'blocked' and r['last_error'] == UNSETTLED_STDIN_BLOCK and self._can_rearm(r):
+                # These older rows never reached the parent's pipe. Bring
+                # them back into the regular retry queue even if it is busy.
+                changed += self._rearm_parked(store, r, now)
+                continue
+            if not ready:
                 continue
             if r['state'] == 'pending':
-                if prev is not None and stamp > prev and r['attempts'] > 0 and r['next_attempt'] > now:
+                if (prev is not None and (stamp > prev[0] or not prev[1])
+                        and r['attempts'] > 0 and r['next_attempt'] > now):
                     changed += self._wake_pending(store, event_id, now)
-            elif not has_unsettled_stdin(s) and self._can_rearm(r):
+            elif self._can_rearm(r):
                 changed += self._rearm_parked(store, r, now)
         return changed
 
@@ -116,7 +144,8 @@ class ParentWaker:
     def _can_rearm(row) -> bool:
         error = row['last_error']
         if row['handoff_boundary'] or (row['live_parent_only'] and error not in
-                                      (ABSENT_PARENT_BLOCK, UNSETTLED_STDIN_BLOCK, HUMAN_INPUT_BLOCK)):
+                                      (ABSENT_PARENT_BLOCK, UNSETTLED_STDIN_BLOCK, HUMAN_INPUT_BLOCK,
+                                       STOPPED_PARENT_BLOCK)):
             return False
         if row['state'] == 'blocked':
             return is_parent_status_block(error)
@@ -135,5 +164,5 @@ class ParentWaker:
                             row['last_error'], row['live_parent_only'])).rowcount
             db.execute('COMMIT')
         if n:
-            _log(f"[delegation-wake] {row['event_id']}: parent available, re-armed a refused report", flush=True)
+            _log(f"[delegation-wake] {row['event_id']}: re-armed a refused report", flush=True)
         return n

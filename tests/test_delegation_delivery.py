@@ -471,13 +471,14 @@ def test_sqlite_flask_bridge_cold_codex_revival_launches_once(monkeypatch, tmp_p
     assert reopened.enqueue('old-unseen', 'p', 'grandparent', completion) is False
 
 
-def test_claude_cold_revival_uses_saved_native_identity_and_lineage(monkeypatch, tmp_path):
+@pytest.mark.parametrize('status', ['completed', 'stopped'])
+def test_claude_cold_revival_uses_saved_native_identity_and_lineage(monkeypatch, tmp_path, status):
     """Real helper and Claude revival; only process/context plumbing is fake."""
     from mc.blueprints import agent_routes as ar
     from flask import Flask
     from types import SimpleNamespace
     monkeypatch.setattr(ar, 'agent_sessions', {})
-    entry = {'session_id': 'p-claude', 'status': 'completed', 'provider': 'claude',
+    entry = {'session_id': 'p-claude', 'status': status, 'provider': 'claude',
              'claude_session_id': 'claude-native-9', 'agent_model': 'claude-model',
              'requested_effort': 'high', 'incognito': False, 'source': 'agent',
              'spawned_by_session_id': 'grandparent', 'trigger_type': 'workflow',

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Delegated results wait for the parent chat (MC-1269)
+
+- Child reports and background job results stay queued while the parent is busy, restarting, or waiting for an input acknowledgment. Clayrune can resume a stopped parent from its saved session.
+- The parent chat shows a delivery failure when Clayrune cannot hand over the result.
+
 ## [2026-12-17] - Android chats follow the keyboard animation (MC-1267)
 
 - With the matching Android app build, project and expanded Desk chats resize as the keyboard opens and closes.

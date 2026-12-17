@@ -7,7 +7,7 @@ from flask import Flask
 from mc import delegation_waiting
 from mc.blueprints import agent_routes as ar
 from mc.delegation_delivery import DeliveryStore, DeliveryUncertain, drain_once
-from mc.delegation_settlement import REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS
+from mc.delegation_settlement import REFUSED_BEFORE_HANDOFF, REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.delegation_wake import (ABSENT_PARENT_BLOCK, HUMAN_INPUT_BLOCK, ParentWaker,
                                 parent_status_block_message)
@@ -184,7 +184,7 @@ def test_human_input_blocks_rearm_and_handoff_until_answered(setup, monkeypatch,
     assert waker.tick(store, sessions) == 1
     parent.update(human_input)  # Question arrived after the row was re-armed.
     drain(store, ar._process_inbox)
-    assert (inbox(store)['state'], inbox(store)['last_error']) == ('blocked', HUMAN_INPUT_BLOCK)
+    assert (inbox(store)['state'], inbox(store)['last_error']) == ('pending', HUMAN_INPUT_BLOCK)
     assert all(parent[key] == value for key, value in human_input.items())
     assert waker.tick(store, sessions) == 0
     for flag in human_input:
@@ -252,7 +252,55 @@ def test_quota_refused_rearm_stays_visible_in_saved_chat(setup, monkeypatch):
     assert waker.tick(store, sessions) == 0
     sessions.clear()
     reconciler.tick(store, sessions, lambda _: {}, lambda _: [])
-    assert inbox(store)['check_status'] == 'no_boundary'
+    assert inbox(store)['check_status'] == REFUSED_BEFORE_HANDOFF
     (report,) = delegation_waiting.waiting_by_parent(PROJECT)[PARENT]
     assert (report['event_id'], report['stage'], report['retry_action']) == (FIRST, 'failed', 'retry')
+    assert report['retry_version']
+
+
+@pytest.mark.parametrize('parent', [
+    {'status': 'stopped'},
+    {'status': 'idle', 'mode': 'B', 'process_alive': False},
+])
+def test_dormant_parent_uses_native_revival_only_after_handoff_is_clear(setup, monkeypatch, parent):
+    from types import SimpleNamespace
+
+    store, _, now = setup
+    queue(store)
+    session = {'project_id': PROJECT, **parent, '_respawn_in_flight': now[0]}
+    monkeypatch.setattr(ar, 'agent_sessions', {PARENT: session})
+    revived = []
+
+    def revive(project_id, session_id, message, project, *, from_session_id):
+        revived.append((project_id, session_id, message, from_session_id))
+        return {'revived': True, 'parent_session_id': session_id}
+
+    monkeypatch.setattr(ar, '_revive_parent_for_delegation', revive)
+    monkeypatch.setattr(ar, 'agent_followup', lambda *_: pytest.fail('dormant parent needs native revival'))
+    drain(store, ar._process_inbox)
+    assert (inbox(store)['state'], inbox(store)['handoff_boundary']) == ('pending', '')
+    assert revived == []
+    del session['_respawn_in_flight']
+    if session['status'] == 'stopped':
+        session['proc'] = SimpleNamespace(poll=lambda: None)
+        now[0] = inbox(store)['next_attempt']
+        drain(store, ar._process_inbox)
+        assert inbox(store)['state'] == 'pending' and revived == []
+        session['proc'].poll = lambda: 0
+    now[0] = inbox(store)['next_attempt']
+    drain(store, ar._process_inbox)
+    assert inbox(store)['state'] == 'submitted'
+    assert revived == [(PROJECT, PARENT, f'[dispatched agent finished] worker [event {FIRST}]\nRESULT BODY', 'child')]
+
+
+def test_missing_native_identity_surfaces_as_failed_in_saved_chat(setup, monkeypatch):
+    store, reconciler, _ = setup
+    queue(store)
+    monkeypatch.setattr(ar, 'agent_sessions', {})
+    monkeypatch.setattr(ar, '_load_agent_log', lambda _: [])
+    drain(store, ar._process_inbox)
+    assert inbox(store)['state'] == 'blocked'
+    reconciler.tick(store, {}, lambda _: {}, lambda _: [])
+    (report,) = delegation_waiting.waiting_by_parent(PROJECT)[PARENT]
+    assert (report['stage'], report['retry_action']) == ('failed', 'retry')
     assert report['retry_version']

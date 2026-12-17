@@ -472,7 +472,7 @@ def test_real_parent_handoff_records_boundary_before_call_and_claude_result_comp
     store, parent, _, now = setup
     store.retry('inbox', EVENT, 'p', reviewed=True, expected_version=retry_version(row(setup)))
     claim = store.claim_inbox()
-    parent['mode'] = 'B'
+    parent.update(mode='B', process_alive=True, proc=SimpleNamespace(poll=lambda: None))
     monkeypatch.setattr(ar, '_delivery_store', store)
     monkeypatch.setattr(ar, 'agent_sessions', {'parent': parent})
     monkeypatch.setattr(ar, 'get_manager', lambda p: SimpleNamespace(lock=threading.RLock()))

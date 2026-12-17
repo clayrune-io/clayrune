@@ -94,7 +94,7 @@ def test_cold_parent_ack_waits_after_outer_project_lock(
     def claim(*a):
         claims.append(mgr.lock._is_owned())
         return True
-    monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(revalidate_claim=claim))
+    monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(revalidate_claim=claim, clock=lambda: 1000.0))
     entry = {'session_id': sid, 'status': 'completed', 'provider': provider,
              'agent_model': '', 'worktree_isolated': isolated,
              'claude_session_id': 'native' if provider == 'claude' else '',
@@ -378,7 +378,7 @@ def test_live_mode_b_parent_also_awaits_after_outer_lock(revive_env, monkeypatch
         responses.append(dict(body))
     monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(
         revalidate_claim=lambda *a: True, record_handoff=handoff,
-        record_handoff_response=response))
+        record_handoff_response=response, clock=lambda: 1000.0))
     in_write, release = threading.Event(), threading.Event()
     class Pending(_Stdin):
         def write(self, text):

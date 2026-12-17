@@ -32,7 +32,7 @@ from typing import Any, Optional
 
 from mc.core import _log
 from mc.delegation_delivery import retry_version, uncertain_cause
-from mc.delegation_settlement import CHECK_ERRORS, REVIEW_NEEDED
+from mc.delegation_settlement import CHECK_ERRORS, REFUSED_BEFORE_HANDOFF, REVIEW_NEEDED
 from mc.delegation_wake import is_parent_status_block
 
 # inbox state -> what the reader needs to know. `dispatch_intent` is a claim in
@@ -144,7 +144,8 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
         # A re-armed attempt can still be refused before handoff, e.g. by model quota.
         never_handed = in_inbox and not boundary and (
             (state in ('uncertain', 'recovery_required') and uncertain_cause(error)[1]) or
-            (state == 'blocked' and (row['live_parent_only'] or is_parent_status_block(error))))
+            (state == 'blocked' and (check_status == REFUSED_BEFORE_HANDOFF
+                                     or row['live_parent_only'] or is_parent_status_block(error))))
         if never_handed:
             stage = 'failed'
             reason, detail = ('the parent could not take it',
