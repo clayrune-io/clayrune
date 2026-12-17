@@ -1218,7 +1218,7 @@ function connectAgentStream(projectId, sessionId) {
           // refreshModal() synchronously, one line before either cache had
           // been refetched — every rail row (~139 of 141 come from
           // agentLogCache) briefly rendered off an undefined cache and
-          // vanished, recovering only once the ~1.6MB agent/log refetch
+          // vanished, recovering only once the agent/log refetch
           // landed (hivemind f_6506aeb9, 141->0 measured live). refreshModal
           // also does content.innerHTML = modalContentHTML(p), recreating the
           // chat textarea on every turn — the mobile IME-death root cause
@@ -1234,7 +1234,10 @@ function connectAgentStream(projectId, sessionId) {
           // there's no window where the rail renders off an emptied cache,
           // and a failed fetch (still swallowed there, now logged) leaves the
           // previous list standing instead of blanking it.
-          if (agentLogOpen[projectId]) loadAgentLog(projectId);  // re-fetch if panel is open
+          if (agentLogOpen[projectId]) loadAgentLog(projectId);
+          if (agentLogOpen[projectId] || modalActiveTab[projectId] === 'agent-log') {
+            window.loadCompletedAgentLog?.(projectId);
+          }
           loadConversations(projectId);
         }
         renderAgentConsole();
@@ -1262,7 +1265,10 @@ function connectAgentStream(projectId, sessionId) {
         // matching comment in the 'status' handler above (f_6506aeb9). A
         // stream error is rare next to a turn completing, but the same
         // delete+sync-refreshModal here produced the identical 0-row flash.
-        if (agentLogOpen[projectId]) loadAgentLog(projectId);  // re-fetch if panel is open
+        if (agentLogOpen[projectId]) loadAgentLog(projectId);
+        if (agentLogOpen[projectId] || modalActiveTab[projectId] === 'agent-log') {
+          window.loadCompletedAgentLog?.(projectId);
+        }
         loadConversations(projectId);
         renderAgentConsole();
         // Surface a fresh auth banner if the failure was caused by a 401.

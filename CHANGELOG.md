@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-16] - Faster project conversation lists (MC-1257)
+
+- Opening a project loads conversation previews and resume metadata. The Agent Log tab loads full summaries and token counts for the sessions shown.
+
 ## [2026-12-16] - Save browser agent access across restarts
 
 - Saved logins have one **Agent access** list for filtered reads and browser controls. **Always allow** adds the requested domain to that list.

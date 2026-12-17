@@ -7,7 +7,8 @@ let continueInputOpen = {};  // entryId → true (tracks which continue input is
 // its own <textarea> + send button — 500 live text inputs in one panel. Page it
 // instead, and build a row's composer only when that row's composer is open.
 const AGENT_LOG_PAGE = 25;
-const agentLogShown = {};   // projectId → rows currently rendered
+const completedAgentLog = {}; // projectId → page visible in the Agent Log tab
+const completedAgentLogRequests = {};
 const deliveryStatusCache = {}; // projectId → {items,total,limit,offset,error}
 const deliveryStatusRequests = {}; // projectId → monotonically increasing read token
 const DELIVERY_STATUS_PAGE = 25;
@@ -26,9 +27,28 @@ function refreshDeliveryStatusProject(projectId) {
   else if (modalActiveTab[projectId] === 'agent-log') refreshModal();
 }
 function showMoreAgentLog(projectId) {
-  agentLogShown[projectId] = (agentLogShown[projectId] || AGENT_LOG_PAGE) + AGENT_LOG_PAGE;
-  if (typeof refreshModalById === 'function') refreshModalById(projectId);
-  else refreshModal();
+  loadCompletedAgentLog(projectId, completedAgentLog[projectId].entries.length + AGENT_LOG_PAGE);
+}
+
+async function loadCompletedAgentLog(projectId, limit = completedAgentLog[projectId]?.limit || AGENT_LOG_PAGE) {
+  if (completedAgentLogRequests[projectId]) return completedAgentLogRequests[projectId];
+  const read = (async () => {
+    try {
+      const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/agent/log?view=completed&limit=${limit}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const page = await res.json();
+      if (!Array.isArray(page.entries) || !Number.isInteger(page.total)) throw new Error('Invalid page');
+      completedAgentLog[projectId] = { ...page, limit };
+    } catch (e) {
+      completedAgentLog[projectId] = { ...completedAgentLog[projectId], limit, error: true };
+      console.warn(`[Clayrune] Agent Log tab read failed for ${projectId}:`, e);
+    } finally {
+      delete completedAgentLogRequests[projectId];
+      refreshDeliveryStatusProject(projectId);
+    }
+  })();
+  completedAgentLogRequests[projectId] = read;
+  return read;
 }
 
 function renderDeliveryStatusHTML(p) {
@@ -86,11 +106,13 @@ async function loadDeliveryStatus(projectId, offset = 0) {
 
 function agentLogPanelHTML(p) {
   if (!p.project_path) return '';
-  const all = (agentLogCache[p.id] || []).filter(e => !e.hivemind_ws_id);
-  const shown = agentLogShown[p.id] || AGENT_LOG_PAGE;
-  const entries = all.slice(0, shown);
+  const page = completedAgentLog[p.id];
+  if (modalActiveTab[p.id] === 'agent-log' && !page) loadCompletedAgentLog(p.id);
+  const entries = page?.entries || [];
 
-  const entriesHTML = entries.length === 0
+  const entriesHTML = !page
+    ? '<div class="agent-log-empty">Loading completed sessions…</div>'
+    : entries.length === 0 && !page.error
     ? '<div class="agent-log-empty">No completed sessions yet</div>'
     : entries.map(e => {
       const csid = e.claude_session_id || '';
@@ -135,8 +157,11 @@ function agentLogPanelHTML(p) {
       </div>`;
     }).join('');
 
-  const remaining = all.length - entries.length;
-  const moreBtn = remaining > 0
+  const remaining = (page?.total || 0) - entries.length;
+  const moreBtn = page?.error
+    ? `<div class="agent-log-empty">Completed sessions could not be loaded.
+        <button class="agent-log-more" onclick="loadCompletedAgentLog('${window.jsAttr(p.id)}')">Retry</button></div>`
+    : remaining > 0
     ? `<button class="agent-log-more" onclick="showMoreAgentLog('${window.jsAttr(p.id)}')"
          style="width:100%;margin-top:10px;padding:8px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;color:var(--text-faint);font-size:12px;cursor:pointer">
          Show ${Math.min(remaining, AGENT_LOG_PAGE)} more &middot; ${remaining} older</button>`
@@ -169,7 +194,7 @@ async function toggleAgentLog(projectId) {
   chevron?.classList.toggle('open');
 
   if (!isOpen) {
-    await loadAgentLog(projectId);  // always re-fetch on open for fresh data
+    await loadCompletedAgentLog(projectId);
     await loadDeliveryStatus(projectId);
   }
 }
@@ -238,7 +263,7 @@ async function loadAgentLog(projectId) {
 
 async function _loadAgentLogInner(projectId) {
   try {
-    const res = await fetch(API_BASE + `/api/project/${projectId}/agent/log`);
+    const res = await fetch(API_BASE + `/api/project/${projectId}/agent/log?view=list`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     // Fetch into a local var first — only replace the cache once the parse has
     // actually succeeded, so a malformed/partial response can't stomp a good
@@ -778,6 +803,7 @@ function triggerAgentAttach(key) {
 // ── interop: window re-exposure for inline/generated/cross-module callers ──
 window.agentLogPanelHTML = agentLogPanelHTML;
 window.loadAgentLog = loadAgentLog;
+window.loadCompletedAgentLog = loadCompletedAgentLog;
 window.loadDeliveryStatus = loadDeliveryStatus;
 window.toggleAgentLog = toggleAgentLog;
 window.loadConversations = loadConversations;

@@ -239,13 +239,21 @@ inbox entry means the continuation was handed off, not that it succeeded.
 
 | Verb | Path | Purpose |
 |---|---|---|
-| GET | `/api/project/<project_id>/agent/log` | Past run log (completion records + summaries). |
+| GET | `/api/project/<project_id>/agent/log` | Past run log (completion records + summaries). Use `?session_id=<id-or-prefix>` for full matching records, `?view=list` for conversation previews, or `?view=completed&limit=25` for the Agent Log tab. |
 | GET | `/api/project/<project_id>/transcript/<claude_session_id>` | Full Claude Code transcript (jsonl, parsed). |
 | GET | `/api/project/<project_id>/session/<session_id>/reconstruct` | Reconstruct a prior session view from MC's records. |
 | GET | `/api/project/<project_id>/conversations` | Indexed list of prior conversations. |
 | GET | `/api/project/<project_id>/plans` | List plan files for this project. |
 | GET | `/api/plan-file?path=…` | Read a specific plan file. |
 | GET | `/api/recent-runs?limit=N` | Cross-project recent runs feed (schedule/hivemind/manual). |
+
+The agent log's `view=list` returns an array with resume IDs, rail metadata,
+and up to 90 characters per task or message preview. The rail uses the task
+preview when an identical message preview is omitted. An explicit empty
+message preview is kept for transcripts containing only injected text.
+`view=completed` returns `{entries, total}` for the first `limit` visible Agent
+Log rows (default 25), including full summaries and the displayed usage
+counters. A session ID or prefix takes precedence over either view.
 
 ## Terminal pop-out
 

@@ -85,7 +85,8 @@ const DOCUMENTS = [
 const ORIGIN = 'http://mc.smoke.test';
 
 function fulfillStaticOrAbort(route) {
-  const path = new URL(route.request().url()).pathname;
+  const url = new URL(route.request().url());
+  const path = url.pathname;
   if (path === '/' || path === '/index.html')
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
   const hit = STATIC_MAP[path];
@@ -103,12 +104,12 @@ function fulfillStaticOrAbort(route) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' });
   if (path === `/api/project/${PROJECT_ID}/social/queue`)
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  // switchModalTab('agent-log') → loadAgentLog() (the "Completed Sessions" list
-  // that carries the filter input) and loadDeliveryStatus() (a SEPARATE panel
-  // that renders its own .agent-log-entry rows when it has pending items —
-  // stubbed empty here so it can't inflate checkTab()'s entry count).
+  // Delivery recovery also uses .agent-log-entry. Keep its fixture empty so
+  // checkTab counts only the completed sessions it is meant to filter.
   if (path === `/api/project/${PROJECT_ID}/agent/log`)
-    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(AGENT_LOG_ENTRIES) });
+    return route.fulfill({ status: 200, contentType: 'application/json',
+      body: JSON.stringify(url.searchParams.get('view') === 'completed'
+        ? {entries: AGENT_LOG_ENTRIES, total: AGENT_LOG_ENTRIES.length} : []) });
   if (path === `/api/project/${PROJECT_ID}/agent/delegation/status-list`)
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"items":[],"total":0,"limit":25,"offset":0}' });
   if (path === `/api/project/${PROJECT_ID}/documents`)

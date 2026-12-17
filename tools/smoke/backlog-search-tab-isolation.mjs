@@ -78,7 +78,8 @@ const BACKLOG_ITEMS = [
 const ORIGIN = 'http://mc.smoke.test';
 
 function fulfillStaticOrAbort(route) {
-  const path = new URL(route.request().url()).pathname;
+  const url = new URL(route.request().url());
+  const path = url.pathname;
   if (path === '/' || path === '/index.html')
     return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
   const hit = STATIC_MAP[path];
@@ -96,11 +97,9 @@ function fulfillStaticOrAbort(route) {
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' });
   if (path === `/api/project/${PROJECT_ID}/social/queue`)
     return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-  // switchModalTab('agent-log') awaits loadAgentLog() before its refreshModal()
-  // fires — without this the fetch aborts, the tab-search input never renders,
-  // and step (2)'s waitForSelector times out on an unrelated plumbing gap.
   if (path === `/api/project/${PROJECT_ID}/agent/log`)
-    return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    return route.fulfill({ status: 200, contentType: 'application/json',
+      body: url.searchParams.get('view') === 'completed' ? '{"entries":[],"total":0}' : '[]' });
   return route.abort();
 }
 

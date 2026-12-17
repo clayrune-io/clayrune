@@ -292,7 +292,7 @@ Click any tile to open it. Tab strip across the middle:
 |---|---|
 | **Agent** | Dispatch input + active agent session(s) — tab strip on desktop, drill-down list on mobile when there's >1 conversation |
 | **Backlog** | This project's task list (per-item priority, status, GitHub sync) |
-| **Agent Log** | Completed sessions (click any to view the transcript or continue), plus the read-only **Delivery recovery** status list. Submitted means the parent accepted the handoff. The list also shows the total bytes of the project's stored callback payloads. |
+| **Agent Log** | Completed sessions (view the transcript or continue), plus the read-only **Delivery recovery** status list. The tab loads summaries for the sessions shown. Use **Show more** for older sessions or **Retry** if the list fails to load. Submitted means the parent accepted the handoff. The list also shows the total bytes of the project's stored callback payloads. |
 | **Plans** | Plan files written by `ExitPlanMode` |
 | **Activity** | This project's chronological event log |
 

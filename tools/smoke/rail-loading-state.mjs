@@ -105,14 +105,18 @@ async function freshPage(browser, { logMode, convMode }) {
   };
 
   await page.route('**/*', (route) => {
-    const path = new URL(route.request().url()).pathname;
+    const url = new URL(route.request().url());
+    const path = url.pathname;
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
     if (path === '/api/projects') return route.fulfill({ status: 200, contentType: 'application/json', body: PROJECTS_JSON });
     if (path === '/api/config') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     if (path === '/api/characters') return route.fulfill({ status: 200, contentType: 'application/json', body: CHARACTERS_JSON });
-    if (path === `/api/project/${PID}/agent/log`) return respond(route, logMode);
+    if (path === `/api/project/${PID}/agent/log`) {
+      if (url.searchParams.get('view') !== 'list') fail('Project open requested agent-log details');
+      return respond(route, logMode);
+    }
     if (path === `/api/project/${PID}/conversations`) return respond(route, convMode);
     return route.abort();
   });
