@@ -271,6 +271,9 @@ mobile app bar — a one-tap shortcut. The 3-dot menu inside any project
 modal contains the per-project tabs (Agent / Backlog / Agent Log / Plans /
 Activity) plus the Hiveminds shortcut.
 
+After you open a result from the dashboard's chat search on Android, press
+Back to return to the project's Chats list. Press Back again for the dashboard.
+
 ### Send feedback
 
 Open **Send feedback** at the bottom of the sidebar or mobile drawer. Write your

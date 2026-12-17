@@ -1084,10 +1084,10 @@ function renderGlobalSearchResults(data) {
   list.querySelectorAll('.mib-row').forEach(row => {
     row.addEventListener('click', () => {
       const pid = row.dataset.projectId, csid = row.dataset.csid;
-      closeGlobalSearch();
       // Deep-link: open the project and arm resume of that past chat (matches
       // the per-project search behavior; the thread preview + Continue follow).
       if (typeof openProjectModal === 'function') openProjectModal(pid);
+      closeGlobalSearch();
       if (typeof selectResumeSession === 'function') setTimeout(() => selectResumeSession(pid, csid), 60);
     });
   });
@@ -1180,7 +1180,18 @@ window._syncBottomBarContext = _syncBottomBarContext;
 
 function mcPushModalHistory() {
   if (!isMobileChatList() || _mcModalHistoryActive) return;
-  try { history.pushState({ mc: 'modal' }, ''); _mcModalHistoryActive = true; } catch (e) {}
+  try {
+    if (_mcGlobalSearchOpen && history.state?.mc === 'gsearch') {
+      // Search results replace the search screen. A queued history.back()
+      // can skip a project entry pushed before that traversal finishes.
+      history.replaceState({ mc: 'modal' }, '');
+      _mcGlobalSearchOpen = false;
+      _closeGlobalSearchUI();
+    } else {
+      history.pushState({ mc: 'modal' }, '');
+    }
+    _mcModalHistoryActive = true;
+  } catch (e) {}
 }
 function mcPushConvHistory() {
   if (!isMobileChatList() || _mcConvHistoryActive) return;

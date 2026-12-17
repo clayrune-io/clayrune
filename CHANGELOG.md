@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Android Back returns to the dashboard after chat search (MC-1272)
+
+- After opening a global chat search result, Back returns to the project's Chats list, then to the dashboard.
+
 ## [2026-12-17] - Project lead appears first in chat lists (MC-1268)
 
 - On desktop and phones, Chats puts the newest visible lead conversation first. Channel lists the project lead above both activity groups, even before the first lead conversation.
