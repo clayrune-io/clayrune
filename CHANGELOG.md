@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Phone project window stays on screen (MC-1258)
+
+- On a phone, swiping the empty part of a window header no longer drags the window off the right or bottom edge. Phone windows are pinned to the top-left corner; desktop dragging is unchanged.
+
 ## [2026-12-16] - Save browser agent access across restarts
 
 - Saved logins have one **Agent access** list for filtered reads and browser controls. **Always allow** adds the requested domain to that list.
