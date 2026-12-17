@@ -75,7 +75,7 @@ async function newPage({ sseBody, selectionText } = {}) {
       return route.fulfill({ contentType: 'application/json', body: '{"profiles":[{"name":"main","size_mb":1}]}' });
     if (url.endsWith('/api/browser/agent-read'))
       return route.fulfill({ contentType: 'application/json',
-        body: '{"unattended_operate_enabled":false,"profiles":{"main":{"enabled":true,"domains":["read.test"],"operate_domains":[]}}}' });
+        body: '{"unattended_operate_enabled":false,"profiles":{"main":{"enabled":true,"domains":["read.test"],"operate_domains":["read.test"]}}}' });
     if (url.endsWith('/api/browser/profiles/main/agent-operate')) {
       posts.push({ kind: 'operate', body: JSON.parse(route.request().postData() || '{}') });
       return route.fulfill({ contentType: 'application/json', body: '{"ok":true}' });
@@ -281,9 +281,11 @@ async function testAgentControl() {
       fail('agent tab did not send ' + action);
   }
   await page.locator('[data-bp="sessions"]').click();
-  const operate = page.locator('[data-agent-access="operate"]');
-  await operate.waitFor();
-  if (!(await operate.textContent()).includes('off in Settings')) fail('Operate did not show the master switch status');
+  const access = page.locator('[data-agentread="main"]');
+  await access.waitFor();
+  if (await access.count() !== 1 || (await access.textContent()).trim() !== 'Agent access: 1')
+    fail('profile did not show one shared Agent access list');
+  if (!(await access.getAttribute('title')).includes('off in Settings')) fail('Agent access did not show the master switch status');
 
   const invalid = '192.168.86.1, https://example.com, *.good.test';
   const dialogs = [];
@@ -293,7 +295,7 @@ async function testAgentControl() {
     else await dialog.dismiss();
   };
   page.on('dialog', answerInvalidGrant);
-  await operate.click();
+  await access.click();
   page.off('dialog', answerInvalidGrant);
   const errorMessage = [
     '192.168.86.1 is an IP address or local name. Agents can only be given web domains such as linkedin.com; local addresses are not allowed.',
@@ -304,7 +306,7 @@ async function testAgentControl() {
     fail('invalid operate domains did not show one explanation and reopen with the entered text');
   if (await page.evaluate(() => Boolean(window.__proof)) || posts.some(p => p.kind === 'operate'))
     fail('invalid operate domains reached passcode proof or sent a grant request');
-  if (!fails.length) console.log('✓ Invalid Agent operate domains show one explanation and skip passcode proof.');
+  if (!fails.length) console.log('✓ Invalid Agent access domains show one explanation and skip passcode proof.');
 
   await page.evaluate(() => {
     window.prompt = (text, current) => {
@@ -312,21 +314,21 @@ async function testAgentControl() {
       return '*.operate.test, .another.test';
     };
   });
-  await operate.click();
+  await access.click();
   const edit = await page.evaluate(() => ({ prompt: window.__prompt, proof: window.__proof }));
   if (!edit.prompt.text.includes('switched off in Settings') ||
-      !edit.prompt.text.includes('click, type and navigate') || edit.prompt.current)
-    fail('operate prompt reused the Read list or omitted the permission');
-  if (!edit.proof?.url.endsWith('/main/agent-operate') ||
+      !edit.prompt.text.includes('operate them when enabled') || edit.prompt.current !== 'read.test')
+    fail('Agent access editor omitted the shared list or effective Operate status');
+  if (!edit.proof?.url.endsWith('/main/agent-read') || !edit.proof.body.enabled ||
       edit.proof.body.domains.join(', ') !== '*.operate.test, .another.test')
-    fail('operate permission did not use its own passcode-gated write');
+    fail('Agent access did not use the shared passcode-gated write');
   await page.evaluate(() => {
     window.prompt = () => '';
     window.humanProofFetch = () => { throw new Error('revocation asked for a passcode'); };
-    return window.bpAgentReadEdit('main', null, 'operate');
+    return window.bpAgentReadEdit('main');
   });
   if (!posts.some(p => p.kind === 'operate' && JSON.stringify(p.body) === '{"domains":[]}'))
-    fail('clearing Agent operate did not send a standalone revocation');
+    fail('clearing Agent access did not send a standalone revocation');
   await page.close();
 }
 

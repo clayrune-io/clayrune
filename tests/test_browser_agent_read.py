@@ -41,11 +41,15 @@ HUMAN = {'Origin': 'http://localhost:5199'}  # a person at the dashboard; an age
 def env(tmp_path, monkeypatch):
     monkeypatch.setenv('CLAYRUNE_HOME', str(tmp_path / '.clayrune'))
     monkeypatch.delenv('CLAUDE_CODE_SESSION_ID', raising=False)
+    from mc import browser_operate, browser_operate_auth
     from mc.blueprints import browser_routes as br
     from mc.blueprints import browser_agent_read_routes as routes
     from mc.blueprints import local_auth
     from mc.state import agent_sessions
     monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', tmp_path / 'local_auth.json')
+    monkeypatch.setattr(browser_operate_auth, '_verifier', None)
+    monkeypatch.setattr(browser_operate_auth, '_cookie_secret', '')
+    browser_operate.revoke_all()
     local_auth._LOCAL_AUTH_FAILS.clear()
     local_auth._local_auth_set_passcode(PASSCODE)
     monkeypatch.setattr(br, '_named_profiles_root', lambda: str(tmp_path / 'profiles'))
@@ -55,6 +59,7 @@ def env(tmp_path, monkeypatch):
     app.register_blueprint(routes.bp)
     app.register_blueprint(br.bp)
     yield SimpleNamespace(client=app.test_client(), br=br, routes=routes, tmp=tmp_path)
+    browser_operate.revoke_all()
     agent_sessions.clear()
 
 
@@ -65,7 +70,7 @@ def _agent_running():
 
 
 def _enable(env, domains=('linkedin.com',), profile='li'):
-    r = env.client.put(f'/api/browser/profiles/{profile}/agent-read',
+    r = env.client.put(f'/api/browser/profiles/{profile}/agent-read', headers=HUMAN,
                        json={'enabled': True, 'domains': list(domains), 'passcode': PASSCODE})
     assert r.status_code == 200, r.get_json()
 
@@ -197,39 +202,82 @@ def test_domain_normalisation_and_host_matching():
 def test_human_with_passcode_sets_policy_and_it_lands_outside_the_repo(env):
     _enable(env, ['LinkedIn.com', 'x.com', 'linkedin.com'])
     got = env.client.get('/api/browser/agent-read').get_json()['profiles']
-    assert got['li'] == {'enabled': True, 'domains': ['linkedin.com', 'x.com'], 'operate_domains': []}
+    assert got['li'] == {'enabled': True, 'domains': ['linkedin.com', 'x.com'],
+                         'operate_domains': ['linkedin.com', 'x.com']}
     assert _policy_file(env).is_file()
     assert REPO not in _policy_file(env).parents
 
 
-def test_an_agent_cannot_flip_the_setting_even_with_the_passcode(env):
-    _agent_running()
-    for body in ({'enabled': True, 'domains': ['linkedin.com'], 'passcode': PASSCODE},
-                 {'enabled': True, 'domains': ['linkedin.com']}):
-        r = env.client.put('/api/browser/profiles/li/agent-read', json=body)
-        assert r.status_code == 403
+@pytest.mark.parametrize('kind', ['read', 'operate'])
+def test_an_agent_cannot_flip_the_setting_even_with_the_passcode(env, monkeypatch, kind):
+    from mc import caller_attribution as ca
+    from mc.state import agent_sessions
+    agent_sessions['manual-1'] = {'status': 'running', 'trigger_type': 'manual'}
+    monkeypatch.setattr(ca, 'request_attribution', lambda *args: ca.Attribution(ca.ATTRIBUTED, 'manual-1'))
+    body = {'enabled': True, 'domains': ['linkedin.com'], 'passcode': PASSCODE}
+    r = env.client.put(f'/api/browser/profiles/li/agent-{kind}', json=body, headers=HUMAN)
+    assert r.status_code == 403 and r.json['error'] == 'human_only'
     assert not _policy_file(env).exists()
 
 
-def test_operate_permission_has_its_own_passcode_gate_and_domains(env):
+def test_legacy_operate_endpoint_edits_and_revokes_the_same_list(env):
     from mc import browser_agent_read as policy
     endpoint = '/api/browser/profiles/li/agent-operate'
     _enable(env)
-    assert policy.get_operate_domains('li') == []
+    assert policy.get_operate_domains('li') == ['linkedin.com']
     assert env.client.put(endpoint, json={'domains': ['x.com']}, headers=HUMAN).status_code == 403
     _agent_running()
     assert env.client.put(endpoint, json={'domains': ['x.com'], 'passcode': PASSCODE}).status_code == 403
     r = env.client.put(endpoint, json={'domains': ['X.COM'], 'passcode': PASSCODE}, headers=HUMAN)
     assert r.status_code == 200 and r.json['operate_domains'] == ['x.com']
+    assert policy.get_policy('li')['domains'] == ['x.com']
     read = env.client.put('/api/browser/profiles/li/agent-read', headers=HUMAN,
                           json={'enabled': True, 'domains': ['linkedin.com', 'example.org'],
                                 'operate_domains': ['example.org'], 'passcode': PASSCODE})
     assert read.status_code == 200
     policy.allow_domain('li', 'other.example')
     assert policy.get_policy('li')['domains'] == ['linkedin.com', 'example.org', 'other.example']
-    assert policy.get_operate_domains('li') == ['x.com']
-    assert env.client.put(endpoint, json={'domains': [], 'passcode': PASSCODE}, headers=HUMAN).status_code == 200
+    assert policy.get_operate_domains('li') == ['linkedin.com', 'example.org', 'other.example']
+    assert env.client.put(endpoint, json={'domains': []}, headers=HUMAN).status_code == 200
     assert policy.get_operate_domains('li') == []
+    assert policy.get_policy('li') == {'enabled': False, 'domains': []}
+
+
+def test_startup_migrates_the_union_of_legacy_grants(env):
+    from mc import browser_agent_read as policy, browser_operate, browser_operate_auth
+    from mc.blueprints import local_auth
+
+    path = _policy_file(env)
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({'version': 1, 'profiles': {
+        'li': {'enabled': True, 'domains': ['Example.com', 'example.org'],
+               'operate_domains': ['*.example.com', 'example.net', '127.0.0.1']},
+        'paused': {'enabled': False, 'domains': ['inactive.example'], 'operate_domains': ['active.example']},
+        'off': {'enabled': False, 'domains': ['inactive.example']},
+        'full': {'enabled': True, 'domains': [f'site{i}.example' for i in range(policy.MAX_DOMAINS)],
+                 'operate_domains': ['extra.example']},
+    }}), encoding='utf-8')
+    browser_operate_auth.remember(local_auth._load_local_auth(), startup=True)
+    expected = ['example.com', 'example.org', 'example.net']
+    assert policy.get_policy('li') == {'enabled': True, 'domains': expected}
+    assert browser_operate.grant('li').domains == tuple(expected)
+    saved = json.loads(path.read_text(encoding='utf-8'))
+    assert saved['version'] == 2 and saved['profiles']['li']['operate_domains'] == expected
+    assert policy.get_operate_domains('paused') == ['active.example']
+    assert browser_operate.grant('off') is None and not browser_operate.enabled()
+    assert len(policy.get_operate_domains('full')) == policy.MAX_DOMAINS
+
+
+def test_forgetting_a_profile_removes_the_disk_grant_before_reload(env):
+    from mc import browser_operate, browser_operate_auth
+    from mc.blueprints import local_auth
+
+    _enable(env)
+    res = env.client.delete('/api/browser/profiles/li', headers=HUMAN)
+    assert res.status_code == 200
+    assert 'li' not in json.loads(_policy_file(env).read_text(encoding='utf-8'))['profiles']
+    browser_operate_auth.remember(local_auth._load_local_auth(), startup=True)
+    assert browser_operate.grant('li') is None
 
 
 def test_a_forged_origin_without_the_passcode_changes_nothing(env):
@@ -250,7 +298,7 @@ def test_a_bad_shape_is_refused_before_the_passcode_and_writes_nothing(env):
                  {'enabled': 'true', 'domains': ['linkedin.com']},
                  {'enabled': True, 'domains': 'linkedin.com'},
                  {'enabled': True, 'domains': ['a%d.com' % i for i in range(40)]}):
-        r = env.client.put('/api/browser/profiles/li/agent-read', json={**body, 'passcode': 'wrong'})
+        r = env.client.put('/api/browser/profiles/li/agent-read', json={**body, 'passcode': 'wrong'}, headers=HUMAN)
         assert r.status_code == 400, body
     assert not local_auth._LOCAL_AUTH_FAILS            # no passcode guess was spent
     assert not _policy_file(env).exists()
@@ -279,7 +327,7 @@ def test_other_invalid_domain_shapes_keep_their_error(entry):
 
 
 def test_policy_for_a_profile_that_does_not_exist_is_refused(env):
-    r = env.client.put('/api/browser/profiles/nope/agent-read',
+    r = env.client.put('/api/browser/profiles/nope/agent-read', headers=HUMAN,
                        json={'enabled': True, 'domains': ['linkedin.com'], 'passcode': PASSCODE})
     assert r.status_code == 404
     assert not _policy_file(env).exists()
@@ -316,7 +364,7 @@ def test_unknown_profile_is_just_off(env, wired):
 def test_turned_off_again_refuses(env, wired):
     fb, _ = wired()
     _enable(env)
-    r = env.client.put('/api/browser/profiles/li/agent-read',
+    r = env.client.put('/api/browser/profiles/li/agent-read', headers=HUMAN,
                        json={'enabled': False, 'domains': ['linkedin.com'], 'passcode': PASSCODE})
     assert r.status_code == 200
     _assert_refused(_digest(env), 'agent_read_off', 403, fb)

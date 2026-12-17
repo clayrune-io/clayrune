@@ -224,7 +224,7 @@ def test_unattended_throwaway_refused_before_cdp_even_with_origin(client, pane, 
                            json={'session_id': 'pane', 'trigger_type': 'manual'},
                            headers={'Origin': 'http://localhost'})
     assert_error(response, 403, 'agent_operate_off')
-    assert 'Agent operate' in response.json['detail']
+    assert 'Agent access' in response.json['detail']
     assert not pane.calls and list(tmp_path.iterdir()) == []
 
 
@@ -374,7 +374,7 @@ def test_manual_request_for_an_explicit_stopped_tab_does_not_use_the_visible_tab
 
 
 @pytest.mark.parametrize('route', ROUTE_INPUTS)
-def test_dispatch_refused_with_read_only_profile(client, pane, route):
+def test_allowed_profile_still_requires_a_pipe_for_dispatch(client, pane, route):
     from mc import browser_operate
     browser_operate.set_enabled(True)
     state.agent_sessions['caller']['trigger_type'] = 'dispatch'
@@ -382,8 +382,7 @@ def test_dispatch_refused_with_read_only_profile(client, pane, route):
     browser_agent_read.set_policy('saved', True, ['example.org'])
     response = client.post('/api/browser/' + route, json={'session_id': 'pane', **ROUTE_INPUTS[route]},
                            headers={'Origin': 'http://localhost'})
-    assert response.status_code == 403 and response.json['error'] == 'agent_operate_off'
-    assert 'Agent operate' in response.json['detail']
+    assert response.status_code == 409 and response.json['error'] == 'pipe_required'
     assert not pane.calls
 
 

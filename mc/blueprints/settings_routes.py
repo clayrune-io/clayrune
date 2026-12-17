@@ -55,7 +55,7 @@ from flask import Blueprint, abort, jsonify, request
 
 from mc import provider_preferences
 from mc import state
-from mc import browser_operate, browser_operate_auth, browser_route_access
+from mc import browser_agent_read, browser_operate, browser_operate_auth, browser_route_access
 from mc import engine_tier_fallback, retry_budgets, retry_capabilities
 from mc import quick_replies
 from mc.characters import clean_avatar
@@ -396,7 +396,10 @@ def update_config():
         refused = browser_route_access.refuse_dashboard('disable unattended browser operate')
         if refused is not None:
             return refused
-        browser_operate.set_enabled(False)
+        try:
+            browser_agent_read.set_unattended_enabled(False)
+        except OSError as e:
+            return jsonify({'error': f'failed to save browser Operate setting: {e}'}), 500
         return jsonify({'ok': True, 'updated': [browser_operate.CONFIG_KEY],
                         'rejected': [], 'respawn_flagged': 0})
     if is_unattended_caller():
@@ -433,7 +436,10 @@ def update_config():
         refusal = browser_operate_auth.require(data)
     else:
         if data.get(browser_operate.CONFIG_KEY) is False:
-            browser_operate.set_enabled(False)
+            try:
+                browser_agent_read.set_unattended_enabled(False)
+            except OSError as e:
+                return jsonify({'error': f'failed to save browser Operate setting: {e}'}), 500
         refusal = _require_human_passcode(data)
     if refusal is not None:
         return refusal
@@ -577,6 +583,7 @@ def update_config():
             updated[k] = v
     operate = updated.get(browser_operate.CONFIG_KEY)
     persisted = {k: v for k, v in updated.items() if k != browser_operate.CONFIG_KEY}
+    operate_error = None
     with (browser_operate.lock if operate is True else nullcontext()):
         if operate is True and not browser_operate_auth.proof_current(operate_proof):
             return jsonify({'error': 'bad_passcode'}), 403
@@ -590,9 +597,13 @@ def update_config():
                                   indent=2, ensure_ascii=False)
             except Exception as e:
                 return jsonify({'error': f'failed to save config: {e}'}), 500
+            state.CONFIG.update(persisted)
         if operate is True:
-            browser_operate.set_enabled(True)
-    state.CONFIG.update(persisted)
+            try:
+                browser_agent_read.set_unattended_enabled(True)
+            except OSError as e:
+                updated.pop(browser_operate.CONFIG_KEY)
+                operate_error = f'failed to save browser Operate setting: {e}'
     if 'provider_preferences_version' in persisted:
         updated['provider_preferences_version'] = persisted['provider_preferences_version']
     # Sticky settings: if a spawn-baked (Tier-1) key changed, flag live Mode B
@@ -612,8 +623,11 @@ def update_config():
             if respawn_flagged:
                 _log(f"[sticky-settings] {flipped} changed → flagged "
                      f"{respawn_flagged} live Mode B session(s) for respawn")
-    return jsonify({'ok': True, 'updated': list(updated.keys()), 'rejected': rejected,
-                    'respawn_flagged': respawn_flagged})
+    result = {'ok': operate_error is None, 'updated': list(updated), 'rejected': rejected,
+              'respawn_flagged': respawn_flagged}
+    if operate_error:
+        return jsonify({**result, 'error': operate_error}), 500
+    return jsonify(result)
 
 
 @bp.route('/api/setup/complete', methods=['POST'])

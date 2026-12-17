@@ -24,6 +24,7 @@ import os
 import shutil
 
 from mc.core import _log
+from mc import browser_agent_read, browser_operate, browser_session_grant
 
 
 def _br():
@@ -56,9 +57,12 @@ def forget(name: str | None) -> bool:
             br._kill_browser_session(s)
             with br.browser_lock:
                 br.browser_sessions.pop(s.get('session_id'), None)
-        if not os.path.isdir(path):
-            return True
-        shutil.rmtree(path, ignore_errors=True)
+        with browser_operate.lock:
+            browser_agent_read.clear_policy(name)
+            browser_session_grant.revoke_profile(name)
+            if not os.path.isdir(path):
+                return True
+            shutil.rmtree(path, ignore_errors=True)
         gone = not os.path.isdir(path)
         _log(f'[desk_oauth] sign-in profile {name!r} created by a dropped flow '
              f'{"removed" if gone else "could not be fully removed (a file is still open)"}', flush=True)

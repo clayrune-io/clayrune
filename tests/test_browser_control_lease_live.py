@@ -225,7 +225,6 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
     monkeypatch.setattr(br, '_cdp_transport_wanted', lambda *_: request.param)
     monkeypatch.setattr(policy, 'policy_path', lambda: tmp_path / 'policy.json')
     monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (True, 'dispatch', 'lease-probe'))
-    policy.set_policy('test-profile', True, ['allowed.test'])
     base, _, cert_pin = site
     # The three test sites use loopback to stand in for public HTTPS servers.
     # Chromium applies its local-network policy to synthesized document responses.

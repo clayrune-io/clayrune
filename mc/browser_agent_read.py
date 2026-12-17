@@ -1,60 +1,46 @@
-"""Per-profile "agents may read" policy for the browser pane (backlog 0be19837, MC-1056).
+"""Human-approved browser domains for filtered reads and interactive controls.
 
-Unattended and dispatched agents can ask for a filtered page digest. The same
-profile can carry a separate list of domains for interactive browser controls:
-
-    {"profiles": {"<name>": {"enabled": true, "domains": ["linkedin.com"],
-                            "operate_domains": ["example.org"]}}}
-
-Rules this file pins:
-
-  * DEFAULT OFF. Access requires a record with `enabled` exactly True and a domain list.
-  * Stored in `~/.clayrune/browser_agent_read.json` (`clayrune_home()`), never under
-    DATA_DIR or the repo: it is operator policy, and nothing in DATA_DIR may be a stray
-    sidecar (CLAUDE.md "DATA_DIR pollution").
-  * Only the passcode-gated profile editor writes `operate_domains`. Read-only
-    writers preserve it. An absent or empty list means operation is off.
-  * A malformed file reads as "everything off": this module fails closed.
-
-`url_allowed` is the one definition of "is this address on the list", used for the
-requested URL and again for wherever the page actually ended up.
+The profile list and unattended Operate switch live in
+`~/.clayrune/browser_agent_read.json`. `operate_domains` mirrors the active
+`domains` for compatibility. Startup merges legacy approvals and restores the
+switch only when the record matches the dashboard verifier. Live control leases
+remain in memory. Missing or malformed policy defaults to off.
 """
 from __future__ import annotations
 
 import ipaddress
 import json
 import re
-import threading
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from mc.atomic_json import write_json_atomic
+from mc.atomic_json import read_text_with_retry, write_json_atomic
+from mc import browser_operate
+from mc.core import _log
 from mc.secrets_store import clayrune_home
 
 MAX_DOMAINS = 20
 _LABEL_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$')
 _PROFILE_RE = re.compile(r'^[a-z0-9][a-z0-9._-]{0,63}$')   # browser_routes._PROFILE_NAME_RE
 
-_lock = threading.Lock()
-
 
 def policy_path() -> Path:
     return clayrune_home() / 'browser_agent_read.json'
 
 
-def _load() -> dict[str, dict[str, Any]]:
+def _load(*, for_write: bool = False) -> dict[str, Any]:
     try:
-        raw = json.loads(policy_path().read_text(encoding='utf-8'))
+        raw = json.loads(read_text_with_retry(policy_path()))
     except FileNotFoundError:
         return {}
-    except Exception as e:
-        from mc.core import _log
+    except (OSError, ValueError) as e:
+        if for_write and isinstance(e, OSError):
+            raise
         _log(f"[browser-agent-read] policy file unreadable, treating every profile as off: {e}",
              flush=True)
         return {}
-    profiles = raw.get('profiles') if isinstance(raw, dict) else None
-    return profiles if isinstance(profiles, dict) else {}
+    return raw if isinstance(raw, dict) and isinstance(raw.get('profiles'), dict) else {}
 
 
 def normalize_domain(value: Any) -> str | None:
@@ -86,27 +72,56 @@ def normalize_domain(value: Any) -> str | None:
     return d
 
 
-def get_policy(profile: str) -> dict[str, Any]:
-    """`{enabled, domains}` for a profile; the default-off record when none is stored."""
-    rec = _load().get((profile or '').strip().lower())
+def _profile_policy(rec: Any, *, legacy: bool) -> dict[str, Any]:
     if not isinstance(rec, dict):
         return {'enabled': False, 'domains': []}
-    raw_domains = rec.get('domains')
-    domains = ([d for d in (normalize_domain(x) for x in raw_domains) if d]
-               if isinstance(raw_domains, list) else [])
-    return {'enabled': rec.get('enabled') is True, 'domains': domains}
+    reads = _stored_domains(rec.get('domains'))
+    operate = _stored_domains(rec.get('operate_domains')) if legacy else []
+    enabled = rec.get('enabled') is True
+    # A disabled read list may contain old entries. An active operate grant
+    # does not revive those entries when migrating to the shared list.
+    domains = list(dict.fromkeys((reads if enabled or not operate else []) + operate))
+    return {'enabled': bool(domains) and (enabled or bool(operate)),
+            'domains': domains[:MAX_DOMAINS]}
+
+
+def _stored_domains(raw: Any) -> list[str]:
+    return [d for entry in raw if (d := normalize_domain(entry))] if isinstance(raw, list) else []
+
+
+def _profiles(document: dict[str, Any]) -> dict[str, Any]:
+    return document.get('profiles', {})
+
+
+def _current_document(*, for_write: bool = False) -> dict[str, Any]:
+    from mc import browser_operate_auth
+    document = _load(for_write=for_write)
+    if document.get('version') == 2:
+        verifier = browser_operate_auth.policy_verifier()
+        if verifier is None or document.get('verifier') != verifier or not browser_operate_auth.runtime_valid():
+            return {}
+    return document
+
+
+def get_policy(profile: str) -> dict[str, Any]:
+    """`{enabled, domains}` for a profile; the default-off record when none is stored."""
+    document = _current_document()
+    return _profile_policy(_profiles(document).get((profile or '').strip().lower()),
+                           legacy=document.get('version') != 2)
 
 
 def all_policies() -> dict[str, dict[str, Any]]:
-    from mc import browser_operate
-    return {name: {**get_policy(name), 'operate_domains': get_operate_domains(name)}
-            for name in _load().keys() | browser_operate.profiles()}
+    document = _current_document()
+    return {name: _with_operate(_profile_policy(rec, legacy=document.get('version') != 2))
+            for name, rec in _profiles(document).items()}
 
 
 def get_operate_domains(profile: str) -> list[str]:
-    from mc import browser_operate
-    grant = browser_operate.grant(profile)
-    return list(grant.domains) if grant else []
+    return _with_operate(get_policy(profile))['operate_domains']
+
+
+def _with_operate(rec: dict[str, Any]) -> dict[str, Any]:
+    return {**rec, 'operate_domains': rec['domains'] if rec['enabled'] else []}
 
 
 def validate_policy(profile: Any, enabled: Any, domains: Any) -> tuple[str, bool, list[str]]:
@@ -150,24 +165,25 @@ def validate_domains(domains: Any) -> list[str]:
     return clean
 
 
-def _update(profiles: dict, name: str, **fields: Any) -> None:
-    previous = profiles.get(name)
-    profiles[name] = {**(previous if isinstance(previous, dict) else {}), **fields}
-    _save(profiles)
+def _update(document: dict[str, Any], name: str, rec: dict[str, Any]) -> None:
+    document.setdefault('profiles', {})[name] = _with_operate(rec)
+    _save_current(document)
+    browser_operate.set_domains(name, rec['domains'] if rec['enabled'] else [])
 
 
 def set_operate_domains(profile: str, domains: list[str]) -> None:
-    from mc import browser_operate
-    browser_operate.set_domains(profile, domains)
+    """Compatibility spelling for replacing or clearing the shared list."""
+    set_policy(profile, bool(domains), domains)
 
 
 def set_policy(profile: Any, enabled: Any, domains: Any) -> dict[str, Any]:
     """Store a profile's policy. The caller (a passcode-gated human route) has already
     checked who is asking; this validates the shape and raises ValueError on a bad one."""
     name, enabled, clean = validate_policy(profile, enabled, domains)
-    with _lock:
-        _update(_load(), name, enabled=enabled, domains=clean)
-    return {'enabled': enabled, 'domains': clean}
+    rec = {'enabled': enabled, 'domains': clean}
+    with browser_operate.lock:
+        _update(_current_document(for_write=True), name, rec)
+    return rec
 
 
 def allow_domain(profile: Any, domain: Any) -> dict[str, Any]:
@@ -181,33 +197,87 @@ def allow_domain(profile: Any, domain: Any) -> dict[str, Any]:
     d = normalize_domain(domain)
     if d is None:
         raise ValueError(f'not a hostname: {domain!r}')
-    with _lock:
-        profiles = _load()
-        cur = get_policy(name)
+    with browser_operate.lock:
+        document = _current_document(for_write=True)
+        cur = _profile_policy(_profiles(document).get(name), legacy=document.get('version') != 2)
         domains = list(cur['domains']) if cur['enabled'] else []
         if d not in domains:
             if len(domains) >= MAX_DOMAINS:
                 raise ValueError(f'domains must be a list of at most {MAX_DOMAINS} hostnames')
             domains.append(d)
-        _update(profiles, name, enabled=True, domains=domains)
-    return {'enabled': True, 'domains': domains}
+        rec = {'enabled': True, 'domains': domains}
+        _update(document, name, rec)
+        return rec
 
 
 def clear_policy(profile: str) -> None:
     """Forget a profile's policy. Called when the profile itself is forgotten, so a new
     login saved under the same name does not inherit the old one's permission."""
     name = (profile or '').strip().lower()
-    set_operate_domains(name, [])
-    with _lock:
-        profiles = _load()
-        if profiles.pop(name, None) is not None:
-            _save(profiles)
+    with browser_operate.lock:
+        browser_operate.set_domains(name, [])
+        document = _load(for_write=True)
+        if _profiles(document).pop(name, None) is not None:
+            _save(document)
 
 
-def _save(profiles: dict[str, dict[str, Any]]) -> None:
+def _save(document: dict[str, Any]) -> None:
     path = policy_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_json_atomic(path, {'version': 1, 'profiles': profiles}, indent=1)
+    write_json_atomic(path, document, indent=1)
+
+
+def _save_current(document: dict[str, Any]) -> None:
+    from mc import browser_operate_auth
+    document['version'] = 2
+    document['verifier'] = browser_operate_auth.policy_verifier()
+    document.setdefault('profiles', {})
+    _save(document)
+
+
+def restore_approvals() -> None:
+    """Load the disk policy once the dashboard verifier has been pinned at startup."""
+    from mc import browser_operate_auth
+    with browser_operate.lock:
+        browser_operate.revoke_all()
+        saved = _load()
+        if not saved:
+            return
+        document = _current_document() if browser_operate_auth.configured() else {}
+        legacy = document.get('version') != 2
+        profiles = {name: _with_operate(_profile_policy(rec, legacy=legacy))
+                    for name, rec in _profiles(document).items() if _PROFILE_RE.fullmatch(name)}
+        try:
+            if not document:
+                clear_approvals()
+                return
+            if legacy:
+                document = {'profiles': profiles}
+                _save_current(document)
+        except OSError as e:
+            _log(f'[browser] could not save startup agent access policy: {e}', flush=True)
+            return
+        for name, rec in profiles.items():
+            if rec['operate_domains']:
+                browser_operate.set_domains(name, rec['operate_domains'])
+        browser_operate.set_enabled(document.get(browser_operate.CONFIG_KEY) is True)
+
+
+def clear_approvals() -> None:
+    """Erase both domain views and the switch after invalidating live grants."""
+    if policy_path().is_file():
+        _save_current({'profiles': {}, browser_operate.CONFIG_KEY: False})
+
+
+def set_unattended_enabled(enabled: bool) -> None:
+    with browser_operate.lock:
+        if not enabled:
+            browser_operate.set_enabled(False)
+        document = _current_document(for_write=True)
+        document[browser_operate.CONFIG_KEY] = enabled
+        _save_current(document)
+        if enabled:
+            browser_operate.set_enabled(True)
 
 
 def url_host(url: Any) -> str | None:

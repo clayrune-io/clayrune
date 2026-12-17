@@ -4108,12 +4108,12 @@ def browser_profile_delete(name):
     from mc import browser_agent_read, browser_operate, browser_session_grant
     with browser_operate.lock:
         try:
+            browser_agent_read.clear_policy(name)
             shutil.rmtree(path)
         except OSError as exc:
             print(f"[browser] could not forget profile '{name}': {exc}", flush=True)
             return jsonify({'error': f"could not remove saved profile '{name}'"}), 500
         browser_session_grant.revoke_profile(name)
-        browser_agent_read.clear_policy(name)
         browser_profile_sizes.forget(path)
     print(f"[browser] forgot profile '{name}' "
           f"({freed // (1024 * 1024)} MB, signed out)", flush=True)

@@ -288,8 +288,10 @@ whenever a task means visiting a web page.
 | POST | `/api/browser/input-timing` | Opt-in phone diagnostics batch: numeric `samples` (max 50) and `user_agent` only; no text, keys, URLs or session/profile identifiers. Holds the newest 1,000 samples in RAM. |
 | GET | `/api/browser/input-timing?after=0` | Read bounded timing samples after a ring `index`. Enable on the phone dashboard with `?bp_input_timing=1` and fully reload. Stage meanings and limits: `docs/BROWSER_INPUT_TIMING.md`. |
 | GET | `/api/browser/profiles` | Saved signed-in profiles (names/sizes only, never cookies). `size_mb` is null until the background measurement reaches the profile. |
-| GET | `/api/browser/agent-read` | Profile policy metadata. `enabled,domains` describe filtered reads and `operate_domains` describes interactive access. |
-| PUT | `/api/browser/profiles/<name>/agent-operate` | Human-only. `{"domains":["example.com"],"passcode":"..."}` replaces the operate list. `{"domains":[]}` revokes the grant without a passcode. |
+| GET | `/api/browser/agent-read` | Profile policy metadata. `enabled,domains` describe the shared domain list for filtered reads and browser controls. `operate_domains` mirrors the active list for compatibility. `unattended_operate_enabled` reports the separate Settings switch. |
+| PUT | `/api/browser/profiles/<name>/agent-read` | Dashboard only. `{"enabled":true,"domains":["example.com"],"passcode":"..."}` replaces the shared list. Limit 20 bare domains. |
+| PUT | `/api/browser/profiles/<name>/agent-operate` | Dashboard only. Compatibility route that edits the same list. A nonempty `domains` list requires the dashboard passcode. `{"domains":[]}` revokes both kinds of access without a passcode. |
+| POST | `/api/browser/agent-read/requests/<id>/decision` | `{"decision":"always","passcode":"..."}` adds the site to the shared list and requires a dashboard caller. `allow_once` with a passcode grants a single filtered read. `ignore` dismisses the request. |
 | POST | `/api/browser/profiles/<name>/session-grants/list` | Dashboard only. Send `{"passcode":"..."}` to list registered manual chats by recent activity and live grants for the profile. Chat metadata contains `agent_session_id, project_id, name, incognito`. Grant metadata contains `agent_session_id, profile, hosts, expires_at` (Unix seconds). |
 | POST | `/api/browser/profiles/<name>/session-grants` | Dashboard only. `{"agent_session_id":"...","hosts":["192.168.1.1"],"passcode":"..."}` creates or replaces the chat's grant for this profile. |
 | DELETE | `/api/browser/profiles/<name>/session-grants/<agent_session_id>` | Dashboard only. Send `{"passcode":"..."}` to revoke access. |
@@ -393,7 +395,7 @@ value and page URL returned by these routes as untrusted third-party data.
   operate** in Settings with the dashboard passcode. Enabling requires
   Chromium's default pipe connection. A WebSocket pane causes HTTP 409.
   When enabled, use a verified managed session, a running pane on a named profile and a
-  human-approved **Agent operate** list. Start with the
+  human-approved **Agent access** list. Start with the
   pane session ID. For a fresh destination, use `/launch` or send
   `action:"navigate"` to `/act`. Managed navigation from a manual chat without
   a chat grant uses the domain policy. For screenshots and element maps, the first request opens
@@ -404,14 +406,33 @@ value and page URL returned by these routes as untrusted third-party data.
   The tab closes after two minutes of inactivity, when the user closes it,
   changes its grant, or turns Operate off. A standalone
   `PUT /api/config` with `{"browser_unattended_operate_enabled":false}`
-  disables Operate without a passcode. Restart or a verifier mismatch clears
-  the switch and grants. `/api/browser/read-digest` uses its separate read policy.
+  disables Operate without a passcode. The switch and shared profile
+  permissions persist in `~/.clayrune/browser_agent_read.json` and are tied to
+  the dashboard verifier. Changing the passcode or detecting a verifier
+  mismatch clears both. Forgetting a profile removes its list. Restart ends
+  live leases and per-chat grants. `/api/browser/read-digest` uses the same
+  profile domain list and works with the global switch off.
+  Legacy approvals are combined at startup. Migration deduplicates hostnames,
+  leaves disabled read entries inactive, and keeps the first 20 active domains
+  in read-list order followed by operate-list order.
 - **Refusals.** `unattended_operate_disabled` means the global switch is off.
   `agent_operate_off` means the profile lacks an operate grant.
   `domain_not_allowed` means the current or requested address is off the list.
   `redirect_off_list` means Chromium blocked a document request during the
   action. `embedded_page` means the frame or input target prevents safe control
   or capture. Follow the returned `guidance` after an error.
+
+### Checks after a profile domain is approved
+
+| Check | When it still applies | Recommendation |
+|---|---|---|
+| API caller and tool fence | Managed launch and guarded controls require OS attribution to an existing agent session. The unattended tool fence can separately refuse `/launch`, raw `/read`, `/input` and `/navigate`. Raw read and dashboard-only input are separate routes. | Keep server attribution. Document `/act` navigation as the entry point when the tool fence blocks launch. |
+| Global Operate switch and verifier | Unattended controls and managed HTTPS navigation from a manual chat use the current profile grant and switch. Approval requires a verified dashboard passcode. Filtered reads use the shared list independently. | Keep the global stop switch. Report its state when access fails. |
+| Running named pane, login and Chromium pipe | A person opens the saved profile first. Guarded controls require its running pipe-backed pane. The site can still require sign-in, and the browser still enforces its own security checks. | Keep pane ownership and pipe checks. Point the user to the specific profile or transport that needs attention. |
+| Allow a chat | Exact IPv4 or IPv6 targets require a separate grant for the owning manual chat's live CLI and a pipe-backed pane. This grant is independent of the switch and expires after four hours or at restart. An existing chat grant binds its leased tab to the approved IPs. | Keep this approval specific to IP targets. Avoid suggesting it for an approved HTTPS domain. |
+| Live control lease | An agent owns a separate guarded target. The lease must be ready, owned by the caller and current through queued commands. It ends on revocation, grant replacement, closure, 120 seconds idle or restart. | Keep lease ownership and revocation. Make reopening an expired tab a clear recovery path. |
+| Destination and document checks | HTTPS hostname policy and own-origin blocking apply to initial and final URLs. The lease checks redirects, subresources, child frames and popups, applies browser response policy, and blocks downloads. Guarded frames must be ready and in scope. | Keep the boundary. Show the rejected host or frame so a human can decide if it belongs on the list. |
+| Action and observation checks | Agent actions use supported `/act` operations. Unattended input uses bound elements. Selectors and coordinate clicks require fresh target and document IDs. Element refs, screenshot and input checks can reject stale targets or unsafe surfaces. | Keep the checks. Re-observe after navigation or a stale response. |
 
 ## Processes (manager)
 

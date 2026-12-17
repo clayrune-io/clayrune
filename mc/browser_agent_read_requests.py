@@ -13,9 +13,8 @@ What it deliberately cannot do:
     changes what any read may do. A grant is made only by `grant_once` / the policy writer,
     both called from `browser_agent_read_request_routes`, which refuses an unattended caller
     and checks the dashboard passcode first.
-  * A pass is not durable. In memory only: a server restart drops every pass, so a restart
-    can only make the system stricter (fail closed). A pass lives `ONCE_TTL_S` and is spent by
-    the first successful read it covers.
+  * Single-use passes live in memory. Restart discards them. A pass lives `ONCE_TTL_S`
+    and is spent by the first successful read it covers.
   * Cards cannot be spammed. One request per session+profile+domain per `CARD_RATE_S`
     (an Ignored request still counts), at most `MAX_PENDING_PER_SESSION` open at once, and
     the whole store is bounded.
@@ -27,7 +26,7 @@ from __future__ import annotations
 import threading
 import time
 import uuid
-from typing import Any
+from typing import Any, Callable
 
 from mc import browser_agent_read as policy
 
@@ -92,12 +91,14 @@ def public_request(rid: Any) -> dict[str, Any] | None:
     return _public(rec) if rec else None
 
 
-def settle(rid: str, state: str) -> dict[str, Any] | None:
-    """Move a still-pending request to `state`; None when it is unknown or already settled."""
+def settle(rid: str, state: str, *, save_grant: Callable[[], Any] | None = None) -> dict[str, Any] | None:
+    """Settle a pending request after its optional grant has been saved successfully."""
     with _lock:
         rec = _requests.get(rid)
         if not rec or rec['state'] != PENDING:
             return None
+        if save_grant is not None:
+            save_grant()
         rec['state'] = state
         return dict(rec)
 

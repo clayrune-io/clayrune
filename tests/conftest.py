@@ -815,3 +815,16 @@ def _browser_operate_starts_disabled(monkeypatch):
     monkeypatch.setattr(browser_operate, '_grants', {})
     monkeypatch.setattr(browser_operate_auth, '_verifier', None)
     monkeypatch.setattr(browser_operate_auth, '_cookie_secret', '')
+
+
+@pytest.fixture
+def browser_policy_auth(tmp_path, monkeypatch):
+    """Pin an isolated verifier for tests that write a browser policy directly."""
+    from mc import browser_operate_auth
+    from mc.blueprints import local_auth
+
+    path = tmp_path / 'browser-policy-auth.json'
+    record = {'pw_salt': 'ab' * 16, 'pw_hash': 'cd' * 32}
+    path.write_text(json.dumps(record), encoding='utf-8')
+    monkeypatch.setattr(local_auth, 'LOCAL_AUTH_PATH', path)
+    monkeypatch.setattr(browser_operate_auth, '_verifier', browser_operate_auth._read(record))

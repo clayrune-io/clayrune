@@ -158,6 +158,33 @@ def test_always_allow_needs_the_passcode_and_stores_nothing_without_it(asking, w
     assert not _policy_file(asking).exists()
 
 
+def test_always_allow_rejects_attributed_agents_even_with_passcode(asking, wired, monkeypatch):
+    from mc import caller_attribution as ca
+    wired()
+    _read(asking)
+    monkeypatch.setattr(ca, 'request_attribution', lambda *args: ca.Attribution(ca.ATTRIBUTED, SID))
+    assert _answer_card(asking, 'always').status_code == 403
+    assert not _policy_file(asking).exists()
+
+
+def test_always_allow_does_not_write_if_the_request_was_answered_during_proof(asking, wired, monkeypatch):
+    from mc import browser_operate_auth
+    wired()
+    _read(asking)
+    rid = _rid(asking)
+    verify = browser_operate_auth.require
+
+    def complete_other_decision(data):
+        result = verify(data)
+        assert result is None
+        assert asking.store.settle(rid, asking.store.IGNORED)
+        return result
+
+    monkeypatch.setattr(browser_operate_auth, 'require', complete_other_decision)
+    assert _answer_card(asking, 'always', rid=rid).status_code == 409
+    assert not _policy_file(asking).exists()
+
+
 def test_a_forged_origin_with_no_passcode_grants_nothing(asking, wired):
     wired()
     _read(asking)
@@ -191,7 +218,7 @@ def test_always_allow_adds_the_domain_to_the_profile_list_and_the_read_then_work
     r = _answer_card(asking, 'always')
     assert r.status_code == 200 and r.get_json()['state'] == 'always'
     got = asking.client.get('/api/browser/agent-read').get_json()['profiles']['li']
-    assert got == {'enabled': True, 'domains': ['www.linkedin.com'], 'operate_domains': []}
+    assert got == {'enabled': True, 'domains': ['www.linkedin.com'], 'operate_domains': ['www.linkedin.com']}
     assert _read(asking).status_code == 200 and fb.launched == 1
 
 

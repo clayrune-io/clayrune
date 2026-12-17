@@ -52,7 +52,7 @@
           <input type="text" class="desk-v1-rules-textinput" data-agentread-input maxlength="253" placeholder="linkedin.com" aria-label="Site agents may read">
           <button type="button" class="desk-v1-conn-btn" data-agentread-add>Allow site</button>
         </div>
-        <div class="desk-v1-rules-hint">This grants filtered answers about pages on these sites. Profile interaction has its own permission. Changing the list asks for your passcode.</div>
+        <div class="desk-v1-rules-hint">This is the profile's Agent access list for filtered reads and browser controls. Unattended controls also require Operate in Settings. Changing the list asks for your passcode.</div>
         <div class="desk-v1-rules-hint" data-agentread-status></div>`;
   }
 
@@ -63,9 +63,10 @@
     const res = await window.humanProofFetch(
       API() + '/api/browser/profiles/' + encodeURIComponent(profile) + '/agent-read',
       { method: 'PUT', body: JSON.stringify({ enabled: domains.length > 0, domains }) },
-      { title: 'Agent reads', description: description || (domains.length
-        ? `Re-enter your dashboard passcode to let agents read ${domains.join(', ')} through "${profile}".`
-        : `Re-enter your dashboard passcode to stop agents reading through "${profile}".`) });
+      { title: 'Agent access', description: (description || (domains.length
+        ? `Re-enter your dashboard passcode to allow agent access to ${domains.join(', ')} through "${profile}".`
+        : `Re-enter your dashboard passcode to turn off agent access through "${profile}".`)) +
+        ' This changes the profile list for both reads and browser controls.' });
     if (res === null) return null;                              // cancelled: nothing was sent
     if (!res.ok) throw new Error((res.body && (res.body.error || res.body.message)) || ('HTTP ' + res.status));
     return (res.body && res.body.domains) || domains;

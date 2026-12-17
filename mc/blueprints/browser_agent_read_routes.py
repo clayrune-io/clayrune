@@ -2,11 +2,9 @@
 (backlog 0be19837, MC-1056).
 
   GET  /api/browser/agent-read                      every profile's policy (names, domains)
-  PUT  /api/browser/profiles/<name>/agent-read      set a profile's policy. HUMAN ONLY:
-                                                    an unattended caller is refused, then the
-                                                    dashboard passcode must be retyped in the
-                                                    body (mcp_write_gate, the same two checks
-                                                    the MCP panel and Desk Connect use)
+  PUT  /api/browser/profiles/<name>/agent-read      set the shared profile domain list.
+                                                    Dashboard caller and passcode required.
+  PUT  /api/browser/profiles/<name>/agent-operate   compatibility route for the same list.
   POST /api/browser/read-digest {profile,url,question}
                                                     what an unattended agent may call
 
@@ -30,12 +28,12 @@ from mc import browser_agent_read_ask as ask
 from mc import browser_agent_read_requests as requests_store
 from mc import browser_digest
 from mc.blueprints import browser_routes as br
-from mc.blueprints.mcp_write_gate import refuse_unattended, require_passcode
 from mc.browser_hidden_read import HiddenTabReader
 from mc.core import _log
 from mc import browser_operate
 from mc import browser_operate_auth
 from mc.browser_route_access import dashboard_only
+from mc.human_only_gate import refuse_non_human
 
 bp = Blueprint('browser_agent_read_routes', __name__)
 
@@ -113,11 +111,14 @@ def agent_read_policies():
 
 
 @bp.route('/api/browser/profiles/<name>/agent-read', methods=['PUT'])
+@dashboard_only('change which sites an agent may access')
 def agent_read_set(name):
-    refused = refuse_unattended('change which sites an agent may read')
+    refused = refuse_non_human('change which sites an agent may access')
     if refused:
         return refused
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'send a JSON object'}), 400
     try:
         profile, enabled, domains = policy.validate_policy(
             name, data.get('enabled'), data.get('domains', []))
@@ -125,11 +126,17 @@ def agent_read_set(name):
         return jsonify({'error': str(e)}), 400
     if not br.named_profile_exists(profile):
         return jsonify({'error': f"no saved profile '{profile}'"}), 404
-    refused = require_passcode(data)
+    proof = browser_operate_auth.snapshot()
+    refused = browser_operate_auth.require(data)
     if refused:
         return refused
-    rec = policy.set_policy(profile, enabled, domains)
-    _log(f"[browser] agent-read policy for profile '{profile}': enabled={rec['enabled']} "
+    with browser_operate.lock:
+        if not browser_operate_auth.proof_current(proof):
+            return jsonify({'error': 'bad_passcode'}), 403
+        if not br.named_profile_exists(profile):
+            return jsonify({'error': f"no saved profile '{profile}'"}), 404
+        rec = policy.set_policy(profile, enabled, domains)
+    _log(f"[browser] agent access for profile '{profile}': enabled={rec['enabled']} "
          f"domains={rec['domains']}", flush=True)
     return jsonify({'ok': True, 'profile': profile, **rec})
 
@@ -148,7 +155,6 @@ def agent_operate_set(name):
         return jsonify({'error': f"no saved profile '{profile}'"}), 404
     proof = browser_operate_auth.snapshot()
     if domains:
-        from mc.human_only_gate import refuse_non_human
         if refused := refuse_non_human('approve which sites an agent may operate'):
             return refused
         refused = browser_operate_auth.require(data)
@@ -157,6 +163,8 @@ def agent_operate_set(name):
     with browser_operate.lock:
         if domains and not browser_operate_auth.proof_current(proof):
             return jsonify({'error': 'bad_passcode'}), 403
+        if domains and not br.named_profile_exists(profile):
+            return jsonify({'error': f"no saved profile '{profile}'"}), 404
         policy.set_operate_domains(profile, domains)
     _log(f"[browser] agent-operate policy for profile '{profile}': domains={domains}", flush=True)
     return jsonify({'ok': True, 'profile': profile, 'operate_domains': domains})
