@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 /** Real Agent Log recovery-status regression against isolated checkout assets. */
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
+import { loadStaticJsCss } from './_static.mjs';
 
 const SMOKE_DIR = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(SMOKE_DIR, '..', '..');
+const staticAssets = loadStaticJsCss(REPO_ROOT);
 const registerURL = process.env.MC_TEST_PROCESS_REGISTER_URL || '';
 const registerProject = process.env.MC_TEST_PROCESS_PROJECT || '';
 const registrations = [];
@@ -53,12 +54,9 @@ try {
 server = http.createServer((req, res) => {
   const path = decodeURIComponent((req.url || '').split('?')[0]);
   if (path === '/') { res.writeHead(200, {'content-type': 'text/html'}); return res.end(pageHTML); }
-  if (path.startsWith('/static/js/agent-log.js') || path.startsWith('/static/js/agent-console.js') || path === '/static/js/js-attr.js') {
-    const file = resolve(REPO_ROOT, path.slice(1));
-    res.writeHead(200, {'content-type': 'text/javascript'}); return res.end(readFileSync(file));
-  }
-  if (path === '/static/css/app.css') {
-    res.writeHead(200, {'content-type': 'text/css'}); return res.end(readFileSync(resolve(REPO_ROOT, 'static/css/app.css')));
+  if (Object.hasOwn(staticAssets, path)) {
+    const [contentType, body] = staticAssets[path];
+    res.writeHead(200, {'content-type': contentType}); return res.end(body);
   }
   if (path.includes('/agent/log')) {
     const query = new URL(req.url, 'http://stub').searchParams;
