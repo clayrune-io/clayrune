@@ -160,7 +160,7 @@ function renderAllBacklog() {
     ].filter(Boolean).join(' ');
     const notesCount = item.notes_count ?? (item.notes || []).length;
     const isProposed = !!(window.backlogProposals && window.backlogProposals.isProposed(item));
-    const proposalHTML = window.backlogProposals ? window.backlogProposals.proposalControlsHTML(p.id, item) : '';
+    const agentMetaHTML = window.backlogProposals ? window.backlogProposals.agentItemMetaHTML(p.id, item) : '';
     return `
       <div class="backlog-item ${esc(cls)}" style="cursor:pointer" onclick="_jumpToBacklogItem('${window.jsAttr(p.id)}','${esc(item.id)}')">
         <button class="backlog-check" onclick="event.stopPropagation();toggleDone(event,'${window.jsAttr(p.id)}','${esc(item.id)}','${window.jsAttr(item.status)}')" title="${BACKLOG_CLOSED.includes(item.status)?'Reopen':'Mark done'}">
@@ -171,7 +171,7 @@ function renderAllBacklog() {
           <div style="font-size:11px;color:var(--accent);font-weight:600;margin-top:3px;letter-spacing:0.2px">${esc(p.name || p.id)}</div>
         </div>
         <div class="backlog-meta">
-          ${proposalHTML}
+          ${agentMetaHTML}
           ${isAgent ? `<span class="agent-badge${isInProgress?' in-progress':''}">${isInProgress?'doing':'agent'}</span>` : ''}
           ${item.status && item.status !== 'open' && item.status !== 'done' && !isProposed
             ?`<span class="status-badge status-${esc(item.status)}">${esc(String(item.status).replace('_',' '))}</span>` : ''}

@@ -1,17 +1,9 @@
-"""Agent-proposed backlog items (Ron, 2026-11-17).
+"""Agent attribution and acceptance for backlog items.
 
-An item an agent adds is stored LABELLED -- `status: 'proposed'` and a
-`proposed_by` the SERVER derives from who is calling -- and waits for a person.
-The rules pinned here:
-
-1. Attribution is the server's. A body field cannot claim a source, a status or a
-   `proposed_by`; a forged Origin does not turn an attributed agent into a person.
-2. A proposed item is listed but is not work: it is outside the open count, the
-   next-action line, the GitHub push, the topic sweep and the steward charter
-   lookups, and no agent can accept it. Accept / Dismiss are human-only routes.
-3. The agent that proposed an item may still edit its text or close it; no other
-   agent may touch it, and nobody moves it to a live status through PATCH.
-4. An item with no `proposed_by` is an ordinary item (no migration).
+Attended agents can add live items and promote proposals by status PATCH.
+Other agent adds wait as proposals and stay outside the work readers.
+Caller attribution comes from the server. The dashboard's Accept and Dismiss
+routes are human-only.
 
 Fixture mirrors tests/test_backlog_links.py (patch mc.blueprints.project_routes,
 never server.*). `no Origin` is an agent's bare curl; ORIGIN is the SPA.
@@ -85,9 +77,10 @@ def _propose(client, text='add a retry', **body):
 
 # ── 1. attribution is the server's ───────────────────────────────────────────
 
-def test_agent_add_is_stored_proposed_with_server_attribution(client, monkeypatch):
+@pytest.mark.parametrize('trigger', ['dispatch', 'schedule', ''])
+def test_unattended_add_is_proposed_with_server_attribution(client, monkeypatch, trigger):
     _seed(client)
-    _as_session(monkeypatch, 'sess-A', 'Tobin', trigger='dispatch')
+    _as_session(monkeypatch, 'sess-A', 'Tobin', trigger=trigger)
     item = _propose(client)
     assert item['status'] == 'proposed'
     assert item['proposed_by'] == {'kind': 'agent', 'session_id': 'sess-A',
@@ -95,10 +88,34 @@ def test_agent_add_is_stored_proposed_with_server_attribution(client, monkeypatc
     assert _items(client)[0]['id'] == item['id'], 'listed, not hidden'
 
 
-def test_attended_session_is_recorded_as_attended(client, monkeypatch):
+def test_attended_add_defaults_to_open_and_counts_as_work(client, monkeypatch):
     _seed(client)
     _as_session(monkeypatch, 'sess-M', 'Dave', trigger='manual')
-    assert _propose(client)['proposed_by']['attended'] is True
+    item = _propose(client, source='dashboard', proposed_by={'attended': False})
+    assert item['status'] == 'open' and item['source'] == 'agent'
+    assert item['proposed_by'] == {'kind': 'agent', 'session_id': 'sess-M',
+                                   'agent_name': 'Dave', 'attended': True}
+    assert _items(client)[0] == item
+    p = next(x for x in client.get('/api/projects').get_json() if x['id'] == 'tproj')
+    assert (p['backlog_open_count'], p['backlog_proposed_count']) == (1, 0)
+    assert p['backlog_next_text'] == item['text']
+
+
+@pytest.mark.parametrize('status', ['open', 'in_progress', 'blocked', 'done', 'wontdo'])
+def test_attended_add_accepts_a_valid_initial_status(client, monkeypatch, status):
+    _seed(client)
+    _as_session(monkeypatch, trigger='manual')
+    item = _propose(client, status=status)
+    assert item['status'] == status
+    assert item['done_at'] == (item['created_at'] if status in ('done', 'wontdo') else None)
+
+
+def test_attended_add_cannot_set_proposed_status(client, monkeypatch):
+    _seed(client)
+    _as_session(monkeypatch, trigger='manual')
+    r = client.post('/api/project/tproj/backlog', json={'text': 'idea', 'status': 'proposed'})
+    assert r.status_code == 400
+    assert _items(client) == []
 
 
 def test_request_fields_cannot_set_or_clear_the_label(client, monkeypatch):
@@ -114,6 +131,7 @@ def test_request_fields_cannot_set_or_clear_the_label(client, monkeypatch):
     assert item['source'] != 'dashboard'
     assert item['proposed_by']['kind'] == 'agent'
     assert item['proposed_by']['session_id'] == 'sess-A'
+    assert item['proposed_by']['attended'] is False
 
 
 def test_forged_origin_from_an_attributed_agent_is_still_an_agent(client, monkeypatch):
@@ -137,10 +155,10 @@ def test_unattributed_agent_curl_is_proposed_and_unattended(client):
     assert item['proposed_by']['attended'] is False
 
 
-def test_a_dashboard_add_is_unchanged(client):
+def test_dashboard_add_uses_server_source_and_no_agent_attribution(client):
     _seed(client)
     r = client.post('/api/project/tproj/backlog', headers=ORIGIN,
-                    json={'text': 'by hand', 'source': 'dashboard',
+                    json={'text': 'by hand', 'source': 'agent',
                           'proposed_by': {'kind': 'agent'}, 'status': 'open'})
     item = r.get_json()['item']
     assert item['status'] == 'open'
@@ -169,10 +187,12 @@ def test_only_a_proposal_means_no_next_action(client, monkeypatch):
     assert (p['backlog_open_count'], p['backlog_next_text']) == (0, '')
 
 
-def test_no_agent_can_accept(client, monkeypatch):
+@pytest.mark.parametrize('trigger', ['dispatch', 'manual'])
+def test_accept_route_is_human_only(client, monkeypatch, trigger):
     _seed(client)
     _as_session(monkeypatch)
     iid = _propose(client)['id']
+    _as_session(monkeypatch, trigger=trigger)
     r = client.post(f'/api/project/tproj/backlog/{iid}/accept')            # bare curl
     assert r.status_code == 403 and r.get_json()['error'] == 'human_only'
     assert _items(client)[0]['status'] == 'proposed'
@@ -242,16 +262,40 @@ def test_the_proposer_may_edit_text_and_close_its_own_item(client, monkeypatch):
 
 
 @pytest.mark.parametrize('status', ['open', 'in_progress', 'blocked'])
-def test_nobody_moves_a_proposed_item_live_through_patch(client, monkeypatch, status):
-    """The agent that proposed it, and a person at the dashboard, both: the one
-    door out of `proposed` into live work is Accept."""
+def test_unattended_agent_and_dashboard_patch_cannot_promote(client, monkeypatch, status):
     _seed(client)
     _as_session(monkeypatch, 'sess-A')
     iid = _propose(client)['id']
-    r = client.patch(f'/api/project/tproj/backlog/{iid}', json={'status': status})
+    r = client.patch(f'/api/project/tproj/backlog/{iid}',
+                     json={'status': status, 'attended': True,
+                           'proposed_by': {'attended': True, 'session_id': 'sess-A'}})
     assert r.status_code == 409
+    assert 'attended agent session' in r.get_json()['error']
     r = client.patch(f'/api/project/tproj/backlog/{iid}', json={'status': status},
                      headers=ORIGIN)
+    assert r.status_code == 409
+    assert _items(client)[0]['status'] == 'proposed'
+
+
+@pytest.mark.parametrize('status', ['open', 'in_progress', 'blocked'])
+def test_attended_agent_patch_promotes_another_agents_proposal(client, monkeypatch, status):
+    _seed(client)
+    _as_session(monkeypatch, 'sess-A')
+    proposal = _propose(client)
+    _as_session(monkeypatch, 'sess-M', 'Dave', trigger='manual')
+    r = client.patch(f"/api/project/tproj/backlog/{proposal['id']}", json={'status': status})
+    assert r.status_code == 200
+    item = _items(client)[0]
+    assert item['status'] == status and item['source'] == 'agent'
+    assert item['proposed_by'] == proposal['proposed_by']
+    assert item['status_history'][-1]['from'] == 'proposed'
+    assert item['status_history'][-1]['to'] == status
+
+
+def test_unattributed_patch_cannot_promote_a_proposal_with_no_session(client):
+    _seed(client)
+    proposal = _propose(client)
+    r = client.patch(f"/api/project/tproj/backlog/{proposal['id']}", json={'status': 'open'})
     assert r.status_code == 409
     assert _items(client)[0]['status'] == 'proposed'
 

@@ -855,10 +855,15 @@ fails, the notification still sends as plain text; delivery setup is unchanged.
 A first-class TODO list per project. Each item has:
 - **Text**
 - **Priority**: high / normal / low
-- **Status**: open / done / wontdo
-- **Source**: user / agent (when an agent's TodoWrite tool creates the
-  item) / GitHub
+- **Status**: open / in progress / blocked / done / won't do / proposed
+- **Source**: dashboard / agent / GitHub
 - **Notes** (free-form, attached to the item)
+
+Items added by agents in chats you started go straight into the backlog with
+the agent's name. Items added by scheduled jobs, stewards or dispatched agents
+appear as **Agent proposed**. A proposal becomes work when you click **Accept**
+or an agent in an attended chat moves it to a live status. **Dismiss** closes
+the proposal and keeps it in the backlog history.
 
 Items can sync bi-directionally with **GitHub Issues** if the project is
 linked to a repo (3-dot menu → GitHub Sync).

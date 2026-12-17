@@ -467,7 +467,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
       isInProgress ? 'agent-in-progress' : '',
     ].filter(Boolean).join(' ');
     const isProposed = !!(window.backlogProposals && window.backlogProposals.isProposed(item));
-    const proposalHTML = window.backlogProposals ? window.backlogProposals.proposalControlsHTML(p.id, item) : '';
+    const agentMetaHTML = window.backlogProposals ? window.backlogProposals.agentItemMetaHTML(p.id, item) : '';
     const agentBadgeHTML = isAgent
       ? `<span class="agent-badge${isInProgress ? ' in-progress' : ''}" title="Added by agent (${esc(item.source)})">${isInProgress ? 'doing' : 'agent'}</span>`
       : '';
@@ -489,7 +489,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
         ${activityLine}
       </div>
       <div class="backlog-meta">
-        ${proposalHTML}
+        ${agentMetaHTML}
         ${agentBadgeHTML}
         ${item.status && item.status !== 'open' && item.status !== 'done' && !isProposed
           ?`<span class="status-badge status-${esc(item.status)}">${esc(String(item.status).replace('_',' '))}</span>` : ''}
@@ -497,7 +497,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
           onclick="cyclePriority(event,'${window.jsAttr(p.id)}','${esc(item.id)}','${window.jsAttr(item.priority||'normal')}')"
           title="Click to change priority">${esc(item.priority||'normal')}</span>
         ${item.github_issue_number ? `<a class="gh-issue-link" href="https://github.com/${esc(p.github_repo||'')}/issues/${esc(item.github_issue_number)}" target="_blank" rel="noopener" title="View on GitHub">#${esc(item.github_issue_number)}</a>` : ''}
-        ${item.source && item.source !== 'dashboard' && !isAgent && !isProposed ? `<span class="backlog-source">${esc(item.source)}</span>` : ''}
+        ${item.source && item.source !== 'dashboard' && !isAgent && !agentMetaHTML ? `<span class="backlog-source">${esc(item.source)}</span>` : ''}
         ${p.project_path && !BACKLOG_CLOSED.includes(item.status) && !isProposed ? `<button class="backlog-dispatch" onclick="dispatchBacklogItem(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Send to agent">▶</button>` : ''}
         <button class="links-btn ${linksN > 0 ? 'has-links' : ''}"
           onclick="toggleLinksPanel(event,'${window.jsAttr(p.id)}','${esc(item.id)}')"

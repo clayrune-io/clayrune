@@ -1,19 +1,13 @@
-"""Agent-proposed backlog items (Ron, 2026-11-17).
+"""Agent attribution and proposal rules for backlog writes.
 
-An item an agent adds is stored LABELLED -- `status: 'proposed'` plus a
-`proposed_by` the SERVER derives from who is calling -- and waits for a person.
-Nothing here trusts the request body: the label comes from the same attribution
-the human-only gate uses (`mc.human_only_gate`: browser Origin, then the OS
-lookup that maps the loopback peer to a managed agent session), and the session
-named in `proposed_by` comes from the same lookup `/agent/dispatch` records as
-its spawner (`mc.dispatch_lineage.attributed_caller_session`). No second
-attribution lives here.
+An attended agent adds ordinary work. Other agent callers add `proposed`
+items. Both carry server-derived `proposed_by` attribution. Caller detection
+uses the same checks as `mc.human_only_gate`, and the session comes from the
+same OS lookup that `/agent/dispatch` uses for the spawner.
 
-`proposed` is deliberately NOT a status the PATCH route accepts
-(`ui_field_validation._STATUSES`); the one door out of it into live work is the
-human-only Accept route (`mc/blueprints/backlog_proposal_routes.py`). Every
-reader that means "work to do" must skip it -- `is_proposed()` is the one test.
-An item with no `proposed_by` is an ordinary item (no migration).
+Proposals become live work through the dashboard Accept route or a status
+PATCH from an attended agent. `is_proposed()` identifies work still awaiting
+acceptance. The status validator reserves `proposed` for the server.
 """
 from __future__ import annotations
 
@@ -25,7 +19,7 @@ SOURCE = 'agent'
 
 
 def is_proposed(item) -> bool:
-    """True while the item waits for a person: listed, but not work."""
+    """True while a listed item awaits acceptance into live work."""
     return isinstance(item, dict) and item.get('status') == PROPOSED
 
 
@@ -73,9 +67,9 @@ def proposer_from_request() -> dict | None:
     }
 
 
-def stamp_proposed(item: dict, proposer: dict) -> None:
-    """Label a freshly built item as an agent's proposal (the server's, not the body's)."""
-    item['status'] = PROPOSED
+def stamp_agent_item(item: dict, proposer: dict, status: str) -> None:
+    """Record server-derived attribution and reserve live status for attended adds."""
+    item['status'] = status if proposer['attended'] else PROPOSED
     item['source'] = SOURCE
     item['proposed_by'] = proposer
 
@@ -83,21 +77,22 @@ def stamp_proposed(item: dict, proposer: dict) -> None:
 def refuse_proposal_patch(item: dict, data: dict):
     """A (response, status) to return from PATCH, or None to carry on.
 
-    - nobody moves a proposal to live work through PATCH: 409, Accept is the door;
-    - an agent may edit only a proposal it made itself, and the attribution that
-      proves it is the server's: 403 for any other agent and for an unattributed
-      caller (it cannot show the proposal is its own).
-    A person at the dashboard may edit text or priority, or close it.
+    An attended agent can move a proposal to live work. Other callers need
+    dashboard Accept for that transition. The dashboard and the original
+    agent can still edit or close a proposal.
     """
     if not is_proposed(item):
         return None
-    new_status = data.get('status')
-    if new_status is not None and new_status not in ('done', 'wontdo'):
-        return jsonify({'error': 'proposed item: a person must Accept it first',
+    proposer = proposer_from_request()
+    if data.get('status') in ('open', 'in_progress', 'blocked'):
+        if proposer and proposer['attended']:
+            return None
+        return jsonify({'error': 'proposed item: use dashboard Accept or change '
+                                 'the status from an attended agent session',
                         'status': PROPOSED}), 409
-    if not _non_human_caller():
+    if proposer is None:
         return None
-    sid, _ = _caller_session()
+    sid = proposer['session_id']
     owner = ((item.get('proposed_by') or {}).get('session_id') or '')
     if not sid or sid != owner:
         return jsonify({'error': 'proposed item: only the agent that proposed it '

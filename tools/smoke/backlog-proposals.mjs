@@ -4,12 +4,10 @@
  *
  * WHY THIS EXISTS
  * ----------------
- * An item an agent adds is stored `status: 'proposed'` and waits for a person
- * (mc/backlog_proposals.py). Both backlog surfaces (the project Backlog tab in
- * render-core.js and the cross-project list in cross-backlog.js) must show an
- * "Agent proposed" chip with the agent's name and Accept / Dismiss buttons on a
- * proposal and on nothing else, sort it below accepted items, and POST to the
- * human-only accept / dismiss routes. The Python tests pin the server half; this
+ * Both backlog views must show the agent's name on live items, show the
+ * "Agent proposed" chip and Accept / Dismiss controls on pending proposals,
+ * sort proposals below live items, and POST to the human-only routes.
+ * The Python tests pin the server half. This script
  * drives the REAL page in headless Chromium against a small STATEFUL stub of the
  * routes (the stub applies accept/dismiss the way the real routes do), so a
  * regression in either renderer or in static/js/backlog-proposals.js shows here.
@@ -47,7 +45,7 @@ const items = [
   item('p-1', 1, 'PROPOSAL-ONE', 'proposed', { source: 'agent', proposed_by: BY }),
   item('p-2', 2, 'PROPOSAL-TWO', 'proposed', { source: 'agent', proposed_by: { ...BY, agent_name: 'Dave', attended: true } }),
   item('o-1', 3, 'ACCEPTED-ONE', 'open'),
-  item('o-2', 4, 'ACCEPTED-TWO', 'open'),
+  item('o-2', 4, 'ACCEPTED-TWO', 'open', { source: 'agent', proposed_by: { ...BY, agent_name: 'Dave', attended: true } }),
 ];
 const posts = [];
 function projectsPayload() {
@@ -103,10 +101,11 @@ try {
   await page.waitForSelector('#projects-col .card', { timeout: 20000 });
   ok('dashboard booted');
 
-  // Rows in DOM order for one surface, as [text-fragment, hasChip, hasAccept, hasDismiss].
+  // Rows in DOM order with attribution and action state.
   const rowsOf = (sel) => page.$$eval(sel, (els) => els.map((e) => ({
     text: (e.textContent.match(/(PROPOSAL|ACCEPTED)-(ONE|TWO)/) || [''])[0],
     chip: e.querySelector('[data-proposal-chip]')?.textContent.trim() || '',
+    attribution: e.querySelector('[data-backlog-added-by]')?.textContent.trim() || '',
     accept: !!e.querySelector('[data-proposal-accept]'),
     dismiss: !!e.querySelector('[data-proposal-dismiss]'),
     dispatch: !!e.querySelector('.backlog-dispatch'),
@@ -127,7 +126,9 @@ try {
     'project tab: the chip names the agent', `chips: ${prop.map((r) => r.chip)}`);
   const acc = rows.filter((r) => r.text.startsWith('ACCEPTED'));
   check(acc.every((r) => !r.chip && !r.accept && !r.dismiss),
-    'project tab: an accepted item has no chip and no buttons', `accepted rows: ${JSON.stringify(acc)}`);
+    'project tab: live items have no proposal controls', `live rows: ${JSON.stringify(acc)}`);
+  check(acc[0]?.attribution === '' && acc[1]?.attribution === 'Added by Dave',
+    'project tab: the live agent item names its author', `live rows: ${JSON.stringify(acc)}`);
   check(prop.every((r) => !r.dispatch), 'project tab: a proposal has no Send-to-agent button',
     'a proposal row offers Send to agent');
 
@@ -143,6 +144,8 @@ try {
     'cross view: each proposal has the chip, Accept and Dismiss', `cross proposal rows: ${JSON.stringify(cprop)}`);
   check(rows.filter((r) => r.text.startsWith('ACCEPTED')).every((r) => !r.chip && !r.accept),
     'cross view: accepted items carry no chip or buttons', 'cross view: accepted row has proposal controls');
+  check(rows.find((r) => r.text === 'ACCEPTED-TWO')?.attribution === 'Added by Dave',
+    'cross view: the live agent item names its author', `cross view: ${JSON.stringify(rows)}`);
 
   // ── Accept: POSTs to the accept route, the chip goes, the row is ordinary ──
   await page.locator('#abl-list .backlog-item', { hasText: 'PROPOSAL-ONE' }).locator('[data-proposal-accept]').click();
@@ -152,7 +155,8 @@ try {
   check(posts.includes('accept p-1'), 'Accept posts to /backlog/<id>/accept', `posts: ${posts}`);
   rows = await rowsOf('#abl-list .backlog-item');
   const one = rows.find((r) => r.text === 'PROPOSAL-ONE');
-  check(one && !one.chip && !one.accept && !one.dismiss, 'after Accept the item is an ordinary row (no chip, no buttons)',
+  check(one?.attribution === 'Added by Tobin' && !one.chip && !one.accept && !one.dismiss,
+    'after Accept the row keeps the agent name and drops proposal controls',
     `accepted row: ${JSON.stringify(one)}`);
 
   // ── Dismiss: POSTs to the dismiss route, the item leaves the open list ─────
