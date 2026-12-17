@@ -371,7 +371,8 @@ untagged; copying reply text excludes the time.
 **Blocked commands:** consecutive permission or hook denials in an agent chat
 appear as a small **1 command blocked** / **N commands blocked** chip. It starts
 closed in live chats and restored history. Click, tap, or focus it and press
-Enter/Space to show each tool name and its command, file path, or URL. This
+Enter or Space to toggle the details for each tool. A chat-list refresh keeps
+keyboard focus on the chip so you can continue using it. This
 disclosure only shows what was blocked; it does not grant permission or retry it.
 
 A dispatched child's chat shows **Dispatched by** above the thread when Clayrune has a recorded dispatcher. This includes completed chats reopened from the conversation rail. If the parent is no longer loaded, the notice identifies its session; an old chat with no recorded lineage has no banner.

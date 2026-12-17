@@ -2453,6 +2453,10 @@ function refreshModalById(modalId, composerTargetId) {
     newScrollBody.scrollTop = savedScroll;
     newScrollBody.classList.toggle('agent-active', curTab === 'agent');
   }
+  // Detaching the preserved transcript blurs its native denial disclosure.
+  if (_editing?.matches('.denied-chip > summary') && content.contains(_editing)) {
+    _editing.focus({ preventScroll: true });
+  }
   const nameInput = content.querySelector('.name-edit');
   if (nameInput) autoSizeNameInput(nameInput);
   // Render any mermaid placeholders that came from the outputLines builder

@@ -303,9 +303,10 @@ async function _loadAgentLogInner(projectId) {
     // here was how the rail's dominant row source (agent-log entries supply
     // ~139 of 141 rail rows) went empty and stayed empty (f_6506aeb9).
     console.warn(`[Clayrune] agent/log refetch failed for ${projectId}:`, e);
+    const changed = _railAgentLogStatus[projectId] !== 'error';
     _railAgentLogStatus[projectId] = 'error';
-    finishChatSource(projectId, 'log');
-    paintChatList(projectId);
+    // Repainting an unchanged failure can start the other missing source again.
+    if (finishChatSource(projectId, 'log') || changed) paintChatList(projectId);
   }
 }
 
@@ -339,9 +340,9 @@ async function _loadConversationsInner(projectId) {
     // Same reasoning as _loadAgentLogInner above: leave the previous list
     // standing on failure instead of silently going blank (f_6506aeb9).
     console.warn(`[Clayrune] conversations refetch failed for ${projectId}:`, e);
+    const changed = _railConversationsStatus[projectId] !== 'error';
     _railConversationsStatus[projectId] = 'error';
-    finishChatSource(projectId, 'conv');
-    paintChatList(projectId);
+    if (finishChatSource(projectId, 'conv') || changed) paintChatList(projectId);
   }
 }
 
