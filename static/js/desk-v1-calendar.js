@@ -10,7 +10,7 @@
   const _queuePiece = (pieceId, fn) => window.deskV1QueuePiece(pieceId, fn);
 
   const _APPROVED_STATES = ['approved', 'scheduled'];
-  const _SENT_STATES = ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed'];
+  const _SENT_STATES = ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'not_posted', 'failed'];
   // Returns false only when the change was REFUSED (the caller says so). Accepted
   // writes return their promise so the composer can report persistence failures.
   function _reschedule(found, newWhen, repaintCalendar) {

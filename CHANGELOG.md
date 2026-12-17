@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Resolve an unknown Desk send (MC-1255)
+
+- **Did not post** releases the spend hold for an unknown send after you check the destination account and confirm with your dashboard passcode. The Desk saves your reason and the confirmation time.
+
 ## [2026-12-17] - Fewer dashboard startup downloads (MC-1262)
 
 - The Desk downloads its workspace code on first use. The dashboard keeps each unchanged script, stylesheet and image in the browser cache across updates.

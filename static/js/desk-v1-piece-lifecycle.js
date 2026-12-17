@@ -2,7 +2,7 @@
 (function () {
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const url = (fam, action) => '/api/desk/pieces/' + encodeURIComponent(fam.id) + '/' + action;
-  const sent = new Set(['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed']);
+  const sent = new Set(['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'not_posted', 'failed']);
   const demoSnapshots = new WeakMap();
   function reopenSkipped(versions) {
     for (const version of versions || []) {

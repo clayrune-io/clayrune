@@ -2682,6 +2682,13 @@ their existing human actions. Saving a change to approved or scheduled text
 returns it to **To review**. Sent posts cannot be edited, and archived pieces
 must be restored first.
 
+If a send shows **Unknown outcome**, check the destination account first. If
+the post is live, use **It is live: mark as posted** in Review. If it is missing,
+open **Did not post** in Review or under **Versions** on the piece. Enter what
+you checked, select **Confirm and release**, and re-enter your dashboard passcode.
+The Desk releases any campaign spend held for that send and closes the version.
+**Resolution details** shows who confirmed it, when, and the reason they entered.
+
 In the campaign **When** calendar, hover a chip or Unscheduled card to see
 its name, first 140 characters, media thumbnail, channels, time and state.
 On a phone, tap its **ⓘ** button for the same preview.

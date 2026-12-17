@@ -6,7 +6,7 @@
 
   // A version a platform already has, or one nobody will post any more: its time
   // is history, not a lapse. Same list the calendar and the review screen use.
-  const SENT = ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'failed'];
+  const SENT = ['sending', 'submitted', 'verified_published', 'you_reported', 'unknown_outcome', 'not_posted', 'failed'];
   const DONE = SENT.concat(['archived', 'skipped']);
 
   // Demo mode: the fixtures' dates are not tied to the clock (the review screen

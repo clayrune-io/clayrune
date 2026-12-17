@@ -37,7 +37,9 @@ export function paintOpenReview(root, draft) {
   // A submit marks the versions as it goes: do not swap buttons halfway through.
   if (draft.busy) return;
   const version = waiting(draft);
+  const unknown = draft.fam?.versions.find((item) => item.state === 'unknown_outcome' && !item.receipt);
   submit.hidden = !!version;
-  button.hidden = !version;
-  button.onclick = () => openReview(draft, version);
+  button.hidden = !(unknown || version);
+  button.textContent = unknown ? 'Check send outcome' : 'Open in review';
+  button.onclick = () => openReview(draft, unknown || version);
 }

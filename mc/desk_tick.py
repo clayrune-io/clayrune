@@ -339,6 +339,10 @@ def report_posted(piece_id: str, version_id: str, *, url: str | None = None) -> 
         if _website.is_website(acc):
             raise _pieces.PieceError('A website post is confirmed by checking its live page.', 409)
         state = ver.get('state')
+        if state == 'unknown_outcome':
+            from mc import desk_not_posted
+            if desk_not_posted.recorded(piece_id, version_id):
+                raise _pieces.PieceError('This version was already marked as not posted.', 409)
         if state == 'submitted' and (ver.get('receipt') or {}).get('post_id'):
             # This accepted send already has a ledger row. Confirm its receipt
             # without booking a second post or consuming the budget again.
