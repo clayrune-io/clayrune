@@ -117,6 +117,7 @@ def _save_settings(settings):
 # ── Global config endpoints ────────────────────────────────────────────────
 
 _CONFIG_EDITABLE_KEYS = {
+    'project_open_timing_enabled',
     browser_operate.CONFIG_KEY,
     quick_replies.CONFIG_KEY,
     'hivemind_role_fallbacks', 'hivemind_complexity_tiers',

@@ -355,6 +355,7 @@ def _load_config():
         'aider_restricted_adapter_enabled': False,
         # MC-1148 dark telemetry API; no ingest service until explicitly enabled.
         'test_run_progress_enabled': False,
+        'project_open_timing_enabled': True,
         # MC-1171: one chat status line when a test run's exit status is
         # hidden from Clayrune (piped, followed by another command, || true,
         # an unreadable script). Report only; read live, every engine.
@@ -1097,6 +1098,8 @@ _bp_projects.wire(
     runtime_lifecycle_service=_runtime_lifecycle_service,
 )
 app.register_blueprint(_bp_projects.bp)
+from mc.blueprints import project_open_timing_routes as _bp_project_open_timing  # noqa: E402
+app.register_blueprint(_bp_project_open_timing.create_blueprint(DATA_DIR.parent))
 # Import existing Claude Code projects (dry-run scan of ~/.claude/projects). Own module.
 from mc.blueprints import claude_import_routes as _bp_claude_import  # noqa: E402
 app.register_blueprint(_bp_claude_import.bp)

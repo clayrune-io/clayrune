@@ -627,6 +627,42 @@ model/effort/background writes after cutover return 409 instead of being ignored
 Agent identity, turn/tool policy and reply defaults are edited on the Floor;
 global and project engine defaults are edited in Providers.
 
+## Project-open timing (MC-1264)
+
+| Verb | Path | Purpose |
+|---|---|---|
+| GET | `/api/project-open-timing` | Returns `{enabled, records}`, newest first. Optional exact `device_id` and `device_label` filters and `limit` (default 50, maximum 1,600). |
+| POST | `/api/project-open-timing` | Dashboard writes one JSON timing record per fresh project window. Returns `201 {id}`, `204` with collection off, or an error for invalid or oversized input. |
+
+```bash
+curl -s http://localhost:5199/api/project-open-timing
+curl -sG http://localhost:5199/api/project-open-timing --data-urlencode "device_label=My Phone"
+```
+
+Records contain `device_id` (an anonymous browser ID), `project_id`,
+`opened_at_ms` (Unix epoch), `viewport_width` in CSS pixels, and nullable
+`apk_version`. The server adds `id` and the existing remote-access
+`device_label` when available. The browser reports `body_ms`,
+`chat_list_ms`, and `first_chat_row_ms` as offsets from open to the first
+animation frame where each element had a layout box. A missing milestone is
+null. A desktop rail can appear before its chat rows, and some views open
+directly to a chat or composer.
+
+`resources` contains same-origin API requests completed within `window_ms`
+(30,000 ms or until pagehide). Each row is
+`[route, start_ms, ttfb_ms, end_ms, transfer_bytes, protocol]`. Start and end
+are offsets from open. TTFB is measured from the resource start and is null
+when the browser does not report response start. A cached response can report
+zero transfer bytes. Paths are reduced to route families with dynamic
+segments removed. Query strings, headers and request or response bodies are
+excluded. `resources_omitted` counts entries beyond the 256-entry limit.
+
+The store is `data/diag/project_open_timing.sqlite3`, with 50 records per
+browser ID for the 32 most recently seen IDs. Refocusing an existing window
+does not start a sample. The standalone Incognito window is excluded.
+Set `project_open_timing_enabled: false` in config to stop collection. The
+default is on. The GET route remains available for existing samples.
+
 ## System (health, restart, update)
 
 | Verb | Path | Purpose |
