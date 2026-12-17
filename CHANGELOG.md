@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Fewer dashboard startup downloads (MC-1262)
+
+- The Desk downloads its workspace code on first use. The dashboard keeps each unchanged script, stylesheet and image in the browser cache across updates.
+
 ## [2026-12-17] - Image viewer downloads on Android (MC-1259)
 
 - Save downloads original chat images on the Android app. The viewer explains how to save when an image is rotated or embedded.

@@ -2,15 +2,10 @@
 /**
  * Desk v1 (MC-1205, half 2 / FE21) — the Desk is off the dashboard boot path.
  *
- *   1. BOOT        dashboard boot requests NO desk-v1 script or stylesheet before
- *                  it reports itself booted (the `mc-boot-complete` event).
- *   2. BACKGROUND  after boot, once idle, the whole Desk family loads on its own:
- *                  every script and sheet, each requested exactly once.
- *   3. VERSIONED   every Desk file the entry requests carries the `?v=` token the
- *                  server stamped on the loader's tag (a dynamic import does not
- *                  get one from the server; the entry copies it).
- *   4. OPEN WARM   opening the Desk after that is the real Desk in the same JS
- *                  turn and requests no Desk file again (never a second load).
+ *   1. BOOT       dashboard boot and idle time request no Desk modules or sheets.
+ *   2. FIRST USE  opening the Desk loads its scripts and sheets exactly once.
+ *   3. VERSIONED  direct and nested imports converge on each file's content URL.
+ *   4. OPEN WARM  reopening the Desk requests no Desk file again.
  *   5. OPEN COLD   a click BEFORE the load is done (entry held back) shows the
  *                  home loading frame in the same JS turn, never a blank window;
  *                  a second click does not stack a second window; when the load
@@ -25,6 +20,7 @@
  * RUN   cd tools/smoke && node desk-v1-lazy-load.mjs
  */
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
@@ -34,11 +30,14 @@ import { loadStaticJsCss } from './_static.mjs';
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const RAW_INDEX = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
-const TOKEN = 'smoketoken1';
-// What server.py index() does to every /static/*.js|css reference.
-const INDEX_HTML = RAW_INDEX.replace(/(src|href)="(\/static\/[^"?]+\.(?:js|css))"/g, `$1="$2?v=${TOKEN}"`);
 const ORIGIN = 'http://mc.smoke.test';
 const STATIC = loadStaticJsCss(REPO_ROOT, { lazyDesk: true });
+const imports = Object.fromEntries(Object.entries(STATIC).map(([path, [, body]]) =>
+  [path, path + '?v=h' + createHash('sha256').update(body).digest('hex').slice(0, 20)]));
+const INDEX_HTML = RAW_INDEX.replace(/(src|href)="(\/static\/[^"?]+\.(?:js|css))"/g,
+  (tag, attr, path) => imports[path] ? attr + '="' + imports[path] + '"' : tag)
+  .replace('<!-- DASHBOARD_ASSETS -->',
+    '<script type="importmap" id="dashboard-assets">' + JSON.stringify({ imports }) + '</script>');
 const ENTRY_PATH = '/static/js/desk-v1-entry.js';
 
 const PID = 'smoke_lazy_load';
@@ -75,9 +74,6 @@ async function newPage(browser, { entry } = {}) {
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
   const reqs = [];          // every Desk file request, in order
-  let bootMark = null;      // how many Desk requests had happened when boot reported complete
-  await page.exposeFunction('__bootMark', () => { if (bootMark === null) bootMark = reqs.length; });
-  await page.addInitScript(() => window.addEventListener('mc-boot-complete', () => window.__bootMark()));
   await page.route('**/*', async (route) => {
     const req = route.request();
     const u = new URL(req.url());
@@ -97,7 +93,7 @@ async function newPage(browser, { entry } = {}) {
   });
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#projects-col .card', { timeout: 15000 });
-  return { ctx, page, pageErrors, reqs, bootMark: () => bootMark };
+  return { ctx, page, pageErrors, reqs };
 }
 
 const settle = (page, pred, arg, timeout = 15000) => page.waitForFunction(pred, arg, { timeout });
@@ -113,34 +109,31 @@ const clickDesk = (page) => page.evaluate(() => {
 
 const browser = await chromium.launch();
 try {
-  // ── 1-4: boot, background load, token, warm open ───────────────────────────
+  // Boot, first use, content URLs and a warm open.
   {
-    const { ctx, page, pageErrors, reqs, bootMark } = await newPage(browser);
-    await settle(page, () => window.__bootMarkSeen !== undefined || (window.__mcBootTimeline || []).some((m) => m.stage === 'boot continuation done'), null, 20000)
+    const { ctx, page, pageErrors, reqs } = await newPage(browser);
+    await settle(page, () => (window.__mcBootTimeline || []).some((m) => m.stage === 'boot continuation done'), null, 20000)
       .catch(() => fail('the dashboard never reported "boot continuation done"'));
-    await settle(page, () => window.DeskLoad && window.DeskLoad.isLoaded(), null, 30000).catch(() => fail('the Desk never loaded in the background'));
-    const atBoot = bootMark();
-    atBoot === 0 ? ok('zero desk-v1 script/stylesheet requests before the dashboard reported booted')
-      : fail(`${atBoot} desk-v1 requests were made before boot completed (first: ${reqs[0]})`);
-
+    // Longer than the previous loader's 4 s idle timeout.
+    await page.waitForTimeout(4500);
+    reqs.length === 0 ? ok('zero Desk script/stylesheet requests through boot and idle')
+      : fail(reqs.length + ' Desk requests before first use (first: ' + reqs[0] + ')');
+    await clickDesk(page);
+    await settle(page, () => window.DeskLoad?.isLoaded(), null, 30000);
+    await settle(page, () => /Lazy load draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
     const js = reqs.filter((r) => /\/js\//.test(r));
     const css = reqs.filter((r) => /\/css\//.test(r));
-    (js.length >= 134 && css.length >= 84) ? ok(`the Desk loaded itself in the background (${js.length} scripts, ${css.length} stylesheets)`)
-      : fail(`background load incomplete: ${js.length} scripts, ${css.length} stylesheets`);
-    const dups = reqs.filter((r, i) => reqs.indexOf(r) !== i);
+    (js.length >= 134 && css.length >= 84) ? ok(`first use loaded the Desk (${js.length} scripts, ${css.length} stylesheets)`)
+      : fail(`first load incomplete: ${js.length} scripts, ${css.length} stylesheets`);
+    const paths = reqs.map((r) => r.split('?')[0]);
+    const dups = paths.filter((r, i) => paths.indexOf(r) !== i);
     dups.length === 0 ? ok('every Desk file was requested exactly once') : fail('requested more than once: ' + dups.slice(0, 4).join(', '));
 
-    // Without a token: only the modules a Desk file imports by a relative path (those
-    // are bare by nature) and the entry's own BARE set. Everything the entry lists
-    // itself must carry the token the loader copied from its own stamped tag.
-    const entrySrc = readFileSync(resolve(REPO_ROOT, 'static', 'js', 'desk-v1-entry.js'), 'utf8');
-    const listed = new Set([...entrySrc.match(/const MODULES = \[([\s\S]*?)\];/)[1].matchAll(/'([^']+)'/g)].map((m) => '/static/js/' + m[1] + '.js'));
-    const bareSet = new Set([...entrySrc.match(/const BARE = new Set\(\[([\s\S]*?)\]\)/)[1].matchAll(/'([^']+)'/g)].map((m) => '/static/js/' + m[1] + '.js'));
-    const unversioned = reqs.filter((r) => !r.includes('v=' + TOKEN)).map((r) => r.split('?')[0]);
-    const stray = unversioned.filter((u) => /\/css\//.test(u) || (listed.has(u) && !bareSet.has(u)));
-    stray.length === 0 ? ok(`every script and sheet the entry lists carries ?v=${TOKEN} (copied from the loader's tag); ${unversioned.length} bare by design (relative imports)`)
-      : fail('Desk files requested without the version token: ' + stray.slice(0, 5).join(', '));
+    const stray = reqs.filter((url) => imports[url.split('?')[0]] !== url);
+    stray.length === 0 ? ok('every Desk script and sheet uses its content URL')
+      : fail('Desk files fetched outside the import map: ' + stray.slice(0, 5).join(', '));
 
+    await page.evaluate(() => closeModalById('__desk'));
     const before = reqs.length;
     const warm = await clickDesk(page);
     (warm.realShell && warm.windows === 1) ? ok('a warm open is the real Desk in the same JS turn') : fail('warm open: ' + JSON.stringify(warm));
@@ -165,7 +158,8 @@ try {
     await settle(page, () => !!document.querySelector('.desk-v1-shell') && /Lazy load draft/.test(document.querySelector('.desk-v1-calendar-home')?.innerText || ''));
     const after = await page.evaluate(() => ({ windows: document.querySelectorAll('.modal-window[data-modal-id="__desk"]').length, preload: !!document.getElementById('desk-v1-preload') }));
     (after.windows === 1 && !after.preload) ? ok('when the load finishes the real Desk replaces the loading window') : fail('after the swap: ' + JSON.stringify(after));
-    const dups = reqs.filter((r, i) => reqs.indexOf(r) !== i);
+    const paths = reqs.map((r) => r.split('?')[0]);
+    const dups = paths.filter((r, i) => paths.indexOf(r) !== i);
     dups.length === 0 ? ok('a click before the load did not start a second load') : fail('requested twice: ' + dups.slice(0, 4).join(', '));
     pageErrors.length ? fail('page errors: ' + pageErrors.join(' | ')) : ok('zero page errors');
     await ctx.close();

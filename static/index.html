@@ -4,18 +4,20 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Clayrune</title>
-<!-- Favicon = the Claydo mascot (matches the Mac .app dock icon + the Windows
-     "--app" launcher's taskbar icon, which both derive from this). Bump the ?v=
-     query whenever icon-192.png changes — Chrome caches favicons aggressively. -->
-<link rel="icon" type="image/png" href="/static/icon-192.png?v=4">
+<!-- DASHBOARD_ASSETS -->
+<link rel="icon" type="image/png" href="/static/icon-192.png">
 <meta name="theme-color" content="#e8824a">
-<link rel="manifest" href="/static/manifest.json?v=4">
-<link rel="apple-touch-icon" href="/static/icon-192.png?v=4">
+<link rel="manifest" href="/manifest.json">
+<link rel="apple-touch-icon" href="/static/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Clayrune">
 <script src="/static/js/js-attr.js"></script>
 <script>
+// The server provides the same URLs to module imports and to links built in JS.
+const _mcAssetUrls = JSON.parse(document.getElementById('dashboard-assets')?.textContent || '{"imports":{}}').imports;
+window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[path] : path;
+
 // Pop-out chat window: `/?popout=1&p=<project>&s=<session>` is the chat-only view
 // the chat header's "Pop Out" button opens in its own window (see popOutChat in
 // js/modal-manager.js). Decided HERE, before anything else runs, because the
@@ -3063,8 +3065,9 @@ function applyDashboardBackground() {
   if (bgMode === 'color') {
     b.style.backgroundColor = bgColor;
   } else if (bgMode === 'image') {
-    const img = localStorage.getItem('mc_bg_image');
-    if (!img) return; // nothing stored yet → fall back to theme var(--bg)
+    const storedImage = localStorage.getItem('mc_bg_image');
+    if (!storedImage) return; // nothing stored yet → fall back to theme var(--bg)
+    const img = window.mcStaticUrl(storedImage);
     const a = Math.max(0, Math.min(80, bgDim)) / 100;
     // Two layers: a theme-colored scrim (always covers the viewport for legible
     // text) over the image (sized/positioned by the user's zoom + focal point).
@@ -3884,7 +3887,7 @@ fetchProjects().then(async () => {
   // mc.agent_runtime.maybe_set_sole_provider_default), so it never goes
   // through the human-gated PUT /api/config route this client-side call used to.
   _mcBootMark('boot continuation done');
-  window.dispatchEvent(new Event('mc-boot-complete')); // desk-load.js starts the Desk's background load on this
+  window.dispatchEvent(new Event('mc-boot-complete'));
 });
 startRefresh();
 
@@ -4249,11 +4252,8 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/cross-social.js"></script>
 <script type="module" src="/static/js/desk-v1-loading.js"></script>
 <script type="module" src="/static/js/desk-open.js"></script>
-<!-- The Desk (desk-v1-*) is NOT loaded from here (MC-1205, FE21). desk-load.js imports
-     desk-v1-entry.js once the dashboard has booted and the browser is idle; a new Desk
-     script or stylesheet is added to that entry, never to this file. desk-v1-loading is
-     the one Desk file kept here: it paints the home page's loading frame before the
-     rest has arrived. -->
+<!-- desk-load.js imports desk-v1-entry.js on first use. Register Desk scripts and
+     styles there. The loading frame above paints as soon as the Desk opens. -->
 <script type="module" src="/static/js/desk-load.js"></script>
 <script type="module" src="/static/js/vault-unlock.js"></script>
 <script type="module" src="/static/js/vault-unlock-popup.js"></script>
@@ -4328,7 +4328,7 @@ window.addEventListener('beforeunload', () => {
 // ── Deploy version watcher ───────────────────────────────────────────────────
 // A server restart doesn't reload an already-open WebView / tab, so it keeps
 // running stale JS after a deploy (the recurring "UI still looks the same"). This
-// polls /api/version (the static-asset token that also drives the ?v= bust); when
+// polls /api/version (the deploy token); when
 // it changes, a non-intrusive pill offers a one-tap reload. Classic inline script
 // (not a module) so it self-runs and needs no window wiring.
 (function mcVersionWatcher() {

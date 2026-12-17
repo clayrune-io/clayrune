@@ -1,9 +1,5 @@
 // Desk loader (MC-1205). The only Desk code that is part of dashboard boot: a
-// small module that loads the rest of the Desk, once, in the background, and
-// lets openDesk() wait for that same load.
-//
-//   - Once the dashboard has finished booting and the browser is idle, import
-//     desk-v1-entry.js, which pulls in the Desk's scripts and stylesheets.
+// small module that loads the rest of the Desk on first use.
 //   - openDesk() (desk-open.js) calls open(). If the Desk is already loaded this
 //     is a plain deskV1Open(). If not, it paints a Desk window with the home
 //     page's loading frame IN THE SAME FRAME as the click, then swaps in the real
@@ -12,24 +8,12 @@
 //   - Code outside the Desk that needs Desk code (the vault popup, the secrets
 //     panel, browser accounts) awaits DeskLoad.ready() instead of loading a Desk
 //     file itself.
-//
-// The version token: see desk-v1-entry.js. This module's own `?v=` (stamped by
-// the server on this tag) is what it hands on to the entry.
 (function () {
   const ENTRY = '/static/js/desk-v1-entry.js';
   const MODAL_ID = '__desk';
-  // After the dashboard says it has booted, wait for an idle moment, but never
-  // longer than this: the Desk is background work, not something to starve.
-  const IDLE_TIMEOUT_MS = 4000;
-  // If the boot never reports completion (it threw part-way), start anyway.
-  const BOOT_GIVE_UP_MS = 30000;
 
   let _promise = null;
   let _loaded = false;
-
-  function _token() {
-    try { return new URL(import.meta.url).searchParams.get('v') || ''; } catch (_) { return ''; }
-  }
 
   // The one load. A failure clears the promise so Try again can start over. The
   // retry asks for the entry under a new URL (`&try=N`) because a browser keeps a
@@ -38,11 +22,9 @@
   let _attempt = 0;
   function ready() {
     if (_promise) return _promise;
-    const token = _token();
-    const q = [];
-    if (token) q.push('v=' + encodeURIComponent(token));
-    if (_attempt) q.push('try=' + _attempt);
-    _promise = import(ENTRY + (q.length ? '?' + q.join('&') : ''))
+    const url = window.mcStaticUrl?.(ENTRY) || ENTRY;
+    const requestUrl = _attempt ? url + (url.includes('?') ? '&' : '?') + 'try=' + _attempt : url;
+    _promise = import(requestUrl)
       .then((m) => m.loadDesk())
       .then(() => { _loaded = true; })
       .catch((e) => { _promise = null; _attempt++; throw e; });
@@ -130,23 +112,5 @@
     return _opening;
   }
 
-  // Background load: after the dashboard has booted, at an idle moment.
-  let _scheduled = false;
-  function _startInBackground() {
-    if (_scheduled) return;
-    _scheduled = true;
-    const go = () => { ready().catch((e) => console.warn('[desk] background load failed; it will retry when the Desk is opened', e)); };
-    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(go, { timeout: IDLE_TIMEOUT_MS });
-    else setTimeout(go, 1500);
-  }
-  function _scheduleBackground() {
-    const done = Array.isArray(window.__mcBootTimeline) && window.__mcBootTimeline.some((m) => m.stage === 'boot continuation done');
-    if (done) { _startInBackground(); return; }
-    window.addEventListener('mc-boot-complete', _startInBackground, { once: true });
-    setTimeout(_startInBackground, BOOT_GIVE_UP_MS);
-  }
-
   window.DeskLoad = { ready, open, isLoaded: () => _loaded };
-  if (document.readyState === 'complete') _scheduleBackground();
-  else window.addEventListener('load', _scheduleBackground, { once: true });
 })();

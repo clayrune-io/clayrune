@@ -240,7 +240,8 @@ const BUILTIN_BGS = [
 ];
 
 function _builtinBgUrl(id, thumb) {
-  return '/static/backgrounds/' + id + (thumb ? '-thumb' : '') + '.webp';
+  const path = '/static/backgrounds/' + id + (thumb ? '-thumb' : '') + '.webp';
+  return thumb ? (window.mcStaticUrl?.(path) || path) : path;
 }
 
 function _bgIsBuiltin() {
