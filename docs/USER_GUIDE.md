@@ -2431,6 +2431,8 @@ message and offers **Retry**. If the Desk refuses it, the bar shows the reason.
 The bar follows the Desk's text zoom and stays above the phone keyboard.
 When you dismiss the keyboard, the Desk chat returns to its previous size,
 including full height when expanded.
+With the Android app's keyboard animation support, project and Desk chats
+resize as the keyboard slides open and closed.
 
 On a campaign's **Brief**, open **Desk agent** and choose who will plan, draft
 and answer for the project. This choice applies to every campaign on that
