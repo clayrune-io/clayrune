@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Faster project chat lists on phones (MC-1263)
+
+- Project chat tabs appear immediately. Returning to a project in the same browser tab shows its recent chat list while Clayrune checks for changes. The list keeps its scroll position as fresh rows arrive.
+- Backlog and Social load when opened. On phones, Test runs loads when the project menu opens.
+
 ## [2026-12-17] - Resolve an unknown Desk send (MC-1255)
 
 - **Did not post** releases the spend hold for an unknown send after you check the destination account and confirm with your dashboard passcode. The Desk saves your reason and the confirmation time.

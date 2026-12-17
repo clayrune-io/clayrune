@@ -479,14 +479,14 @@ the asset cache. No Windows registry change or provider re-login is needed.
     automated triggers (schedules, hivemind workers) disappear once they
     complete — they remain in the **Runs panel** of their trigger and in
     the **Agent Log** tab.
-  - **Mobile** (≤ 960 px) — when a project has >1 active conversation, the
-    Agent panel shows a vertical **conversation list** (WhatsApp-Communities
-    style): avatar with a status ring, conversation name, time, status
-    sub-line, and Hivemind / Incognito badges. Tap a row to drill into that
-    chat; the **← All conversations** back bar (or Android hardware back)
-    returns to the list. A single conversation opens its chat directly;
-    none → dispatch screen. The **+ New** entry in the list (or in the
-    header of an open conversation) starts a fresh conversation.
+  - **Mobile** (≤ 960 px) — the Agent panel shows a vertical **conversation
+    list** with each chat's avatar, name and status. Tap a row to open the
+    conversation. Use your phone's back gesture to return to the list.
+    **+ New conversation** opens the composer, which also opens when the
+    project has no conversations.
+- **Reopening a project on a phone**: your recent chats can appear immediately
+  when you return in the same browser tab. Cached rows become selectable as
+  Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.
 - **⏰ in a chat list**: no person started that chat. A schedule, the steward,
   the night review or a workflow did; hover the clock to read which. Chats you
   typed, and chats one agent started for another, have no clock. A scheduled

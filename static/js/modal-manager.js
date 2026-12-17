@@ -2,6 +2,8 @@
 import { bindCheckinSettings, checkinChanges, checkinSettingsMarkup } from './lead-checkin-settings.js';
 import { characterPickerOptions } from './character-picker-options.js';
 import { PROJECT_EMOJI_GROUPS } from './emoji-sets.js';
+import { beginChatList } from './project-chat-cache.js';
+import { loadProjectTabData } from './project-tab-data.js';
 
 
 // ── Persistent modal prefs (per-project size+zoom) and open-list snapshot ───
@@ -236,10 +238,12 @@ function openProjectModal(projectId, restoreState) {
   // true fresh open; refreshModal() during the session does NOT reset it, so
   // a drilled-in chat stays put while you read it. On DESKTOP the classic tab
   // strip persists the active tab across opens (pre-drill-down behavior).
+  const mobileChats = !!p.project_path && isMobileChatList() && (modalActiveTab[projectId] || 'agent') === 'agent';
   if (isMobileChatList()) {
     delete activeAgentTab[projectId];
     delete agentConvNew[projectId];
   }
+  if (mobileChats) beginChatList(projectId);
   // Same "fresh open resets the view" rule for the Channel rail's accordion:
   // land with nothing expanded (Ron, mobile, 2026-09-10). Past this point we
   // are on the FRESH-open path only — an already-open modal returned above —
@@ -260,7 +264,7 @@ function openProjectModal(projectId, restoreState) {
   const z = nextModalZ++;
   win.style.zIndex = z;
   openModals.set(projectId, { projectId, element: win, minimized: false, zIndex: z });
-  window.ProjectTestRuns?.attach(projectId);
+  if (!isMobileChatList()) window.ProjectTestRuns?.attach(projectId);
   mcPushModalHistory();
 
   // Apply persistent per-project prefs (size + zoom) before positioning
@@ -313,9 +317,14 @@ function openProjectModal(projectId, restoreState) {
   _saveOpenModalsSnapshot();
   // §1c: immediately switch the mobile bottom bar to this project's context.
   if (typeof _syncBottomBarContext === 'function') _syncBottomBarContext();
-  // /api/projects carries tile counts. Load this project's backlog rows now.
-  Promise.all([fetchAgentStatus(projectId), fetchTerminalStatus(projectId), refreshProjectBacklog(projectId), refreshProjectSocialQueue(projectId)])
-    .then(() => refreshModalById(projectId));
+  const readStatus = () => {
+    if (openModals.get(projectId)?.element !== win) return;
+    Promise.all([fetchAgentStatus(projectId), fetchTerminalStatus(projectId)])
+      .then(() => refreshModalById(projectId));
+  };
+  if (mobileChats) Promise.race([loadAgentLog(projectId), loadConversations(projectId)]).then(readStatus);
+  else readStatus();
+  loadProjectTabData(projectId, modalActiveTab[projectId]);
 
   // Re-size agent chat when modal is resized + persist size pref. Skip the
   // size-persist while snapped — snap-driven resizes shouldn't clobber the
@@ -483,6 +492,7 @@ function toggleModalMenu(e, projectId) {
   document.querySelectorAll('.modal-menu-sub.open').forEach(d => d.classList.remove('open'));
   if (!isOpen) {
     dd.classList.add('open');
+    window.ProjectTestRuns?.attach(projectId);
     _fitModalMenu(dd);
     const close = (ev) => {
       if (!dd.contains(ev.target) && !ev.target.closest('.modal-menu-btn')) {

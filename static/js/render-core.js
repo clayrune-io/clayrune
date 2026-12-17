@@ -582,8 +582,7 @@ function modalContentHTML(p) {
     ? `<span class="backlog-badge">${bl.open} open</span>` : '';
 
   // Same lazy-load shape as the backlog above: /api/projects only ships a
-  // pending count, the full queue arrives from GET .../social/queue on modal
-  // open (modal-manager.js).
+  // pending count. GET .../social/queue supplies the rows when Social opens.
   const socialQueueLoaded = !!(p._socialQueueFull && Array.isArray(p.social_queue));
   const socialQueue = socialQueueLoaded ? p.social_queue : [];
   const socialPendingCount = socialQueueLoaded

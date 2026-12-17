@@ -1,5 +1,7 @@
 // ── Agent Log Panel ──────────────────────────────────────────────────────────
 
+import { finishChatSource } from './project-chat-cache.js';
+
 let continueInputOpen = {};  // entryId → true (tracks which continue input is expanded)
 
 // The log is capped at 500 entries server-side and used to render all of them:
@@ -247,8 +249,8 @@ window._railSourcesFailed = _railSourcesFailed;
 // completion, the failure text if nothing ever loaded, else the caller's own
 // (already-correct) empty-state HTML. Never called for a non-empty list, so
 // it can't blank a real list on a later refetch (see rail-no-empty-flash.mjs).
-function railEmptyStateHTML(projectId, emptyHTML) {
-  if (!_railSourcesLoaded(projectId)) return '<div class="agent-rail-empty">Loading conversations&#8230;</div>';
+function railEmptyStateHTML(projectId, emptyHTML, loading = false) {
+  if (loading || !_railSourcesLoaded(projectId)) return '<div class="agent-rail-empty">Loading conversations&#8230;</div>';
   if (_railSourcesFailed(projectId)) return '<div class="agent-rail-empty">Couldn&#39;t load conversations.</div>';
   return emptyHTML;
 }
@@ -261,6 +263,10 @@ async function loadAgentLog(projectId) {
   try { return await run; } finally { delete _agentLogInFlight[projectId]; }
 }
 
+function paintChatList(projectId) {
+  if ((modalActiveTab[projectId] || 'agent') === 'agent') refreshModalById(projectId);
+}
+
 async function _loadAgentLogInner(projectId) {
   try {
     const res = await fetch(API_BASE + `/api/project/${projectId}/agent/log?view=list`);
@@ -269,8 +275,10 @@ async function _loadAgentLogInner(projectId) {
     // actually succeeded, so a malformed/partial response can't stomp a good
     // cache with garbage.
     const fresh = await res.json();
+    if (!Array.isArray(fresh)) throw new Error('Expected agent history rows');
     agentLogCache[projectId] = fresh;
     _railAgentLogStatus[projectId] = 'ok';
+    finishChatSource(projectId, 'log', fresh);
     // Populate planFile in status cache from agent log entries
     for (const entry of agentLogCache[projectId]) {
       if (entry.plan_file && entry.session_id) {
@@ -287,7 +295,7 @@ async function _loadAgentLogInner(projectId) {
     if (!(projectId in pendingResumeId) && window.innerWidth > 960) {
       pendingResumeId[projectId] = getDefaultResumeId(projectId);
     }
-    refreshModal();
+    paintChatList(projectId);
   } catch(e) {
     // Deliberately does NOT touch agentLogCache[projectId] — a failed refetch
     // must leave whatever list was already rendered standing, not blank it.
@@ -296,6 +304,8 @@ async function _loadAgentLogInner(projectId) {
     // ~139 of 141 rail rows) went empty and stayed empty (f_6506aeb9).
     console.warn(`[Clayrune] agent/log refetch failed for ${projectId}:`, e);
     _railAgentLogStatus[projectId] = 'error';
+    finishChatSource(projectId, 'log');
+    paintChatList(projectId);
   }
 }
 
@@ -316,9 +326,11 @@ async function _loadConversationsInner(projectId) {
     const res = await fetch(API_BASE + `/api/project/${projectId}/conversations?limit=20${_inc}`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const fresh = await res.json();
+    if (!Array.isArray(fresh)) throw new Error('Expected conversation rows');
     conversationsCache[projectId] = fresh;
     _railConversationsStatus[projectId] = 'ok';
-    refreshModal();
+    finishChatSource(projectId, 'conv', fresh);
+    paintChatList(projectId);
     // refreshModal keeps an already-mounted output node, so a chain that only
     // becomes known now (cold open raced this fetch) needs the control added.
     const _openSid = activeAgentTab[projectId];
@@ -328,6 +340,8 @@ async function _loadConversationsInner(projectId) {
     // standing on failure instead of silently going blank (f_6506aeb9).
     console.warn(`[Clayrune] conversations refetch failed for ${projectId}:`, e);
     _railConversationsStatus[projectId] = 'error';
+    finishChatSource(projectId, 'conv');
+    paintChatList(projectId);
   }
 }
 

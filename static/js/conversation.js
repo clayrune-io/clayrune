@@ -10,6 +10,7 @@ import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
+import { chatListSnapshot } from './project-chat-cache.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -1000,7 +1001,7 @@ window.brainstormFromMessage = brainstormFromMessage;
 // pane widths). Preview cards for the project's content tabs; clicking opens the
 // full tab in the center area (switchModalTab). Lightweight previews for now.
 function _agentSurfacesHTML(p) {
-  // Items are lazy-loaded with the modal (see backlogSummary in render-core);
+  // Items are loaded when Backlog opens (see backlogSummary in render-core);
   // until they land, show the one line the list payload does carry rather than
   // claiming "No open items" about a project that has plenty.
   const bl = window.backlogSummary ? window.backlogSummary(p) : { open: 0, nextText: '' };
@@ -1100,7 +1101,9 @@ function agentPanelHTML(p) {
   if (_mode === 'topics' && !_topicsData[p.id]) _loadTopics(p.id);
   // Before either list renders: the rail follows whichever chat is open.
   window.railFollow?.sync(p.id, activeSessionId, _mode, _channelExpanded);
-  const _mobileUserConvos = mobileMode ? _userInitiatedConvos(p.id) : [];
+  const snapshot = mobileMode && _mode === 'chats'
+    ? chatListSnapshot(p.id, conversationsCache[p.id], agentLogCache[p.id]) : null;
+  const _mobileUserConvos = mobileMode ? _userInitiatedConvos(p.id, false, snapshot) : [];
   // In topics mode the list stands on the digest, so an empty conversation list
   // must not collapse the view — otherwise switching to Topics on a project
   // with no user chats drops you into the composer with no way back to the list.
@@ -1108,7 +1111,8 @@ function agentPanelHTML(p) {
   // _mobileUserConvos, so an empty roster must still land on the list (the
   // empty state), not fall through to the composer.
   const _mobileListMode = mobileMode && !activeSession && !wantNew && !_resumeArmed
-    && (_mobileUserConvos.length > 0 || _mode === 'topics' || _mode === 'channel');
+    && (_mobileUserConvos.length > 0 || _mode !== 'chats' || snapshot?.loading
+        || !window._railSourcesLoaded?.(p.id));
 
   // View chrome: mobile = drill-down list + back bar; desktop = tab strip.
   let convListHTML = '', convBackBar = '', tabBar = '';
@@ -1135,7 +1139,8 @@ function agentPanelHTML(p) {
         <div class="conv-list-scroll${_mode === 'topics' ? ' mconv-topics' : ''}${_mode === 'channel' ? ' mconv-channel' : ''}">${
           _mode === 'topics' ? _railTopicsHTML(p)
           : _mode === 'channel' ? _railChannelHTML(p)
-                             : mobileUserConversationsHTML(p, _mobileUserConvos)}</div>
+          : _mobileUserConvos.length ? mobileUserConversationsHTML(p, _mobileUserConvos)
+          : railEmptyStateHTML(p.id, '<div class="agent-rail-empty">No conversations yet.</div>', snapshot?.loading)}</div>
         <div class="conv-newbtn-bar">
           <button class="conv-newbtn" onclick="newAgentTab('${window.jsAttr(p.id)}')">&#43; New conversation</button>
         </div>
@@ -2409,7 +2414,7 @@ function _isNoiseConvoRow(c, opts) {
 }
 window._isNoiseConvoRow = _isNoiseConvoRow;
 
-function _userInitiatedConvos(projectId, includeHidden) {
+function _userInitiatedConvos(projectId, includeHidden, snapshot) {
   const hidden = _hiddenConvSet(projectId);
   const showHidden = !!includeHidden || !!_showHiddenConvos[projectId];
   const _keep = (c) => {
@@ -2424,7 +2429,7 @@ function _userInitiatedConvos(projectId, includeHidden) {
     if (!showHidden && hidden.has(_convHideKey(c))) return false;
     return true;
   };
-  const out = (conversationsCache[projectId] || []).filter(_keep);
+  const out = ((snapshot ? snapshot.conv : conversationsCache[projectId]) || []).filter(_keep);
   // Merge in agent-log entries whose transcript isn't in conversationsCache —
   // old chats that aged out of /conversations but are still resumable (this is
   // what the old resume picker surfaced; without it they'd be unreachable).
@@ -2441,7 +2446,7 @@ function _userInitiatedConvos(projectId, includeHidden) {
   // older link's agent-log row came back here as a second conversation with
   // the same last message (Ron, 2026-09-24).
   for (const c of out) for (const r of (c.rolled_from || [])) seen.add(`claude:${r}`);
-  for (const e of (agentLogCache[projectId] || [])) {
+  for (const e of ((snapshot ? snapshot.log : agentLogCache[projectId]) || [])) {
     const csid = e.claude_session_id || '';
     const provider = e.provider || 'claude';
     const psid = e.provider_session_id || '';
@@ -2485,6 +2490,17 @@ function _userInitiatedConvos(projectId, includeHidden) {
     if (!_keep(c)) continue;
     out.push(c);
     seen.add(key);
+  }
+  if (snapshot?.oldConv || snapshot?.oldLog) {
+    const cached = _userInitiatedConvos(projectId, includeHidden, {
+      conv: snapshot.oldConv, log: snapshot.oldLog,
+    });
+    for (const row of cached) {
+      const key = _durableConvKey(row);
+      if (!key || seen.has(key)) continue;
+      out.push({ ...row, _cachedChat: true });
+      seen.add(key);
+    }
   }
   return out;
 }
@@ -2780,7 +2796,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
     const label = _isStewardConvo(c)
       ? esc('🧭 Steward' + (c.steward_objective ? ' — ' + String(c.steward_objective).split('\n')[0].slice(0, 60) : ''))
       : esc((_convTitle(c) || '(empty conversation)').substring(0, 90));
-    const liveSt = _convLiveState(live, c);
+    const liveSt = c._cachedChat ? null : _convLiveState(live, c);
     // The RESTING status — what the dot shows when the row is not live. Hoisted
     // out of the else branch because updateRailRowStatus() has to restore it
     // when a turn ends, and it is not recoverable from the DOM by then.
@@ -2853,7 +2869,9 @@ function mobileUserConversationsHTML(p, convos, opts) {
     const splitBtn = _canSplit
       ? `<button class="conv-split" onclick="event.stopPropagation();openInSplit('${window.jsAttr(p.id)}','${esc(csid)}','${esc(mcsid)}',${c.live ? 'true' : 'false'})" title="Open beside the current chat (split view)" aria-label="Open in split view">&#9707;</button>`
       : '';
-    return `<div class="conv-row ${isChild ? 'conv-row-child' : ''} ${isHidden ? 'conv-hidden' : ''}${liveSt ? ' conv-live-' + liveSt : ''}${isActive ? ' active' : ''}" data-search="${esc(_convSearchText(c))}" data-csid="${esc(csid || '')}" data-mcsid="${esc(mcsid || '')}" data-ts-relative="${esc(c.ts_relative || '')}" data-rest-status="${esc(stt)}" onclick="openConversation('${window.jsAttr(p.id)}','${esc(csid)}','${esc(mcsid)}',${c.live ? 'true' : 'false'})" title="${esc(c.label || '')}">
+    const action = c._cachedChat ? 'aria-disabled="true" data-cached-chat' :
+      `onclick="openConversation('${window.jsAttr(p.id)}','${esc(csid)}','${esc(mcsid)}',${c.live ? 'true' : 'false'})"`;
+    return `<div class="conv-row ${isChild ? 'conv-row-child' : ''} ${isHidden ? 'conv-hidden' : ''}${liveSt ? ' conv-live-' + liveSt : ''}${isActive ? ' active' : ''}" data-search="${esc(_convSearchText(c))}" data-csid="${esc(csid || '')}" data-mcsid="${esc(mcsid || '')}" data-ts-relative="${esc(c.ts_relative || '')}" data-rest-status="${esc(stt)}" ${action} title="${esc(c.label || '')}">
       ${face}
       <div class="conv-main">
         <div class="conv-top">
@@ -2863,7 +2881,7 @@ function mobileUserConversationsHTML(p, convos, opts) {
         <div class="conv-bot"><span class="conv-sub">${
           _cWho ? `<span class="conv-who">${esc(_cWho)}</span>` : ''}${offRecordTag}${readonlyTag}${esc(meta)}</span></div>
       </div>
-      ${memoryBtn}${splitBtn}${hideBtn}
+      ${c._cachedChat ? '' : memoryBtn + splitBtn + hideBtn}
     </div>`;
   };
   // Interleave: each root row immediately followed by its nested children (in

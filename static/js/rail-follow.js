@@ -96,17 +96,34 @@ function _revealRows(pid, list) {
 
 // Runs while the OLD panel is still in the DOM (its HTML is being built), so the
 // scroll offset read here is the one the user is looking at.
+function _captureScroll(list, mode) {
+  const top = list.scrollTop;
+  if (!top || mode !== 'chats') return fresh => { fresh.scrollTop = top; };
+  const edge = list.getBoundingClientRect().top;
+  const key = row => row.dataset.csid || row.dataset.mcsid;
+  const first = [...list.querySelectorAll('.conv-row')].find(row =>
+    key(row) && row.getClientRects().length && row.getBoundingClientRect().bottom > edge);
+  const offset = first ? first.getBoundingClientRect().top - edge : 0;
+  return fresh => {
+    const anchor = first && [...fresh.querySelectorAll('.conv-row')].find(row =>
+      key(row) === key(first) && row.getClientRects().length);
+    fresh.scrollTop = anchor
+      ? fresh.scrollTop + anchor.getBoundingClientRect().top - fresh.getBoundingClientRect().top - offset
+      : top;
+  };
+}
+
 function _afterRender(pid, mode) {
   if (_scheduled[pid]) return;
   _scheduled[pid] = true;
   const old = _railList(pid);
-  const keep = old && old.clientHeight && _lastMode[pid] === mode ? old.scrollTop : null;
+  const keep = old && old.clientHeight && _lastMode[pid] === mode ? _captureScroll(old, mode) : null;
   queueMicrotask(() => {
     delete _scheduled[pid];
     const list = _railList(pid);
     if (!list) return;
     _lastMode[pid] = mode;
-    if (keep !== null && list !== old) list.scrollTop = keep;
+    if (keep && list !== old) keep(list);
     _revealRows(pid, list);
   });
 }

@@ -1,3 +1,6 @@
+import gzip
+import json
+
 from flask import Flask
 import pytest
 
@@ -93,6 +96,18 @@ def test_new_views_respect_off_record_redaction(log_client, monkeypatch, view):
     assert b'secret-chat' in response.data
     assert b'Task title' not in response.data
     assert b'Full summary' not in response.data
+
+
+def test_list_negotiates_gzip_without_changing_rows(log_client):
+    rows, client = log_client
+    rows.extend({'session_id': f'session-{i}', 'task': LONG_TASK} for i in range(50))
+    plain = client.get(URL + '?view=list', headers={'Accept-Encoding': 'gzip;q=0'})
+    zipped = client.get(URL + '?view=list', headers={'Accept-Encoding': 'gzip'})
+    assert 'Content-Encoding' not in plain.headers
+    assert zipped.headers['Content-Encoding'] == 'gzip'
+    assert zipped.headers['Vary'] == 'Accept-Encoding'
+    assert len(zipped.data) < len(plain.data)
+    assert json.loads(gzip.decompress(zipped.data)) == plain.get_json()
 
 
 def test_list_payload_budget_keeps_all_500_rows(log_client):

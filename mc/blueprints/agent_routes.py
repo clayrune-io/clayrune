@@ -58,6 +58,7 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
+from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
@@ -17135,7 +17136,8 @@ def get_agent_log(project_id):
                                if s.get('project_id') == project_id and s.get('claude_session_id')}
     for entry in log:
         entry['ts_relative'] = time_ago(entry.get('ts'))
-        entry['started_relative'] = time_ago(entry.get('started_at'))
+        if view != 'list':
+            entry['started_relative'] = time_ago(entry.get('started_at'))
         csid = entry.get('claude_session_id') or ''
         if not csid or (entry.get('provider') or 'claude') != 'claude':
             continue
@@ -17156,7 +17158,12 @@ def get_agent_log(project_id):
     # enter an on-record transcript and be scribed from there.
     if not _human_only_gate.is_human_reader():
         log = _off_record.agent_view(log)
-    return jsonify(agent_log_views.list_rows(log) if view == 'list' else log)
+    elif view == 'list':
+        registry = _off_record.snapshot()
+        for entry in log:
+            if _off_record.is_off_record(entry, registry):
+                entry['off_record'] = True
+    return agent_log_views.list_response(log) if view == 'list' else jsonify(log)
 
 
 def _enrich_run_entries(entries):
@@ -18489,6 +18496,7 @@ def _chain_labels(head_row, chain, by_csid):
 
 
 @bp.route('/api/project/<project_id>/conversations')
+@share_inventory
 def get_project_conversations(project_id):
     """Return recent conversations for a project — Claude transcripts UNION
     agent-log rows for every other provider (MC-929).
