@@ -39,6 +39,29 @@ const copyModifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 console.log(`HOST platform=${process.platform}; copy/paste=${copyModifier}+C/${copyModifier}+V (browser engines, not frozen app acceptance)`);
 assert(existsSync(chromium.executablePath()), 'Installed Chromium is required for the normal selection smoke');
 
+async function copySelectionTo(page, target) {
+  await page.keyboard.press(`${copyModifier}+c`);
+  await target.click();
+  await page.keyboard.press(`${copyModifier}+v`);
+  return target.inputValue();
+}
+
+async function nativeClipboardAvailable(page, engine) {
+  if (process.platform !== 'win32' || engine !== 'webkit') return true;
+  // Playwright's Windows WebKit can deliver both shortcuts yet paste an empty
+  // string even on plain HTML. Probe that host limitation before loading Clayrune.
+  const text = 'Plain HTML clipboard control';
+  await page.setContent(`<input value="${text}"><textarea></textarea>`);
+  await page.locator('input').selectText();
+  const pasted = await copySelectionTo(page, page.locator('textarea'));
+  if (pasted === '') {
+    console.log('SKIP webkit/win32 native clipboard: plain HTML control pasted empty; running all selection checks');
+    return false;
+  }
+  assert.equal(pasted, text, 'plain HTML clipboard control');
+  return true;
+}
+
 for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
   if (!existsSync(type.executablePath())) {
     console.log(`SKIP ${engine}: installed executable absent: ${type.executablePath()}`);
@@ -47,6 +70,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
   const browser = await type.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    const checkClipboard = await nativeClipboardAvailable(page, engine);
     const errors = [];
     let serverSessions = [];
     page.on('pageerror', e => errors.push(e.message));
@@ -140,11 +164,11 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         assert.equal(await selected(), text, 'unrelated modal refresh keeps selected chat text');
         assert(await page.evaluate(sid => document.querySelector(`#agent-output-${sid}`) === window.__selectedNode, sid));
         if (start === 'USER' && end === 'END') await page.screenshot({ path: resolve(shotDir, `${engine}-${mode}.png`) });
-        await page.keyboard.press(`${copyModifier}+c`);
-        const composer = page.locator(`#agent-followup-${sid}`);
-        await composer.click(); await page.keyboard.press(`${copyModifier}+v`);
-        assert.equal(await composer.inputValue(), text, 'native copy/paste matches the dragged text');
-        await composer.fill('');
+        if (checkClipboard) {
+          const composer = page.locator(`#agent-followup-${sid}`);
+          assert.equal(await copySelectionTo(page, composer), text, 'native copy/paste matches the dragged text');
+          await composer.fill('');
+        }
         await clear();
         assert((await page.locator(sel).innerText()).includes('RECOVERED during selection'), 'deferred reconcile flushed after clearing');
       }
@@ -200,7 +224,7 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
       assert.equal(await page.locator(sel).evaluate(el => el.scrollTop), before, 'stream does not autoscroll during mouse-down');
       await page.mouse.move(a.x + 50, a.y, { steps: 8 }); await page.mouse.up();
       await clear();
-      console.log(`PASS ${engine}/${mode}: 4 drags + copy/paste, new/growing tables, modal refresh, status/epoch reconcile, stream/queued scroll`);
+      console.log(`PASS ${engine}/${mode}: 4 drags${checkClipboard ? ' + copy/paste' : ''}, new/growing tables, modal refresh, status/epoch reconcile, stream/queued scroll`);
     }
     serverSessions = [];
     const [a, b, c] = ['split-A', 'split-B', 'split-C'];

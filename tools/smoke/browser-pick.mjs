@@ -15,13 +15,8 @@
 // The CDP half (isolated world, envelope, caps) is covered against a real
 // Chromium by tests/test_browser_pick_live.py -- this file stubs the API.
 import { chromium } from 'playwright';
-import { readFileSync } from 'fs';
+import { serveStaticFromDisk } from './_static-from-disk.mjs';
 
-const src = f => readFileSync(new URL(`../../static/js/${f}`, import.meta.url), 'utf8');
-const JS = { 'browser-pane.js': src('browser-pane.js'), 'browser-pick.js': src('browser-pick.js'),
-             'composer-extras.js': src('composer-extras.js'),
-             'browser-pane-stream.js': src('browser-pane-stream.js'),
-             'browser-input-timing.js': src('browser-input-timing.js') };   // browser-pane.js imports it
 const FW = 1264, FH = 649;
 const browser = await chromium.launch();
 const fails = [];
@@ -44,8 +39,6 @@ async function newPane(ctxOpts, state) {
   page.on('pageerror', e => log.pageErrors.push(String(e)));
   await page.route('**/*', async route => {
     const url = route.request().url();
-    const name = url.split('/').pop().split('?')[0];
-    if (JS[name]) return route.fulfill({ contentType: 'application/javascript', body: JS[name] });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',
         body: JSON.stringify({ session_id: 'sid', url: 'about:blank', view: { w: 1280, h: 800 } }) });
@@ -91,9 +84,11 @@ async function newPane(ctxOpts, state) {
        <script type="module" src="/static/js/browser-pick.js"></script>
        <script type="module" src="/static/js/composer-extras.js"></script></body>` });
   });
+  await serveStaticFromDisk(page);
   await page.goto('http://localhost:9/');
   await page.waitForFunction(() => typeof window.openBrowserPane === 'function'
-    && typeof window.bpPickInit === 'function');
+    && typeof window.bpPickInit === 'function'
+    && typeof window.renderAgentImagePreviews === 'function');
   await page.evaluate(() => window.openBrowserPane('about:blank', 'p1'));
   await page.waitForFunction(() => {
     const i = document.querySelector('#mc-browser-pane [data-bp="screen"]');

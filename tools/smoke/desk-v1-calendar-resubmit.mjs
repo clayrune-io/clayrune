@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { deskLoaded } from './_static.mjs';
@@ -26,16 +27,36 @@ async function register(pid, name, command) {
 
 async function fixture() {
   const child = spawn(python, [resolve(ROOT, SCRIPT)], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const lines = createInterface({ input: child.stdout });
   let stderr = '';
-  child.stderr.on('data', (data) => { stderr += data; });
-  const plan = await new Promise((done, reject) => {
-    let output = '';
-    child.stdout.on('data', (data) => { output += data; const line = output.match(/\{.*\}/); if (line) done(JSON.parse(line[0])); });
-    child.once('exit', (code) => reject(new Error('fixture exited ' + code + ': ' + stderr)));
-    setTimeout(() => reject(new Error('fixture timeout: ' + stderr)), 20000).unref();
+  let lastLine = '';
+  let timer;
+  child.stderr.on('data', (data) => { stderr = (stderr + data).slice(-4000); });
+  const ready = new Promise((done, reject) => {
+    lines.on('line', (line) => {
+      lastLine = line;
+      if (!line.startsWith('READY ')) return;
+      try { done(JSON.parse(line.slice('READY '.length))); }
+      catch (error) { reject(new Error('fixture sent invalid readiness JSON', { cause: error })); }
+    });
+    child.once('error', reject);
+    child.once('close', (code, signal) => reject(new Error(`fixture exited (${code ?? signal}): ${lastLine}\n${stderr}`)));
+    // Startup includes Python imports and real store writes. It can exceed the
+    // former 20s budget when parallel browser smokes contend for the same host.
+    timer = setTimeout(() => reject(new Error(`fixture did not become ready in 60s: ${lastLine}\n${stderr}`)), 60000);
   });
-  await register(child.pid, 'Calendar resubmit fixture', python + ' ' + SCRIPT);
-  return { child, plan, origin: 'http://127.0.0.1:' + plan.port };
+  try {
+    const [plan] = await Promise.all([ready,
+      child.pid && register(child.pid, 'Calendar resubmit fixture', python + ' ' + SCRIPT)]);
+    return { child, plan, origin: 'http://127.0.0.1:' + plan.port };
+  } catch (error) {
+    child.kill();
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    lines.close();
+    child.stdout.resume();
+  }
 }
 
 const stored = async (page, origin) => (await (await page.request.get(origin + '/__state')).json()).pieces;
@@ -91,6 +112,10 @@ async function run(browser, width, theme) {
       await page.mouse.down();
       await page.mouse.move(end.x + end.width / 2, end.y + 12, { steps: 12 });
       await page.mouse.up();
+      // Leaving the pointer over the drop can open Calendar's hover preview
+      // during the subsequent assertions and cover the next action button.
+      await page.mouse.move(1, 1);
+      await page.locator('[data-cal-preview]').waitFor({ state: 'detached' });
     }
     const sheet = page.locator('[data-cal-detail]');
     async function sheetFits() {

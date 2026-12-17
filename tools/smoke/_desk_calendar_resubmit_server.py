@@ -4,6 +4,7 @@ Isolated temporary state; no live Desk data, no tick, nothing is ever sent. The
 timezone is picked so that it is about noon there now, which makes "a time that
 has passed" and "the next day" the same whatever hour the smoke runs.
 """
+import faulthandler
 import json
 import logging
 from datetime import datetime, timedelta, timezone
@@ -12,6 +13,7 @@ import sys
 import tempfile
 import threading
 
+faulthandler.dump_traceback_later(20)
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 from flask import Flask, jsonify, request, send_file
@@ -134,7 +136,8 @@ with tempfile.TemporaryDirectory(prefix='calendar-resubmit-') as directory:
 
     server = make_server('127.0.0.1', 0, app, threaded=True)
     threading.Timer(600, server.shutdown).start()           # never outlive a lost smoke
-    print(json.dumps({'port': server.server_port, 'zone': ZONE, 'offset': offset, 'a': day_a.isoformat(),
-                      'b': day_b.isoformat(), 'hour': hour,
-                      'month': [next_month.replace(day=d).isoformat() for d in (10, 12)]}), flush=True)
+    faulthandler.cancel_dump_traceback_later()
+    print('READY ' + json.dumps({'port': server.server_port, 'zone': ZONE, 'offset': offset, 'a': day_a.isoformat(),
+                                 'b': day_b.isoformat(), 'hour': hour,
+                                 'month': [next_month.replace(day=d).isoformat() for d in (10, 12)]}), flush=True)
     server.serve_forever()
