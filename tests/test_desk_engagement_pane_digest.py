@@ -30,7 +30,7 @@ LI_NOTES = 'https://www.linkedin.com/notifications/'
 
 
 @pytest.fixture
-def env(tmp_path, monkeypatch):
+def env(tmp_path, monkeypatch, browser_policy_auth):
     monkeypatch.setenv('CLAYRUNE_HOME', str(tmp_path / '.clayrune'))
     monkeypatch.setattr(_desk, 'STORE_PATH', tmp_path / 'desk.json')
     monkeypatch.setattr(_desk, 'SIGNALS_PATH', tmp_path / 'sig.jsonl')

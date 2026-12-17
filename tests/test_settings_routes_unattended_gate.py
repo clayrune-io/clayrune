@@ -27,10 +27,14 @@ PASSCODE = 'unlock1234'
 @pytest.fixture()
 def ctx(tmp_path, monkeypatch):
     import server  # noqa: F401  (registers the blueprint + runs wire() on import)
-    from mc import state
+    from mc import browser_operate, browser_operate_auth, state
     from mc.blueprints import local_auth as la
     from mc.blueprints import settings_routes as sr
 
+    monkeypatch.setenv('CLAYRUNE_HOME', str(tmp_path / '.clayrune'))
+    monkeypatch.setattr(browser_operate_auth, '_verifier', None)
+    monkeypatch.setattr(browser_operate_auth, '_cookie_secret', '')
+    browser_operate.revoke_all()
     monkeypatch.setattr(la, 'LOCAL_AUTH_PATH', tmp_path / 'local_auth.json')
     la._local_auth_set_passcode(PASSCODE)
     la._LOCAL_AUTH_FAILS.clear()
@@ -56,6 +60,7 @@ def ctx(tmp_path, monkeypatch):
     c.state = state
     yield c
 
+    browser_operate.revoke_all()
     state.CONFIG.clear()
     state.CONFIG.update(cfg_snapshot)
     state.agent_sessions.clear()
@@ -132,7 +137,7 @@ def test_unattended_browser_operate_needs_human_and_passcode(ctx, monkeypatch):
     assert ctx.client.get('/api/browser/agent-read').json['unattended_operate_enabled'] is True
 
 
-def test_operate_ignores_disk_authority_and_pins_the_passcode(ctx, tmp_path, monkeypatch):
+def test_operate_ignores_unbound_config_and_pins_the_passcode(ctx, tmp_path, monkeypatch):
     import json
     from mc import browser_agent_read, browser_operate
     from mc.blueprints import local_auth
@@ -151,6 +156,39 @@ def test_operate_ignores_disk_authority_and_pins_the_passcode(ctx, tmp_path, mon
                               headers={'Origin': 'http://localhost:5199'})
     assert response.status_code == 403 and response.json['error'] == 'bad_passcode'
     assert ctx.client.get('/api/config').json[key] is False
+
+
+def test_operate_approvals_reload_and_passcode_change_revokes_disk(ctx, monkeypatch):
+    import json
+    from mc import browser_agent_read, browser_operate, browser_operate_auth
+    from mc.blueprints import browser_routes, local_auth
+
+    key = browser_operate.CONFIG_KEY
+    headers = {'Origin': 'http://localhost:5199'}
+    monkeypatch.setattr(browser_routes, 'named_profile_exists', lambda name: name == 'saved')
+    assert ctx.client.put('/api/browser/profiles/saved/agent-read', headers=headers,
+                          json={'enabled': True, 'domains': ['example.org'], 'passcode': PASSCODE}).status_code == 200
+    assert ctx.client.put('/api/config', headers=headers, json={key: True, 'passcode': PASSCODE}).status_code == 200
+    before = browser_operate.grant('saved')
+    assert before is not None and before.current()
+    auth = local_auth._load_local_auth()
+    browser_operate_auth.remember(auth, startup=True)
+    restored = browser_operate.grant('saved')
+    assert restored is not None and restored.domains == ('example.org',) and restored.current()
+    assert not before.current()
+
+    assert ctx.client.put('/api/config', headers=headers, json={key: False}).status_code == 200
+    browser_operate_auth.remember(auth, startup=True)
+    assert not browser_operate.enabled() and browser_operate.grant('saved') is not None
+    assert ctx.client.put('/api/config', headers=headers, json={key: True, 'passcode': PASSCODE}).status_code == 200
+
+    assert ctx.client.post('/api/local-auth/set', headers=headers,
+                           json={'current': PASSCODE, 'passcode': 'fixture-new-pass'}).status_code == 200
+    saved = json.loads(browser_agent_read.policy_path().read_text(encoding='utf-8'))
+    assert saved[key] is False and saved['profiles'] == {}
+    browser_operate_auth.remember(local_auth._load_local_auth(), startup=True)
+    assert not browser_operate.enabled() and not browser_operate.profiles()
+    assert not browser_agent_read.get_policy('saved')['enabled']
 
 
 def test_authenticated_lan_can_reduce_operate_when_dashboard_verifier_is_damaged(ctx):
@@ -176,3 +214,21 @@ def test_authenticated_lan_can_reduce_operate_when_dashboard_verifier_is_damaged
     ctx.client.delete_cookie(local_auth._LOCAL_AUTH_COOKIE)
     assert ctx.client.put('/api/config', json={key: False},
                           headers=headers, environ_overrides=lan).status_code == 401
+
+
+def test_failed_operate_save_keeps_other_committed_config_in_sync(ctx, monkeypatch):
+    import json
+    from mc import browser_agent_read, browser_operate
+    from mc.blueprints import settings_routes
+
+    def fail_save(*args, **kwargs):
+        raise OSError('fixture policy write refused')
+
+    monkeypatch.setattr(browser_agent_read, 'write_json_atomic', fail_save)
+    response = ctx.client.put('/api/config', headers={'Origin': 'http://localhost:5199'}, json={
+        browser_operate.CONFIG_KEY: True, 'agent_name': 'Fixture', 'passcode': PASSCODE,
+    })
+    assert response.status_code == 500 and response.json['updated'] == ['agent_name']
+    assert not browser_operate.enabled()
+    assert json.loads(settings_routes.CONFIG_PATH.read_text(encoding='utf-8'))['agent_name'] == 'Fixture'
+    assert ctx.state.CONFIG['agent_name'] == 'Fixture'

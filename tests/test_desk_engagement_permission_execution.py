@@ -26,7 +26,7 @@ NOW = datetime(2026, 10, 6, 12, tzinfo=timezone.utc)
 
 
 @pytest.fixture
-def world(tmp_path, monkeypatch):
+def world(tmp_path, monkeypatch, browser_policy_auth):
     monkeypatch.setenv('CLAYRUNE_HOME', str(tmp_path / 'home'))
     monkeypatch.setattr(desk, 'STORE_PATH', tmp_path / 'desk.json')
     monkeypatch.setattr(desk, 'SIGNALS_PATH', tmp_path / 'signals.jsonl')

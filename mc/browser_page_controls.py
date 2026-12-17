@@ -97,7 +97,7 @@ class PageAccess:
                 return
         self.host = audit_host(pane.get('live_url') or '')
         name = f"profile '{self.profile}'" if self.profile else 'a named profile'
-        raise PageError('agent_operate_off', f"Ask a human to enable Agent operate for {name} "
+        raise PageError('agent_operate_off', f"Ask a human to set Agent access for {name} "
                         "with at least one allowed domain.", 403)
 
     def allows(self, url: str) -> bool:

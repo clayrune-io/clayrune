@@ -125,7 +125,8 @@ def test_forget_profile_refuses_locked_or_failed_delete(profiles, monkeypatch, l
 
     assert response.status_code == expected
     assert len(attempts) == (0 if locked else 1)
-    assert cookies.is_file() and not cleared
+    assert cookies.is_file()
+    assert cleared == ([] if locked else ['test-profile'])
 
 
 @pytest.mark.parametrize('bad', ['', '../escape', 'a/b', 'a\\b', 'x' * 65,

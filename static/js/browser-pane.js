@@ -1853,8 +1853,7 @@ function _bpPaintSessionMenu(menu, pid, sessions, profiles) {
     x.addEventListener('click', (e) => {
       e.stopPropagation();
       if (window.bpAgentReadEdit) {
-        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); },
-                              x.dataset.agentAccess);
+        window.bpAgentReadEdit(x.dataset.agentread, () => { if (menu.isConnected) _bpRenderSessionMenu(menu, pid); });
       }
     });
   });

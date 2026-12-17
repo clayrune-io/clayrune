@@ -70,7 +70,7 @@ def wire(*, local_auth_path, is_cf_tunneled_request):
     LOCAL_AUTH_PATH = local_auth_path
     _is_cf_tunneled_request = is_cf_tunneled_request
     from mc import browser_operate_auth
-    browser_operate_auth.remember(_load_local_auth())
+    browser_operate_auth.remember(_load_local_auth(), startup=True)
 
 
 def _load_local_auth() -> dict:

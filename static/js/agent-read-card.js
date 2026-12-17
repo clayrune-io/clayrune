@@ -30,7 +30,7 @@ function agentReadCardPlaceholderHTML(rid) {
 function _arcBody(rec) {
   if (rec.state === 'pending') {
     return `<div class="agent-read-card-hint">Allow once lets it read one page of this site in the next 15 minutes.
-      Always allow adds the site to this login's list. Either asks for your passcode.</div>
+      Always allow adds the site to this login's Agent access list for reads and browser controls. Either asks for your passcode.</div>
       <div class="agent-read-card-foot">
         <button type="button" class="agent-read-card-btn primary" data-arc="allow_once">Allow once</button>
         <button type="button" class="agent-read-card-btn" data-arc="always">Always allow</button>
@@ -72,7 +72,7 @@ async function _arcDecide(mount, rec, decision) {
       res = { ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) };
     } else {
       if (typeof window.humanProofFetch !== 'function') throw new Error('the passcode prompt is not available');
-      const what = decision === 'always' ? `always let ${rec.agent_name} read ${rec.domain} through "${rec.profile}"`
+      const what = decision === 'always' ? `allow agents to read and, when enabled in Settings, operate ${rec.domain} through "${rec.profile}"`
                                           : `let ${rec.agent_name} read one page of ${rec.domain} through "${rec.profile}"`;
       res = await window.humanProofFetch(url, init, {
         title: 'Agent read', description: `Re-enter your dashboard passcode to ${what}.` });

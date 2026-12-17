@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-16] - Save browser agent access across restarts
+
+- Saved logins have one **Agent access** list for filtered reads and browser controls. **Always allow** adds the requested domain to that list.
+- The domain list and **Unattended browser operate** switch survive restarts. Changing the dashboard passcode clears them, and forgetting a login removes its grants.
+
 ## [2026-12-16] - GitHub fallback for standalone Qwen updates (MC-1227)
 
 - If Qwen's Aliyun updater fails or leaves the install unchanged while npm lists a newer release, the daily check tries the matching GitHub installer once and records the attempt in its JSON report.

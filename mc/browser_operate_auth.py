@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hmac
+from hashlib import sha256
 from typing import Any
 
 from flask import jsonify
@@ -23,15 +24,33 @@ def _read(record: Any) -> tuple[bytes, str] | None:
         return None
 
 
-def remember(record: Any) -> None:
+def remember(record: Any, *, startup: bool = False) -> None:
+    from mc import browser_agent_read
+
     global _verifier, _cookie_secret
     with browser_operate.lock:
         pin = _read(record)
         secret = record.get('cookie_secret') if pin and isinstance(record, dict) else None
-        if _verifier != pin:
-            browser_operate.revoke_all()
-            _verifier = pin
+        changed = _verifier != pin
+        _verifier = pin
         _cookie_secret = secret if isinstance(secret, str) else ''
+        if startup:
+            browser_agent_read.restore_approvals()
+        elif changed:
+            revoke_approvals()
+
+
+def policy_verifier() -> str | None:
+    """Bind persistent browser approval to the verifier that authorized it."""
+    pin = _verifier
+    return sha256(f'{pin[0].hex()}:{pin[1]}'.encode()).hexdigest() if pin else None
+
+
+def revoke_approvals() -> None:
+    from mc import browser_agent_read
+    with browser_operate.lock:
+        browser_operate.revoke_all()
+        browser_agent_read.clear_approvals()
 
 
 def configured() -> bool:
@@ -51,7 +70,7 @@ def snapshot() -> tuple[bytes, str] | None:
 def proof_current(proof: tuple[bytes, str] | None) -> bool:
     with browser_operate.lock:
         if not runtime_valid():
-            browser_operate.revoke_all()
+            revoke_approvals()
             return False
         return proof is not None and proof is _verifier
 
@@ -72,7 +91,7 @@ def admits_lan_reduction(endpoint: str | None, data: Any, cookie: str) -> bool:
     with browser_operate.lock:
         if runtime_valid():
             return False
-        browser_operate.revoke_all()
+        revoke_approvals()
         # Reuse an already authenticated LAN session only for revocation.
         return bool(_cookie_secret and _local_auth_verify_cookie(cookie, secret=_cookie_secret))
 

@@ -1,4 +1,8 @@
-"""Human-approved authority for unattended browser operation in this server."""
+"""Live grant identities for unattended browser operation.
+
+Startup restores the approved domains and switch from browser_agent_read.
+Grant identities and their control leases last only for this server process.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -31,7 +35,7 @@ def enabled() -> bool:
 def _check_verifier() -> None:
     from mc import browser_operate_auth
     if (_enabled or _grants) and not browser_operate_auth.runtime_valid():
-        revoke_all()
+        browser_operate_auth.revoke_approvals()
 
 
 def revoke_all() -> None:

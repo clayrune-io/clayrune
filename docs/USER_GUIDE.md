@@ -2006,11 +2006,13 @@ to the grant and confirm your dashboard passcode.
 **Floor defaults**. Turning it on requires your dashboard passcode and
 Chromium's default pipe connection. If you see a WebSocket message, close the
 affected pane and reopen it with the pipe setting enabled. Use the pane's
-**Agent operate** editor to approve domains for a named profile. Turn the
-switch off or clear the domain list without re-entering your passcode.
-A restart or a dashboard verifier mismatch clears both approvals.
-**Agent read**, the read-request card and the Desk Read switch grant filtered
-answers. Unattended sessions use this filtered read path for page text.
+**Agent access** editor to approve domains for a named profile. The same list
+allows filtered answers and, when the Settings switch is on, browser controls.
+**Always allow** on a read request adds the site to this list. **Allow once**
+grants one filtered read. The Desk Read switch edits the profile's shared list.
+Turn the Settings switch off or clear the profile list without re-entering your
+passcode. The switch and list survive restart. Changing the dashboard passcode
+clears these approvals. Forgetting a profile removes its list.
 
 When the global switch is enabled, scheduled, steward and dispatched sessions
 use a separate **Agent** tab with the saved profile. A managed launch or
