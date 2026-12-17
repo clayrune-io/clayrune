@@ -57,7 +57,7 @@ from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
-from mc import off_record as _off_record  # which conversations memory may never ingest
+from mc import agent_log_views, off_record as _off_record
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
@@ -17107,21 +17107,18 @@ def get_agent_log(project_id):
                 if item.get('session_id') not in seen:
                     log.append(item)
                     seen.add(item.get('session_id'))
-    # `?session_id=` narrows to one row (full id or a prefix). A dispatch
-    # callback carries only a one-line task title and names this GET as the way
-    # to read the full brief (mc/callback_shape.py, MC-1057) -- without the
-    # filter that lookup would be the whole 500-row log.
+    # A session lookup (including a dispatch callback's full brief) keeps the
+    # full response, even when a list view was requested.
     _want_sid = (request.args.get('session_id') or '').strip()
+    view = '' if _want_sid else request.args.get('view')
     if _want_sid:
         log = [e for e in log if str(e.get('session_id') or '').startswith(_want_sid)]
-    # The chat rail merges these rows in as conversations (conversation.js
-    # `_userInitiatedConvos`). Two things only the transcripts know:
-    #  • `rolled_into` — this csid is an older link of a rollover chain; the
-    #    head is listed instead (see `_rollover_lineage`);
-    #  • `first_user`/`last_user` — the chain's real messages. `task` on a
-    #    backfill-synthesized row is the transcript's raw first turn, which for
-    #    a rolled transcript is the handoff block ("=== Prior conversation…").
-    # Annotated per response, never written back to the log.
+    if view == 'completed':
+        if not _human_only_gate.is_human_reader():
+            log = _off_record.agent_view(log)
+        return jsonify(agent_log_views.completed_page(
+            log, max(1, request.args.get('limit', 25, type=int))))
+    # The rail needs rollover lineage and real message labels from transcripts.
     p = load_project(project_id)
     _log_csids = {e.get('claude_session_id') for e in log
                   if e.get('claude_session_id') and (e.get('provider') or 'claude') == 'claude'}
@@ -17156,7 +17153,7 @@ def get_agent_log(project_id):
     # enter an on-record transcript and be scribed from there.
     if not _human_only_gate.is_human_reader():
         log = _off_record.agent_view(log)
-    return jsonify(log)
+    return jsonify(agent_log_views.list_rows(log) if view == 'list' else log)
 
 
 def _enrich_run_entries(entries):

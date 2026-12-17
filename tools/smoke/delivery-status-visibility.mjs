@@ -27,13 +27,18 @@ const rows = Array.from({length: 26}, (_, i) => ({
   reason_code: 'parent_unavailable', reason: 'Parent is unavailable or busy.',
   recovery_required: false, created_at: i,
 }));
+const summary = 'Full completed summary '.repeat(100) + 'final sentence';
+const completed = rows.map((_, i) => ({task: `Task ${i}`, summary,
+  usage: {input_tokens: 5, output_tokens: 2, cache_read_input_tokens: 3}, num_turns: 4}));
+const completedLimits = [];
 const pageHTML = `<!doctype html><head><link rel="stylesheet" href="/static/css/app.css"></head><body><main class="modal-window" data-modal-id="p"><div id="app"></div></main><script>
 let modalActiveTab = {}; let agentLogCache = {}; let pendingResumeId = {};
 let agentStatusCache = {}; let continueInputOpen = {}; let API_BASE = '';
 let activeProjectId = 'p'; let modalSearchQuery = {};
 function applyTabFilter(){} function clearTabSearch(){}
 function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
-function _getProviderCaps(){return {emits_usage:false,emits_num_turns:false,emits_cost:false,supports_session_resume:false}}
+function _getProviderCaps(){return {emits_usage:true,emits_num_turns:true,emits_cost:false,supports_session_resume:false}}
+function formatTokens(n){return String(n)}
 function _providerBadge(){return ''} function getDefaultResumeId(){return ''}
 function refreshModal(){const p={id:activeProjectId,project_path:'/tmp/'+activeProjectId}; document.querySelector('#app').innerHTML=window.agentLogPanelHTML(p)}
 function refreshModalById(id){if(id===activeProjectId) refreshModal()}
@@ -55,7 +60,15 @@ server = http.createServer((req, res) => {
   if (path === '/static/css/app.css') {
     res.writeHead(200, {'content-type': 'text/css'}); return res.end(readFileSync(resolve(REPO_ROOT, 'static/css/app.css')));
   }
-  if (path.includes('/agent/log')) { res.writeHead(200, {'content-type': 'application/json'}); return res.end('[]'); }
+  if (path.includes('/agent/log')) {
+    const query = new URL(req.url, 'http://stub').searchParams;
+    res.setHeader('content-type', 'application/json');
+    if (query.get('view') === 'list') return res.end('[]');
+    if (query.get('view') !== 'completed') { res.writeHead(400); return res.end('{}'); }
+    const limit = Number(query.get('limit'));
+    completedLimits.push(limit);
+    return res.end(JSON.stringify({entries: completed.slice(0, limit), total: completed.length}));
+  }
   if (path.includes('/status-list')) {
     if (path.includes('/error/')) { res.writeHead(503); return res.end('{}'); }
     const url = new URL(`http://stub${req.url}`);
@@ -82,7 +95,17 @@ page.on('pageerror', error => pageErrors.push(String(error)));
   await page.goto(`http://127.0.0.1:${server.address().port}/`, {waitUntil: 'load', timeout: 10000});
   await page.waitForFunction(() => typeof window.switchModalTab === 'function' &&
     typeof window.loadDeliveryStatus === 'function', null, {timeout: 5000});
+  await page.evaluate(async () => { await window.loadAgentLog('p'); });
+  if (completedLimits.length) throw new Error('Initial rail load fetched completed-session details');
   await page.evaluate(() => { activeProjectId = 'p'; modalActiveTab.p = 'agent-log'; refreshModal(); window.switchModalTab('p', 'agent-log'); });
+  await page.waitForFunction(() => document.querySelectorAll('.agent-log-summary').length >= 25);
+  const newest = page.locator('.agent-log-entry.status-completed').first();
+  if (completedLimits.join(',') !== '25') throw new Error('Agent Log did not request just the first page');
+  if (await newest.locator('.agent-log-summary').textContent() !== summary) throw new Error('Full summary was lost');
+  if (!(await newest.innerText()).includes('7 tokens (3 cached) · 4 turns')) throw new Error('Usage was lost');
+  await page.getByRole('button', {name: 'Show 1 more · 1 older'}).click();
+  await page.waitForFunction(() => document.querySelectorAll('.agent-log-entry.status-completed').length === 26);
+  if (completedLimits.join(',') !== '25,50') throw new Error('Show more did not request expanded page');
   await page.waitForSelector('.delivery-status-section', {timeout: 5000});
   const firstText = await page.locator('.delivery-status-section').innerText();
   if (!firstText.toLowerCase().includes('26 items')) throw new Error(`first page did not render: ${firstText.slice(0, 200)}`);
