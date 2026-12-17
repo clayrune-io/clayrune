@@ -1,3 +1,5 @@
+import { loadProjectTabData } from './project-tab-data.js';
+
 let acExpanded = false;
 // ── Agent Console (persistent bottom panel) ─────────────────────────────────
 
@@ -536,6 +538,7 @@ function switchModalTab(projectId, tab) {
     return;
   }
   refreshModal();
+  loadProjectTabData(projectId, tab);
 }
 
 // ── Workflow progress (ASCII tree reconstructed from on-disk CC journals) ─────

@@ -49,6 +49,7 @@ from mc import vendor_fence
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc.core import TimestampedLines, _log
+from mc.transcript_inventory import claude_files
 from mc import doc_write_cache_store as _doc_cache_store
 from mc.unix_path import nvm_bin_dirs as _nvm_bin_dirs
 
@@ -2631,58 +2632,23 @@ class ClaudeRuntime(AgentRuntime):
         `limit` real conversations; files are parsed newest-first until that
         many are found. Must-include ids are never skipped.
         """
-        candidates = [_CLAUDE_HOME / e for e in self._encoded_dir_candidates(project_path)]
-        if not candidates:
+        encodings = tuple(self._encoded_dir_candidates(project_path))
+        if not encodings:
             return []
-        # ALSO the per-agent worktrees. An isolated agent runs with its cwd set
-        # to <project>/.clayrune/agents/<session_id>, and the CLI derives its
-        # transcript directory from the CWD — so those chats land in
-        # `<encoded>--clayrune-agents-<sid>`, not the project's own dir, and a
-        # scan of the project encodings alone cannot see them.
-        #
-        # Measured 2026-08-07: 33 transcripts across 3 projects were invisible
-        # this way. They reached the chat rail only through the agent-log merge
-        # (which is why one could be opened but belonged to no topic), and never
-        # reached the Topics digest at all, since `_gather_signals` reads this
-        # function. The worktree dirs are prefixed with the project's own
-        # encoding, so this cannot pull in another project's chats.
-        for e in list(self._encoded_dir_candidates(project_path)):
-            try:
-                candidates.extend(sorted(_CLAUDE_HOME.glob(f'{e}--clayrune-agents-*')))
-            except OSError:
-                continue
-
-        seen: set = set()
-        files: List = []
-        for d in candidates:
-            try:
-                if not d.exists():
-                    continue
-            except OSError:
-                continue
-            try:
-                for f in d.glob('*.jsonl'):
-                    if f.name in seen:
-                        continue
-                    seen.add(f.name)
-                    try:
-                        files.append((f, f.stat().st_mtime))
-                    except OSError:
-                        continue
-            except OSError:
-                continue
+        files = list(claude_files(_CLAUDE_HOME, encodings))
 
         # A transform transcript is listed ONLY when its id was asked for
         # (`must_include_csids`: /conversations?include=<csid>). Looked up by
         # file name, never globbed: the transform dir is shared by every
         # project and holds one file per oneshot.
-        wanted = set(must_include_csids or ()) - {f.stem for f, _ in files}
+        wanted = set(must_include_csids or ()) - {f.stem for f, _, _ in files}
         for d in (self._transform_dirs() if wanted else ()):
             for csid in sorted(wanted):
                 f = d / f'{csid}.jsonl'
                 try:
                     if f.is_file():
-                        files.append((f, f.stat().st_mtime))
+                        stat = f.stat()
+                        files.append((f, stat.st_mtime, stat.st_size))
                 except OSError:
                     continue
 
@@ -2713,10 +2679,10 @@ class ClaudeRuntime(AgentRuntime):
 
         results: List[Dict[str, Any]] = []
         touched: set[str] = set()
-        for i, (f, mtime) in enumerate(files):
+        for i, (f, mtime, size) in enumerate(files):
             if exclude_transforms and i >= n_must and len(results) >= max(limit, n_must):
                 break
-            row = self._session_row(f, mtime)
+            row = self._session_row(f, mtime, size)
             touched.add(str(f))
             if (exclude_transforms and row.get('transform')
                     and f.stem not in must_include_csids):
@@ -2725,7 +2691,7 @@ class ClaudeRuntime(AgentRuntime):
         _trim_scan_cache(_SESSION_ROW_CACHE, _SESSION_ROW_CACHE_MAX, touched)
         return results
 
-    def _session_row(self, f, mtime) -> Dict[str, Any]:
+    def _session_row(self, f, mtime, fsize) -> Dict[str, Any]:
         """One list_sessions row for transcript `f`, via _SESSION_ROW_CACHE."""
         # Transcripts are append-only, so (mtime, size) identifies a file's
         # content exactly — a hit here is safe, not merely probable.
@@ -2733,10 +2699,6 @@ class ClaudeRuntime(AgentRuntime):
         # files and JSON-parsed every line of each: measured 220 ms on
         # mission_control (207 transcripts, 325 MB), the slowest endpoint in
         # the app, paid on every project-modal open.
-        try:
-            fsize = f.stat().st_size
-        except OSError:
-            fsize = 0
         ckey = str(f)
         cached = _SESSION_ROW_CACHE.get(ckey)
         if cached and cached[0] == mtime and cached[1] == fsize:
@@ -9086,9 +9048,14 @@ class CodexRuntime(AgentRuntime):
         if not project_path:
             return []
         matches: List[Tuple[Path, float, int, str]] = []
+        same_project: Dict[str, bool] = {}
         for f in _codex_rollout_files():
             cwd, thread_id = _codex_read_meta(f)
-            if not thread_id or not _codex_same_path(cwd, project_path):
+            if not thread_id or not cwd:
+                continue
+            if cwd not in same_project:
+                same_project[cwd] = _codex_same_path(cwd, project_path)
+            if not same_project[cwd]:
                 continue
             try:
                 st = f.stat()
@@ -9155,8 +9122,8 @@ class CodexRuntime(AgentRuntime):
                         if not first_user:
                             first_user = clean
                         last_user = clean
-            except Exception:
-                pass
+            except Exception as exc:
+                _log(f'[codex] conversation rollout read failed: {exc}', flush=True)
             row = {
                 'session_id': thread_id,
                 'mtime': mtime,

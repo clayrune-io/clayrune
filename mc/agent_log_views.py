@@ -1,6 +1,9 @@
 """Display projections of agent history after caller-specific redaction."""
 
+import gzip
 from typing import Any
+
+from flask import Response, jsonify, request
 
 from mc.agent_runtime import strip_injected_preamble
 from mc.core import time_ago
@@ -62,6 +65,17 @@ def list_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     item['last_user'] = item['first_user']
         result.append(item)
     return result
+
+
+def list_response(rows: list[dict[str, Any]]) -> Response:
+    response = jsonify(list_rows(rows))
+    response.vary.add('Accept-Encoding')
+    response.cache_control.no_store = True
+    body = response.get_data()
+    if request.accept_encodings['gzip'] > 0 and len(body) >= 1024:
+        response.set_data(gzip.compress(body, compresslevel=1, mtime=0))
+        response.headers['Content-Encoding'] = 'gzip'
+    return response
 
 
 def completed_page(rows: list[dict[str, Any]], limit: int) -> dict[str, Any]:
