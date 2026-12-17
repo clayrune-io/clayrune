@@ -11,7 +11,7 @@ const t = runner('dashboard-review-medlow');
 
 // Put one backlog item on the harness project and show the Backlog tab.
 async function openBacklog(page) {
-  await page.route(`**/api/project/${pid}/backlog`, route => route.fulfill({ json: [
+  await page.route(url => url.pathname === `/api/project/${pid}/backlog`, route => route.fulfill({ json: [
     { id: 'bl000001', text: 'Old text', status: 'open', priority: 'normal' }] }));
   await page.evaluate(async ({ pid }) => {
     window.saveBacklogText = () => { window.smokeBlurSaves = (window.smokeBlurSaves || 0) + 1; };

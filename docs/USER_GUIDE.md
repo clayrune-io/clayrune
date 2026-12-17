@@ -859,6 +859,9 @@ A first-class TODO list per project. Each item has:
 - **Source**: dashboard / agent / GitHub
 - **Notes** (free-form, attached to the item)
 
+The backlog shows note and attachment counts when it opens. Click a ticket's
+**Notes** or **Attachments** button to load its details.
+
 Items added by agents in chats you started go straight into the backlog with
 the agent's name. Items added by scheduled jobs, stewards or dispatched agents
 appear as **Agent proposed**. A proposal becomes work when you click **Accept**

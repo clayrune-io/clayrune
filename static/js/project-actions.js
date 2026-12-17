@@ -1,6 +1,8 @@
 // ── Create-form attachment handling ──────────────────────────────────────────
 
 
+import { loadBacklogPanel } from './backlog-data.js';
+
 function handleCreatePaste(e, projectId) {
   const items = Array.from(e.clipboardData?.items || []);
   const imageItems = items.filter(i => i.type.startsWith('image/'));
@@ -400,7 +402,10 @@ function toggleAttPanel(e, projectId, itemId) {
   const panel = document.getElementById('att-'+itemId);
   if (panel) {
     panel.classList.toggle('open');
-    if (panel.classList.contains('open')) openAttPanels.add(itemId);
+    if (panel.classList.contains('open')) {
+      openAttPanels.add(itemId);
+      void loadBacklogPanel(projectId, itemId);
+    }
     else openAttPanels.delete(itemId);
   }
 }
@@ -488,6 +493,7 @@ function toggleLinksPanel(e, projectId, itemId) {
   panel.classList.toggle('open');
   if (panel.classList.contains('open')) {
     openLinkPanels.add(itemId);
+    void loadBacklogPanel(projectId, itemId);
     const input = document.getElementById('linktarget-' + itemId);
     if (input) setTimeout(() => input.focus(), 50);
   } else {
@@ -562,6 +568,7 @@ function toggleNotesPanel(e, projectId, itemId) {
     panel.classList.toggle('open');
     if (panel.classList.contains('open')) {
       openNotesPanels.add(itemId);
+      void loadBacklogPanel(projectId, itemId);
       const input = document.getElementById('noteinput-'+itemId);
       if (input) setTimeout(() => input.focus(), 50);
     } else {

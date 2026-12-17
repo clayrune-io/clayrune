@@ -161,6 +161,8 @@ the filesystem.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/project/<project_id>/backlog` | List items (with statuses, notes, attachments). |
+| GET | `/api/project/<project_id>/backlog?view=list` | Dashboard rows with full searchable text, link metadata, and note and attachment counts. `detail_pending: true` indicates that the item details are available separately. |
+| GET | `/api/project/<project_id>/backlog/<item_id>` | Read one complete item by its stored ID. |
 | POST | `/api/project/<project_id>/backlog` | Add an item (`{"text":"...","priority":"..."}`). The server assigns `source` (`dashboard` or `agent`) and derives `proposed_by` for agent adds (`{kind:"agent", session_id, agent_name, attended}`). Attended agents add ordinary work with `status: "open"` by default and may supply any valid status from the PATCH list below. Unattended and unattributed agent callers add proposals regardless of the valid status supplied. Proposals carry the "Agent proposed" chip and stay outside the open count and runner queue while awaiting acceptance. The server reserves `proposed` and rejects it as an input status. |
 | POST | `/api/project/<project_id>/backlog/<item_id>/accept` | Accept a proposal into an ordinary `open` item (`proposed_by` is kept). **Human-only: agent and unattended callers get 403.** |
 | POST | `/api/project/<project_id>/backlog/<item_id>/dismiss` | Dismiss a proposal: `status: done`, `done_reason: dismissed`; nothing is deleted. **Human-only: agent and unattended callers get 403.** |

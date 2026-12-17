@@ -1107,18 +1107,28 @@ async function runBacklogLinksGuard(browser) {
   const page = await ctx.newPage();
   let items = [
     { id: 'itm_a', num: 1, key: 'SA-01', text: 'the blocked one', status: 'open', priority: 'normal',
-      created_at: '2026-08-13T10:00:00Z', attachments: [], notes: [],
+      created_at: '2026-08-13T10:00:00Z', attachments: [], notes: [{ text: 'Full note body' }],
       links: [{ type: 'blocked_by', target: 'itm_b', ts: '2026-08-22T10:00:00Z' }] },
     { id: 'itm_b', num: 2, key: 'SA-02', text: 'the blocker', status: 'in_progress', priority: 'high',
       created_at: '2026-08-13T10:05:00Z', attachments: [], notes: [], links: [] },
   ];
   const linkPosts = [];
+  const detailReads = [];
   await page.route('**/*', (route) => {
     const req = route.request();
-    const path = new URL(req.url()).pathname;
+    const url = new URL(req.url());
+    const path = url.pathname;
     const json = (body) => route.fulfill({ status: 200, contentType: 'application/json',
       body: JSON.stringify(body) });
-    if (/\/backlog$/.test(path) && req.method() === 'GET') return json(items);
+    if (/\/backlog$/.test(path) && req.method() === 'GET' && url.searchParams.get('view') === 'list') {
+      return json(items.map(({ notes, attachments, ...row }) => ({ ...row, detail_pending: true,
+        notes_count: notes.length, attachments_count: attachments.length })));
+    }
+    if (/\/backlog\/[^/]+$/.test(path) && req.method() === 'GET') {
+      const id = path.split('/').pop();
+      detailReads.push(id);
+      return json(items.find(i => i.id === id));
+    }
     if (/\/backlog\/[^/]+\/links$/.test(path) && req.method() === 'POST') {
       const id = path.split('/').slice(-2)[0];
       const body = JSON.parse(req.postData() || '{}');
@@ -1169,6 +1179,10 @@ async function runBacklogLinksGuard(browser) {
       r.placeholder = (document.getElementById('linktarget-itm_a') || {}).placeholder;
       r.statusBadges = Array.from(document.querySelectorAll('.backlog-list .status-badge'))
         .map((e) => (e.textContent || '').trim());
+      r.noteBeforeOpen = document.getElementById('noteslist-itm_a').textContent;
+      row('itm_a').querySelector('.notes-btn').click();
+      await settle(150);
+      r.noteAfterOpen = document.getElementById('noteslist-itm_a').textContent;
 
       // Open BOTH link panels: A stores the link, B must derive the inverse.
       for (const id of ['itm_a', 'itm_b']) {
@@ -1217,6 +1231,10 @@ async function runBacklogLinksGuard(browser) {
     fails.push('link input taught the wrong key format: ' + JSON.stringify(out.placeholder));
   if (!(out.statusBadges || []).some((t) => /in.progress/i.test(t)))
     fails.push('in_progress item rendered without a status badge');
+  if (out.noteBeforeOpen?.includes('Full note body') || !out.noteAfterOpen?.includes('Full note body'))
+    fails.push('note body did not load on expansion');
+  if (detailReads[0] !== 'itm_a' || detailReads[1] !== 'itm_b')
+    fails.push('expanded items did not share their individual detail reads: ' + JSON.stringify(detailReads));
   if (!/Blocked by/i.test(out.panelA || '') || !/the blocker/i.test(out.panelA || ''))
     fails.push('stored link not shown on the source item: ' + JSON.stringify(out.panelA));
   if (!/Blocks/i.test(out.panelB || '') || !/the blocked one/i.test(out.panelB || ''))

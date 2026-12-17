@@ -6095,22 +6095,6 @@ async function stopAgent(projectId, sessionId) {
 }
 
 // Refresh a single project's backlog in-place (used when agent TodoWrite syncs mid-stream)
-async function refreshProjectBacklog(projectId) {
-  try {
-    const res = await fetch(API_BASE + `/api/project/${projectId}/backlog`);
-    if (!res.ok) return;
-    const backlog = await res.json();
-    const p = allProjects.find(x => x.id === projectId);
-    if (p) {
-      p.backlog = backlog;
-      p._backlogFull = true;  // full bodies loaded — preserve across list re-fetches
-      p._backlogSeq = p.backlog_seq;  // staleness baseline for _preserveOpenBacklogs
-      refreshModalById(projectId);
-      if (openModals.has('__all_backlog') && typeof renderAllBacklog === 'function') renderAllBacklog();
-    }
-  } catch(e) {}
-}
-
 // Same lazy-load shape as refreshProjectBacklog, for the Social approvals queue.
 async function refreshProjectSocialQueue(projectId) {
   try {
@@ -6423,7 +6407,6 @@ window._rerenderPendingQuestions = _rerenderPendingQuestions;
 window.renderAgentQuestion = renderAgentQuestion;
 window.sendFollowup = sendFollowup;
 window.stopAgent = stopAgent;
-window.refreshProjectBacklog = refreshProjectBacklog;
 window.refreshProjectSocialQueue = refreshProjectSocialQueue;
 window.fetchAgentStatus = fetchAgentStatus;
 window.approvePlan = approvePlan;

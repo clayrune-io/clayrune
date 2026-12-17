@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Faster backlog loading (MC-1260)
+
+- Project and cross-project backlog lists load searchable ticket rows. Opening a ticket panel loads that ticket's notes and attachments.
+
 ## [2026-12-16] - Attended agents can add and accept backlog work
 
 - Agents in attended chats can add live backlog items and move proposals into the work queue. Both backlog views show the agent's name on attributed items. Unattended and unidentified agent requests still create proposals that await acceptance.
