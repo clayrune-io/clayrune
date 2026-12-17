@@ -424,7 +424,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     }, listen);
     kit().onAgentsReady(() => { if (!closed && stack) paint(); });
 
-    function measure() {
+    function measure(immediate) {
       const rect = bar.getBoundingClientRect();
       const edge = Math.round(rect.top);
       const body = document.body.style;
@@ -434,7 +434,8 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         return;
       }
       if (body.getPropertyValue('--desk-bar-edge') !== `${edge}px`) body.setProperty('--desk-bar-edge', `${edge}px`);
-      chat.layout();
+      if (immediate === true) chat.layoutNow();
+      else chat.layout();
       // A positioned window can outlive a bar resize (history, send status,
       // or the keyboard). Keep its existing horizontal position and size.
       document.querySelectorAll('.desk-v1-popup-window.is-positioned').forEach((popup) => {
@@ -449,6 +450,11 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
     resize.observe(bar);
     resize.observe(modal);
     window.addEventListener('resize', measure, listen);
+    // The shared mobile viewport writes the new height before publishing this
+    // event. Move the bar's edge and the floating chat in that same update.
+    document.addEventListener('mc:app-height-changed', () => {
+      if (innerWidth <= 960) measure(true);
+    }, listen);
     const position = new MutationObserver(measure);
     position.observe(modal, { attributes: true, attributeFilter: ['style', 'class'] });
     const removal = new MutationObserver(() => { if (!modal.isConnected) current?.dispose(); });

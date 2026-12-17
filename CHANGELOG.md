@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Desk chat follows the phone keyboard (MC-1267)
+
+- The Desk chat and its composer return to their previous size and position as soon as the keyboard closes.
+
 ## [2026-12-17] - Faster project chat lists on phones (MC-1263)
 
 - Project chat tabs appear immediately. Returning to a project in the same browser tab shows its recent chat list while Clayrune checks for changes. The list keeps its scroll position as fresh rows arrive.

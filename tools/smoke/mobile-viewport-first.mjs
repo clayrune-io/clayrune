@@ -17,7 +17,8 @@
  * TASK as the resize event, and measures worst-case latency for the
  * no-event cases. Every "dismiss" below is checked in four contexts: a
  * RUNNING agent (send POST still pending), an IDLE agent, the browser pane
- * open, and the Learn bubble open.
+ * open, and the Learn bubble open. The expanded Desk chat also checks its
+ * actual floating window and composer geometry in the resize event.
  *
  * Hermetic: real index.html + real static/js/*.js, fake visualViewport we drive
  * by hand (the same technique as mobile-keyboard-viewport / mobile-midturn).
@@ -30,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { workspaceFromFixtures } from './desk-v1-fixture-api.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -85,7 +87,7 @@ let bad = 0;
 const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 const check = (cond, pass, failMsg) => (cond ? ok(pass) : fail(failMsg || pass));
 
-async function withPage(run) {
+async function withPage(run, { desk = false } = {}) {
   const browser = await chromium.launch();
   try {
     const ctx = await browser.newContext({ viewport: { width: VW, height: VH }, hasTouch: true });
@@ -101,8 +103,10 @@ async function withPage(run) {
       if (path === '/assets/claydo-idle.webp') return route.fulfill({ status: 200, contentType: 'image/webp', body: CLAYDO_IDLE });
       const json = (o, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: typeof o === 'string' ? o : JSON.stringify(o) });
       if (path === '/api/projects') return json(PROJECTS_JSON);
-      if (path === '/api/config') return json('{}');
-      if (path === '/api/characters') return json('[]');
+      if (path === '/api/config') return json(desk ? { desk_v1_live: true } : {});
+      if (path === '/api/characters') return json(desk ? [{ scope: 'global', name: 'claydo', agent_name: 'Claydo' }] : []);
+      if (desk && path === '/api/desk/workspace') return json(workspaceFromFixtures());
+      if (desk && path === '/api/desk/projects/clayrune/chat/read') return json({ agent: { ref: 'global:claydo', name: 'Claydo' }, thread: [] });
       if (path === '/api/floor') return json(FLOOR_JSON);
       if (path === '/api/diag/viewport') return route.fulfill({ status: 204, body: '' });
       // The send never resolves: models a queued / respawning / slow round trip.
@@ -328,6 +332,51 @@ async function checkLearnBubbleOpen() {
   });
 }
 
+async function checkDeskChat() {
+  await withPage(async (page) => {
+    await page.evaluate(() => window.DeskLoad.ready().then(() => { window.sidebarNav('social'); }));
+    await page.locator('[data-bar-project]').selectOption('clayrune');
+    const chat = page.locator('.desk-v1-agent-window');
+    await page.locator('[data-bar-latest]').click();
+    await chat.locator('[data-chat-expand][aria-pressed="true"]').waitFor();
+    await page.waitForFunction(() => {
+      const chat = document.querySelector('.desk-v1-agent-window-content');
+      const edge = document.querySelector('.desk-v1-agent-bar').getBoundingClientRect().top;
+      return Math.abs(chat.getBoundingClientRect().bottom - edge) <= 2;
+    });
+
+    const geometry = (dismiss) => {
+      if (dismiss) {
+        window.__vv.height = innerHeight;
+        window.__vv.dispatchEvent(new Event('resize'));
+      }
+      const bounds = (selector) => document.querySelector(selector).getBoundingClientRect();
+      return {
+        paneBottom: bounds('[data-modal-id="__desk"] .modal-content').bottom,
+        chatHeight: bounds('.desk-v1-agent-window-content').height,
+        chatBottom: bounds('.desk-v1-agent-window-content').bottom,
+        composerBottom: bounds('.desk-v1-agent-window [data-chat-input]').bottom,
+        focusKept: document.activeElement.matches('.desk-v1-agent-window [data-chat-input]'),
+      };
+    };
+    const { paneBottom, chatHeight, chatBottom, composerBottom } = await page.evaluate(geometry);
+    await page.evaluate((kb) => {
+      document.querySelector('.desk-v1-agent-window [data-chat-input]').focus();
+      window.__vv.height = innerHeight - kb;
+      window.__vv.dispatchEvent(new Event('resize'));
+    }, KB);
+    await page.waitForFunction((fullHeight) =>
+      document.querySelector('.desk-v1-agent-window-content').getBoundingClientRect().height < fullHeight - 100, chatHeight);
+    const { focusKept, ...restored } = await page.evaluate(geometry, true);
+    check(focusKept, '[Desk chat] focus stayed on the composer');
+    for (const [edge, expected] of Object.entries({ paneBottom, chatHeight, chatBottom, composerBottom })) {
+      const actual = restored[edge];
+      check(Math.abs(actual - expected) <= 2, `[Desk chat] ${edge} restored in the resize event (${actual}px)`,
+        `[Desk chat] ${edge} still ${actual}px in the resize event, expected ${expected}px`);
+    }
+  }, { desk: true });
+}
+
 try {
   await checkAfterSend('running');
   await checkAfterSend('idle');
@@ -336,6 +385,7 @@ try {
   await checkOpenKeyboardSurvivesQuietPause();
   await checkBrowserPaneOpen();
   await checkLearnBubbleOpen();
+  await checkDeskChat();
 } catch (e) {
   console.error(e);
   bad++;

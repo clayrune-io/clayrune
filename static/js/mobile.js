@@ -286,6 +286,14 @@
     if (_fieldLooksLive()) return;
     forceFull();
   }
+  function _writeAppHeight(height, source, refitChats) {
+    const changed = height !== _lastApplied;
+    _lastApplied = height;
+    document.documentElement.style.setProperty('--mc-app-vh', height + 'px');
+    _diagRecord(source);
+    if (refitChats) _renudgeOpenModals();
+    if (changed) document.dispatchEvent(new Event('mc:app-height-changed'));
+  }
   // MC-988 (reopened 2026-10-02): THE viewport-recovery handler. Ron's rule —
   // when the keyboard is reduced or dismissed the pane returns to full height
   // at once, before and independent of any send, queue, respawn, turn status
@@ -320,18 +328,16 @@
     const h = Math.round(lh - inset);
     if (h === _lastApplied) return;
     const grew = h > _lastApplied;
-    _lastApplied = h;
-    document.documentElement.style.setProperty('--mc-app-vh', h + 'px');
     // requestAnimationFrame(apply) passes a DOMHighResTimeStamp as the first
     // arg — only a real string source (an explicit call site below) counts.
-    _diagRecord(typeof _diagSource === 'string' ? _diagSource : 'apply');
     // sizeAgentChat latches EXPLICIT pixel heights onto the tab content, agent
     // panel, chat and output. The modal's own ResizeObserver re-runs it, but
     // only once layout has settled — re-run it directly on the way back up so
     // the thread refills the reclaimed space in the same frame instead of
     // leaving a dead band under it. Deliberately narrower than a synthetic
     // window 'resize', which would also force a full dashboard re-render.
-    if (grew) { _renudgeOpenModals(); _diagRoomClaimed(); }
+    _writeAppHeight(h, typeof _diagSource === 'string' ? _diagSource : 'apply', grew);
+    if (grew) _diagRoomClaimed();
   }
   function schedule() { if (!_raf) _raf = requestAnimationFrame(apply); }
   // Re-apply across a settle window: some Android WebViews report a stale
@@ -355,12 +361,7 @@
   // if resuming genuinely re-opened the keyboard (e.g. an autofocus).
   function forceFull(_diagSource) {
     _vvTrusted = false;  // don't let apply()'s own settle() calls undo this with the same stale reading
-    const lh = layoutH();
-    _lastApplied = -1;  // defeat the h === _lastApplied no-op guard in apply()
-    document.documentElement.style.setProperty('--mc-app-vh', lh + 'px');
-    _lastApplied = lh;
-    _diagRecord(typeof _diagSource === 'string' ? _diagSource : 'forceFull');
-    _renudgeOpenModals();
+    _writeAppHeight(layoutH(), typeof _diagSource === 'string' ? _diagSource : 'forceFull', true);
     settle();
   }
   apply();
