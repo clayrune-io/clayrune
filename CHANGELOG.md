@@ -8,6 +8,10 @@
 
 - The Desk downloads its workspace code on first use. The dashboard keeps each unchanged script, stylesheet and image in the browser cache across updates.
 
+## [2026-12-17] - Project-open timing diagnostics (MC-1264)
+
+- The dashboard records when project windows and chat lists become visible on desktop and phone, with API timings for the first 30 seconds. The local diagnostic API keeps 50 opens per browser.
+
 ## [2026-12-17] - Image viewer downloads on Android (MC-1259)
 
 - Save downloads original chat images on the Android app. The viewer explains how to save when an image is rotated or embedded.
