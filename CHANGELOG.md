@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Project lead appears first in chat lists (MC-1268)
+
+- On desktop and phones, Chats puts the newest visible lead conversation first. Channel lists the project lead above both activity groups, even before the first lead conversation.
+
 ## [2026-12-17] - Desk chat follows the phone keyboard (MC-1267)
 
 - The Desk chat and its composer return to their previous size and position as soon as the keyboard closes.
