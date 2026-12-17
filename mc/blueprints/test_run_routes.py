@@ -269,8 +269,14 @@ def _unavailable(exc):
 def list_runs(project_id: str):
     _, session_id = _scope(project_id)
     offset = _number('offset', 0, 2**53 - 1)
+    limit = _number('limit', 100, 100)
+    if request.args.get('view') == 'poll':
+        from mc.test_run_poll_views import poll_page
+        since = request.args.get('since', '')
+        return jsonify(poll_page(_storage(), project_id, owner_session_id=session_id,
+                                 limit=limit, offset=offset, since=since))
     result = _storage().list_runs(project_id, owner_session_id=session_id,
-                                 limit=_number('limit', 100, 100), offset=offset)
+                                 limit=limit, offset=offset)
     body: dict[str, Any] = {'runs': result}
     # Rolled up over every run, not just this page; absent when there is none.
     rolled = [] if offset else test_run_flows.read(_storage(), project_id, owner_session_id=session_id)

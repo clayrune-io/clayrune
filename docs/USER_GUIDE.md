@@ -1521,6 +1521,8 @@ read. **Active** and **Recent** show runs from all of that project's
 conversations, plus registered **Ownerless** work even if no agent is live.
 Each row shows its launch source, runner, completed tests or smoke scripts,
 observed outcomes and final verdict. Matching test names remain separate runs.
+After loading the history, the dashboard checks active runs for changes about
+every 2.5 seconds. Activity reported by an open chat can update the panel sooner.
 
 Unknown totals and partial capture have no progress percentage. **Finalizing**
 does not mean passed; the process verdict and exit code appear when available.

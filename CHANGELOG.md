@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Smaller test-run updates (MC-1260)
+
+- The dashboard fetches test-run history once, then polls for changes. Active runs are checked every 2.5 seconds, with immediate updates when a chat reports new test activity.
+
 ## [2026-12-17] - Faster backlog loading (MC-1260)
 
 - Project and cross-project backlog lists load searchable ticket rows. Opening a ticket panel loads that ticket's notes and attachments.

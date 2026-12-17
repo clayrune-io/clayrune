@@ -32,9 +32,10 @@
 const TERMINAL = new Set(['passed', 'failed', 'error', 'cancelled', 'timeout', 'no_tests', 'lost']);
 
 const DEFAULTS = {
-  activeMs: 1000,        // poll cadence while a displayed run is non-terminal
+  activeMs: 2500,        // poll cadence while a displayed run is non-terminal (SSE can pull it forward)
   quietStartMs: 2000,    // first quiet interval ...
   quietMaxMs: 10000,     // ... doubling to this cap while nothing changes
+  errorStartMs: 2000,
   errorMaxMs: 30000,     // failure backoff cap
   disabledMs: 120000,    // re-probe cadence while the server flag is off
   timeoutMs: 8000,       // per-request abort
@@ -101,7 +102,7 @@ export function createTestRunData(env = {}) {
     if (!p) {
       p = { id, runs: new Map(), flows: null, subs: new Map(), inflight: null, refetch: false,
             failures: 0, quietStep: 0, dueAt: 0, lastOkAt: null, lastError: null,
-            restricted: false, missing: false, waiters: [] };
+            restricted: false, missing: false, waiters: [], revisions: new Map() };
       projects.set(id, p);
     }
     return p;
@@ -150,7 +151,10 @@ export function createTestRunData(env = {}) {
 
   function hasActive(p) {
     for (const sub of p.subs.values()) {
-      for (const r of p.runs.values()) if (matches(sub, r) && runActive(r)) return true;
+      for (const r of p.runs.values()) {
+        const parent = p.runs.get(r.parent_run_id);
+        if (matches(sub, r) && runActive(r) && (!parent || runActive(parent))) return true;
+      }
       // Between two parts of a flow no run is open, but its job still is.
       if (flowsFor(p, sub)?.some((f) => f.active)) return true;
     }
@@ -159,7 +163,7 @@ export function createTestRunData(env = {}) {
 
   function intervalFor(p) {
     if (disabled) return cfg.disabledMs;
-    if (p.failures > 0) return Math.min(cfg.errorMaxMs, cfg.activeMs * 2 ** Math.min(p.failures, 8));
+    if (p.failures > 0) return Math.min(cfg.errorMaxMs, cfg.errorStartMs * 2 ** Math.min(p.failures - 1, 8));
     if (hasActive(p)) return cfg.activeMs;
     return Math.min(cfg.quietMaxMs, cfg.quietStartMs * 2 ** Math.min(p.quietStep, 8));
   }
@@ -202,12 +206,34 @@ export function createTestRunData(env = {}) {
       let body;
       try { body = await resp.json(); } catch (e) { return { kind: 'fail', error: 'bad JSON' }; }
       if (!body || !Array.isArray(body.runs)) return { kind: 'bad', error: 'unexpected response shape' };
-      return { kind: 'ok', rows: body.runs, flows: Array.isArray(body.flows) ? body.flows : null };
+      return { kind: 'ok', rows: body.runs, flows: Array.isArray(body.flows) ? body.flows : null,
+               revision: body.revision, delta: body.delta === true, removedFlows: body.removed_flows,
+               pageSize: body.page_size ?? body.runs.length };
     } catch (e) {
       return { kind: 'fail', error: (e && e.name === 'AbortError') ? 'timeout' : 'network' };
     } finally {
       E.clearTimeout(to);
     }
+  }
+
+  async function pollPage(p, base, sid = null) {
+    const params = new URLSearchParams({ limit: cfg.pageLimit, view: 'poll' });
+    if (sid) params.set('session', sid);
+    const revision = p.revisions.get(sid);
+    if (revision) params.set('since', revision);
+    const page = await fetchPage(`${base}?${params}`);
+    if (page.revision) p.revisions.set(sid, page.revision);
+    else p.revisions.delete(sid);
+    return page;
+  }
+
+  function mergeFlows(previous, page) {
+    if (!page.delta) return page.flows?.length ? _deepFreeze(page.flows) : null;
+    const byId = new Map((previous || []).map(f => [f.flow_id, f]));
+    for (const id of page.removedFlows || []) byId.delete(id);
+    for (const flow of page.flows || []) byId.set(flow.flow_id, flow);
+    return byId.size ? _deepFreeze([...byId.values()].sort((a, b) =>
+      b.started_at - a.started_at || b.flow_id.localeCompare(a.flow_id))) : null;
   }
 
   async function refreshProject(p) {
@@ -216,17 +242,18 @@ export function createTestRunData(env = {}) {
     p.inflight = (async () => {
       const base = `${E.base()}/api/project/${encodeURIComponent(p.id)}/test-runs`;
       let changed = false, outcome = 'ok', error = null;
-      const page = await fetchPage(`${base}?limit=${cfg.pageLimit}`);
+      // Explicit refresh can recover an older card that was evicted locally.
+      if (waiters.length) p.revisions.clear();
+      const page = await pollPage(p, base);
       if (page.kind === 'ok') {
         changed = merge(p, page.rows);
-        // A flow record is a whole rollup, not a per-run row: replace, never merge.
-        const flows = page.flows ? _deepFreeze(page.flows) : null;
+        const flows = mergeFlows(p.flows, page);
         if (JSON.stringify(flows) !== JSON.stringify(p.flows)) { p.flows = flows; changed = true; }
         // A full page can hide an older run owned by a subscribed session:
         // ask for that session's own page instead of assuming it is absent.
-        if (page.rows.length >= cfg.pageLimit) {
+        if (page.pageSize >= cfg.pageLimit) {
           for (const sid of new Set([...p.subs.values()].map((s) => s.sessionId).filter(Boolean))) {
-            const sp = await fetchPage(`${base}?limit=${cfg.pageLimit}&session=${encodeURIComponent(sid)}`);
+            const sp = await pollPage(p, base, sid);
             if (sp.kind === 'ok' && merge(p, sp.rows)) changed = true;
           }
         }
