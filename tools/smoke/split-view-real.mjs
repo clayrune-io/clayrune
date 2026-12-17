@@ -26,6 +26,7 @@ import { chromium } from 'playwright';
 import { readFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { agentMutationPath, liveAgentFixtures } from './_live-agent-fixtures.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const BASE = process.env.MC_BASE || 'http://localhost:5199';
@@ -40,19 +41,15 @@ const W = { A: `ALPHA${N}`, B: `BRAVO${N}`, C: `CHARLIE${N}`, D: `DELTA${N}` };
 const ask = (w) => `Split-view smoke. Reply with exactly the single word ${w} and nothing else.`;
 
 const ok = (m) => console.log('  ✓ ' + m);
-const note = (m) => console.log('  ! ' + m);
 let bad = 0;
 const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 const check = (c, p, f) => (c ? ok(p) : fail(f));
 const count = (hay, needle) => (hay || '').split(needle).length - 1;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const api = async (path, body) => {
-  const r = await fetch(BASE + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: BASE }, body: JSON.stringify(body) } : {});
-  return r.json();
-};
+let fixtures;
 const serverLog = async (sid) => {
-  const s = ((await api(`/api/project/${PID}/agent/status`)).sessions || []).find((x) => x.session_id === sid);
+  const s = (await fixtures.status()).sessions.find((x) => x.session_id === sid);
   return s ? { status: s.status, text: (s.log_lines || []).join('\n') } : null;
 };
 const waitServer = async (sid, word, ms = 120000) => {
@@ -66,26 +63,17 @@ const waitServer = async (sid, word, ms = 120000) => {
 };
 
 let browser, exitCode = 1;
-const fixtures = [];
 try {
-  const sa = await api(`/api/project/${PID}/agent/dispatch`, { task: ask(W.A), model: MODEL });
-  const sb = await api(`/api/project/${PID}/agent/dispatch`, { task: ask(W.B), model: MODEL });
-  if (!sa.session_id || !sb.session_id) throw new Error('dispatch failed: ' + JSON.stringify([sa, sb]));
-  const A = sa.session_id, B = sb.session_id;
-  fixtures.push(A, B);
+  fixtures = await liveAgentFixtures(BASE, PID);
+  const A = await fixtures.dispatch({ task: ask(W.A), model: MODEL });
+  const B = await fixtures.dispatch({ task: ask(W.B), model: MODEL });
   ok(`dispatched fixtures A=${A} B=${B}`);
   check(await waitServer(A, W.A) && await waitServer(B, W.B), 'both fixture chats answered and are idle', 'fixture chats never finished their first turn');
 
   browser = await chromium.launch();
-  const page = await (await browser.newContext({ viewport: { width: 1600, height: 950 } })).newPage();
+  const page = await browser.newPage({ viewport: { width: 1600, height: 950 }, serviceWorkers: 'block' });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const sendReplies = [];
-  page.on('response', async (r) => {
-    if (r.request().method() === 'POST' && /\/agent\/send$/.test(new URL(r.url()).pathname)) {
-      sendReplies.push({ req: JSON.parse(r.request().postData() || '{}'), res: await r.json().catch(() => ({})) });
-    }
-  });
   if (SERVE_CHECKOUT) {
     await page.route('**/*', (route) => {
       const u = new URL(route.request().url());
@@ -95,12 +83,32 @@ try {
         const ct = f.endsWith('.js') ? 'text/javascript' : f.endsWith('.css') ? 'text/css' : f.endsWith('.html') ? 'text/html' : undefined;
         return route.fulfill({ status: 200, contentType: ct, body: readFileSync(f) });
       }
-      return route.continue();
+      return route.fallback();
     });
   }
+  const sendURL = `${BASE}/api/project/${PID}/agent/send`;
+  let expectedSend = null;
+  let rejectedMutation = null;
+  await page.route(url => agentMutationPath.test(url.pathname), async route => {
+    const request = route.request();
+    if (request.method() === 'POST' && request.url() === sendURL && expectedSend) {
+      const { session_id, message } = request.postDataJSON() || {};
+      if (fixtures.owns(session_id) && session_id === expectedSend.sid && message === expectedSend.message) {
+        expectedSend = null;
+        const response = await route.fetch({ maxRedirects: 0 });
+        return route.fulfill({ response });
+      }
+    }
+    rejectedMutation = `Split smoke refused an unexpected agent mutation at ${request.url()}`;
+    return route.fulfill({ status: 409, json: { ok: false, error: rejectedMutation } });
+  });
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#projects-col .card', { timeout: 30000 });
-  await page.evaluate((pid) => openProjectModal(pid), PID);
+  await page.evaluate((pid) => {
+    openProjectModal(pid);
+    // Agent-sourced fixtures can be hidden by the normal chat filter.
+    window.toggleShowHiddenConvos(pid);
+  }, PID);
   await page.waitForSelector(`.conv-row[data-mcsid="${A}"]`, { timeout: 30000 });
   await page.waitForSelector(`.conv-row[data-mcsid="${B}"]`, { timeout: 30000 });
 
@@ -131,16 +139,21 @@ try {
   check(ta.includes(W.A) && !ta.includes(W.B), 'pane 1 still renders conversation A’s history', `pane 1 history wrong: ${JSON.stringify(ta.slice(-160))}`);
 
   const sendFrom = async (sid, word, otherSid) => {
-    const before = sendReplies.length;
-    await page.fill(`#agent-followup-${sid}`, ask(word));
+    const message = ask(word);
+    await page.fill(`#agent-followup-${sid}`, message);
+    expectedSend = { sid, message };
+    const sent = page.waitForResponse(r => r.request().method() === 'POST' &&
+      agentMutationPath.test(new URL(r.url()).pathname), { timeout: 10000 });
     await page.press(`#agent-followup-${sid}`, 'Enter');
+    const response = await sent;
+    if (rejectedMutation) throw new Error(rejectedMutation);
+    const reply = await response.json();
+    if (!response.ok() || reply.ok !== true || (reply.session_id && reply.session_id !== sid)) {
+      throw new Error(`Send did not complete in smoke session ${sid} (HTTP ${response.status()})`);
+    }
+    ok(`Send in pane ${sid} POSTed session_id=${sid}`);
     await page.waitForFunction(({ sid, word }) => ((document.querySelector(`#agent-output-${sid}`)?.innerText || '').split(word).length - 1) >= 2,
       { sid, word }, { timeout: 120000 }).catch(() => {});
-    const r = sendReplies[before];
-    check(r && r.req.session_id === sid, `Send in pane ${sid} POSTed session_id=${sid}`, `Send in pane ${sid} posted ${r && r.req.session_id}`);
-    if (r && r.res.session_id && r.res.session_id !== sid) {
-      note(`server answered under a NEW session id ${r.res.session_id} (route ${r.res.route}) — possible chat session forking, not split view`);
-    }
     const mine = await paneText(sid), other = await paneText(otherSid);
     check(count(mine, word) >= 2, `agent reply ${word} streamed into the sending pane (no reload)`, `reply ${word} never appeared in pane ${sid}: ${JSON.stringify(mine.slice(-160))}`);
     check(!other.includes(word), 'other pane untouched', `${word} leaked into pane ${otherSid}`);
@@ -163,6 +176,7 @@ try {
   // A live page also loads CDN modules (mermaid); a network blip there is not a split-view defect.
   const uncaught = errors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
   uncaught.length ? uncaught.forEach((e) => fail('page error: ' + e)) : ok('no uncaught page errors');
+  if (rejectedMutation) throw new Error(rejectedMutation);
   if (SHOT) { await page.screenshot({ path: SHOT }); ok('screenshot: ' + SHOT); }
   exitCode = bad ? 1 : 0;
 } catch (err) {
@@ -170,7 +184,14 @@ try {
   exitCode = 1;
 } finally {
   if (browser) await browser.close().catch(() => {});
-  for (const sid of fixtures) await api(`/api/project/${PID}/agent/stop`, { session_id: sid }).catch(() => {});
+  for (const sid of fixtures?.ids() || []) {
+    try {
+      await fixtures.stop(sid);
+    } catch (err) {
+      fail(err.message);
+      exitCode = 1;
+    }
+  }
 }
 console.log(exitCode ? `\nFAILED (${bad})` : '\nALL PASS');
 process.exit(exitCode);

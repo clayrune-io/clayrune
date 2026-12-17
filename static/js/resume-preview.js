@@ -312,9 +312,18 @@ async function dispatchAgent(projectId) {
   const resumeId = pendingResumeId[projectId] || null;
   const resumeProvider = resumeId ? (pendingResumeProvider[projectId] || 'claude') : '';
   const resumeMcSessionId = resumeId ? (pendingResumeMcSessionId[projectId] || '') : '';
-  delete pendingResumeId[projectId];
+  // Keep the key present while dispatch is pending. A desktop log refresh
+  // can otherwise arm a previous chat before a failed dispatch restores the draft.
+  pendingResumeId[projectId] = null;
   delete pendingResumeProvider[projectId];
   delete pendingResumeMcSessionId[projectId];
+  function restoreResumeSelection() {
+    pendingResumeId[projectId] = resumeId;
+    if (resumeId) {
+      pendingResumeProvider[projectId] = resumeProvider;
+      pendingResumeMcSessionId[projectId] = resumeMcSessionId;
+    }
+  }
   // Dispatching consumes the armed-resume sub-level; clear its flag so a later
   // back doesn't misfire the resume-deselect handler (the conv level still
   // returns the thread to the list).
@@ -339,11 +348,7 @@ async function dispatchAgent(projectId) {
   // confirmed missing credential is gated.
   if (typeof window.providerAuthKnownBad === 'function' &&
       window.providerAuthKnownBad(_chosenProvider || 'claude')) {
-    if (resumeId) {
-      pendingResumeId[projectId] = resumeId;
-      pendingResumeProvider[projectId] = resumeProvider;
-      pendingResumeMcSessionId[projectId] = resumeMcSessionId;
-    }
+    restoreResumeSelection();
     window.mcSendRefusal.restoreComposer(input, task);  // restore the prompt we cleared above (FE14: also re-seeds textareaValues)
     if (typeof window.refreshAuthStatus === 'function') window.refreshAuthStatus();
     const banner = document.getElementById('auth-banner');
@@ -437,6 +442,7 @@ async function dispatchAgent(projectId) {
     if (activeAgentTab[projectId] === tempSessionId) {
       delete activeAgentTab[projectId];
       agentConvNew[projectId] = true;
+      restoreResumeSelection();
       window.mcSendRefusal.restoreComposer(input, task);
     }
     refreshModal();

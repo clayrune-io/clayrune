@@ -475,7 +475,7 @@ the asset cache. No Windows registry change or provider re-login is needed.
     Progress, results and approval or failure messages remain visible; original
     messages remain in the session log.
   - **Desktop** — a horizontal tab strip across the top of the Agent panel.
-    Every dispatch adds a tab; click to switch, `×` to close. Tabs from
+    A fresh dispatch adds a tab. Click to switch, or click `×` to close. Tabs from
     automated triggers (schedules, hivemind workers) disappear once they
     complete — they remain in the **Runs panel** of their trigger and in
     the **Agent Log** tab.
@@ -484,6 +484,10 @@ the asset cache. No Windows registry change or provider re-login is needed.
     conversation. Use your phone's back gesture to return to the list.
     **+ New conversation** opens the composer, which also opens when the
     project has no conversations.
+  - Sending from the new-chat composer with the project's
+    default lead continues that lead's existing conversation when one is
+    available. A refused send keeps your draft and its conversation choice
+    for retry.
 - **Reopening a project on a phone**: your recent chats can appear immediately
   when you return in the same browser tab. Cached rows become selectable as
   Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.
