@@ -37,10 +37,10 @@ def test_dispatch_reopens_only_the_lead_and_recovers_it_from_the_log(tmp_path, m
         sent.append((pid, body['session_id'], body['message']))
         return jsonify(ok=True, session_id=body['session_id'])
 
-    def dispatch(task, **kwargs):
+    def dispatch(task, *, source='ui', **kwargs):
         with server.app.test_client() as client:
             response = client.post('/api/project/lead-test/agent/dispatch',
-                                   json=dict(task=task, source='ui', **kwargs))
+                                   json=dict(task=task, source=source, **kwargs))
             assert response.status_code == 200, response.get_json()
             return response.get_json()
 
@@ -66,6 +66,10 @@ def test_dispatch_reopens_only_the_lead_and_recovers_it_from_the_log(tmp_path, m
     reopened = dispatch('After restart')
     assert reopened['session_id'] == sid and reopened['reopened_lead']
     assert len(launches) == 3 and sent[-1] == ('lead-test', sid, 'After restart')
+
+    automated = dispatch('Smoke fixture', source='agent')
+    assert automated['session_id'] != sid and not automated.get('reopened_lead')
+    assert len(launches) == 4 and len(sent) == 2
 
 
 @pytest.mark.parametrize('existing_lead', [False, True], ids=['fresh', 'reopen'])

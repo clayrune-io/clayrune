@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Keep failed New Chat drafts on their intended route
+
+- Retrying a refused New Chat keeps the draft's original conversation choice when the desktop chat list refreshes.
+- Live chat smokes verify session ownership before sending follow-ups or stopping a session.
+
 ## [2026-12-17] - Faster project chat lists on phones (MC-1263)
 
 - Project chat tabs appear immediately. Returning to a project in the same browser tab shows its recent chat list while Clayrune checks for changes. The list keeps its scroll position as fresh rows arrive.

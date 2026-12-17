@@ -27,8 +27,9 @@
  * --------------------------------------------------------------
  * This dispatches a REAL session against the REAL running server
  * (localhost:5199) via window.dispatchAgent — real POST /agent/dispatch,
- * real claude process, real EventSource (window.connectAgentStream). It
- * then ends that real session by POSTing straight to
+ * marked as agent-sourced so it cannot continue the dashboard's lead chat.
+ * The smoke opens a real provider process and EventSource
+ * (window.connectAgentStream), then ends its session by POSTing straight to
  * /api/project/<id>/agent/stop — deliberately NOT window.stopAgent(),
  * which closes THIS tab's own EventSource before the network round-trip
  * (conversation.js ~4321-4325) and would starve the very SSE handler under
@@ -50,18 +51,45 @@
  * (task text is tagged "[smoke test artifact ... safe to delete]").
  */
 import { chromium } from 'playwright';
+import { agentMutationPath, liveAgentFixtures } from './_live-agent-fixtures.js';
 
 const PID = 'mission_control';
 const BASE = 'http://localhost:5199';
+const TASK = 'Reply with exactly the word OK and nothing else. Do not use any tools. ' +
+  '[smoke test artifact: tools/smoke/rail-no-empty-flash.mjs — safe to delete]';
 
 const ok = (m) => console.log('  ✓ ' + m);
 let bad = 0;
 const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 
-let browser, exitCode = 1;
+let browser, fixtures, sid, dispatchError;
+let stopped = false;
+let exitCode = 1;
 try {
   browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, serviceWorkers: 'block' });
+  let dispatched = false;
+  await page.route(url => agentMutationPath.test(url.pathname), async (route) => {
+    try {
+      const request = route.request();
+      if (!fixtures || dispatched || request.method() !== 'POST' ||
+          request.url() !== `${BASE}/api/project/${PID}/agent/dispatch`) {
+        throw new Error(`Unexpected live smoke request: ${request.method()} ${request.url()}`);
+      }
+      dispatched = true;
+      const body = request.postDataJSON();
+      if (body.task !== TASK || body.resume_conversation_id) {
+        throw new Error('Rail smoke refused a dispatch that could resume a conversation');
+      }
+      const response = await route.fetch({ postData: { ...body, source: 'agent' }, maxRedirects: 0 });
+      if (!response.ok()) throw new Error(`Dispatch failed (HTTP ${response.status()})`);
+      sid = fixtures.recordDispatch(await response.json());
+      await route.fulfill({ response });
+    } catch (err) {
+      dispatchError = err;
+      await route.abort();
+    }
+  });
   await page.goto(BASE + '/', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#projects-col .card', { timeout: 20000 });
 
@@ -78,9 +106,7 @@ try {
   // process, and a REAL SSE connection.
   await page.evaluate((pid) => window.newAgentTab(pid), PID);
   await page.waitForSelector(`#agent-task-${PID}`, { timeout: 5000 });
-  await page.fill(`#agent-task-${PID}`,
-    'Reply with exactly the word OK and nothing else. Do not use any tools. ' +
-    '[smoke test artifact: tools/smoke/rail-no-empty-flash.mjs — safe to delete]');
+  await page.fill(`#agent-task-${PID}`, TASK);
 
   // Sub-100ms sampler running INSIDE the page — a Playwright round-trip
   // (tens of ms) could straddle and miss the measured ~147ms 0-row window.
@@ -91,35 +117,16 @@ try {
     }, 10);
   });
 
-  // dispatchAgent() calls window.connectAgentStream() SYNCHRONOUSLY right
-  // after the dispatch POST resolves (resume-preview.js), so
-  // agentEventSources[sid] is already populated by the time the
-  // dispatchAgent() promise itself resolves. Firing the stop in the SAME
-  // page.evaluate, immediately after that await, closes the race against a
-  // fast real reply racing turn_complete closed the SSE first (a trivial
-  // one-word prompt can complete in well under a second) — this way the
-  // stop request is in flight before the model has had time to respond.
-  const dispatch = await page.evaluate(async (pid) => {
-    await window.dispatchAgent(pid);
-    const sid = activeAgentTab[pid];
-    const esOpenAtDispatch = !!agentEventSources[sid];
-    if (sid) {
-      // Deliberately NOT window.stopAgent() — it closes THIS tab's own
-      // EventSource before the network round-trip (conversation.js
-      // ~4321-4325), which would starve the SSE handler under test of the
-      // real server-pushed terminal event.
-      fetch(`/api/project/${pid}/agent/stop`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: sid }),
-      }).catch(() => {});
-    }
-    return { sid: sid || null, esOpenAtDispatch };
-  }, PID);
-  const sid = dispatch.sid;
-  sid
-    ? ok(`real session dispatched (EventSource open at stop-fire: ${dispatch.esOpenAtDispatch}): ${sid}`)
-    : fail('dispatch never produced a real session — cannot exercise the SSE handler under test');
-  if (!sid) throw new Error('no live session to drive the test with');
+  fixtures = await liveAgentFixtures(BASE, PID);
+  await page.evaluate(pid => window.dispatchAgent(pid), PID);
+  if (dispatchError) throw dispatchError;
+  if (!sid) throw new Error('Rail smoke received no fresh dispatch session ID');
+  const esOpenAtDispatch = await page.evaluate(s => !!agentEventSources[s], sid);
+  // Keep the page's EventSource open so its handler observes the server stop.
+  await fixtures.stop(sid);
+  stopped = true;
+  if (!esOpenAtDispatch) throw new Error(`No EventSource opened for smoke session ${sid}`);
+  ok(`stopped smoke session ${sid} with its EventSource open`);
 
   // Confirm the real onmessage handler actually processed a real terminal
   // status event (proves the code path under test ran at all, not just
@@ -154,6 +161,7 @@ try {
     ? ok(`rail settled at ${finalCount} rows (baseline was ${baseline})`)
     : fail(`rail settled at only ${finalCount} rows vs baseline ${baseline}`);
 
+  if (dispatchError) throw dispatchError;
   exitCode = bad === 0 ? 0 : 1;
   console.log(bad === 0 ? '\n✅ PASS' : `\n❌ FAIL (${bad})`);
 } catch (err) {
@@ -161,5 +169,12 @@ try {
   exitCode = 1;
 } finally {
   if (browser) await browser.close().catch(() => {});
+  if (sid && !stopped) {
+    try {
+      await fixtures.stop(sid);
+    } catch (err) {
+      fail(err.message);
+    }
+  }
   process.exit(exitCode);
 }

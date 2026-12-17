@@ -7,7 +7,7 @@
 // the source of truth: the prompt the user had typed was wiped. Same defect as
 // sendFollowup's restore, at resume-preview.js on both failure paths.
 import assert from 'node:assert/strict';
-import { launch, scenario, runner, pid } from './_send-harness.mjs';
+import { launch, scenario, runner, pid, sid } from './_send-harness.mjs';
 
 const task = 'Investigate the flaky deploy.\nStart with the logs.';
 const browser = await launch();
@@ -34,6 +34,31 @@ async function failDispatch(options) {
     assert.equal(await page.evaluate(pid => textareaValues[`agent-task-${pid}`], pid), task,
       'textareaValues (the rebuild source of truth) carries the restored prompt');
   });
+}
+
+async function retryFreshChat({ page }) {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  const prior = { session_id: sid, claude_session_id: 'native-send-harness',
+    provider: 'claude', trigger_type: 'manual', task: 'Earlier chat' };
+  await page.route('**/agent/log?view=list', route => route.fulfill({ json: [prior] }));
+  await page.evaluate(pid => window.loadAgentLog(pid), pid);
+  await page.evaluate(pid => window.newAgentTab(pid), pid);
+  const box = page.locator(`#agent-task-${pid}`);
+  await box.fill(task);
+
+  const send = async () => {
+    const sent = page.waitForRequest(request => new URL(request.url()).pathname.endsWith('/agent/dispatch'));
+    const alerted = page.waitForEvent('dialog').then(d => d.accept());
+    await box.press('Enter');
+    const body = (await sent).postDataJSON();
+    await alerted;
+    return body;
+  };
+  assert.equal((await send()).resume_conversation_id, undefined, 'New Chat starts with no resume');
+  await page.evaluate(pid => window.loadAgentLog(pid), pid);
+  const retry = await send();
+  assert.equal(retry.task, task);
+  assert.equal(retry.resume_conversation_id, undefined, 'retry must stay fresh with an eligible previous chat');
 }
 
 // The first-run auth gate: no POST at all, the prompt is put back and a toast
@@ -65,6 +90,8 @@ try {
   await t.step('dispatch request errors: the prompt survives the rebuild', async () => {
     await failDispatch({ dispatchNetworkError: true });
   });
+  await t.step('refused desktop New Chat stays fresh on retry', () =>
+    scenario(browser, { dispatchReply: { ok: false, error: 'Could not start' } }, retryFreshChat));
   await t.step('first-run auth gate: the prompt survives the rebuild', authGate);
 } finally {
   t.done();
