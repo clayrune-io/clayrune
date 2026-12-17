@@ -488,6 +488,9 @@ the asset cache. No Windows registry change or provider re-login is needed.
     default lead continues that lead's existing conversation when one is
     available. A refused send keeps your draft and its conversation choice
     for retry.
+  - On desktop and phones, **Chats** puts the lead's newest visible conversation
+    first. **Channel** shows the lead above both activity groups, including before
+    the lead has a conversation. Select the lead's name to expand their chats.
 - **Reopening a project on a phone**: your recent chats can appear immediately
   when you return in the same browser tab. Cached rows become selectable as
   Clayrune refreshes them. Off-the-record chats appear when the fresh list arrives.

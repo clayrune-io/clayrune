@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Project lead appears first in chat lists (MC-1268)
+
+- On desktop and phones, Chats puts the newest visible lead conversation first. Channel lists the project lead above both activity groups, even before the first lead conversation.
+
 ## [2026-12-17] - Delegated results wait for the parent chat (MC-1269)
 
 - Child reports and background job results stay queued while the parent is busy, restarting, or waiting for an input acknowledgment. Clayrune can resume a stopped parent from its saved session.

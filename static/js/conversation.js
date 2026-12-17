@@ -11,6 +11,7 @@ import './send-refusal.js';
 import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
+import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -2887,7 +2888,8 @@ function mobileUserConversationsHTML(p, convos, opts) {
   // Interleave: each root row immediately followed by its nested children (in
   // their original rank order), so a worker always renders directly below the
   // spawner it belongs to rather than wherever its own rank would place it.
-  const rows = ordered.map(c => {
+  const topLevel = opts?.listKey ? ordered : pinNewestLeadChat(ordered, p.default_character, _convCharKey);
+  const rows = topLevel.map(c => {
     const own = _renderConvRow(c, false);
     const kids = (childrenByRoot.get(c) || []).map(k => _renderConvRow(k, true)).join('');
     return own + kids;
@@ -2969,7 +2971,7 @@ function _convCharFor(c) {
 // instead of swapping the whole rail.
 let _channelExpanded = {};
 
-// Group this project's attributed conversations into {inRoom, bench}.
+// Group this project's attributed conversations into {lead, inRoom, bench}.
 //   inRoom — persona has a session actively generating right now (status
 //            'running' and NOT parked on the user) — the shimmer belongs to
 //            an agent working, not one waiting on a reply.
@@ -2979,7 +2981,9 @@ let _channelExpanded = {};
 // Live/waiting state reads agentStatusCache (mirrors _liveConvStates) rather
 // than the conversation rows, so a session dispatched moments ago — before
 // its first /conversations poll — still shows up live.
-function _channelRoster(projectId) {
+function _channelRoster(p) {
+  const { id: projectId, default_character: leadKey } = p;
+  const roster = p.roster || [];
   const groups = {};
   for (const c of _userInitiatedConvos(projectId, true)) {
     const key = _convCharKey(c);
@@ -3027,33 +3031,31 @@ function _channelRoster(projectId) {
   // holds; no separate fetch. Resolving a bare ref to a display name/avatar
   // needs the character catalog, so this seeds it the same way the composer
   // picker does — a no-op once that fetch has already landed.
-  const _hireProj = (typeof allProjects !== 'undefined' ? allProjects : []).find((x) => x.id === projectId);
-  const roster = (_hireProj && _hireProj.roster) || [];
-  if (roster.length) _ensureCharacters(projectId);
+  if (roster.length || (leadKey && !groups[leadKey])) _ensureCharacters(projectId);
   const charList = characterCache[projectId] || [];
   for (const entry of roster) {
     if (entry.removed_at || !entry.character) continue;
     const key = entry.character;
     if (groups[key]) { groups[key].hired = true; continue; }
-    const [hScope, hName] = key.split(':');
-    const rec = charList.find((c) => (c.scope || 'global') === hScope && c.name === hName);
-    const char = rec
-      ? { name: rec.name, agent_name: rec.agent_name, display_name: rec.display_name, avatar: rec.avatar, scope: rec.scope || 'global' }
-      : { name: hName, display_name: hName, scope: hScope, deleted: true };
-    groups[key] = { key, char, mtime: 0, tsRelative: '', hired: true };
+    groups[key] = { key, char: railCharacterFromRef(key, charList), mtime: 0, tsRelative: '', hired: true };
+  }
+  if (leadKey && !groups[leadKey]) {
+    groups[leadKey] = { key: leadKey, char: railCharacterFromRef(leadKey, charList), mtime: 0, tsRelative: '' };
   }
 
+  let lead = null;
   const inRoom = [], bench = [];
   for (const key in groups) {
     const g = groups[key];
     const ls = liveState[key] || null;
     const row = { key: g.key, char: g.char, tsRelative: g.tsRelative, mtime: g.mtime, liveState: ls, helperCount: helperCount[key] || 0, hired: !!g.hired };
-    (ls && ls.state === 'working' ? inRoom : bench).push(row);
+    if (key === leadKey) lead = row;
+    else (ls && ls.state === 'working' ? inRoom : bench).push(row);
   }
   const byRecency = (a, b) => (b.mtime || 0) - (a.mtime || 0);
   inRoom.sort(byRecency);
   bench.sort(byRecency);
-  return { inRoom, bench };
+  return { lead, inRoom, bench };
 }
 
 // One roster row. `inRoom` picks the right-slot content: the shimmer
@@ -3148,19 +3150,15 @@ window.unhireFromProject = unhireFromProject;
 // unmodified — nesting from the spawner work (_topAncestor, worker rows under
 // their spawner) is internal to that renderer and survives untouched here.
 function _railChannelHTML(p) {
-  const { inRoom, bench } = _channelRoster(p.id);
-  if (!inRoom.length && !bench.length) {
-    // Vanilla install (spec §8): default_character is null everywhere until
-    // Claydo seeding ships (Phase 5, deliberately not part of this phase) —
-    // an empty roster is the honest, correct state, not a bug to paper over
-    // with a fake row.
+  const { lead, inRoom, bench } = _channelRoster(p);
+  if (!lead && !inRoom.length && !bench.length) {
     return `<div class="channel-empty">
       <div class="channel-empty-title">No one's on this channel yet</div>
       <div class="channel-empty-sub">Pick a Persona in the &#43; New conversation composer to hire someone — every conversation with a named persona joins the roster here.</div>
     </div>`;
   }
   const expandedKey = _channelExpanded[p.id] || null;
-  const renderGroup = (rows, inRoomFlag) => rows.map(r => {
+  const renderPerson = (r, inRoomFlag) => {
     const isExpanded = r.key === expandedKey;
     const rowHTML = _channelRowHTML(p, r, inRoomFlag, isExpanded);
     if (!isExpanded) return rowHTML;
@@ -3187,16 +3185,17 @@ function _railChannelHTML(p) {
       ? mobileUserConversationsHTML(p, convos, { listKey: p.id + '|ch|' + r.key, hiddenPool: _hiddenHere })
       : railEmptyStateHTML(p.id, `<div class="agent-rail-empty">No conversations with ${who} yet.</div>`);
     return rowHTML + `<div class="channel-expanded">${list}</div>`;
-  }).join('');
+  };
+  const leadHTML = lead ? renderPerson(lead, lead.liveState?.state === 'working') : '';
   const roomHTML = inRoom.length
     ? `<div class="channel-section-header">In the room<span class="channel-section-count">${inRoom.length}</span></div>
-       ${renderGroup(inRoom, true)}`
+       ${inRoom.map(row => renderPerson(row, true)).join('')}`
     : '';
   const benchHTML = bench.length
     ? `<div class="channel-section-header">Bench<span class="channel-section-count">${bench.length}</span></div>
-       ${renderGroup(bench, false)}`
+       ${bench.map(row => renderPerson(row, false)).join('')}`
     : '';
-  return roomHTML + benchHTML;
+  return leadHTML + roomHTML + benchHTML;
 }
 
 // Clicking a roster row (spec §3/§4, accordion per 2026-09-10). Expands that
