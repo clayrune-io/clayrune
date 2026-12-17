@@ -39,7 +39,7 @@
 //     the letterbox bands).
 //
 // This smoke reproduces (1) via the frame's reported CSS-px size — the
-// `<img>` element's `aspect-ratio` style is set from the SSE `w`/`h` fields,
+// `<img>` element's `aspect-ratio` style is set from the stream's `w`/`h` fields,
 // themselves `session['frame_w']/['frame_h']` straight off
 // Page.screencastFrame's own metadata, so it is a direct, real-CDP signal,
 // not a guess about internal state. Reproduces (4) via the address bar
@@ -53,9 +53,12 @@ import { spawn } from 'child_process';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import { fileURLToPath } from 'node:url';
 import net from 'net';
+import { registerBrowserSmokeProcess } from './browser-smoke-processes.mjs';
 
-const REPO = new URL('../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const MOBILE_WIDTH = 412;
 const fails = [];
 const fail = m => { fails.push(m); console.log(`❌ FAIL — ${m}`); };
 const ok = m => console.log(`✅ ${m}`);
@@ -71,18 +74,18 @@ const harness = spawn(py, [join(REPO, 'tools/smoke/browser_pane_harness.py'), St
   { cwd: REPO, stdio: ['pipe', 'pipe', 'pipe'] });
 let harnessOut = '';
 harness.stderr.on('data', d => { harnessOut += d; });
-const pagePort = await new Promise((res, rej) => {
+const ready = new Promise((res, rej) => {
   const t = setTimeout(() => rej(new Error('harness did not start:\n' + harnessOut)), 30000);
+  harness.once('exit', c => { clearTimeout(t); rej(new Error(`harness exited ${c}:\n${harnessOut}`)); });
+  harness.once('error', e => { clearTimeout(t); rej(e); });
   harness.stdout.on('data', d => {
     harnessOut += d;
     const m = /READY \d+ (\d+)/.exec(harnessOut);
     if (m) { clearTimeout(t); res(Number(m[1])); }
   });
-  harness.on('exit', c => rej(new Error(`harness exited ${c}:\n${harnessOut}`)));
 });
 const BASE = `http://127.0.0.1:${port}`;
-const PAGE = `http://127.0.0.1:${pagePort}/page.html`;
-const browser = await chromium.launch();
+let browser, browserServer;
 
 async function stopAll(page) {
   const st = await page.evaluate(() => fetch('/api/project/smoke/browser/status').then(r => r.json()));
@@ -92,15 +95,7 @@ async function stopAll(page) {
 }
 
 async function openPane(initialUrl) {
-  // No `isMobile` here on purpose: it makes Chromium apply real viewport-meta
-  // emulation, and the harness shell (unlike the real app's static/index.html)
-  // serves no <meta name="viewport"> tag at all — Chromium's no-tag fallback
-  // then reports a ~980px layout viewport regardless of the requested 412,
-  // so `_bpIsMobile()` (window.innerWidth <= 960) reads false and the pane
-  // opens in DESKTOP mode, hiding every mobile-only selector this test needs.
-  // `hasTouch` alone (as browser-pane-mobile.mjs already established) gives
-  // real touch input without that fallback.
-  const page = await browser.newPage({ viewport: { width: 412, height: 915 }, hasTouch: true });
+  const page = await browser.newPage({ viewport: { width: MOBILE_WIDTH, height: 915 }, hasTouch: true });
   page.on('pageerror', e => fail(`page error: ${e.message}`));
   await page.goto(BASE + '/');
   await page.waitForFunction(() => typeof window.openBrowserPane === 'function');
@@ -109,94 +104,79 @@ async function openPane(initialUrl) {
   return page;
 }
 
-// The <img>'s aspect-ratio style is set to a static "1280/800" default at DOM
-// creation (browser-pane.js line ~252, from the BP_VIEW_W/BP_VIEW_H constants)
-// BEFORE any real frame arrives — that default is a false positive for "a
-// frame landed", so skip it and wait for the SSE to overwrite it with the
-// server's real w/h (browser-pane.js `d.w && d.h` gate at line ~692).
-// Compare PARSED numbers, not the raw string — the browser re-serializes
-// `el.style.aspectRatio` with its own spacing ("1280 / 800"), so a literal
-// string match against the "1280/800" we wrote in JS silently fails open and
-// lets the default slip through as if it were a real frame.
-async function waitForFrameSize(page, label, timeoutMs = 15000) {
-  const t0 = Date.now();
-  while (Date.now() - t0 < timeoutMs) {
-    const ar = await page.locator('#mc-browser-pane [data-bp="screen"]').evaluate(el => el.style.aspectRatio);
-    const m = /^(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)$/.exec(ar || '');
-    if (m) {
-      const w = parseFloat(m[1]), h = parseFloat(m[2]);
-      if (!(w === 1280 && h === 800)) return { w, h };
-    }
-    await page.waitForTimeout(200);
+// MC-1083's frame guard can repair a briefly window-sized capture. Wait for
+// the actual decoded mobile frame. The fixture's blue pixels distinguish it
+// from the blank new tab even while the URL and screencast update separately.
+async function waitForMobileFrame(page, label, { blue, after = 0 }) {
+  try {
+    const frame = await page.waitForFunction(({ blue, after, width }) => {
+      const img = document.querySelector('#mc-browser-pane [data-bp="screen"]');
+      const seq = window._bpStats?.seq;
+      if (!(seq > after) || !img?.complete || !img.naturalWidth) return false;
+      const [w, h] = img.style.aspectRatio.split('/').map(Number);
+      if (Math.abs(w - width) > 8 || Math.abs(img.naturalWidth - width) > 8 || !h) return false;
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, Math.floor(img.naturalWidth / 2), Math.floor(img.naturalHeight * 0.6), 1, 1, 0, 0, 1, 1);
+      const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+      return (b > 150 && r < 80 && g < 160) === blue && { w, h, seq };
+    }, { blue, after, width: MOBILE_WIDTH }, { timeout: 15000 });
+    return await frame.jsonValue();
+  } catch (error) {
+    const observed = await page.evaluate(() => {
+      const pane = document.getElementById('mc-browser-pane');
+      const img = pane?.querySelector('[data-bp="screen"]');
+      return { url: pane?.querySelector('[data-bp="url"]')?.value, size: img?.style.aspectRatio,
+        decodedWidth: img?.naturalWidth, stats: window._bpStats };
+    });
+    throw new Error(`${label}: ${JSON.stringify(observed)}\n${harnessOut.slice(-2500)}`, { cause: error });
   }
-  fail(`${label} — no real (non-default) screencast frame dimensions arrived in ${timeoutMs}ms`);
-  return null;
-}
-
-async function waitForAddress(page, predicate, label, timeoutMs = 15000) {
-  const t0 = Date.now();
-  let last = '';
-  while (Date.now() - t0 < timeoutMs) {
-    last = await page.locator('#mc-browser-pane [data-bp="url"]').inputValue();
-    if (predicate(last)) return last;
-    await page.waitForTimeout(200);
-  }
-  fail(`${label} — address bar never reflected it, stuck at "${last}" after ${timeoutMs}ms`);
-  return last;
 }
 
 try {
+  const [pagePort] = await Promise.all([ready, registerBrowserSmokeProcess(harness.pid,
+    'Browser mobile render harness', 'python tools/smoke/browser_pane_harness.py (isolated)')]);
+  const PAGE = `http://127.0.0.1:${pagePort}/page.html`;
+  browserServer = await chromium.launchServer();
+  await registerBrowserSmokeProcess(browserServer.process().pid,
+    'Browser mobile render viewer', 'Playwright Chromium (isolated mobile smoke)');
+  browser = await chromium.connect(browserServer.wsEndpoint());
   const page = await openPane(PAGE);
-  const origDims = await waitForFrameSize(page, 'initial tab frame size');
-  if (origDims) ok(`initial tab reports a frame ${origDims.w}x${origDims.h}`);
+  const origDims = await waitForMobileFrame(page, 'initial tab frame size', { blue: true });
+  ok(`initial tab reports a frame ${origDims.w}x${origDims.h}`);
 
   // ── defect 3: a tab opened via "New tab" after mobile mode is already on
   //    must get the SAME mobile device-metrics override, not render its
   //    desktop layout shrunk into whatever real window it got ──
   await page.locator('#mc-browser-pane [data-bp="tabsbtn"]').click();
   await page.locator('#mc-browser-pane [data-bp="tabswitch-new"]').click();
-  // the new tab auto-focuses (a real browser opens "new tab" in front); its
-  // own screencast frame replaces the one just asserted above.
-  await page.waitForTimeout(500);
-  const newTabDims = await waitForFrameSize(page, 'new-tab frame size');
-  // waitForFrameSize returns on the ORIGINAL tab's already-landed 412x809
-  // frame while "+ New tab" is still being created (~250ms+ on this box), and
-  // the address bar reads "" immediately because the click blanks it
-  // optimistically — neither proves the new tab exists. Opening the switcher
-  // then lists only the original tab, the tap hits an already-active row, and
-  // the new tab takes focus afterwards for good (address bar stuck at "").
-  // The tabs-count badge on the bottom bar is set from the server's `tabs`
-  // event (_bpRenderTabs), which also carries active_target_id = the new tab.
-  await page.waitForFunction(
-    () => document.querySelector('#mc-browser-pane [data-bp="tabsbtn"]')?.textContent === '2',
-    null, { timeout: 15000 });
-  if (origDims && newTabDims) {
-    const dw = Math.abs(newTabDims.w - origDims.w);
-    if (dw <= 8) ok(`new tab ("+ New tab") reports frame width ${newTabDims.w}, matching the original tab's ${origDims.w} (within ${dw}px) — mobile override reached it`);
-    else fail(`new tab reports frame width ${newTabDims.w} vs original tab's ${origDims.w} (off by ${dw}px) — it rendered without the mobile override, i.e. defect 3`);
-  }
+  const newTabDims = await waitForMobileFrame(page, 'new-tab frame size', { blue: false, after: origDims.seq });
+  await page.waitForFunction(url => {
+    const pane = document.getElementById('mc-browser-pane');
+    const original = pane?._bpTabs?.find(tab => tab.url === url);
+    return pane?._bpTabs?.length === 2 && original && pane._bpActiveTab !== original.target_id;
+  }, PAGE, { timeout: 15000 });
+  ok(`new tab reports mobile frame width ${newTabDims.w} after the original tab's ${origDims.w}`);
 
   // ── defect 4: the tab switcher's tap on the OTHER (original) tab must
   //    actually switch to it — check via a real TOUCH tap, not a mouse
   //    click, per Ron's report that it reproduces specifically under touch ──
   await page.locator('#mc-browser-pane [data-bp="tabsbtn"]').click();
-  const otherRow = page.locator('#mc-browser-pane [data-bp="tabswitch-list"] [data-bp-tab]').first();
+  const otherRow = page.locator(`#mc-browser-pane [data-bp="tabswitch-list"] [data-bp-tab][title="${PAGE}"]`);
   await otherRow.waitFor({ state: 'visible' });
   const box = await otherRow.boundingBox();
   await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
-  await waitForAddress(page, v => v === PAGE, 'tab switcher touch tap: switch back to the original tab');
+  await page.waitForFunction(url => document.querySelector('#mc-browser-pane [data-bp="url"]')?.value === url,
+    PAGE, { timeout: 15000 });
   ok('tab switcher: a real touch tap on the other tab switched the pane to it');
 
   // ── defect 3, second form: the tab just switched back to must ALSO still
   //    report the same mobile frame size (it was the ACTIVE tab when mobile
   //    mode was entered, so this one already worked pre-fix — a regression
   //    guard, not a new assertion) ──
-  const backDims = await waitForFrameSize(page, 'frame size after switching back');
-  if (origDims && backDims) {
-    const dw = Math.abs(backDims.w - origDims.w);
-    if (dw <= 8) ok(`after switching back, frame width ${backDims.w} still matches the original ${origDims.w}`);
-    else fail(`after switching back, frame width ${backDims.w} drifted from the original ${origDims.w} by ${dw}px`);
-  }
+  const backDims = await waitForMobileFrame(page, 'frame size after switching back', { blue: true, after: newTabDims.seq });
+  ok(`after switching back, frame width ${backDims.w} is mobile-sized`);
 
   await stopAll(page);
   await page.close();
@@ -217,10 +197,15 @@ try {
     await dpage.close();
   }
 } finally {
-  await browser.close();
+  await browserServer?.close();
   harness.stdin.end();
-  await new Promise(r => { harness.on('exit', r); setTimeout(r, 15000); });
-  try { rmSync(tmp, { recursive: true, force: true }); } catch (e) {}
+  if (harness.pid && harness.exitCode === null && harness.signalCode === null) {
+    await new Promise(resolve => {
+      const timer = setTimeout(() => harness.kill(), 15000);
+      harness.once('exit', () => { clearTimeout(timer); resolve(); });
+    });
+  }
+  try { rmSync(tmp, { recursive: true, force: true }); } catch (e) { fail(`harness cleanup: ${e.message}`); }
 }
 
 console.log(fails.length ? `\n${fails.length} FAILED` : '\nALL PASS');
