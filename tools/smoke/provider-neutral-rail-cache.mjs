@@ -9,7 +9,8 @@ import vm from 'node:vm';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const jsAttrSource = readFileSync(resolve(here, '..', '..', 'static', 'js', 'js-attr.js'), 'utf8');
-const source = readFileSync(resolve(here, '..', '..', 'static', 'js', 'agent-log.js'), 'utf8');
+const source = readFileSync(resolve(here, '..', '..', 'static', 'js', 'agent-log.js'), 'utf8')
+  .replace(/^import .*;$/gm, ''); // agent-log.js is an ES module since MC-1263; this VM runs it as a script
 // The picker-only VM has no DOM; gesture coverage runs in chat-text-selection.
 const previewSource = readFileSync(resolve(here, '..', '..', 'static', 'js', 'resume-preview.js'), 'utf8')
   .replace(/^import .*;$/gm, '');
@@ -17,6 +18,7 @@ const context = vm.createContext({
   window: {}, console, Date,
   conversationsCache: {}, agentLogCache: {}, agentStatusCache: {},
   agentOutputBuffers: {}, agentPendingImages: {},
+  finishChatSource: () => {},
 });
 vm.runInContext(jsAttrSource, context, { filename: 'js-attr.js' });
 vm.runInContext(source, context, { filename: 'agent-log.js' });
