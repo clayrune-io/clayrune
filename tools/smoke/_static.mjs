@@ -25,19 +25,10 @@ function walk(dir, urlPrefix, ext, out) {
   return out;
 }
 
-// The Desk is not in index.html any more: static/js/desk-load.js imports it in the
-// background after boot (MC-1205). The smokes were written for a page whose Desk
-// was loaded before DOMContentLoaded, and that is no longer true of any page.
-// By default the loader they are served ends with a top-level await on the same
-// single load, which only makes the load START at once (as shipped it waits for
-// the dashboard's boot, then an idle moment). It does NOT hold DOMContentLoaded:
-// a module's top-level await never does (measured: `page.goto(..., {waitUntil:
-// 'domcontentloaded'})` returns while the awaiting module is still pending). So
-// every smoke that touches the Desk must `await deskLoaded(page)` after each
-// goto and reload, before it reads a window.DeskV1* global: the entry imports
-// its modules one after another, and one global being present says nothing about
-// the rest. desk-v1-lazy-load passes `{ lazyDesk: true }` and gets the file as
-// shipped, because it tests the loading itself.
+// Production loads the Desk on first use. Most Desk smokes start with an
+// already-loaded Desk, so append an await to the mock loader by default.
+// Top-level await does not hold DOMContentLoaded, so tests still wait for
+// deskLoaded(page). Tests of loading itself use { lazyDesk: true }.
 export function loadStaticJsCss(repoRoot, { isolateConnectScreens = false, lazyDesk = false } = {}) {
   const out = {};
   walk(resolve(repoRoot, 'static', 'js'), '/static/js', '.js', out);
@@ -64,8 +55,7 @@ export function loadStaticJsCss(repoRoot, { isolateConnectScreens = false, lazyD
 // opening the Desk: navigation resolves at DOMContentLoaded, which the background
 // load does not hold. The smokes that test the loading itself do not call this.
 export function deskLoaded(page) {
-  // On a page served as shipped the load only starts after boot and an idle
-  // moment (up to 4 s); starting it here costs nothing and makes the wait short.
+  // Kick off the load on any harness that has not already requested it.
   return page.waitForFunction(() => {
     if (!window.DeskLoad) return false;
     if (!window.__deskLoadKicked) { window.__deskLoadKicked = true; window.DeskLoad.ready().catch(() => {}); }

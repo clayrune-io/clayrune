@@ -2078,6 +2078,10 @@ The Desk is the live workspace for campaigns, content and publishing. It is the
 only Desk: the old screen and the **Desk v1** switch in Settings were removed, and
 an old saved `desk_v1: false` is ignored.
 
+The first time you open **The Desk** after loading the dashboard, its calendar
+shows a loading frame while the workspace starts. If the load fails, use
+**Try again** in the Desk window.
+
 ### Calendar Home
 
 When you first open an empty Desk, choose **+ Connect** above the calendar.

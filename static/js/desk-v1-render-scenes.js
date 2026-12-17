@@ -243,7 +243,8 @@ export function wireSceneRenderPanel(host, opts) {
   if (!opts.root) return null;
   if (!document.querySelector('[data-scene-render-styles]')) {
     const link = document.createElement('link');
-    link.rel = 'stylesheet'; link.href = '/static/css/desk-v1-render-scenes.css';
+    const path = '/static/css/desk-v1-render-scenes.css';
+    link.rel = 'stylesheet'; link.href = window.mcStaticUrl?.(path) || path;
     link.setAttribute('data-scene-render-styles', ''); document.head.append(link);
   }
   const toolbar = document.createElement('div');

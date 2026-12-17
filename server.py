@@ -30,6 +30,7 @@ import mc.mcp as _mcp
 import mc.mcp_installer as _mcpinst
 import mc.marketing_preview as _marketing_preview  # P1-1 Tier 1a (blueprint)
 import mc.agent_runtime as _agent_runtime  # Multi-provider abstraction
+from mc import dashboard_assets
 
 
 def _resolve_dirs():
@@ -824,23 +825,6 @@ def add_cors_headers(response):
     return response
 
 
-# Static assets are already content-addressed by the `?v=<asset_version>` that
-# `/` injects into every /static/*.js|css reference at serve time — a single
-# global token derived from the newest static mtime, so ANY static change moves
-# EVERY url. That is exactly the precondition for `immutable`, and without it
-# Flask's default `no-cache` forced a revalidation round trip for 41 JS files +
-# 2 CSS on every single load (measured 2026-08-06: /static/js was the largest
-# remaining group of a boot at 1,289 KB over 41 requests). On localhost that is
-# ~1.7 ms each; over the Cloudflare tunnel, with `Connection: close`, it is the
-# dominant cost of a page load.
-#
-# Gated on the `?v=` being PRESENT. A bare /static/... url (hand-typed, or from
-# an HTML copy old enough to predate the injection) keeps `no-cache`, so there
-# is no way to pin a client to a stale asset it can never re-fetch — the failure
-# mode that makes long max-age dangerous.
-_IMMUTABLE_EXCLUDE = {'/static/sw.js', '/static/manifest.json', '/static/index.html'}
-
-
 @app.after_request
 def add_static_cache_headers(response):
     # Windows registry associations can label .js as text/plain. ES modules
@@ -854,12 +838,6 @@ def add_static_cache_headers(response):
                         '.wasm': 'application/wasm'}.get(suffix)
         if content_type:
             response.headers['Content-Type'] = content_type
-    if (request.path.startswith('/static/')
-            and request.path not in _IMMUTABLE_EXCLUDE
-            and request.args.get('v')
-            and response.status_code in (200, 206, 304)):
-        response.headers['Cache-Control'] = 'public, max-age=31536000, immutable'
-        response.headers.pop('Pragma', None)
     # Static-file responses go out with TWO Date headers. Only one of them is
     # ours: `send_file` sets a Date on the Response, and the WSGI server adds
     # its own below the WSGI layer, where no after_request hook can reach. So
@@ -2572,11 +2550,15 @@ app.register_blueprint(_bp_dev_harness.bp)
 def service_worker():
     # Served at root so the SW scope covers the whole origin (`/?session=...`
     # deep links delivered via push need to be routable from this worker).
-    resp = send_from_directory(STATIC_DIR, 'sw.js')
+    root = Path(STATIC_DIR)
+    script = (root / 'sw.js').read_text(encoding='utf-8')
+    for url, versioned in dashboard_assets.icon_urls(root).items():
+        script = script.replace(f"'{url}'", f"'{versioned}'")
+    resp = Response(script, mimetype='application/javascript')
     resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['Service-Worker-Allowed'] = '/'
-    resp.headers['Content-Type'] = 'application/javascript'
-    return resp
+    resp.add_etag()
+    return resp.make_conditional(request)
 
 
 @app.route('/manifest.json')
@@ -2588,81 +2570,34 @@ def web_app_manifest():
     sensitive to manifest changes; without no-cache the install offer can
     silently stall on the old cached copy.
     """
-    resp = send_from_directory(STATIC_DIR, 'manifest.json')
+    root = Path(STATIC_DIR)
+    urls = dashboard_assets.icon_urls(root)
+    manifest = json.loads((root / 'manifest.json').read_bytes())
+    for icon in manifest.get('icons', []):
+        icon['src'] = urls.get(icon['src'].split('?', 1)[0], icon['src'])
+    resp = jsonify(manifest)
     resp.headers['Cache-Control'] = 'no-cache'
     resp.headers['Content-Type'] = 'application/manifest+json'
-    return resp
-
-
-def _asset_version():
-    """Cache-bust token = newest mtime across the served static css/js + the
-    index itself. Any change to those files changes the token, so (a) index.html
-    revalidates via its ETag and (b) its rewritten asset URLs get a fresh ?v=,
-    forcing WebViews / the service worker to re-fetch the updated CSS/JS instead
-    of serving a stale cached copy (app.css/JS are otherwise linked without a
-    cache-bust)."""
-    latest = 0.0
-    for sub in ('css', 'js'):
-        d = Path(STATIC_DIR) / sub
-        if not d.exists():
-            continue
-        for f in d.rglob('*'):
-            try:
-                m = f.stat().st_mtime
-                if m > latest:
-                    latest = m
-            except OSError:
-                continue
-    try:
-        m = (Path(STATIC_DIR) / 'index.html').stat().st_mtime
-        if m > latest:
-            latest = m
-    except OSError:
-        pass
-    # Invalidate immutable responses previously cached with OS-derived MIME.
-    return str(int(latest)) + '-mime1'
+    resp.add_etag()
+    return resp.make_conditional(request)
 
 
 @app.route('/')
 def index():
-    index_path = Path(STATIC_DIR) / 'index.html'
-    ver = _asset_version()
-    etag = f'"{ver}"'
-    # Conditional GET — let WebView2 cache but always revalidate. The ETag folds
-    # in the asset version so a CSS/JS-only change still invalidates index.html.
-    if request.headers.get('If-None-Match') == etag:
-        return Response(status=304, headers={'ETag': etag, 'Cache-Control': 'no-cache'})
-    try:
-        html = index_path.read_text(encoding='utf-8')
-    except OSError:
-        return send_from_directory(STATIC_DIR, 'index.html')
-    # Append ?v=<ver> to every /static/*.css|js reference so each deploy busts
-    # the client cache automatically (no manual version bumps, no per-tag edits).
-    import re
-    html = re.sub(r'(src|href)="(/static/[^"?]+\.(?:js|css))"',
-                  rf'\1="\2?v={ver}"', html)
-    resp = Response(html, mimetype='text/html')
-    # no-STORE (not just no-cache): some Android WebViews keep serving a cached
-    # index.html from their disk cache without revalidating even under no-cache,
-    # which pins the whole SPA to a stale ?v= (a deploy never reaches the app —
-    # a force-stop kills the process but not the disk cache). no-store forbids
-    # caching index.html at all, so every load fetches fresh HTML → fresh ?v= →
-    # fresh JS/CSS. The JS/CSS themselves are served `immutable` for a year once
-    # they carry that ?v= (see add_static_cache_headers), so only the tiny HTML
-    # pays the always-fetch cost and a changed ?v= is what re-fetches them.
+    root = Path(STATIC_DIR)
+    html = (root / 'index.html').read_text(encoding='utf-8')
+    resp = Response(dashboard_assets.render_index(html, dashboard_assets.asset_urls(root)), mimetype='text/html')
+    # Android WebView needs a fresh shell on each load to see the current URLs.
     resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
     resp.headers['Pragma'] = 'no-cache'
-    resp.headers['ETag'] = etag
     return resp
 
 
 @app.route('/api/version')
 def api_version():
-    """Deploy token (newest static-asset mtime) — same value used for the index
-    ETag + the ?v= cache-bust. The frontend version-watcher polls this and
-    prompts a reload when it changes, so a deploy reaches an already-open
-    WebView/tab that would otherwise keep running stale JS."""
-    return jsonify({'version': _asset_version()})
+    """The reload prompt watches the whole deploy; each asset has its own hash."""
+    root = Path(STATIC_DIR)
+    return jsonify({'version': dashboard_assets.deploy_version(root, dashboard_assets.asset_urls(root))})
 
 
 import atexit
@@ -3224,6 +3159,15 @@ def _local_auth_gate():
 @app.before_request
 def _redirect_unlabeled_cf_session():
     return _bp_remote.redirect_unlabeled_cf_session()
+
+
+@app.before_request
+def _serve_dashboard_asset():
+    if request.endpoint == 'static' and request.view_args:
+        return dashboard_assets.serve_content_asset(
+            Path(STATIC_DIR), request.view_args['filename'], request.args.get('v', ''),
+        )
+    return None
 
 
 from mc.blueprints.project_write_gates import install_project_write_gates  # noqa: E402

@@ -128,7 +128,9 @@
     const cls = inline ? 'desk-v1-svc-icon desk-v1-svc-icon-inline' : 'desk-v1-svc-icon';
     if (v && MARKS[v]) {
       const m = MARKS[v];
-      return `<span class="${cls}" data-svc-icon="${esc(v)}" data-icon-kind="${m.bleed ? 'tile' : 'logo'}" style="${box}" aria-hidden="true"><img src="${DIR}${esc(m.file)}" alt="" decoding="async" draggable="false"></span>`;
+      const path = DIR + m.file;
+      const src = window.mcStaticUrl?.(path) || path;
+      return `<span class="${cls}" data-svc-icon="${esc(v)}" data-icon-kind="${m.bleed ? 'tile' : 'logo'}" style="${box}" aria-hidden="true"><img src="${esc(src)}" alt="" decoding="async" draggable="false"></span>`;
     }
     const it = item || {};
     const key = it.name || it.id || it.brand || '';

@@ -5,8 +5,7 @@
 // WHY. index.html used to carry 134 script tags and 84 stylesheet links for the
 // Desk, so every dashboard load fetched, parsed and ran the Desk whether or not
 // it was ever opened (docs/_review/2026-11-16_04_frontend.md, FE21). desk-load.js
-// (a boot-time module) now imports this file once the dashboard has booted and
-// the browser is idle; openDesk() awaits that same single load (desk-open.js).
+// (a boot-time module) imports this file on first use.
 //
 // ORDER IS THE OLD TAG ORDER. A module script tag evaluated in document order,
 // and several modules read a global another one publishes at the moment they run
@@ -14,20 +13,8 @@
 // order and the list must not be sorted. The files are fetched in parallel first
 // (modulepreload), so the order costs no waterfall.
 //
-// THE VERSION TOKEN. The server stamps `?v=<asset version>` onto the src/href of
-// every /static tag in index.html (server.py `index()`), and only there: it
-// cannot see a URL built in JavaScript, and a relative `import './x.js'` drops
-// the importer's query. So this module reads the token off ITS OWN url (which
-// desk-load.js built from its own stamped tag) and appends it to every script
-// and stylesheet it requests. Without that the files would be requested bare,
-// which the server answers `no-cache` (never stale, but a revalidation round
-// trip for each of ~220 files on every open) instead of `immutable`.
-//
-// ONE URL PER MODULE (FE22). A module that is both loaded here and statically
-// imported elsewhere runs twice, once per URL. The modules in BARE are also
-// imported by a bare relative path from outside this list, so they are loaded
-// by that same bare URL: one URL, one instance. tests/test_desk_entry.py pins
-// both halves of that.
+// The dashboard import map and mcStaticUrl resolve to the same content URL,
+// so a static import and a module listed here share one browser instance.
 
 const MODULES = [
   'desk-v1-store', 'desk-v1-store-unreadable', 'desk-v1-window', 'desk-v1-kit',
@@ -131,12 +118,10 @@ const STYLES = [
   'desk-v1-composer', 'desk-v1-composer-frame',
   'desk-v1-composer-preview', 'desk-v1-composer-media',
   'desk-v1-how-model', 'desk-v1-window',
-  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-window-stack', 'desk-v1-agent-attach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-rail-icons', 'desk-v1-calendar-home-phone-nav', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
+  'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-window', 'desk-v1-agent-actions', 'desk-v1-agent-window-markdown', 'desk-v1-agent-window-sheet', 'desk-v1-agent-window-detach', 'desk-v1-agent-attach', 'desk-v1-agent-bar', 'desk-v1-calendar-home', 'desk-v1-rail-icons', 'desk-v1-calendar-home-phone-nav', 'desk-v1-calendar-home-tray', 'desk-v1-calendar-home-tray-resize', 'desk-v1-post-actions', 'desk-v1-calendar-sheet', 'desk-v1-post-delete-scope',
   'desk-v1-calendar-first-run',
   'desk-v1-approval-media', 'desk-v1-review-queue', 'desk-v1-literal-body', 'desk-v1-publishing-tasks',
 ];
-
-const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 
 // Without these the Desk cannot open at all; every other module that fails is
 // logged and skipped, exactly as one failing <script> tag used to leave the
@@ -144,10 +129,7 @@ const BARE = new Set(['desk-v1-post-preview-skins', 'desk-v1-post-preview']);
 const CORE = ['desk-v1-store', 'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-window', 'desk-v1-kit', 'desk-v1-agent-button', 'desk-v1-post-text-edit', 'desk-v1-agent-places', 'desk-v1-agent-dispatch', 'desk-v1-agent-delivery', 'desk-v1-agent-now-on', 'desk-v1-agent-field', 'desk-v1-agent-window',
   'desk-v1-agent-bar', 'desk-v1-shell', 'desk-v1-home', 'desk-v1-calendar-first-run', 'desk-v1-rail-icons', 'desk-v1-calendar-home', 'desk-v1-review-confirm', 'desk-v1-review-queue'];
 
-function _param(key) {
-  try { return new URL(import.meta.url).searchParams.get(key) || ''; } catch (_) { return ''; }
-}
-const _token = () => _param('v');
+const _attempt = new URL(import.meta.url).searchParams.get('try');
 
 // What an earlier run of this entry already did. A "Try again" imports this file
 // under a new URL (`&try=N`): a browser remembers a FAILED module fetch per URL
@@ -156,13 +138,10 @@ const _token = () => _param('v');
 // run is kept on `window`, and only the part that failed is requested again.
 const _state = (window.__deskV1Entry = window.__deskV1Entry || { done: new Set(), sheets: new Set() });
 
-function _url(kind, name, token, bare) {
-  const ext = kind === 'css' ? 'css' : 'js';
-  const attempt = _param('try');
-  const q = [];
-  if (token && !bare) q.push('v=' + encodeURIComponent(token));
-  if (attempt) q.push('try=' + encodeURIComponent(attempt));
-  return `/static/${kind}/${name}.${ext}` + (q.length ? '?' + q.join('&') : '');
+function _url(kind, name) {
+  const path = `/static/${kind}/${name}.${kind}`;
+  const url = window.mcStaticUrl?.(path) || path;
+  return _attempt ? url + (url.includes('?') ? '&' : '?') + 'try=' + encodeURIComponent(_attempt) : url;
 }
 
 const _hinted = new Set();
@@ -179,10 +158,10 @@ function _hint(rel, href, as) {
 // no selector is shared between the Desk sheets and the five non-Desk sheets
 // that used to sit among them, bar `.desk-v1-vg`, which the vault popup
 // overrides at a higher specificity, so the move cannot change a winner.
-function _loadStyles(token) {
+function _loadStyles() {
   return Promise.all(STYLES.map((name) => new Promise((resolve) => {
     if (_state.sheets.has(name)) { resolve(); return; }
-    const href = _url('css', name, token, false);
+    const href = _url('css', name);
     const l = _hint('stylesheet', href);
     if (!l) { resolve(); return; }
     // A sheet that fails must not hold the Desk shut: it opens unstyled in that
@@ -210,8 +189,8 @@ async function _import(name, url) {
   }
 }
 
-async function _loadModules(token) {
-  const urls = MODULES.filter((n) => !_state.done.has(n)).map((n) => ({ n, u: _url('js', n, token, BARE.has(n)) }));
+async function _loadModules() {
+  const urls = MODULES.filter((n) => !_state.done.has(n)).map((n) => ({ n, u: _url('js', n) }));
   const frag = document.createDocumentFragment();
   urls.forEach(({ u }) => { const l = _hint('modulepreload', u); if (l) frag.appendChild(l); });
   document.head.appendChild(frag);
@@ -229,8 +208,7 @@ async function _loadModules(token) {
 // Resolves when the whole family has run. Rejects only when a CORE module could
 // not be loaded; desk-load.js turns that into an error with Try again.
 export async function loadDesk() {
-  const token = _token();
-  await Promise.all([_loadStyles(token), _loadModules(token)]);
+  await Promise.all([_loadStyles(), _loadModules()]);
 }
 
-export { MODULES, STYLES, BARE, CORE };
+export { MODULES, STYLES, CORE };

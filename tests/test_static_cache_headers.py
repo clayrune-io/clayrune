@@ -1,16 +1,5 @@
-"""Cache headers for static + brand assets (server.py after_request hooks).
-
-Measured 2026-08-06: /static/js was the largest remaining group of a page load
-(1,289 KB over 41 requests) purely because Flask's default `no-cache` forced a
-revalidation round trip for every JS/CSS file on every load. On localhost that
-is ~1.7 ms each and invisible; over the Cloudflare tunnel, with the dev
-server's `Connection: close`, it is the dominant cost.
-
-The safety property these tests pin is the one that makes a long max-age
-survivable at all: `immutable` is granted ONLY when the request carries the
-`?v=<asset_version>` that `/` injects into every /static reference. Drop that
-condition and a bare URL could pin a client to an asset it can never re-fetch.
-"""
+"""Cache headers, content URLs and MIME types on the real Flask routes."""
+import hashlib
 import sys
 from pathlib import Path
 
@@ -22,33 +11,38 @@ if str(PROJECT_ROOT) not in sys.path:
 
 
 @pytest.fixture()
-def client():
+def client(tmp_data_dir):
     import server
     server.app.config['TESTING'] = True
     return server.app.test_client()
 
 
+def content_url(filename):
+    digest = hashlib.sha256((PROJECT_ROOT / 'static' / filename).read_bytes()).hexdigest()[:20]
+    return '/static/' + filename + '?v=h' + digest
+
+
 def test_versioned_static_is_immutable(client):
-    r = client.get('/static/js/render-core.js?v=123456')
+    r = client.get(content_url('js/render-core.js'))
     assert r.status_code == 200
     assert r.headers['Cache-Control'] == 'public, max-age=31536000, immutable'
 
 
-def test_unversioned_static_is_not_immutable(client):
+@pytest.mark.parametrize('suffix', ['', '?v=123456'])
+def test_unversioned_static_is_not_immutable(client, suffix):
     """No cache-bust → no long cache. This is the guard, not an edge case:
     an immutable response on a bare URL is unreachable by any future deploy."""
-    r = client.get('/static/js/render-core.js')
+    r = client.get('/static/js/render-core.js' + suffix)
     assert r.status_code == 200
     assert 'immutable' not in r.headers.get('Cache-Control', '')
 
 
-@pytest.mark.parametrize('path', ['/static/sw.js', '/static/manifest.json'])
-def test_service_worker_and_manifest_never_immutable(client, path):
+@pytest.mark.parametrize('filename', ['sw.js', 'manifest.json'])
+def test_service_worker_and_manifest_never_immutable(client, filename):
     """Both gate app-update delivery — caching them long-term strands users on
     an old shell, which is exactly the failure the ?v= scheme exists to avoid."""
-    r = client.get(path + '?v=123456')
-    if r.status_code == 404:
-        pytest.skip(f'{path} not present in this checkout')
+    r = client.get(content_url(filename))
+    assert r.status_code == 200
     assert 'immutable' not in r.headers.get('Cache-Control', '')
 
 
@@ -80,7 +74,7 @@ def test_app_contributes_no_date_on_static(client):
     which is what this asserts. Under the test client there is no server, so
     zero Date headers here is the correct expectation, not a missing one.
     """
-    r = client.get('/static/js/render-core.js?v=123456')
+    r = client.get(content_url('js/render-core.js'))
     assert r.headers.getlist('Date') == []
     # API responses never had the duplicate — Flask sets no Date on them.
     assert len(client.get('/api/version').headers.getlist('Date')) <= 1
@@ -97,7 +91,7 @@ def test_static_types_ignore_bad_windows_registry(client, monkeypatch, filename,
     mimetypes.init()
     monkeypatch.setitem(mimetypes.types_map, '.js', 'text/plain')
     monkeypatch.setitem(mimetypes.types_map, '.css', 'application/octet-stream')
-    response = client.get('/static/' + filename + '?v=bad-registry')
+    response = client.get(content_url(filename))
     assert response.status_code == 200
     assert response.mimetype == expected
     assert response.headers['Cache-Control'].endswith('immutable')
@@ -110,10 +104,21 @@ def test_missing_module_remains_html_error(client):
     assert response.mimetype == 'text/html'
 
 
-def test_mime_fix_busts_previously_immutable_assets(client):
-    import server
-    assert server._asset_version().endswith('-mime1')
-    assert ('?v=' + server._asset_version()).encode() in client.get('/').data
+def test_index_stamps_content_hashes_and_keeps_deploy_token_separate(client):
+    html = client.get('/').get_data(as_text=True)
+    assert f'src="{content_url("js/render-core.js")}"' in html
+    assert f'href="{content_url("css/app.css")}"' in html
+    version = client.get('/api/version').get_json()['version']
+    assert '?v=' + version not in html
+
+
+def test_manifest_and_worker_use_hashed_icons(client):
+    manifest = client.get('/manifest.json')
+    assert manifest.get_json()['icons'][0]['src'] == content_url('icon-192.png')
+    assert manifest.cache_control.no_cache
+    worker = client.get('/sw.js')
+    assert content_url('icon-badge-72.png') in worker.get_data(as_text=True)
+    assert worker.cache_control.no_cache
 
 
 def test_chromium_accepts_actual_tour_response_with_bad_registry(client, monkeypatch):

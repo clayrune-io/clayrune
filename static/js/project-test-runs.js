@@ -175,7 +175,8 @@ if (typeof window !== 'undefined') {
     style: enabled => {
       if (enabled && !stylesheet) {
         stylesheet = document.createElement('link');
-        stylesheet.rel = 'stylesheet'; stylesheet.href = '/static/css/project-test-runs.css';
+        const path = '/static/css/project-test-runs.css';
+        stylesheet.rel = 'stylesheet'; stylesheet.href = window.mcStaticUrl?.(path) || path;
         document.head.appendChild(stylesheet);
       } else if (!enabled && stylesheet) { stylesheet.remove(); stylesheet = null; }
     },

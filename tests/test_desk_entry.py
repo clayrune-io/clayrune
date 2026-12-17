@@ -1,9 +1,7 @@
 """MC-1205 / FE21 / FE22: the Desk is loaded by static/js/desk-v1-entry.js, not by index.html.
 
-Pins three things that are silent when they break:
+Pins two things that are silent when they break:
   * index.html carries no Desk script or stylesheet tag (the Desk is off the boot path);
-  * nothing is both an entry-loaded module and a static import target outside the
-    entry's BARE set (that module would run twice, under two URLs: FE22);
   * no boot-time file statically imports a Desk module, which would pull the Desk
     back onto the boot path through the side door.
 """
@@ -33,9 +31,6 @@ def _array(name):
 
 MODULES = _array('MODULES')
 STYLES = _array('STYLES')
-_bare = re.search(r'const BARE = new Set\(\[(.*?)\]\);', ENTRY, re.S)
-assert _bare, 'desk-v1-entry.js has no BARE set'
-BARE = set(re.findall(r"'([^']+)'", _bare.group(1)))
 
 
 def _static_imports():
@@ -86,15 +81,6 @@ def test_every_desk_script_is_reachable_from_the_entry():
                 reachable.add(tgt)
                 frontier.append(tgt)
     assert on_disk - reachable == set(), 'desk script never loaded: %s' % sorted(on_disk - reachable)
-
-
-def test_no_module_runs_twice_fe22():
-    imports = _static_imports()
-    twice = sorted(m for m in MODULES if m not in BARE and m in imports)
-    assert twice == [], 'loaded by the entry (?v= url) AND statically imported (bare url): %s' % twice
-    # a BARE entry must really be imported by a bare path from somewhere, or it should not be BARE
-    assert sorted(b for b in BARE if b not in imports) == []
-    assert BARE <= set(MODULES)
 
 
 def test_boot_files_do_not_import_the_desk_back_in():
