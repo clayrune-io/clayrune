@@ -1,11 +1,6 @@
-// ── Agent-proposed backlog items ────────────────────────────────────────────
-// An item an agent adds is stored `status: 'proposed'` with a server-derived
-// `proposed_by` ({kind:'agent', session_id, agent_name, attended}) and waits for
-// a person (mc/backlog_proposals.py). It is LISTED but is not work: the list
-// shows an "Agent proposed" chip with the agent's name, and Accept / Dismiss.
-// Accept turns it into an ordinary open item (the proposer stays on the record);
-// Dismiss closes it as `done` with `done_reason: 'dismissed'` — nothing is
-// deleted. Both are human-only routes, so the buttons are only ever a person's.
+// Agent attribution and proposal actions for backlog items. The server supplies
+// `proposed_by` for agent adds. Pending proposals show Accept / Dismiss, which
+// call the human-only dashboard routes (mc/blueprints/backlog_proposal_routes.py).
 //
 // One module for both surfaces (the project Backlog tab in render-core.js and
 // the cross-project list in cross-backlog.js) so the chip, the buttons and the
@@ -24,19 +19,16 @@ function proposedSortKey(item) {
   return isProposed(item) ? 1 : 0;
 }
 
-function _who(item) {
-  const by = (item && item.proposed_by) || {};
-  return String(by.agent_name || '').trim();
-}
-
-// '' for any item that is not a proposal, so call sites can interpolate it
-// unconditionally. `esc` and `window.jsAttr` are the page's own escapers.
-function proposalControlsHTML(projectId, item) {
-  if (!isProposed(item)) return '';
-  const name = _who(item);
-  const by = (item.proposed_by || {});
+function agentItemMetaHTML(projectId, item) {
+  const by = item.proposed_by || {};
+  const name = String(by.agent_name || '').trim();
+  if (!isProposed(item)) {
+    return by.kind === 'agent'
+      ? `<span class="backlog-source" data-backlog-added-by>Added by ${esc(name || 'an agent')}</span>`
+      : '';
+  }
   const how = by.attended === false ? ' (unattended run)' : '';
-  const title = `Proposed by an agent${name ? ` (${name})` : ''}${how} — it waits for you; agents cannot accept it`;
+  const title = `Proposed by an agent${name ? ` (${name})` : ''}${how}. Awaiting acceptance.`;
   const pid = window.jsAttr(projectId);
   const iid = esc(item.id);
   return `<span class="proposal-chip" data-proposal-chip title="${esc(title)}">Agent proposed${name ? `<span class="proposal-chip-name"> · ${esc(name)}</span>` : ''}</span>`
@@ -65,5 +57,5 @@ async function decideProposal(e, projectId, itemId, verb) {
   if (typeof refreshSilent === 'function') await refreshSilent();
 }
 
-window.backlogProposals = { isProposed, proposedSortKey, proposalControlsHTML };
+window.backlogProposals = { isProposed, proposedSortKey, agentItemMetaHTML };
 window.decideProposal = decideProposal;

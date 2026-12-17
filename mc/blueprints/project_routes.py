@@ -1400,15 +1400,15 @@ def add_backlog_item(project_id):
         'status': 'open',
         'created_at': now_iso(),
         'done_at': None,
-        'source': data.get('source', 'dashboard'),
+        'source': 'dashboard',
         'attachments': [],
         'links': [],
     }
-    # An agent's add is the server's to label, never the body's: it waits, listed
-    # but not work, for a person to Accept it (mc/backlog_proposals.py).
     proposer = _backlog_proposals.proposer_from_request()
     if proposer is not None:
-        _backlog_proposals.stamp_proposed(item, proposer)
+        _backlog_proposals.stamp_agent_item(item, proposer, data.get('status', 'open'))
+        if item['status'] in _BACKLOG_CLOSED:
+            item['done_at'] = item['created_at']
 
     def _append(p):
         # Backfill old numbers and allocate the next one under the same lock.

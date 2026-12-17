@@ -1,10 +1,8 @@
 """Accept / Dismiss for an agent-proposed backlog item (Ron, 2026-11-17).
 
-An item an agent adds is stored `status: 'proposed'` (mc/backlog_proposals.py)
-and waits for a person. These two routes are the only way out of that state,
-and both are human-only -- agent and unattended callers are refused by
-attribution before anything is read or saved, the same gate as
-`hivemind_synthesize_routes`.
+Unattended agent adds are stored `status: 'proposed'` (mc/backlog_proposals.py).
+These dashboard routes are human-only. An attended agent can also move a
+proposal into live work through the backlog item PATCH route.
 
   accept   proposed -> open. `proposed_by` stays, so the item still says who
            suggested it; `accepted_at` / `accepted_by` record the decision.
