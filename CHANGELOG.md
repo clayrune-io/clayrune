@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Image viewer downloads on Android (MC-1259)
+
+- Save downloads original chat images on the Android app. The viewer explains how to save when an image is rotated or embedded.
+
 ## [2026-12-16] - Attended agents can add and accept backlog work
 
 - Agents in attended chats can add live backlog items and move proposals into the work queue. Both backlog views show the agent's name on attributed items. Unattended and unidentified agent requests still create proposals that await acceptance.

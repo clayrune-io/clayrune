@@ -226,11 +226,38 @@ export function openImageViewer(src, options = {}) {
   $('save').onclick = async () => {
     const name = currentName, pending = blobPromise;
     try {
-      const blob = await pending;
-      if (!blob) throw new Error('Could not read the image file.');
-      const url = URL.createObjectURL(blob), link = document.createElement('a');
-      link.href = url; link.download = name === 'Image' ? `image.${blob.type.split('/')[1]?.replace('svg+xml', 'svg') || 'png'}` : name;
-      document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      const source = new URL(image.src);
+      const served = source.origin === location.origin && /^https?:$/.test(source.protocol)
+        && ['/api/serve-image', '/api/serve-file'].includes(source.pathname);
+      const apk = window.__clayruneAPK;
+      viewer.querySelector('.iv-notice')?.remove();
+      if (apk && (!served || rotation)) {
+        notify(served ? 'Rotate back to the original orientation, then tap Save.'
+          : 'Open this image in Clayrune in a browser to save it.');
+        return;
+      }
+
+      const link = document.createElement('a');
+      let blobUrl;
+      if (served && !rotation) {
+        if (source.pathname === '/api/serve-file') source.searchParams.set('inline', '0');
+        // The APK's anchor hook handles /api/serve-file. The same downloader
+        // can fetch /api/serve-image directly with its original access rules.
+        if (apk?.download && source.pathname === '/api/serve-image') {
+          window.ClayruneNativeHttp.download(source.href);
+          return;
+        }
+        link.href = source.href;
+        link.download = name;
+      } else {
+        const blob = await pending;
+        if (!blob) throw new Error('Could not read the image file.');
+        blobUrl = URL.createObjectURL(blob);
+        link.href = blobUrl;
+        link.download = name === 'Image' ? `image.${blob.type.split('/')[1]?.replace('svg+xml', 'svg') || 'png'}` : name;
+      }
+      document.body.append(link); link.click(); link.remove();
+      if (blobUrl) setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
     } catch (error) { if (!closed) notify(`Save failed: ${error.message}`); }
   };
   $('print').onclick = async () => {

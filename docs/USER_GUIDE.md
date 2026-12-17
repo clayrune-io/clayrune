@@ -551,6 +551,10 @@ the asset cache. No Windows registry change or provider re-login is needed.
   viewer has focus; arrows typed in the chat composer stay in the composer.
   Clipboard access depends on browser support and permissions; failures appear
   in the viewer. There is no delete action.
+- **Save pictures on Android**: tap Save to download a chat picture. If you've
+  rotated it, return it to the original orientation and tap Save again. For an
+  embedded picture the app can't download, open the same picture in Clayrune in
+  a browser and save it there.
 - **Pop out**: the `Pop out ↗` button opens the active session in its own
   resizable window for focus mode.
 

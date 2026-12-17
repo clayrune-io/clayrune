@@ -54,9 +54,12 @@ the other layout). The override affects chrome only, not capabilities.
   (fit), `1` (actual) and arrow keys work while a viewer is active. Text inputs
   retain editing keys. Esc closes the front viewer, leaving other windows open.
 - Rotate is view-only, clockwise in 90-degree steps. Copy encodes the current
-  orientation to PNG; print prepares that orientation in a temporary frame.
-  Save downloads the original blob and filename, preserving animated formats.
-  There is no delete action or file-writing backend.
+  orientation to PNG and print prepares that orientation in a temporary frame.
+  Save uses the original same-origin URL from `/api/serve-image` or
+  `/api/serve-file` when the view is unrotated. The Android app downloads through
+  its existing native downloader. Browsers save the original bytes through a
+  blob for rotated views and other sources. The Android viewer prompts users to
+  rotate back or open the image in a browser when the image needs a blob.
 - Info shows MIME format, decoded pixel dimensions and blob byte size. Failed
   loads and unavailable metadata are explicit; navigation aborts prior metadata
   fetches and ignores late results. Image filenames are written via textContent.
@@ -74,6 +77,7 @@ Run from the checkout root with the existing smoke dependencies available:
 
 ```sh
 node tools/smoke/image-viewer.mjs
+node tools/smoke/image-viewer-save.mjs
 node tools/smoke/desk-v1-library.mjs
 node tools/smoke/boot-smoke.mjs
 ```
