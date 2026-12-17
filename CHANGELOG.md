@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Phone emoji tray follows the chat composer
+
+- The emoji tray stays directly above the message field as the keyboard opens or closes. Leaving or switching chats dismisses it.
+
 ## [2026-12-17] - Sending a chat message keeps the phone keyboard open (MC-1273)
 
 - Project chats, Ask Claydo, and Desk agent chats keep the message field focused when you send. Dismiss the keyboard when you're done typing.

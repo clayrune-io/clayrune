@@ -83,8 +83,10 @@ async function openPage(viewport) {
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
     if (path === '/api/projects') return route.fulfill({ status: 200, contentType: 'application/json', body: PROJECTS_JSON });
-    if (path === '/api/config') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
-    if (path === '/api/characters') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    if (path === '/api/config') return route.fulfill({ json: { walkthrough_done: true, setup_completed: true } });
+    if (path === '/api/characters' || path.endsWith('/agent/log') || path.endsWith('/conversations')) {
+      return route.fulfill({ json: [] });
+    }
     return route.abort();
   });
   await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });

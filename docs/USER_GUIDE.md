@@ -346,6 +346,8 @@ After you pick an emoji, **Recent** appears at the top with up to eight of
 your last picks, newest first. Each browser remembers its own picks.
 The picker stays open for more selections on desktop and phone. Tap outside it,
 press Esc, or select the smile button again to close it.
+On phones, the picker follows the composer as the keyboard opens or closes.
+Going back to the chat list or switching chats also closes it.
 
 **Waking a parked chat:** a slow follow-up shows `[waking session...]` after
 the dashboard confirms the server is reachable. The original send can wait up

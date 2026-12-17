@@ -711,10 +711,7 @@ async function openRulesModal(projectId) {
 // a single-pick dialog bound to a project id, this one inserts at the caret and
 // stays open for several picks. At <=960px the button lives INSIDE the composer
 // pill, left (WhatsApp pattern, Ron 2026-10-02); outside a pill it stays hidden.
-let _chatEmojiPop = null;   // { el, textareaId, btn, phone, w }
-// Phone layout: the picker opens as a full-width strip above the composer pill,
-// placed against the VISUAL viewport so an open keyboard never hides it or
-// pushes it off-screen.
+let _chatEmojiPop = null;
 const _emojiPhone = () => window.matchMedia('(max-width: 960px)').matches;
 
 function emojiBtnHTML(textareaId) {
@@ -731,58 +728,40 @@ function closeChatEmojiPicker() {
   if (!pop) return;
   _chatEmojiPop = null;
   pop.el.remove();
-  document.removeEventListener('mousedown', _chatEmojiOutside, true);
+  document.removeEventListener(pop.phone ? 'pointerdown' : 'mousedown', _chatEmojiOutside, true);
   document.removeEventListener('keydown', _chatEmojiKey, true);
   window.removeEventListener('resize', _chatEmojiResize);
-  _chatEmojiTimers.forEach(clearTimeout); _chatEmojiTimers = [];
-  if (window.visualViewport) {
-    window.visualViewport.removeEventListener('resize', _chatEmojiPlaceSoon);
-    window.visualViewport.removeEventListener('scroll', _chatEmojiPlaceSoon);
+  if (pop.phone) {
+    pop.anchorObserver.disconnect();
+    window.removeEventListener('popstate', closeChatEmojiPicker);
+  } else {
+    pop.placeTimers?.forEach(clearTimeout);
+    window.visualViewport?.removeEventListener('resize', _chatEmojiPlaceDesktopSoon);
+    window.visualViewport?.removeEventListener('scroll', _chatEmojiPlaceDesktopSoon);
   }
 }
-// Desktop: any resize closes it (anchored by pixel). Phone: the keyboard
-// opening/closing is a HEIGHT-only resize, so re-place instead of closing; a
-// width change (rotation) still closes it.
+// The mobile composer follows height changes. Width changes can replace its
+// layout entirely, so dismiss the tray as on desktop.
 function _chatEmojiResize() {
   const pop = _chatEmojiPop;
+  if (pop && (!pop.phone || window.innerWidth !== pop.width)) closeChatEmojiPicker();
+}
+function _chatEmojiPlaceDesktopSoon() {
+  _chatEmojiPlaceDesktop();
+  const pop = _chatEmojiPop;
   if (!pop) return;
-  if (pop.phone && window.innerWidth === pop.w) { _chatEmojiPlaceSoon(); return; }
-  closeChatEmojiPicker();
+  pop.placeTimers?.forEach(clearTimeout);
+  pop.placeTimers = [100, 300, 700].map(ms => setTimeout(_chatEmojiPlaceDesktop, ms));
 }
-// The mobile modal re-fits its height a beat AFTER the keyboard resize (mobile.js
-// drives it from visualViewport), so the pill moves after our first placement.
-// Re-place as it settles.
-let _chatEmojiTimers = [];
-function _chatEmojiPlaceSoon() {
-  _chatEmojiPlace();
-  _chatEmojiTimers.forEach(clearTimeout);
-  _chatEmojiTimers = [100, 300, 700].map(ms => setTimeout(_chatEmojiPlace, ms));
-}
-function _chatEmojiPlace() {
+function _chatEmojiPlaceDesktop() {
   const pop = _chatEmojiPop;
   if (!pop) return;
   if (!pop.btn.isConnected) { closeChatEmojiPicker(); return; }
-  const el = pop.el;
-  const vv = window.visualViewport;
-  const vw = vv ? vv.width : window.innerWidth;
-  const vl = vv ? vv.offsetLeft : 0;
-  const vt = vv ? vv.offsetTop : 0;
-  if (pop.phone) {
-    // Anchor to the whole pill, not just the button.
-    const r = (pop.btn.closest('.composer-field') || pop.btn).getBoundingClientRect();
-    const w = Math.min(vw - 16, 360);
-    el.style.width = w + 'px';
-    el.style.left = Math.round(vl + (vw - w) / 2) + 'px';
-    el.style.maxHeight = Math.max(120, Math.min(280, r.top - 6 - vt - 8)) + 'px';
-    el.style.bottom = 'auto';
-    el.style.top = Math.max(vt + 8, Math.round(r.top - 6 - el.offsetHeight)) + 'px';
-  } else {
-    // Above the button, right edges aligned, clamped inside the viewport.
-    const r = pop.btn.getBoundingClientRect();
-    const w = el.offsetWidth;
-    el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
-    el.style.bottom = Math.max(8, window.innerHeight - r.top + 6) + 'px';
-  }
+  // Above the button, right edges aligned, clamped inside the viewport.
+  const r = pop.btn.getBoundingClientRect();
+  const w = pop.el.offsetWidth;
+  pop.el.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  pop.el.style.bottom = Math.max(8, window.innerHeight - r.top + 6) + 'px';
 }
 function _chatEmojiOutside(ev) {
   const pop = _chatEmojiPop;
@@ -825,11 +804,14 @@ function renderRecentChatEmoji(row, list) {
 }
 
 function toggleChatEmojiPicker(textareaId) {
-  const wasOpenHere = _chatEmojiPop && _chatEmojiPop.textareaId === textareaId;
+  const wasOpenHere = _chatEmojiPop?.el.isConnected && _chatEmojiPop.textareaId === textareaId;
   closeChatEmojiPicker();
   if (wasOpenHere) return;
   const btn = document.getElementById(`btn-emoji-${textareaId}`);
   if (!btn) return;
+  const phone = _emojiPhone();
+  const composer = phone ? btn.closest('.agent-input-row, .agent-chat-input-row') : null;
+  if (phone && !composer) return;
   const el = document.createElement('div');
   el.className = 'chat-emoji-pop';
   el.setAttribute('role', 'dialog');
@@ -851,15 +833,24 @@ function toggleChatEmojiPicker(textareaId) {
     const recent = rememberChatEmoji(cell.dataset.emoji);
     if (recentRow.isConnected) renderRecentChatEmoji(recentRow, recent);
   });
-  document.body.appendChild(el);
-  _chatEmojiPop = { el, textareaId, btn, phone: _emojiPhone(), w: window.innerWidth };
-  _chatEmojiPlace();
-  document.addEventListener('mousedown', _chatEmojiOutside, true);
+  (composer || document.body).appendChild(el);
+  const pop = _chatEmojiPop = { el, textareaId, btn, phone, width: window.innerWidth };
+  document.addEventListener(phone ? 'pointerdown' : 'mousedown', _chatEmojiOutside, true);
   document.addEventListener('keydown', _chatEmojiKey, true);
   window.addEventListener('resize', _chatEmojiResize);
-  if (window.visualViewport) {
-    window.visualViewport.addEventListener('resize', _chatEmojiPlaceSoon);
-    window.visualViewport.addEventListener('scroll', _chatEmojiPlaceSoon);
+  if (phone) {
+    // Switching views can remove or hide the composer without a pointer event.
+    pop.anchorObserver = new ResizeObserver(([{ contentRect }]) => {
+      if (_chatEmojiPop === pop && (!btn.isConnected || !contentRect.width || !contentRect.height)) {
+        closeChatEmojiPicker();
+      }
+    });
+    pop.anchorObserver.observe(btn);
+    window.addEventListener('popstate', closeChatEmojiPicker);
+  } else {
+    _chatEmojiPlaceDesktop();
+    window.visualViewport?.addEventListener('resize', _chatEmojiPlaceDesktopSoon);
+    window.visualViewport?.addEventListener('scroll', _chatEmojiPlaceDesktopSoon);
   }
 }
 
