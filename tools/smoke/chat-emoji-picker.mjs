@@ -30,6 +30,10 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
 const ORIGIN = 'http://mc.smoke.test';
 const PID = 'smoke_alpha';
+const PHONE_CHATS = ['emoji-one', 'emoji-two'].map(id => ({
+  mc_session_id: id, claude_session_id: `csid-${id}`, provider: 'claude',
+  label: id, first_user: id, last_user: id, turns: 1, status: 'completed', mtime: 1000,
+}));
 
 const read = (...p) => readFileSync(resolve(REPO_ROOT, ...p), 'utf8');
 const INDEX_HTML = read('static', 'index.html');
@@ -54,8 +58,10 @@ function router(route) {
         body: read('static', 'css', path.split('/').pop()) });
     } catch { return route.abort(); }
   }
-  if (path === '/api/config') return json('{}');
-  if (path === '/api/characters') return json('[]');
+  if (path === '/api/config') return json('{"walkthrough_done":true,"setup_completed":true}');
+  if (path === '/api/characters' || path.endsWith('/agent/log')) return json('[]');
+  if (path.endsWith('/agent/status')) return json('{"sessions":[]}');
+  if (path.endsWith('/conversations')) return json(JSON.stringify(PHONE_CHATS));
   if (path === '/api/projects') {
     const patched = JSON.parse(PROJECTS_JSON);
     if (patched[0]) patched[0].project_path = '/smoke/alpha';
@@ -106,6 +112,15 @@ const pageErrors = [];
 async function openComposer(viewport) {
   const ctx = await browser.newContext({ viewport, hasTouch: viewport.width === 390 });
   const page = await ctx.newPage();
+  if (viewport.width === 390) {
+    await page.addInitScript(() => {
+      // Model a web keyboard that resizes only the visual viewport.
+      const vv = Object.assign(new EventTarget(), {
+        height: innerHeight, width: innerWidth, offsetTop: 0, offsetLeft: 0, scale: 1,
+      });
+      Object.defineProperty(window, 'visualViewport', { value: vv });
+    });
+  }
   await page.route('**/*', router);
   page.on('pageerror', (e) => {
     const m = e.message || String(e);
@@ -291,7 +306,55 @@ async function checkProjectPicker(page) {
     m.found && m.inField && m.first && m.shown, JSON.stringify(m));
   check('mobile: no second emoji button outside the pill',
     await page.locator('.btn-emoji').count() === 1);
+  const pop = page.locator('.chat-emoji-pop');
+  const pickerGap = () => page.locator(ta).evaluate(el => {
+    const pill = el.closest('.composer-field').getBoundingClientRect();
+    const tray = document.querySelector('.chat-emoji-pop').getBoundingClientRect();
+    return { gap: pill.top - tray.bottom, pillTop: pill.top, trayTop: tray.top };
+  });
+  const nextFrame = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  const setKeyboard = async shown => {
+    await page.evaluate(shown => {
+      visualViewport.height = innerHeight - (shown ? 350 : 0);
+      visualViewport.dispatchEvent(new Event('resize'));
+    }, shown);
+    await page.waitForFunction(shown => {
+      const height = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mc-app-vh'));
+      return shown ? height < innerHeight - 300 : height === innerHeight;
+    }, shown);
+  };
   await page.tap(btn);
+  const fullSize = await pickerGap();
+  check('mobile: opening with an unfocused field puts the tray directly above the pill',
+    fullSize.gap >= 4 && fullSize.gap <= 9 && await page.locator(ta).evaluate(el => el !== document.activeElement),
+    JSON.stringify(fullSize));
+  await page.locator(ta).focus();
+  await setKeyboard(true);
+  const keyboardUp = await pickerGap();
+  check('mobile: tray follows the pill when the visual viewport shrinks',
+    fullSize.pillTop - keyboardUp.pillTop > 300 && keyboardUp.gap >= 4 && keyboardUp.gap <= 9 && keyboardUp.trayTop >= 0,
+    JSON.stringify(keyboardUp));
+  await page.tap(btn);
+  await page.tap(btn);
+  const openedWithKeyboard = await pickerGap();
+  check('mobile: opening with the keyboard already up places the tray above the pill',
+    Math.abs(openedWithKeyboard.pillTop - keyboardUp.pillTop) < 1 &&
+      Math.abs(openedWithKeyboard.gap - keyboardUp.gap) < 1, JSON.stringify(openedWithKeyboard));
+  await setKeyboard(false);
+  const keyboardDown = await pickerGap();
+  check('mobile: tray follows the pill when the visual viewport grows',
+    keyboardDown.pillTop - keyboardUp.pillTop > 300 && keyboardDown.gap >= 4 && keyboardDown.gap <= 9,
+    JSON.stringify(keyboardDown));
+  // Reflow after the old viewport-driven positioning timers have expired.
+  await page.waitForTimeout(800);
+  const composer = page.locator('.agent-input-row').filter({ has: page.locator(ta) });
+  await composer.evaluate(el => { el.style.transform = 'translateY(-24px)'; });
+  await nextFrame();
+  const moved = await pickerGap();
+  check('mobile: later composer movement keeps the same gap without another viewport resize',
+    Math.abs(keyboardDown.pillTop - moved.pillTop - 24) < 1 && Math.abs(keyboardDown.gap - moved.gap) < 1,
+    JSON.stringify(moved));
+  await composer.evaluate(el => { el.style.transform = ''; });
   const last = page.locator('.cep-cell').last();
   const emoji = await last.getAttribute('data-emoji');
   await last.tap();
@@ -308,7 +371,33 @@ async function checkProjectPicker(page) {
   check('mobile: Recent shows the latest picks first after reopening',
     (await page.locator('.cep-recent .cep-cell').allTextContents()).join(' ') === `🤦 🤷 ${emoji}`);
   await checkPickerLayout(page, 'chat', '.chat-emoji-pop', '.chat-emoji-pop', 280);
-  await page.tap(btn);
+  await page.locator(ta).dispatchEvent('pointerdown', { pointerType: 'touch', bubbles: true });
+  check('mobile: outside touch pointerdown dismisses before any compatibility mouse event', await pop.count() === 0);
+
+  const [firstSid, secondSid] = PHONE_CHATS.map(chat => chat.mc_session_id);
+  await page.evaluate(({ pid, chats }) => {
+    for (const { mc_session_id: sessionId, claude_session_id: claudeSessionId } of chats) {
+      agentHistory.unshift({ projectId: pid, sessionId, task: sessionId, status: 'completed' });
+      agentStatusCache[sessionId] = { projectId: pid, status: 'completed', task: sessionId,
+        claudeSessionId, provider: 'claude' };
+      agentOutputBuffers[sessionId] = [sessionId];
+    }
+    switchAgentTab(pid, chats[0].mc_session_id);
+  }, { pid: PID, chats: PHONE_CHATS });
+  await page.locator(`#btn-emoji-agent-followup-${firstSid}`).tap();
+  await pop.waitFor({ state: 'visible' });
+  await page.evaluate(({ pid, sid }) => switchAgentTab(pid, sid), { pid: PID, sid: secondSid });
+  const secondButton = page.locator(`#btn-emoji-agent-followup-${secondSid}`);
+  await secondButton.waitFor();
+  check('mobile: switching chats removes the previous tray', await pop.count() === 0);
+  await secondButton.tap();
+  await pop.waitFor({ state: 'visible' });
+  const channel = page.getByRole('tab', { name: 'Channel', exact: true });
+  await page.evaluate(() => history.back());
+  await channel.waitFor({ timeout: 5000 });
+  check('mobile: Back from chat to the conversation list removes the tray', await pop.count() === 0);
+  await channel.tap();
+  check('mobile: the tray stays closed when Channel opens', await pop.count() === 0);
   await checkProjectPicker(page);
   check('no uncaught exceptions (mobile)', pageErrors.length === 0, pageErrors.join(' | '));
   await page.context().close();
