@@ -39,6 +39,14 @@ LAUNCH_MARKER_ENV = 'CLAYRUNE_LAUNCHED_UNATTENDED'
 # there to re-send); not for an attended chat, which wants the error now.
 RETRY_WATCHDOG_ENV = 'CLAUDE_CODE_RETRY_WATCHDOG'
 
+# Claude Code 2.1.348+: with this set, `claude -p` restores a damaged
+# ~/.claude.json from its newest good backup instead of exiting. Without it one
+# corrupt file stops every unattended launch until a human repairs it (three
+# .claude.json.corrupted.* copies in ~/.claude/backups, 2026-06). Unattended
+# only, like the watchdog; never over an operator's own value. Approved by Ron
+# 2026-12-16 (competitor watch adoption).
+RESTORE_CONFIG_ENV = 'CLAUDE_CODE_RESTORE_CONFIG_FROM_BACKUP'
+
 UNATTENDED_TRIGGER_TYPES = frozenset({
     'schedule', 'workflow', 'dispatch', 'hivemind_orchestrator', 'hivemind_worker',
     'hivemind_reviewer',
@@ -77,6 +85,8 @@ def launch_env(trigger_type: Optional[str],
         env.pop(LAUNCH_MARKER_ENV, None)
     if unattended and not (env.get(RETRY_WATCHDOG_ENV) or '').strip():
         env[RETRY_WATCHDOG_ENV] = '1'
+    if unattended and not (env.get(RESTORE_CONFIG_ENV) or '').strip():
+        env[RESTORE_CONFIG_ENV] = '1'
     env = retry_budgets.apply_env('claude', trigger_type, env, state.CONFIG)
     if session is not None:
         from mc.api_credits_session import env_for_session
