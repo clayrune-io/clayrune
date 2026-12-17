@@ -285,6 +285,13 @@
   // be lying" moment instead of backgrounding. A field that IS being typed
   // into is left completely alone — its existing vv-tracked inset is trusted.
   function _recoverStaleFocusedInset() {
+    // Agent activity doesn't tell us whether a phone user closed the IME.
+    if (window.innerWidth <= 960 && document.activeElement?.matches(
+      '.agent-task-input, .claydo-input, [data-bar-message], [data-chat-input]'
+    )) {
+      apply('status');
+      return;
+    }
     if (_fieldLooksLive()) return;
     forceFull();
   }
@@ -493,30 +500,8 @@
     try { a.blur(); } catch (err) {}
     settle();
   }, { passive: true });
-  // Exposed for the send path (conversation.js): after Send blurs the
-  // composer, call this synchronously (before any await/network/render) so
-  // the layout expands in the SAME frame instead of waiting for whichever
-  // rAF/timeout/watchdog next happens to fire. `apply()` already forces
-  // inset=0 once the field is no longer focused, so this doesn't need its
-  // own "pretend the keyboard is gone" branch — it just needs to run NOW.
-  window.mcRestoreFullHeight = () => apply('send');
-  // Exposed for updateAgentStatusUI (index.html): a turn settling (running →
-  // idle/error/completed) deliberately skips the full modal rebuild (MC-940 —
-  // rebuilding the composer every turn cost ~205ms/keystroke on mobile), so
-  // nothing in that lightweight status patch ever touches focus or the
-  // keyboard inset. If the composer still holds focus from a stale-vv dismiss
-  // (down-button or the Android back gesture — same WebView quirk as the
-  // 2c7e42a/931449b cases: no focusout, no vv resize) that predates the turn
-  // ending, the modal is stuck at keyboard height with no keyboard on screen
-  // and NOTHING left to prove it — the layout watchdog explicitly stands down
-  // while a field is focused, and the user may never tap the transcript (they
-  // were just watching the reply finish). Unlike backgrounding, a settled turn
-  // is NOT unconditional proof the keyboard is gone — the common case is
-  // someone actively typing a follow-up while the agent finishes — so this
-  // goes through the guarded recovery, not a raw forceFull(): a field with a
-  // live-typing signal is left alone; a quiet one gets the same
-  // assume-no-keyboard-then-let-a-real-vv-reading-correct-it recovery already
-  // trusted for app backgrounding.
+  // Status patches recheck the current viewport. A focused phone composer
+  // keeps its inset until the viewport, native IME, or user focus changes.
   window.mcRecoverViewportOnStatusSettle = _recoverStaleFocusedInset;
 })();
 

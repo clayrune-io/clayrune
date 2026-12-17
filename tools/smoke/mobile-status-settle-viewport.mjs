@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Mobile modal stuck at ~60% height — 4th recurrence (2026-09-24).
+ * Mobile keyboard height while agent status changes.
  *
  * WHY THIS EXISTS
  * ----------------
@@ -32,40 +32,10 @@
  * closing the modal DOES blur the composer — closing and reopening the
  * project modal already recovers full height on unpatched code. Not this bug.)
  *
- * THE FIX (static/js/mobile.js + static/index.html), revised after review
- * (Dave, 2026-09-25): `updateAgentStatusUI` calls mobile.js's
- * `mcRecoverViewportOnStatusSettle`, which no longer force-recovers
- * unconditionally. A raw forceFull() on every settle would drop the inset to
- * 0 even for someone ACTIVELY TYPING a follow-up while the agent finishes
- * (the common case) — in Chrome's default resizes-visual mode the layout
- * viewport never shrinks for a keyboard at all, so nothing would tell that
- * apart from the stale-dismiss case, and nothing would ever re-shrink it
- * (the keyboard's own state never changes, so no fresh vv event ever
- * arrives to fix it). The guard: a focused field with a keydown/input event
- * in the last 2s (RECENT_ACTIVITY_MS) is trusted as a live, correctly-tracked
- * keyboard and left alone; a focused field that's gone quiet gets the same
- * assume-no-keyboard-then-let-a-fresh-vv-reading-correct-it recovery 931449b
- * already trusts for app backgrounding. Scenario D proves the guard holds
- * for a live typist; Scenario C proves a genuinely still-open (but quiet)
- * keyboard still re-shrinks correctly after the recovery fires.
- *
- * SCOPE (Dave's second note): the same guarded recovery is now also a
- * STANDING INVARIANT on the existing layout-viewport watchdog (500ms poll),
- * not just a hook on updateAgentStatusUI — so any other future caller that
- * leaves a stale-dismissed field focused self-heals too. Scenario E proves
- * this with no status change, no tap, no background at all.
- *
- * Residual trade-off, stated plainly: RECENT_ACTIVITY_MS is a 2s idle
- * window, not a true "is the OS keyboard shown" signal (the web platform
- * doesn't expose one in resizes-visual mode). A real pause longer than 2s
- * while composing — reading, thinking — with the keyboard genuinely still up
- * will read as "quiet" and trigger the same recovery, which can misfire in
- * that case. That misfire is a visible but momentary flash to full height;
- * the very next fresh vv reading (typing resumes and the user's next tap
- * inside the field, or the keyboard genuinely closing) corrects it the same
- * way the existing bg-resume path already tolerates. Not eliminated because
- * no stronger signal exists on this platform; chosen because it is strictly
- * better than the alternative (bug reproduced verbatim, no recovery at all).
+ * MC-1273 keeps the inset for a focused chat composer even during a typing
+ * pause. A status update cannot distinguish an open keyboard from this
+ * stale-dismiss case. A viewport resize, native inset update, or tap outside
+ * the composer can still recover the full height.
  *
  * Secondary (Ron): Stop stayed visible on a COMPLETED session — read
  * conversation.js: `stopBtn = (isRunning || st === 'idle' || st === 'error')`
@@ -75,7 +45,7 @@
  * process) — not a bug, not touched here.
  *
  * Hermetic: real index.html + every real static/js/*.js served verbatim (same
- * technique as mobile-send-height-restore.mjs). No server, no network.
+ * technique as mobile-send-keeps-keyboard.mjs). No server, no network.
  *
  * RUN   node tools/smoke/mobile-status-settle-viewport.mjs
  * Exit  0 = all checks pass; 1 = a regression.
@@ -117,7 +87,7 @@ function fixtureProject(id, name) {
 const PROJECTS_JSON = JSON.stringify([fixtureProject(PID, 'Mobile Status Settle Smoke')]);
 
 // Same fake-visualViewport technique as mobile-keyboard-viewport.mjs /
-// mobile-send-height-restore.mjs: a plain writable EventTarget so a scenario
+// mobile-send-keeps-keyboard.mjs: a plain writable EventTarget so a scenario
 // can drive keyboard show/hide (and leave it STALE) by hand.
 const INSTALL_FAKE_VV = `
   (() => {
@@ -190,28 +160,31 @@ let exitCode = 1;
 try {
   browser = await chromium.launch();
 
-  // ── A: the reproduced bug — stale-vv dismiss, turn settles, no tap/no bg ──
+  // ── A: quiet composer retains the inset until an observed dismissal ─────
   {
     const { ctx, page, pageErrors } = await openRunningSession(browser);
     const layout = await page.evaluate(() => document.documentElement.clientHeight);
     await focusAndShrink(page);
     await page.waitForTimeout(900);
-    check('setup: keyboard-open baseline (stale-vv about to be simulated)', await appVh(page), layout - KB);
+    check('setup: keyboard-open baseline', await appVh(page), layout - KB);
 
-    // stale-vv dismiss: down-button / back-gesture. Nothing to simulate beyond
-    // NOT touching vv/focus again — that omission IS the quirk (2c7e42a/931449b).
     await settleTurn(page);
-    await page.waitForTimeout(1500);   // several watchdog ticks, no tap, no bg
+    await page.waitForTimeout(1500);
 
-    check('turn settles with composer still focused, no tap, no background: modal self-heals to full height',
-          await appVh(page), layout);
+    check('turn settles with a quiet, focused composer: keyboard height holds',
+          await appVh(page), layout - KB);
     const stillFocused = await page.evaluate(sid => document.activeElement === document.getElementById(`agent-followup-${sid}`), SID);
     if (stillFocused) {
-      console.log('  (composer legitimately stayed focused throughout — recovery did not require a blur)');
+      console.log('PASS  composer stayed focused throughout');
     } else {
       failures++;
       console.log('FAIL  composer lost focus unexpectedly');
     }
+    await page.evaluate(() => {
+      window.__vv.height = window.innerHeight;
+      window.__vv.dispatchEvent(new Event('resize'));
+    });
+    check('observed keyboard dismissal restores full height', await appVh(page), layout);
 
     const uncaught = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));
     uncaught.forEach((e) => { failures++; console.log('FAIL  uncaught page error: ' + e); });
@@ -289,7 +262,7 @@ try {
       window.__vv.dispatchEvent(new Event('resize'));
     }, KB);
     await page.waitForTimeout(900);
-    check('a genuinely still-open keyboard re-shrinks the app after settle (no permanent full-height lock-in)',
+    check('a fresh keyboard resize keeps the open-keyboard height after settle',
           await appVh(page), layout - KB);
 
     const uncaught = pageErrors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e));

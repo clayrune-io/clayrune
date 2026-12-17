@@ -6,24 +6,19 @@
  * ----------------
  * Three mobile-only Claydo defects, all in static/js/claydo.js:
  *
- *  1. Pressing Enter dismisses the soft keyboard but keeps focus on the
- *     field (down-button dismiss), so nothing told mobile.js's viewport
- *     watchdog the keyboard was gone — the panel sat shrunk. submitClaydo()
- *     never had the blur + window.mcRestoreFullHeight() + frame-yield fix
- *     conversation.js's sendFollowup() got on 2026-09-14 (see
- *     mobile-send-height-restore.mjs) for the exact same bug class.
+ *  1. Pressing Enter keeps the phone's keyboard open (MC-1273).
  *  2. Ron: the thinking dots must appear immediately on send — optimistic,
  *     not gated on the network/CLI cold-start. submitClaydo() already builds
  *     the dots before the fetch() call; this asserts that stays true and
- *     that BOTH the height restore and the dots land within ~1 frame of
- *     Enter, independent of the (held-open, never-resolving) stream request.
+ *     that the dots appear and the composer stays above the open keyboard
+ *     during a held-open stream request.
  *  3. The header button next to X minimized on mobile, where a minimized
  *     Claydo has no reopen affordance — Ron wants it to mirror the Android
  *     hardware-back behaviour (closeModalById) instead. Desktop keeps
  *     minimize.
  *
  * Hermetic: real index.html + every real static/js/*.js + static/css/*.css
- * served verbatim (same auto-serve technique as mobile-send-height-restore.mjs),
+ * served verbatim (same auto-serve technique as mobile-send-keeps-keyboard.mjs),
  * a hand-driven fake visualViewport, and /api/guide/stream held open forever
  * so the dots/height assertions can't be passing "by luck" because the fetch
  * happened to resolve fast. No server, no network, no MC state.
@@ -74,7 +69,7 @@ async function routeCommon(page, held) {
     if (path === '/api/projects') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
     if (path === '/api/config') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     if (path === '/api/characters') return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
-    // Held open forever — proves the dots/height restore can't be relying on
+    // Held open forever — proves the dots can't be relying on
     // the network resolving fast.
     if (path === '/api/guide/stream') {
       held.posted = true;
@@ -85,7 +80,7 @@ async function routeCommon(page, held) {
 }
 
 async function testMobileSendTiming(browser) {
-  console.log('\n[1] Mobile: Enter -> full height + dots, both before the (held-open) network call');
+  console.log('\n[1] Mobile: Enter keeps the keyboard and shows dots while the reply is pending');
   const ctx = await browser.newContext({ viewport: { width: VW_MOBILE, height: VH_MOBILE }, hasTouch: true });
   const page = await ctx.newPage();
   await page.addInitScript(INSTALL_FAKE_VV);
@@ -118,39 +113,26 @@ async function testMobileSendTiming(browser) {
     ? ok(`keyboard-open baseline: Claydo shrank to keyboard height (${shrunk} ~= ${layout - KB})`)
     : fail(`keyboard-open baseline never shrank (got ${shrunk}, want ~${layout - KB})`);
 
-  // Press Enter (down-button dismiss model: keyboard closes, focus stays put
-  // until submitClaydo's own blur runs) — same trigger as the textarea's
-  // real onkeydown handler.
-  const t0 = await page.evaluate(() => performance.now());
-  await page.evaluate(() => {
-    const ta = document.getElementById('claydo-input');
-    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-  });
+  await page.locator('#claydo-input').press('Enter');
 
-  // Poll every frame for the dots + full height, both independent of the
-  // held-open /api/guide/stream request.
+  // Poll every frame for the optimistic dots during the held stream.
   const result = await page.evaluate(() => new Promise((res) => {
     const t0 = performance.now();
-    let dotsAt = null, heightAt = null;
-    const layout = document.documentElement.clientHeight;
     function tick() {
-      const vh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mc-app-vh')) || 0;
-      if (dotsAt === null && document.querySelector('.claydo-thinking')) dotsAt = performance.now() - t0;
-      if (heightAt === null && Math.abs(vh - layout) <= 4) heightAt = performance.now() - t0;
-      if ((dotsAt !== null && heightAt !== null) || performance.now() - t0 > 3000) {
-        return res({ dotsAt, heightAt });
-      }
+      if (document.querySelector('.claydo-thinking')) return res(performance.now() - t0);
+      if (performance.now() - t0 > 200) return res(null);
       requestAnimationFrame(tick);
     }
     requestAnimationFrame(tick);
   }));
 
-  (result.dotsAt !== null && result.dotsAt < 200)
-    ? ok(`thinking dots appeared ${result.dotsAt.toFixed(1)}ms after Enter (optimistic, no network wait)`)
-    : fail(`thinking dots took ${result.dotsAt === null ? 'never' : result.dotsAt.toFixed(1) + 'ms'} to appear (want < 200ms, network is held open)`);
-  (result.heightAt !== null && result.heightAt < 200)
-    ? ok(`full height restored ${result.heightAt.toFixed(1)}ms after Enter (want < 200ms)`)
-    : fail(`full height took ${result.heightAt === null ? 'never' : result.heightAt.toFixed(1) + 'ms'} to restore (want < 200ms)`);
+  (result !== null && result < 200)
+    ? ok(`thinking dots visible within ${result.toFixed(1)}ms of checking after Enter`)
+    : fail('thinking dots did not appear while the stream was held open');
+  const focused = await page.locator('#claydo-input').evaluate(el => document.activeElement === el);
+  (focused && Math.abs(await appVh() - shrunk) <= 4)
+    ? ok('Enter keeps the composer focused at the keyboard-open height')
+    : fail('Enter lost focus or changed the keyboard-open height');
 
   held.posted
     ? ok('the /api/guide/stream POST fired (submit path ran to completion, just held open by the harness)')

@@ -2162,20 +2162,7 @@ function updateAgentStatusUI(sessionId, status) {
   const tabDot = document.querySelector(`.agent-tab.active .agent-status-dot`);
   if (tabDot) { tabDot.className = `agent-status-dot ${dotClass}`; }
   updateStopButtonUI(sessionId, status);
-  // This patch deliberately never touches the composer (see the MC-940 comment
-  // on tabContent in conversation.js), so a turn settling can't itself clear a
-  // stale keyboard inset left over from a stale-vv dismiss. Re-validate mobile's
-  // viewport height now — see mobile.js's mcRecoverViewportOnStatusSettle for why.
-  // MC-988: unconditional (was `status !== 'running'` only). Viewport/keyboard
-  // handling is its own concern, decoupled from which status value this patch
-  // happens to carry — a mid-turn interjection re-enters this function with
-  // status 'running' both before and after (no settle transition to hang a
-  // recovery off), and that used to mean NOTHING ever re-validated the height
-  // for the entire span of an already-running turn. This is now the single
-  // place every status patch (turn_start/turn_complete/status/reconciler AND
-  // sendFollowup's own eager 'running' patch below) funnels through, so no
-  // send path can skip it. mcRecoverViewportOnStatusSettle itself still no-ops
-  // while the composer is genuinely being typed into (see its own guard).
+  // Recheck viewport geometry without interrupting a focused phone composer.
   if (typeof window.mcRecoverViewportOnStatusSettle === 'function') {
     window.mcRecoverViewportOnStatusSettle();
   }
@@ -2234,7 +2221,7 @@ async function guardianReset(projectId, sessionId, action) {
   } catch(e) { showToast('Guardian reset failed', 5000); }
 }
 
-function refreshModalById(modalId) {
+function refreshModalById(modalId, composerTargetId) {
   const entry = openModals.get(modalId);
   if (!entry || entry.minimized) return;
   // Hivemind dashboard modals use their own refresh path
@@ -2263,6 +2250,8 @@ function refreshModalById(modalId) {
         [activeAgentTab[entry.projectId], splitAgentTab[entry.projectId]], pendingResumeId[entry.projectId])) return;
 
   const content = entry.element.querySelector('.modal-content');
+  const mobileComposer = window.innerWidth <= 960 && _editing?.matches('textarea.agent-task-input')
+    && content.contains(_editing) ? _editing : null;
   const scrollBody = content.querySelector('.modal-scroll-body');
   const savedScroll = scrollBody ? scrollBody.scrollTop : 0;
   // Preserve the resume-preview's inner scroll across the innerHTML rebuild so
@@ -2316,7 +2305,7 @@ function refreshModalById(modalId) {
       _skipAgentOutputSids.add(psid);
     }
     const existingInput = document.getElementById(`agent-followup-${psid}`);
-    if (existingInput) {
+    if (existingInput && (existingInput !== mobileComposer || typeof content.moveBefore !== 'function')) {
       let ss = null, se = null;
       try { ss = existingInput.selectionStart; se = existingInput.selectionEnd; } catch (_) {}
       existingInput.remove();
@@ -2358,7 +2347,17 @@ function refreshModalById(modalId) {
     }
   }
 
-  content.innerHTML = modalContentHTML(p);
+  const originalComposerId = mobileComposer?.id;
+  const nextComposerId = composerTargetId || originalComposerId;
+  const html = modalContentHTML(p);
+  const keptComposer = mobileComposer && window.replaceMobileComposerContent?.(content, html, mobileComposer, nextComposerId);
+  if (!keptComposer) content.innerHTML = html;
+  if (mobileComposer && nextComposerId !== originalComposerId) {
+    if (mobileComposer.value) textareaValues[nextComposerId] = mobileComposer.value;
+    delete textareaValues[originalComposerId];
+    focusedId = nextComposerId;
+    if (keptComposer && !mobileComposer.value) mobileComposer.value = textareaValues[nextComposerId] || '';
+  }
   _skipAgentOutputSids = new Set();
 
   if (_savedWfHost) {
@@ -2390,7 +2389,7 @@ function refreshModalById(modalId) {
     }
   }
   // Re-attach preserved chat input textarea(s) (same node → IME/size/value kept)
-  const _preservedInputIds = new Set();
+  const _preservedInputIds = new Set(keptComposer ? [nextComposerId] : []);
   for (const psid of Object.keys(_savedInputs)) {
     const rec = _savedInputs[psid];
     const newInput = document.getElementById(`agent-followup-${psid}`);
@@ -2552,9 +2551,11 @@ function refreshModalById(modalId) {
   if (typeof _mcApplyMobileModalHeader === 'function') _mcApplyMobileModalHeader(entry.element);
 }
 
-function refreshModal() {
+function refreshModal(composerProjectId, composerTargetId) {
   for (const [modalId, entry] of openModals) {
-    if (entry.projectId && !modalId.startsWith('__hivemind_')) refreshModalById(modalId);
+    if (entry.projectId && !modalId.startsWith('__hivemind_')) {
+      refreshModalById(modalId, entry.projectId === composerProjectId ? composerTargetId : undefined);
+    }
   }
   // #5: keep the mobile bottom bar in sync on every modal re-render (Layer 2↔3
   // transitions: open a chat / back to list / new chat). Guarded + idempotent.

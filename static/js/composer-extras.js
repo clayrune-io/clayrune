@@ -56,6 +56,38 @@ function cameraBtnHTML(key) {
   return `<button class="btn-attach btn-camera" type="button" title="Take a photo" aria-label="Take a photo"
     onclick="triggerAgentCamera('${key}')">&#128247;</button>`;
 }
+function keepMobileComposerFocus(event, input) {
+  if (window.innerWidth <= 960 && event.button === 0 && input && document.activeElement === input) {
+    event.preventDefault();
+  }
+}
+
+// Move the live textarea into the next render without disconnecting it from
+// the document. Removing and refocusing it can restart the Android input session.
+function replaceMobileComposerContent(content, html, input, targetId) {
+  if (typeof content.moveBefore !== 'function') return false;
+  const next = document.createElement('template');
+  next.innerHTML = html;
+  const replacement = next.content.querySelector(`#${CSS.escape(targetId)}`);
+  if (!replacement) return false;
+  const previous = [...content.childNodes];
+  content.append(next.content);
+  replacement.parentElement.moveBefore(input, replacement);
+  if (input.id !== targetId) {
+    // New Chat and the optimistic thread use different IDs and send handlers.
+    for (const name of input.getAttributeNames()) input.removeAttribute(name);
+    for (const { name, value } of replacement.attributes) input.setAttribute(name, value);
+  } else {
+    input.placeholder = replacement.placeholder;
+  }
+  replacement.remove();
+  for (const node of previous) node.remove();
+  return true;
+}
+
+window.keepMobileComposerFocus = keepMobileComposerFocus;
+window.replaceMobileComposerContent = replaceMobileComposerContent;
+
 function triggerAgentCamera(key) {
   const input = document.getElementById(`agent-camera-input-${key}`);
   if (input) input.click();
@@ -63,7 +95,8 @@ function triggerAgentCamera(key) {
 function composerActionHTML(textareaId, imgKey, sendBtnHTML) {
   const mic = micBtnHTML(textareaId);
   // No speech backend → nothing to swap to, so the slot is just Send.
-  return `<div class="composer-action" data-for="${textareaId}" data-key="${imgKey}" data-mode="${mic ? 'mic' : 'send'}">${mic}${sendBtnHTML}</div>`;
+  return `<div class="composer-action" data-for="${textareaId}" data-key="${imgKey}" data-mode="${mic ? 'mic' : 'send'}"
+    onpointerdown="if(event.target.closest('.btn-send-arrow'))keepMobileComposerFocus(event,document.getElementById(this.dataset.for))">${mic}${sendBtnHTML}</div>`;
 }
 function syncComposerAction(textareaId) {
   const slot = document.querySelector(`.composer-action[data-for="${textareaId}"]`);

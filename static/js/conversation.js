@@ -4218,7 +4218,7 @@ function mcBackFromConv(projectId) {
   backToConvList(projectId);
 }
 
-function switchAgentTab(projectId, sessionId) {
+function switchAgentTab(projectId, sessionId, keepComposer = false) {
   // Drilling into a conversation exits "New" mode.
   delete agentConvNew[projectId];
   window.railFollow?.forget(projectId);
@@ -4233,7 +4233,7 @@ function switchAgentTab(projectId, sessionId) {
   if (wasOnList) {
     mcPushConvHistory();
   }
-  refreshModal();
+  refreshModal(projectId, keepComposer ? `agent-followup-${sessionId}` : undefined);
   // Recover anything this conversation missed while it was inactive: its SSE may
   // have closed (turn_complete, the Chromium 6-connection cap, or Doze parking),
   // so the buffer can be stale and a plain tab switch otherwise never re-fetches
@@ -5612,6 +5612,7 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
 }
 
 async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
+  if (window.innerWidth <= 960 && sessionId.startsWith('_pending_')) return;
   const input = document.getElementById(`agent-followup-${sessionId}`);
   if (!input) return;
   const message = retryRequest?.message ?? input.value.trim();
@@ -5633,31 +5634,12 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     return;
   }
 
-  // Restore full height BEFORE any of the send work below (upload, SSE
-  // connect, POST, rebuilds) \u2014 those all run on the main thread and their
-  // duration depends on the agent's response, which is exactly why the
-  // screen used to sit at keyboard height for a variable, sometimes long,
-  // time. Blurring first makes mobile.js's apply() see no focused field and
-  // force the keyboard inset to 0 on the very next call, so calling
-  // mcRestoreFullHeight() here (rather than waiting for a rAF/timeout/
-  // watchdog pass) expands the layout in this tick. Desktop keeps typing \u2014
-  // only blur when this was actually a tap on a focused mobile composer.
-  const _mobileSend = window.innerWidth <= 960 && document.activeElement === input;
-
-  // Clear the field BEFORE the frame yield below: a second Send tap landing
-  // inside that frame would otherwise see the message still there (and the
-  // field no longer focused, so no yield) and send it a second time.
+  // Clear the field before any await so a second tap can't re-send the message.
   if (!retryRequest) {
     input.value = '';
     if (input.id) delete textareaValues[input.id];
   }
   if (input.id) window.syncComposerAction(input.id);
-
-  if (_mobileSend) {
-    try { input.blur(); } catch (e) {}
-    if (typeof window.mcRestoreFullHeight === 'function') window.mcRestoreFullHeight();
-    await new Promise(requestAnimationFrame); // let the browser paint the expanded layout
-  }
 
   // Immediate local echo — show the user's message in DOM only (not buffer)
   // The server will send the real version via SSE which gets added to the buffer
@@ -5700,13 +5682,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   // further, so waiting for it left the header reading a stale terminal
   // status (COMPLETED/IDLE) underneath dots that already showed a turn in
   // flight. Route through updateAgentStatusUI rather than a direct label
-  // write: that function is also where mobile's viewport-height recovery
-  // now unconditionally lives (see its comment in index.html), so this one
-  // call fixes both the stale label AND a stale keyboard inset carried over
-  // from before this send (down-button dismiss that left the composer
-  // focused) — on a mid-turn send the status value doesn't even change
-  // (already 'running'), which is exactly the case that used to never reach
-  // any recovery path at all.
+  // write so the status and Stop control update together.
   //
   // Deliberately DOES NOT write agentStatusCache[sessionId].status — this
   // must stay a pure DOM paint, same as showTypingIndicator above (see the

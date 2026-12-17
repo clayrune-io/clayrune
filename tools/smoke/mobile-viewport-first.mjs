@@ -180,7 +180,7 @@ async function assertDismissInFrame(page, sid, layout, label) {
         `${label}: composer stayed up at ${after}px (was ${before}px, screen ${layout}px) — dead band under the pane`);
 }
 
-// ── 1 + 2. Running and idle agent: send, reopen keyboard, dismiss ──────────
+// ── 1 + 2. Running and idle agent: send, keep typing, dismiss ──────────────
 async function checkAfterSend(status) {
   await withPage(async (page) => {
     const SID = 'sess-' + status;
@@ -191,11 +191,10 @@ async function checkAfterSend(status) {
     check((await appVh(page)) < layout - 100, `[${status}] baseline: pane shrank for the open keyboard`);
     await page.locator(`#agent-followup-${SID}`).locator('xpath=ancestor::div[contains(@class,"agent-chat-input")]').locator('.btn-dispatch, .btn-send-arrow').first().tap();
     await page.evaluate(() => new Promise(requestAnimationFrame));
-    check(Math.abs((await appVh(page)) - layout) <= 2, `[${status}] send itself restores full height`);
-    // The POST is still pending (never resolves). The user taps the composer
-    // again to add a line; the keyboard returns; then it is dismissed.
+    check(Math.abs((await appVh(page)) - (layout - KB)) <= 2, `[${status}] sending keeps the keyboard-open height`);
+    // The POST is still pending while the user adds a line and dismisses the IME.
     await keyboardUp(page, SID, 'and a second line');
-    check((await appVh(page)) < layout - 100, `[${status}] keyboard back up after the send (pane shrank again)`);
+    check((await appVh(page)) < layout - 100, `[${status}] keyboard stays open while typing the next line`);
     await assertDismissInFrame(page, SID, layout, `[${status}] dismiss with the send still pending`);
   });
 }
