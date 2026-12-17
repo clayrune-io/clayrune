@@ -192,6 +192,10 @@ import { mountStack } from './desk-v1-agent-window-stack.js';
     }
 
     function layout() { if (opened && !frame) frame = requestAnimationFrame(place); }
+    function layoutNow() {
+      cancelAnimationFrame(frame);
+      place();
+    }
     const resize = new ResizeObserver(layout);
     resize.observe(desk);
     resize.observe(bar);
@@ -354,7 +358,7 @@ import { mountStack } from './desk-v1-agent-window-stack.js';
       history.scrollTop = history.scrollHeight;
     }
 
-    return { paint, layout, close, isOpen: () => opened, focus: () => input.focus({ preventScroll: true }),
+    return { paint, layout, layoutNow, close, isOpen: () => opened, focus: () => input.focus({ preventScroll: true }),
       open(from) {
         trigger = from;
         if (opened) return;

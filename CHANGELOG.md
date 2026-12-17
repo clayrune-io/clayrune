@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Desk chat follows the phone keyboard (MC-1267)
+
+- The Desk chat and its composer return to their previous size and position as soon as the keyboard closes.
+
 ## [2026-12-17] - Keep failed New Chat drafts on their intended route
 
 - Retrying a refused New Chat keeps the draft's original conversation choice when the desktop chat list refreshes.
