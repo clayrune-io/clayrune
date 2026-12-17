@@ -1091,7 +1091,10 @@
       _startPosyTask(key, text, ctx);
     };
     const sendBtn = containerEl.querySelector(`[data-posy-send="${inputId}"]`);
-    if (sendBtn) sendBtn.onclick = send;
+    if (sendBtn) {
+      sendBtn.onpointerdown = (event) => window.keepMobileComposerFocus(event, ta);
+      sendBtn.onclick = send;
+    }
     if (ta) ta.addEventListener('keydown', (e) => {
       if (typeof window.handleInputEnter === 'function') window.handleInputEnter(e, send, null);
     });

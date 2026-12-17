@@ -21,7 +21,7 @@
  * exactly as it was).
  *
  * Hermetic: real index.html + real static/*, no server (same shape as
- * mobile-send-height-restore.mjs).
+ * mobile-send-keeps-keyboard.mjs).
  *
  * RUN   node tools/smoke/mobile-child-chat-composer.mjs
  *       SHOT_DIR=_scratch/child-shots node tools/smoke/mobile-child-chat-composer.mjs

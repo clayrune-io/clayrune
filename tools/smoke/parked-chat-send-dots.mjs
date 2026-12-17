@@ -31,7 +31,7 @@
  * rejected send doesn't leave the dots spinning forever.
  *
  * Hermetic: real index.html + real static/js/*.js served verbatim (same
- * technique as mobile-send-height-restore.mjs). No real server, no network.
+ * technique as mobile-send-keeps-keyboard.mjs). No real server, no network.
  * The /agent/send POST is held open indefinitely — modelling a parked-chat
  * revival that hasn't resolved yet — so a pass here proves the dots do NOT
  * depend on that round trip completing.

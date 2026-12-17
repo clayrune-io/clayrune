@@ -310,7 +310,9 @@ async function openClaydo() {
     <div class="claydo-input-row">
       <textarea id="claydo-input" class="claydo-input" rows="1" placeholder="Ask a question..."
         onkeydown="if(event.key==='Enter' && !event.shiftKey){event.preventDefault();submitClaydo();}"></textarea>
-      <button id="claydo-send" class="claydo-send" onclick="submitClaydo()">Send</button>
+      <button id="claydo-send" class="claydo-send"
+        onpointerdown="keepMobileComposerFocus(event,document.getElementById('claydo-input'))"
+        onclick="submitClaydo()">Send</button>
     </div>`;
   win.appendChild(content);
   document.getElementById('modal-layer').appendChild(win);
@@ -455,33 +457,18 @@ async function submitClaydo() {
   const input = document.getElementById('claydo-input');
   const send = document.getElementById('claydo-send');
   const histDiv = document.getElementById('claydo-history');
-  if (!input || !histDiv) return;
+  if (!input || !histDiv || send.disabled) return;
   const question = input.value.trim();
   if (!question) return;
 
-  // Restore full height BEFORE any other work, mirroring sendFollowup's fix
-  // (conversation.js, 2026-09-14 — see tools/smoke/mobile-send-height-restore.mjs):
-  // Enter dismisses the keyboard but keeps focus on the field, so nothing else
-  // tells mobile.js's watchdog the keyboard is gone until its next poll —
-  // Claydo sat shrunk in the meantime. Blurring first makes apply() see no
-  // focused field and force the inset to 0 on this call instead of waiting.
-  // Desktop keeps typing.
-  const _mobileSend = window.innerWidth <= 960 && document.activeElement === input;
-
-  // Clear the field BEFORE the frame yield below: a second Enter/Send landing
-  // inside that frame would otherwise see the message still there.
+  const mobile = window.innerWidth <= 960;
+  // Leave the mobile field editable during the reply. Only Send has to wait.
   input.value = '';
-  input.disabled = true;
+  if (!mobile) input.disabled = true;
   send.disabled = true;
   const epoch = _claydoEpoch;
   const submitSeq = ++_claydoSubmitSeq;
   const stale = () => epoch !== _claydoEpoch;
-
-  if (_mobileSend) {
-    try { input.blur(); } catch (e) {}
-    if (typeof window.mcRestoreFullHeight === 'function') window.mcRestoreFullHeight();
-    await new Promise(requestAnimationFrame); // let the browser paint the expanded layout
-  }
 
   _setClaydoState('thinking');
 
@@ -672,7 +659,7 @@ async function submitClaydo() {
     // A newer question (asked after a close and reopen) owns the mascot and
     // the focus now; this one only had to give its own composer back.
     if (submitSeq !== _claydoSubmitSeq) return;
-    input.focus();
+    if (!mobile) input.focus();
     histDiv.scrollTop = histDiv.scrollHeight;
     // On error: hold the confused/error pose for ~3s so the user notices,
     // then revert to idle. On success: revert immediately. The errored

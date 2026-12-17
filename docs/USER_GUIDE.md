@@ -486,7 +486,9 @@ the asset cache. No Windows registry change or provider re-login is needed.
     list** with each chat's avatar, name and status. Tap a row to open the
     conversation. Use your phone's back gesture to return to the list.
     **+ New conversation** opens the composer, which also opens when the
-    project has no conversations.
+    project has no conversations. Sending a message on a phone keeps the
+    keyboard open in project chat, Ask Claydo, and the Desk agent chat.
+    Dismiss it with your phone's keyboard controls or tap outside the composer.
   - Sending from the new-chat composer with the project's
     default lead continues that lead's existing conversation when one is
     available. A refused send keeps your draft and its conversation choice

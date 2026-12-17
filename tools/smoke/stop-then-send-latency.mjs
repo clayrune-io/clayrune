@@ -24,9 +24,8 @@
  *
  * This harness sets `--mc-app-vh` to a keyboard-open height (as mobile.js
  * itself would have left it mid-conversation), calls the real stopAgent(),
- * and measures whether the pane recovers on its own. Then it simulates a
- * real Send (a real DOM click, not a JS call, so native button-steals-focus
- * blur behavior applies) and measures (a) time from click to the "Thinking"
+ * and measures whether the pane recovers on its own. Then it clicks Send
+ * with the keyboard already dismissed and measures (a) time to the "Thinking"
  * dots being actually IN VIEW (not just present in the DOM — a node
  * appended into a clipped, zero-visible-height container is a false
  * negative for "the user can see it"), and (b) time from click to the pane
@@ -197,16 +196,6 @@ async function runScenario(kind, VW, VH) {
 
     await page.waitForSelector(`#agent-followup-${SID}`, { timeout: 5000 });
 
-    // Simulate the residual keyboard inset mobile.js would have left from
-    // typing the message that preceded Stop/the prior turn. mobile.js tracks
-    // --mc-app-vh unconditionally (only the CSS *consumption* of it is
-    // scoped to the mobile media query), so exercising the same recovery
-    // path on desktop too is valid and gives a like-for-like number.
-    await page.evaluate((inset) => {
-      document.documentElement.style.setProperty('--mc-app-vh', (window.innerHeight - inset) + 'px');
-    }, KEYBOARD_INSET_PX);
-    await page.waitForTimeout(50);
-
     const fullHeightPx = await page.evaluate(() => window.innerHeight);
     // Read the CSS custom property mobile.js's apply()/forceFull() write to,
     // rather than a rendered element's boundingClientRect: the modal has its
@@ -231,6 +220,11 @@ async function runScenario(kind, VW, VH) {
     }, SID);
 
     if (kind === 'stopped') {
+      // Inject an inset just for the Stop recovery check. Idle and parked
+      // chats already start full height; Send does not dismiss the IME.
+      await page.evaluate(inset => {
+        document.documentElement.style.setProperty('--mc-app-vh', (window.innerHeight - inset) + 'px');
+      }, KEYBOARD_INSET_PX);
       const beforeStopH = await paneHeight();
       await page.evaluate(({ pid, sid }) => { window.stopAgent(pid, sid); }, { pid: PID, sid: SID });
       await page.waitForTimeout(150); // let the fetch + refreshSilent settle
@@ -241,8 +235,7 @@ async function runScenario(kind, VW, VH) {
         : fail(`pane still short after Stop settles: ${afterStopH.toFixed(0)}px vs ${fullHeightPx}px viewport (--mc-app-vh never recovered)`);
     }
 
-    // ── Now type + send via a REAL click, so native button-steals-focus
-    // blur behavior applies exactly as it would for a user's tap. ──
+    // Type and click Send. This fixture has no open software keyboard.
     const input = await page.$(`#agent-followup-${SID}`);
     await input.click();
     await input.type(kind === 'stopped' ? 'keep going' : 'wake up');

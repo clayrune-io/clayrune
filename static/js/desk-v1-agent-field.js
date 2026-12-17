@@ -17,5 +17,16 @@
     return grow;
   }
 
-  window.DeskV1AgentField = { mount };
+  function bindSend(input, button, state) {
+    button.onpointerdown = (event) => window.keepMobileComposerFocus(event, input);
+    // Keep the phone's input connection alive while a reply is pending.
+    // In-flight edits are blocked as before, without changing native editability.
+    input.onbeforeinput = (event) => { if (state()?.sending) event.preventDefault(); };
+  }
+
+  function lock(input, sending, picking) {
+    input.readOnly = !!(picking || (sending && window.innerWidth > 960));
+  }
+
+  window.DeskV1AgentField = { mount, bindSend, lock };
 })();

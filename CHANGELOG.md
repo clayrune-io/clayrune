@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Sending a chat message keeps the phone keyboard open (MC-1273)
+
+- Project chats, Ask Claydo, and Desk agent chats keep the message field focused when you send. Dismiss the keyboard when you're done typing.
+
 ## [2026-12-17] - Android Back returns to the dashboard after chat search (MC-1272)
 
 - After opening a global chat search result, Back returns to the project's Chats list, then to the dashboard.

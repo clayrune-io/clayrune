@@ -306,6 +306,8 @@ function closeAgentTab(projectId, sessionId) {
 
 async function dispatchAgent(projectId) {
   const input = document.getElementById(`agent-task-${projectId}`);
+  const mobile = window.innerWidth <= 960;
+  const inputId = input.id;
   const task = input.value.trim();
 
   // Check if we're resuming a prior session
@@ -394,6 +396,7 @@ async function dispatchAgent(projectId) {
   // Use a temp session ID to show the chat view immediately. It gets promoted
   // to the real server-assigned ID once the POST returns.
   const tempSessionId = `_pending_${Date.now()}`;
+  const pendingInputId = `agent-followup-${tempSessionId}`;
   agentOutputBuffers[tempSessionId] = [prefix];
   // Treat the optimistic line as if it had already arrived from the server,
   // so connectAgentStream's `?since=` cursor skips it and reconcile's
@@ -407,7 +410,7 @@ async function dispatchAgent(projectId) {
   delete agentConvNew[projectId];  // dispatched → drill into the new convo
   clearPendingCharacter(projectId);  // next new chat defaults to None (opt-in per chat)
   clearIncognito(projectId);         // incognito is one-shot per session — reset the composer default
-  refreshModal();
+  refreshModal(projectId, pendingInputId);
   renderAgentConsole();
 
   // Upload any pasted images and build final task
@@ -439,13 +442,24 @@ async function dispatchAgent(projectId) {
     delete agentStatusCache[tempSessionId];
     const errIdx = agentHistory.findIndex(h => h.sessionId === tempSessionId);
     if (errIdx >= 0) agentHistory.splice(errIdx, 1);
+    let keepComposer = false;
     if (activeAgentTab[projectId] === tempSessionId) {
       delete activeAgentTab[projectId];
       agentConvNew[projectId] = true;
       restoreResumeSelection();
-      window.mcSendRefusal.restoreComposer(input, task);
+      if (mobile) {
+        const pending = document.getElementById(pendingInputId);
+        const nextDraft = pending?.value || textareaValues[pendingInputId];
+        const draft = [task, nextDraft].filter(Boolean).join('\n\n');
+        keepComposer = !!pending && document.activeElement === pending;
+        if (keepComposer) pending.value = draft;
+        textareaValues[inputId] = draft;
+      } else {
+        window.mcSendRefusal.restoreComposer(input, task);
+      }
     }
-    refreshModal();
+    refreshModal(projectId, keepComposer ? inputId : undefined);
+    if (mobile) delete textareaValues[pendingInputId];
   }
 
   async function submit(attemptBody) {
@@ -469,6 +483,14 @@ async function dispatchAgent(projectId) {
         return;
       }
       const sessionId = data.session_id;
+      const nextInputId = `agent-followup-${sessionId}`;
+      const keepComposer = () => mobile && document.activeElement?.id === pendingInputId;
+      const promoteDraft = () => {
+        if (!mobile) return;
+        const draft = textareaValues[pendingInputId];
+        if (draft) textareaValues[nextInputId] = draft;
+        delete textareaValues[pendingInputId];
+      };
       if (data.reopened_lead) {
         // A resumed lead may not be in this browser's tab list yet. Load its
         // status before switching so the modal recognizes the existing tab.
@@ -478,7 +500,10 @@ async function dispatchAgent(projectId) {
         delete agentStatusCache[tempSessionId];
         const index = agentHistory.findIndex(h => h.sessionId === tempSessionId);
         if (index >= 0) agentHistory.splice(index, 1);
-        if (activeAgentTab[projectId] === tempSessionId) window.switchAgentTab(projectId, sessionId);
+        promoteDraft();
+        if (activeAgentTab[projectId] === tempSessionId) {
+          window.switchAgentTab(projectId, sessionId, keepComposer());
+        }
         renderAgentConsole();
         return;
       }
@@ -518,7 +543,8 @@ async function dispatchAgent(projectId) {
           character: _chosenCharMeta,
         });
 
-      refreshModal();
+      promoteDraft();
+      refreshModal(projectId, keepComposer() ? nextInputId : undefined);
       renderAgentConsole();
       connectAgentStream(projectId, sessionId);
       // Resume → the server preloaded log_lines from the prior .jsonl transcript
