@@ -2439,6 +2439,9 @@
       border-radius: 0;
     }
     .modal-window { max-height: calc(var(--mc-app-vh, 100dvh) - 52px); }
+    /* MC-1258: beats any inline left/top (a drag, or desktop placement kept
+       after the window narrowed), so a sheet can never sit off the screen. */
+    #modal-layer > div.modal-window { left: 0 !important; top: 0 !important; }
     /* Batch #2: when the bottom bar is hidden (Layer 3 — conversation / +New),
        the modal fills the full viewport (no 52px reservation for a bar that
        isn't there, which left dead space + the console peeking below). */

@@ -636,7 +636,11 @@ function modalDragStart(x, y, target) {
   if (target.closest('input, button, select, textarea, a, label, summary, [role="button"], [contenteditable]')) return false;
   const win = target.closest('.modal-window');
   if (!win) return false;
-  if (win.__mcPinPosition && (_isMobileDevice || window.innerWidth <= 960 || win.querySelector(':scope > .is-maximized, :scope > :fullscreen'))) return false;
+  // A phone window is a full-screen sheet at 0,0: dragging it can only push it
+  // off the right/bottom edge, and the gap beside the title is easy to swipe by
+  // accident (MC-1258).
+  if (_isMobileDevice || window.innerWidth <= 960) return false;
+  if (win.__mcPinPosition && win.querySelector(':scope > .is-maximized, :scope > :fullscreen')) return false;
   // Docked "Pages" surfaces are pinned to the main area — no dragging. Matches
   // the CSS dock allow-list: project chats (non-__) + the primary surfaces.
   if (document.body.classList.contains('surface-pages')) {
