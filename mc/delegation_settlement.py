@@ -20,6 +20,8 @@ from mc.core import _log
 PARKED = ('uncertain', 'blocked', 'recovery_required')
 UNCERTAIN_CHECK_SECONDS = 300.0
 REVIEW_NEEDED = 'review_needed'
+REFUSED_BEFORE_HANDOFF = 'refused_before_handoff'
+
 CHECK_ERRORS = {
     'missing': 'chat log missing',
     'unreadable': 'chat log unreadable',
@@ -203,7 +205,9 @@ def evaluate(row: dict, parent: dict | None) -> tuple[str, dict | None]:
     boundary = _decode(row.get('handoff_boundary', ''))
     completion = _decode(row.get('turn_completion', ''))
     if not boundary:
-        return 'no_boundary', None
+        verdict = (REFUSED_BEFORE_HANDOFF if row.get('check_status') == REFUSED_BEFORE_HANDOFF
+                   else 'no_boundary')
+        return verdict, None
     path = boundary.get('path') or boundary.get('snapshot', {}).get('path')
     if not path:
         return boundary.get('error') or 'missing', None

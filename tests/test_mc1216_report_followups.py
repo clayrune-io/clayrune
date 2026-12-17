@@ -42,7 +42,7 @@ def _revive_with_durable_status(monkeypatch, status):
     return lambda: ar._revive_parent_for_delegation('p', 'parent', 'msg', {})
 
 
-@pytest.mark.parametrize('status', ['error', 'stopped', 'running', 'in_progress'])
+@pytest.mark.parametrize('status', ['error', 'running', 'in_progress'])
 def test_refusal_before_any_handoff_is_a_not_handed_off_failure(monkeypatch, status):
     revive = _revive_with_durable_status(monkeypatch, status)
     with pytest.raises(DeliveryNotHandedOff, match='parent durable outcome is ambiguous'):

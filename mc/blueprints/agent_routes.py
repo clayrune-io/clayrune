@@ -8723,7 +8723,7 @@ def _callback_echoes_to_sender(parent_notify, sender_sid):
 
 
 def _revive_parent_for_delegation(project_id, session_id, message, p, from_session_id=''):
-    """Revive a missing parent only from exact saved native identity.
+    """Revive a dormant parent only from its exact saved native identity.
 
     Claude uses the existing transcript-aware revival primitive; Codex/Qwen use
     their provider runtime's native resume path. Neither branch fresh-dispatches.
@@ -8758,12 +8758,12 @@ def _revive_parent_for_delegation(project_id, session_id, message, p, from_sessi
     # 'completed'/'idle'. Treating it as ambiguous parked every restart-leg
     # delivery in DeliveryUncertain forever: a reviewed_resolution retry just
     # replayed the same durable status and hit the same branch again.
-    if status in ('error', 'stopped', 'running', 'in_progress'):
+    if status in ('error', 'running', 'in_progress'):
         # Refused before anything reaches the parent, so a retry cannot
         # duplicate it: bounded backoff, then recovery_required (MC-1216,
         # ed1eb670258f was filed uncertain here and then hidden).
         raise DeliveryNotHandedOff(f'parent durable outcome is ambiguous: {status}')
-    if status not in ('completed', 'idle', 'interrupted'):
+    if status not in ('completed', 'idle', 'interrupted', 'stopped'):
         raise DeliveryBlocked(f'parent durable status {status or "unknown"} is not revivable')
     if entry.get('incognito'):
         raise DeliveryBlocked('private parent cannot receive delegated completion')
@@ -8847,6 +8847,8 @@ def _revive_parent_for_delegation(project_id, session_id, message, p, from_sessi
     except (_isolated_launch.RevivalRefused, _resume_cwd.ResumeCwdMissing) as exc:
         # Refused before any process started: definitely not delivered.
         raise DeliveryBlocked(str(exc)) from exc
+    except DeliveryBlocked:
+        raise
     except Exception as exc:
         raise DeliveryUncertain(f'parent revival outcome unknown: {exc}')
     return {'revived': True, 'parent_session_id': session_id,
@@ -9925,12 +9927,7 @@ def _process_inbox(row):
 
 
 def _process_inbox_locked(row):
-    """Process an accepted receipt through the guarded parent handoff.
-
-    Failure leaves the inbox pending. It can therefore be quota-blocked or
-    parent-unavailable without causing a child relaunch or losing its result.
-    """
-    import urllib.request
+    """Process an accepted receipt through the guarded parent handoff."""
     store = _delivery_store
     raw = json.loads(row['payload'])
     payload = raw['payload']
@@ -9961,25 +9958,32 @@ def _process_inbox_locked(row):
         # delivered turn must not report back to that same child.
         from_child = (payload.get('child_session_id')
                       or row['event_id'].rsplit(':turn:', 1)[0])
-        if parent is None:
-            if row.get('live_parent_only') or uncertain_cause(row.get('last_error', ''))[1]:
+        needs_revival = False
+        if parent is not None:
+            if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
+                raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
+            wait_reason = _delegation_wake.parent_wait_reason(parent)
+            if wait_reason and (wait_reason != _delegation_wake.UNSETTLED_STDIN_BLOCK
+                                or _session_proc_alive(parent)):
+                raise DeliveryDeferred(wait_reason)
+            status = parent.get('status')
+            if status == 'stopped':
+                if _session_proc_alive(parent):
+                    raise DeliveryDeferred('parent process is still stopping')
+                needs_revival = True
+            elif status not in _delegation_wake.DELIVERABLE_STATUSES:
+                raise DeliveryBlocked(_delegation_wake.parent_status_block_message(status))
+            elif parent.get('mode') == 'B':
+                needs_revival = not parent.get('process_alive') or not _session_proc_alive(parent)
+
+        if parent is None or needs_revival:
+            if parent is None and (row.get('live_parent_only') or uncertain_cause(row.get('last_error', ''))[1]):
                 raise DeliveryBlocked(_delegation_wake.ABSENT_PARENT_BLOCK)
             handoff_at = store.clock()
             return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
                 row['project_id'], row['parent_session_id'], payload['message'],
                 (load_project(row['project_id']) if callable(load_project) else None) or {},
                 from_session_id=from_child)}
-        if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
-            raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
-        status = parent.get('status')
-        if status == 'running':
-            raise DeliveryDeferred('parent is busy; completion remains pending')
-        if status not in _delegation_wake.DELIVERABLE_STATUSES:
-            raise DeliveryBlocked(_delegation_wake.parent_status_block_message(status))
-        if _delegation_settlement.waiting_for_human(parent):
-            raise DeliveryBlocked(_delegation_wake.HUMAN_INPUT_BLOCK)
-        if _delegation_wake.has_unsettled_stdin(parent):
-            raise DeliveryBlocked(_delegation_wake.UNSETTLED_STDIN_BLOCK)
         # Preserve the parent's existing provider/model/effort by addressing its
         # live session. Never call the fresh-dispatch branch and never substitute a
         # provider when the parent is unavailable.

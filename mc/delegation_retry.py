@@ -25,7 +25,7 @@ RETRY_BOUNDED = ''
 def classify_inbox_failure(row, exc) -> str:
     """Pick the state a failed inbox handoff is filed under, and log why.
 
-    - DeliveryBlocked: stays 'blocked' (parent stopped/error/changed).
+    - DeliveryBlocked: stays 'blocked' (the current parent cannot accept the report).
     - DeliveryDeferred: stays 'pending' (parent busy; retried indefinitely).
     - DeliveryNotHandedOff: the parent was never handed the message, so it is
       retried automatically with bounded backoff.

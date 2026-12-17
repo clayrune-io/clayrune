@@ -21,7 +21,7 @@ from mc import delegation_receipt_header as receipt_header
 from mc import empty_turn
 from mc.callback_shape import task_line
 from mc.core import _log
-from mc.delegation_settlement import (REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS,
+from mc.delegation_settlement import (REFUSED_BEFORE_HANDOFF, REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS,
                                       SettlementStore, authorize_absence)
 
 
@@ -458,20 +458,24 @@ class DeliveryStore(SettlementStore):
                 db.execute('COMMIT')
                 return
             attempts = int(row['attempts']) + 1
+            # Deferred deliveries can wait indefinitely. The exponent is
+            # already above the five-minute cap at 9.
+            retry_delay = min(300.0, BASE_BACKOFF_SECONDS * 2 ** min(attempts - 1, 9))
             if ok:
                 state, next_at, detail = 'delivered' if table == 'outbox' else 'processed', now, ''
             elif forced_state == 'uncertain':
                 state, next_at, detail = forced_state, now + UNCERTAIN_CHECK_SECONDS, error[:1000]
             elif forced_state:
                 state = forced_state
-                next_at = now + (min(300.0, BASE_BACKOFF_SECONDS * (2 ** (attempts - 1)))
-                                if state == 'pending' else now)
+                next_at = now + retry_delay if state == 'pending' else now
                 detail = error[:1000]
             elif attempts >= self.max_attempts:
                 state, next_at, detail = 'recovery_required', now, error[:1000]
             else:
-                state, next_at, detail = 'pending', now + min(300.0, BASE_BACKOFF_SECONDS * (2 ** (attempts - 1))), error[:1000]
-            db.execute(f"UPDATE {table} SET state=?,attempts=?,next_attempt=?,lease_until=0,last_error=?,recovery_required=? "
+                state, next_at, detail = 'pending', now + retry_delay, error[:1000]
+            check = (f",check_status=CASE WHEN handoff_boundary='' THEN '{REFUSED_BEFORE_HANDOFF}' "
+                     "ELSE check_status END" if table == 'inbox' and state == 'blocked' else '')
+            db.execute(f"UPDATE {table} SET state=?,attempts=?,next_attempt=?,lease_until=0,last_error=?,recovery_required=?{check} "
                        "WHERE event_id=? AND fence_token=? AND state=?",
                        (state, attempts, next_at, detail,
                         1 if state in ('uncertain', 'recovery_required') else 0,

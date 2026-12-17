@@ -15,7 +15,7 @@ import pytest
 from flask import Flask
 
 from mc import stdin_ack_owner
-from mc.delegation_delivery import DeliveryBlocked, DeliveryStore
+from mc.delegation_delivery import DeliveryStore, drain_once
 from mc.delegation_wake import ParentWaker, UNSETTLED_STDIN_BLOCK
 
 
@@ -187,7 +187,8 @@ def test_the_report_after_a_late_write_is_delivered_not_parked(monkeypatch, tmp_
         'report child:turn:1', 'report child:turn:2']
 
 
-def test_an_unresolved_write_parks_the_next_report_until_the_pipe_is_available(monkeypatch, tmp_path):
+@pytest.mark.parametrize('legacy', [False, True])
+def test_an_unresolved_write_defers_the_next_report_until_the_pipe_is_available(monkeypatch, tmp_path, legacy):
     stdin = SlowStdin()
     stdin.release.set()
     ar, parent, app = _idle_parent_harness(monkeypatch, tmp_path, stdin)
@@ -199,13 +200,26 @@ def test_an_unresolved_write_parks_the_next_report_until_the_pipe_is_available(m
          'model': 'sonnet', 'message': 'report'}
     store.enqueue('child:turn:9', 'p', 'parent', p)
     store.accept('child:turn:9', 'p', 'parent', p)
-    row = store.claim_inbox()
-    with pytest.raises(DeliveryBlocked, match=UNSETTLED_STDIN_BLOCK):
-        ar._process_inbox(row)
+    if legacy:
+        claim = store.claim_inbox()
+        store.finish_inbox(claim['event_id'], claim['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
+        with store._db() as db:
+            db.execute("UPDATE inbox SET check_status='no_boundary'")
+    else:
+        with store._db() as db:
+            db.execute('UPDATE inbox SET attempts=1100')
+        drain_once(store, send_outbox=lambda row: None, process_inbox=ar._process_inbox)
+    row = store.status('inbox', 'child:turn:9', 'p')
+    assert (row['state'], row['last_error'], row['handoff_boundary']) == (
+        'blocked' if legacy else 'pending', UNSETTLED_STDIN_BLOCK, '')
     assert parent['status'] == 'completed'
     assert stdin.writes == []
-    store.finish_inbox(row['event_id'], row['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
     waker = ParentWaker()
+    if legacy:
+        assert waker.tick(store, ar.agent_sessions) == 1
+        drain_once(store, send_outbox=lambda row: None, process_inbox=ar._process_inbox)
+        assert store.status('inbox', 'child:turn:9', 'p')['state'] == 'pending'
+        assert stdin.writes == []
     assert waker.tick(store, ar.agent_sessions) == 0
     del parent['_stdin_write_uncertain']
     assert waker.tick(store, ar.agent_sessions) == 1
