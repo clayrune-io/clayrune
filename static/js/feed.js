@@ -244,7 +244,9 @@ window.openKeptWorktreesModal = openKeptWorktreesModal;
 function renderFeed() {
   const feedEl = document.getElementById('feed-entries');
   if (!feedEl) return;
-  _refreshKeptCount();
+  // The count is only displayed in this feed. When CSS hides it, the cold
+  // survey would compete with project startup without rendering a result.
+  if (feedEl.getClientRects().length) _refreshKeptCount();
 
   // ── Bucket 1: Needs you (derived from live state, not the log) ────────
   const attention = _buildAttentionList();

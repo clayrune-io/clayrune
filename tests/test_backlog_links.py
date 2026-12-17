@@ -74,6 +74,27 @@ def _by_id(items, iid):
     return next(i for i in items if i['id'] == iid)
 
 
+def test_dashboard_rows_keep_search_and_links_and_load_detail_by_id(client):
+    _seed(client, backlog=[{
+        'id': 'source', 'text': 'Find this whole task ' * 100, 'status': 'open',
+        'notes': [{'text': 'Note body'}], 'attachments': [{'stored_name': 'example.png'}],
+        'links': [{'target': 'target', 'type': 'blocked_by'}],
+    }, {'id': 'target', 'text': 'Older closed task', 'status': 'done'}])
+    url = '/api/project/tproj/backlog'
+    rows = client.get(url + '?view=list').get_json()
+    full = _by_id(client.get(url).get_json(), 'source')
+    row = _by_id(rows, 'source')
+    assert {key: row[key] for key in ('id', 'key', 'num', 'text', 'links')} == {
+        key: full[key] for key in ('id', 'key', 'num', 'text', 'links')}
+    assert row['notes_count'] == row['attachments_count'] == 1
+    assert row['detail_pending'] is True
+    assert {'notes', 'attachments'}.isdisjoint(row)
+    assert _by_id(rows, 'target')['status'] == 'done'
+    assert client.get(url + '/source').get_json() == full
+    assert client.get(url + '/unknown').status_code == 404
+    assert client.get('/api/project/missing/backlog/source').status_code == 404
+
+
 # ── key derivation ───────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize('name,expected', [

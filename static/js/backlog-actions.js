@@ -1,5 +1,7 @@
 // ── Backlog actions ─────────────────────────────────────────────────────────
 
+import { fullBacklogItem } from './backlog-data.js';
+
 // Reload after a backlog mutation.
 //
 // `refreshSilent()` alone is NOT enough and reads like it should be. It re-fetches
@@ -11,7 +13,7 @@
 // That hid adds (what Ron reported), and equally status toggles, priority cycles,
 // text edits and deletes.
 //
-// So: refetch this project's full backlog explicitly, THEN refreshSilent() for the
+// So: refetch this project's backlog list explicitly, THEN refreshSilent() for the
 // tile counts. Order matters — refreshSilent last would re-preserve the stale copy.
 async function _reloadBacklogAfterMutation(projectId) {
   if (typeof refreshProjectBacklog === 'function') await refreshProjectBacklog(projectId);
@@ -78,20 +80,24 @@ async function saveBacklogText(e, projectId, itemId) {
 async function deleteBacklogItem(e, projectId, itemId) {
   e.stopPropagation();
   if (!confirm('Delete this item?')) return;
-  const p = allProjects.find(x => x.id === projectId);
-  const item = p && (p.backlog || []).find(i => i.id === itemId);
-  if (item) {
+  try {
+    const item = await fullBacklogItem(projectId, itemId);
+    if (!item) return;
+    const response = await fetch(API_BASE + `/api/project/${projectId}/backlog/${itemId}`, {method: 'DELETE'});
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
     pushUndo({type: 'delete', projectId, itemId, data: {...item}, label: 'delete'});
+  } catch (error) {
+    showToast(`Couldn't delete backlog item: ${error.message}`);
+    return;
   }
-  await fetch(API_BASE + `/api/project/${projectId}/backlog/${itemId}`, {method: 'DELETE'});
   await _reloadBacklogAfterMutation(projectId);
 }
 
 async function dispatchBacklogItem(e, projectId, itemId) {
   e.stopPropagation();
-  const p = allProjects.find(x => x.id === projectId);
-  if (!p) return;
-  const item = (p.backlog || []).find(i => i.id === itemId);
+  const item = await fullBacklogItem(projectId, itemId).catch(error => {
+    showToast(`Couldn't load backlog item: ${error.message}`);
+  });
   if (!item) return;
 
   // Load image attachments into agentPendingImages so they transfer with dispatch

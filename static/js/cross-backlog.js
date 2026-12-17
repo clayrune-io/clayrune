@@ -23,17 +23,7 @@ async function _hydrateAllBacklogs() {
     const need = allProjects.filter(p => !p._backlogFull &&
                                          (p.backlog_total_count || 0) > 0);
     for (let i = 0; i < need.length; i += 4) {
-      await Promise.all(need.slice(i, i + 4).map(async p => {
-        try {
-          const res = await fetch(API_BASE +
-            `/api/project/${encodeURIComponent(p.id)}/backlog`);
-          if (!res.ok) return;
-          p.backlog = await res.json();
-          p._backlogFull = true;
-          p._backlogSeq = p.backlog_seq;  // staleness baseline for _preserveOpenBacklogs
-        } catch (e) {}
-      }));
-      if (openModals.has('__all_backlog')) renderAllBacklog();  // progressive fill
+      await Promise.all(need.slice(i, i + 4).map(p => refreshProjectBacklog(p.id)));
     }
   } finally {
     _allBacklogHydrating = false;

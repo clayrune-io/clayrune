@@ -209,7 +209,8 @@ in place. If the server refuses a model choice when you finish setup, Clayrune
 reports that refusal and still saves valid backup and default-provider choices
 under the same passcode confirmation. Adjust the model later in Settings → Providers.
 
-After an install terminal finishes, click **Check setup status**. An installed
+After an install terminal finishes, click **Check setup status** to refresh
+the CLI version and sign-in status. An installed
 vendor may still show **not signed in**; use its **Sign in** button and check
 status again. **Next** is never locked: a highlighted note above it says what
 is still missing (no vendor signed in, no default, or a ticked vendor not
@@ -862,6 +863,9 @@ A first-class TODO list per project. Each item has:
 - **Status**: open / in progress / blocked / done / won't do / proposed
 - **Source**: dashboard / agent / GitHub
 - **Notes** (free-form, attached to the item)
+
+The backlog shows note and attachment counts when it opens. Click a ticket's
+**Notes** or **Attachments** button to load its details.
 
 Items added by agents in chats you started go straight into the backlog with
 the agent's name. Items added by scheduled jobs, stewards or dispatched agents
@@ -1522,6 +1526,8 @@ read. **Active** and **Recent** show runs from all of that project's
 conversations, plus registered **Ownerless** work even if no agent is live.
 Each row shows its launch source, runner, completed tests or smoke scripts,
 observed outcomes and final verdict. Matching test names remain separate runs.
+After loading the history, the dashboard checks active runs for changes about
+every 2.5 seconds. Activity reported by an open chat can update the panel sooner.
 
 Unknown totals and partial capture have no progress percentage. **Finalizing**
 does not mean passed; the process verdict and exit code appear when available.

@@ -4,6 +4,22 @@
 
 - Save downloads original chat images on the Android app. The viewer explains how to save when an image is rotated or embedded.
 
+## [2026-12-17] - Skip the hidden feed's worktree survey (MC-1260)
+
+- Dashboard startup skips the preserved-worktree survey when the activity feed is hidden.
+
+## [2026-12-17] - Faster repeat provider checks (MC-1260)
+
+- The provider list reuses successful local CLI version reads for up to one minute. **Check setup status** refreshes CLI versions and sign-in status immediately.
+
+## [2026-12-17] - Smaller test-run updates (MC-1260)
+
+- The dashboard fetches test-run history once, then polls for changes. Active runs are checked every 2.5 seconds, with immediate updates when a chat reports new test activity.
+
+## [2026-12-17] - Faster backlog loading (MC-1260)
+
+- Project and cross-project backlog lists load searchable ticket rows. Opening a ticket panel loads that ticket's notes and attachments.
+
 ## [2026-12-16] - Attended agents can add and accept backlog work
 
 - Agents in attended chats can add live backlog items and move proposals into the work queue. Both backlog views show the agent's name on attributed items. Unattended and unidentified agent requests still create proposals that await acceptance.

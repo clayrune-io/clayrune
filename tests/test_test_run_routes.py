@@ -134,6 +134,28 @@ def test_flag_unset_is_dark_and_allowlisted(env):
                and ast.unparse(n.args[0]) == '_bp_test_runs.bp' for n in ast.walk(tree))
 
 
+def test_dashboard_poll_sends_only_changes_and_scopes_revisions(env):
+    first = enroll(env)['run']
+    poll = BASE + '?view=poll'
+    full = env.client.get(poll).get_json()
+    assert full['runs'] == [first]
+    since = poll + '&since=' + full['revision']
+    unchanged = env.client.get(since).get_json()
+    assert unchanged['delta'] and unchanged['page_size'] == 1
+    assert unchanged['runs'] == unchanged['flows'] == []
+
+    second = enroll(env)['run']
+    assert env.client.get(since).get_json()['runs'] == [second]
+    assert len(env.client.get(BASE).get_json()['runs']) == 2
+    assert len(env.client.get(poll + '&since=unknown').get_json()['runs']) == 2
+
+    env.peer['parents'] = [2222]
+    other = enroll(env)['run']
+    scoped = env.client.get(since).get_json()
+    assert scoped['runs'] == [other]
+    assert 'delta' not in scoped
+
+
 def test_real_resolver_ignores_forged_body_owner_and_origin(env):
     record = enroll(env, owner_session_id='s2', session_id='s2', project_id='b',
                     owner={'session_id': 's2'}, cwd='private', source='job',

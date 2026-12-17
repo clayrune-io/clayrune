@@ -236,7 +236,15 @@ def read_floor(store: TestRunStore, project_id: str,
 def read(store: TestRunStore, project_id: str, *, owner_session_id: str | None = None,
          now: float | None = None) -> list[dict[str, Any]]:
     """Flows for one project: every active one and the newest finished ones."""
-    runs = [r for r in _snapshots(store, project_id)
+    return recent_flows(project_snapshots(store, project_id, owner_session_id), now=now)
+
+
+def project_snapshots(store: TestRunStore, project_id: str,
+                      owner_session_id: str | None) -> list[dict[str, Any]]:
+    return [r for r in _snapshots(store, project_id)
             if owner_session_id is None or r['owner_session_id'] == owner_session_id]
+
+
+def recent_flows(runs: list[dict[str, Any]], *, now: float | None = None) -> list[dict[str, Any]]:
     flows = _build_live(runs, time.time() if now is None else now)
     return [f for i, f in enumerate(flows) if i < MAX_FLOWS or f['active']]

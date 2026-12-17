@@ -81,7 +81,7 @@ test('cold subscribe fetches once and two sessions in one project share one requ
   const one = views(data, 'p', 's1'), two = views(data, 'p', 's2'), all = views(data, 'p', null);
   await h.advance(100);
   assert.equal(h.calls.length, 1, 'one request for three subscribers');
-  assert.match(h.calls[0].url, /\/api\/project\/p\/test-runs\?limit=100$/);
+  assert.match(h.calls[0].url, /\/api\/project\/p\/test-runs\?limit=100&view=poll$/);
   assert.deepEqual(one.last().runs.map((r) => r.run_id), ['a']);
   assert.deepEqual(two.last().runs.map((r) => r.run_id), ['b']);
   assert.deepEqual(all.last().runs.map((r) => r.run_id).sort(), ['a', 'b', 'c']);
@@ -89,17 +89,39 @@ test('cold subscribe fetches once and two sessions in one project share one requ
   assert.ok(Object.isFrozen(all.last().runs[0]) && Object.isFrozen(all.last().runs[0]));
 });
 
-test('polls ~1s while a run is active, backs off 2/4/8/10s once everything is terminal', async () => {
+test('applies a poll delta and keeps unchanged run and flow history', async () => {
+  const old = { flow_id: 'old', started_at: 1 };
+  const active = { flow_id: 'active', started_at: 2, active: true };
+  const pages = [
+    { revision: 'first', page_size: 2, runs: [snap('a', 1), snap('b', 1, 'passed')], flows: [active, old] },
+    { revision: 'second', page_size: 2, delta: true, runs: [snap('a', 2, 'passed')],
+      flows: [{ ...active, active: false }], removed_flows: [] },
+    { revision: 'third', page_size: 2, delta: true, runs: [], flows: [], removed_flows: ['old'] },
+  ];
+  let i = 0;
+  const h = harness(() => res(200, pages[i++]));
+  const data = createTestRunData(h.env);
+  const view = views(data, 'p', null);
+  await h.advance(2600);
+  assert.match(h.calls[1].url, /&since=first$/);
+  assert.deepEqual(view.last().runs.map(r => r.state), ['passed', 'passed']);
+  assert.deepEqual(data.flows('p').map(f => f.flow_id), ['active', 'old']);
+  await h.advance(2050);
+  assert.match(h.calls[2].url, /&since=second$/);
+  assert.deepEqual(data.flows('p').map(f => f.flow_id), ['active']);
+});
+
+test('polls ~2.5s while a run is active, backs off 2/4/8/10s once everything is terminal', async () => {
   let state = 'running', seq = 1;
   const h = harness(() => okRuns([snap('a', seq, state)]));
   const data = createTestRunData(h.env);
   views(data, 'p', null);
-  await h.advance(5000);
+  await h.advance(10000);
   const active = h.calls.map((c) => c.at);
   const gaps = active.slice(1).map((v, i) => v - active[i]);
-  assert.ok(gaps.length >= 3 && gaps.every((g) => g >= 1000 && g <= 1100), `active gaps ${gaps}`);
+  assert.ok(gaps.length >= 3 && gaps.every((g) => g >= 2500 && g <= 2600), `active gaps ${gaps}`);
   state = 'passed'; seq = 9;
-  await h.advance(1200);
+  await h.advance(1000);
   const n = h.calls.length;
   await h.advance(60000);
   const quiet = h.calls.slice(n - 1).map((c) => c.at);
@@ -131,12 +153,12 @@ test('reconciles by seq: stale or out-of-order rows never move a run backwards',
   const v = views(data, 'p', null);
   await h.advance(50);
   assert.equal(v.last().runs[0].seq, 5);
-  await h.advance(1100);                         // seq 3 arrives late
+  await h.advance(2600);                         // seq 3 arrives late
   assert.equal(data.get('p', 'a').seq, 5);
   assert.equal(data.get('p', 'a').state, 'running');
-  await h.advance(1100);                         // equal seq, terminal: upgrade
+  await h.advance(2600);                         // equal seq, terminal: upgrade
   assert.equal(data.get('p', 'a').state, 'passed');
-  await h.advance(1100);                         // lower seq failed must not win
+  await h.advance(2600);                         // lower seq failed must not win
   assert.equal(data.get('p', 'a').state, 'passed');
   assert.equal(data.get('p', 'a').seq, 5);
 });

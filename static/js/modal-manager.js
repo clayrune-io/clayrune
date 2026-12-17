@@ -313,8 +313,7 @@ function openProjectModal(projectId, restoreState) {
   _saveOpenModalsSnapshot();
   // §1c: immediately switch the mobile bottom bar to this project's context.
   if (typeof _syncBottomBarContext === 'function') _syncBottomBarContext();
-  // /api/projects trims backlog note/attachment BODIES to counts; lazy-load this
-  // project's FULL backlog so the modal's note/attachment panels populate.
+  // /api/projects carries tile counts. Load this project's backlog rows now.
   Promise.all([fetchAgentStatus(projectId), fetchTerminalStatus(projectId), refreshProjectBacklog(projectId), refreshProjectSocialQueue(projectId)])
     .then(() => refreshModalById(projectId));
 

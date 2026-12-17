@@ -4,6 +4,8 @@
 // figure in assets/avatars/. Rendering lives here rather than in each surface
 // because three copies of this drift — the chat header once showed a generic
 // mask while the Floor showed the persona's own face, for exactly that reason.
+import { backlogItemDetails } from './backlog-data.js';
+
 const AVATAR_FIG_PREFIX = 'fig:';
 
 function avatarIsFigure(v) {
@@ -444,8 +446,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
   return items.map(item => {
     const isAgent = (item.source || '').startsWith('agent:');
     const isInProgress = item.agent_status === 'in_progress';
-    // Counts come from the trimmed list payload (notes_count/attachments_count);
-    // fall back to array length once the full backlog is lazy-loaded on modal open.
+    const detail = backlogItemDetails(item);
     const notesN = item.notes_count ?? (item.notes || []).length;
     const attsN = item.attachments_count ?? (item.attachments || []).length;
     // Links: outgoing are stored on this item; incoming are derived from every
@@ -521,7 +522,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
           Drop files here or click to browse
         </div>
         <div class="att-list" id="attlist-${esc(item.id)}">
-          ${(item.attachments||[]).map(a => attHTML(a, p.id, item.id)).join('')}
+          ${(detail?.attachments || []).map(a => attHTML(a, p.id, item.id)).join('')}
         </div>
       </div>
       <div class="links-panel${openLinkPanels.has(item.id) ? ' open' : ''}" id="links-${esc(item.id)}">
@@ -541,7 +542,7 @@ function backlogItemsListHTML(p, items, backlog, backlogLoaded) {
       </div>
       <div class="notes-panel${openNotesPanels.has(item.id) ? ' open' : ''}" id="notes-${esc(item.id)}">
         <div class="notes-list" id="noteslist-${esc(item.id)}">
-          ${(item.notes||[]).map(n => noteHTML(n)).join('')}
+          ${(detail?.notes || []).map(n => noteHTML(n)).join('')}
         </div>
         <div class="note-input-row">
           <input type="text" id="noteinput-${esc(item.id)}" placeholder="Add a note (date + user/agent code auto-prefixed)"

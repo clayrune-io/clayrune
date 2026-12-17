@@ -57,6 +57,7 @@ from mc import state
 from mc.human_only_gate import human_only
 from mc.inline_safety import send_untrusted_file
 from mc import backlog_proposals as _backlog_proposals
+from mc import backlog_views
 from mc.ui_field_validation import validate_project_fields, validate_backlog_fields
 from mc.delegation_delivery import DeliveryStore
 from mc.atomic_json import write_json_atomic
@@ -1373,14 +1374,23 @@ def get_backlog(project_id):
     p = load_project(project_id)
     if p is None:
         return jsonify({'error': 'not found'}), 404
-    # Lazy backfill — this is the full-list fetch the modal makes, so it is the
-    # one place guaranteed to run before a number can be displayed.
+    # Lazy backfill before either list view displays ticket numbers.
     if _ensure_backlog_numbers(p):
         try:
             save_project(project_id, p)
         except Exception as e:
             _log(f"[backlog] number backfill save failed for {project_id}: {e}", flush=True)
-    return jsonify(p.get('backlog', []))
+    backlog = p.get('backlog', [])
+    return jsonify(backlog_views.list_rows(backlog) if request.args.get('view') == 'list' else backlog)
+
+
+@bp.get('/api/project/<project_id>/backlog/<item_id>')
+def get_backlog_item(project_id, item_id):
+    p = load_project(project_id)
+    item = backlog_views.find_item(p, item_id)
+    if item is None:
+        return jsonify({'error': 'not found'}), 404
+    return jsonify(item)
 
 
 @bp.route('/api/project/<project_id>/backlog', methods=['POST'])
