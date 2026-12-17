@@ -2431,7 +2431,7 @@ def agent_providers():
     Returns: [{name, display_name, installed, version, install_hint,
                capabilities: {...}, default: bool, in_use: bool}]
 
-    ``?refresh=1`` forces a fresh AUTH probe for every runtime instead of
+    ``?refresh=1`` refreshes CLI versions and forces a fresh AUTH probe for every runtime instead of
     serving health_check()'s cached auth_state (F8, clean-VM run 2026-09-18):
     Claude was signed in — `claude auth status` showed loggedIn:true — but
     this endpoint kept reporting not_logged_in until the server restarted,
@@ -2445,6 +2445,10 @@ def agent_providers():
     provider-catalog fetch.
     """
     _merge_registry_path()
+    refresh = str(request.args.get('refresh', '')).strip().lower() in ('1', 'true', 'yes')
+    if refresh:
+        from mc import cli_health_version
+        cli_health_version.clear()
     # MC-1010: a CLI installed after startup (first-run chooser, manual
     # install) can turn "exactly one installed provider" true later than
     # boot — catch that here too, right before the default is read, instead
@@ -2454,7 +2458,6 @@ def agent_providers():
         _agent_runtime.maybe_set_sole_provider_default(state.CONFIG, _settings_routes.CONFIG_PATH)
     except Exception as e:
         _log(f'[providers] sole-provider auto-pick failed: {e}', flush=True)
-    refresh = str(request.args.get('refresh', '')).strip().lower() in ('1', 'true', 'yes')
     # ?model=<id>[&provider=<name>]: report whether THAT model can see images
     # (`selected_model_image_input`). image_input alone is per-runtime, and one
     # runtime can front both a blind and a sighted model.

@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Faster repeat provider checks (MC-1260)
+
+- The provider list reuses successful local CLI version reads for up to one minute. **Check setup status** refreshes CLI versions and sign-in status immediately.
+
 ## [2026-12-17] - Smaller test-run updates (MC-1260)
 
 - The dashboard fetches test-run history once, then polls for changes. Active runs are checked every 2.5 seconds, with immediate updates when a chat reports new test activity.

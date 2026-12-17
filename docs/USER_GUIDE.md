@@ -209,7 +209,8 @@ in place. If the server refuses a model choice when you finish setup, Clayrune
 reports that refusal and still saves valid backup and default-provider choices
 under the same passcode confirmation. Adjust the model later in Settings → Providers.
 
-After an install terminal finishes, click **Check setup status**. An installed
+After an install terminal finishes, click **Check setup status** to refresh
+the CLI version and sign-in status. An installed
 vendor may still show **not signed in**; use its **Sign in** button and check
 status again. **Next** is never locked: a highlighted note above it says what
 is still missing (no vendor signed in, no default, or a ticked vendor not

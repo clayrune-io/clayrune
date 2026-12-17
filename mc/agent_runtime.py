@@ -64,6 +64,7 @@ from datetime import timedelta
 from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
+from mc import cli_health_version
 from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
@@ -4383,10 +4384,9 @@ class GeminiRuntime(AgentRuntime):
             )
         version = None
         try:
-            r = subprocess.run([str(bin_path), '--version'],
-                               capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=10,
-                               creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
-            version = (r.stdout or r.stderr or '').strip().splitlines()[0] if (r.stdout or r.stderr) else None
+            version = cli_health_version.read_version([str(bin_path), '--version'], bin_path,
+                                                      timeout=10, creationflags=_POPEN_FLAGS,
+                                                      startupinfo=_STARTUPINFO)
         except Exception as e:
             return HealthStatus(installed=True, binary_path=bin_path, version=None,
                                 auth_state=AuthState(status='unknown', last_checked=_now_iso()),
@@ -7648,10 +7648,9 @@ class QwenRuntime(AgentRuntime):
             )
         version = None
         try:
-            r = subprocess.run([str(p), '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                               timeout=15, creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
-            raw = (r.stdout or r.stderr or '').strip()
-            version = raw.splitlines()[0] if raw else None
+            version = cli_health_version.read_version([str(p), '--version'], p,
+                                                      timeout=15, creationflags=_POPEN_FLAGS,
+                                                      startupinfo=_STARTUPINFO)
         except Exception as e:
             return HealthStatus(
                 installed=True, binary_path=p, version=None,
@@ -9476,10 +9475,9 @@ class CodexRuntime(AgentRuntime):
         version = None
         try:
             cmd = self._cmd_prefix() + ['--version']
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=30,
-                               creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
-            raw = (r.stdout or r.stderr or '').strip()
-            version = raw.splitlines()[0] if raw else None
+            version = cli_health_version.read_version(cmd, p, timeout=30,
+                                                      creationflags=_POPEN_FLAGS,
+                                                      startupinfo=_STARTUPINFO)
         except Exception as e:
             return HealthStatus(
                 installed=bool(p), binary_path=p, version=None,

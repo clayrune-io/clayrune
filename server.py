@@ -3420,6 +3420,7 @@ _pane_leak_sweep_loop = _bp_browser.pane_leak_sweep_loop
 
 def _claude_health_check_hook():
     """Bridge: ClaudeRuntime.health_check() → server.py auth state."""
+    from mc import cli_health_version
     from mc.agent_runtime import HealthStatus, AuthState
     import time as _t
     # A cli_not_found latched before the CLI was installed must not be
@@ -3430,16 +3431,14 @@ def _claude_health_check_hook():
     resolved = _resolve_claude()
     installed = bool(resolved != 'claude' or shutil.which('claude'))
     binary_path = Path(resolved) if installed else None
-    # Version probe — same uncached inline `--version` subprocess pattern
-    # GeminiRuntime/QwenRuntime/CodexRuntime.health_check() already use (none
-    # of them cache it either); must never raise or block the route.
     version = None
     if installed:
         try:
-            r = subprocess.run([resolved, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                timeout=10, creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
-            raw = (r.stdout or r.stderr or '').strip()
-            version = raw.splitlines()[0] if raw else None
+            executable = shutil.which(resolved)
+            version = cli_health_version.read_version([resolved, '--version'],
+                                                      Path(executable) if executable else binary_path,
+                                                      timeout=10, creationflags=_POPEN_FLAGS,
+                                                      startupinfo=_STARTUPINFO)
         except Exception as e:
             _log(f"[providers] claude --version probe failed: {e}", flush=True)
     # Derive the pill status from the real keys. The old code read state['state']
