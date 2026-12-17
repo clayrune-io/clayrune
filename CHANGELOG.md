@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Skip the hidden feed's worktree survey (MC-1260)
+
+- Dashboard startup skips the preserved-worktree survey when the activity feed is hidden.
+
 ## [2026-12-17] - Faster repeat provider checks (MC-1260)
 
 - The provider list reuses successful local CLI version reads for up to one minute. **Check setup status** refreshes CLI versions and sign-in status immediately.
