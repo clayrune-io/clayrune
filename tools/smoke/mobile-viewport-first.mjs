@@ -18,7 +18,8 @@
  * no-event cases. Every "dismiss" below is checked in four contexts: a
  * RUNNING agent (send POST still pending), an IDLE agent, the browser pane
  * open, and the Learn bubble open. The expanded Desk chat also checks its
- * actual floating window and composer geometry in the resize event.
+ * actual floating window and composer geometry in the resize event. The
+ * compact Desk bar tracks simulated native insets during a pending send.
  *
  * Hermetic: real index.html + real static/js/*.js, fake visualViewport we drive
  * by hand (the same technique as mobile-keyboard-viewport / mobile-midturn).
@@ -404,6 +405,41 @@ async function checkDeskChat() {
   }, { desk: true });
 }
 
+async function checkCompactDeskWhileSending() {
+  await withPage(async (page) => {
+    // Keep the real send handler pending without involving an agent or server.
+    const url = ORIGIN + '/api/desk/projects/clayrune/chat';
+    await page.route(url, () => new Promise(() => {}));
+    await page.evaluate(() => window.DeskLoad.ready().then(() => { window.sidebarNav('social'); }));
+    await page.locator('[data-bar-project]').selectOption('clayrune');
+    const composer = page.locator('[data-bar-message]');
+    await composer.fill('Test message');
+    const geometry = (overlap) => page.evaluate(async (inset) => {
+      window.mcSetAndroidImeOverlap(inset * devicePixelRatio);
+      await new Promise(requestAnimationFrame);
+      const pane = document.querySelector('[data-modal-id="__desk"] .modal-content');
+      const bar = document.querySelector('.desk-v1-agent-bar');
+      return { pane: pane.getBoundingClientRect().bottom, bar: bar.getBoundingClientRect().bottom };
+    }, overlap);
+
+    const baseline = await geometry(0);
+    const open = await geometry(KB);
+    check(Math.abs(baseline.pane - open.pane - KB) <= 2, '[compact Desk] sheet shrank by the keyboard overlap');
+    await Promise.all([page.waitForRequest(url), page.locator('[data-bar-send]').click()]);
+    await page.getByText('Sending…', { exact: true }).waitFor();
+
+    for (const overlap of [260, 145, 35, 0]) {
+      const frame = await geometry(overlap);
+      const paneGap = Math.abs(baseline.pane - frame.pane - overlap);
+      const barGap = Math.abs(baseline.bar - frame.bar - overlap);
+      check(paneGap <= 2 && barGap <= 2,
+        `[compact Desk] sheet and bar track ${overlap}px inset while sending (sheet edge ${frame.pane}px)`,
+        `[compact Desk] ${overlap}px inset left sheet error ${paneGap}px and bar error ${barGap}px while sending`);
+    }
+    check(await page.getByText('Sending…', { exact: true }).isVisible(), '[compact Desk] full height restored with the POST still pending');
+  }, { desk: true });
+}
+
 try {
   await checkAfterSend('running');
   await checkAfterSend('idle');
@@ -413,6 +449,7 @@ try {
   await checkBrowserPaneOpen();
   await checkLearnBubbleOpen();
   await checkDeskChat();
+  await checkCompactDeskWhileSending();
 } catch (e) {
   console.error(e);
   bad++;
