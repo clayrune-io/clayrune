@@ -12,8 +12,8 @@ export function beginChatList(projectId) {
 
 export function finishChatSource(projectId, source, rows) {
   const record = opening.get(projectId);
-  record?.pending.delete(source);
-  if (!rows) return;
+  const wasPending = record?.pending.delete(source);
+  if (!rows) return wasPending;
   if (record) record[source] = true;
   try {
     const key = prefix + projectId;

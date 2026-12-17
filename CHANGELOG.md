@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Chat refresh keeps blocked-command controls usable by keyboard
+
+- Blocked-command chips retain keyboard focus when a project refreshes. Failed chat-list requests no longer trigger continuous redraws.
+
 ## [2026-12-17] - Phone emoji tray follows the chat composer
 
 - The emoji tray stays directly above the message field as the keyboard opens or closes. Leaving or switching chats dismisses it.

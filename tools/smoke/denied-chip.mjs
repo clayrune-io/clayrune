@@ -60,6 +60,26 @@ try {
     const chip = out.locator('.denied-chip');
     const label = count === 1 ? '1 command blocked' : '2 commands blocked';
     const tag = `${mode} ${width}px ${count} denial(s)`;
+    if (width === 1440 && mode === 'live' && count === 1) {
+      // The fixture aborts both rail requests. Once their error state is shown,
+      // retrying them must not repaint the modal and start another fetch cycle.
+      await page.waitForFunction(pid => window._railSourcesLoaded(pid), PID);
+      const repaints = await page.evaluate(async pid => {
+        const refresh = window.refreshModalById;
+        let count = 0;
+        window.refreshModalById = (...args) => {
+          if (args[0] === pid) count++;
+          return refresh(...args);
+        };
+        try {
+          await Promise.all([loadAgentLog(pid), loadConversations(pid)]);
+          return count;
+        } finally {
+          window.refreshModalById = refresh;
+        }
+      }, PID);
+      check(repaints === 0, 'repeated chat-list failures do not repaint');
+    }
     check(await chip.count() === 1, tag + ': one chip');
     check(await chip.locator('summary').innerText() === label, tag + ': count label');
     check(!await chip.evaluate(el => el.open), tag + ': closed by default');
@@ -80,6 +100,8 @@ try {
     check(await chip.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth), tag + ': fits viewport');
     if (mode === 'cold' && count === 2) await page.screenshot({ path: resolve(shots, `expanded-${width}.png`) });
     await chip.locator('summary').focus();
+    await page.evaluate(pid => refreshModalById(pid), PID);
+    check(await chip.locator('summary').evaluate(el => el === document.activeElement), tag + ': refresh preserves keyboard focus');
     await page.keyboard.press('Enter');
     check(!await chip.evaluate(el => el.open), tag + ': keyboard collapses');
 
