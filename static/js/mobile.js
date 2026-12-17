@@ -15,6 +15,7 @@
   // the app for those is half of why it ended up pinned short.
   const MIN_KB = 120;
   let _raf = 0, _lastApplied = 0;
+  let _androidImeOverlap = null;
   // Layout viewport — the honest number. In `resizes-visual` (Chrome/Safari
   // default) the keyboard never touches it; in `resizes-content` (Android
   // WebView adjustResize) the window genuinely resizes, so it shrinks and
@@ -193,6 +194,7 @@
   // Plus recovery LAG: room that was eventually claimed, but slower than
   // _DIAG_LAG_MS — the "delay" Ron feels even when nothing is permanently stuck.
   function _unclaimedRoom() {
+    if (_androidImeOverlap !== null) return layoutH() - _androidImeOverlap - _lastApplied;
     const focused = _isField(document.activeElement);
     let room = 0;
     if (vv && vv.height) room = Math.max(room, vv.height + (vv.offsetTop || 0) - _lastApplied);
@@ -306,6 +308,11 @@
   function apply(_diagSource) {
     _raf = 0;
     const lh = layoutH();
+    if (_androidImeOverlap !== null) {
+      const height = Math.max(0, Math.round(lh - _androidImeOverlap));
+      if (height !== _lastApplied) _writeAppHeight(height, 'android-ime', true);
+      return;
+    }
     // Layout-viewport growth is evidence that does not depend on visualViewport
     // at all: in `resizes-content` (Android WebView adjustResize — the
     // Capacitor APK) the window itself resized back up, so the keyboard is
@@ -360,10 +367,28 @@
   // for this one write, then let settle() reassert a real inset shortly after
   // if resuming genuinely re-opened the keyboard (e.g. an autofocus).
   function forceFull(_diagSource) {
+    if (_androidImeOverlap !== null) {
+      apply('android-ime');
+      return;
+    }
     _vvTrusted = false;  // don't let apply()'s own settle() calls undo this with the same stale reading
     _writeAppHeight(layoutH(), typeof _diagSource === 'string' ? _diagSource : 'forceFull', true);
     settle();
   }
+  // The Android shell checks for this receiver before disabling WebView's
+  // own IME resize. The shell reports overlap in physical display pixels.
+  window.mcSetAndroidImeOverlap = (pixels) => {
+    if (pixels === null) {
+      _androidImeOverlap = null;
+      schedule();
+      return;
+    }
+    if (!Number.isFinite(pixels) || pixels < 0) return;
+    _androidImeOverlap = pixels / (window.devicePixelRatio || 1);
+    // Several native messages can arrive before one WebView paint. Relayout
+    // once with the latest inset so old geometry cannot build up in a queue.
+    schedule();
+  };
   apply();
   // Resize events decide the height IN the event, not a frame later via rAF:
   // when the keyboard is reduced or dismissed the pane must be full height in

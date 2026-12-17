@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Android chats follow the keyboard animation (MC-1267)
+
+- With the matching Android app build, project and expanded Desk chats resize as the keyboard opens and closes.
+
 ## [2026-12-17] - Desk chat follows the phone keyboard (MC-1267)
 
 - The Desk chat and its composer return to their previous size and position as soon as the keyboard closes.

@@ -374,6 +374,34 @@ async function checkDeskChat() {
       check(Math.abs(actual - expected) <= 2, `[Desk chat] ${edge} restored in the resize event (${actual}px)`,
         `[Desk chat] ${edge} still ${actual}px in the resize event, expected ${expected}px`);
     }
+
+    const nativeFrames = await page.evaluate(async () => {
+      const input = document.querySelector('.desk-v1-agent-window [data-chat-input]');
+      const pane = document.querySelector('[data-modal-id="__desk"] .modal-content');
+      input.focus();
+      const fullHeight = pane.getBoundingClientRect().bottom;
+      const fullComposer = input.getBoundingClientRect().bottom;
+      const frames = [];
+      for (const overlap of [80, 240, 160, 40, 0]) {
+        window.mcSetAndroidImeOverlap(overlap * devicePixelRatio);
+        await new Promise(requestAnimationFrame);
+        // A newer WebView may emit its own viewport event during the native
+        // animation. It cannot overwrite the latest native height.
+        window.__vv.height = innerHeight - 380;
+        window.__vv.dispatchEvent(new Event('resize'));
+        frames.push({
+          overlap,
+          pane: fullHeight - pane.getBoundingClientRect().bottom,
+          composer: fullComposer - input.getBoundingClientRect().bottom,
+        });
+      }
+      return frames;
+    });
+    for (const { overlap, pane, composer } of nativeFrames) {
+      check(Math.abs(pane - overlap) <= 2 && Math.abs(composer - overlap) <= 2,
+        `[Desk chat] native ${overlap}px inset applied in the next paint`,
+        `[Desk chat] native ${overlap}px inset gave pane ${pane}px and composer ${composer}px`);
+    }
   }, { desk: true });
 }
 
