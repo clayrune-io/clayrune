@@ -1,6 +1,6 @@
 name: Tests
 
-# Safety-net test run for the main app + control plane.
+# Safety-net test run for the main app.
 # Added by IMPROVEMENT_PLAN_V2.md P1-5.
 #
 # Scoped to pull_request + manual dispatch ONLY (deliberately NOT
@@ -40,6 +40,3 @@ jobs:
 
       - name: Main-app tests
         run: pytest -q
-
-      - name: Control-plane tests
-        run: pytest control_plane/tests -q

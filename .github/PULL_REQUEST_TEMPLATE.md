@@ -13,7 +13,7 @@ Security problem? Do not describe it here. See SECURITY.md.
 For a bug fix, say which test fails without your change. If you did not run
 something, say so. -->
 
-- [ ] `pytest` (and `pytest control_plane/tests` if you touched `control_plane/`)
+- [ ] `pytest`
 - [ ] `pyright` shows no new errors, if you touched `mc/`
 - [ ] `tools/smoke` (`npm test`), if you touched `static/`
 - [ ] Not applicable, and here is why:

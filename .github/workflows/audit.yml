@@ -18,7 +18,6 @@ on:
     paths:
       - 'requirements.txt'
       - 'requirements-passkeys.txt'
-      - 'control_plane/requirements.txt'
   workflow_dispatch:
 
 jobs:
@@ -35,5 +34,3 @@ jobs:
         run: pip-audit -r requirements.txt
       - name: Audit optional passkey deps
         run: pip-audit -r requirements-passkeys.txt
-      - name: Audit control-plane deps
-        run: pip-audit -r control_plane/requirements.txt
