@@ -105,6 +105,7 @@ _PASTE_MARKERS = ('```', 'Traceback (most recent call last)', '<system-reminder>
 #   * A whole message that is machinery — drop it; there is no human text under
 #     a compaction notice or a subagent-finished report.
 _DROP_WHOLE = ('[dispatched agent finished]',
+               '[dispatched agent is waiting for a usage limit]',
                '[Continuing from a previous conversation',
                '[Resuming a previous conversation',
                'Stop hook feedback:',

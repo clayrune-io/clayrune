@@ -9,6 +9,7 @@ from flask import Blueprint, jsonify
 
 from mc import limit_resume as policy
 from mc import delegation_pull
+from mc import limit_wait_callback
 from mc.limit_resume_completion import finalize, prune_applied
 from mc.core import _log
 
@@ -114,6 +115,13 @@ def tick(now: datetime | None = None) -> None:
     if not store:
         return
     restore_waits(ar, include_completed=False)
+    for row in store.records():
+        # A crash or a failed write between the park and its message.
+        if row['phase'] == 'waiting' and not limit_wait_callback.already_told(row):
+            with ar.get_manager(row['project_id']).lock:
+                session = ar.agent_sessions.get(row['session_id'])
+                if session and session.get('status') == 'waiting_for_reset':
+                    limit_wait_callback.notify_spawner_of_wait(session, ar._delivery_store)
     if (not ar.state.CONFIG.get('limit_resume_enabled', True)
             or ar.state.CONFIG.get('scheduler_paused')):
         return

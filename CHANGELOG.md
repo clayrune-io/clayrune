@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The parent chat hears when its agent waits for a usage limit
+
+- When a dispatched agent runs out of its engine's allowance and waits for the reset, the chat that dispatched it now gets one message: which agent, which engine, when the limit resets, and that the agent continues by itself. The finished report still arrives afterwards.
+- An automatic retry that meets the same limit again sends nothing. A later limit sends one new message.
+
 ## [2026-12-17] - The memory index holds its own size (MC-1266)
 
 - Lines that Clayrune adds to a project's always-loaded memory index are now marked `[date auto]`, kept to 200 bytes, and skipped when the index already says the same thing that day.

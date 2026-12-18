@@ -34,6 +34,7 @@ const _SCHEDULED_LABEL = '[scheduled run]';
 const _SCHEDULED_HEADER_RE = /^\[Scheduled run · ([^\]\n]*)\]\s*/;
 const _FINISHED_RE = /^\[dispatched agent finished\]\s+(.+?)\s+\(session\s+[\w-]+\)\s+ended with status=([\w-]+)/;
 const _QUESTION_RE = /^\[dispatched agent asked a question\]\s+(.+?)\s+\(session\s+[\w-]+\)/;
+const _LIMIT_WAIT_RE = /^\[dispatched agent is waiting for a usage limit\]\s+(.+?)\s+\(session\s+[\w-]+\)/;
 const _HANDOFF_RE = /^=== Prior conversation, started on ([\w.-]+)/;
 
 // Split "> <label>: <body>" the way rich-text.js isSlashCommandLine does: the
@@ -81,6 +82,8 @@ function triggeredInfo(line) {
   if (/^\[dispatched agent asked a question\]/.test(body)) {
     return { kind: 'question', icon: '❓', label: 'Dispatched agent asked a question', time: '' };
   }
+  m = _LIMIT_WAIT_RE.exec(body);
+  if (m) return { kind: 'dispatch', icon: '⏳', label: `${_clip(m[1], 40)} is waiting for a usage limit`, time: '' };
   if (/^<task-notification\b/.test(body)) {
     const st = /<status>\s*([^<\s][^<]*?)\s*<\/status>/.exec(body);
     const sm = /<summary>\s*([^<]*?)\s*<\/summary>/.exec(body);
