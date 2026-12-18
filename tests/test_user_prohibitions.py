@@ -174,3 +174,64 @@ def test_section_is_newest_first_and_capped():
     assert len(body) <= up.MAX_TOTAL_CHARS
     assert up.strip_section(f'a\n\n{out}\n\nb') == 'a\n\nb'
     assert up.section([], []) == ''
+
+
+ORDER = 'Do not push anything until I have seen it.'
+CHATTER = ("I don't see the new button", "why don't we try the other one", "I don't know",
+           'never mind')
+
+
+def _chatter(count, width):
+    """`count` distinct newer lines that contain the word but order nothing."""
+    return [{'at': f'2026-12-18T11:{i // 60:02d}:{i % 60:02d}',
+             'text': f'{CHATTER[i % len(CHATTER)]} {i} '.ljust(width, 'x')}
+            for i in range(count)]
+
+
+@pytest.mark.parametrize('width', [40, 70, 100, 150, 300])
+def test_an_early_order_outlasts_newer_lines_that_order_nothing(width):
+    from mc import user_prohibitions as up
+    early = {'at': '2026-12-18T10:00:00', 'text': ORDER}
+    newer = _chatter(60, width)
+
+    out = up.section([early, *newer], [])
+    assert ORDER in out
+    body = out.removeprefix(up.HEAD + '\n').removesuffix('\n' + up.END)
+    assert len(body) <= up.MAX_TOTAL_CHARS
+    assert len(body.splitlines()) > 1, 'the rest still fills the room that is left'
+    assert body.splitlines()[-1].endswith(ORDER), 'still shown newest first'
+
+    # Storage: one message at a time, as `record` does it.
+    kept = [early]
+    for item in newer:
+        kept = up.merge(kept, [item])
+    assert len(kept) == up.MAX_LINES and kept[0] == early
+
+
+def test_a_long_newer_order_does_not_shut_out_a_short_early_one():
+    from mc import user_prohibitions as up
+    early = {'at': '2026-12-18T10:00:00', 'text': ORDER}
+    newer = [{'at': f'2026-12-18T11:00:0{i}', 'text': f'never {i} '.ljust(300, 'x')}
+             for i in range(5)]
+    assert ORDER in up.section([early, *newer], [])
+
+
+@pytest.mark.parametrize('text', [
+    ORDER, "Don't push", 'never merge this', 'you must not ship', "you don't push, I do",
+    "we don't push to master", "I don't want you to push", "I don't think pushing is wise",
+    "I don't see why you should push", "I don't see the tests yet, hold it",
+    "never mind the button, and don't push", "I don't know, but never push it",
+    "don't you dare push", "stop if you don't see the tests pass",
+    "why don't we stop: do not push", "make sure it never pushes"])
+def test_an_order_is_recognised_and_doubt_counts_as_one(text):
+    from mc.user_prohibitions import is_order
+    assert is_order(text)
+
+
+@pytest.mark.parametrize('text', [
+    *CHATTER, 'I don\u2019t see the new button', 'I really dont know', "we don't have that file",
+    "Why don't you show me", "don't worry about it", "I've never seen this",
+    "if you don't mind, show me"])
+def test_a_line_that_orders_nothing_is_recognised(text):
+    from mc.user_prohibitions import is_order
+    assert not is_order(text)

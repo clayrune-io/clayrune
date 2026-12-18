@@ -23,7 +23,8 @@ That makes it the same for every engine. Pasted text inside a typed line is
 shown as `[pasted text]`, never quoted.
 
 Lines live on the session (`KEY`) and on its agent_log row (`ROW_KEY`), so they
-last across repeated rollovers and a restart. An incognito or off-the-record
+last across repeated rollovers and a restart. When the room runs out, lines that
+give an order stay and everyday ones ("I don't see the button") go first. An incognito or off-the-record
 chat keeps them in memory only.
 """
 from __future__ import annotations
@@ -45,6 +46,20 @@ HEAD = ('--- Earlier in this chat the user typed these (newest first). '
 END = '--- End of earlier user lines ---'
 _SECTION_RE = re.compile(re.escape(HEAD) + r'\n.*?\n' + re.escape(END) + r'\n*', re.DOTALL)
 _WORD_RE = re.compile(r"\b(?:do\s+not|don['\u2019\u02bc]?t|never|must\s+not)\b", re.IGNORECASE)
+# Everyday uses of the word that order nothing ("I don't see the button"). Each
+# is cut out before looking for the word again; see `is_order`.
+_DONT = r"(?:do\s+not|don['\u2019\u02bc]?t)"
+_NOT_AN_ORDER_RE = re.compile(
+    rf"\b(?:why\s+{_DONT}\s+(?:we|you|i|they)"
+    rf"|(?:i|we)\s+(?:(?:really|still|just|also)\s+)?{_DONT}\s+"
+    r"(?:see|know|understand|get|remember|recall|have|care|mind)"
+    rf"|if\s+you\s+{_DONT}\s+mind|{_DONT}\s+(?:worry|you\s+think)"
+    r"|(?:i|we)(?:['\u2019\u02bc]ve|\s+have)\s+never|never\s*mind)\b", re.IGNORECASE)
+# With one of these in the line, "I don't see ..." may still be a way of saying
+# no ("I don't see why you should push", "I don't have the numbers yet").
+_DOUBT_RE = re.compile(
+    r"\b(?:should|must|need|want|reason|point|until|unless|before|yet|why\s+(?:you|we))\b",
+    re.IGNORECASE)
 _ATTACHMENT_RE = re.compile(r'^\[(?:Screenshot|Attachment): .*\]$')
 _FENCE_RE = re.compile(r'^\s*(?:```|~~~)')
 _MIN_PASTE = 4   # a shorter pasted fragment matches ordinary typing
@@ -82,16 +97,34 @@ def typed_lines(message: Any, typed: Any) -> list[str]:
     return out
 
 
+def is_order(text: str) -> bool:
+    """Whether a kept line may tell the agent not to do something. Only a line
+    whose every such word is a known everyday phrase is not; doubt is an order."""
+    rest = _NOT_AN_ORDER_RE.sub(' ', text)
+    return bool(_WORD_RE.search(rest) or _DOUBT_RE.search(rest))
+
+
+def _orders_first(items: list[dict]) -> list[dict]:
+    """The order in which lines get a place: orders, then the rest, newest first
+    in each. `items` is oldest first."""
+    return sorted(reversed(items), key=lambda item: not is_order(item['text']))
+
+
 def merge(*groups: Any) -> list[dict]:
-    """One list, oldest first, each text once at its newest time, capped."""
+    """One list, oldest first, each text once at its newest time. Over the cap,
+    the lines that order nothing go first, then the oldest."""
     newest: dict[str, str] = {}
     for group in groups:
         for item in group if isinstance(group, list) else ():
             if isinstance(item, dict) and isinstance(item.get('text'), str) and item['text']:
                 at = str(item.get('at') or '')
                 newest[item['text']] = max(at, newest.get(item['text'], ''))
-    return [{'at': at, 'text': text} for text, at in
-            sorted(newest.items(), key=lambda kv: kv[1])][-MAX_LINES:]
+    items = [{'at': at, 'text': text} for text, at in
+             sorted(newest.items(), key=lambda kv: kv[1])]
+    if len(items) <= MAX_LINES:
+        return items
+    kept = {item['text'] for item in _orders_first(items)[:MAX_LINES]}
+    return [item for item in items if item['text'] in kept]
 
 
 def _owns(record: dict, session_id: str, native_ids: set) -> bool:
@@ -118,18 +151,23 @@ def collect(api: Any, project_id: str, session_id: str = '', *native_ids: Any) -
         return []
 
 
+def _shown(item: dict) -> str:
+    return f"- [{item['at'][:16]}] {item['text']}"
+
+
 def section(items: list[dict], quoted: Iterable[str]) -> str:
-    """Prompt text for the lines no message in `quoted` already shows, or ''."""
+    """Prompt text for the lines no message in `quoted` already shows, or ''.
+    Orders get the room first, the other lines what is left."""
     seen = _squash('\n'.join(quoted))
-    lines, room = [], MAX_TOTAL_CHARS
-    for item in reversed(merge(items)):
-        if item['text'].removesuffix('...') in seen:
+    items = merge(items)
+    chosen, room = set(), MAX_TOTAL_CHARS
+    for item in _orders_first(items):
+        line = _shown(item)
+        if item['text'].removesuffix('...') in seen or len(line) > room:
             continue
-        line = f"- [{item['at'][:16]}] {item['text']}"
-        if len(line) > room:
-            break
-        lines.append(line)
+        chosen.add(item['text'])
         room -= len(line) + 1
+    lines = [_shown(item) for item in reversed(items) if item['text'] in chosen]
     return '\n'.join([HEAD, *lines, END]) if lines else ''
 
 
