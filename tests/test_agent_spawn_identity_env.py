@@ -38,7 +38,7 @@ def test_registered_session_env_carries_both_vars_and_port(popen, monkeypatch):
     assert kw["env"]["CLAYRUNE_PROJECT_ID"] == "projA"
     assert kw["env"]["CLAYRUNE_SESSION_ID"] == "sidA"
     assert kw["env"]["CLAYRUNE_PORT"] == "6123"
-    assert kw["env"]["A"] == "1" and kw["env"] is env_in   # caller's dict, as before
+    assert kw["env"]["A"] == "1"
 
 
 def test_stale_ids_inherited_from_a_spawner_are_overridden(popen, monkeypatch):
@@ -65,10 +65,11 @@ def test_project_scope_names_an_unregistered_session(popen):
     assert S._SPAWN_PROJECT.get() == ""   # scope restored
 
 
-def test_unknown_project_leaves_env_untouched(popen):
+def test_unknown_project_adds_no_identity(popen):
     env_in = {"A": "1"}
     S.spawn_engine_proc(["x"], session_id="nobody", engine="qwen", env=env_in)
-    assert popen.calls[0]["env"] is env_in and "CLAYRUNE_SESSION_ID" not in env_in
+    assert popen.calls[0]["env"] == {"A": "1", "PYTHONIOENCODING": "utf-8"}
+    assert env_in == {"A": "1"}
 
 
 def test_launch_transaction_scopes_the_spawn_to_its_project(env):  # noqa: F811

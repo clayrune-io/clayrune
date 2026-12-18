@@ -24,6 +24,8 @@ import os
 import threading
 from typing import Any, Dict, Mapping, MutableMapping, Optional
 
+from mc.utf8_stdio import with_utf8_stdio
+
 # Auth vars Claude Code prefers over the subscription login.
 CLAUDE_GUARDED_ENV = frozenset({'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'})
 
@@ -89,4 +91,4 @@ def claude_child_env(base: Optional[Mapping[str, str]] = None) -> Dict[str, str]
     child that has no trigger_type (probes, one-shots, housekeeping). Spawn
     sites that do have one go through launch_marker.launch_env, which applies
     the same scoping."""
-    return scope_claude_env(dict(os.environ if base is None else base))
+    return with_utf8_stdio(scope_claude_env(dict(os.environ if base is None else base)))

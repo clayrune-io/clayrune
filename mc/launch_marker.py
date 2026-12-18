@@ -29,6 +29,7 @@ from typing import Dict, List, Optional
 from mc.provider_env_scope import scope_claude_env
 from mc import claude_resume_snapshot, state
 from mc import retry_budgets
+from mc.utf8_stdio import with_utf8_stdio
 
 # Read by steward/fence.py `_should_arm_for_unattended_trigger` (the hook runs in
 # the Claude child's environment, so this is the one channel that needs no server).
@@ -81,7 +82,7 @@ def launch_env(trigger_type: Optional[str],
     if session is not None:
         from mc.api_credits_session import env_for_session
         env = env_for_session(session, env)
-    return env
+    return with_utf8_stdio(env)
 
 
 def launch_cmd(cmd: List[str], trigger_type: Optional[str],

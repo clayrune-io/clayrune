@@ -110,12 +110,14 @@ def test_no_provider_keys_saved_is_a_no_op(scope, monkeypatch):
     env = launch_marker.launch_env('manual')
     expected = dict(before)
     expected.pop(launch_marker.LAUNCH_MARKER_ENV, None)
+    expected.setdefault('PYTHONIOENCODING', 'utf-8')
     assert env == expected
-    assert pes.claude_child_env() == before
+    assert pes.claude_child_env() == {'PYTHONIOENCODING': 'utf-8', **before}
 
 
 def test_explicit_base_without_saved_keys_is_untouched(scope):
-    assert launch_marker.launch_env('manual', base={'A': '1', KEY: 'x'}) == {'A': '1', KEY: 'x'}
+    assert launch_marker.launch_env('manual', base={'A': '1', KEY: 'x'}) == {
+        'A': '1', KEY: 'x', 'PYTHONIOENCODING': 'utf-8'}
 
 
 def test_case_variants_are_dropped(scope):

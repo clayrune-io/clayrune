@@ -104,7 +104,8 @@ def test_flag_off_calls_popen_with_the_kwargs_every_site_used(root, monkeypatch,
     assert cmd == ['x', '--y']
     assert kw['stdin'] == (subprocess.PIPE if with_deliver else subprocess.DEVNULL)
     assert kw['stdout'] == subprocess.PIPE and kw['stderr'] == subprocess.STDOUT
-    assert kw['cwd'] == '/w' and kw['env'] is env
+    assert kw['cwd'] == '/w' and kw['env'] == {'A': '1', 'PYTHONIOENCODING': 'utf-8'}
+    assert env == {'A': '1'}                     # the caller's dict is not touched
     assert kw['text'] is True and kw['encoding'] == 'utf-8' and kw['errors'] == 'replace'
     assert kw['creationflags'] == ar._POPEN_FLAGS and kw['startupinfo'] is ar._STARTUPINFO
     for k, v in S.POPEN_NEW_SESSION.items():
