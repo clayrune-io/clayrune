@@ -59,7 +59,7 @@ class TurnEnds:
         self._queue: SimpleQueue[EndedTurn | None] = SimpleQueue()
 
     def offer(self, session: dict[str, Any]) -> None:
-        """Called with the project lock held, after existing turn bookkeeping."""
+        """Called after the reader settles the current turn's status."""
         pid, sid = session.get('project_id'), session.get('session_id')
         if pid and sid and _ready(session):
             self._queue.put(EndedTurn(pid, sid, session, session.get('_delivery_attempt_id')))
@@ -72,3 +72,22 @@ class TurnEnds:
 
     def wake_for_shutdown(self) -> None:
         self._queue.put(None)
+
+
+_turn_ends: TurnEnds | None = None
+
+
+def bind_worker(turn_ends: TurnEnds | None) -> None:
+    """Publish the active worker's queue under the delivery lifecycle lock."""
+    global _turn_ends
+    previous = _turn_ends
+    _turn_ends = turn_ends
+    if previous is not None and previous is not turn_ends:
+        previous.wake_for_shutdown()
+
+
+def turn_finished(session: dict[str, Any]) -> None:
+    """Common server turn-end notification, independent of launch callbacks."""
+    turn_ends = _turn_ends
+    if turn_ends is not None:
+        turn_ends.offer(session)

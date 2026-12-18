@@ -35,7 +35,7 @@ def test_mode_b_result_pulls_oldest_blocked_report_through_real_handoff(tmp_path
     monkeypatch.setattr(ar, '_log_agent_completion', lambda _: None)
     monkeypatch.setattr(ar, '_unregister_process', lambda _: None)
     turns = delegation_pull.TurnEnds()
-    monkeypatch.setattr(ar, '_delivery_turn_ends', turns)
+    monkeypatch.setattr(delegation_pull, '_turn_ends', turns)
     clock = [1000.0]
     store = DeliveryStore(tmp_path / 'delivery.db', clock=lambda: clock[0])
     monkeypatch.setattr(ar, '_delivery_store', store)

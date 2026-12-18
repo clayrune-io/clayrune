@@ -6,6 +6,7 @@ import time
 import pytest
 
 from mc.blueprints import agent_routes as ar
+from mc import delegation_pull
 from mc.delegation_delivery import DeliveryStore
 from mc.delegation_wake import UNSETTLED_STDIN_BLOCK
 
@@ -67,7 +68,7 @@ def test_turn_end_wakes_sleeping_worker_and_claims_parked_report(lifecycle, monk
     store.ack_outbox(event_id, outbox['fence_token'])
     inbox = store.claim_inbox()
     store.finish_inbox(event_id, inbox['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
-    ar._queue_delegation_pull(parent)
+    delegation_pull.turn_finished(parent)
     assert delivered.wait(2)
     assert handed == [(event_id, 'parent')]
 
@@ -82,6 +83,7 @@ def lifecycle(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, '_delivery_stop_event', None)
     monkeypatch.setattr(ar, '_delivery_stop_in_progress', False)
     monkeypatch.setattr(ar, '_delivery_shutdown_requested', threading.Event())
+    monkeypatch.setattr(delegation_pull, '_turn_ends', None)
     # Some tests call ar.wire() for real, which rebinds every wired module
     # global (load_project, the lifecycle service, ...) to a test double.
     # Restore them, or every later test file inherits the doubles.
