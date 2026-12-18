@@ -40,12 +40,10 @@ user-set budget and stop point, and a way to measure the cost first.
 
 ## Units (one unit, one file)
 
-- `mc/api_credits_plan.py`: plan detection. Reads ONLY `subscriptionType` and
-  `rateLimitTier` from `~/.claude/.credentials.json` > `claudeAiOauth` (never
-  touch or log tokens). Map: `max_20x` or `ultra` -> Ultra $200; `max_5x` or
-  `max` (new name) -> Max $100; `team` -> Team (pooled, up to $500, amount
-  user-entered); else not eligible. Match old and new labels. Missing file ->
-  `unknown`, not an error.
+- `mc/api_credits_plan.py` prefills from subscription metadata reported by
+  `claude auth status`. It recognizes Ultra ($200), Max with a tier that
+  identifies the $100 plan, and Team (pooled, user-entered). Missing metadata
+  or a generic Max label with no tier leaves the amount for the user to enter.
 - `mc/api_credits_budget.py`: settings + ledger + gate.
   Settings `data/api_credits.json` (OUTSIDE `data/projects/`): mode, secret
   name, plan credit (editable, prefilled), budget $, stop %, cycle reset day

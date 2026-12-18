@@ -194,7 +194,7 @@ def test_request_fresh_forces_a_read_even_with_a_fresh_rollout(monkeypatch):
 def test_refresh_endpoint_forces_a_probe(sr, tmp_path, monkeypatch):
     _rollout(tmp_path, monkeypatch, sr, used=100.0, age_s=10)   # fresh rollout
     calls = _counting_reader(monkeypatch, _snapshot(0.0))
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits', lambda: None)
+    monkeypatch.setattr(sr, '_read_claude_usage_limits', lambda **kwargs: None)
     monkeypatch.setattr(sr, '_mc_usage_from_agent_logs', lambda: {
         'today': {}, 'week': {}, 'month': {}, 'all_time': {}, 'last_data_date': ''})
     import server

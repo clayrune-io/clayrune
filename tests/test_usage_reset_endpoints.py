@@ -134,8 +134,6 @@ def client(monkeypatch, state):
     monkeypatch.setattr(tr, 'pty_backend', fake_pty)
 
     # Bust caches so a prior test's TTL can't leak a stale reading in.
-    sr._oauth_usage_cache['ts'] = 0.0
-    sr._oauth_usage_cache['data'] = None
     sr._codex_usage_cache['ts'] = 0.0
     sr._codex_usage_cache['data'] = None
     sr._codex_detail_cache['ts'] = 0.0
@@ -259,14 +257,14 @@ class TestUsageRefresh:
         from mc.blueprints import system_routes as sr
 
         # Seed stale cache entries so we can prove refresh actually clears them.
-        sr._oauth_usage_cache['ts'] = 1.0
-        sr._oauth_usage_cache['data'] = {'stale': True}
         sr._codex_usage_cache['ts'] = 1.0
         sr._codex_usage_cache['data'] = {'stale': True}
         sr._codex_detail_cache['ts'] = 1.0
         sr._codex_detail_cache['data'] = {'stale': True}
 
-        monkeypatch.setattr(sr, '_fetch_oauth_usage_limits', lambda: None)
+        reads = []
+        monkeypatch.setattr(sr, '_read_claude_usage_limits',
+                            lambda **kwargs: reads.append(kwargs))
         monkeypatch.setattr(sr, '_fetch_codex_weekly_usage', lambda: None)
         monkeypatch.setattr(sr, '_fetch_codex_usage_detail', lambda: None)
         monkeypatch.setattr(sr, '_mc_usage_from_agent_logs',
@@ -282,4 +280,4 @@ class TestUsageRefresh:
 
         # The TTL timestamps were reset to 0 before the (stubbed) re-fetch —
         # busting the cache is the whole point of this endpoint.
-        assert sr._oauth_usage_cache['ts'] == 0.0 or sr._oauth_usage_cache['data'] is None
+        assert reads == [{'refresh': True}]

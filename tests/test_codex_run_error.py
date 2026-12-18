@@ -358,7 +358,8 @@ def test_preferences_carries_allowance_from_the_usage_source(client, monkeypatch
     resets = '2026-11-10T00:00:00+00:00'
     sampled = '2026-11-03T21:30:00+00:00'
     monkeypatch.setattr(provider_allowance, '_sources', lambda: (
-        {'seven_day': {'utilization': 61.0, 'resets_at': resets}},
+        {'seven_day': {'utilization': 61.0, 'resets_at': resets,
+                       'sampled_at': sampled, 'source': 'claude_stream'}},
         {'utilization': 5.0, 'resets_at': resets, 'sampled_at': sampled, 'source': 'probe'}))
     al.record_exhaustion('gemini', limit_kind='unknown')
     r = client.get('/api/engine/preferences')
@@ -369,7 +370,7 @@ def test_preferences_carries_allowance_from_the_usage_source(client, monkeypatch
                      'source': 'probe', 'exhausted_record': None}
     claude = by_name['claude']['allowance']
     assert claude['used_percent'] == 61.0 and claude['resets_at'] == resets
-    assert claude['source'] == 'oauth_usage_limits'
+    assert claude['source'] == 'claude_stream' and claude['sampled_at'] == sampled
     if 'gemini' in by_name:
         g = by_name['gemini']['allowance']
         assert g['used_percent'] is None and g['source'] is None

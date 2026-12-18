@@ -654,12 +654,13 @@ def _fake_home_with_creds(tmp_path, *vendors):
 
 
 def test_seed_auth_copies_every_destination_vendors_credential(tmp_path, monkeypatch):
+    monkeypatch.setenv('ANTHROPIC_API_KEY', 'fixture-key')
     monkeypatch.setattr(D.Path, 'home', staticmethod(
-        lambda: _fake_home_with_creds(tmp_path, 'claude', 'codex')))
+        lambda: _fake_home_with_creds(tmp_path, 'codex')))
     inst = D.Instance('claude', 5231, tmp_path, None, also_sign_in=['codex', 'qwen'])
     try:
         missing = inst._seed_auth()
-        assert (inst.home / D.AUTH_FILES['claude']).is_file()
+        assert inst.env()['ANTHROPIC_API_KEY'] == 'fixture-key'
         assert (inst.home / D.AUTH_FILES['codex']).is_file(), \
             'destination vendor was never signed in inside the disposable instance'
         assert missing == ['qwen'], missing
@@ -668,12 +669,12 @@ def test_seed_auth_copies_every_destination_vendors_credential(tmp_path, monkeyp
 
 
 def test_seed_auth_without_cross_vendor_still_seeds_only_the_vendor_under_test(tmp_path, monkeypatch):
+    monkeypatch.delenv('ANTHROPIC_API_KEY', raising=False)
     monkeypatch.setattr(D.Path, 'home', staticmethod(
-        lambda: _fake_home_with_creds(tmp_path, 'claude', 'codex')))
+        lambda: _fake_home_with_creds(tmp_path, 'codex')))
     inst = D.Instance('claude', 5231, tmp_path, None)
     try:
-        inst._seed_auth()
-        assert (inst.home / D.AUTH_FILES['claude']).is_file()
+        assert inst._seed_auth() == ['claude']
         assert not (inst.home / D.AUTH_FILES['codex']).exists()
     finally:
         inst.cleanup()

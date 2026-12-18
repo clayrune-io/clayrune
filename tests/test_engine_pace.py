@@ -194,7 +194,7 @@ def test_dispatch_without_mapping_omits_reroute_fields(ar, monkeypatch):
 def test_adapter_uses_existing_weekly_sources(monkeypatch, provider):
     from mc.blueprints import system_routes
     weekly = usage(70)['claude']
-    monkeypatch.setattr(system_routes, '_fetch_oauth_usage_limits',
+    monkeypatch.setattr(system_routes, '_read_claude_usage_limits',
                         lambda: {'seven_day': weekly})
     monkeypatch.setattr(system_routes, '_fetch_codex_weekly_usage', lambda: weekly)
     assert adapter.provider_usage(provider) == ({provider: weekly} if provider != 'gemini' else {})
@@ -270,6 +270,22 @@ def test_alternate_usage_missing_reroutes_and_logs(monkeypatch):
     result, logs = alt_prep(monkeypatch, None)
     assert result[0] == 'global:alternate'
     assert 'missing' in logs[0] and 'codex' in logs[0]
+
+
+def test_unknown_claude_usage_keeps_the_other_provider(monkeypatch):
+    from mc.blueprints import system_routes
+
+    monkeypatch.setattr(system_routes, '_read_claude_usage_limits', lambda: None)
+    monkeypatch.setattr(system_routes, '_fetch_codex_weekly_usage', lambda: _codex(93))
+    chars = {
+        'global:builder': dict(CHARACTER, engine={'provider': 'codex'}),
+        'global:alternate': {'scope': 'global', 'name': 'alternate', 'engine': {'provider': 'claude'}},
+    }
+    assert adapter.prepare('p1', 'global:builder', resume_id='', provider_override='',
+                           model_override='', effort_override=None, config=CONFIG,
+                           load_project=lambda _: {},
+                           resolve_character=lambda _, ref, **kw: (chars[ref], '')) == (
+                               'global:builder', {})
 
 
 def test_same_provider_skips_alternate_check(monkeypatch):
