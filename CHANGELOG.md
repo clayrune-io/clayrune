@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Add an internal voice-mode diagnostic page
+
+- The standalone probe measures microphone input, local WebRTC loopback, recording playback, and audio continuity across app lifecycle changes.
+
 ## [2026-12-17] - Finished turns pull waiting child reports (MC-1274)
 
 - After a parent turn finishes, Clayrune pulls its oldest queued report, including reports refused before handoff. Reports with uncertain delivery stay available for review.
