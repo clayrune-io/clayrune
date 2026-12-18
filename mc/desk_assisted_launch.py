@@ -15,6 +15,7 @@ import time
 
 from mc import browser_viewer_mode as viewer
 from mc.blueprints import browser_routes as br
+from mc.core import _log
 from mc.desk_assisted_post import AssistedError
 
 FIRST_LOAD_S = 20
@@ -25,6 +26,7 @@ def _wait_first_load(session: dict) -> None:
     """Let a new pane finish its own first load: the route reloads the page, and a reload queued
     on top of the first load would wipe the first click."""
     end = time.time() + FIRST_LOAD_S
+    ok = False
     while time.time() < end:
         if session.get('status') != 'running':
             raise AssistedError(f"The browser pane closed while opening: {session.get('error') or 'unknown error'}",
@@ -34,6 +36,9 @@ def _wait_first_load(session: dict) -> None:
         if ok and value:
             return
         time.sleep(_POLL_S)
+    # Not a stop: the route's own first step loads the page again.
+    _log(f"[desk_assisted_launch] first load not seen in {FIRST_LOAD_S}s: evaluate={ok} "
+         f"frames={session.get('frame_seq')} hold={session.get('first_paint_hold_result')}", flush=True)
 
 
 def open_pane(post: dict, project_id: str) -> dict:
