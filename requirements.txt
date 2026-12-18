@@ -46,6 +46,10 @@ websocket-client>=1.9.0
 # never a silent failure.
 pywinpty>=3.0.5; sys_platform == "win32"
 
+# ── Time zone database ──────────────────────────────────────────────────────
+# Windows ships none, so zoneinfo (Desk schedules, agent scripts) needs this.
+tzdata>=2024.1; sys_platform == "win32"
+
 # ── Caller attribution (backlog 40260b57) ───────────────────────────────────────
 # mc/caller_attribution.py maps a loopback request's peer port to its PID and
 # walks the parent chain to see whether the caller is an agent session. Without

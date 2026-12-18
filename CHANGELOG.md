@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Agent commands on Windows: non-ASCII output and time zones
+
+- Sessions, Claude housekeeping runs and background job commands now start with PYTHONIOENCODING=utf-8 unless it is already set, so a piped Python no longer fails with "'charmap' codec can't encode character".
+- tzdata is now a Windows requirement. Without it the New York time zone (and every other named one) could not be found, and Desk schedules fell back to the machine's zone instead of your `user_timezone` setting (noted only in the server log).
+- Running chats pick this up on their next launch after a server restart.
+
 ## [2026-12-18] - An approved Desk post gets itself out (MC-1254)
 
 - A post you approved no longer stops at the first obstacle. A busy or unreachable platform, a failed upload, slow video processing or an incomplete sign-in refresh is retried by itself after 1, 5, 15, 60 and 180 minutes, and survives a restart.

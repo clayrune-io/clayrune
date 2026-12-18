@@ -74,6 +74,7 @@ from mc import agent_shim_client as _client
 from mc import agent_uncertain_launch as _uncertain
 from mc.proc_kill import POPEN_NEW_SESSION
 from mc.spawn_refusal import PromptCaptureIncomplete, is_prechild_refusal
+from mc.utf8_stdio import with_utf8_stdio
 
 _root_override: Optional[Path] = None
 
@@ -377,6 +378,7 @@ def spawn_engine_proc(cmd: Sequence[Any], *, session_id: Optional[str], engine: 
     config = cfg if cfg is not None else _config()
     if session_id:
         env = _identity_env(env, str(session_id))
+    env = with_utf8_stdio(env)
     plain: dict = dict(cwd=cwd, env=env, creationflags=creationflags, startupinfo=startupinfo,
                        defer_delivery=defer_delivery)
     if interactive:

@@ -30,6 +30,7 @@ from mc.core import _log
 from mc import caller_attribution, project_ledger
 from mc.test_run_capture import RunCapture, finish_capture, start_capture
 from mc import job_anchor, test_run_anchor
+from mc.utf8_stdio import with_utf8_stdio
 
 # Matches background_tasks.DEFAULT_WAIT_MAX_MINUTES -- the existing cap for
 # "how long may a spawner wait on a background job before Clayrune reports
@@ -267,7 +268,9 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
         proc = popen(argv, shell=False, cwd=cwd or None, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL if direct_argv is not None else log_file,
                      stderr=subprocess.DEVNULL if direct_argv is not None else subprocess.STDOUT,
-                     creationflags=popen_flags, startupinfo=startupinfo)
+                     creationflags=popen_flags, startupinfo=startupinfo,
+                     # Agent-typed commands only; an argv runner keeps its own env.
+                     **({} if direct_argv is not None else {'env': with_utf8_stdio()}))
     except Exception:
         log_file.close()
         raise
