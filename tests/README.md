@@ -8,7 +8,6 @@ A **safety net for refactoring, not full coverage** (per
 ```bash
 pip install -r requirements-dev.txt
 pytest                      # this suite (./tests)
-pytest control_plane/tests  # separate, pre-existing control-plane suite
 ```
 
 `pytest` with no args uses `pyproject.toml` `[tool.pytest.ini_options]` → `testpaths = tests`.

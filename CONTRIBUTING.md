@@ -50,14 +50,13 @@ Run what covers the files you touched.
 
 ```bash
 pytest                       # main app, ./tests
-pytest control_plane/tests   # only if you touched control_plane/
 pytest tests/test_secrets_store.py   # or one file while you work
 ```
 
 `pytest` reads its settings from `pyproject.toml`. A guard in `tests/` fails any
 test that writes to your real data directory, so a test that needs one should
 use the `tmp_data_dir` fixture. [`tests/README.md`](tests/README.md) describes
-the fixtures. These two commands are what the PR workflow runs.
+the fixtures. A plain `pytest` is what the PR workflow runs.
 
 **Type checking.** `pyright` with no arguments checks the scope in
 `pyproject.toml` (`[tool.pyright]`: the `mc/` package, minus a short exclude
@@ -136,6 +135,7 @@ be in a state you would be willing to install.
 ## Licence
 
 Contributions are accepted under the repository's [MIT licence](LICENSE).
-`mc_remote/` and `control_plane/` are proprietary and are not open to outside
-contributions. The tunnel source is private and not in this repository. The open
-seam for remote access is `mc_remote_iface/`; see the README's license section.
+`mc_remote/` is proprietary and is not open to outside contributions. The tunnel
+source and the hosted service behind clayrune.io are proprietary too, and are not
+in this repository. The open seam for remote access is `mc_remote_iface/`; see
+the README's license section.

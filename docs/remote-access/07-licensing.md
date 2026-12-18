@@ -2,7 +2,7 @@
 
 **Status:** Draft
 **Owner:** Ron Levy
-**Last updated:** 2026-04-27
+**Last updated:** 2026-12-18
 **Depends on:** `01-architecture.md`, `02-attestation-protocol.md`, `04-abuse-prevention.md`, `05-build-pipeline.md`
 **Companion memory:** `feedback_no_paid_code_signing.md`
 
@@ -86,7 +86,7 @@ This is the same shape as Sentry, GitLab, Mattermost, Cal.com, n8n, and many oth
 
 ### 2.3 Control plane — proprietary
 
-**Repo:** `control_plane/` (lives in `mission-control/control_plane/` for v1, might split later).
+**Repo:** a private, operator-only repository. Until 2026-12 it lived in this tree as `control_plane/`; it was removed from the public tree then. Earlier commits and tags, and any fork or clone made before the removal, still contain it. References to `control_plane/` in older documents here mean that private repository.
 
 **License:** "All rights reserved." Operator-only. Never distributed to end users (it runs as a hosted service at `api.clayrune.io`).
 
@@ -180,7 +180,7 @@ Open question. The remote-access design docs (this directory, `01-` through `07-
 - "Security through obscurity isn't security, but obscurity is a fine speed bump."
 
 **Recommendation: split.** Move to public:
-- `01-architecture.md`, `02-attestation-protocol.md`, `03-control-plane-api.md`, `error_codes.md`, `07-licensing.md`, `control_plane/api_spec.yaml`
+- `01-architecture.md`, `02-attestation-protocol.md`, `03-control-plane-api.md`, `error_codes.md`, `07-licensing.md`
 
 Move to private:
 - `04-abuse-prevention.md` (specific thresholds, risk-score weights are actively useful to abusers)

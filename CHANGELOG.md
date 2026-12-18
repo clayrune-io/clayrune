@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The hosted control plane leaves this repository
+
+- `control_plane/`, the server behind clayrune.io, is proprietary and is no longer in this repository. Nothing that runs on your machine used it, so updates and remote access work as before.
+- Its deploy workflow and its test and audit steps are gone from CI. A test fails if the directory is tracked here again.
+
 ## [2026-12-18] - Tunnel source removed from the public repository
 
 - The proprietary Rust crate in `mc_tunnel/` is no longer published here. Nothing in the app ran it, so remote access is unchanged. `mc_tunnel/bin/` stays, because `cloudflared` is downloaded there.
