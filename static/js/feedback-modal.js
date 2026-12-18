@@ -83,7 +83,11 @@ async function _fbSend() {
   try {
     const workerUrl = new URL(win.dataset.feedbackWorkerUrl);
     if (workerUrl.protocol !== 'https:') throw new Error('Feedback requires HTTPS');
-    const response = await fetch(workerUrl, {
+    // Frozen on purpose. The Android app wraps window.fetch and reassigns
+    // init.headers to add the tunnel's CF-Access credentials to every request.
+    // On this cross-origin POST that fails the Worker's CORS preflight (and the
+    // credentials have no business leaving for another host).
+    const response = await fetch(workerUrl, Object.freeze({
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
@@ -91,7 +95,7 @@ async function _fbSend() {
       referrerPolicy: 'no-referrer',
       redirect: 'error',
       signal: AbortSignal.timeout(8000),
-    });
+    }));
     if (!response.ok || (await response.json())?.ok !== true) throw new Error('Feedback unavailable');
   } catch {
     send.disabled = textarea.readOnly = reply.readOnly = false;

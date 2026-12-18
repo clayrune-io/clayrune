@@ -134,6 +134,49 @@ async function testWorkerSend(browser) {
   }
 }
 
+// The Android app (MainActivity.java) wraps window.fetch and adds the tunnel's
+// CF-Access headers to every call. The Worker's preflight only allows
+// Content-Type, so a leaked header turns every phone send into a mail draft.
+// Playwright answers preflights itself, so assert on the headers, not on CORS.
+async function testAndroidWrapper(browser) {
+  console.log('\n[1b] Android app fetch wrapper: no tunnel credentials reach the Worker');
+  const page = await browser.newPage({ viewport: { width: VW_MOBILE, height: VH_MOBILE } });
+  try {
+    await routeCommon(page, { workerStatus: 200 });
+    await page.addInitScript(() => {
+      const origFetch = window.fetch;
+      window.__wrapped = 0;
+      window.fetch = function (input, init) {
+        init = init || {};
+        try {
+          const h = new Headers(init.headers || (input && input.headers) || {});
+          h.set('CF-Access-Client-Id', 'smoke-id');
+          h.set('CF-Access-Client-Secret', 'smoke-secret');
+          init.headers = h;
+        } catch (e) {}
+        window.__wrapped++;
+        return origFetch(input, init);
+      };
+    });
+    await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => typeof window.openFeedbackModal === 'function');
+    const contextRequest = page.waitForRequest((r) => r.url().endsWith('/api/feedback/context'));
+    await page.evaluate(() => window.openFeedbackModal());
+    equal((await (await contextRequest).allHeaders())['cf-access-client-id'], 'smoke-id');
+    await openAndInspectModal(page);
+    await page.fill('#fb-message', 'from the phone app');
+    const workerRequest = page.waitForRequest((r) => r.url() === WORKER_URL && r.method() === 'POST');
+    await page.click('#fb-send-btn');
+    const headers = await (await workerRequest).allHeaders();
+    deepEqual(Object.keys(headers).filter((k) => k.startsWith('cf-access')), []);
+    equal(headers['content-type'], 'application/json');
+    await page.waitForFunction(() => document.querySelector('#fb-status').textContent === 'Feedback sent.');
+    ok('the wrapper still tags dashboard calls, and the Worker POST goes out untagged');
+  } finally {
+    await page.close();
+  }
+}
+
 async function testDesktop(browser) {
   console.log('\n[2] Desktop: Worker 503 opens the email fallback');
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
@@ -294,6 +337,7 @@ let exitCode = 1;
 try {
   browser = await chromium.launch();
   await testWorkerSend(browser);
+  await testAndroidWrapper(browser);
   await testDesktop(browser);
   await testLongMessage(browser);
   await testMobile(browser);
