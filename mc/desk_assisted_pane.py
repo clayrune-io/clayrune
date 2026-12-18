@@ -70,15 +70,24 @@ class PaneDriver:
 
     # -- Driver ---------------------------------------------------------------------
     def navigate(self, url: str) -> None:
+        # The pane is often on this very address already. Its old document is 'complete' at the
+        # right URL until the reload commits, so only a NEW document counts as arrived: a step
+        # run on the old one is wiped by the reload (the 2026-12-18 Instagram 'no Post' stop).
+        before = self._eval('performance.timeOrigin')
         self.session['url'] = url
         self._page = None                       # the tab may be replaced by the navigation
         self.session['cmd_queue'].put(('Page.navigate', {'url': url}))
         end = time.time() + 20
         while time.time() < end:
-            if self._eval('document.readyState') == 'complete' and \
+            origin = self._eval('performance.timeOrigin')
+            if origin is not None and origin != before and \
+                    self._eval('document.readyState') == 'complete' and \
                     (self._eval('location.href') or '').startswith(url.rstrip('/')):
                 return
             time.sleep(_SETTLE_POLL_S)
+        if before is not None and self._eval('performance.timeOrigin') == before:
+            raise AssistedError('the pane did not load the page. Reload it and try again.',
+                                'step_failed', 502)
 
     def wait(self, css: str, timeout_s: float) -> bool:
         end = time.time() + timeout_s

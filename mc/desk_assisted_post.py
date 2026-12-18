@@ -21,6 +21,7 @@ selector, label, URL or text here is derived from anything the page says.
 from __future__ import annotations
 
 import threading
+import time
 from typing import Callable, Protocol
 from urllib.parse import urlparse
 
@@ -38,6 +39,11 @@ FINAL_SUBMIT_LABELS = frozenset({'share', 'publish', 'tweet', 'send', 'submit', 
 
 # network -> route module. A new network is a new module and a line here.
 ROUTES = {_instagram.NETWORK: _instagram, _youtube.NETWORK: _youtube}
+
+# A page is never ready the instant the step before it finished: menus open, dialogs slide in,
+# a video is processed. Every click and attach polls for its control up to this long.
+FIND_TIMEOUT_S = 10
+_POLL_S = 0.25
 
 _run_locks: dict[str, threading.Lock] = {}
 _run_locks_guard = threading.Lock()
@@ -89,7 +95,7 @@ def validate_route(route) -> None:
         if step.get('op') not in ops:
             raise ValueError(f'{route.NETWORK}: step {i} has unknown op {step.get("op")!r}')
         if step['op'] == 'click':
-            for lab in (step.get('label'), *step.get('aliases', ())):
+            for lab in (step.get('label'), *step.get('aliases', ()), *step.get('dismiss', ())):
                 if is_final_submit(lab):
                     raise ValueError(f"{route.NETWORK}: step {i} clicks {lab!r}, a final-submit button")
         if step['op'] == 'navigate' and (urlparse(str(step.get('url') or '')).hostname or '').lower() not in route.HOSTS:
@@ -161,30 +167,75 @@ def approved_post(piece_id: str, version_id: str) -> dict:
 
 # -- the run ------------------------------------------------------------------------------
 
+def _reached(driver: Driver, until: dict) -> bool:
+    """Has the screen a click was meant to open arrived?"""
+    if until.get('labels'):
+        return driver.locate(until['css'], list(until['labels'])) is not None
+    return driver.wait(until['css'], _POLL_S)
+
+
+def _attach(driver: Driver, css: str, paths: list[str]) -> bool:
+    deadline = time.monotonic() + FIND_TIMEOUT_S
+    while not driver.attach(css, paths):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(_POLL_S)
+    return True
+
+
 def _click(driver: Driver, step: dict, route=None) -> None:
     label = step['label']
     if is_final_submit(label):
         raise AssistedError(f'refused to click {label!r}: Clayrune never presses the final button',
                             'final_submit_refused', 403)
     labels = [label, *step.get('aliases', ())]
+    dismiss = list(step.get('dismiss', ()))
     # The route's own final button is refused by name too, whatever the global word list holds.
     own_final = _norm(route.FINAL_SUBMIT['label']) if route is not None else None
-    for extra in labels:
+    for extra in labels + dismiss:
         if is_final_submit(extra) or _norm(extra) == own_final:
             raise AssistedError(f'refused to click {extra!r}: Clayrune never presses the final button',
                                 'final_submit_refused', 403)
-    hit = driver.locate(step['css'], labels)
-    if hit is None:
-        raise _StepFailed(f'no visible {label!r} control')
-    found = hit.get('label')
-    # The page offered something other than what the step names (a screen that changed under
-    # us): never click it. A final-submit label is refused loudly, anything else is a plain stop.
-    if is_final_submit(found) or _norm(found) == own_final:
-        raise AssistedError(f'refused to click {found!r}: Clayrune never presses the final button',
-                            'final_submit_refused', 403)
-    if _norm(found) not in {_norm(x) for x in labels}:
-        raise _StepFailed(f'the control labelled {found!r} is not {label!r}')
-    driver.click_at(hit['x'], hit['y'])
+
+    def find(wanted: list[str]) -> dict | None:
+        hit = driver.locate(step['css'], wanted)
+        if hit is None:
+            return None
+        found = hit.get('label')
+        # The page offered something other than what the step names (a screen that changed under
+        # us): never click it. A final-submit label is refused loudly, anything else is a plain stop.
+        if is_final_submit(found) or _norm(found) == own_final:
+            raise AssistedError(f'refused to click {found!r}: Clayrune never presses the final button',
+                                'final_submit_refused', 403)
+        if _norm(found) not in {_norm(x) for x in wanted}:
+            raise _StepFailed(f'the control labelled {found!r} is not {wanted[0]!r}')
+        return hit
+
+    until = step.get('until')
+    deadline = time.monotonic() + step.get('find_timeout_s', FIND_TIMEOUT_S)
+    last, clicked_at = None, None
+    while True:
+        if until and clicked_at is not None and _reached(driver, until):
+            return
+        notice = find(dismiss) if dismiss else None
+        hit = None if notice else find(labels)
+        if notice:
+            driver.click_at(notice['x'], notice['y'])
+            last = None
+        elif hit is None:
+            last = None
+        # Same place twice running: a control still sliding in would be missed by the click.
+        elif last is None or abs(hit['x'] - last['x']) > 2 or abs(hit['y'] - last['y']) > 2:
+            last = hit
+        elif clicked_at is None or time.monotonic() - clicked_at >= step.get('again_s', 4):
+            driver.click_at(hit['x'], hit['y'])
+            clicked_at, last = time.monotonic(), None
+            if not until:
+                break
+        if time.monotonic() >= deadline:
+            raise _StepFailed(f'no visible {label!r} control' if clicked_at is None
+                              else f'the page did not move on after {label!r}')
+        time.sleep(_POLL_S)
     if step.get('wait_css') and not driver.wait(step['wait_css'], step.get('timeout_s', 8)):
         raise _StepFailed(f'the page did not move on after {label!r}')
 
@@ -205,7 +256,7 @@ def run(post: dict, driver: Driver) -> dict:
             elif op == 'click':
                 _click(driver, step, route)
             elif op == 'attach':
-                if not driver.attach(step['css'], post['media']):
+                if not _attach(driver, step['css'], post['media']):
                     raise _StepFailed('the file field was not found')
             elif op == 'caption':
                 fields = getattr(route, 'text_fields', lambda body: {'body': body})(post['body'])

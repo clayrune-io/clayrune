@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - "Fill in on Instagram" works when Instagram is already open
+
+- With Instagram already open in the browser pane, the run clicked Create before its own page reload had finished, so the menu disappeared and it stopped at "no visible 'Post' control". It now waits for the new page.
+- Each step waits for its button to appear, and Create and Next are pressed again if the page did not react. The notice Instagram shows for videos ("shared as reels") is closed. Clayrune still never presses Share.
+- The same waiting applies to the YouTube upload.
+
 ## [2026-12-18] - Agent commands on Windows: non-ASCII output and time zones
 
 - Sessions, Claude housekeeping runs and background job commands now start with PYTHONIOENCODING=utf-8 unless it is already set, so a piped Python no longer fails with "'charmap' codec can't encode character".

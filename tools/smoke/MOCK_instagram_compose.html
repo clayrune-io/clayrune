@@ -4,7 +4,8 @@
 <!-- MOCK: a hand-written stand-in for Instagram's create-post dialog, used only by
      tests/test_desk_assisted_post.py. It is NOT Instagram and proves nothing about
      Instagram's real markup. ?swap=1 labels the second "Next" as "Share" to prove the
-     engine refuses to click a screen that changed under it. -->
+     engine refuses to click a screen that changed under it. ?slow=1 behaves like a real page:
+     the first Create click is lost, every screen arrives late, and a reels notice covers Crop. -->
 <style>
   body{font:16px sans-serif;margin:20px}
   [role=dialog]{border:2px solid #c60;padding:16px;margin-top:16px;width:420px}
@@ -31,20 +32,28 @@
     <div role="button" id="share">Share</div>
   </div>
 </div>
+<div role="dialog" id="notice" hidden><p>Video posts are now shared as reels</p><button id="ok">OK</button></div>
 <script>
+  var slow = /[?&]slow=1/.test(location.search), creates = 0;
+  function later(fn){ if (slow) setTimeout(fn, 700); else fn(); }
   var swap = /[?&]swap=1/.test(location.search);
   window.__shareClicks = 0; window.__files = []; window.__stage = 'home';
   function show(id){ ['stage-pick','stage-crop','stage-edit','stage-caption'].forEach(function(s){
     document.getElementById(s).hidden = (s !== id); }); window.__stage = id; }
-  document.getElementById('nav-create').onclick = function(){ document.getElementById('menu').hidden = false; };
+  document.getElementById('nav-create').onclick = function(){
+    if (slow && ++creates === 1) return;
+    later(function(){ document.getElementById('menu').hidden = false; }); };
   document.getElementById('menu-post').onclick = function(){
-    document.getElementById('dlg').hidden = false; show('stage-pick'); };
+    later(function(){ document.getElementById('dlg').hidden = false; show('stage-pick'); }); };
   document.getElementById('file').onchange = function(e){
     window.__files = Array.prototype.map.call(e.target.files, function(f){ return f.name + ':' + f.size; });
-    show('stage-crop'); };
-  document.getElementById('next1').onclick = function(){ show('stage-edit'); };
+    later(function(){ show('stage-crop');
+      if (slow) document.getElementById('notice').hidden = false; }); };
+  document.getElementById('ok').onclick = function(){ document.getElementById('notice').hidden = true; };
+  document.getElementById('next1').onclick = function(){
+    if (document.getElementById('notice').hidden) later(function(){ show('stage-edit'); }); };
   var n2 = document.getElementById('next2');
   if (swap) n2.textContent = 'Share';
-  n2.onclick = function(){ if (swap) window.__shareClicks++; else show('stage-caption'); };
+  n2.onclick = function(){ if (swap) window.__shareClicks++; else later(function(){ show('stage-caption'); }); };
   document.getElementById('share').onclick = function(){ window.__shareClicks++; };
 </script>

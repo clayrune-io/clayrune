@@ -37,6 +37,13 @@ MOCK_PAGE = Path(__file__).resolve().parents[1] / 'tools' / 'smoke' / 'MOCK_inst
 BODY = 'A caption for the MOCK run #clay'
 
 
+@pytest.fixture(autouse=True)
+def _fast_polls(request, monkeypatch):
+    if 'mock_pane' not in request.fixturenames:
+        monkeypatch.setattr(ap, '_POLL_S', 0)
+        monkeypatch.setattr(ap, 'FIND_TIMEOUT_S', 0.05)
+
+
 class FakeDriver:
     """Records every call; `labels` maps the label asked for to the label the page offers."""
 
@@ -50,6 +57,8 @@ class FakeDriver:
 
     def locate(self, css, labels):
         self.calls.append(('locate', labels[0]))
+        if labels[0] == 'OK' and 'OK' not in self.offer:       # no notice in the way
+            return None
         return {'x': 1.0, 'y': 2.0, 'label': self.offer.get(labels[0], labels[0])}
 
     def click_at(self, x, y): self.calls.append(('click', x, y))
@@ -68,7 +77,7 @@ def _post(media=('a.png',)):
 def test_the_instagram_route_loads_and_names_no_final_submit_click():
     ap.validate_route(ig)
     clicks = [s for s in ig.STEPS if s['op'] == 'click']
-    assert [c['label'] for c in clicks] == ['Create', 'Post', 'Next', 'Next']
+    assert [c['label'] for c in clicks] == ['Create', 'Post', 'Next']
     assert not any(ap.is_final_submit(x) for c in clicks for x in (c['label'], *c.get('aliases', ())))
     assert ig.FINAL_SUBMIT['label'] == 'Share'
 
@@ -78,6 +87,7 @@ def test_the_instagram_route_loads_and_names_no_final_submit_click():
     {'op': 'click', 'css': 'div', 'label': ' share '},
     {'op': 'click', 'css': 'div', 'label': 'Publish'},
     {'op': 'click', 'css': 'div', 'label': 'Next', 'aliases': ('Share',)},
+    {'op': 'click', 'css': 'div', 'label': 'Next', 'dismiss': ('Share',)},
 ])
 def test_a_route_that_clicks_a_final_submit_word_does_not_load(step):
     bad = types.SimpleNamespace(**{**vars(ig), 'STEPS': ig.STEPS + (step,)})
@@ -95,11 +105,11 @@ def test_the_run_fills_in_the_post_and_stops_before_the_final_button():
     d = FakeDriver()
     out = ap.run(_post(('a.png', 'b.mp4')), d)
     assert out['ok'] and out['state'] == 'ready_for_human' and out['final_button_present'] is True
-    clicked = [c[1] for c in d.calls if c[0] == 'locate']
-    assert clicked == ['Create', 'Post', 'Next', 'Next']
+    clicked = [d.calls[i - 1][1] for i, c in enumerate(d.calls) if c[0] == 'click']
+    assert clicked == ['Create', 'Post', 'Next']
     assert ('attach', ['a.png', 'b.mp4']) in d.calls and ('text', BODY) in d.calls
     assert d.calls[-1] == ('present', 'Share')
-    assert 'Share' not in clicked and sum(1 for c in d.calls if c[0] == 'click') == 4
+    assert 'Share' not in clicked and sum(1 for c in d.calls if c[0] == 'click') == 3
 
 
 def test_a_screen_that_offers_share_where_next_was_expected_is_refused_not_clicked():
@@ -298,9 +308,12 @@ def test_the_route_needs_the_passcode(client, monkeypatch):
 class _MockSite:
     def __init__(self):
         page = MOCK_PAGE.read_bytes()
+        self.delay = 0.0
+        outer = self
 
         class H(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
+                time.sleep(outer.delay)
                 self.send_response(200)
                 self.send_header('Content-Type', 'text/html; charset=utf-8')
                 self.end_headers()
@@ -375,19 +388,45 @@ def test_MOCK_live_the_pane_is_filled_in_and_share_is_never_pressed(mock_pane, t
     assert ev('window.__shareClicks') == 0
 
 
+def test_MOCK_live_a_slow_page_that_was_already_open_is_filled_in(mock_pane, tmp_path):
+    # Ron, 2026-12-18: Instagram was already open in the pane, so Create was clicked on the old
+    # document and the reload took the menu away. Here the reload is slow, the first Create
+    # click is lost, every screen arrives late and a reels notice covers the crop screen.
+    from mc.desk_assisted_pane import PaneDriver
+    br, session, site = mock_pane
+    f = tmp_path / 'one.mp4'
+    f.write_bytes(b'1' * 11)
+    driver = PaneDriver(session)
+    ev = lambda js: br._cdp_evaluate(session, js, timeout=8)[1]   # noqa: E731
+    try:
+        driver.navigate(site.base + '/?slow=1')
+        assert ev('window.__old = 1') == 1
+        site.delay = 1.0
+        out = ap.run({**_post([str(f)]), 'route': _mock_route(site, '?slow=1')}, driver)
+    finally:
+        driver.close()
+    assert out['final_button_present'] is True, out
+    assert ev('window.__old === undefined') is True
+    assert ev('window.__files') == ['one.mp4:11'] and ev('window.__stage') == 'stage-caption'
+    assert ev('document.getElementById("caption").innerText') == BODY
+    assert ev('window.__shareClicks') == 0
+
+
 def test_MOCK_live_a_screen_that_swaps_next_for_share_is_not_clicked(mock_pane, tmp_path):
     from mc.desk_assisted_pane import PaneDriver
     br, session, site = mock_pane
     f = tmp_path / 'one.png'
     f.write_bytes(b'1' * 11)
     driver = PaneDriver(session)
+    route = _mock_route(site, '?swap=1')
+    route.STEPS = tuple({**s, 'find_timeout_s': 6} if s.get('label') == 'Next' else s for s in route.STEPS)
     try:
         with pytest.raises(ap.AssistedError) as e:
-            ap.run({**_post([str(f)]), 'route': _mock_route(site, '?swap=1')}, driver)
+            ap.run({**_post([str(f)]), 'route': route}, driver)
     finally:
         driver.close()
     # The pane driver only offers a control whose label matches, so the swapped button is never
     # even located; the engine's own refusal (fake-driver test above) is the second layer.
-    assert e.value.code == 'step_failed' and e.value.extra['op'] == 'click' and e.value.extra['step'] == 7
+    assert e.value.code == 'step_failed' and e.value.extra['op'] == 'click' and e.value.extra['step'] == 6
     ev = lambda js: br._cdp_evaluate(session, js, timeout=8)[1]   # noqa: E731
     assert ev('window.__shareClicks') == 0 and ev('window.__stage') == 'stage-edit'

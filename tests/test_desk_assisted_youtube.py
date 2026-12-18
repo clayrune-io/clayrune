@@ -63,7 +63,7 @@ def test_details_filled_without_next_save_or_publish(env):
     d = YouTubeDriver()
     out = ap.run(ap.approved_post('p1', 'v1'), d)
     assert out['state'] == 'ready_for_human'
-    assert [c[1] for c in d.calls if c[0] == 'locate'] == ['Create', 'Upload videos']
+    assert [d.calls[i - 1][1] for i, c in enumerate(d.calls) if c[0] == 'click'] == ['Create', 'Upload videos']
     assert [c[2] for c in d.calls if c[0] == 'replace'] == ['Approved title', 'Approved description']
     assert 'Publish/Save' in out['message']
     # A changed page offering either final button cannot turn an intermediate step into a submit.
