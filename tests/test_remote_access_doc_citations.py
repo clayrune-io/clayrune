@@ -6,8 +6,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 FILES = [
-    'mc_tunnel/build.rs', 'mc_tunnel/Cargo.toml', 'mc_tunnel/src/main.rs',
-    'mc_tunnel/src/attestation.rs', 'mc_tunnel/src/handshake.rs',
     'mc_tunnel/bin/README.md', 'mc_remote_iface/README.md',
 ]
 CITE = re.compile(r'\b(0[0-9]-[a-z][a-z-]*\.md|error_codes\.md)')

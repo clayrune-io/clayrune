@@ -245,9 +245,9 @@ Notes in [`docs/reference-config-and-features.md`](docs/reference-config-and-fea
 
 ## License
 
-[MIT](LICENSE), except two source-available-but-proprietary directories:
-[`mc_remote/`](mc_remote/PROPRIETARY.md) and
-[`mc_tunnel/`](mc_tunnel/PROPRIETARY.md), the closed platform-binding modules for
-clayrune.io. The open-core seam is `mc_remote_iface/` (MIT) — implement that
+[MIT](LICENSE), except two proprietary directories:
+[`mc_remote/`](mc_remote/PROPRIETARY.md), the remote-access module for clayrune.io,
+and `control_plane/`, the hosted service behind it. The tunnel source is private and not in this
+repository. The open-core seam is `mc_remote_iface/` (MIT) — implement that
 contract to plug in your own remote-access provider.
 Rationale: [`docs/remote-access/07-licensing.md`](docs/remote-access/07-licensing.md).

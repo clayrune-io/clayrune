@@ -7,6 +7,10 @@
 - While a post is filled in, and for up to 30 minutes after, that pane stays at desktop size, on a phone too.
 - When Clayrune cannot read which account is signed in (always on YouTube), the result tells you to check it before you post.
 
+## [2026-12-18] - Tunnel source removed from the public repository
+
+- The proprietary Rust crate in `mc_tunnel/` is no longer published here. Nothing in the app ran it, so remote access is unchanged. `mc_tunnel/bin/` stays, because `cloudflared` is downloaded there.
+
 ## [2026-12-18] - "Fill in on Instagram" works when Instagram is already open
 
 - With Instagram already open in the browser pane, the run clicked Create before its own page reload had finished, so the menu disappeared and it stopped at "no visible 'Post' control". It now waits for the new page.

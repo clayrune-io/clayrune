@@ -313,10 +313,9 @@ directories:
 |------|---------|
 | Everything else (core: `server.py`, `static/`, `mc/github_sync.py`, `mc_remote_iface/`, …) | MIT |
 | `mc_remote/` | Proprietary — see [`mc_remote/PROPRIETARY.md`](mc_remote/PROPRIETARY.md) |
-| `mc_tunnel/` | Proprietary — see [`mc_tunnel/PROPRIETARY.md`](mc_tunnel/PROPRIETARY.md) |
+| Tunnel source | Proprietary, private, not in this repository |
 
-`mc_remote` + `mc_tunnel` are the closed platform-binding moat for
-clayrune.io; they live in this repo for build convenience but are **not**
-MIT. The open-core seam is `mc_remote_iface/` (MIT) — implement that
+`mc_remote` is the closed platform-binding module for clayrune.io; it lives
+in this repo for build convenience but is **not** MIT. The open-core seam is `mc_remote_iface/` (MIT) — implement that
 contract to plug in your own remote-access provider without touching the
 proprietary modules. Rationale: [`docs/remote-access/07-licensing.md`](docs/remote-access/07-licensing.md).

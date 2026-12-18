@@ -111,8 +111,8 @@ the exact states core expects before writing a provider.
 ## Licensing
 
 This package is MIT (Clayrune core). The reference provider `mc_remote`
-and `mc_tunnel` are source-available proprietary (see their
-`PROPRIETARY.md` and `docs/remote-access/07-licensing.md` §4, and the
+is proprietary and the tunnel source is private (see
+`mc_remote/PROPRIETARY.md`, `docs/remote-access/07-licensing.md` §4, and the
 license note in the repo root `README.md`). Forks implementing this
 contract are first-class — that is the point of the seam.
 
