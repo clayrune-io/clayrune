@@ -26,6 +26,7 @@ class Refusal(str):
         return result
 
     code: str
+    clears_at: datetime | None = None       # when it ends by itself (the minimum gap)
 
 
 class Decision(NamedTuple):
@@ -146,8 +147,10 @@ def cadence_refusal(camp: dict, ledger: list, now: datetime) -> str | None:
                    default=None)
         if last is not None and now - last < timedelta(hours=gap):
             mins = int(((timedelta(hours=gap) - (now - last)).total_seconds() + 59) // 60)
-            return Refusal(f'the minimum gap of {gap} h since the last post has not passed ({mins} min left)',
-                           'minimum_gap')
+            reason = Refusal(f'the minimum gap of {gap} h since the last post has not passed ({mins} min left)',
+                             'minimum_gap')
+            reason.clears_at = last + timedelta(hours=gap)
+            return reason
     return None
 
 

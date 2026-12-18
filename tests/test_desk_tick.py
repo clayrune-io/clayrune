@@ -683,14 +683,38 @@ def test_post_cap_holds(world):
     assert v['state'] == 'held' and 'post cap' in v['failure']['reason'] and len(world.wire.posts) == 1
 
 
-def test_minimum_gap_holds(world):
+def _second_post_inside_a_gap(world):
     campaign(world, per_week=9, plan={'cadence': {'per_week': 9, 'min_gap_h': 6}})
     enable_autopilot()
     p1, v1 = version(world)
     go(world, p1, v1)
     p2, v2 = version(world, piece='p2', vid='v2')
     v = go(world, p2, v2, now=NOW + timedelta(hours=1))
-    assert v['state'] == 'held' and 'minimum gap' in v['failure']['reason']
+    assert v['state'] == 'approved' and v['approved'] and len(world.wire.posts) == 1
+    return p2, v2, v
+
+
+def test_minimum_gap_waits_with_the_approval_and_then_posts(world):
+    p2, v2, v = _second_post_inside_a_gap(world)
+    assert v['recovery']['kind'] == 'retry' and 'minimum gap' in v['recovery']['line'] and v['recovery']['next_at']
+    _tick.run_once(NOW + timedelta(hours=5))
+    assert stored(p2, v2) == v and len(world.wire.posts) == 1
+    _tick.run_once(NOW + timedelta(hours=7))
+    assert stored(p2, v2)['state'] == 'verified_published' and len(world.wire.posts) == 2
+
+
+def test_try_now_does_not_break_the_minimum_gap(world):
+    from mc import desk_send_recovery
+    p2, v2, v = _second_post_inside_a_gap(world)
+    desk_send_recovery.try_now(p2, v2, now=NOW + timedelta(hours=2))
+    assert stored(p2, v2)['recovery'] == v['recovery'] and len(world.wire.posts) == 1
+
+
+def test_a_paused_campaign_ends_the_wait_for_the_gap(world):
+    p2, v2, _ = _second_post_inside_a_gap(world)
+    edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
+    _tick.run_once(NOW + timedelta(hours=2))
+    assert stored(p2, v2)['state'] == 'held' and len(world.wire.posts) == 1
 
 
 @pytest.mark.parametrize('autopilot', [False, True])

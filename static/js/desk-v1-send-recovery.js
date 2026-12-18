@@ -18,11 +18,18 @@
     return '';
   }
 
+  // With the weekday when it is not today: a minimum gap can be up to 3 days.
+  function clock(value) {
+    const at = new Date(value);
+    const day = at.toDateString() === new Date().toDateString() ? {} : { weekday: 'short' };
+    return at.toLocaleString([], { ...day, hour: 'numeric', minute: '2-digit' });
+  }
+
   function html(version) {
     const rec = version && version.recovery;
     if (!rec || !window.DeskV1Store.live()) return '';
     const next = rec.kind === 'retry' && rec.nextAt
-      ? ` Next try ${esc(new Date(rec.nextAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}.` : '';
+      ? ` Next try ${esc(clock(rec.nextAt))}.` : '';
     return `<div class="desk-v1-review-notice${rec.kind === 'retry' ? '' : ' desk-v1-review-notice-held'}"
         data-send-recovery="${esc(rec.kind)}" data-recovery-version="${esc(version.id)}" role="status">
       <span data-recovery-line>${esc(rec.line)}${next}</span>

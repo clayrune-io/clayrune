@@ -14,6 +14,10 @@ store, so a restart loses nothing:
   fix      only a person can clear it (signed out, vault locked, permission
            off, X billing). The piece says what to do; the post continues when
            it is done, with no new approval.
+  retry, from the release checks: the campaign's minimum gap since the last post.
+           The limit and the approval are both kept, and the post goes out when
+           the gap has passed. The weekly ceiling is NOT waited for: that could
+           send a post days after it was approved, so it is held.
   stopped  the retries ran out. Nothing more happens until "Try now".
 
 WHAT THIS NEVER DOES. An unknown outcome (the platform may have accepted the
@@ -46,6 +50,7 @@ RETRY_GAPS_S = (60, 300, 900, 3600, 10800)
 # 'post_permission' is `desk_connect.post_consent.CODE`, spelled out: that package
 # imports the publisher, which imports this module.
 CHECK_CODES = frozenset({'account_not_ready', 'vault_locked', 'attended_only', 'post_permission'})
+GAP_CODE = 'minimum_gap'        # the one release check that ends by itself within hours
 # Publisher refusals a person must clear: retried only once something they can
 # change has changed (`_fingerprint`), so a refusing platform is not hammered.
 SEND_CODES = CHECK_CODES | {'reconnect', 'credential', 'x_billing', 'post_permission', 'media_permission', 'ffmpeg'}
@@ -116,7 +121,9 @@ def waiting(piece: dict, ver: dict, camp: dict | None, acc: dict | None, now: da
         return True
     if rec.get('kind') == 'fix':
         return rec.get('source') == 'send' and rec.get('seen') == _fingerprint(acc, rec.get('code'))
-    at = _autopilot.parse_time(rec.get('next_at'))
+    if rec.get('source') == 'check':
+        return False        # the release checks decide, so a shorter gap counts at once
+    at =_autopilot.parse_time(rec.get('next_at'))
     return at is not None and now < at
 
 
@@ -177,6 +184,8 @@ def _sentence(code: str, acc: dict | None, reason: str) -> str:
         return 'Press Try now to send this post, or allow unattended use of the sign-in in the Vault.'
     if code == 'x_billing':
         return 'Add credit to the X developer account at console.x.com, then press Try now.'
+    if code == GAP_CODE:
+        return "Waiting for this campaign's minimum gap between posts. This post goes out by itself after it."
     if code == 'ffmpeg':
         return 'Approve the ffmpeg add-on and this video is re-encoded and goes out by itself.'
     if code == 'post_permission':
@@ -188,16 +197,18 @@ def _sentence(code: str, acc: dict | None, reason: str) -> str:
 
 def on_refusal(piece: dict, ver: dict, acc: dict | None, reason: str) -> bool:
     """The release checks refused an approved version. True when a person can
-    clear the reason and the version keeps its approval; False leaves it to the
-    normal hold. A website post is released by a click only, so it is never kept
-    waiting here."""
+    clear the reason, or it ends by itself (the minimum gap), and the version
+    keeps its approval; False leaves it to the normal hold. A website post is
+    released by a click only, so it is never kept waiting here."""
     from mc import desk_website
     code = getattr(reason, 'code', None)
-    if code not in CHECK_CODES or desk_website.is_website(acc):
+    if code not in CHECK_CODES | {GAP_CODE} or desk_website.is_website(acc):
         return False
     old = record(ver) or {}
-    fields = {'kind': 'fix', 'source': 'check', 'code': code, 'line': _sentence(code, acc, str(reason)),
-              'attempts': old.get('attempts', 0), 'refit': old.get('refit', False), 'next_at': None}
+    clears_at = getattr(reason, 'clears_at', None)
+    fields = {'kind': 'retry' if code == GAP_CODE else 'fix', 'source': 'check', 'code': code,
+              'line': _sentence(code, acc, str(reason)), 'attempts': old.get('attempts', 0),
+              'refit': old.get('refit', False), 'next_at': clears_at.isoformat() if clears_at else None}
     saved = _save(piece['id'], ver['id'], fields)
     if saved and old.get('code') != code:
         _log(f"[desk_send_recovery] version {ver['id']} is waiting: {reason}")

@@ -1101,6 +1101,9 @@ approval and the piece says what is happening.
   vault is locked, a permission is off, or X needs credit. The piece names the
   step and links to it. The post then goes out without a new approval. After
   adding X credit, press **Try now**.
+- **An Autopilot campaign's minimum gap** is kept: an approved post waits for it,
+  then goes out on the same approval. The weekly ceiling holds the post for you
+  instead, because waiting could take days.
 - **Try now** asks for your passcode and sends at once. Every release check still
   applies.
 - **Never re-sent:** a post that might be live (see "If a post might be live"
