@@ -333,6 +333,7 @@ async function dispatchAgent(projectId) {
 
   // Require a prompt for fresh sessions; resume can go without one
   if (!task && !resumeId) { input.focus(); return; }
+  const typed = window.mcTyped?.take(input);
   input.value = '';
   if (input.id) delete textareaValues[input.id];
   if (input.id) window.syncComposerAction(input.id);
@@ -418,7 +419,7 @@ async function dispatchAgent(projectId) {
   const fullTask = buildTaskWithImages(displayTask, imagePaths);
   clearAgentImages(projectId);
 
-  const body = { task: fullTask, source: 'ui' };  // dispatched from the app UI (vs agent/API)
+  const body = { task: fullTask, source: 'ui', typed };  // dispatched from the app UI (vs agent/API)
   if (resumeId) body.resume_conversation_id = resumeId;
   if (incognitoFlag) body.incognito = true;
   // Per-conversation provider — only send it when the user actually picked one

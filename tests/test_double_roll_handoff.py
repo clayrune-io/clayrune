@@ -134,7 +134,7 @@ def _session(sid, csid, alive, context_tokens):
     }
 
 
-def _handoff_stub(pp, provider, native_id, project_id=''):
+def _handoff_stub(pp, provider, native_id, project_id='', **_kw):
     """Only OLD_SID has a real transcript; NEW_SID (stopped before its first
     turn) does not."""
     if native_id == OLD_SID:

@@ -245,7 +245,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(ar, '_find_transcript_file',
                         lambda pp, sid: (Path(pp) / f'{sid}.jsonl') if sid in transcripts else None)
     monkeypatch.setattr(ar, '_build_handoff_context',
-                        lambda pp, prov, sid, project_id=None: (
+                        lambda pp, prov, sid, project_id=None, **_kw: (
                             (f'HANDOFF FROM {sid}', {}) if sid in transcripts
                             else (_ for _ in ()).throw(ValueError('no transcript'))))
     monkeypatch.setattr(ar, '_pid_is_alive', lambda pid: True)

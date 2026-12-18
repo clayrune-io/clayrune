@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - A "don't" you typed early survives a context rollover
+
+- When a long chat rolls over to a fresh context, lines you typed that contain "do not", "don't", "never" or "must not" are now carried along even when the message itself was dropped for length: newest first, 300 characters a line, 1,500 in all, marked as giving way to anything you said later. They last across repeated rollovers and a restart.
+- Only text typed into the chat box counts. A message with such a word inside pasted text is skipped, and so is anything sent by an agent or a script. Messages sent before this update are not covered.
+
 ## [2026-12-17] - The memory index holds its own size (MC-1266)
 
 - Lines that Clayrune adds to a project's always-loaded memory index are now marked `[date auto]`, kept to 200 bytes, and skipped when the index already says the same thing that day.
