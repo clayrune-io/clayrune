@@ -2,14 +2,8 @@
 Usage Breakdown store (docs/USAGE_BREAKDOWN_SPEC.md's "Sampling and durable
 facts" + "Metrics and computation" tables).
 
-Deliberately pure functions taking already-fetched data, not doing any I/O
-or network fetch of their own: the spec requires sharing the EXISTING 60s
-vendor caches (mc/blueprints/system_routes.py's `_fetch_oauth_usage_limits`
-and `_fetch_codex_usage_detail`) rather than issuing new requests, so the
-integration point (server.py / system_routes.py) owns calling those and
-handing this module their result plus the cache's own observation
-timestamp. That split also keeps this module testable without a Flask app
-or a real vendor credential.
+The route passes the observed vendor readings and their timestamps.
+The sampler writes those observations to the Usage Breakdown store.
 """
 from __future__ import annotations
 
@@ -18,7 +12,7 @@ from typing import Callable, Optional, Union
 
 from mc.usage_breakdown_store import UsageBreakdownStore
 
-# (window_kind, window_scope, key-into-_fetch_oauth_usage_limits()'s dict)
+# (window_kind, window_scope, key in the Claude usage snapshot)
 CLAUDE_WINDOWS = (
     ('5h', 'all', 'five_hour'),
     ('7d', 'all', 'seven_day'),
@@ -31,10 +25,6 @@ CODEX_WINDOWS = (
     ('5h', 'five_hour'),
     ('7d', 'weekly'),
 )
-
-
-def _iso_from_epoch(epoch: float) -> str:
-    return datetime.fromtimestamp(epoch, tz=timezone.utc).isoformat()
 
 
 def _normalize_resets_at(resets_at: Optional[str]) -> Optional[str]:
@@ -60,32 +50,27 @@ def _normalize_resets_at(resets_at: Optional[str]) -> Optional[str]:
     return rounded.isoformat()
 
 
-def sample_claude(store: UsageBreakdownStore, *, usage_limits: Optional[dict],
-                   fetched_at_epoch: Optional[float]) -> int:
+def sample_claude(store: UsageBreakdownStore, *, usage_limits: Optional[dict]) -> int:
     """Persist one allowance_sample row per populated Claude window.
 
-    `fetched_at_epoch` must be the OAuth cache's own fetch timestamp (the
-    actual successful response time) -- not `time.time()` at call time. It
-    is identical across repeated calls served from the shared 60s TTL cache,
-    which is exactly the store's dedup key: a cache hit naturally inserts
-    zero new rows without this module needing to know it was a cache hit.
-    Returns the count of rows newly inserted (0 on no data / no fetch time).
+    Each window carries its own observation time, which is the store's
+    deduplication key for subsequent reads of the same CLI observation.
     """
-    if not isinstance(usage_limits, dict) or fetched_at_epoch is None:
+    if not isinstance(usage_limits, dict):
         return 0
-    observed_at = _iso_from_epoch(fetched_at_epoch)
     inserted = 0
     for window_kind, window_scope, key in CLAUDE_WINDOWS:
         win = usage_limits.get(key)
         if not isinstance(win, dict):
             continue
         util = win.get('utilization')
-        if util is None:
+        observed_at = win.get('sampled_at')
+        if util is None or not observed_at:
             continue
         if store.record_allowance_sample(
             provider='claude', window_kind=window_kind, window_scope=window_scope,
             raw_utilization=util, resets_at=_normalize_resets_at(win.get('resets_at')),
-            source_observed_at=observed_at, source_version='oauth_usage_v1',
+            source_observed_at=observed_at, source_version=win['source'],
         ):
             inserted += 1
     return inserted

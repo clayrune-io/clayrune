@@ -533,7 +533,7 @@ def _capture_system_init(msg):
 
     Handles two message types:
       - `system/init` — model, version, auth, MCP servers, tool/skill/plugin counts.
-      - `rate_limit_event` — 5-hour or 1-hour rate-limit window state.
+      - `rate_limit_event` — status and any observed allowance windows.
     """
     try:
         mtype = msg.get('type', '')
@@ -576,6 +576,7 @@ def _capture_system_init(msg):
         elif mtype == 'rate_limit_event':
             info = msg.get('rate_limit_info') or {}
             if isinstance(info, dict):
+                _observe_claude_usage(info)
                 state._LAST_SYSTEM_STATUS['rate_limit_info'] = {
                     'status': info.get('status', ''),
                     'resetsAt': info.get('resetsAt'),
@@ -801,15 +802,9 @@ def system_usage_backfill():
     return jsonify({'ok': True, 'msg': 'backfill started in background'})
 
 
-# Authoritative subscription usage windows (5h / 7d / per-model %) — the
-# fetch, its cache and the local/runner source seam live in
-# mc/claude_usage_source.py (backlog 1d940d0f). Re-exported under the old names
-# because callers and tests reach for them here: `_oauth_usage_cache` is the
-# SAME dict object, so `_oauth_usage_cache['ts'] = 0.0` still busts it.
 from mc.claude_usage_source import (  # noqa: E402
-    _OAUTH_USAGE_TTL,
-    _oauth_usage_cache,
-    fetch_oauth_usage_limits as _fetch_oauth_usage_limits,
+    observe_stream as _observe_claude_usage,
+    read_usage_limits as _read_claude_usage_limits,
 )
 
 
@@ -828,7 +823,7 @@ from mc.claude_usage_source import (  # noqa: E402
 # plan showed 5h as `primary` and weekly as `secondary`), so both slots are
 # checked by window_minutes rather than assumed to be one or the other.
 _CODEX_WEEKLY_WINDOW_MINUTES = 10080
-_CODEX_USAGE_TTL = 60.0  # seconds — matches _OAUTH_USAGE_TTL's cadence
+_CODEX_USAGE_TTL = 60.0  # seconds
 _codex_usage_cache: dict = {'ts': 0.0, 'data': None}
 # Tail-read size: token_count lines are small (a few hundred bytes); 300KB
 # comfortably covers many turns' worth even in a session with large tool
@@ -1198,15 +1193,10 @@ def usage_breakdown_sample_once() -> dict:
     store = _usage_breakdown_store()
     claude_n = codex_n = 0
     try:
-        usage_limits = _fetch_oauth_usage_limits()
-        claude_epoch = _oauth_usage_cache.get('ts')
-        claude_n = _sampler.sample_claude(
-            store, usage_limits=usage_limits, fetched_at_epoch=claude_epoch)
-        # Same source_observed_at sample_claude just used for its own
-        # allowance_sample rows -- ticking with a DIFFERENT timestamp would
-        # produce a checkpoint that can never line up with an interval
-        # boundary (see `_usage_breakdown_tick_running_sessions`).
-        claude_observed_at = _sampler._iso_from_epoch(claude_epoch) if claude_epoch is not None else None
+        usage_limits = _read_claude_usage_limits()
+        claude_n = _sampler.sample_claude(store, usage_limits=usage_limits)
+        claude_observed_at = max((win['sampled_at'] for win in (usage_limits or {}).values()),
+                                 default=None)
         _usage_breakdown_tick_running_sessions(provider='claude', observed_at=claude_observed_at)
     except Exception as e:
         _log(f"[usage-breakdown] claude allowance sample failed: {e}", flush=True)
@@ -1265,26 +1255,8 @@ def _usage_breakdown_prune_loop():
 
 
 @bp.route('/api/system/usage', methods=['GET'])
-def system_usage_get():
-    """Return local token-usage aggregates derived from ~/.claude/stats-cache.json.
-
-    This is the file Claude Code maintains itself: a per-day breakdown of
-    tokens by model + cumulative per-model totals. The CLI's interactive
-    `/status` Usage tab shows server-side rate-limit *percentages* (5h
-    window, weekly all-model, weekly Sonnet-only) that are NOT exposed via
-    any client-readable file or `--print` invocation — those come from
-    Anthropic's billing service. We surface what we CAN see locally:
-
-      - today's tokens by model
-      - last 7-day tokens by model
-      - all-time top models
-      - totalSessions / totalMessages
-      - lastComputedDate (so the user knows when the cache last ticked)
-
-    Plus the rate-limit reset time from the existing system-status cache.
-    Frontend ties this off with a "see canonical usage" link to
-    https://claude.ai/settings/usage.
-    """
+def system_usage_get(*, refresh_claude: bool = False):
+    """Return observed CLI allowance windows and local token aggregates."""
     # MC's own agent_log telemetry — primary source for period buckets.
     mc = _mc_usage_from_agent_logs()
 
@@ -1322,7 +1294,8 @@ def system_usage_get():
 
     last_data_date = mc.get('last_data_date', '') or cc_data.get('lastComputedDate', '')
 
-    usage_limits = _fetch_oauth_usage_limits()
+    usage_limits = (_read_claude_usage_limits(refresh=True) if refresh_claude
+                    else _read_claude_usage_limits())
 
     # MC-966 bottom usage strip: one real weekly % per provider, keyed for the
     # frontend to iterate directly (never invents a bar for a provider with no
@@ -1353,8 +1326,7 @@ def system_usage_get():
         'last_computed_date': cc_data.get('lastComputedDate') or '',
         'last_data_date': last_data_date,
         'rate_limit_info': state._LAST_SYSTEM_STATUS.get('rate_limit_info') or {},
-        # Authoritative subscription usage windows (% + resets) from the OAuth
-        # endpoint; None when unavailable (UI falls back to rate_limit_info).
+        # Fresh CLI observations. Status-only events may still provide reset hints.
         'usage_limits': usage_limits,
         # Per-provider weekly % for the bottom usage strip (MC-966). Only real
         # numbers, keyed by provider name; a provider with no real weekly %
@@ -1368,18 +1340,11 @@ def system_usage_get():
 
 @bp.route('/api/system/usage/refresh', methods=['POST'])
 def system_usage_refresh():
-    """Bust the OAuth + Codex usage caches, then return the same payload as
-    GET /api/system/usage (MC-989). The rollout-file Codex number only
-    changes when a Codex turn runs, so this also forces one live app-server
-    read (`mc/codex_live_usage.py`) — that is how a reset or top-up done in
-    the Codex app reaches the bar without waiting for the next run.
-    """
-    _oauth_usage_cache['ts'] = 0.0
-    _oauth_usage_cache['fail_ts'] = 0.0
+    """Re-read CLI usage data, including the optional pod document."""
     _codex_usage_cache['ts'] = 0.0
     _codex_detail_cache['ts'] = 0.0
     _codex_live_usage.request_fresh()
-    return system_usage_get()
+    return system_usage_get(refresh_claude=True)
 
 
 # ── Usage Breakdown dashboard (MC-998 phase 4b) ─────────────────────────────

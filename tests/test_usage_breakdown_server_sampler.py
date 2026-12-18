@@ -24,21 +24,18 @@ def sr(tmp_path, monkeypatch):
     import server  # noqa: F401  (registers blueprints, runs wire())
     from mc.blueprints import system_routes as sr_mod
     monkeypatch.setattr(sr_mod, '_DATA_ROOT', tmp_path)
-    sr_mod._oauth_usage_cache['ts'] = 0.0
-    sr_mod._oauth_usage_cache['data'] = None
     sr_mod._codex_detail_cache['ts'] = 0.0
     sr_mod._codex_detail_cache['data'] = None
     yield sr_mod
-    sr_mod._oauth_usage_cache['ts'] = 0.0
-    sr_mod._oauth_usage_cache['data'] = None
     sr_mod._codex_detail_cache['ts'] = 0.0
     sr_mod._codex_detail_cache['data'] = None
 
 
 def test_sample_once_writes_through_to_the_wired_data_root(sr, monkeypatch):
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits',
-                         lambda: {'five_hour': {'utilization': 12.5, 'resets_at': '2026-10-01T00:00:00Z'}})
-    sr._oauth_usage_cache['ts'] = 1000.0
+    monkeypatch.setattr(sr, '_read_claude_usage_limits',
+                         lambda: {'five_hour': {'utilization': 12.5, 'resets_at': '2026-10-01T00:00:00Z',
+                                               'sampled_at': '1970-01-01T00:16:40+00:00',
+                                               'source': 'claude_stream'}})
     monkeypatch.setattr(sr, '_fetch_codex_usage_detail', lambda: None)
 
     counts = sr.usage_breakdown_sample_once()
@@ -56,7 +53,7 @@ def test_sample_once_is_best_effort_per_source(sr, monkeypatch):
     versa) -- each source is wrapped in its own try/except."""
     def _boom():
         raise RuntimeError('network down')
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits', _boom)
+    monkeypatch.setattr(sr, '_read_claude_usage_limits', _boom)
     monkeypatch.setattr(sr, '_fetch_codex_usage_detail',
                          lambda: {'event_at': '2026-09-28T12:00:00Z',
                                   'weekly': {'utilization': 5.0, 'resets_at': '2026-10-05T00:00:00Z'}})
@@ -69,11 +66,12 @@ def test_sample_once_is_best_effort_per_source(sr, monkeypatch):
 
 
 def test_cache_hit_across_two_calls_inserts_nothing_new(sr, monkeypatch):
-    """Same fetched_at_epoch on both calls (a real 60s cache hit) must dedupe
+    """The same observation on both calls must dedupe
     to a single stored row, per the loop's whole reason for existing."""
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits',
-                         lambda: {'five_hour': {'utilization': 40.0, 'resets_at': '2026-10-01T00:00:00Z'}})
-    sr._oauth_usage_cache['ts'] = 2000.0
+    monkeypatch.setattr(sr, '_read_claude_usage_limits',
+                         lambda: {'five_hour': {'utilization': 40.0, 'resets_at': '2026-10-01T00:00:00Z',
+                                               'sampled_at': '1970-01-01T00:16:40+00:00',
+                                               'source': 'claude_stream'}})
     monkeypatch.setattr(sr, '_fetch_codex_usage_detail', lambda: None)
 
     first = sr.usage_breakdown_sample_once()
@@ -136,17 +134,17 @@ def test_sample_once_calls_tick_running_sessions_for_each_provider_sampled(sr, m
     ticks = []
     monkeypatch.setattr(sr, '_usage_breakdown_tick_running_sessions',
                          lambda *, provider, observed_at: ticks.append((provider, observed_at)) or 0)
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits',
-                         lambda: {'five_hour': {'utilization': 12.5, 'resets_at': '2026-10-01T00:00:00Z'}})
-    sr._oauth_usage_cache['ts'] = 1000.0
+    monkeypatch.setattr(sr, '_read_claude_usage_limits',
+                         lambda: {'five_hour': {'utilization': 12.5, 'resets_at': '2026-10-01T00:00:00Z',
+                                               'sampled_at': '1970-01-01T00:16:40+00:00',
+                                               'source': 'claude_stream'}})
     monkeypatch.setattr(sr, '_fetch_codex_usage_detail',
                          lambda: {'event_at': '2026-09-28T12:00:00Z',
                                   'weekly': {'utilization': 5.0, 'resets_at': '2026-10-05T00:00:00Z'}})
 
     sr.usage_breakdown_sample_once()
 
-    from mc.usage_breakdown_sampler import _iso_from_epoch
-    assert ('claude', _iso_from_epoch(1000.0)) in ticks
+    assert ('claude', '1970-01-01T00:16:40+00:00') in ticks
     assert ('codex', '2026-09-28T12:00:00Z') in ticks
 
 
@@ -161,7 +159,7 @@ def test_sample_once_closes_a_store_session_whose_mc_session_is_gone(sr, monkeyp
     restarted and nothing re-adopted it) is closed 'ended_unknown'; one
     agent_sessions still has running is left alone."""
     from datetime import datetime, timedelta, timezone
-    monkeypatch.setattr(sr, '_fetch_oauth_usage_limits', lambda: None)
+    monkeypatch.setattr(sr, '_read_claude_usage_limits', lambda: None)
     monkeypatch.setattr(sr, '_fetch_codex_usage_detail', lambda: None)
     store = sr._usage_breakdown_store()
     old = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat()

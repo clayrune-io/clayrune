@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Read Claude allowance from Claude Code output (MC-1270)
+
+- Claude usage now comes from CLI stream events or the pod's Claude Code status line. Missing and stale percentages show as unknown. Claude remains available for dispatch with unknown usage.
+
 ## [2026-12-17] - Add a desktop Gemini Live test in project chat
 
 - The dedicated Voice Test project supports spoken test requests, agent results and questions, and a saved voice transcript. Talk is off by default and destructive approvals stay in the chat UI.

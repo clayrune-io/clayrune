@@ -75,7 +75,6 @@ LIMIT_RE = G._LIMIT_TEXT
 # others are best evidence -- override with --auth-file when they differ.
 AUTH_FILES = {
     'codex': Path('.codex') / 'auth.json',
-    'claude': Path('.claude') / '.credentials.json',
     'gemini': Path('.gemini') / 'oauth_creds.json',
     'qwen': Path('.qwen') / 'oauth_creds.json',
 }
@@ -406,6 +405,10 @@ class Instance:
         GEMINI_API_KEY, both of which travel in the environment."""
         missing: List[str] = []
         for vendor in self.vendors:
+            if vendor == 'claude':
+                if not os.environ.get(ENV_KEYS[vendor]):
+                    missing.append(vendor)
+                continue
             # --auth-file overrides only the vendor under test.
             src = (self.auth_file if (self.auth_file and vendor == self.vendor)
                    else Path.home() / AUTH_FILES[vendor])
@@ -1726,13 +1729,15 @@ def parse(argv=None):
     ap.add_argument('--effort', default='')
     ap.add_argument('--port', type=int, default=5391)
     ap.add_argument('--journal-dir', default='')
-    ap.add_argument('--auth-file', default='')
+    ap.add_argument('--auth-file', default='', help='override the auth file for a non-Claude vendor')
     ap.add_argument('--only', default='', help='comma list of cell ids (keeps plan order)')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--cross-vendor', action='store_true', help='also run cross-vendor cells (spends other vendors)')
     ap.add_argument('--cross-dest', nargs='*', choices=VENDORS)
     ap.add_argument('--keep-home', action='store_true')
     a = ap.parse_args(argv)
+    if a.vendor == 'claude' and a.auth_file:
+        ap.error('the disposable Claude run uses ANTHROPIC_API_KEY from the environment')
     unknown = [i for i in a.only.split(',') if i and i not in {c.id for c in CELLS}]
     if unknown:
         ap.error(f'--only names no such cell: {", ".join(unknown)}')  # exit 2, not a silent empty run

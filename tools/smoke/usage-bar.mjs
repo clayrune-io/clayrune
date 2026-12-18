@@ -236,6 +236,11 @@ try {
     count === 0
       ? ok('empty provider_weekly_usage from the server renders zero bars (not a placeholder)')
       : fail(`expected 0 bars with an empty fixture, got ${count}`);
+    await page.evaluate(() => { toggleSysStatusPopover(); _sysStatusSwitchTab('usage'); });
+    const unknown = await page.locator('#sys-status-popover').textContent();
+    unknown.includes('Usage percentage unknown')
+      ? ok('Usage tab shows unknown when Claude has no fresh percentage')
+      : fail('Usage tab omitted the unknown Claude percentage state');
     await ctx.close();
   }
 

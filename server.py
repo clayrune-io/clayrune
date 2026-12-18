@@ -555,9 +555,8 @@ def _load_config():
         # pasted-code relay) | 'terminal' (Claude sign-in only through a real
         # PTY terminal, one-time code typed into the CLI's own prompt; the
         # /code relay route refuses). claude_usage_source: 'local' (default;
-        # reads ~/.claude/.credentials.json) | 'runner' (reads the numbers-only
-        # document at claude_usage_runner_doc — a path or http(s) URL — that
-        # tools/pod-usage-runner/ publishes; never opens .credentials.json).
+        # uses CLI stream events) | 'runner' (reads the status-line document
+        # at claude_usage_runner_doc, a path or HTTP(S) URL).
         'claude_signin_channel': 'auto',
         'claude_usage_source': 'local',
         'claude_usage_runner_doc': '',

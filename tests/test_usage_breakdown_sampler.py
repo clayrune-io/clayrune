@@ -28,13 +28,16 @@ def store(tmp_path):
 
 # ── sample_claude ───────────────────────────────────────────────────────
 
+CLAUDE_SAMPLE = {'sampled_at': '2026-09-28T18:55:00+00:00', 'source': 'claude_stream'}
+
+
 def test_sample_claude_inserts_one_row_per_populated_window(store):
     n = sample_claude(store, usage_limits={
-        'five_hour': {'utilization': 12.0, 'resets_at': 'r1'},
-        'seven_day': {'utilization': 30.0, 'resets_at': 'r2'},
+        'five_hour': {**CLAUDE_SAMPLE, 'utilization': 12.0, 'resets_at': 'r1'},
+        'seven_day': {**CLAUDE_SAMPLE, 'utilization': 30.0, 'resets_at': 'r2'},
         'seven_day_opus': None,
         'seven_day_sonnet': None,
-    }, fetched_at_epoch=1_000_000.0)
+    })
 
     assert n == 2
     rows5h = store.list_allowance_samples(provider='claude', window_kind='5h', window_scope='all')
@@ -44,20 +47,21 @@ def test_sample_claude_inserts_one_row_per_populated_window(store):
 
 
 def test_sample_claude_cache_hit_same_fetch_time_inserts_nothing_new(store):
-    payload = {'five_hour': {'utilization': 12.0, 'resets_at': 'r1'}}
-    first = sample_claude(store, usage_limits=payload, fetched_at_epoch=1_000_000.0)
-    second = sample_claude(store, usage_limits=payload, fetched_at_epoch=1_000_000.0)
+    payload = {'five_hour': {**CLAUDE_SAMPLE, 'utilization': 12.0, 'resets_at': 'r1'}}
+    first = sample_claude(store, usage_limits=payload)
+    second = sample_claude(store, usage_limits=payload)
 
     assert first == 1
-    assert second == 0  # identical fetched_at_epoch = same cache read, not a new sample
+    assert second == 0  # same CLI observation
     rows = store.list_allowance_samples(provider='claude', window_kind='5h', window_scope='all')
     assert len(rows) == 1
 
 
 def test_sample_claude_new_fetch_time_inserts_again(store):
-    payload = {'five_hour': {'utilization': 12.0, 'resets_at': 'r1'}}
-    sample_claude(store, usage_limits=payload, fetched_at_epoch=1_000_000.0)
-    n = sample_claude(store, usage_limits=payload, fetched_at_epoch=1_000_100.0)
+    payload = {'five_hour': {**CLAUDE_SAMPLE, 'utilization': 12.0, 'resets_at': 'r1'}}
+    sample_claude(store, usage_limits=payload)
+    payload['five_hour']['sampled_at'] = '2026-09-28T18:56:00+00:00'
+    n = sample_claude(store, usage_limits=payload)
 
     assert n == 1
     rows = store.list_allowance_samples(provider='claude', window_kind='5h', window_scope='all')
@@ -65,8 +69,8 @@ def test_sample_claude_new_fetch_time_inserts_again(store):
 
 
 def test_sample_claude_no_data_or_no_fetch_time_is_a_noop(store):
-    assert sample_claude(store, usage_limits=None, fetched_at_epoch=1.0) == 0
-    assert sample_claude(store, usage_limits={'five_hour': {'utilization': 1.0}}, fetched_at_epoch=None) == 0
+    assert sample_claude(store, usage_limits=None) == 0
+    assert sample_claude(store, usage_limits={'five_hour': {'utilization': 1.0}}) == 0
 
 
 def test_sample_claude_normalizes_jittered_resets_at_before_storing(store):
@@ -75,8 +79,8 @@ def test_sample_claude_normalizes_jittered_resets_at_before_storing(store):
     so new rows are clean (the aggregate-side tolerance is what fixes rows
     already in the DB)."""
     sample_claude(store, usage_limits={
-        'five_hour': {'utilization': 12.0, 'resets_at': '2026-09-28T19:00:00.444543+00:00'},
-    }, fetched_at_epoch=1_000_000.0)
+        'five_hour': {**CLAUDE_SAMPLE, 'utilization': 12.0, 'resets_at': '2026-09-28T19:00:00.444543+00:00'},
+    })
     rows = store.list_allowance_samples(provider='claude', window_kind='5h', window_scope='all')
     assert rows[0]['resets_at'] == '2026-09-28T19:00:00+00:00'
 

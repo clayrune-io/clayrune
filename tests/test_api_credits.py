@@ -90,15 +90,6 @@ def poster(resp=None, exc=None):
 
 # ── plan detection ───────────────────────────────────────────────────────────
 
-def creds(tmp_path, sub, tier, extra=True):
-    oauth = {'subscriptionType': sub, 'rateLimitTier': tier}
-    if extra:
-        oauth.update(accessToken='AT-SECRET', refreshToken='RT-SECRET')
-    p = tmp_path / 'c.json'
-    p.write_text(json.dumps({'claudeAiOauth': oauth}), encoding='utf-8')
-    return p
-
-
 @pytest.mark.parametrize('sub,tier,want,credit', [
     ('max', 'default_claude_max_20x', 'ultra', 200.0),   # this box today
     ('max', 'default_claude_max_5x', 'max', 100.0),
@@ -107,37 +98,55 @@ def creds(tmp_path, sub, tier, extra=True):
     ('team', 'default_claude_max_5x', 'team', None),
     ('Team', '', 'team', None),
 ])
-def test_plan_mapping(tmp_path, sub, tier, want, credit):
-    out = plan.detect(creds(tmp_path, sub, tier))
+def test_plan_mapping(monkeypatch, sub, tier, want, credit):
+    monkeypatch.setattr(plan, '_read_auth_status', lambda: {
+        'authMethod': 'claude.ai', 'subscriptionType': sub, 'rateLimitTier': tier})
+    out = plan.detect()
     assert out['status'] == 'detected' and out['plan'] == want
     assert out['credit_usd'] == credit
 
 
-def test_plan_not_eligible_and_no_tokens_leak(tmp_path):
-    out = plan.detect(creds(tmp_path, 'pro', 'default_claude_pro'))
+def test_plan_not_eligible_and_ignores_other_cli_fields(monkeypatch):
+    monkeypatch.setattr(plan, '_read_auth_status', lambda: {
+        'authMethod': 'claude.ai', 'subscriptionType': 'pro', 'extra': 'PRIVATE'})
+    out = plan.detect()
     assert out['status'] == 'not_eligible' and out['plan'] is None
-    assert 'SECRET' not in json.dumps(plan.detect(creds(tmp_path, 'max', 'default_claude_max_5x')))
+    assert 'PRIVATE' not in json.dumps(out)
 
 
-def test_unreadable_plan_metadata_is_logged_without_contents(tmp_path, capsys):
-    from mc import api_credits_plan
+def test_plan_metadata_uses_cli_auth_status(monkeypatch):
+    from types import SimpleNamespace
 
-    path = tmp_path / 'plan.json'
-    path.write_text('unparseable private data', encoding='utf-8')
+    from mc.agent_runtime import ClaudeRuntime
 
-    assert api_credits_plan.detect(path)['status'] == 'unknown'
+    calls = []
+    monkeypatch.setattr(ClaudeRuntime, 'resolve_binary_str', lambda self: 'claude-fixture')
+
+    def read_cli(argv, **kwargs):
+        calls.append(argv)
+        return SimpleNamespace(returncode=0, stdout='{"authMethod":"claude.ai","subscriptionType":"ultra"}')
+
+    monkeypatch.setattr(plan.subprocess, 'run', read_cli)
+    assert plan.detect()['credit_usd'] == 200
+    assert calls == [['claude-fixture', 'auth', 'status']]
+
+
+def test_unreadable_plan_metadata_is_logged_without_contents(monkeypatch, capsys):
+    def broken():
+        return json.loads('unparseable private data')
+
+    monkeypatch.setattr(plan, '_read_auth_status', broken)
+    assert plan.detect()['status'] == 'unknown'
     logs = capsys.readouterr().out
     assert 'plan metadata could not be read: JSONDecodeError' in logs
     assert 'unparseable private data' not in logs
 
 
-def test_plan_missing_or_broken_file_is_unknown(tmp_path):
-    assert plan.detect(tmp_path / 'nope.json')['status'] == 'unknown'
-    bad = tmp_path / 'bad.json'
-    bad.write_text('{not json', encoding='utf-8')
-    assert plan.detect(bad)['status'] == 'unknown'
-    bad.write_text(json.dumps({'other': 1}), encoding='utf-8')
-    assert plan.detect(bad)['status'] == 'unknown'
+@pytest.mark.parametrize('status', [None, {'authMethod': 'api_key'},
+                                   {'authMethod': 'claude.ai', 'subscriptionType': 'max'}])
+def test_missing_or_ambiguous_plan_is_unknown(monkeypatch, status):
+    monkeypatch.setattr(plan, '_read_auth_status', lambda: status)
+    assert plan.detect()['status'] == 'unknown'
 
 
 # ── cycle math ───────────────────────────────────────────────────────────────
@@ -642,17 +651,19 @@ def test_caller_label_is_the_module_that_called_oneshot():
 # ── routes ───────────────────────────────────────────────────────────────────
 
 @pytest.fixture
-def client(tmp_path):
+def client(tmp_path, monkeypatch):
     from flask import Flask
     from mc.blueprints import api_credits_routes as routes
     app = Flask(__name__)
     app.register_blueprint(routes.bp)
+    monkeypatch.setattr(plan, '_read_auth_status', lambda: None)
     return app.test_client(), routes
 
 
-def test_status_route_has_plan_settings_and_no_secret_values(client, tmp_path, monkeypatch):
+def test_status_route_has_plan_settings_and_no_secret_values(client, monkeypatch):
     c, _ = client
-    monkeypatch.setattr(plan, 'credentials_path', lambda: creds(tmp_path, 'max', 'default_claude_max_20x'))
+    monkeypatch.setattr(plan, '_read_auth_status', lambda: {
+        'authMethod': 'claude.ai', 'subscriptionType': 'ultra'})
     turn_on()
     body = c.get('/api/api-credits/status').get_json()
     assert body['plan']['plan'] == 'ultra' and body['plan']['credit_usd'] == 200.0

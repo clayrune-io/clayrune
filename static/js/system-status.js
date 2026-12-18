@@ -9,13 +9,8 @@
 //   Status  — live health: rate limit, model, CLI version, auth
 //   Config  — permission mode, output style, fast mode, cwd, memory, counts
 //   MCP     — per-server connection list
-//   Usage   — authoritative subscription usage % (5h / weekly / per-model)
-//             from the OAuth endpoint (/api/system/usage → usage_limits, the
-//             same numbers the CLI `/usage` shows), plus local token
-//             aggregates (today / week / top models) from
-//             ~/.claude/stats-cache.json. Falls back to the header-derived
-//             rate-limit window when the OAuth fetch is unavailable; still
-//             links out to claude.ai as a cross-check.
+//   Usage   — fresh CLI allowance observations, latest rate-limit status,
+//             and local token aggregates (today / week / top models).
 let systemStatusCache = null;
 let systemUsageCache = null;
 let _sysStatusPopoverOpen = false;
@@ -299,7 +294,7 @@ function _ssUntil(iso) {
 }
 
 function _ssUsageLimitBar(label, win) {
-  // One progress bar for an OAuth usage window {utilization, resets_at}.
+  // One progress bar for an observed usage window {utilization, resets_at}.
   // Returns '' for null windows (e.g. per-model blocks when unused).
   if (!win || win.utilization == null) return '';
   const pct = Math.max(0, Math.min(100, Number(win.utilization) || 0));
@@ -613,8 +608,8 @@ function _renderUsageTab() {
   // Two layers stacked top-to-bottom:
   //   1. MC activity — tokens/cost/sessions launched THROUGH Mission Control,
   //      filterable by today/week/month/all. Source: /api/usage.
-  //   2. Claude Code activity — authoritative subscription usage % (OAuth
-  //      endpoint) + tokens by model from ~/.claude/stats-cache.json
+  //   2. Claude Code activity — observed subscription usage %
+  //      and tokens by model from ~/.claude/stats-cache.json
   //      (covers ALL claude usage on this machine, not just MC-launched).
   const mcSection = _renderMcActivitySection();
   const u = systemUsageCache;
@@ -667,23 +662,19 @@ function _renderUsageTab() {
     ? '<div class="ssp-hint-line">Covers all Claude Code usage on this machine — not just Mission Control. Other providers don\'t publish a stats cache; see Clayrune activity above for cross-provider totals.</div>'
     : '';
 
-  // Authoritative subscription usage %, straight from the OAuth endpoint
-  // (/api/system/usage → usage_limits) — the same numbers the CLI `/usage`
-  // shows. Falls back to the header-derived window (type/reset/status, no %)
-  // when the OAuth fetch was unavailable (missing/expired token, offline).
+  // Claude percentages come from fresh observations emitted by its CLI.
   const lim = u.usage_limits || null;
   let limitsHTML;
   const _limArr = (lim && Array.isArray(lim.limits)) ? lim.limits : [];
-  if (lim && (lim.five_hour || lim.seven_day || lim.seven_day_opus || lim.seven_day_sonnet || _limArr.length)) {
+  if (lim && (lim.five_hour || lim.seven_day || lim.seven_day_opus || lim.seven_day_sonnet ||
+              lim.seven_day_overage_included || _limArr.length)) {
     const extra = lim.extra_usage || {};
-    // Per-model weekly caps. The top-level seven_day_opus / seven_day_sonnet
-    // keys only ever describe those two models; an account scoped to any OTHER
-    // model (e.g. Fable) carries it ONLY as a `weekly_scoped` entry in limits[],
-    // which previously rendered nowhere. Skip any model already drawn above so
-    // the two sources can't double-render the same window.
+    // Older servers also used weekly_scoped entries in limits[] for model
+    // windows. Skip entries already represented by a named window.
     const _drawn = new Set();
     if (lim.seven_day_opus) _drawn.add('opus');
     if (lim.seven_day_sonnet) _drawn.add('sonnet');
+    if (lim.seven_day_overage_included) _drawn.add('fable');
     const scopedHTML = _limArr
       .filter(e => e && e.kind === 'weekly_scoped' && e.percent != null)
       .map(e => {
@@ -712,15 +703,17 @@ function _renderUsageTab() {
 
     limitsHTML = `
     <div class="ssp-section-head" style="margin-top:6px">Usage limits</div>
-    ${_ssUsageLimitBar('Session · 5-hour', lim.five_hour)}
-    ${_ssUsageLimitBar('Weekly · all models', lim.seven_day)}
+    ${_ssUsageLimitBar('Session · 5-hour', lim.five_hour) || '<div class="ssp-hint-line">5-hour usage unknown</div>'}
+    ${_ssUsageLimitBar('Weekly · all models', lim.seven_day) || '<div class="ssp-hint-line">Weekly usage unknown</div>'}
     ${_ssUsageLimitBar('Weekly · Opus', lim.seven_day_opus)}
     ${_ssUsageLimitBar('Weekly · Sonnet', lim.seven_day_sonnet)}
+    ${_ssUsageLimitBar('Weekly · Fable', lim.seven_day_overage_included)}
     ${scopedHTML}
     ${extraHTML}`;
   } else {
     limitsHTML = `
     <div class="ssp-section-head" style="margin-top:6px">Current rate-limit window</div>
+    <div class="ssp-hint-line">Usage percentage unknown. Waiting for fresh Claude Code data.</div>
     <div class="ssp-row"><span class="ssp-k">Type</span><span class="ssp-v">${esc((rl.rateLimitType || '').replace('_', '-') || '—')}</span></div>
     <div class="ssp-row"><span class="ssp-k">Resets</span><span class="ssp-v">${esc(resetWhen || '—')}</span></div>
     <div class="ssp-row"><span class="ssp-k">Status</span><span class="ssp-v">${esc(rl.status || '—')}</span></div>`;
@@ -859,7 +852,7 @@ async function fetchSystemUsage() {
   _rerenderSysStatusSurfaces();
 }
 
-// MC-989 Part B — "Refresh numbers": busts the server's oauth/codex usage
+// MC-989 Part B — "Refresh numbers": refreshes the server's usage
 // caches then re-fetches, so a sample that already landed since the last
 // 60s TTL window shows immediately. Does NOT force Codex to sample fresh —
 // that only happens on Codex's own next turn (see backend docstring).
@@ -875,7 +868,7 @@ async function _ubRefreshUsage(ev) {
   _sysUsageRefreshing = false;
   // MC-998 follow-up: Breakdown no longer lives on this tab (moved to its own
   // Advanced-sidebar report page), so this button only ever refreshes the
-  // Usage tab's own OAuth/Codex/bar data now — the report page refetches on
+  // Usage tab and bar data now — the report page refetches on
   // its own open/control-change, same as before.
   _rerenderSysStatusSurfaces();
 }
@@ -1266,7 +1259,7 @@ function _rerenderSysStatusSurfaces() {
 // One compact colored bar per provider's WEEKLY utilization %, pinned to the
 // bottom of the desktop main area. Real numbers only: `systemUsageCache
 // .provider_weekly_usage` (from /api/system/usage) is built server-side to
-// contain ONLY providers with a real weekly % source — Claude's OAuth usage
+// contain ONLY providers with a real weekly % source — Claude's CLI usage
 // endpoint, Codex's own on-disk rate_limits — so there is nothing to filter
 // or guess here; a provider simply absent from that dict gets no bar.
 function _ubColorClass(pct) {
@@ -1473,7 +1466,8 @@ function _renderUsageBarStrip() {
   }
   el.innerHTML = Object.entries(usage).map(([name, win]) => {
     const exhausted = !!win.exhausted;
-    const pct = exhausted ? 100 : Math.max(0, Math.min(100, Number(win.utilization) || 0));
+    const full = exhausted && name !== 'claude';
+    const pct = full ? 100 : Math.max(0, Math.min(100, Number(win.utilization) || 0));
     const cls = exhausted ? 'red' : _ubColorClass(pct);
     const until = _ssUntil(win.resets_at);
     const title = exhausted
@@ -1486,7 +1480,7 @@ function _renderUsageBarStrip() {
         onclick="_ubBarClick('${name}', event)">
         <span class="usage-bar-label">${esc(_ubProviderLabel(name))}</span>
         <div class="usage-bar-track"><div class="usage-bar-fill ${cls}" style="width:${pct}%"></div></div>
-        <span class="usage-bar-pct">${exhausted ? 'full' : pct.toFixed(0) + '%'}</span>
+        <span class="usage-bar-pct">${full ? 'full' : pct.toFixed(0) + '%'}</span>
       </div>`;
   }).join('');
 }

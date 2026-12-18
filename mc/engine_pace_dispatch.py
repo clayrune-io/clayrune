@@ -12,7 +12,7 @@ def provider_usage(provider: str) -> dict:
     # unrelated token-history aggregation. Never synthesize usage at 0%.
     from mc.blueprints import system_routes
     if provider == 'claude':
-        entry = (system_routes._fetch_oauth_usage_limits() or {}).get('seven_day')
+        entry = (system_routes._read_claude_usage_limits() or {}).get('seven_day')
     elif provider == 'codex':
         entry = system_routes._fetch_codex_weekly_usage()
     else:
@@ -64,6 +64,10 @@ def prepare(project_id: str, character: str, *, resume_id: str,
                                                         provider=alt_provider))
             alt_reading = engine_pace.weekly_reading(
                 alt_effective, provider_usage(alt_provider), now)
+            if alt_provider == 'claude' and alt_reading is None:
+                _log('[engine_pace] alternate Claude weekly usage unavailable; '
+                     f'keeping {engine_pace.character_ref(meta)}')
+                return character, {}
             keep, note = engine_pace.compare_alternate(
                 reading[0], allowance_state.is_exhausted(alt_provider), alt_reading, config)
             if keep:

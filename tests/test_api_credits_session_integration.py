@@ -178,6 +178,7 @@ def test_reserve_widening_route_uses_existing_human_gate(isolated, monkeypatch):
     from mc.blueprints import api_credits_routes as routes
     app = Flask(__name__)
     app.register_blueprint(routes.bp)
+    monkeypatch.setattr(routes.plan, '_read_auth_status', lambda: None)
     monkeypatch.setattr(routes, 'is_unattended_caller', lambda: False)
     gate = MagicMock(side_effect=lambda data: (jsonify(error='proof required'), 403))
     monkeypatch.setattr(routes, '_require_human_passcode', gate)

@@ -1,9 +1,6 @@
 """Plan detection for the API-credits offload (docs/API_CREDITS_BUILD_SPEC.md).
 
-Reads ONLY `subscriptionType` and `rateLimitTier` from
-`~/.claude/.credentials.json` > `claudeAiOauth`. The same object holds the
-OAuth access and refresh tokens; this module never copies, returns or logs any
-other key of it.
+Read the plan label from the official `claude auth status` command.
 
 Anthropic renamed the plans on 2026-10-30 (Max 5x -> Max $100, Max 20x ->
 Ultra $200, prices unchanged) while the CLI still writes the old labels, so
@@ -11,12 +8,12 @@ both vocabularies map to the same plan. Detection only PREFILLS the credit the
 user then confirms: the label can lag a rename and Clayrune cannot see whether
 a Console org is linked.
 
-Never raises: a missing, unreadable or odd file is `unknown`.
+Missing or unreadable CLI metadata leaves the plan unknown.
 """
 from __future__ import annotations
 
 import json
-from pathlib import Path
+import subprocess
 from typing import Any, Dict, Optional
 
 from mc.core import _log
@@ -30,8 +27,12 @@ _PLANS: Dict[str, Dict[str, Any]] = {
 }
 
 
-def credentials_path() -> Path:
-    return Path.home() / '.claude' / '.credentials.json'
+def _read_auth_status() -> object:
+    from mc.agent_runtime import ClaudeRuntime
+
+    result = subprocess.run([ClaudeRuntime().resolve_binary_str(), 'auth', 'status'],
+                            capture_output=True, encoding='utf-8', timeout=5)
+    return json.loads(result.stdout) if result.returncode == 0 else None
 
 
 def classify(subscription_type: str, rate_limit_tier: str) -> Optional[str]:
@@ -54,11 +55,11 @@ def classify(subscription_type: str, rate_limit_tier: str) -> Optional[str]:
     return None
 
 
-def detect(path: Optional[Path] = None) -> Dict[str, Any]:
+def detect() -> Dict[str, Any]:
     """Return {status, plan, label, credit_usd, subscription_type, rate_limit_tier}.
 
     status: 'detected' (eligible plan), 'not_eligible' (a plan that has no API
-    credits, e.g. Pro/Free), or 'unknown' (no readable credentials). The two raw
+    credits, e.g. Pro/Free), or 'unknown' (no reported subscription plan). The two raw
     labels are returned so the UI can show what the CLI reported; they are not
     secrets.
     """
@@ -66,12 +67,11 @@ def detect(path: Optional[Path] = None) -> Dict[str, Any]:
                            'credit_usd': None, 'subscription_type': '',
                            'rate_limit_tier': ''}
     try:
-        data = json.loads((path or credentials_path()).read_text(encoding='utf-8'))
-        oauth = data.get('claudeAiOauth') if isinstance(data, dict) else None
-        if not isinstance(oauth, dict):
+        data = _read_auth_status()
+        if not isinstance(data, dict) or data.get('authMethod') != 'claude.ai':
             return out
-        sub = oauth.get('subscriptionType')
-        tier = oauth.get('rateLimitTier')
+        sub = data.get('subscriptionType')
+        tier = data.get('rateLimitTier')
     except FileNotFoundError:
         return out
     except Exception as exc:
@@ -81,7 +81,7 @@ def detect(path: Optional[Path] = None) -> Dict[str, Any]:
     tier = tier if isinstance(tier, str) else ''
     out['subscription_type'] = sub
     out['rate_limit_tier'] = tier
-    if not sub and not tier:
+    if (not sub and not tier) or (sub.strip().lower() == 'max' and not tier.strip()):
         return out
     plan = classify(sub, tier)
     if plan is None:

@@ -7,8 +7,7 @@ from its last failed run. `/api/engine/preferences` now carries the same
 numbers per provider as `allowance`.
 
 The assembly lives here, not in either route, so the two cannot drift: both
-call `build_weekly_usage` on the same two cached readers
-(`system_routes._fetch_oauth_usage_limits`, `_fetch_codex_weekly_usage`).
+call `build_weekly_usage` on the same two CLI usage readers.
 A provider with no real signal gets `used_percent: None` -- never a 0.
 """
 from __future__ import annotations
@@ -17,10 +16,6 @@ from typing import Any, Dict, Optional, Tuple
 
 from mc import allowance_state as _allowance_state
 from mc.core import _log
-
-# Where each provider's number comes from, for `allowance.source` when the
-# reading itself does not say (Codex's reading says 'rollout' or 'probe').
-_CLAUDE_SOURCE = 'oauth_usage_limits'
 
 _RECORD_FIELDS = ('limit_kind', 'resets_at', 'resets_at_display',
                   'recorded_at', 'verified', 'status')
@@ -40,6 +35,8 @@ def build_weekly_usage(usage_limits: Optional[dict],
         weekly['claude'] = {
             'utilization': seven_day.get('utilization'),
             'resets_at': seven_day.get('resets_at'),
+            'sampled_at': seven_day.get('sampled_at'),
+            'source': seven_day.get('source'),
         }
     if codex_weekly and codex_weekly.get('utilization') is not None:
         weekly['codex'] = dict(codex_weekly)
@@ -59,14 +56,11 @@ def allowance_view(provider: str, weekly: Dict[str, dict]) -> Dict[str, Any]:
     record (set when a run hit the limit), independent of any % reading."""
     entry = weekly.get(provider) or {}
     record = _allowance_state.get(provider)
-    source = entry.get('source')
-    if source is None and provider == 'claude' and entry:
-        source = _CLAUDE_SOURCE
     return {
         'used_percent': entry.get('utilization'),
         'resets_at': entry.get('resets_at'),
         'sampled_at': entry.get('sampled_at'),
-        'source': source,
+        'source': entry.get('source'),
         'exhausted_record': ({k: record.get(k) for k in _RECORD_FIELDS}
                              if record else None),
     }
@@ -77,7 +71,7 @@ def _sources() -> Tuple[Optional[dict], Optional[dict]]:
     # mc/engine_pace_dispatch.provider_usage (importing system_routes at module
     # load would make this module depend on a blueprint).
     from mc.blueprints import system_routes
-    return (system_routes._fetch_oauth_usage_limits(),
+    return (system_routes._read_claude_usage_limits(),
             system_routes._fetch_codex_weekly_usage())
 
 
