@@ -349,6 +349,18 @@ press Esc, or select the smile button again to close it.
 On phones, the picker follows the composer as the keyboard opens or closes.
 Going back to the chat list or switching chats also closes it.
 
+**Voice Test on desktop.** Create a project named **Voice Test** with ID
+`voice_test` and a new workspace containing only synthetic material. Open a
+manual chat in that project and expand **Voice Test**. Confirm in Google AI
+Studio that the project for the `gemini-api` vault entry is on the Free Tier,
+then select **Enable Talk**. Google may use free-tier audio and responses to
+improve its products. Use a microphone on `localhost` or HTTPS.
+
+Select **Talk** to start and **End call** to finish. Voice forwards work to the
+chat and reads brief results and questions. Use the on-screen chat controls for
+approvals. **Voice transcript** shows the saved spoken turns and relayed work.
+**Disable Talk** turns off further calls for this project. This test is desktop-only.
+
 **Waking a parked chat:** a slow follow-up shows `[waking session...]` after
 the dashboard confirms the server is reachable. The original send can wait up
 to two minutes. If the connection fails, the dashboard reconnects and checks

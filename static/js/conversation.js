@@ -12,6 +12,7 @@ import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
+import { voiceChatHTML } from './voice-chat.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -1983,6 +1984,7 @@ function agentPanelHTML(p) {
         ${_dispatchedByBannerHTML(activeSessionId)}
         ${_forkNoticeHTML(activeSessionId)}
         <div class="agent-output" id="agent-output-${esc(activeSessionId)}">${outputLines}${_subagentCardsHTML(activeSessionId)}${typingHTML}</div>
+        ${voiceChatHTML(p.id, activeSessionId, !mobileMode && !activeSession?.incognito)}
         ${chatInput ? `<div class="agent-chat-separator"></div>${chatInput}` : ''}
       </div>`;
   }

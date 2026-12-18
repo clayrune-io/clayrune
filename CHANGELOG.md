@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Add a desktop Gemini Live test in project chat
+
+- The dedicated Voice Test project supports spoken test requests, agent results and questions, and a saved voice transcript. Talk is off by default and destructive approvals stay in the chat UI.
+
 ## [2026-12-17] - Add an internal voice-mode diagnostic page
 
 - The standalone probe measures microphone input, local WebRTC loopback, recording playback, and audio continuity across app lifecycle changes.

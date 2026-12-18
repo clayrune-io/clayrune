@@ -25,6 +25,7 @@ _PROTECTED_KEYS = PROJECT_ROUTING_KEYS | CHECKIN_KEYS | {
     'steward_last_cycle_at',  # determines which newly installed skills a cycle sees
     # Text a person sends to an agent with one tap (mc/quick_replies.py).
     'quick_replies', 'quick_replies_hidden',
+    'voice_test_workspace',
     # Remote destinations and records that carry publishing approvals.
     'app_address', 'app_url', 'social_queue', 'notify_push_enabled',
     'notify_turn_complete',
