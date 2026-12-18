@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Finished turns pull waiting child reports (MC-1274)
+
+- After a parent turn finishes, Clayrune pulls its oldest queued report, including reports refused before handoff. Reports with uncertain delivery stay available for review.
+- The parent chat offers a reviewed Retry for older reports whose receipt cannot be checked.
+
 ## [2026-12-17] - Chat refresh keeps blocked-command controls usable by keyboard
 
 - Blocked-command chips retain keyboard focus when a project refreshes. Failed chat-list requests no longer trigger continuous redraws.

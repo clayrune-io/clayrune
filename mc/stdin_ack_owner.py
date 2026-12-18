@@ -26,6 +26,21 @@ from typing import Any, Optional
 
 FLAG = '_stdin_write_uncertain'
 OWNER = '_stdin_write_uncertain_owner'
+_TURN_END = '_stdin_ack_turn_end'
+_lock = threading.Lock()
+
+
+def note_turn_complete(session: dict[str, Any]) -> None:
+    """A result from the current pipe retires its stale delivery gate.
+
+    The durable delivery record still requires its own receipt or review.
+    Remember the boundary so an ack waiter that wakes later cannot set the
+    flag for the finished turn again.
+    """
+    with _lock:
+        session[_TURN_END] = session.get(_TURN_END, 0) + 1
+        session.pop(FLAG, None)
+        session.pop(OWNER, None)
 
 
 class AckOwnership:
@@ -34,7 +49,8 @@ class AckOwnership:
     def __init__(self, session: Optional[dict[str, Any]], proc: Any):
         self._session = session
         self._proc = proc
-        self._lock = threading.Lock()
+        with _lock:
+            self._turn_end = session.get(_TURN_END, 0) if session is not None else 0
         self._finished = False
         self._timed_out = False
         # A string, not this object: session dicts are copied and serialized.
@@ -47,7 +63,7 @@ class AckOwnership:
     def ack_timed_out(self) -> bool:
         """Called when the ack wait ran out. False if the write finished in
         the meantime (the caller should read the real result instead)."""
-        with self._lock:
+        with _lock:
             if self._finished:
                 return False
             self._timed_out = True
@@ -57,14 +73,15 @@ class AckOwnership:
                 # flag already up came from another path (launch uncertainty,
                 # steward delivery) or another write's timeout; this write's
                 # late success settles none of those, so it must not clear it.
-                if not self._session.get(FLAG):
+                if (self._session.get(_TURN_END, 0) == self._turn_end
+                        and not self._session.get(FLAG)):
                     self._session[FLAG] = True
                     self._session[OWNER] = self._token
             return True
 
     def write_finished(self, ok: bool) -> None:
         """Called by the writer thread when the write attempt ends."""
-        with self._lock:
+        with _lock:
             self._finished = True
             if (ok and self._timed_out and self._same_proc()
                     and self._session is not None
@@ -75,6 +92,6 @@ class AckOwnership:
     def disown(self) -> None:
         """The flag now means something this write cannot settle (watchdog
         kill): a late success must not clear it."""
-        with self._lock:
+        with _lock:
             if self._session is not None and self._session.get(OWNER) == self._token:
                 self._session.pop(OWNER, None)

@@ -16,8 +16,8 @@ raises: a status poll must not fail because the delivery database is busy.
 A row with a recorded handoff boundary stays visible through `submitted` while
 its receipt is checked. Legacy submitted notifications retain their existing
 behavior. Check failures name the reason and offer a check-only Retry. Proven
-refusals or transcript absences show non-delivery. An inconclusive check at the
-uncertainty deadline asks for review, including when no boundary was recorded.
+refusals or transcript absences show non-delivery. If no handoff boundary was
+recorded, the parent chat offers a resend after operator review.
 
 MC-1106: the delivery-loop reconciler can end a lost acknowledgment as
 `confirmed_in_transcript`; a person's Mark handled action ends it as `handled`.
@@ -152,19 +152,20 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
                               'Nothing was handed to the parent, so Retry cannot duplicate it.')
         elif check_status == 'not_delivered':
             stage = 'failed'
+        elif in_inbox and not boundary and state in ('blocked', 'uncertain', 'recovery_required'):
+            stage = 'review'
+            detail = 'Check this chat before using Retry. Resending may deliver a second copy.'
         elif check_status == REVIEW_NEEDED:
             stage = 'review'
-        elif check_status == 'no_boundary':
-            # Parked before a handoff was recorded: nothing to check, retry or
-            # open, so the reader gets no notice. Skipped after the dedup above
-            # so the matching outbox row cannot surface in its place.
-            continue
         elif reason:
             stage = 'check_failed'
+        elif in_inbox and state in ('blocked', 'recovery_required'):
+            stage = 'check_failed'
+            reason = 'receipt is unconfirmed'
         elif not in_inbox and state in ('blocked', 'uncertain', 'recovery_required'):
             stage, reason = 'check_failed', 'delivery transport could not complete'
-        action = (('check' if boundary else '') if stage == 'review'
-                  else 'check' if stage == 'check_failed' and in_inbox else 'retry')
+        action = ('check' if (stage == 'review' and boundary
+                             or stage == 'check_failed' and in_inbox) else 'retry')
         out.setdefault(row['parent_session_id'], []).append({
             'event_id': event_id,
             'table': 'inbox' if in_inbox else 'outbox',
@@ -176,7 +177,8 @@ def waiting_by_parent(project_id: str = '') -> dict[str, list[dict[str, Any]]]:
             'detail': detail or ('Retry continues delivery of this queued report.'
                                  if stage == 'check_failed' and not in_inbox else _DETAIL[stage]),
             'retry_action': action,
-            'retry_version': retry_version(dict(row)) if action == 'retry' and stage in ('failed', 'check_failed') else '',
+            'retry_version': retry_version(dict(row)) if action == 'retry' and
+            stage in ('failed', 'check_failed', 'review') else '',
             'since': row['created_at'],
         })
     return out

@@ -114,7 +114,7 @@ def test_saved_chat_gets_review_and_delivery_failure_without_a_live_parent(setup
     assert result['sessions'] == []
     reports = result['reports_waiting_by_parent'][PARENT]
     assert [r['event_id'] for r in reports] == [FIRST, LATER]
-    assert [(r['stage'], r['retry_action']) for r in reports] == [('review', ''), ('failed', 'retry')]
+    assert [(r['stage'], r['retry_action']) for r in reports] == [('review', 'retry'), ('failed', 'retry')]
     assert 'RESULT BODY' not in json.dumps(result)
     assert store.mark_handled(FIRST, PROJECT)
     result = client.get('/api/project/p/agent/status').get_json()

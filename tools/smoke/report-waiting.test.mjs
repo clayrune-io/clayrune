@@ -58,3 +58,9 @@ test('changed details and action table invalidate the rendered key', () => {
     run(`_reportWaitingKey([{event_id:'e',stage:'review',table:'outbox'}])`));
 });
 
+test('review distinguishes a receipt check from a reviewed resend', () => {
+  const run = fixture();
+  assert.match(run(`_reportWaitingHTML('parent', [{stage:'review',retry_action:'check'}])`), /Check receipt<\/button>/);
+  assert.match(run(`_reportWaitingHTML('parent', [{stage:'review',retry_action:'retry'}])`), />Retry<\/button>/);
+});
+

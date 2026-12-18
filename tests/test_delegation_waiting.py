@@ -74,7 +74,7 @@ def test_report_leaves_the_list_once_handed_to_the_parent(store):
 
 @pytest.mark.parametrize('exc,stage,wording,detail', [
     (DeliveryBlocked('parent status error cannot accept'), 'failed', 'was not delivered', 'Nothing was handed'),
-    (DeliveryUncertain('outcome unknown'), 'delivering', 'confirming receipt', 'Checking the chat log'),
+    (DeliveryUncertain('outcome unknown'), 'review', 'Review report', 'Resending may deliver'),
 ])
 def test_parked_reports_stay_listed_with_their_own_wording(store, exc, stage, wording, detail):
     _queue(store)
@@ -86,11 +86,12 @@ def test_parked_reports_stay_listed_with_their_own_wording(store, exc, stage, wo
     assert 'may not have arrived' not in r['label']
 
 
-def test_recovery_required_is_confirming_until_checked(store):
+def test_recovery_required_without_a_boundary_offers_reviewed_retry(store):
     _queue(store)
     with sqlite3.connect(store.path) as db:
         db.execute("UPDATE inbox SET state='recovery_required'")
-    assert dw.waiting_by_parent('p')['parentA'][0]['stage'] == 'delivering'
+    report = dw.waiting_by_parent('p')['parentA'][0]
+    assert (report['stage'], report['retry_action']) == ('review', 'retry')
 
 
 def test_child_finished_but_not_yet_accepted_is_already_waiting(store):
@@ -204,9 +205,7 @@ def test_agent_status_carries_the_queue_for_each_session(tmp_path, monkeypatch):
         dw.configure(None)
 
 
-# --- no_boundary: parked before any handoff was recorded (pre-MC-1106 rows) ---
-# 2026-11-10: such rows can never be checked (evaluate() returns 'no_boundary'
-# every time) and offer no action, so Ron ruled they get no notice at all.
+# Older rows without receipt evidence still need an explicit operator action.
 
 def _park_unchecked(store, state, last_error, event='child1:turn:1'):
     _queue(store, event)
@@ -220,9 +219,11 @@ def _park_unchecked(store, state, last_error, event='child1:turn:1'):
     ('uncertain', 'parent stdin write acknowledgment is unknown'),
     ('uncertain', ''),
 ])
-def test_no_boundary_row_is_hidden_and_left_untouched(store, state, last_error):
+def test_no_boundary_row_exposes_versioned_retry_without_mutation(store, state, last_error):
     _park_unchecked(store, state, last_error)
-    assert dw.waiting_by_parent('p').get('parentA', []) == []
+    report = dw.waiting_by_parent('p')['parentA'][0]
+    assert (report['stage'], report['retry_action']) == ('review', 'retry')
+    assert report['retry_version']
     with sqlite3.connect(store.path) as db:
         assert db.execute('SELECT state,check_status FROM inbox').fetchall() == [(state, 'no_boundary')]
 
@@ -231,12 +232,12 @@ def test_no_boundary_row_does_not_hide_other_reports(store):
     _park_unchecked(store, 'blocked', 'x', event='child1:turn:1')
     _queue(store, 'child2:turn:1')
     got = dw.waiting_by_parent('p').get('parentA', [])
-    assert [r['child_session_id'] for r in got] == ['child2']
+    assert [r['child_session_id'] for r in got] == ['child1', 'child2']
 
 
 def test_other_check_failures_keep_their_retry(store):
     _queue(store)
     with sqlite3.connect(store.path) as db:
-        db.execute("UPDATE inbox SET state='uncertain',check_status='unreadable'")
+        db.execute("UPDATE inbox SET state='uncertain',check_status='unreadable',handoff_boundary='{}'")
     r = dw.waiting_by_parent('p')['parentA'][0]
     assert r['stage'] == 'check_failed' and r['retry_action'] == 'check'

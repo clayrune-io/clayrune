@@ -22,7 +22,7 @@ function _reportWaitingHTML(sessionId, reports) {
     `<strong>${esc(r.label)}</strong> <span class="report-waiting-detail">${esc(r.detail)}</span>` +
     (['failed', 'check_failed', 'review'].includes(r.stage) ?
       `<div class="report-waiting-actions">` +
-      (r.retry_action !== '' ? `<button type="button" data-action="retry" data-event="${esc(r.event_id)}">${r.stage === 'review' ? 'Check receipt' : 'Retry'}</button>` : '') +
+      `<button type="button" data-action="retry" data-event="${esc(r.event_id)}">${r.stage === 'review' && r.retry_action === 'check' ? 'Check receipt' : 'Retry'}</button>` +
       `<button type="button" data-action="mark-handled" data-event="${esc(r.event_id)}">Mark handled</button></div>` : '') +
     `</div>`).join('');
   const multiple = reports.length > 1;
@@ -72,7 +72,9 @@ function paintReportsWaiting(sessionId, reports) {
     if (!report || !projectId) return;
     const retry = button.dataset.action === 'retry';
     const action = retry ? (report.retry_action || 'retry') : 'mark-handled';
-    if (action === 'retry' && !window.confirm('Send this report again?')) return;
+    const resendConfirm = report.stage === 'review'
+      ? 'Receipt could not be verified. Send this report again?' : 'Send this report again?';
+    if (action === 'retry' && !window.confirm(resendConfirm)) return;
     const buttons = fresh.querySelectorAll('.report-waiting-actions button');
     buttons.forEach(b => { b.disabled = true; });
     const error = fresh.querySelector('.report-waiting-error');
