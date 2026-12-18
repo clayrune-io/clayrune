@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - "Fill in" opens the browser pane itself (MC-1279)
+
+- "Fill in on Instagram" (and YouTube) now opens the account's own browser profile when no pane is open, shows it while the post is filled in, and stops before Share or Publish. It is still one passcode-gated click by a person.
+- Signed out, a code or CAPTCHA screen, or (Instagram) a different account signed in: it stops before touching anything, leaves the pane open and offers **Open browser pane**. Sign in there and press Fill in again.
+- While a post is filled in, and for up to 30 minutes after, that pane stays at desktop size, on a phone too.
+- When Clayrune cannot read which account is signed in (always on YouTube), the result tells you to check it before you post.
+
 ## [2026-12-18] - "Fill in on Instagram" works when Instagram is already open
 
 - With Instagram already open in the browser pane, the run clicked Create before its own page reload had finished, so the menu disappeared and it stopped at "no visible 'Post' control". It now waits for the new page.

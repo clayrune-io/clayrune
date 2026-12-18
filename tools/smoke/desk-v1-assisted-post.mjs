@@ -15,6 +15,10 @@
  *                     server's own message; a double click makes one request.
  *   3. Stopped     -> a step_failed answer shows the server's message, and the button
  *                     comes back.
+ *   3b. Pane       -> the pane the server announces is shown while it runs; a signed-out,
+ *                     wrong-account or closed-pane stop offers "Open browser pane" (the run's
+ *                     own pane, or the account's profile when there is none), at 1440 and 390;
+ *                     a gate refusal does not.
  *   4. Review      -> approving an assisted version says nothing publishes, creates the
  *                     task, and offers the same button on the result screen; "Publish
  *                     now" is not offered.
@@ -107,7 +111,10 @@ async function newPage(browser, srv, width = 1440) {
     let m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/assisted-post$/);
     if (m && method === 'POST') {
       if (srv.fill.delayMs) await new Promise((r) => setTimeout(r, srv.fill.delayMs));
-      return J(srv.fill.body, srv.fill.status);
+      if (!srv.fill.pane) return J(srv.fill.body, srv.fill.status);    // refused before any pane
+      const events = [{ type: 'pane', session_id: 's-ig', project_id: 'proj-pane', profile: 'main' },
+        { type: 'result', status: srv.fill.status, body: srv.fill.body }];
+      return route.fulfill({ status: 200, contentType: 'text/event-stream', body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join('') });
     }
     m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/approve$/);
     if (m && method === 'POST') {
@@ -139,6 +146,7 @@ async function newPage(browser, srv, width = 1440) {
     window.humanProofFetch = async (url, init, proof) => {
       window.__proofs.push({ url, title: proof && proof.title });
       const r = await fetch(url, init);
+      if (proof && proof.stream && r.ok && /event-stream/.test(r.headers.get('content-type') || '')) return { ok: true, status: r.status, body: {}, response: r };
       let b = null; try { b = await r.json(); } catch (_) { /* none */ }
       return { ok: r.ok, status: r.status, body: b };
     };
@@ -193,6 +201,71 @@ async function piecePage(browser) {
   check(failed.includes('stopped at step 3') && failed.includes('finish this post by hand'), `a stopped step shows the server's message (${failed.trim()})`, 'failed text: ' + failed);
   check(await page.locator('[data-assisted-post="v-ig"] [data-assisted-fill]').isEnabled(), 'and the button comes back to try again', 'button disabled after failure');
 
+  const errs = realErrors(pageErrors);
+  check(errs.length === 0, 'no uncaught page errors', 'page errors: ' + errs.join(' | '));
+  await ctx.close();
+}
+
+// ── 3b: the pane ────────────────────────────────────────────────────────────
+async function paneFlow(browser, width) {
+  const srv = makeServer();
+  const { ctx, page, pageErrors } = await newPage(browser, srv, width);
+  await openPiece(page);
+  await page.evaluate(() => { window.__panes = []; window.openBrowserPane = async (...a) => { window.__panes.push(a); }; });
+  const box = '[data-assisted-post="v-ig"]';
+  const panes = () => page.evaluate(() => window.__panes);
+  const run = async (fill, state) => {
+    Object.assign(srv.fill, { delayMs: 0, pane: true, status: 200 }, fill);
+    await page.evaluate(() => { window.__panes = []; });
+    await page.click(`${box} [data-assisted-fill]`);
+    await settle(page, ([b, s]) => { const el = document.querySelector(`${b} [data-assisted-status]`); return el && el.dataset.state === s && !document.querySelector(`${b} [data-assisted-fill]`).disabled; }, [box, state]);
+    return (await page.locator(`${box} [data-assisted-status]`).innerText()).trim();
+  };
+  const offer = page.locator(`${box} [data-assisted-open-pane]`);
+  const paneRef = { profile: 'main', url: 'https://www.instagram.com/' };
+
+  await run({}, 'ready');
+  check(JSON.stringify(await panes()) === JSON.stringify([[null, 'proj-pane', 's-ig']]), 'the announced pane is shown once, attached to the running session', 'panes: ' + JSON.stringify(await panes()));
+  check(await offer.count() === 0, 'a filled-in post offers no extra button', 'button after success');
+
+  for (const [code, text] of [['sign_in_needed', 'Sign in here, then press Fill in again.'], ['wrong_account', 'The pane is signed in as @other, but this post is for @mybrand.']]) {
+    const shown = await run({ status: 409, body: { error: text, code, pane: paneRef } }, 'failed');
+    check(shown.includes(text), `${code}: the message is on the card`, 'text: ' + shown);
+    check(await offer.isVisible() && (await offer.innerText()).trim() === 'Open browser pane', `${code}: "Open browser pane" is offered`, 'no button for ' + code);
+    await page.evaluate(() => { window.__panes = []; });
+    await offer.click();
+    check(JSON.stringify(await panes()) === JSON.stringify([[null, 'proj-pane', 's-ig']]), `${code}: it re-shows the pane the run used`, 'panes: ' + JSON.stringify(await panes()));
+  }
+  check(fills(srv).length === 3, 'opening the pane never runs the fill-in', 'fill requests: ' + fills(srv).length);
+  if (process.env.SHOTS) { await offer.scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.SHOTS}/assisted-pane-button-${width}.png` }); }
+
+  await run({ status: 409, body: { error: 'The browser pane is not open.', code: 'pane_not_open', pane: paneRef } }, 'failed');
+  await page.evaluate(() => { window.__panes = []; });
+  await offer.click();
+  const fresh = await panes();
+  check(fresh.length === 1 && fresh[0][0] === paneRef.url && fresh[0][2] === null && fresh[0][3] === 'main', 'a closed pane is opened again on the profile and address the server sent', 'panes: ' + JSON.stringify(fresh));
+
+  await run({ pane: false, status: 409, body: { error: 'this version is draft', code: 'not_approved' } }, 'failed');
+  check(await offer.count() === 0 && (await panes()).length === 0, 'a gate refusal opens nothing and offers no button', 'button or pane after a gate refusal');
+  const errs = realErrors(pageErrors);
+  check(errs.length === 0, 'no uncaught page errors', 'page errors: ' + errs.join(' | '));
+  await ctx.close();
+}
+
+// The real pane module on a phone and a desktop: it covers the card, so the outcome is a toast on top.
+async function realPane(browser, width) {
+  const srv = makeServer();
+  const { ctx, page, pageErrors } = await newPage(browser, srv, width);
+  await openPiece(page);
+  Object.assign(srv.fill, { pane: true, status: 409, body: { error: 'Sign in here, then press Fill in again.', code: 'sign_in_needed', pane: { profile: 'main', url: 'https://www.instagram.com/' } } });
+  await page.click('[data-assisted-post="v-ig"] [data-assisted-fill]');
+  await page.waitForSelector('#mc-browser-pane', { timeout: 8000 });
+  await settle(page, () => (document.querySelector('[data-assisted-post="v-ig"] [data-assisted-status]') || {}).dataset.state === 'failed');
+  const toast = page.getByText('Sign in here, then press Fill in again.').last();
+  await toast.waitFor({ state: 'visible', timeout: 4000 });
+  const onTop = await toast.evaluate((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (el === at || el.contains(at) || at.contains(el)) && !el.closest('#mc-browser-pane') && !el.closest('[data-assisted-post]'); });
+  check(onTop, `at ${width} the pane is shown and the message is readable over it`, 'the message is hidden behind the pane');
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/assisted-real-pane-${width}.png` });
   const errs = realErrors(pageErrors);
   check(errs.length === 0, 'no uncaught page errors', 'page errors: ' + errs.join(' | '));
   await ctx.close();
@@ -260,6 +333,7 @@ const browser = await chromium.launch();
 try {
   console.log('piece page'); await piecePage(browser);
   for (const width of [1440, 390]) { console.log('review at ' + width); await review(browser, width); }
+  for (const width of [1440, 390]) { console.log('pane at ' + width); await paneFlow(browser, width); await realPane(browser, width); }
   console.log('connections'); await connections(browser);
 } catch (e) {
   fail('threw: ' + (e && e.stack || e));

@@ -46,6 +46,10 @@ def validation_errors(body: str, assets: list[dict]) -> list[str]:
 
 FINAL_SUBMIT = {'css': 'ytcp-button#done-button, button#done-button',
                 'label': 'Publish', 'aliases': ('Save',)}
+# Studio's Create button is there only for a signed-in channel. Studio is not read for which
+# channel that is, so the engine tells the person to check it.
+SIGNED_IN = {'css': 'ytcp-button#create-icon, button[aria-label="Create"]', 'timeout_s': 20}
+
 STEPS: tuple[dict, ...] = (
     {'op': 'navigate', 'url': HOME},
     {'op': 'wait', 'css': 'ytcp-button#create-icon, button[aria-label="Create"]', 'timeout_s': 20},

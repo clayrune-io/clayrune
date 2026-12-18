@@ -17,6 +17,7 @@ pending a signed-in profile.
 from __future__ import annotations
 
 import http.server
+import json
 import threading
 import time
 import types
@@ -47,13 +48,16 @@ def _fast_polls(request, monkeypatch):
 class FakeDriver:
     """Records every call; `labels` maps the label asked for to the label the page offers."""
 
-    def __init__(self, offer=None, attach_ok=True, caption_ok=True):
+    def __init__(self, offer=None, attach_ok=True, caption_ok=True, signed_in=True, who=None):
         self.calls = []
+        self.signed_in, self.who = signed_in, who
         self.offer = offer or {}
         self.attach_ok, self.caption_ok = attach_ok, caption_ok
 
     def navigate(self, url): self.calls.append(('navigate', url))
-    def wait(self, css, timeout_s): self.calls.append(('wait', css)); return True
+    def wait(self, css, timeout_s):
+        self.calls.append(('wait', css))
+        return self.signed_in or css != ig.SIGNED_IN['css']
 
     def locate(self, css, labels):
         self.calls.append(('locate', labels[0]))
@@ -65,11 +69,13 @@ class FakeDriver:
     def attach(self, css, paths): self.calls.append(('attach', list(paths))); return self.attach_ok
     def insert_text(self, css, text): self.calls.append(('text', text)); return self.caption_ok
     def present(self, css, label): self.calls.append(('present', label)); return True
+    def signed_in_as(self, css, label): return self.who
     def close(self): self.calls.append(('close',))
 
 
 def _post(media=('a.png',)):
-    return {'route': ig, 'profile': 'main', 'body': BODY, 'media': list(media), 'account_id': 'acc-ig'}
+    return {'route': ig, 'profile': 'main', 'body': BODY, 'media': list(media), 'account_id': 'acc-ig',
+            'handle': 'mybrand'}
 
 
 # ── the final button is never pressed ────────────────────────────────────────
@@ -252,16 +258,89 @@ def test_no_open_pane_on_the_profile_is_a_clear_refusal(monkeypatch):
     monkeypatch.setattr(pane.br, '_session_using_profile', lambda name: None)
     with pytest.raises(ap.AssistedError) as e:
         pane.pane_driver_for('main')
-    assert e.value.code == 'pane_not_open' and 'sign in first' in str(e.value)
+    assert e.value.code == 'pane_not_open' and 'Open it, sign in if asked' in str(e.value)
+    assert 'profile' not in str(e.value)
+    with pytest.raises(ap.AssistedError) as e:
+        pane.pane_driver_for('brand-ig')
+    assert "'brand-ig' profile" in str(e.value)
+
+
+# ── signed in, and as the right account ──────────────────────────────────────
+
+def test_a_signed_out_page_stops_before_any_click():
+    d = FakeDriver(signed_in=False)
+    with pytest.raises(ap.AssistedError) as e:
+        ap.run(_post(), d)
+    assert e.value.code == 'sign_in_needed' and str(e.value) == 'Sign in here, then press Fill in again.'
+    assert not any(c[0] in ('click', 'attach', 'text') for c in d.calls)
+
+
+def test_another_accounts_pane_stops_before_any_click():
+    d = FakeDriver(who='someone.else')
+    with pytest.raises(ap.AssistedError) as e:
+        ap.run(_post(), d)
+    assert e.value.code == 'wrong_account' and '@someone.else' in str(e.value) and '@mybrand' in str(e.value)
+    assert not any(c[0] in ('click', 'attach', 'text') for c in d.calls)
+
+
+def test_the_right_account_is_confirmed_and_an_unreadable_one_is_said_so():
+    out = ap.run(_post(), FakeDriver(who='MyBrand'))
+    assert out['account_confirmed'] is True and 'could not read' not in out['message']
+    out = ap.run(_post(), FakeDriver(who=None))
+    assert out['account_confirmed'] is False and 'could not read which account' in out['message']
+
+
+# ── opening the pane ─────────────────────────────────────────────────────────
+
+def test_the_pane_is_adopted_when_open_and_launched_on_the_named_profile_when_not(monkeypatch):
+    from mc import desk_assisted_launch as launch
+    launched, held = [], []
+    live = {'session_id': 's1', 'status': 'running'}
+    monkeypatch.setattr(launch.viewer, 'hold_desktop', lambda s: held.append(s))
+    monkeypatch.setattr(launch, '_wait_first_load', lambda s: None)
+    monkeypatch.setattr(launch.br, '_launch_browser',
+                        lambda pid, url, **kw: (launched.append((pid, url, kw)) or (live, None)))
+    monkeypatch.setattr(launch.br, '_session_using_profile', lambda name: live)
+    assert launch.open_pane(_post(), 'proj') is live and launched == []
+    monkeypatch.setattr(launch.br, '_session_using_profile', lambda name: None)
+    assert launch.open_pane({**_post(), 'profile': 'brand-ig'}, 'proj') is live
+    (pid, url, kw), = launched
+    assert (pid, url, kw['profile']) == ('proj', ig.HOME, 'brand-ig') and not kw.get('ephemeral')
+    assert len(held) == 2
+    monkeypatch.setattr(launch.br, '_launch_browser', lambda *a, **kw: (None, 'Chromium not found'))
+    with pytest.raises(ap.AssistedError) as e:
+        launch.open_pane(_post(), 'proj')
+    assert e.value.code == 'pane_unavailable' and 'Chromium not found' in str(e.value)
+
+
+def test_a_held_pane_stays_desktop_until_released(monkeypatch):
+    from mc import browser_viewer_mode as viewer
+    from mc.blueprints import browser_routes as br
+    monkeypatch.setattr(br, '_fit_and_rearm', lambda *a, **kw: None)
+    sent = []
+    session = {'cmd_queue': types.SimpleNamespace(put=sent.append), 'session_id': 's1', 'status': 'running'}
+    viewer.hold_desktop(session)
+    viewer.apply_view(session, (390, 700), True)          # a phone opens the pane mid-run
+    assert session['view'] == viewer.DESKTOP_VIEW and session['mobile'] is False
+    assert not any(c[0] == 'Page.reload' for c in sent)
+    viewer.release_desktop(session)
+    assert session['view'] == (390, 700) and session['mobile'] is True
 
 
 # ── the route ────────────────────────────────────────────────────────────────
 
 @pytest.fixture
 def client(env, monkeypatch):
+    from mc import desk_assisted_launch as launch
     from mc import desk_assisted_pane as pane
     d = FakeDriver()
     monkeypatch.setattr(pane, 'pane_driver_for', lambda profile: d)
+
+    def open_pane(post, project_id):
+        d.calls.append(('open', post['profile'], project_id))
+        return {'session_id': 's1', 'project_id': project_id, 'profile': post['profile']}
+    monkeypatch.setattr(launch, 'open_pane', open_pane)
+    monkeypatch.setattr(launch, 'release', lambda session: d.calls.append(('release',)))
     app = Flask(__name__)
     app.register_blueprint(routes.bp)
     return app.test_client(), d
@@ -270,12 +349,29 @@ def client(env, monkeypatch):
 URL = '/api/desk/pieces/p1/versions/v1/assisted-post'
 
 
-def test_the_route_fills_in_an_approved_post(client):
+def _events(response):
+    return [json.loads(line[6:]) for line in response.get_data(as_text=True).splitlines() if line.startswith('data: ')]
+
+
+def test_the_route_opens_the_pane_announces_it_and_fills_in(client):
     c, d = client
     _store([_asset('a.png')])
-    r = c.post(URL, json={})
-    assert r.status_code == 200, r.get_json()
-    assert r.get_json()['state'] == 'ready_for_human' and r.get_json()['final_button_present'] is True
+    r = c.post(URL, json={'project_id': 'proj'})
+    assert r.status_code == 200 and r.mimetype == 'text/event-stream'
+    pane, result = _events(r)
+    assert pane == {'type': 'pane', 'session_id': 's1', 'project_id': 'proj', 'profile': 'main'}
+    assert result['status'] == 200 and result['body']['state'] == 'ready_for_human'
+    assert d.calls[0] == ('open', 'main', 'proj') and ('release',) not in d.calls   # a filled page is not reloaded
+
+
+def test_a_signed_out_stop_offers_the_pane_and_releases_it(client):
+    c, d = client
+    d.signed_in = False
+    _store([_asset('a.png')])
+    result = _events(c.post(URL, json={}))[-1]
+    assert result['status'] == 409 and result['body']['code'] == 'sign_in_needed'
+    assert result['body']['pane'] == {'profile': 'main', 'url': ig.HOME}
+    assert ('release',) in d.calls
 
 
 def test_the_route_maps_a_refusal_to_its_status_and_code(client):
@@ -283,6 +379,7 @@ def test_the_route_maps_a_refusal_to_its_status_and_code(client):
     _store([_asset('a.png')], state='needs_review')
     r = c.post(URL, json={})
     assert r.status_code == 409 and r.get_json()['code'] == 'not_approved'
+    assert c.post(URL, json={}).is_json          # refused before any pane: no stream
 
 
 def test_the_route_is_human_only(client, monkeypatch):
@@ -352,6 +449,38 @@ def mock_pane(request, monkeypatch, tmp_path):
         pass
     browser_sessions.clear()
     site.srv.shutdown()
+
+
+def test_MOCK_live_a_signed_out_page_and_another_account_are_left_alone(mock_pane):
+    from mc.desk_assisted_pane import PaneDriver
+    br, session, site = mock_pane
+    ev = lambda js: br._cdp_evaluate(session, js, timeout=8)[1]   # noqa: E731
+    driver = PaneDriver(session)
+    try:
+        for query, code in (('?signedout=1', 'sign_in_needed'), ('?who=other', 'wrong_account')):
+            route = _mock_route(site, query)
+            route.SIGNED_IN = {**ig.SIGNED_IN, 'timeout_s': 3}
+            with pytest.raises(ap.AssistedError) as e:
+                ap.run({**_post(), 'route': route}, driver)
+            assert e.value.code == code, e.value
+            assert _wait(lambda: ev('window.__stage') == 'home') and ev('window.__files.length') == 0
+        out = ap.run({**_post([str(MOCK_PAGE)]), 'route': _mock_route(site)}, driver)
+        assert out['account_confirmed'] is True, out
+    finally:
+        driver.close()
+
+
+def test_MOCK_live_the_launch_opens_the_named_profile_and_adopts_it_the_second_time(mock_pane):
+    from mc import desk_assisted_launch as launch
+    br, session, site = mock_pane
+    post = {**_post(), 'profile': 'second', 'route': types.SimpleNamespace(**{**vars(ig), 'HOME': site.base + '/'})}
+    opened = launch.open_pane(post, 'live-assisted-MOCK')
+    try:
+        assert opened['profile'] == 'second' and opened['session_id'] != session['session_id']
+        assert _wait(lambda: br._cdp_evaluate(opened, 'window.__stage', timeout=8)[1] == 'home')
+        assert launch.open_pane(post, 'live-assisted-MOCK') is opened
+    finally:
+        br._kill_browser_session(opened)
 
 
 def _mock_route(site, query=''):

@@ -1,8 +1,8 @@
 """The live browser pane as an assisted-post `Driver` (mc/desk_assisted_post.py).
 
-Drives the tab the person is looking at in a pane that is ALREADY OPEN on the account's
-profile: it never launches a browser and never touches a profile that is not open, so the
-signed-in session is the person's own. One extra CDP connection to that tab, off the pane's
+Drives the tab the person is looking at in a pane that is OPEN on the account's profile, so the
+signed-in session is the person's own. This driver never launches a browser itself; the launch,
+on a person's click only, is `mc/desk_assisted_launch.py`. One extra CDP connection to that tab, off the pane's
 reader thread (same shape as `browser_routes._cdp_evaluate`).
 
 Every selector and label arrives from route data in code (`mc/desk_assisted_<network>.py`).
@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import time
+from urllib.parse import urlparse
 
 from mc.blueprints import browser_routes as br
 from mc.browser_hidden_read import _Conn
@@ -39,6 +40,20 @@ _FIND_JS = r"""(function(css, want){
     if (want === null) return {x: 0, y: 0, label: l};
     if (want.indexOf(l.toLowerCase()) >= 0) { var r = el.getBoundingClientRect();
       return {x: r.left + r.width / 2, y: r.top + r.height / 2, label: l}; }
+  }
+  return null;
+})"""
+
+
+# The handle a signed-in page names: the profile link whose own words are `label`.
+_WHO_JS = r"""(function(css, label){
+  var nodes = document.querySelectorAll(css);
+  for (var n = 0; n < nodes.length; n++) {
+    var el = nodes[n];
+    var parts = [el].concat(Array.prototype.slice.call(el.querySelectorAll('span, div')));
+    if (!parts.some(function(p){ return (p.textContent || '').replace(/\s+/g, ' ').trim() === label; })) continue;
+    var m = /^\/([A-Za-z0-9._]+)\/?$/.exec(el.getAttribute('href') || '');
+    if (m) return m[1];
   }
   return null;
 })"""
@@ -81,9 +96,12 @@ class PaneDriver:
         while time.time() < end:
             origin = self._eval('performance.timeOrigin')
             if origin is not None and origin != before and \
-                    self._eval('document.readyState') == 'complete' and \
-                    (self._eval('location.href') or '').startswith(url.rstrip('/')):
-                return
+                    self._eval('document.readyState') == 'complete':
+                href = self._eval('location.href') or ''
+                # Another host is a redirect to a sign-in page: arrived, the engine judges it.
+                if href.startswith(url.rstrip('/')) or \
+                        (urlparse(href).hostname or urlparse(url).hostname) != urlparse(url).hostname:
+                    return
             time.sleep(_SETTLE_POLL_S)
         if before is not None and self._eval('performance.timeOrigin') == before:
             raise AssistedError('the pane did not load the page. Reload it and try again.',
@@ -96,6 +114,9 @@ class PaneDriver:
                 return True
             time.sleep(_SETTLE_POLL_S)
         return False
+
+    def signed_in_as(self, css: str, label: str) -> str | None:
+        return self._eval(f'{_WHO_JS}({json.dumps(css)}, {json.dumps(label)})')
 
     def locate(self, css: str, labels: list[str]) -> dict | None:
         wanted = [w.lower() for w in labels]
@@ -152,6 +173,7 @@ class PaneDriver:
 def pane_driver_for(profile: str) -> PaneDriver:
     session = br._session_using_profile(profile)
     if not session:
-        raise AssistedError(f"open the browser pane on profile '{profile}' and sign in first: the "
-                            'post is filled in inside your own signed-in pane', 'pane_not_open')
+        named = '' if profile == 'main' else f" on the '{profile}' profile"
+        raise AssistedError(f'The browser pane{named} is not open. Open it, sign in if asked, then press '
+                            'Fill in again.', 'pane_not_open')
     return PaneDriver(session)

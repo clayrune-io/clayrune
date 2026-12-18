@@ -40,6 +40,11 @@ _MENU = 'a[role="link"], div[role="button"], span'
 # confirming it is present, so the person knows the screen is where it should be.
 FINAL_SUBMIT = {'css': _DIALOG_BUTTON, 'label': 'Share'}
 
+# Present only for a signed-in person (the same links as profiles/instagram.json signin_check).
+SIGNED_IN = {'css': "a[href='/direct/inbox/'], a[href='/explore/']"}
+# The navigation's own "Profile" link carries the signed-in handle. NOT yet checked live.
+ACCOUNT = {'css': 'a[href]', 'label': 'Profile'}
+
 STEPS: tuple[dict, ...] = (
     {'op': 'navigate', 'url': HOME},
     {'op': 'wait', 'css': 'a[role="link"], div[role="button"]', 'timeout_s': 15},

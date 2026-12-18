@@ -20,6 +20,7 @@ selector, label, URL or text here is derived from anything the page says.
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Callable, Protocol
@@ -71,6 +72,7 @@ class Driver(Protocol):
     def insert_text(self, css: str, text: str) -> bool: ...
     def replace_text(self, css: str, text: str) -> bool: ...
     def present(self, css: str, label: str) -> bool: ...
+    def signed_in_as(self, css: str, label: str) -> str | None: ...    # the handle, or None if unreadable
     def close(self) -> None: ...
 
 
@@ -162,7 +164,7 @@ def approved_post(piece_id: str, version_id: str) -> dict:
         raise AssistedError(f'{route.LABEL} takes at most {route.MAX_MEDIA} files; this post has {len(media)}',
                             'bad_media')
     return {'route': route, 'profile': acc.get('browser_profile') or 'main', 'body': body,
-            'media': media, 'account_id': acc['id']}
+            'media': media, 'account_id': acc['id'], 'handle': str(acc.get('identity') or '').lstrip('@')}
 
 
 # -- the run ------------------------------------------------------------------------------
@@ -240,16 +242,42 @@ def _click(driver: Driver, step: dict, route=None) -> None:
         raise _StepFailed(f'the page did not move on after {label!r}')
 
 
+_HANDLE = re.compile(r'[A-Za-z0-9._]+')
+
+
+def _check_signed_in(post: dict, driver: Driver) -> bool:
+    """Run on the freshly loaded page, before anything is clicked. Stops if nobody is signed in
+    (a sign-in, code, CAPTCHA or account-chooser screen lacks the signed-in evidence) or if the
+    page names a different account. True when the page confirmed the post's own account."""
+    route = post['route']
+    evidence = getattr(route, 'SIGNED_IN', None)
+    if evidence and not driver.wait(evidence['css'], evidence.get('timeout_s', 15)):
+        raise AssistedError('Sign in here, then press Fill in again.', 'sign_in_needed')
+    who = getattr(route, 'ACCOUNT', None)
+    expected = post.get('handle') or ''
+    if not who or not _HANDLE.fullmatch(expected):
+        return False
+    found = driver.signed_in_as(who['css'], who['label'])
+    if not found:
+        return False
+    if found.casefold() != expected.casefold():
+        raise AssistedError(f'The pane is signed in as @{found}, but this post is for @{expected}. Nothing was '
+                            f'filled in. Sign in here as @{expected}, then press Fill in again.', 'wrong_account')
+    return True
+
+
 def run(post: dict, driver: Driver) -> dict:
     """Walk the route. Returns the ready-for-a-person result, or raises AssistedError('step_failed')
     carrying how far it got. Never clicks the final-submit button."""
     route = post['route']
     done = 0
+    confirmed = False
     for i, step in enumerate(route.STEPS):
         op = step['op']
         try:
             if op == 'navigate':
                 driver.navigate(step['url'])
+                confirmed = _check_signed_in(post, driver)
             elif op == 'wait':
                 if not driver.wait(step['css'], step.get('timeout_s', 8)):
                     raise _StepFailed('the page did not show what was expected')
@@ -269,17 +297,28 @@ def run(post: dict, driver: Driver) -> dict:
                                 step=i + 1, op=op, steps_done=done, steps_total=len(route.STEPS))
         done += 1
     final = route.FINAL_SUBMIT
-    return {'ok': True, 'state': 'ready_for_human', 'network': route.NETWORK,
+    button = '/'.join((final['label'], *final.get('aliases', ())))
+    unconfirmed = '' if confirmed else (f' Clayrune could not read which account is signed in: check it '
+                                        f'before you press {button}.')
+    return {'ok': True, 'state': 'ready_for_human', 'network': route.NETWORK, 'account_confirmed': confirmed,
             'steps_done': done, 'media': len(post['media']),
             'final_button_present': any(driver.present(final['css'], label)
                                         for label in (final['label'], *final.get('aliases', ()))),
             'message': (f"The post is filled in. Check it in the pane and finish the remaining settings. "
-                        f"Press {'/'.join((final['label'], *final.get('aliases', ())))} yourself.")}
+                        f"Press {button} yourself.{unconfirmed}")}
 
 
-def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], Driver] | None = None) -> dict:
+# Stops after which the person's next move is in the pane, and after which they have to sign in.
+_PANE_CODES = frozenset({'pane_not_open', 'pane_unavailable', 'sign_in_needed', 'wrong_account', 'step_failed'})
+_SIGN_IN_CODES = frozenset({'sign_in_needed', 'wrong_account'})
+
+
+def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], Driver] | None = None,
+            open_pane: Callable[[dict], Callable[[], None]] | None = None) -> dict:
     """Entry point for the route: gate on the approved post, then drive the pane for its
-    profile. `driver_factory(profile)` returns a Driver (default: the live pane's)."""
+    profile. `open_pane(post)` makes sure that profile's pane is open (mc/desk_assisted_launch.py)
+    and returns a function that gives the page back to the viewer's size.
+    `driver_factory(profile)` returns a Driver (default: the live pane's)."""
     post = approved_post(piece_id, version_id)
     factory = driver_factory
     if factory is None:
@@ -290,8 +329,10 @@ def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], D
         lock = _run_locks.setdefault(profile, threading.Lock())
     if not lock.acquire(blocking=False):
         raise AssistedError('a post is already being filled in on this browser profile', 'busy')
-    driver = None
+    driver, release = None, None
     try:
+        if open_pane is not None:
+            release = open_pane(post)
         driver = factory(profile)
         _log(f"[desk_assisted_post] start piece={piece_id} version={version_id} "
              f"network={post['route'].NETWORK} media={len(post['media'])}", flush=True)
@@ -302,6 +343,10 @@ def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], D
         return out
     except AssistedError as e:
         _log(f"[desk_assisted_post] stopped piece={piece_id} version={version_id}: {e.code}", flush=True)
+        if e.code in _PANE_CODES:
+            e.extra['pane'] = {'profile': profile, 'url': post['route'].HOME}
+        if e.code in _SIGN_IN_CODES and release is not None:
+            release()                 # nothing is filled in: a phone may sign in at its own size
         raise
     finally:
         if driver is not None:
