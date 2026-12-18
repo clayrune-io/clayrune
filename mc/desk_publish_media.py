@@ -46,6 +46,7 @@ class MediaUploadError(Exception):
     is a plain sentence for the person who approved it."""
 
     code = 'media'
+    refused_file = False    # the platform would not take the file itself (MC-1254: re-encode once)
 
 
 @dataclass(frozen=True)
@@ -170,12 +171,15 @@ def http_failure(platform: str, step: str, e: Exception) -> MediaUploadError:
             reason, code = describe(e.code, detail, step=step)
             error = MediaUploadError(reason)
             error.code = code
+            error.refused_file = code == 'edit_media'
             return error
         error = MediaUploadError(f'{platform} refused the {step} (HTTP {e.code}): {detail}')
         if e.code in (401, 403):
             error.code = 'reconnect'
         elif e.code == 429 or e.code >= 500:
             error.code = 'retry'
+        else:
+            error.refused_file = True
         return error
     if isinstance(e, (urllib.error.URLError, TimeoutError, OSError)):
         error = MediaUploadError(f'{platform} did not answer the {step} ({e}). Nothing was posted.')

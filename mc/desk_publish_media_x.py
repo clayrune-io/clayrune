@@ -190,10 +190,14 @@ def _await_processing(token: str, media_id: str, info: dict | None, mf: MediaFil
             if state == 'succeeded':
                 return
             if state == 'failed':
-                raise MediaUploadError(f'X could not process {mf.name}: it failed on their side')
+                error = MediaUploadError(f'X could not process {mf.name}: it failed on their side')
+                error.refused_file = True
+                raise error
         if _monotonic() >= deadline:
-            raise MediaUploadError(f'X was still processing {mf.name} after {STATUS_DEADLINE_S // 60} minutes, '
-                                   'so nothing was posted: try again later')
+            error = MediaUploadError(f'X was still processing {mf.name} after {STATUS_DEADLINE_S // 60} minutes, '
+                                     'so nothing was posted')
+            error.code = 'retry'
+            raise error
         _sleep(wait)
         query = urllib.parse.urlencode({'command': 'STATUS', 'media_id': media_id})
         answer = _call(token, 'GET', f'/media/upload?{query}', None, f'status check of {mf.name}')

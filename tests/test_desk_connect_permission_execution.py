@@ -336,8 +336,9 @@ def test_actual_manual_approval_and_scheduled_tick_consume_permission(world, mon
                              json={'passcode': 'test-passcode', 'digest': shown(piece, vid)})
         assert r.status_code == 200
     if mode == 'deny':
-        assert stored(piece, vid)['state'] == 'failed'
-        assert 'permission denied' in stored(piece, vid)['failure']['reason']
+        v = stored(piece, vid)   # MC-1254: keeps the approval and waits for the permission
+        assert v['state'] == ('scheduled' if scheduled else 'approved') and v['approved']
+        assert v['recovery']['kind'] == 'fix' and v['recovery']['code'] == 'post_permission'
         assert world.wire.posts == [] and world.wire.verifies == 0 and world.vault.reads == []
         token.assert_not_called()
     else:
@@ -369,7 +370,11 @@ def test_allow_does_not_bypass_tick_campaign_provider_or_budget_bounds(world, mo
     token = Mock(wraps=desk_oauth.x_token)
     monkeypatch.setattr(desk_oauth, 'x_token', token)
     desk_tick.run_once(NOW + timedelta(hours=2))
-    assert stored(piece, vid)['state'] == 'held'
+    v = stored(piece, vid)
+    if gate in ('provider', 'attended_only'):   # MC-1254: a person can clear it, the approval stays
+        assert v['state'] == 'scheduled' and v['approved'] and v['recovery']['kind'] == 'fix'
+    else:
+        assert v['state'] == 'held'
     assert world.wire.posts == [] and world.vault.reads == []
     token.assert_not_called()
 

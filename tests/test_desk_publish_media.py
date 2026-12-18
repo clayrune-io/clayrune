@@ -18,6 +18,7 @@ from io import BytesIO
 from urllib.parse import parse_qs, unquote, urlparse
 
 import pytest
+from PIL import Image
 
 from mc import desk_media_approval as _approval
 from mc import desk_oauth as _oauth
@@ -355,12 +356,18 @@ def test_a_video_is_uploaded_in_segments_and_polled_until_x_has_processed_it(wor
     assert v['state'] == 'verified_published'
 
 
+def _waits(v, kind, code):
+    """The approval is kept and the version waits (`desk_send_recovery`)."""
+    assert v['state'] in ('approved', 'scheduled') and v['approved'], v['state']
+    assert v['recovery']['kind'] == kind and v['recovery']['code'] == code, v['recovery']
+
+
 def test_a_video_x_fails_to_process_posts_nothing(world, api):
     piece, vid = x_post(world, [('clip.mp4', mp4(), 'video')], kind='video')
     api.status_script = ['failed']
     v = go(world, piece, vid)
     assert api.tweets == []
-    assert v['state'] == 'failed' and 'could not process "clip.mp4"' in v['failure']['reason']
+    _waits(v, 'retry', 'refit')                                   # MC-1254: re-encoded once
 
 
 def publish_now(world, piece, vid, *, digest=None):
@@ -521,20 +528,26 @@ def test_linkedin_image_upload_failure_posts_nothing(world, api, monkeypatch):
     api.fail['/dms-uploads/img'] = 500
     v = go(world, piece, vid)
     assert api.posts == []
-    assert v['state'] == 'failed' and 'LinkedIn refused the upload of "p1.png" (HTTP 500)' in v['failure']['reason']
+    _waits(v, 'retry', 'retry')
+    assert 'LinkedIn refused the upload of "p1.png" (HTTP 500)' in v['recovery']['line']
 
 
 # -- all or nothing ---------------------------------------------------------------------------------
 
-def test_a_failed_upload_posts_nothing_and_can_be_approved_again(world, api):
-    piece, vid = x_post(world, [('p1.png', png(b'1'), 'image'), ('p2.png', png(b'2'), 'image')])
+def test_a_refused_file_posts_nothing_and_goes_out_on_the_same_approval(world, api):
+    pictures = []
+    for name, color in (('p1.png', (10, 20, 30)), ('p2.png', (40, 50, 60))):   # real ones: they are re-encoded
+        buf = BytesIO()
+        Image.new('RGB', (64, 32), color).save(buf, format='PNG')
+        pictures.append((name, buf.getvalue(), 'image'))
+    piece, vid = x_post(world, pictures)
     api.fail['/2/media/upload'] = 400
     v = go(world, piece, vid)
-    assert api.tweets == [] and v['state'] == 'failed'
-    assert 'X refused the upload of "p1.png" (HTTP 400)' in v['failure']['reason']
-    assert not v['failure'].get('maybe_posted')
+    assert api.tweets == []
+    _waits(v, 'retry', 'refit')
     api.fail.clear()
-    again = go(world, piece, vid)                                 # a retry is a new human approval
+    _tick.run_once(NOW + timedelta(minutes=1))                    # MC-1254: no new approval
+    again = stored(piece, vid)
     assert len(api.tweets) == 1 and again['state'] == 'verified_published'
 
 
@@ -548,8 +561,9 @@ def test_the_second_picture_failing_does_not_post_the_first(world, api):
             api.fail['/2/media/upload'] = 503
     api.on_call = second_fails
     v = go(world, piece, vid)
-    assert api.tweets == [] and v['state'] == 'failed'
-    assert '"p2.png"' in v['failure']['reason'] and len(api.x_uploads) == 1
+    assert api.tweets == [] and len(api.x_uploads) == 1
+    _waits(v, 'retry', 'retry')
+    assert '"p2.png"' in v['recovery']['line']
 
 
 def test_a_media_failure_does_not_fall_back_to_text(world, api):
@@ -651,8 +665,8 @@ def test_a_sign_in_that_loses_the_scope_before_sending_posts_nothing(world, api,
     out = _tick.run_once(NOW + timedelta(hours=3, minutes=5))
     ver = stored(piece, vid)
     assert out['sent'] == [] and api.calls == [] and api.tweets == []
-    assert ver['state'] == 'failed' and 'reconnect' in ver['failure']['reason']
-    assert ver['failure']['reason'].endswith('to allow media')
+    _waits(ver, 'fix', 'reconnect')
+    assert ver['recovery']['line'].startswith('Reconnect ') and ver['recovery']['line'].endswith('to allow media.')
 
 
 # -- limits, named at approval -------------------------------------------------------------------------
@@ -773,7 +787,7 @@ def test_media_permission_is_asked_before_any_upload(world, api, policy):
     _tick.run_once(NOW + timedelta(hours=3, minutes=5))
     ver = stored(piece, vid)
     assert api.calls == [] and api.tweets == []                   # not one byte uploaded
-    assert ver['state'] == 'failed' and 'Permissions allow text posts only' in ver['failure']['reason']
+    _waits(ver, 'fix', 'media_permission')
 
 
 def test_post_denied_while_the_upload_runs_makes_no_post(world, api, policy):
@@ -788,8 +802,7 @@ def test_post_denied_while_the_upload_runs_makes_no_post(world, api, policy):
     _tick.run_once(NOW + timedelta(hours=3, minutes=5))
     ver = stored(piece, vid)
     assert saved and api.tweets == [] and 'https://api.x.com/2/tweets' not in api.routes()
-    assert ver['state'] == 'failed' and 'permission denied' in ver['failure']['reason']
-    assert not ver['failure'].get('maybe_posted')
+    _waits(ver, 'fix', 'post_permission')
 
 
 # -- fix 2: an unknown outcome of the final create call is not a failure ------------------------------------
@@ -864,7 +877,10 @@ def test_a_5xx_on_the_create_after_it_was_sent_is_unknown_and_re_approving_posts
 @pytest.mark.parametrize('status', [400, 401, 403, 404, 422, 429])
 def test_a_4xx_on_the_create_is_a_definitive_refusal_that_gives_the_spend_back(world, api, status):
     piece, vid, v, held = _held_after(world, api, _accepted_then(status))
-    assert v['state'] == 'failed' and not v['failure'].get('maybe_posted')
+    if status in (401, 429):      # MC-1254: definitely not posted, and it can be tried again
+        _waits(v, 'fix' if status == 401 else 'retry', 'reconnect' if status == 401 else 'retry')
+    else:
+        assert v['state'] == 'failed' and not v['failure'].get('maybe_posted')
     assert _holds.total(CID) == 0 and held == set()
 
 

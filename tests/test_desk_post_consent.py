@@ -81,13 +81,14 @@ def test_start_is_unchanged_for_an_account_with_no_policy(world):
         assert _desk._read_store()['campaigns'][CID]['state'] == 'running'
 
 
-def test_a_refused_publish_is_a_failed_version_that_carries_the_machine_code(world):
+def test_a_refused_publish_waits_with_the_machine_code(world):
     campaign(world)                                                      # started while legacy
     piece, vid = version(world)
     _consent('ch-x', post=False)                                         # consent withdrawn before Approve
     v = go(world, piece, vid)
-    assert v['state'] == 'failed' and v['failure']['code'] == 'post_permission'
-    assert 'permission denied' in v['failure']['reason']                 # the publisher's own words, plus the code
+    assert v['state'] == 'approved' and v['approved']                    # MC-1254: the approval is kept
+    assert v['recovery']['kind'] == 'fix' and v['recovery']['code'] == 'post_permission'
+    assert 'Turn on Post' in v['recovery']['line']
     assert world.wire.posts == []                                        # nothing went out
 
 

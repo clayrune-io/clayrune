@@ -115,11 +115,14 @@ from mc import desk as _desk
 from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
 from mc import desk_media_consent as _media_consent
+from mc import desk_media_refit as _media_refit
+from mc import desk_net_errors as _net
 from mc import desk_oauth as _oauth
 from mc import desk_post_ledger as _post_ledger
 from mc import desk_publish_media as _media
 from mc import desk_publish_media_linkedin as _media_linkedin
 from mc import desk_publish_media_x as _media_x
+from mc import desk_send_recovery as _recovery
 from mc import desk_spend_guard as _spend
 from mc import desk_unresolved_holds as _unresolved_holds
 from mc import secrets_store
@@ -159,9 +162,11 @@ class PublishError(Exception):
     have accepted it: the caller must not offer a plain retry (it would double
     post) and records an unknown outcome instead of a failure."""
 
-    def __init__(self, message: str = '', *, maybe_posted: bool = False, code: str | None = None):
+    def __init__(self, message: str = '', *, maybe_posted: bool = False, code: str | None = None,
+                 refused_file: bool = False):
         super().__init__(message)
         self.maybe_posted = maybe_posted
+        self.refused_file = refused_file    # the platform would not take a picture or video as it is
         self.code = code        # a short machine reason a screen can act on (MC-1114: 'post_permission')
 
 
@@ -359,6 +364,8 @@ def _send_x(token: str, body: str, in_reply_to, account_key: str = '',
         reason, code = describe(e.code, _error_body(e))
         raise PublishError(reason, code=code) from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+        if _net.create_never_sent(e):
+            raise PublishError(f'Could not reach X ({_net.cause(e)}). Nothing was sent', code='retry') from e
         # No response, a connection dropped while the answer was read, or an
         # answer that is not JSON: none of it is proof nothing posted. X may
         # have accepted the request first. Say so, so whoever retries checks the
@@ -404,6 +411,8 @@ def _send_linkedin(token: str, organization_id: str, body: str, content: dict | 
         code = 'reconnect' if e.code in (401, 403) else 'retry' if e.code == 429 else 'edit_post'
         raise PublishError(f'LinkedIn API HTTP {e.code}: {_error_body(e)}', code=code) from e
     except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as e:
+        if _net.create_never_sent(e):
+            raise PublishError(f'Could not reach LinkedIn ({_net.cause(e)}). Nothing was sent', code='retry') from e
         raise PublishError(
             f'LinkedIn API request failed with no usable response ({e}) -- the post MAY '
             f'have gone out; check the Company Page before retrying', maybe_posted=True) from e
@@ -600,9 +609,9 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 immediate = bool(publish_now and not unattended and version.get('state') == 'sending'
                                  and (version.get('approved') or {}).get('publish_now') is True)
             try:
-                media_files = _media.plan(piece, version)
+                media_files = _media_refit.apply(version, _media.plan(piece, version))
             except _media.MediaUploadError as e:
-                raise PublishError(str(e), code='media') from e
+                raise PublishError(str(e), code=e.code) from e
         elif campaign_id:
             # Legacy publisher callers with a campaign retain their original gate.
             blockers = _desk.publish_blockers(campaign_id)
@@ -619,7 +628,9 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
 
         # Check the original workspace id before OAuth's legacy-name mapping.
         label = str((account or {}).get('label') or (account or {}).get('identity') or 'this account')
-        if not immediate:
+        # A retry of a "Publish now" click keeps what that click covered.
+        clicked = immediate or _recovery.click_covers(version, item.get('account_id'))
+        if not clicked:
             _require_post_permissions(item, bool(media_files), label)
         x_account = None
         if platform == 'x':
@@ -648,10 +659,12 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
             except secrets_store.VaultLocked as e:
                 raise PublishError('Unlock the vault to use this sign-in.', code='vault_locked') from e
             except _oauth.OAuthError as e:
-                code = {'vault_locked': 'vault_locked', 'needs_signin': 'reconnect'}.get(e.code)
+                code = {'vault_locked': 'vault_locked', 'needs_signin': 'reconnect',
+                        'not_connected': 'reconnect', 'unavailable': 'credential',
+                        'unreachable': 'retry', 'refresh_failed': 'retry'}.get(e.code)
                 raise PublishError(f'credential unavailable: {e}', code=code) from e
             except secrets_store.SecretsError as e:
-                raise PublishError(f'credential unavailable: {e}') from e
+                raise PublishError(f'credential unavailable: {e}', code='credential') from e
 
             # Upload first, post last: a failed upload raises here, before the call
             # that would publish, and there is no text-only fallback.
@@ -663,12 +676,12 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                         content = _media_linkedin.upload_all(token, organization_id, media_files,
                                                              version=LINKEDIN_API_VERSION)
                     else:
-                        lacks = _media_x.scope_problem(x_account, str(label), allow_unknown=immediate)
+                        lacks = _media_x.scope_problem(x_account, str(label), allow_unknown=clicked)
                         if lacks:
                             raise PublishError(lacks, code='reconnect')
                         media_ids = _media_x.upload_all(token, media_files)
                 except _media.MediaUploadError as e:
-                    raise PublishError(str(e), code=getattr(e, 'code', 'media')) from e
+                    raise PublishError(str(e), code=e.code, refused_file=e.refused_file) from e
                 # An account or consent change during the upload supersedes the click.
                 if immediate:
                     latest, post, ver, mismatch = item_binding(item)
@@ -680,7 +693,7 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                         raise PublishError(reason, code='not_approved')
                     if current.get('permission_policy') != (account or {}).get('permission_policy'):
                         _require_post_permissions(item, True, label)
-                else:
+                elif not clicked:
                     _require_post_permissions(item, True, label)
             if platform == 'linkedin':
                 post_id = _send_linkedin(token, organization_id, body, content)

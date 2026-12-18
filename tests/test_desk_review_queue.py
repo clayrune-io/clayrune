@@ -258,12 +258,16 @@ def test_g4_an_account_that_cannot_publish_refuses_approval_with_no_campaign(wor
     (lambda w: edit_store(lambda s: s['accounts'].pop('ch-x')), 'not in the workspace'),
     (lambda w: w.vault.add('x.oauth-token', allow_unattended=False), 'unattended'),
 ])
-def test_g4_the_tick_holds_a_post_with_no_campaign_on_an_account_check(world, spoil, reason):
+def test_g4_the_tick_stops_a_post_with_no_campaign_on_an_account_check(world, spoil, reason):
     piece, vid = loose(world, when=LATER)
     _tick.approve_and_send(piece, vid, now=NOW)
     spoil(world)
-    assert _tick.run_once(_desk._parse_dt(LATER))['held'] == [vid]
-    assert reason in stored(piece, vid)['failure']['reason']
+    out = _tick.run_once(_desk._parse_dt(LATER))
+    if reason == 'not in the workspace':
+        assert out['held'] == [vid] and reason in stored(piece, vid)['failure']['reason']
+    else:       # MC-1254: a person can clear it, so the approval stays and it waits
+        v = stored(piece, vid)
+        assert out['held'] == [] and v['approved'] and v['recovery']['kind'] == 'fix'
     assert world.wire.posts == []
 
 

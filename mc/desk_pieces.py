@@ -265,6 +265,7 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
     fresh dict: nothing the caller does to it reaches the store. A caller listing
     many pieces passes the store's `accounts`; otherwise they are read here."""
     from mc import desk_release_stamp as release_stamp    # lazy: it imports this module
+    from mc import desk_send_recovery
     from mc.desk_spend_guard import post_cost
     if accounts is None:
         accounts = _desk._read_store().get('accounts') or {}
@@ -311,6 +312,8 @@ def v1_piece(piece: dict, accounts: dict | None = None) -> dict:
             ver['deleted'] = dict(v['deleted'])
         if v.get('not_posted'):
             ver['notPosted'] = dict(v['not_posted'])
+        if recovery := desk_send_recovery.public(v):
+            ver['recovery'] = recovery
         if v.get('scheduled_at'):
             ver['publishAt'] = v['scheduled_at']
         receipt = v.get('receipt')
@@ -706,7 +709,8 @@ _SEND_TRANSITIONS = {
     'failed': ('sending',),
     'unknown_outcome': ('sending',),
     'held': ('approved', 'scheduled'),
-    'approved': ('approved', 'scheduled'),      # same-state field write (a manual publishing task)
+    'approved': ('approved', 'scheduled', 'sending'),  # a manual publishing task; or back to be sent again
+    'scheduled': ('sending',),                  # not sent, approval kept (`desk_send_recovery`)
     'you_reported': ('approved', 'scheduled', 'submitted', 'unknown_outcome'),
 }
 _SEND_FIELDS = ('receipt', 'failure', 'manual', 'approved')
@@ -881,7 +885,7 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect,
         elif to == 'you_reported' and ver.get('state') in ('approved', 'scheduled'):
             if not desk_manual_task.pending(piece, ver, store.get('accounts') or {}, fresh=True):
                 raise PieceError('This publishing task changed. Review the current post.', 409)
-        elif to in ('sending', 'approved'):
+        elif to in ('sending', 'approved', 'scheduled'):
             from mc.desk_release_stamp import stamp_refusal
             unstamped = stamp_refusal(piece, ver, store.get('accounts') or {})
             if unstamped:

@@ -44,6 +44,7 @@ from mc import desk_accounts as _accounts  # noqa: E402
 from mc import desk_autopilot as _autopilot  # noqa: E402
 from mc import desk_autopilot_preview as _autopilot_preview  # noqa: E402
 from mc import desk_pieces as _pieces  # noqa: E402
+from mc import desk_send_recovery as _recovery
 from mc import desk_publish as _publish  # noqa: E402
 from mc import desk_tick as _tick  # noqa: E402
 from mc import secrets_store  # noqa: E402
@@ -567,26 +568,31 @@ def test_two_passes_racing_one_version_post_once(world):
     assert sum(len(r['sent']) for r in results) == 1 and len(ledger()) == 1
 
 
-def test_attended_only_token_is_held_unattended_and_usable_by_approve_now(world):
+def test_attended_only_token_waits_unattended_and_is_usable_by_try_now(world):
     campaign(world)
     world.vault.entries['x.oauth-token']['allow_unattended'] = False
     piece, vid = version(world)
     when = NOW + timedelta(hours=1)
     _pieces.approve_version(piece, vid, scheduled_at=when.isoformat(), now=NOW)
     out = _tick.run_once(when + timedelta(minutes=1))
-    assert out['held'] == [vid] and world.wire.posts == []
-    v = stored(piece, vid)
-    assert v['state'] == 'held' and 'attended-only' in v['failure']['reason'] and v['approved'] is None
-    # Approve now is a person clicking: the same entry is usable
-    # (the held version still carries its old time, so the click names `now` explicitly, as the button does)
-    with pytest.raises(_pieces.PieceError, match='already passed'):
-        go(world, piece, vid, now=when + timedelta(minutes=2))
-    v = go(world, piece, vid, now=when + timedelta(minutes=2), scheduled_at=None)
-    assert v['state'] == 'verified_published' and world.wire.posts == [('x', 'We shipped restore points.')]
+    assert out['held'] == [] and world.wire.posts == []
+    v = _waiting(piece, vid, 'attended_only')
+    assert v['state'] == 'scheduled'
+    # Try now is a person clicking: the same entry is usable, and the approval still stands
+    _recovery.try_now(piece, vid, now=when + timedelta(minutes=2))
+    assert stored(piece, vid)['state'] == 'verified_published'
+    assert world.wire.posts == [('x', 'We shipped restore points.')]
     assert world.vault.reads[-1][2] is False
 
 
-# -- the ordered checks: each one holds, with a reason ----------------------------------------
+# -- the ordered checks: each one holds with a reason, or waits for a person ------------------
+
+def _waiting(piece, vid, code):
+    """MC-1254: refused, but the approval is kept and nothing was posted."""
+    v = stored(piece, vid)
+    assert v['state'] in ('approved', 'scheduled') and v['approved'], v['state']
+    assert v['recovery']['kind'] == 'fix' and v['recovery']['code'] == code, v['recovery']
+    return v
 
 def _held(world, piece, vid, now=NOW, expect_in=''):
     out = _tick.run_once(now)
@@ -677,14 +683,38 @@ def test_post_cap_holds(world):
     assert v['state'] == 'held' and 'post cap' in v['failure']['reason'] and len(world.wire.posts) == 1
 
 
-def test_minimum_gap_holds(world):
+def _second_post_inside_a_gap(world):
     campaign(world, per_week=9, plan={'cadence': {'per_week': 9, 'min_gap_h': 6}})
     enable_autopilot()
     p1, v1 = version(world)
     go(world, p1, v1)
     p2, v2 = version(world, piece='p2', vid='v2')
     v = go(world, p2, v2, now=NOW + timedelta(hours=1))
-    assert v['state'] == 'held' and 'minimum gap' in v['failure']['reason']
+    assert v['state'] == 'approved' and v['approved'] and len(world.wire.posts) == 1
+    return p2, v2, v
+
+
+def test_minimum_gap_waits_with_the_approval_and_then_posts(world):
+    p2, v2, v = _second_post_inside_a_gap(world)
+    assert v['recovery']['kind'] == 'retry' and 'minimum gap' in v['recovery']['line'] and v['recovery']['next_at']
+    _tick.run_once(NOW + timedelta(hours=5))
+    assert stored(p2, v2) == v and len(world.wire.posts) == 1
+    _tick.run_once(NOW + timedelta(hours=7))
+    assert stored(p2, v2)['state'] == 'verified_published' and len(world.wire.posts) == 2
+
+
+def test_try_now_does_not_break_the_minimum_gap(world):
+    from mc import desk_send_recovery
+    p2, v2, v = _second_post_inside_a_gap(world)
+    desk_send_recovery.try_now(p2, v2, now=NOW + timedelta(hours=2))
+    assert stored(p2, v2)['recovery'] == v['recovery'] and len(world.wire.posts) == 1
+
+
+def test_a_paused_campaign_ends_the_wait_for_the_gap(world):
+    p2, v2, _ = _second_post_inside_a_gap(world)
+    edit_store(lambda s: s['campaigns'][CID].update(state='paused'))
+    _tick.run_once(NOW + timedelta(hours=2))
+    assert stored(p2, v2)['state'] == 'held' and len(world.wire.posts) == 1
 
 
 @pytest.mark.parametrize('autopilot', [False, True])
@@ -704,12 +734,14 @@ def test_end_date_and_term_end_hold(world, autopilot, legacy_term):
     assert world.wire.posts == []
 
 
-def test_account_that_stopped_being_ready_holds(world):
+def test_account_that_stopped_being_ready_waits(world):
     campaign(world)
     piece, vid = version(world)
     _pieces.approve_version(piece, vid, scheduled_at=None)
     world.vault.entries.clear()
-    _held(world, piece, vid, expect_in='cannot publish')
+    out = _tick.run_once(NOW)
+    assert out['held'] == [] and world.wire.posts == []
+    _waiting(piece, vid, 'account_not_ready')
 
 
 def test_held_is_released_only_by_a_human_approving_again(world):

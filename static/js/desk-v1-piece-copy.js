@@ -50,7 +50,7 @@
       return `<div class="desk-v1-piece-facetrow" data-copy-row="${esc(v.id)}">
         <span>${badge}${claims ? ` · ${esc(claims)} claim${claims === 1 ? '' : 's'}` : ''}</span>
         <span class="desk-v1-piece-rowend">${window.DeskV1PostDelete.stateHTML(v)}${action}${assisted}</span>
-      </div>`;
+      </div>${window.DeskV1SendRecovery?.html(v) || ''}`;
     }).join('');
     let copy;
     if (editable(fam)) copy = editorHTML(fam);
