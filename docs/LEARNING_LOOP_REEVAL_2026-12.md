@@ -67,6 +67,10 @@ subagents included) there are 78 Skill tool calls. 4 name a learned skill:
   that was not a layout fault.
 - Nothing since. Last 90 days: 23 Skill calls, 0 learned. The production usage
   report for the last 30 days agrees: 6 invocations, 0 learned.
+- Opening the file directly is the other way to use a skill. 16 sessions opened
+  an installed learned SKILL.md with a tool call; all 16 were soak checks,
+  learning audits or maintenance of the skill files themselves. 0 were a
+  working session reading a learned skill to do its job.
 
 **Explorations.** 34 working sessions opened an exploration file the read floor
 had named (2 in the last 30 days, 23 in the last 90). 19 opened it by their 11th
