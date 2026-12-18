@@ -47,6 +47,17 @@ Fractional and non-finite values, booleans, and malformed overrides fall
 through. `PUT /api/config` uses the existing passcode and unattended-caller
 checks. The context meter continues to display the global setting.
 
+Settings > Providers edits `context_rollover_by_character`
+(`static/js/rollover-limit-settings.js`). It refuses a new value that is not a
+whole number or is under 60,000. Its warning comes from
+`GET /api/rollover/character-floors`: the lowest and highest floor among each
+character's last 20 decision-log rows that carry one, reading at most 256 KB
+from each of the 64 newest log files. A limit under `lowest + 60000` is shown
+as ignored, under `highest + 60000` as ignored in some chats. Floors are only
+logged when a chat rolls, so a character that has not rolled cannot be checked.
+The screen does not show `context_rollover_overrides`, and a character-only
+entry there outranks the value saved here.
+
 ```json
 {
   "context_rollover_tokens": 200000,

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Set per-character rollover limits in Settings (MC-1178)
+
+- Settings > Providers > Per-character rollover limits lists the saved limits and adds, changes or removes them. Saving asks for the dashboard passcode.
+- A limit that is too close to what a new chat of that character already starts with is ignored; Settings now says so, with the starting size seen and the lowest value that works. A character with no recorded starting size shows that it cannot be checked yet.
+
 ## [2026-12-17] - The memory index holds its own size (MC-1266)
 
 - Lines that Clayrune adds to a project's always-loaded memory index are now marked `[date auto]`, kept to 200 bytes, and skipped when the index already says the same thing that day.
