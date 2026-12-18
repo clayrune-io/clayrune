@@ -51,6 +51,17 @@ The four rules `guarded_append` enforces on each new line:
    never moved, never rewritten. If the index is still over budget when no
    stamped line is left, the new lines are the ones not added.
 
+   The fold is GATED (MC-892 U1, 2026-12-18). As first shipped it moved the
+   oldest stamped line with no check that anything else would deliver it,
+   into one shared note that unattended sessions are never given: the shape
+   that lost 67 lines once already (delivered on 0 of 160 tasks). A stamped
+   line now moves only when `may_fold(line)` says so. Config
+   `index_fold_gate` picks who answers: `closed` (the default, and what any
+   unknown value means) lets nothing move, so over budget the new line is
+   the one refused, and its source entry is already in the archive;
+   `verdict` asks the caller's `may_fold`, and with none given nothing
+   moves; `ungated` is the behaviour before this change.
+
 Crash order: the fold file is written (temp file, fsync, replace) BEFORE the
 caller writes the index, so a crash in between leaves a line in both files
 and never in neither; `fold_file_text` skips a line the file already holds.
@@ -66,6 +77,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mc import state
 from mc.core import _atomic_write_text, _log, now_iso
 from mc.memory_note_frontmatter import topic_note_head
 from mc.state import _get_mem_write_lock
@@ -85,6 +97,11 @@ _MIN_WORDS_FOR_OVERLAP = 4
 
 AUTO_TAG = 'auto'
 FOLD_FILE = 'index_folded_lines.md'
+
+# MC-892 U1. Who may let a stamped line leave the index (`index_fold_gate`).
+FOLD_GATE_KEY = 'index_fold_gate'
+FOLD_GATE_CLOSED, FOLD_GATE_VERDICT, FOLD_GATE_UNGATED = (
+    'closed', 'verdict', 'ungated')
 
 _AUTO_RE = re.compile(r'^- \[(\d{4}-\d{2}-\d{2}) ' + AUTO_TAG + r'\]\s+(\S.*)$')
 _DATED_RE = re.compile(
@@ -275,6 +292,7 @@ class AppendResult:
     no_heading: list = field(default_factory=list)   # [(heading, line)]
     no_room: list = field(default_factory=list)      # index over budget without them
     folded: list = field(default_factory=list)       # [(heading, line)] moved out
+    fold_blocked: list = field(default_factory=list)  # [(heading, line)] the gate kept in
     over_budget: tuple | None = None                 # (bytes, budget, over) on a refusal
     fold_file: str = ''                              # fold file written to, if any
     error: str = ''
@@ -331,8 +349,23 @@ def _fold_candidates(rows):
     return out
 
 
+def fold_gate_mode():
+    """-> the `index_fold_gate` setting as one of the three known words.
+    Absent, empty, not a string, or a word this module does not know all
+    read as `closed`: an unknown value is never permission to move a line."""
+    raw = state.CONFIG.get(FOLD_GATE_KEY)
+    mode = raw.strip().lower() if isinstance(raw, str) else ''
+    if mode in (FOLD_GATE_VERDICT, FOLD_GATE_UNGATED):
+        return mode
+    return FOLD_GATE_CLOSED
+
+
+def _allow_every_line(_line):
+    return True
+
+
 def plan(index_text, items, *, budget, target=None, date=None, tokens=None,
-         fold_name=FOLD_FILE, require_fit=False):
+         fold_name=FOLD_FILE, require_fit=False, may_fold=None):
     """Pure half of `guarded_append`: decide what the index becomes.
 
     `items` is a list of lines; an item may be `(heading, line)` to place the
@@ -343,6 +376,11 @@ def plan(index_text, items, *, budget, target=None, date=None, tokens=None,
     (default `budget`) so one pass buys room for several later lines.
     `require_fit` is for a caller that refuses instead of dropping: if any new
     line cannot stay, nothing changes and `over_budget` carries the numbers.
+
+    `may_fold(line) -> bool` is the fold gate (MC-892 U1): a stamped line
+    moves only when it returns true. With none given no stamped line moves.
+    It is asked only when the index would be over `budget`; the stamped
+    lines it kept in come back in `fold_blocked`.
     """
     date = date or today()
     target = budget if target is None else min(target, budget)
@@ -395,7 +433,13 @@ def plan(index_text, items, *, budget, target=None, date=None, tokens=None,
     asked = _size(rows)                   # every new line in, nothing moved yet
     folded = []
     if asked > budget:
-        cands = _fold_candidates(rows)
+        allowed = []
+        for cand in _fold_candidates(rows):
+            if may_fold is not None and may_fold(cand[3][0]):
+                allowed.append(cand)
+            else:
+                res.fold_blocked.append((cand[2], cand[3][0]))
+        cands = allowed
         if cands:
             our_pointer = our_pointer or ensure_pointer()
             for _d, _i, heading, row in cands:
@@ -403,8 +447,9 @@ def plan(index_text, items, *, budget, target=None, date=None, tokens=None,
                     break
                 del rows[_index_of(rows, row)]
                 folded.append((heading, row[0]))
-    # Still over with every older stamped line gone: what is left is not
-    # machinery's to move, so the newest new lines are the ones that go.
+    # Still over with every older stamped line the gate allowed gone: what
+    # is left is not machinery's to move, so the newest new lines are the
+    # ones that go.
     dropped = []
     while new_rows and _size(rows) > budget:
         row, full = new_rows.pop()
@@ -493,7 +538,7 @@ def fold_file_text(existing, folded, whole, date, head=''):
 
 def guarded_append(index_text, items, *, fold_path, budget, target=None,
                    date=None, tokens=None, require_fit=False, project_id='',
-                   log=_log):
+                   log=_log, may_fold=None):
     """THE way to add lines to the index. -> AppendResult; the caller writes
     `result.text` with its own index writer when `result.changed`.
 
@@ -503,6 +548,10 @@ def guarded_append(index_text, items, *, fold_path, budget, target=None,
     fold file at `fold_path` has been written (fsynced, replaced) by the time
     this returns, under the per-project topic lock, which no path takes
     before the index lock.
+
+    Whether a stamped line may fold is `index_fold_gate` (see rule 4):
+    `closed` ignores `may_fold`, `verdict` uses it, `ungated` lets every
+    stamped line move. A refusal caused by the gate is logged as such.
 
     Never raises. On any failure, a NUL byte in either file included, the
     result carries `error`, `text` is the input and nothing was written.
@@ -514,9 +563,16 @@ def guarded_append(index_text, items, *, fold_path, budget, target=None,
                                 error='index holds NUL bytes; restore it first')
         date = date or today()
         fold_path = Path(fold_path)
+        gate = fold_gate_mode()
+        if gate == FOLD_GATE_UNGATED:
+            allow = _allow_every_line
+        elif gate == FOLD_GATE_VERDICT:
+            allow = may_fold
+        else:
+            allow = None
         res = plan(index_text, items, budget=budget, target=target, date=date,
                    tokens=tokens, fold_name=fold_path.name,
-                   require_fit=require_fit)
+                   require_fit=require_fit, may_fold=allow)
         if res.folded or res.shortened:
             with _get_mem_write_lock(f'topic:{project_id}'):
                 existing = (fold_path.read_text(encoding='utf-8')
@@ -547,7 +603,14 @@ def guarded_append(index_text, items, *, fold_path, budget, target=None,
                 log(f"[mem-index] {project_id}: {len(res.duplicates)} new "
                     f"index line(s) not added, already in the index "
                     f"({res.duplicates[0][0][:60]!r})")
-            if res.no_room:
+            if res.no_room and res.fold_blocked:
+                log(f"[mem-index] {project_id}: {len(res.no_room)} new index "
+                    f"line(s) not added; the index is over its {budget} B "
+                    f"budget and {FOLD_GATE_KEY} is '{gate}': "
+                    f"{len(res.fold_blocked)} stamped line(s) stay because "
+                    f"no delivery verdict lets them move. The source of a "
+                    f"refused line is already in the archive.")
+            elif res.no_room:
                 log(f"[mem-index] {project_id}: {len(res.no_room)} new index "
                     f"line(s) not added; the index is over its {budget} B "
                     f"budget with no stamped line left to move. What remains "

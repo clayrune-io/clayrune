@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Memory index: a warning before the CLI cuts it, and no line leaves unchecked (MC-892)
+
+- The weekly memory health check now warns when a project's always-loaded memory index is within 256 characters of the size at which the Claude CLI stops loading it, or over it. One notice when it gets close and one more if it goes over.
+- Lines marked `[date auto]` no longer move out of a full index on their own. The new setting `index_fold_gate` is `closed` by default: when the index is full the new line is not added, and the log says why. Set it to `ungated` in `config.json` for the earlier behaviour.
+- New report, `python tools/memory-eval/index_gate.py`: for each index line, whether a note that says the same thing reached the agent on the messages that needed it. It reports only and moves nothing.
+
 ## [2026-12-18] - Open chats no longer jump when another chat updates
 
 - A refresh rebuilds every open chat window. Each chat with a "working in" or "report waiting" line above it slid up by the height of that line, in all windows at once, and could stop following new text. Chats now stay exactly where you left them.

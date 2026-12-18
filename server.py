@@ -170,6 +170,12 @@ def _load_config():
         # prompt of every session. ~6k tokens at the default. A CHOSEN BUDGET,
         # not a hard limit — see mc/memory.py's _INDEX_BYTE_CAP note.
         'index_byte_budget': 24 * 1024,
+        # MC-892 U1: who may let a machine-stamped index line move to the
+        # fold file. 'closed' = nobody (over budget, the new line is refused);
+        # 'verdict' = only a line a delivery verdict passes; 'ungated' = the
+        # MC-1266 behaviour. Read in mc/memory_index_guard.py; an unknown
+        # value means 'closed'.
+        'index_fold_gate': 'closed',
         'scribe_enabled': True,        # SPEC §3 Leg A session-end scribe
         'scribe_model': '',            # '' -> 'haiku'
         'scribe_reconcile_enabled': True,  # Fix B startup reconciliation
