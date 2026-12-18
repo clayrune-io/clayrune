@@ -372,7 +372,11 @@ def test_condense_apply_fold_keeps_pointer_under_budget(tmp_data_dir):
 
     assert st["folded"] == 1 and st["fold_downgraded"] == 0
     cur, _ents, _wm = m._mem_split_full(mp.read_text(encoding="utf-8"))
-    assert pointer in cur
+    # MC-1266: the pointer goes in stamped as machine-written, text intact.
+    import mc.memory_index_guard as guard
+    lines = cur.splitlines()
+    assert lines[lines.index("## Topic") + 1] == guard.stamp(pointer)
+    assert guard.stamp(pointer).endswith("] " + pointer[2:])
 
 
 # ── Scribe "why" leg (causal diagnosis alongside the event) ──────────────────

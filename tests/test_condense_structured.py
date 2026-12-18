@@ -125,8 +125,12 @@ def test_apply_keep_demote_fold_and_wm_preserved(tmp_data_dir):
     assert ents == [e_keep]
     # wm marker byte-preserved
     assert gotwm == wm
-    # fold pointer inserted under its heading; original curated line intact
-    assert "- [insight](insight.md) — server.py:4902 matters" in cur
+    # fold pointer inserted under its heading; original curated line intact.
+    # MC-1266: it goes in stamped `[date auto]` (machine-written), text intact.
+    import mc.memory_index_guard as guard
+    lines = cur.splitlines()
+    stamped = guard.is_auto(lines[lines.index("## Topic") + 1])
+    assert stamped and stamped[1] == "[insight](insight.md) — server.py:4902 matters"
     assert "- [old](o.md) — hook" in cur
     # archive got BOTH the demoted and folded raw lines, nothing erased
     arch = s._get_archive_path(p).read_text(encoding="utf-8")

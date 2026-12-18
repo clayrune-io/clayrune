@@ -68,6 +68,7 @@ from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
 from mc import lead_checkin_settings
 from mc import project_main_agent_default
+from mc import memory_index_guard as _index_guard
 from mc.project_publish_gate import require_human_publish
 from mc.core import _atomic_write_text, _log, file_type, now_iso, path_is_within, record_backlog_status_change, time_ago
 from mc.state import (
@@ -3039,16 +3040,54 @@ def append_memory(project_id):
                 return jsonify(_index_nul_error(
                     p, f'MEMORY.md on disk holds {nuls} NUL bytes')), 409
             existing = raw.rstrip()
-        if existing:
-            combined = existing + '\n\n' + content
-        else:
-            combined = content
-        try:
-            _mem._enforce_index_cap(combined)
-        except _mem.MemoryCapExceeded as ex:
-            return jsonify(_index_cap_error(ex)), 413
-        _atomic_write_text(mem_path, combined)
-    return jsonify({'ok': True})
+        # MC-1266: this route is the agent-facing append, so what it adds is
+        # machine-written. Each line of `content` goes in through the one
+        # guarded append (mc/memory_index_guard.py): stamped, shortened to
+        # the line limit, left out when the index already carries it, and
+        # with the oldest stamped lines moved to the fold file first when the
+        # index would go over budget. `require_fit` keeps MC-917: if the new
+        # lines still cannot fit, nothing is written and the caller gets the
+        # numbers.
+        res = _index_guard.guarded_append(
+            existing, content.splitlines(),
+            fold_path=_index_guard.fold_path_for(mem_path),
+            budget=_mem._index_byte_cap(), target=_mem._index_byte_floor(),
+            tokens=_mem._mem_tokens, require_fit=True, project_id=project_id)
+        outcome = {
+            'added': len(res.added),
+            'folded_out': len(res.folded),
+            'shortened': [{'line': short, 'full_text_in': res.fold_file}
+                          for _full, short in res.shortened],
+            'duplicates': [{'line': ln, 'existing': ex.strip()[:400]}
+                           for ln, ex in res.duplicates],
+            'too_long': [ln[:200] for ln in res.too_long],
+        }
+        if res.error:
+            return jsonify({'error': 'index append failed',
+                            'detail': res.error}), 500
+        if res.no_room:
+            return jsonify(_index_cap_error(
+                _mem.MemoryCapExceeded(*(res.over_budget or (0, 0, 0))))), 413
+        if not res.added:
+            if not (res.duplicates or res.too_long):
+                return jsonify({'error': 'content required'}), 400
+            if res.duplicates:
+                return jsonify({
+                    'error': 'duplicate index line', **outcome,
+                    'guidance': (
+                        'The index already holds this. Leave it, or replace '
+                        'the existing line through PUT /memory.'),
+                }), 409
+            return jsonify({
+                'error': 'index line too long', **outcome,
+                'limit_bytes': _index_guard.LINE_BYTE_CAP,
+                'guidance': (
+                    'The line could not be cut to the limit without losing a '
+                    'link. Put the detail in a topic file and append a short '
+                    'line that names it.'),
+            }), 413
+        _atomic_write_text(mem_path, res.text)
+    return jsonify({'ok': True, **outcome})
 
 
 # ── Project order ────────────────────────────────────────────────────────────

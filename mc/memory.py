@@ -50,6 +50,7 @@ import mc.allowance_state as _allowance_state  # live vendor exhaustion state (M
 import mc.memory_overlap_df as _overlap_df  # M4 corpus document-frequency stoplist (MC-964 fix A2)
 import mc.memory_gate_tap as _gate_tap  # G1 report-mode observer for mints (MC-964 step 10)
 import mc.memory_entry_line as _entry_line  # ML15: a managed entry is one physical line
+import mc.memory_index_guard as _index_guard  # MC-1266: the one guarded index append
 from mc.memory_note_slug import is_safe_note_slug as _is_safe_note_slug  # ML14
 from mc.memory_note_slug import subject_suffixed_slug as _subject_suffixed_slug  # ML14
 from mc.memory_note_frontmatter import topic_note_head as _topic_note_head  # ML13
@@ -6640,7 +6641,9 @@ _CONDENSE_PLAN_PROMPT = (
     "             `fold_into` (an EXACT string from curated_headings) and\n"
     "             `pointer_line` (one new `- [...]` index line, single line,\n"
     "             no newline, must NOT contain the substring 'clayrune:'). The\n"
-    "             raw entry is ALSO archived (fact preserved verbatim).\n\n"
+    "             raw entry is ALSO archived (fact preserved verbatim).\n"
+    f"             Keep pointer_line under {_index_guard.LINE_BYTE_CAP} bytes: one\n"
+    "             fact, one ticket or commit id, no lists. A longer line is cut.\n\n"
     "Rules: never invent a heading; `fold_into` must match curated_headings\n"
     "verbatim. Prefer fold/demote enough that the file trends under\n"
     "line_budget, but never sacrifice a hard-won fact (paths, line numbers,\n"
@@ -6823,7 +6826,8 @@ def _condense_apply(project, payload):
     ring = _session_log_ring()
     decs = {d['id']: d for d in payload.get('entry_decisions', [])}
     st = {'kept': 0, 'demoted': 0, 'folded': 0,
-          'skipped_rebased': 0, 'fold_downgraded': 0, 'curated_lines': 0}
+          'skipped_rebased': 0, 'fold_downgraded': 0, 'curated_lines': 0,
+          'fold_shortened': 0, 'fold_duplicate': 0, 'index_lines_folded_out': 0}
     with _get_mem_write_lock(pid):
         existing = (mem_path.read_text(encoding='utf-8')
                     if mem_path.exists() else '')
@@ -6840,6 +6844,10 @@ def _condense_apply(project, payload):
         # MC-917 cap backstop below pops these LIFO if eviction alone can't
         # bring the file back under budget.
         folded_pointers = []
+        # MC-1266: (heading, pointer_line) pairs this run wants in curated.
+        # They are added after the loop, all at once, by the one guarded
+        # append (mc/memory_index_guard.py).
+        pending_pointers = []
         for e in entries:
             eid = _sha8(e)
             present_ids.add(eid)
@@ -6868,9 +6876,8 @@ def _condense_apply(project, payload):
                     st['fold_downgraded'] += 1
                     continue
                 if pl and pl not in cur_norm:
-                    cur_lines.insert(hits[0] + 1, pl)
+                    pending_pointers.append((heading, pl))
                     cur_norm.add(pl)
-                    folded_pointers.append(pl)
                 overflow.append(e)        # fact preserved verbatim in archive
                 st['folded'] += 1
             else:
@@ -6879,6 +6886,30 @@ def _condense_apply(project, payload):
         # Decisions whose target entry is gone (concurrent Step-6 / teardown).
         st['skipped_rebased'] = sum(
             1 for did in decs if did not in present_ids)
+        # MC-1266: the pointers go in through the guarded append. It stamps
+        # each one as machine-written, shortens one over the line limit,
+        # leaves out one the index already carries, and, when the result is
+        # over index_byte_budget, first moves the OLDEST stamped lines to the
+        # fold file. Before this an index at its budget rolled back every new
+        # pointer and kept every old one. A pointer it could not place (no
+        # room once every stamped line has gone, or a failure) is a
+        # downgrade: the raw entry is already in `overflow`, as for a
+        # vanished heading. The fold file is written before the index, below.
+        if pending_pointers:
+            res = _index_guard.guarded_append(
+                curated, pending_pointers,
+                fold_path=_index_guard.fold_path_for(mem_path),
+                budget=_index_byte_cap(), target=_index_byte_floor(),
+                tokens=_mem_tokens, project_id=pid)
+            cur_lines = res.text.splitlines()
+            folded_pointers = list(res.added)
+            not_placed = (len(pending_pointers) - len(res.added)
+                          - len(res.duplicates))
+            st['folded'] -= not_placed
+            st['fold_downgraded'] += not_placed
+            st['fold_shortened'] = len(res.shortened)
+            st['fold_duplicate'] = len(res.duplicates)
+            st['index_lines_folded_out'] = len(res.folded)
         curated2 = '\n'.join(cur_lines)
         # Mechanical ring backstop (§9.2 B2, same rule as
         # _commit_managed_entry — SESSION_LOG.md's own entry count, not a
@@ -6956,6 +6987,13 @@ def _run_structured_condense(project):
                      st.get('skipped_rebased', 0))
         _scribe_stat(pid, 'condense_fold_downgraded',
                      st.get('fold_downgraded', 0))
+        # MC-1266: what the guarded index append did with this run's pointers.
+        _scribe_stat(pid, 'condense_fold_shortened',
+                     st.get('fold_shortened', 0))
+        _scribe_stat(pid, 'condense_fold_duplicate',
+                     st.get('fold_duplicate', 0))
+        _scribe_stat(pid, 'index_lines_folded_out',
+                     st.get('index_lines_folded_out', 0))
         _set_condense_status(pid, state='done', model_ms=ms, **st)
         _log(f"[condense] {pid}: structured ok — "
              f"kept={st['kept']} demoted={st['demoted']} "
