@@ -23,7 +23,7 @@ from mc.voice_transcript import VoiceTranscript
 PROJECT = 'voice_test'
 SETTING = 'voice_test_workspace'
 ID = re.compile(r'[A-Za-z0-9_-]{1,128}')
-PATH = re.compile(r'''(?i)(?:\b[a-z]:[\\/]|\\\\|\bfile://|(?<!\w)[~/][\w.~-]+[^\s<>"']*[\\/])[^\s<>"']*''')
+PATH = re.compile(r'''(?i)(?:\b[a-z]:[\\/]|\\\\|://|(?<!\w)[~/][\w.~%-]|[\w.~%-]+[\\/][\w.~%-]+)''')
 APPROVALS = ('waiting_for_plan_approval', 'waiting_for_question', 'pending_questions')
 WORK_PREFIX = 'Voice test work request (synthetic data only, no approval):'
 
@@ -55,7 +55,10 @@ def _live(sid: str) -> dict:
 
 
 def _brief(text: str) -> str:
-    return ' '.join(PATH.sub('[path omitted]', text).split()[:95])
+    # Omit the entire line so paths with spaces and Markdown links cannot leak
+    # a suffix. The unmodified answer stays in the ordinary chat transcript.
+    lines = [line for line in text.splitlines() if not PATH.search(line)]
+    return ' '.join(' '.join(lines).split()[:95])
 
 
 def create_blueprint(data_root: Path) -> Blueprint:
@@ -221,7 +224,7 @@ def _updates(call: VoiceCall, session: dict) -> dict:
         call.cursor = None
         questions = [q.get('question', '') for block in session.get('pending_questions', [])
                      for q in block.get('questions', []) if isinstance(q.get('question'), str)]
-        return {'kind': 'question', 'text': _brief(' '.join(questions)) or 'The agent has a question on screen.'}
+        return {'kind': 'question', 'text': _brief('\n'.join(questions)) or 'The agent has a question on screen.'}
     if session.get('status') == 'running' or not tail:
         return {'kind': 'progress', 'steps': sum(line.startswith('[tool:') for line in tail)}
     call.cursor = None
@@ -234,4 +237,4 @@ def _updates(call: VoiceCall, session: dict) -> dict:
             is_voice_turn = WORK_PREFIX in line
         elif is_voice_turn and not line.lstrip().startswith(('[', '```')):
             reply.append(line)
-    return {'kind': 'final', 'text': _brief(' '.join(reply)) or 'The turn ended. Check the chat for details.'}
+    return {'kind': 'final', 'text': _brief('\n'.join(reply)) or 'The turn ended. Check the chat for details.'}

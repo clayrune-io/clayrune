@@ -20,7 +20,8 @@ function api(path, body, keepalive = false) {
 }
 
 export function voiceChatHTML(projectId, sessionId, desktop) {
-  if (!desktop || projectId !== PROJECT || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return '';
+  if (!desktop || window.Capacitor?.isNativePlatform?.() || projectId !== PROJECT
+      || !/^[A-Za-z0-9_-]{1,128}$/.test(sessionId)) return '';
   return `<clayrune-voice-chat data-session="${sessionId}"></clayrune-voice-chat>`;
 }
 
