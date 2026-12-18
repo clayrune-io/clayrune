@@ -2,7 +2,7 @@
 
 ## [2026-12-18] - A "don't" you typed early survives a context rollover
 
-- When a long chat rolls over to a fresh context, lines you typed that contain "do not", "don't", "never" or "must not" are now carried along even when the message itself was dropped for length: newest first, 300 characters a line, 1,500 in all, marked as giving way to anything you said later. When there is no room for all of them, orders stay and everyday lines such as "I don't see the button" go first. They last across repeated rollovers and a restart.
+- When a long chat rolls over to a fresh context, lines you typed that contain "do not", "don't", "never", "must not", "should not", "no need to" or "did not ask" are now carried along even when the message itself was dropped for length: newest first, 300 characters a line, 1,500 in all, marked as giving way to anything you said later. When there is no room for all of them, orders stay and everyday lines such as "I don't see the button" go first. They last across repeated rollovers and a restart.
 - Only text typed into the chat box counts. A message with such a word inside pasted text is skipped, and so is anything sent by an agent or a script. Messages sent before this update are not covered.
 
 ## [2026-12-17] - The memory index holds its own size (MC-1266)

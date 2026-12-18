@@ -45,7 +45,10 @@ HEAD = ('--- Earlier in this chat the user typed these (newest first). '
         'A newer message from the user wins over any line here ---')
 END = '--- End of earlier user lines ---'
 _SECTION_RE = re.compile(re.escape(HEAD) + r'\n.*?\n' + re.escape(END) + r'\n*', re.DOTALL)
-_WORD_RE = re.compile(r"\b(?:do\s+not|don['\u2019\u02bc]?t|never|must\s+not)\b", re.IGNORECASE)
+# Not here on purpose: "can't", "cannot", "stop", "ignore" are mostly not orders.
+_WORD_RE = re.compile(
+    r"\b(?:do\s+not|don['\u2019\u02bc]?t|never|must\s+not|should\s+not|shouldn['\u2019\u02bc]?t"
+    r"|no\s+need\s+to|(?:did\s+not|didn['\u2019\u02bc]?t)\s+ask)\b", re.IGNORECASE)
 # Everyday uses of the word that order nothing ("I don't see the button"). Each
 # is cut out before looking for the word again; see `is_order`.
 _DONT = r"(?:do\s+not|don['\u2019\u02bc]?t)"

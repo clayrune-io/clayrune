@@ -235,3 +235,26 @@ def test_an_order_is_recognised_and_doubt_counts_as_one(text):
 def test_a_line_that_orders_nothing_is_recognised(text):
     from mc.user_prohibitions import is_order
     assert not is_order(text)
+
+
+@pytest.mark.parametrize('text', [
+    'The export should not run on weekends', "the banner shouldn't blink",
+    'it shouldn\u2019t resize', 'it shouldn\u02bct resize', 'it shouldnt resize',
+    'SHOULD  NOT open a tab', 'no need to rename the folder', 'No need to add a chart',
+    'I did not ask for a second page', "I didn't ask for a legend",
+    'we didn\u2019t ask for a popup', 'I didnt ask you to sort it'])
+def test_other_ways_of_saying_no_are_kept_as_orders(text):
+    from mc.user_prohibitions import is_order, typed_lines
+    line = ' '.join(text.split())
+    assert typed_lines(text, {'pasted': []}) == [line]
+    assert is_order(line)
+    # Pasted, the same words skip the whole message.
+    assert typed_lines(f'never sort it\n{text}', {'pasted': [text]}) == []
+
+
+@pytest.mark.parametrize('text', [
+    'it did not load', "the page didn't open", 'there is no need', "you can't miss it",
+    'it cannot find the file', 'stop the timer', 'ignore the colour'])
+def test_words_left_out_on_purpose_keep_nothing(text):
+    from mc.user_prohibitions import typed_lines
+    assert typed_lines(text, {'pasted': []}) == []
