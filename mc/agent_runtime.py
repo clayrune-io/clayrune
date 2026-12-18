@@ -45,6 +45,7 @@ from mc.terminal_delivery import TerminalDeliveryGate
 from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
 from mc import runtime_turn_ownership as _runtime_turn_ownership
+from mc import delegation_pull as _delegation_pull
 from mc import vendor_fence
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
@@ -5193,6 +5194,8 @@ class GeminiRuntime(AgentRuntime):
                         payload={'rc': rc},
                     )
                     _cb('on_process_exit', exit_ev)
+                    if rc == 0 and session.get('proc') is proc:
+                        _delegation_pull.turn_finished(session)
 
     def write_followup(self, handle: SessionHandle, message: str,
                        attachments: Optional[List[str]] = None) -> None:
@@ -6825,6 +6828,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                     payload={'rc': rc},
                 )
                 _cb('on_process_exit', exit_ev)
+                if rc == 0 and session.get('proc') is proc:
+                    _delegation_pull.turn_finished(session)
 
         def _finish_owned_terminal():
             with _runtime_turn_ownership.finalizing(handle):

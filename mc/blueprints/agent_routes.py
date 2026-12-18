@@ -271,7 +271,6 @@ _delivery_path: Optional[Path] = None
 _delivery_started = False
 _delivery_lifecycle_lock = threading.RLock()
 _delivery_iteration_lock = threading.Lock()
-_delivery_turn_ends: _delegation_pull.TurnEnds | None = None
 _delivery_thread: Optional[threading.Thread] = None
 _delivery_stop_event: Optional[threading.Event] = None
 _delivery_shutdown_requested = threading.Event()
@@ -319,7 +318,7 @@ def _wire_unlocked(*, data_dir, uploads_dir, app_dir, port, shared_rules_path,
     global _extract_transcript_telemetry, _proc_identity, _persist_pid_ledger
     global _delivery_store, _delivery_path, _delivery_started
     global _delivery_thread, _delivery_stop_event, _delegation_app
-    global _delivery_stop_in_progress, _delivery_turn_ends
+    global _delivery_stop_in_progress
     global _runtime_lifecycle_service
     global _conversation_cutover
     with _delivery_lifecycle_lock:
@@ -367,7 +366,7 @@ def _wire_unlocked(*, data_dir, uploads_dir, app_dir, port, shared_rules_path,
     _delivery_thread = None
     _delivery_stop_event = None
     _delivery_stop_in_progress = False
-    _delivery_turn_ends = None
+    _delegation_pull.bind_worker(None)
     _delivery_shutdown_requested.clear()
     _delegation_app = Flask('mc-delegation-delivery')
     _runtime_lifecycle_service = runtime_lifecycle_service
@@ -6542,7 +6541,7 @@ def _read_agent_stream(proc, session):
                     finally:
                         session.pop('_dispatching_followup', None)
                 if rc == 0:
-                    _queue_delegation_pull(session)
+                    _delegation_pull.turn_finished(session)
 
         # Auto-recover failed resume (Mode A)
         if (recovery_owner is not None and _completion_owned_by(session, my_proc)
@@ -6635,7 +6634,7 @@ def _read_agent_stream_b(proc, session):
                     completion_kind='turn' if not msg.get('is_error') else None):
                 _complete_agent_turn(session)
                 if successful:
-                    _queue_delegation_pull(session)
+                    _delegation_pull.turn_finished(session)
         # Step 6: mid-session note-taker (default-off; fast-gated).
         _maybe_checkpoint(session)
         # MC-998 bugfix: this IS the turn boundary for a Mode B
@@ -10067,12 +10066,6 @@ def _process_inbox_locked(row):
         return _finish_handoff
 
 
-def _queue_delegation_pull(session):
-    turn_ends = _delivery_turn_ends
-    if turn_ends is not None:
-        turn_ends.offer(session)
-
-
 def start_delegation_delivery(interval_s: float = 5.0):
     """Start one owned, interruptible delivery loop.
 
@@ -10082,7 +10075,6 @@ def start_delegation_delivery(interval_s: float = 5.0):
     """
     global _delivery_started, _delivery_store, _delivery_thread
     global _delivery_stop_event, _delivery_stop_in_progress
-    global _delivery_turn_ends
     try:
         interval = float(interval_s)
     except (TypeError, ValueError) as exc:
@@ -10149,7 +10141,7 @@ def start_delegation_delivery(interval_s: float = 5.0):
             # Retain ownership before start; if start raises, clear it below.
             _delivery_store = store
             _delivery_stop_event = stop_event
-            _delivery_turn_ends = turn_ends
+            _delegation_pull.bind_worker(turn_ends)
             _delivery_thread = thread
             _delivery_started = True
             try:
@@ -10157,7 +10149,7 @@ def start_delegation_delivery(interval_s: float = 5.0):
                 thread.start()
             except Exception:
                 _delivery_shutdown_requested.set()
-                _delivery_turn_ends = None
+                _delegation_pull.bind_worker(None)
                 _delivery_store = None
                 _delivery_stop_event = None
                 _delivery_thread = None
@@ -10185,7 +10177,6 @@ def stop_delegation_delivery(timeout_s: float = 5.0) -> dict[str, object]:
     global _delivery_thread, _delivery_stop_event, _delivery_store
     global _delivery_started
     global _delivery_stop_in_progress
-    global _delivery_turn_ends
     try:
         timeout = float(timeout_s)
     except (TypeError, ValueError) as exc:
@@ -10205,9 +10196,7 @@ def stop_delegation_delivery(timeout_s: float = 5.0) -> dict[str, object]:
         _delivery_shutdown_requested.set()
         if stop_event is not None:
             stop_event.set()
-        if _delivery_turn_ends is not None:
-            _delivery_turn_ends.wake_for_shutdown()
-            _delivery_turn_ends = None
+        _delegation_pull.bind_worker(None)
     if thread is None or stop_event is None:
         return {'requested': False, 'joined': True, 'alive': False, 'timed_out': False}
     if thread is threading.current_thread():
@@ -10992,9 +10981,6 @@ def _runtime_log_completion(ev, session):
     try:
         _mid_turn_send.drain_next(session, lambda s, m: _mid_turn_send.deliver_via_followup(
             _delegation_app, agent_followup, s, m))
-        with get_manager(project_id).lock:
-            if session.get('_delivery_attempt_id') == attempt_id:
-                _queue_delegation_pull(session)
     except Exception as e:
         _log(f"[runtime-completion] queued follow-up drain failed: {e}")
 

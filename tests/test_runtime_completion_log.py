@@ -210,6 +210,67 @@ def test_completed_non_claude_session_writes_exactly_one_row(env):
     assert row['summary'] == 'Halloway here.Done.'
 
 
+@pytest.mark.parametrize('parent_kind', ['steward', 'hivemind_orchestrator'])
+@pytest.mark.parametrize('event_id,message', [
+    ('child:turn:1', '[dispatched agent finished] Child result'),
+    ('job:process-exit', '[background job finished] Job output'),
+    ('child:turn:1:question:q1', '[dispatched agent asked a question] Child question'),
+])
+def test_non_claude_turn_end_pulls_parked_inbox_for_any_launch(env, monkeypatch,
+                                                               parent_kind, event_id, message):
+    import threading
+
+    from mc import delegation_pull
+    from mc.blueprints import hivemind_routes as hm
+    from mc.delegation_delivery import DeliveryStore, drain_once
+    from mc.delegation_wake import UNSETTLED_STDIN_BLOCK
+
+    ar, runtime = env['ar'], env['runtime']
+    store = DeliveryStore(env['tmp_path'] / 'delivery.sqlite3')
+    turns = delegation_pull.TurnEnds()
+    monkeypatch.setattr(delegation_pull, '_turn_ends', turns)
+    monkeypatch.setattr(ar, '_delivery_store', store)
+    monkeypatch.setattr(ar, '_delivery_shutdown_requested', threading.Event())
+    monkeypatch.setattr(ar, '_model_quota_blocked', lambda *_: '')
+    handoffs, exits = [], []
+    monkeypatch.setattr(runtime, 'write_followup',
+                        lambda handle, text: handoffs.append((handle.mc_session_id, text)),
+                        raising=False)
+
+    if parent_kind == 'steward':
+        sid, handle = _dispatch(env, task='[Steward cycle] Check progress', trigger_type='schedule')
+    else:
+        sid = 'hm_orch_fixture'
+        parent = {'session_id': sid, 'project_id': 'proj1', 'provider': runtime.name, 'mode': 'A',
+                  'trigger_type': parent_kind, 'housekeeping': True, 'log_lines': []}
+        # This launch supplies its own exit hook and skips the chat lifecycle callback.
+        hm._hm_runtime_dispatch(provider_name=runtime.name, project_id='proj1',
+                                project_path=str(env['tmp_path']), task='orchestrate',
+                                system_prompt='', model='fake-model', effort='', session_id=sid,
+                                session_dict=parent, project_generation=1,
+                                callbacks={'on_process_exit': lambda *_: exits.append(sid)})
+        handle = agent_runtime_mod.SessionHandle(
+            mc_session_id=sid, provider=runtime.name, mode='A', project_id='proj1',
+            project_path=str(env['tmp_path']), session_dict=parent,
+            meta={'callbacks': runtime.dispatch_callbacks})
+
+    payload = {'message': message}
+    store.enqueue(event_id, 'proj1', sid, payload)
+    store.accept(event_id, 'proj1', sid, payload)
+    parked = store.claim_inbox()
+    store.finish_inbox(event_id, parked['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
+    assert turns.wait(0) is None and store.claim_inbox() is None
+
+    runtime.run_turn(handle, ['__INIT__:native-session', 'Turn completed.'])
+    ended = turns.wait(0)
+    assert ended is not None and ended.session_id == sid
+    assert exits == ([sid] if parent_kind == 'hivemind_orchestrator' else [])
+    drain_once(store, send_outbox=lambda _: None, process_inbox=ar._process_inbox,
+               claim_inbox=lambda: ended.claim(store, env['sessions']))
+    assert store.status('inbox', event_id, 'proj1')['state'] == 'submitted'
+    assert len(handoffs) == 1 and handoffs[0][0] == sid and message in handoffs[0][1]
+
+
 # ── provider_session_id: captured, and now persisted (parity audit §0/item 2) ─
 # Previously written in exactly one place (_mode_a_reader's INIT branch) and
 # read in zero — it never reached the agent log, so a Codex conversation had

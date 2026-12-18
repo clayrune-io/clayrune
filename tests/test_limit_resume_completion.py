@@ -7,14 +7,6 @@ from tests.test_limit_resume import (
 )
 
 
-@pytest.fixture(autouse=True)
-def synthetic_launch_only(monkeypatch):
-    # The worker's provider process is stubbed in these probes. Do not run the
-    # real launch-fence self-test using the fixture's deferred Thread class.
-    from mc import launch_marker
-    monkeypatch.setattr(launch_marker, 'launch_cmd', lambda cmd, *a: cmd)
-
-
 @pytest.mark.parametrize('crash_at', ['before_ack', 'after_durable_ack'])
 def test_success_completion_survives_restart(claude_followup, monkeypatch, tmp_path, crash_at):
     from mc import workflows
@@ -193,6 +185,18 @@ def test_live_result_still_waits_for_matching_ack_on_scheduler_tick(durable_comp
     assert env.live['status'] == 'waiting_for_reset'
     assert env.store.get('child')['phase'] == 'submitting'
     assert env.ar._load_agent_log('p') == []
+
+
+def test_deferred_result_signals_inbox_when_its_launch_is_confirmed(durable_completion, monkeypatch):
+    env = durable_completion
+    ended = []
+    monkeypatch.setattr(dispatch.delegation_pull, 'turn_finished',
+                        lambda session: ended.append((session['session_id'], session['status'])))
+    dispatch.confirm_submission(env.live, 2)
+    assert ended == []
+    dispatch.confirm_submission(env.live, 1)
+    assert ended == [('child', 'completed')]
+    assert env.store.get('child')['phase'] == 'active'
 
 
 def test_failed_completion_write_retains_success_for_recovery(durable_completion, monkeypatch):

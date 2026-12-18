@@ -2,7 +2,7 @@
 
 ## [2026-12-17] - Finished turns pull waiting child reports (MC-1274)
 
-- After a parent turn finishes, Clayrune pulls its oldest queued report, including reports refused before handoff. Reports with uncertain delivery stay available for review.
+- After a parent turn finishes, Clayrune pulls its oldest eligible child report, job result, or spawner question, including messages refused before handoff. This works across providers for chats, Hivemind orchestrators, and stewards. Reports with uncertain delivery stay available for review.
 - The parent chat offers a reviewed Retry for older reports whose receipt cannot be checked.
 
 ## [2026-12-17] - Chat refresh keeps blocked-command controls usable by keyboard

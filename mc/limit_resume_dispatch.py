@@ -8,6 +8,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, jsonify
 
 from mc import limit_resume as policy
+from mc import delegation_pull
 from mc.limit_resume_completion import finalize, prune_applied
 from mc.core import _log
 
@@ -43,6 +44,8 @@ def confirm_submission(session: dict, attempt: int | None) -> None:
             return
         if policy.confirm_submission(session['session_id'], attempt):
             session.pop('_limit_resume_completion', None)
+            if row and row.get('deferred_success'):
+                delegation_pull.turn_finished(session)
 
 
 def restore_waits(ar, *, include_completed: bool = True) -> None:
@@ -78,7 +81,8 @@ def restore_waits(ar, *, include_completed: bool = True) -> None:
                         and row['phase'] in ('submitting', 'active')):
                     if finalize(ar, existing, row['attempts'],
                                 restoring=not existing.get('process_alive')):
-                        policy.confirm_submission(sid, row['attempts'])
+                        if row['phase'] == 'active' or policy.confirm_submission(sid, row['attempts']):
+                            delegation_pull.turn_finished(existing)
                 continue
             if not ar.load_project(pid):
                 continue  # a deleted project is never recreated

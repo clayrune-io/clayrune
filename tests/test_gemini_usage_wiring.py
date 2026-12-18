@@ -34,9 +34,9 @@ class _FakeProc:
         return self._rc
 
 
-def _drive(lines):
+def _drive(lines, **session_fields):
     proc = _FakeProc(lines, rc=0)
-    session = {'log_lines': [], 'proc': proc}
+    session = {'log_lines': [], 'proc': proc, **session_fields}
     handle = SessionHandle(
         mc_session_id='sid-1', provider='gemini', mode='A',
         project_path='/p', project_id='proj1', session_dict=session,
@@ -44,6 +44,32 @@ def _drive(lines):
     )
     GeminiRuntime()._read_stream(proc, handle)
     return session
+
+
+def test_gemini_reader_signals_inbox_after_turn_without_exit_callback(tmp_path, monkeypatch):
+    from mc import delegation_pull
+    from mc.delegation_delivery import DeliveryStore
+    from mc.delegation_wake import UNSETTLED_STDIN_BLOCK
+
+    store = DeliveryStore(tmp_path / 'delivery.sqlite3')
+    turns = delegation_pull.TurnEnds()
+    monkeypatch.setattr(delegation_pull, '_turn_ends', turns)
+    event = 'job:exit'
+    payload = {'message': '[background job finished] Job output'}
+    store.enqueue(event, 'proj1', 'sid-1', payload)
+    store.accept(event, 'proj1', 'sid-1', payload)
+    claim = store.claim_inbox()
+    store.finish_inbox(event, claim['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
+
+    session = _drive([
+        json.dumps({'type': 'init', 'session_id': 'native-gemini'}),
+        json.dumps({'type': 'message', 'role': 'assistant', 'content': 'Turn finished.'}),
+        json.dumps({'type': 'result', 'status': 'success'}),
+    ], session_id='sid-1', project_id='proj1', provider='gemini', status='running')
+    ended = turns.wait(0)
+    assert session['status'] == 'completed'
+    assert ended is not None
+    assert ended.claim(store, {'sid-1': session})['event_id'] == event
 
 
 def test_gemini_chat_scan_skips_a_file_removed_during_read(tmp_path, monkeypatch):

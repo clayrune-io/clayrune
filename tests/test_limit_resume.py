@@ -334,12 +334,18 @@ def test_human_takeover_allowance_409_clears_reset_status(integration, monkeypat
 
 
 @pytest.fixture
-def claude_followup(integration, monkeypatch):
+def claude_followup(integration, monkeypatch, tmp_path):
     """Exercise the real handler while holding only its async launch threads."""
     env = integration
     ar = env.ar
+    log_dir = tmp_path / 'projects'
+    log_dir.mkdir()
+    monkeypatch.setattr(ar, 'DATA_DIR', log_dir)
+    # Stub the launch command for the fake process while keeping the durable
+    # reservation and its ownership check on real, isolated history.
+    monkeypatch.setattr(ar._launch_marker, 'launch_cmd', lambda cmd, *a, **k: cmd)
     for name in ('_observe_habit_cue', '_allocate_delegation_turn',
-                 '_log_agent_dispatch_pending', '_write_usage_breakdown_turn_start_checkpoint',
+                 '_write_usage_breakdown_turn_start_checkpoint',
                  '_log_agent_activity', '_sysprompt_cleanup', '_register_process'):
         monkeypatch.setattr(ar, name, lambda *a, **k: None)
     monkeypatch.setattr(ar, '_allowance_refusal', lambda *a, **k: None)

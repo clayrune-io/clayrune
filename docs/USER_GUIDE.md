@@ -302,7 +302,7 @@ Click any tile to open it. Tab strip across the middle:
 
 Open a saved parent chat to see its unresolved reports above the transcript. If Clayrune cannot confirm receipt within five minutes, the banner asks you to review the report. **Check receipt** checks the chat log again and returns an inconclusive report to review within five minutes. **Mark handled** clears the notice without sending the report.
 
-Child reports and background job results stay queued while the parent chat is busy, restarting, or waiting for a question, plan approval, or input acknowledgment. When the parent finishes a turn, Clayrune checks its inbox for the oldest queued report, including reports refused before handoff. Clayrune can resume a stopped parent when it has the saved session identity. If the handoff is refused, the parent chat shows **report from X was not delivered** above the transcript. Use **Retry** after resolving the cause. If the report changed, review the latest notice before trying again.
+Child reports, questions from dispatched agents, and background job results stay queued while the parent chat is busy, restarting, or waiting for a question, plan approval, or input acknowledgment. When the parent finishes a turn, Clayrune checks its inbox for the oldest eligible message, including messages refused before handoff. This applies to Hivemind orchestrators and stewards across providers. Clayrune can resume a stopped parent when it has the saved session identity. If the handoff is refused, the parent chat shows **report from X was not delivered** above the transcript. Use **Retry** after resolving the cause. If the report changed, review the latest notice before trying again.
 
 The **3-dot menu** (top-right of the modal) holds:
 
