@@ -122,6 +122,9 @@ async function checkWidth(width, height) {
       await page.screenshot({ path: resolve(dir, `agent-bar-${surface}-${width}.png`), animations: 'disabled' });
     };
     const type = async (message, byEnter = false) => {
+      // On phones the field is not read-only during a send (MC-1273), it just ignores edits, so
+      // fill() no longer waits for the send to finish on its own.
+      await status.filter({ hasText: 'Sending…' }).waitFor({ state: 'detached' });
       await input.fill(message);
       if (byEnter) await input.press('Enter');
       else await send.click();
