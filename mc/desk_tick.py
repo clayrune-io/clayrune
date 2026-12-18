@@ -45,6 +45,7 @@ from typing import cast
 from mc import desk as _desk
 from mc import desk_manual_task
 from mc import desk_release_stamp as _stamp
+from mc import desk_send_recovery as _recovery
 from mc import desk_autopilot as _autopilot
 from mc.desk_autopilot import cadence_refusal as _cadence_refusal  # existing test and caller import
 from mc import desk_pieces as _pieces
@@ -228,11 +229,15 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
         return None
     if _withdrawal.withdraw_stale(piece_id, version_id):    # changed since approval: To review, not held
         return 'needs_review'
+    if per_post and _recovery.waiting(piece, ver, camp, acc, now):
+        return None
 
     reason = _refusal(store, piece, ver, camp, acc, now, attended=attended, publish_now=publish_now)
     if reason:
         if not per_post:
             return _autopilot.return_due_to_review(piece_id, version_id, reason, now)
+        if _recovery.on_refusal(piece, ver, acc, reason):     # keeps the approval: a person can clear this
+            return None
         held = _pieces.transition_version(piece_id, version_id, to='held', expect=('approved', 'scheduled'),
                                           failure=_failure(reason, now, getattr(reason, 'code', None)))
         if held:
@@ -266,6 +271,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
                                        failure=_failure(str(e), now))
             _log(f'[desk_tick] version {version_id} has an unknown outcome: {e}')
             return 'unknown_outcome'
+        if per_post and _recovery.on_failure(piece_id, version_id, state, e, acc, now):
+            return None
         _pieces.transition_version(piece_id, version_id, to='failed', expect='sending',
                                    failure=_failure(str(e), now, getattr(e, 'code', None)))
         _log(f'[desk_tick] version {version_id} failed: {e}')

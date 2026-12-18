@@ -56,6 +56,7 @@ from mc import desk_proposal_decisions as _proposal_decisions
 from mc import desk_retro as _retro
 from mc import desk_research as _research
 from mc import desk_review_queue as _review_queue
+from mc import desk_send_recovery as _send_recovery
 from mc import desk_revise_launch as _revise_launch
 from mc import desk_revise_turn as _revise_turn
 from mc import desk_story as _story
@@ -1088,6 +1089,7 @@ _story_chat.register(bp, lambda pid: load_project(pid) if load_project else None
 _campaign_chat.register(bp, lambda pid: load_project(pid) if load_project else None)
 _research.register(bp, lambda pid: load_project(pid) if load_project else None)
 _review_queue.register(bp, _human_only)
+_send_recovery.register(bp, _human_only)
 
 
 # ── Workspace accounts (R1-W S5; plan M2-M5, §2.C) ────────────────────────────

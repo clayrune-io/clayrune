@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - An approved Desk post gets itself out (MC-1254)
+
+- A post you approved no longer stops at the first obstacle. A busy or unreachable platform, a failed upload, slow video processing or an incomplete sign-in refresh is retried by itself after 1, 5, 15, 60 and 180 minutes, and survives a restart.
+- A picture or video the platform refuses is re-encoded from the same approved file and sent once more.
+- Signed out, vault locked, permission off or X billing: the piece says what to do, and the post goes out after you do it, with no new approval. **Try now** (passcode) sends it at once.
+- A connection that never opened is now retried instead of being marked as an unknown result. A post that might be live is still never sent again.
+- Spending limits, changed words or files, withdrawn approval and a paused or ended campaign stop it as before.
+
 ## [2026-12-18] - Open chats no longer jump when another chat updates
 
 - A refresh rebuilds every open chat window. Each chat with a "working in" or "report waiting" line above it slid up by the height of that line, in all windows at once, and could stop following new text. Chats now stay exactly where you left them.

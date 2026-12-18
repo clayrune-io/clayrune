@@ -158,10 +158,12 @@
     window.DeskV1PostDelete.bind(el, fam, _repaint);
     for (const v of fam.versions || []) {
       const row = el.querySelector(`[data-version-row="${CSS.escape(v.id)}"]`);
-      window.DeskV1NotPosted.bind(row, fam, v, saved => {
+      const adopt = saved => {
         Object.assign(fam, saved);
         _repaint();
-      });
+      };
+      window.DeskV1NotPosted.bind(row, fam, v, adopt);
+      window.DeskV1SendRecovery.bind(el, fam, v, adopt);
     }
     const videoBtn = el.querySelector('[data-video-btn]');
     if (videoBtn) videoBtn.onclick = () => window.DeskV1VideoOpen.open(fam, _campaign(fam.campaignId), { fromEditor: !!params.fromEditor });

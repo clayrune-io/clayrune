@@ -38,7 +38,7 @@ const MODULES = [
   'desk-v1-account-signin', 'desk-v1-status-signin', 'desk-v1-connect-saved-check',
   'desk-v1-connections', 'desk-v1-connect-integration', 'desk-v1-setup',
   'desk-v1-pointer-only', 'desk-v1-limit-save', 'desk-v1-limits-diff', 'desk-v1-autopilot-marks', 'desk-v1-limit-edits', 'desk-v1-campaign', 'desk-v1-post-actions', 'desk-v1-post-delete-scope',
-  'desk-v1-post-delete', 'desk-v1-not-posted', 'desk-v1-piece-copy', 'desk-v1-piece-title',
+  'desk-v1-post-delete', 'desk-v1-not-posted', 'desk-v1-send-recovery', 'desk-v1-piece-copy', 'desk-v1-piece-title',
   'desk-v1-media-formats', 'desk-v1-local-upload', 'desk-v1-piece-media',
   'desk-v1-piece-versions-empty', 'desk-v1-piece',
   'desk-v1-approval', 'desk-v1-approval-media', 'desk-v1-review-video', 'desk-v1-literal-body', 'desk-v1-publishing-tasks', 'desk-v1-review-advance', 'desk-v1-publish-repair', 'desk-v1-review-publish-now', 'desk-v1-review', 'desk-v1-calendar-preview', 'desk-v1-calendar-unschedule',

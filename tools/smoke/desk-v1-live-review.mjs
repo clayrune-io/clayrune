@@ -197,6 +197,12 @@ async function newPage(browser, { live, srv, width = 1440 }) {
       v.notPosted = { by: 'human', at: '2026-12-17T16:00:00Z', reason: body.reason, released_amount: 0.015 };
       return J(p);
     }
+    m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/try-now$/);
+    if (m && method === 'POST') {
+      const { p, v } = find(srv, m[1], m[2]);
+      delete v.recovery; v.state = 'verified_published'; v.receipt = { permalink: 'https://x.com/i/status/1' };
+      return J(p);
+    }
     m = path.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/revise$/);
     if (m && method === 'POST') {
       srv.revises.push({ vid: m[2], body });
@@ -660,6 +666,40 @@ async function didNotPost(browser, surface, width) {
   }
 }
 
+// MC-1254: an approved post that hit an obstacle says what is happening, links to
+// the fix, and "Try now" is passcode gated.
+async function waitingPost(browser, surface, width) {
+  const srv = makeServer();
+  const { v } = find(srv, 'p-2', 'v-sched');
+  v.state = 'approved';
+  v.recovery = { kind: 'fix', code: 'vault_locked', line: 'Unlock the vault and this post goes out by itself.', nextAt: null };
+  const { ctx, page, pageErrors } = await newPage(browser, { live: true, srv, width });
+  try {
+    if (surface === 'piece') {
+      await page.evaluate(() => window.deskV1Nav('piece', { familyId: 'p-2', campaignId: 'camp-1' }));
+    } else {
+      await page.evaluate(() => window.deskV1Nav('review', {
+        campaignId: 'camp-1', versionId: 'v-sched', resultVersionId: 'v-sched',
+      }));
+    }
+    const box = page.locator('[data-send-recovery]');
+    await box.getByText('Unlock the vault and this post goes out by itself.').waitFor();
+    const unlock = await box.getByRole('button', { name: 'Unlock vault' }).count();
+    const fits = await box.evaluate((n) => n.scrollWidth <= n.clientWidth + 1 && n.getBoundingClientRect().right <= window.innerWidth + 1);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/waiting-${surface}-${width}.png` });
+    await box.getByRole('button', { name: 'Try now' }).click();
+    await settle(page, () => !document.querySelector('[data-send-recovery]'));
+    const proofs = await page.evaluate(() => window.__proofs);
+    if (!unlock || !fits || proofs.length !== 1 || proofs[0].title !== 'Try now'
+        || calls(srv, 'POST', /\/try-now$/).length !== 1 || srv.approves.length || realErrors(pageErrors).length) {
+      fail(`${surface} at ${width}: waiting post line, fix link or Try now was incorrect `
+        + JSON.stringify({ unlock, fits, proofs, errors: realErrors(pageErrors) }));
+    } else ok(`${surface} at ${width}: a waiting post says what to do, and Try now is passcode gated`);
+  } finally {
+    await ctx.close();
+  }
+}
+
 const browser = await chromium.launch();
 try {
   console.log('1-2. read + gates'); await readAndGates(browser);
@@ -669,6 +709,8 @@ try {
   console.log('4b. scheduled + unattended'); await scheduled(browser);
   console.log('5. manual'); await manual(browser);
   console.log('6. Did not post'); await didNotPost(browser, 'piece', 390); await didNotPost(browser, 'review', 1440);
+  console.log('6a. waiting to be sent'); await waitingPost(browser, 'piece', 390); await waitingPost(browser, 'review', 1440);
+  await waitingPost(browser, 'review', 390);
   console.log('7-9. skip, ask the agent, edit'); await skipAskEdit(browser);
   console.log('4c. what was shown'); await shownIsApproved(browser);
   console.log('10. flag off'); await flagOff(browser);

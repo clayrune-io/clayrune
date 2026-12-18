@@ -1074,8 +1074,7 @@ post**. The Desk records that confirmation once.
   it. Check the account, then record the post as posted if it is live. Clayrune
   counts the cost as spent and releases the hold.
 - **All or nothing.** The files are uploaded first and the post is made last. If
-  any upload fails, nothing is posted, the post shows the failure in plain words,
-  and you can approve it again to retry. There is no text-only fallback. Video can
+  any upload fails, nothing is posted. There is no text-only fallback. Video can
   take a few minutes for the platform to process before it posts.
 - **Autopilot still sends text only.** A post with media is sent only after your own
   Approve.
@@ -1083,6 +1082,33 @@ post**. The Desk records that confirmation once.
   Clayrune adds none: a post with pictures counts against the campaign
   budget exactly as a text post does. If X starts charging for uploads, the
   spend guard is where it will be added.
+
+### An approved post keeps trying
+
+Approving a post is enough. If something then stops it, the post keeps your
+approval and the piece says what is happening.
+
+- **Clayrune retries by itself** when the platform definitely did not take the
+  post: it was busy (429), it could not be reached, a picture or video upload
+  failed, the video was still processing, or the sign-in could not be refreshed.
+  It tries again after 1, 5, 15, 60 and 180 minutes, then stops and waits for
+  **Try now**. A restart does not lose the schedule.
+- **A refused picture or video** is re-encoded from the same file you approved
+  (nothing is cut, and your file is not changed) and sent once more. A video
+  needs the ffmpeg add-on for this. If it is refused again, replace the file and
+  approve the post again.
+- **Only you can clear it** when the account is signed out or not ready, the
+  vault is locked, a permission is off, or X needs credit. The piece names the
+  step and links to it. The post then goes out without a new approval. After
+  adding X credit, press **Try now**.
+- **Try now** asks for your passcode and sends at once. Every release check still
+  applies.
+- **Never re-sent:** a post that might be live (see "If a post might be live"
+  above).
+- **Still needs you:** changed words, files or account (approve again), a
+  campaign that is paused or ended, a spent budget or post cap, and words the
+  platform refused. Withdrawing the approval or pausing the campaign ends the
+  retries.
 
 ### Capture a screen
 

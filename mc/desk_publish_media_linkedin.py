@@ -114,10 +114,14 @@ def _await_available(version: str, token: str, urn: str, kind: str, mf: MediaFil
             return
         if status == 'PROCESSING_FAILED':
             reason = body.get('processingFailureReason')
-            raise MediaUploadError(f'LinkedIn could not process {mf.name}' + (f' ({reason})' if reason else ''))
+            error = MediaUploadError(f'LinkedIn could not process {mf.name}' + (f' ({reason})' if reason else ''))
+            error.refused_file = True
+            raise error
         if _monotonic() >= deadline:
-            raise MediaUploadError(f'LinkedIn was still processing {mf.name} after {STATUS_DEADLINE_S // 60} '
-                                   'minutes, so nothing was posted: try again later')
+            error = MediaUploadError(f'LinkedIn was still processing {mf.name} after {STATUS_DEADLINE_S // 60} '
+                                     'minutes, so nothing was posted')
+            error.code = 'retry'
+            raise error
         _sleep(POLL_EVERY_S)
 
 

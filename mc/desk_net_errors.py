@@ -75,6 +75,14 @@ def classify(exc: BaseException) -> str:
     return MAYBE_SENT
 
 
+def create_never_sent(exc: BaseException) -> bool:
+    """For a call that creates something (a post): True only when the failure came
+    from opening the connection or writing the request (urllib wraps those in
+    URLError; a failure while reading the answer is raised bare) AND it is one of
+    the NOT_SENT causes, so sending again cannot create a second one."""
+    return isinstance(exc, urllib.error.URLError) and classify(exc) == NOT_SENT
+
+
 def cause(exc: BaseException) -> str:
     """A few plain words for why, for the user-facing message."""
     root = _root(exc.original if isinstance(exc, AfterSend) else exc)

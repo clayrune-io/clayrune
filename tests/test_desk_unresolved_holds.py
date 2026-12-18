@@ -70,7 +70,9 @@ def test_a_hold_write_failure_refuses_create(world, api, monkeypatch):
 
     monkeypatch.setattr(_publish, '_write_store', fail_write)
     result = go(world, piece, vid)
-    assert result['state'] == 'failed' and 'hold write failed' in result['failure']['reason']
+    # MC-1254: nothing was sent, so the approval is kept and it is tried again
+    assert result['state'] == 'approved' and result['recovery']['kind'] == 'retry'
+    assert 'hold write failed' in result['recovery']['line']
     assert api.tweets == [] and _holds.get(vid) is None
     assert _spend.campaign_budget(CID)['reserved'] == 0
 

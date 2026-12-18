@@ -539,8 +539,10 @@
     const fix = problem?.code || (!channel || channel.preview ? 'change_account' : channel.capability === 'none' ? null : channel.publish?.vault_locked ? 'vault_locked'
       : channel && (channel.publish?.ready === false || channel.health === 'held') ? 'account_not_ready' : version.failure?.code || (version.state === 'failed' ? 'retry' : null));
 
-    let notice = '';
-    if (_live() && version.state === 'held') {
+    let notice = window.DeskV1SendRecovery?.html(version) || '';
+    if (notice) {
+      // The send is being recovered: that is the one thing to say about it.
+    } else if (_live() && version.state === 'held') {
       notice = `<div class="desk-v1-review-notice desk-v1-review-notice-held" data-review-held>⚠ Held · ${esc((version.failure && version.failure.reason) || 'held')}. Nothing was posted. Fix that, then approve again.${_ceLink(version, family.campaignId)}
         ${window.DeskV1AgentButton.html({ surface: 'piece', campaignId: family.campaignId, pieceId: family.id,
           projectId: family.projectId || _campaign(family.campaignId)?.projectId, title: family.title, compact: true })}</div>`;
@@ -1204,6 +1206,10 @@
 
   function _bindNotPosted(el, family, version) {
     const st = _st;
+    window.DeskV1SendRecovery?.bind(el, family, version, piece => {
+      _adoptPiece(piece);
+      if (_st === st) _renderAll();
+    });
     window.DeskV1NotPosted.bind(el, family, version, piece => {
       _adoptPiece(piece);
       if (_st !== st) return;
@@ -1277,6 +1283,8 @@
         default: head = `Now: ${esc(version.state)}.`;
       }
     }
+    const waiting = window.DeskV1SendRecovery?.html(version);
+    if (waiting) { head = 'Approved. Not posted yet.'; body = waiting; tone = ''; }
     el.innerHTML = `
       <div class="desk-v1-review-empty" data-review-result data-state="${esc(version.state)}">
         <div class="desk-v1-review-empty-title" ${version.state === 'failed' ? 'role="alert" tabindex="-1"' : ''}>${head}</div>
