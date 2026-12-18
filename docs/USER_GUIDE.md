@@ -302,7 +302,7 @@ Click any tile to open it. Tab strip across the middle:
 
 Open a saved parent chat to see its unresolved reports above the transcript. If Clayrune cannot confirm receipt within five minutes, the banner asks you to review the report. **Check receipt** checks the chat log again and returns an inconclusive report to review within five minutes. **Mark handled** clears the notice without sending the report.
 
-Child reports and background job results stay queued while the parent chat is busy, restarting, or waiting for a question, plan approval, or input acknowledgment. Clayrune can resume a stopped parent when it has the saved session identity. If the handoff is refused, the parent chat shows **report from X was not delivered** above the transcript. Use **Retry** after resolving the cause. If the report changed, review the latest notice before trying again.
+Child reports and background job results stay queued while the parent chat is busy, restarting, or waiting for a question, plan approval, or input acknowledgment. When the parent finishes a turn, Clayrune checks its inbox for the oldest queued report, including reports refused before handoff. Clayrune can resume a stopped parent when it has the saved session identity. If the handoff is refused, the parent chat shows **report from X was not delivered** above the transcript. Use **Retry** after resolving the cause. If the report changed, review the latest notice before trying again.
 
 The **3-dot menu** (top-right of the modal) holds:
 
@@ -392,6 +392,10 @@ restart. A second proven failure says **report from X was not delivered**;
 reason, such as **chat log unreadable** or **chat log incomplete**. In that state,
 **Retry** runs the check again without resending. **Mark handled** clears either
 notice without resending; the stored result remains available.
+
+Some older reports have no recorded handoff to check. Their **Review report**
+notice offers **Retry** after you check the parent chat. Confirming that retry
+sends the report again and can deliver a second copy.
 
 Multiple reports collapse to counts by state, such as **1 delivering, 1 queued**
 or **1 not delivered, 1 could not check, 2 queued**. Queued reports do not count

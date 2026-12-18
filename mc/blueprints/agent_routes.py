@@ -179,6 +179,7 @@ import mc.background_tasks as _bg_tasks  # MC-958 background-job wake tracking (
 import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child reports shown on the parent
 import mc.delegation_running as _delegation_running  # running children shown on the parent
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
+import mc.delegation_pull as _delegation_pull
 import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
@@ -270,6 +271,7 @@ _delivery_path: Optional[Path] = None
 _delivery_started = False
 _delivery_lifecycle_lock = threading.RLock()
 _delivery_iteration_lock = threading.Lock()
+_delivery_turn_ends: _delegation_pull.TurnEnds | None = None
 _delivery_thread: Optional[threading.Thread] = None
 _delivery_stop_event: Optional[threading.Event] = None
 _delivery_shutdown_requested = threading.Event()
@@ -317,7 +319,7 @@ def _wire_unlocked(*, data_dir, uploads_dir, app_dir, port, shared_rules_path,
     global _extract_transcript_telemetry, _proc_identity, _persist_pid_ledger
     global _delivery_store, _delivery_path, _delivery_started
     global _delivery_thread, _delivery_stop_event, _delegation_app
-    global _delivery_stop_in_progress
+    global _delivery_stop_in_progress, _delivery_turn_ends
     global _runtime_lifecycle_service
     global _conversation_cutover
     with _delivery_lifecycle_lock:
@@ -365,6 +367,7 @@ def _wire_unlocked(*, data_dir, uploads_dir, app_dir, port, shared_rules_path,
     _delivery_thread = None
     _delivery_stop_event = None
     _delivery_stop_in_progress = False
+    _delivery_turn_ends = None
     _delivery_shutdown_requested.clear()
     _delegation_app = Flask('mc-delegation-delivery')
     _runtime_lifecycle_service = runtime_lifecycle_service
@@ -6538,6 +6541,8 @@ def _read_agent_stream(proc, session):
                         _auto_dispatch_followup(session, followup_msg)
                     finally:
                         session.pop('_dispatching_followup', None)
+                if rc == 0:
+                    _queue_delegation_pull(session)
 
         # Auto-recover failed resume (Mode A)
         if (recovery_owner is not None and _completion_owned_by(session, my_proc)
@@ -6604,7 +6609,6 @@ def _read_agent_stream_b(proc, session):
         _auto_snapshot_notes_on_turn(session)
         _emit_coverage_advisory(session)
         _scan_result_event_for_auth(msg)
-        _delegation_settlement.note_claude_turn(session, msg, _delivery_store, _midturn.note_turn_complete)
         # Turn boundary — process stays alive
         # MC-946: for a dispatched child this IS "done" — Mode B
         # never exits on its own, so the exit-time hook would fire
@@ -6617,6 +6621,12 @@ def _read_agent_stream_b(proc, session):
         # restart cannot replay it into a second completion, and stamp the
         # checkpoint with the wake it now owes so a crash cannot lose it.
         with get_manager(session['project_id']).lock:
+            if not _completion_owned_by(session, my_proc):
+                return
+            successful = not msg.get('is_error') and session.get('status') != 'stopped'
+            if successful:
+                _stdin_ack_owner.note_turn_complete(session)
+            _delegation_settlement.note_claude_turn(session, msg, _delivery_store, _midturn.note_turn_complete)
             if session.get('status') != 'stopped':
                 session['status'] = 'idle'
                 session['last_status_change_time'] = _time.time()
@@ -6624,6 +6634,8 @@ def _read_agent_stream_b(proc, session):
                     session, state.CONFIG,
                     completion_kind='turn' if not msg.get('is_error') else None):
                 _complete_agent_turn(session)
+                if successful:
+                    _queue_delegation_pull(session)
         # Step 6: mid-session note-taker (default-off; fast-gated).
         _maybe_checkpoint(session)
         # MC-998 bugfix: this IS the turn boundary for a Mode B
@@ -9947,13 +9959,16 @@ def _process_inbox_locked(row):
         # point remains an honest in-flight outcome.
         if _delivery_shutdown_requested.is_set():
             raise DeliveryDeferred('delivery shutdown admission is closed')
+        parent = agent_sessions.get(row['parent_session_id'])
+        ended_turn = row.get('_ended_parent_turn')
+        if ended_turn is not None and not ended_turn.still_ready(parent):
+            raise DeliveryDeferred('parent turn changed before the report could be handed over')
         from mc import desk_dispatch
         if not _desk_dispatch_launch.committed_callback(
                 store, row['event_id'], row['project_id'], row['parent_session_id'], payload):
             raise DeliveryBlocked('Desk notification is missing its matching outbox event')
         if desk_dispatch.deliver(row, payload):
             return {'desk_campaign': True}
-        parent = agent_sessions.get(row['parent_session_id'])
         # The child this callback comes from (backlog 95592335): a callback-
         # delivered turn must not report back to that same child.
         from_child = (payload.get('child_session_id')
@@ -10052,6 +10067,12 @@ def _process_inbox_locked(row):
         return _finish_handoff
 
 
+def _queue_delegation_pull(session):
+    turn_ends = _delivery_turn_ends
+    if turn_ends is not None:
+        turn_ends.offer(session)
+
+
 def start_delegation_delivery(interval_s: float = 5.0):
     """Start one owned, interruptible delivery loop.
 
@@ -10061,6 +10082,7 @@ def start_delegation_delivery(interval_s: float = 5.0):
     """
     global _delivery_started, _delivery_store, _delivery_thread
     global _delivery_stop_event, _delivery_stop_in_progress
+    global _delivery_turn_ends
     try:
         interval = float(interval_s)
     except (TypeError, ValueError) as exc:
@@ -10094,10 +10116,13 @@ def start_delegation_delivery(interval_s: float = 5.0):
                 except Exception as exc:
                     _log(f'[delegation-delivery] log recovery failed for {log_file.name}: {exc}')
             stop_event = threading.Event()
+            turn_ends = _delegation_pull.TurnEnds()
             waker = _delegation_wake.ParentWaker()
             reconciler = TranscriptReconciler(parent_guard=lambda pid: get_manager(pid).lock)
 
-            def _loop(local_store=store, local_stop=stop_event, local_waker=waker):
+            def _loop(local_store=store, local_stop=stop_event, local_waker=waker,
+                      local_turn_ends=turn_ends):
+                ended_turn = None
                 while True:
                     # The iteration gate closes the stop-before-new-drain race:
                     # stop() sets the Event without taking this gate; a loop
@@ -10109,18 +10134,22 @@ def start_delegation_delivery(interval_s: float = 5.0):
                             break
                         try:
                             reconciler.tick(local_store, agent_sessions, load_project, _load_agent_log)
+                            def claim_inbox():
+                                pulled = ended_turn.claim(local_store, agent_sessions) if ended_turn else None
+                                return pulled or local_store.claim_inbox()
+
                             drain_once(local_store, send_outbox=_deliver_outbox,
-                                       process_inbox=_process_inbox)
+                                       process_inbox=_process_inbox, claim_inbox=claim_inbox)
                             local_waker.tick(local_store, agent_sessions)
                         except Exception as exc:
                             _log(f'[delegation-delivery] drain failed: {exc}')
-                    if local_stop.wait(max(0.0, float(interval_s))):
-                        break
+                    ended_turn = local_turn_ends.wait(interval)
 
             thread = threading.Thread(target=_loop, name='delegation-delivery', daemon=True)
             # Retain ownership before start; if start raises, clear it below.
             _delivery_store = store
             _delivery_stop_event = stop_event
+            _delivery_turn_ends = turn_ends
             _delivery_thread = thread
             _delivery_started = True
             try:
@@ -10128,6 +10157,7 @@ def start_delegation_delivery(interval_s: float = 5.0):
                 thread.start()
             except Exception:
                 _delivery_shutdown_requested.set()
+                _delivery_turn_ends = None
                 _delivery_store = None
                 _delivery_stop_event = None
                 _delivery_thread = None
@@ -10155,6 +10185,7 @@ def stop_delegation_delivery(timeout_s: float = 5.0) -> dict[str, object]:
     global _delivery_thread, _delivery_stop_event, _delivery_store
     global _delivery_started
     global _delivery_stop_in_progress
+    global _delivery_turn_ends
     try:
         timeout = float(timeout_s)
     except (TypeError, ValueError) as exc:
@@ -10174,6 +10205,9 @@ def stop_delegation_delivery(timeout_s: float = 5.0) -> dict[str, object]:
         _delivery_shutdown_requested.set()
         if stop_event is not None:
             stop_event.set()
+        if _delivery_turn_ends is not None:
+            _delivery_turn_ends.wake_for_shutdown()
+            _delivery_turn_ends = None
     if thread is None or stop_event is None:
         return {'requested': False, 'joined': True, 'alive': False, 'timed_out': False}
     if thread is threading.current_thread():
@@ -10958,6 +10992,9 @@ def _runtime_log_completion(ev, session):
     try:
         _mid_turn_send.drain_next(session, lambda s, m: _mid_turn_send.deliver_via_followup(
             _delegation_app, agent_followup, s, m))
+        with get_manager(project_id).lock:
+            if session.get('_delivery_attempt_id') == attempt_id:
+                _queue_delegation_pull(session)
     except Exception as e:
         _log(f"[runtime-completion] queued follow-up drain failed: {e}")
 

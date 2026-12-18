@@ -402,23 +402,25 @@ class DeliveryStore(SettlementStore):
             db.execute('COMMIT')
             return cur.rowcount == 1
 
-    def _claim(self, table: str) -> Optional[dict[str, Any]]:
+    def _claim(self, table: str, *, select_for_live_parent=None) -> Optional[dict[str, Any]]:
         now = self.clock()
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = db.execute(
-                f"SELECT * FROM {table} WHERE state='pending' AND next_attempt<=? "
-                "AND lease_until<=? ORDER BY created_at LIMIT 1", (now, now)).fetchone()
+            row = (select_for_live_parent(db, now) if select_for_live_parent is not None
+                   else db.execute(
+                       f"SELECT * FROM {table} WHERE state='pending' AND next_attempt<=? "
+                       "AND lease_until<=? ORDER BY created_at LIMIT 1", (now, now)).fetchone())
             if row is None:
                 db.execute('COMMIT')
                 return None
             lease = now + LEASE_SECONDS
             token = uuid.uuid4().hex
             new_state = 'dispatch_intent' if table == 'inbox' else 'pending'
+            live_parent = ',live_parent_only=1' if select_for_live_parent is not None else ''
             changed = db.execute(
-                f"UPDATE {table} SET lease_until=?,fence_token=?,state=? "
-                "WHERE event_id=? AND state='pending' AND lease_until<=?",
-                (lease, token, new_state, row['event_id'], now)).rowcount
+                f"UPDATE {table} SET lease_until=?,fence_token=?,state=?{live_parent} "
+                "WHERE event_id=? AND state=? AND lease_until<=?",
+                (lease, token, new_state, row['event_id'], row['state'], now)).rowcount
             if changed != 1:
                 db.execute('ROLLBACK')
                 return None
@@ -426,13 +428,15 @@ class DeliveryStore(SettlementStore):
             out = dict(row)
             out['fence_token'] = token
             out['state'] = new_state
+            if select_for_live_parent is not None:
+                out['live_parent_only'] = 1
             return out
 
     def claim_outbox(self) -> Optional[dict[str, Any]]:
         return self._claim('outbox')
 
-    def claim_inbox(self) -> Optional[dict[str, Any]]:
-        return self._claim('inbox')
+    def claim_inbox(self, *, select_for_live_parent=None) -> Optional[dict[str, Any]]:
+        return self._claim('inbox', select_for_live_parent=select_for_live_parent)
 
     def revalidate_claim(self, table: str, event_id: str, token: str) -> bool:
         """Fence an attempt immediately before action, extending its lease."""
@@ -878,7 +882,8 @@ def callback_payload(child: dict[str, Any], summary: str, event_id: str) -> dict
 
 
 def drain_once(store: DeliveryStore, *, send_outbox: Callable[[dict[str, Any]], None],
-               process_inbox: Callable[[dict[str, Any]], Any]) -> int:
+               process_inbox: Callable[[dict[str, Any]], Any],
+               claim_inbox: Optional[Callable[[], Optional[dict[str, Any]]]] = None) -> int:
     """Drain at most one item of each kind; safe to call concurrently."""
     # Restart may occur after a fresh claim was persisted but before the next
     # loop tick. Reconcile every drain, not only once at boot.
@@ -893,7 +898,7 @@ def drain_once(store: DeliveryStore, *, send_outbox: Callable[[dict[str, Any]], 
             done += 1
         except Exception as exc:
             store.finish_outbox(row['event_id'], row['fence_token'], str(exc))
-    row = store.claim_inbox()
+    row = (claim_inbox or store.claim_inbox)()
     if row:
         try:
             evidence = process_inbox(row) or {'event_id': row['event_id']}

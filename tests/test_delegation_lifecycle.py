@@ -7,6 +7,7 @@ import pytest
 
 from mc.blueprints import agent_routes as ar
 from mc.delegation_delivery import DeliveryStore
+from mc.delegation_wake import UNSETTLED_STDIN_BLOCK
 
 
 def test_transcript_confirmation_runs_before_drain_and_wake(lifecycle, monkeypatch):
@@ -32,6 +33,43 @@ def test_transcript_confirmation_runs_before_drain_and_wake(lifecycle, monkeypat
     assert entered.wait(2)
     assert ar.stop_delegation_delivery(1)['joined']
     assert trace == ['confirm', 'drain', 'wake']
+
+
+def test_turn_end_wakes_sleeping_worker_and_claims_parked_report(lifecycle, monkeypatch):
+    initial_tick = threading.Event()
+    delivered = threading.Event()
+    event_id = 'child:turn:1'
+    parent = {'project_id': 'p', 'session_id': 'parent', 'status': 'completed'}
+    monkeypatch.setattr(ar, 'agent_sessions', {'parent': parent})
+
+    class ObserveDelivery:
+        def tick(self, store, sessions):
+            row = store.status('inbox', event_id, 'p')
+            if row and row['state'] == 'submitted':
+                delivered.set()
+            initial_tick.set()
+
+    handed = []
+
+    def handoff(row):
+        handed.append((row['event_id'], row['_ended_parent_turn'].session_id))
+        return {'stdin_write_ack': 'written'}
+
+    monkeypatch.setattr(ar._delegation_wake, 'ParentWaker', ObserveDelivery)
+    monkeypatch.setattr(ar, '_process_inbox', handoff)
+    ar.start_delegation_delivery(interval_s=60)
+    assert initial_tick.wait(2)
+    store = ar._delivery_store
+    payload = {'message': 'report'}
+    store.enqueue(event_id, 'p', 'parent', payload)
+    store.accept(event_id, 'p', 'parent', payload)
+    outbox = store.claim_outbox()
+    store.ack_outbox(event_id, outbox['fence_token'])
+    inbox = store.claim_inbox()
+    store.finish_inbox(event_id, inbox['fence_token'], UNSETTLED_STDIN_BLOCK, state='blocked')
+    ar._queue_delegation_pull(parent)
+    assert delivered.wait(2)
+    assert handed == [(event_id, 'parent')]
 
 
 @pytest.fixture
@@ -64,7 +102,7 @@ def test_concurrent_start_is_idempotent_and_retains_one_owner(lifecycle, monkeyp
     release = threading.Event()
     calls = []
 
-    def drain(store, *, send_outbox, process_inbox):
+    def drain(store, *, send_outbox, process_inbox, claim_inbox):
         calls.append(store.path)
         entered.set()
         release.wait(2)
