@@ -19,7 +19,9 @@ So this does three things, and `eval.py` calls it rather than containing it:
   1. SPLITS the unreachable count by who wrote the note (`split_unreachable`):
      hand-written, standing positions, mints, and the two files the memory
      system keeps for itself, which are in that list and are nobody's note.
-  2. Applies FOUR FIXED RULES (the constants below, each with its reason).
+  2. Applies FOUR FIXED RULES (the constants below, each with its reason),
+     and a fifth that lives in its own file: `index_cap_rule.py`, the index
+     against the size at which the CLI cuts it (MC-892 U0).
   3. On a hit, sends ONE short mail per rule through the existing mailer
      (`tools/night-review/send_mail.py`), and only when the run was started
      with `--notify`. Without it the run prints what it would send.
@@ -49,6 +51,7 @@ from pathlib import Path
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _harness  # noqa: E402
 import delivery_review as _review  # noqa: E402  (the raise-once mechanism)
+import index_cap_rule as _index_cap  # noqa: E402  (rule (e), MC-892 U0)
 
 # ── who wrote the note ──────────────────────────────────────────────────────
 
@@ -458,7 +461,8 @@ def report(m, project, violations, linkable, topk, expand, notify=False):
     rules = [rule_hand_unreachable(split, proposals, seen),
              recall_rule,
              rule_contradiction(canary),
-             rule_snapshot(newest_snapshot(SNAP_ROOT))]
+             rule_snapshot(newest_snapshot(SNAP_ROOT)),
+             _index_cap.rule_index_cap(_index_cap.measure(m._get_memory_path(project)))]
 
     print('  HEALTH RULES (a finding is mailed once, then stays quiet until it '
           'clears and recurs)')

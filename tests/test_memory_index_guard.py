@@ -21,9 +21,21 @@ DAY = '2026-12-17'
 NEW = 'MC-1263 chat rail cache: cached chats show in 38 ms (af02599d).'
 
 
+def EVERY(_line):
+    """A fold gate that lets every stamped line move (MC-892 U1: the fold is
+    closed unless a caller or `index_fold_gate` opens it)."""
+    return True
+
+
 @pytest.fixture(autouse=True)
 def _fixed_day(monkeypatch):
     monkeypatch.setattr(g, 'today', lambda: DAY)
+
+
+@pytest.fixture
+def ungated(monkeypatch):
+    """`index_fold_gate: ungated`, the fold as MC-1266 shipped it."""
+    monkeypatch.setitem(g.state.CONFIG, 'index_fold_gate', 'ungated')
 
 
 def _mem(tmp_data_dir):
@@ -131,6 +143,7 @@ def test_condense_over_budget_moves_oldest_stamped_lines_and_keeps_the_new_one(t
     curated, auto = _full_index()
     budget = g.nbytes(curated) + 40                   # no room for one more line
     m.state.CONFIG["index_byte_budget"] = budget
+    m.state.CONFIG["index_fold_gate"] = "ungated"     # MC-892 U1: closed by default
     e = "- [2026-12-17] **new** — fact"
     p, mp = _seed(m, "foldproj", curated, [e])
     pointer = "- [2026-12-17] MC-1263 chat rail cache: cached chats show in 38 ms (af02599d)."
@@ -157,6 +170,7 @@ def test_curated_lines_survive_an_over_budget_fold(tmp_data_dir):
     curated, auto = _full_index()
     hand = [ln for ln in curated.splitlines() if ln and ln not in auto]
     m.state.CONFIG["index_byte_budget"] = g.nbytes(curated) + 40
+    m.state.CONFIG["index_fold_gate"] = "ungated"     # MC-892 U1: closed by default
     e = "- [2026-12-17] **new** — fact"
     p, mp = _seed(m, "curproj", curated, [e])
     m._condense_apply(p, _fold(m, [e], "## Gotchas",
@@ -211,7 +225,8 @@ def test_removing_the_stamp_pins_a_line():
     newer = "- [2026-06-01 auto] newer machine line" + " w" * 30
     # The fold pointer is already there, so moving one line is a net saving.
     index = "\n".join(["## H", pinned, newer, g.fold_pointer()])
-    res = g.plan(index, ["fresh"], budget=g.nbytes(index) + 10, date=DAY)
+    res = g.plan(index, ["fresh"], budget=g.nbytes(index) + 10, date=DAY,
+                 may_fold=EVERY)
     assert pinned in res.text and newer not in res.text
     assert res.folded == [("H", newer)]
 
@@ -219,7 +234,8 @@ def test_removing_the_stamp_pins_a_line():
 def test_a_stamped_line_inside_a_code_fence_is_not_moved():
     fenced = "- [2026-01-01 auto] example inside a fence" + " w" * 30
     index = "\n".join(["## H", "```", fenced, "```"])
-    res = g.plan(index, ["fresh"], budget=g.nbytes(index) + 10, date=DAY)
+    res = g.plan(index, ["fresh"], budget=g.nbytes(index) + 10, date=DAY,
+                 may_fold=EVERY)
     assert res.folded == [] and res.added == [] and res.text == index
 
 
@@ -293,8 +309,9 @@ def test_a_batch_cannot_repeat_itself():
 def test_fold_aims_at_the_target_not_just_the_budget():
     index, auto = _full_index()
     budget = g.nbytes(index) + 40
-    tight = g.plan(index, [NEW], budget=budget, date=DAY)
-    roomy = g.plan(index, [NEW], budget=budget, target=budget - 600, date=DAY)
+    tight = g.plan(index, [NEW], budget=budget, date=DAY, may_fold=EVERY)
+    roomy = g.plan(index, [NEW], budget=budget, target=budget - 600, date=DAY,
+                   may_fold=EVERY)
     assert len(roomy.folded) > len(tight.folded) >= 1
     assert g.nbytes(roomy.text) <= budget - 600
     assert [ln for _h, ln in roomy.folded] == auto[:len(roomy.folded)]
@@ -332,7 +349,7 @@ def test_fold_file_is_append_only_and_skips_lines_it_holds():
 
 # ── crash safety (MC-1085) ───────────────────────────────────────────────────
 
-def test_fold_file_is_written_before_the_index_and_atomically(tmp_path, monkeypatch):
+def test_fold_file_is_written_before_the_index_and_atomically(tmp_path, monkeypatch, ungated):
     index, auto = _full_index()
     fold = tmp_path / g.FOLD_FILE
     writes = []
@@ -349,7 +366,7 @@ def test_fold_file_is_written_before_the_index_and_atomically(tmp_path, monkeypa
     assert "origin: unattended" in fold.read_text(encoding="utf-8")
 
 
-def test_crash_between_the_two_writes_loses_and_repeats_nothing(tmp_path):
+def test_crash_between_the_two_writes_loses_and_repeats_nothing(tmp_path, ungated):
     """The fold file is written, the index write never happens. The next call
     sees the same index, moves the same lines, and the file holds each once."""
     index, auto = _full_index()
@@ -364,7 +381,7 @@ def test_crash_between_the_two_writes_loses_and_repeats_nothing(tmp_path):
         assert after_first.count(ln) == 1
 
 
-def test_nul_bytes_refuse_the_whole_call(tmp_path):
+def test_nul_bytes_refuse_the_whole_call(tmp_path, ungated):
     index, _auto = _full_index()
     fold = tmp_path / g.FOLD_FILE
     kw = dict(fold_path=fold, budget=g.nbytes(index) + 40, project_id="t", log=None)
@@ -378,7 +395,7 @@ def test_nul_bytes_refuse_the_whole_call(tmp_path):
     assert fold.read_bytes() == b"\x00" * 512
 
 
-def test_a_failed_fold_write_leaves_the_index_text_unchanged(tmp_path, monkeypatch):
+def test_a_failed_fold_write_leaves_the_index_text_unchanged(tmp_path, monkeypatch, ungated):
     index, _auto = _full_index()
 
     def boom(path, text):
@@ -398,3 +415,113 @@ def test_fold_file_name_follows_the_index_file(tmp_path):
     # The fallback index dir is shared by projects, so the stem is carried.
     assert g.fold_path_for(tmp_path / "proj.md").name == "proj_index_folded_lines.md"
     assert g.nbytes(g.fold_pointer("proj_index_folded_lines.md")) <= g.LINE_BYTE_CAP
+
+
+# ── MC-892 U1: the fold is closed until a delivery verdict allows it ─────────
+
+def test_with_no_verdict_no_stamped_line_folds_and_the_new_line_is_refused():
+    """Before: over budget, the oldest stamped lines moved to the fold file
+    with no check that anything else would deliver them."""
+    index, auto = _full_index()
+    res = g.plan(index, [NEW], budget=g.nbytes(index) + 40, date=DAY)
+    assert res.folded == [], 'a stamped line moved with no verdict'
+    assert res.added == [] and not res.changed and res.text == index
+    assert len(res.no_room) == 1 and "MC-1263 chat rail cache" in res.no_room[0]
+    assert [ln for _h, ln in res.fold_blocked] == auto
+    assert not g.has_pointer(res.text), 'a pointer was left to a file nothing went to'
+
+
+def test_may_fold_lets_only_the_lines_it_names_move():
+    """Two lines, because one does not pay for the pointer plus the new line."""
+    index, auto = _full_index()
+    named = (auto[2], auto[4])
+    res = g.plan(index, [NEW], budget=g.nbytes(index) + 40, date=DAY,
+                 may_fold=lambda line: line in named)
+    assert res.folded == [("Gotchas", auto[2]), ("Gotchas", auto[4])]
+    assert all(a in res.text for a in auto if a not in named)
+    assert [ln for _h, ln in res.fold_blocked] == [a for a in auto if a not in named]
+    assert len(res.added) == 1
+
+
+def test_an_allowed_line_that_frees_too_little_moves_nothing():
+    """One allowed line is less than the pointer it would need: no move, no
+    new line, the index byte for byte as it was."""
+    index, auto = _full_index()
+    res = g.plan(index, [NEW], budget=g.nbytes(index) + 40, date=DAY,
+                 may_fold=lambda line: line == auto[2])
+    assert res.text == index and res.folded == [] and res.added == []
+    assert len(res.no_room) == 1
+
+
+def test_a_closed_gate_does_not_take_room_from_a_line_that_fits():
+    """Nothing needs to fold, so the gate is never asked and nothing is blocked."""
+    index, auto = _full_index()
+    res = g.plan(index, [NEW], budget=g.nbytes(index) + 5000, date=DAY)
+    assert len(res.added) == 1 and res.fold_blocked == [] and res.no_room == []
+
+
+@pytest.mark.parametrize('value, folds', [
+    (None, False),             # key absent: closed
+    ('closed', False),
+    ('verdict', False),        # no verdict was given, so nothing passes
+    ('ungated', True),
+    ('UNGATED ', True),
+    ('open', False),           # an unknown word is not permission
+    (True, False),
+])
+def test_the_gate_setting_decides_and_defaults_to_closed(tmp_path, monkeypatch, value, folds):
+    index, auto = _full_index()
+    if value is None:
+        monkeypatch.delitem(g.state.CONFIG, 'index_fold_gate', raising=False)
+    else:
+        monkeypatch.setitem(g.state.CONFIG, 'index_fold_gate', value)
+    fold = tmp_path / g.FOLD_FILE
+    logged = []
+    res = g.guarded_append(index, [NEW], fold_path=fold,
+                           budget=g.nbytes(index) + 40, project_id="t",
+                           log=logged.append)
+    assert bool(res.folded) is folds
+    assert fold.exists() is folds
+    if folds:
+        assert len(res.added) == 1
+        return
+    assert res.text == index and not res.changed and not res.error
+    assert len(res.no_room) == 1
+    refusal = [ln for ln in logged if 'not added' in ln]
+    assert len(refusal) == 1, logged
+    assert 'index_fold_gate' in refusal[0] and f'{len(auto)} stamped line' in refusal[0]
+    assert 'hand-curated' not in refusal[0], 'the refusal blamed hand-curated lines'
+
+
+def test_a_verdict_is_used_only_in_verdict_mode(tmp_path, monkeypatch):
+    """`closed` stays closed whatever a caller passes; `verdict` asks it."""
+    index, auto = _full_index()
+    kw = dict(fold_path=tmp_path / g.FOLD_FILE, budget=g.nbytes(index) + 40,
+              project_id="t", log=None, may_fold=lambda line: line in auto[:2])
+    monkeypatch.setitem(g.state.CONFIG, 'index_fold_gate', 'closed')
+    assert g.guarded_append(index, [NEW], **kw).folded == []
+    monkeypatch.setitem(g.state.CONFIG, 'index_fold_gate', 'verdict')
+    assert g.guarded_append(index, [NEW], **kw).folded == [
+        ("Gotchas", auto[0]), ("Gotchas", auto[1])]
+
+
+def test_condense_with_the_gate_closed_keeps_every_stamped_line(tmp_data_dir):
+    """The real writer, default settings: the new pointer is the one left out,
+    its entry is in the archive, and no fold file appears."""
+    m = _mem(tmp_data_dir)
+    m.state.CONFIG.pop("index_fold_gate", None)
+    curated, auto = _full_index()
+    m.state.CONFIG["index_byte_budget"] = g.nbytes(curated) + 40
+    e = "- [2026-12-17] **new** — fact"
+    p, mp = _seed(m, "closedproj", curated, [e])
+    pointer = "- [2026-12-17] MC-1263 chat rail cache: cached chats show in 38 ms (af02599d)."
+
+    st = m._condense_apply(p, _fold(m, [e], "## Gotchas", [pointer]))
+
+    text = mp.read_text(encoding="utf-8")
+    assert all(a in text for a in auto), 'a stamped line left the index'
+    assert "MC-1263 chat rail cache" not in text
+    assert st["folded"] == 0 and st["fold_downgraded"] == 1
+    assert st["index_lines_folded_out"] == 0
+    assert not g.fold_path_for(mp).exists()
+    assert e in m._get_archive_path(p).read_text(encoding="utf-8")
