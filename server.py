@@ -1952,6 +1952,8 @@ _bp_agent.wire(
     runtime_lifecycle_service=_runtime_lifecycle_service,
 )
 app.register_blueprint(_bp_agent.bp)
+from mc.blueprints import voice_routes as _bp_voice  # noqa: E402
+app.register_blueprint(_bp_voice.create_blueprint(DATA_DIR.parent))
 from mc import project_ledger as _project_ledger, project_ledger_git as _project_ledger_git
 from mc.blueprints import project_ledger_routes as _bp_project_ledger
 from mc.blueprints import lead_checkin_routes as _bp_lead_checkin
