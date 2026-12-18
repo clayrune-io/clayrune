@@ -38,8 +38,10 @@ try {
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: `
       <main></main><script type="module">
         import { voiceChatHTML } from '/static/js/voice-chat.js';
-        document.querySelector('main').innerHTML = voiceChatHTML('voice_test', 'test-chat', true)
+        const desktop = voiceChatHTML('voice_test', 'test-chat', true)
           + voiceChatHTML('ordinary', 'other-chat', true) + voiceChatHTML('voice_test', 'mobile', false);
+        window.Capacitor = { isNativePlatform: () => true };
+        document.querySelector('main').innerHTML = desktop + voiceChatHTML('voice_test', 'native-wide', true);
       </script>` });
     if (validModules.some(name => path === `/static/js/${name}`)) {
       return route.fulfill({ contentType: 'text/javascript', body: readFileSync(new URL(`../..${path}`, import.meta.url)) });
