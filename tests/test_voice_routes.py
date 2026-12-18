@@ -85,11 +85,12 @@ def test_real_send_route_transcript_and_scoped_result(rig):
     assert len(sent) == 1
     session['log_lines'].append('[tool: Read] C:/private/not-sent.txt')
     assert post(call + '/updates', {}).json == {'kind': 'progress', 'steps': 1}
-    session['log_lines'] += ['The fixture shows five stars in C:/private/not-sent.txt.',
+    session['log_lines'] += ['The fixture shows five stars.', 'Source: C:/private folder/not-sent.txt',
+                             'Relative paths such as docs/not-sent.md stay on screen.',
                              user_turn_line('User', 'A separate task'), 'Unrelated reply']
     session['status'] = 'idle'
     assert post(call + '/updates', {}).json == {
-        'kind': 'final', 'text': 'The fixture shows five stars in [path omitted]'}
+        'kind': 'final', 'text': 'The fixture shows five stars.'}
     rows = post('/history/test-chat', {}).json['turns']
     assert [(r['role'], r['text']) for r in rows] == [
         ('speaker', 'Count the stars.'), ('relay', 'Count the fixture stars.')]
