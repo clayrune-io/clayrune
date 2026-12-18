@@ -33,7 +33,7 @@ UNATTENDED = ['dispatch', 'schedule', 'workflow', 'hivemind_orchestrator', 'hive
 @pytest.mark.parametrize('trigger_type', UNATTENDED)
 def test_unattended_trigger_types_set_the_marker(trigger_type):
     assert launch_env(trigger_type, base={'A': '1'}) == {
-        'A': '1', LAUNCH_MARKER_ENV: '1', launch_marker.RETRY_WATCHDOG_ENV: '1',
+        'A': '1', 'PYTHONIOENCODING': 'utf-8', LAUNCH_MARKER_ENV: '1', launch_marker.RETRY_WATCHDOG_ENV: '1',
         'CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS': '1800000',
         'CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS': '7200000',
         'CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS': '300000'}
@@ -48,7 +48,7 @@ def test_an_inherited_marker_is_stripped_for_attended_launches():
     # A server started from an agent's shell inherits the marker; the attended
     # chats it spawns must not.
     env = launch_env('manual', base={LAUNCH_MARKER_ENV: '1', 'A': '1'})
-    assert env == {'A': '1'}
+    assert env == {'A': '1', 'PYTHONIOENCODING': 'utf-8'}
 
 
 def test_default_base_is_a_copy_of_the_server_environ(monkeypatch):
