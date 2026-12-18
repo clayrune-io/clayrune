@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - Add an internal voice-mode diagnostic page
+
+- The standalone probe measures microphone input, local WebRTC loopback, recording playback, and audio continuity across app lifecycle changes.
+
 ## [2026-12-17] - Chat refresh keeps blocked-command controls usable by keyboard
 
 - Blocked-command chips retain keyboard focus when a project refreshes. Failed chat-list requests no longer trigger continuous redraws.

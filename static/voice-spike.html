@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice mode diagnostics</title>
+<style>
+  :root { color-scheme: light dark; font-family: Georgia, serif; accent-color: #b44d23; }
+  body { box-sizing: border-box; max-width: 44rem; margin: auto; padding: 1.25rem; }
+  h1 { margin-block: .5rem 1rem; }
+  fieldset { margin: 1rem 0; border: 1px solid GrayText; }
+  legend { padding-inline: .4rem; }
+  button { min-height: 2.75rem; margin: .15rem; font: inherit; }
+  p { line-height: 1.45; margin-block: .5rem; overflow-wrap: anywhere; }
+  label { display: block; margin-block: .6rem .2rem; }
+  audio:not([hidden]), meter, textarea { display: block; width: 100%; }
+  textarea { box-sizing: border-box; font: .8rem/1.4 monospace; }
+</style>
+<main>
+  <h1>Voice mode diagnostics</h1>
+  <p>Speak to check both meters. Leave capture running while you switch apps or turn the screen off, then return and check the log. Audio stays on this device.</p>
+  <fieldset>
+    <legend>Capture and loopback</legend>
+    <button id="start" type="button">Start microphone</button>
+    <button id="stop" type="button" disabled>Stop microphone</button>
+    <p id="mic-status" role="status">Microphone idle.</p>
+    <p id="rtc-status" role="status">WebRTC idle.</p>
+    <label for="local-level">Microphone level</label>
+    <meter id="local-level" min="0" max="1" value="0"></meter>
+    <label for="remote-level">WebRTC received level</label>
+    <meter id="remote-level" min="0" max="1" value="0"></meter>
+    <audio id="loopback" muted hidden></audio>
+  </fieldset>
+  <fieldset>
+    <legend>Recording</legend>
+    <button id="record" type="button" disabled>Record 10 seconds</button>
+    <p id="record-status" role="status">Playback will be ready after recording.</p>
+    <audio id="playback" aria-label="Recorded microphone playback" controls hidden></audio>
+  </fieldset>
+  <label for="log">Diagnostic log (UTC)</label>
+  <textarea id="log" readonly rows="12" wrap="off"></textarea>
+  <button id="copy" type="button">Copy log</button>
+  <span id="copy-status" role="status"></span>
+</main>
+<script src="/static/js/voice-spike.js" type="module"></script>
