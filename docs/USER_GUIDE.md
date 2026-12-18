@@ -1287,6 +1287,11 @@ links to their current homes.
 On desktop, Settings moves up when an expanded section would extend below the
 window edge. Scroll inside the panel to reach the rest of the section.
 
+**Providers > Per-character rollover limits** sets the token count at which one
+character's chats move to fresh context. A warning under a limit means it is
+ignored, in all or some chats, because it leaves under 60,000 tokens above what
+those chats start with.
+
 ### DRAFT: agent mail (disabled candidate)
 
 **DRAFT ONLY. This feature is a disabled implementation candidate; this section

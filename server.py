@@ -1099,6 +1099,8 @@ _bp_projects.wire(
 app.register_blueprint(_bp_projects.bp)
 from mc.blueprints import project_open_timing_routes as _bp_project_open_timing  # noqa: E402
 app.register_blueprint(_bp_project_open_timing.create_blueprint(DATA_DIR.parent))
+from mc.blueprints import rollover_limit_routes as _bp_rollover_limits  # noqa: E402
+app.register_blueprint(_bp_rollover_limits.bp)
 # Import existing Claude Code projects (dry-run scan of ~/.claude/projects). Own module.
 from mc.blueprints import claude_import_routes as _bp_claude_import  # noqa: E402
 app.register_blueprint(_bp_claude_import.bp)

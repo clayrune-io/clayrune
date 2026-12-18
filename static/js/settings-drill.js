@@ -3,6 +3,7 @@ import './settings-ownership.js';
 import './floor-preferences.js';
 import './unattended-retry-settings.js';
 import './plan-stall-settings.js';
+import './rollover-limit-settings.js';
 import { updatePingSettingsHTML, refreshUpdatePingSection } from './settings-update-ping.js';
 
 // ── Settings categories + drill-down (WhatsApp-style) ────────────────────────
@@ -451,6 +452,7 @@ async function _renderSettings() {
     ${SettingsOwnership.providerRuntime(cfg, {toggle, textInput, engineFallbackHTML})}
     ${UnattendedRetrySettings.render(cfg, {toggle})}
     ${PlanStallSettings.render(cfg, {toggle})}
+    ${RolloverLimitSettings.render(cfg)}
       </div>
 
       <div class="settings-detail-pane settings-hidden" data-cat="memory">
