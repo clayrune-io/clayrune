@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Open chats no longer jump when another chat updates
+
+- A refresh rebuilds every open chat window. Each chat with a "working in" or "report waiting" line above it slid up by the height of that line, in all windows at once, and could stop following new text. Chats now stay exactly where you left them.
+- In the desktop layout, a line appearing above the chat or the message box growing no longer covers the last lines.
+
 ## [2026-12-18] - Set per-character rollover limits in Settings (MC-1178)
 
 - Settings > Providers > Per-character rollover limits lists the saved limits and adds, changes or removes them. Saving asks for the dashboard passcode.

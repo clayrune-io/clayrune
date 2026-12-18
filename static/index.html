@@ -1988,6 +1988,7 @@ function sizeAgentChat(win, sessionId) {
   const panel3 = chat.closest('.agent-panel');
   if (panel3 && panel3.classList.contains('agent-3pane')) {
     if (out && freshMount) { out.scrollTop = out.scrollHeight; out.dataset.scrollInitialized = '1'; }
+    window.keepChatAtBottom?.(out);
     return;
   }
   scrollBody.style.overflow = 'hidden';
@@ -2300,6 +2301,7 @@ function refreshModalById(modalId, composerTargetId) {
     if (existingOutput && existingOutput.children.length > 0) {
       const chat = existingOutput.closest('.agent-chat');
       _savedOutputs[psid] = { node: existingOutput, scroll: existingOutput.scrollTop,
+        restoreScroll: window.captureChatScroll?.(existingOutput),   // chat-scroll-keeper.js
         chatHeight: chat ? chat.style.height : null };
       existingOutput.remove();  // detach from DOM before innerHTML wipe
       _skipAgentOutputSids.add(psid);
@@ -2512,6 +2514,8 @@ function refreshModalById(modalId, composerTargetId) {
   }
   window.restoreReportsWaiting?.(content);
   window.restoreChildrenRunning?.(content);
+  // Last: the thread only has its final height once the lines above it are back.
+  for (const psid of Object.keys(_savedOutputs)) _savedOutputs[psid].restoreScroll?.();
   // Observe non-chat panel children (status bar, tab bar, etc.) so
   // sizeAgentChat re-fires when the badge/timer text causes the status
   // row to wrap to a 2nd line during streaming. Without this, the
@@ -4296,6 +4300,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/bg-wait-status.js"></script>
 <script type="module" src="/static/js/report-waiting.js"></script>
 <script type="module" src="/static/js/children-running.js"></script>
+<script type="module" src="/static/js/chat-scroll-keeper.js"></script>
 <script type="module" src="/static/js/mobile-chat-header.js"></script>
 <script type="module" src="/static/js/conversation-forget.js"></script>
 <script type="module" src="/static/js/working-now.js"></script>
