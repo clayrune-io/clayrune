@@ -76,7 +76,7 @@ This is the same shape as Sentry, GitLab, Mattermost, Cal.com, n8n, and many oth
 
 **Includes:**
 
-- `mc_tunnel/` — the Rust crate that runs the tunnel
+- `mc_tunnel/` — the Rust crate that runs the tunnel (removed from the public tree 2026-12-18; only `mc_tunnel/bin/`, where the third-party `cloudflared` binary lands, remains)
 - `mc_remote/` — the Python module shipped as a Cython-compiled wheel (so the embedded client secret is not trivially `cat`-able)
 - `scripts/gen_client_key.sh` — generates a fresh `CLIENT_SECRET_PRIV` per release (per `05-` §3.1)
 - `client_keys/*.pub` — registry of pubkeys (the **public** halves are tracked here for audit; the private halves never live on disk past the build that embedded them)

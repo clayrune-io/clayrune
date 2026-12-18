@@ -136,6 +136,6 @@ be in a state you would be willing to install.
 ## Licence
 
 Contributions are accepted under the repository's [MIT licence](LICENSE).
-`mc_remote/` and `mc_tunnel/` are proprietary and are not open to outside
-contributions. The open seam for remote access is `mc_remote_iface/`; see the
-README's license section.
+`mc_remote/` and `control_plane/` are proprietary and are not open to outside
+contributions. The tunnel source is private and not in this repository. The open
+seam for remote access is `mc_remote_iface/`; see the README's license section.
