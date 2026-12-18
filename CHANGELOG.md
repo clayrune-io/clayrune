@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-17] - The memory index holds its own size (MC-1266)
+
+- Lines that Clayrune adds to a project's always-loaded memory index are now marked `[date auto]`, kept to 200 bytes, and skipped when the index already says the same thing that day.
+- When the index goes over its size budget, the oldest marked lines move to `index_folded_lines.md` beside it, with one pointer left in the index. Lines you wrote yourself are never moved or changed; delete the word `auto` from a line to keep it in place.
+- A line shortened to fit is stored whole in the same file. Lines already in an index before this change carry no mark and stay where they are.
+
 ## [2026-12-17] - Add a desktop Gemini Live test in project chat
 
 - The dedicated Voice Test project supports spoken test requests, agent results and questions, and a saved voice transcript. Talk is off by default and destructive approvals stay in the chat UI.

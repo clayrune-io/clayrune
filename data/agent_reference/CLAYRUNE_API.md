@@ -31,13 +31,28 @@ It is curated + machine-managed; do NOT hand-edit the managed region.
 |---|---|---|
 | GET | `/api/project/<project_id>/memory` | Read the full MEMORY.md as text. |
 | PUT | `/api/project/<project_id>/memory` | Replace MEMORY.md. Dashboard only. |
-| POST | `/api/project/<project_id>/memory/append` | Append a session-log entry programmatically. |
+| POST | `/api/project/<project_id>/memory/append` | Add index lines. Each line of `content` is written as `- [YYYY-MM-DD auto] text` (see below). |
 
 Both PUT and POST refuse a write that would push MEMORY.md over the project's
 `index_byte_budget` (default 24KB): **413**, body
 `{error, current_bytes, budget_bytes, overflow_bytes, consolidate}`. The file
 is left untouched. Trim/merge curated pointer lines (or move detail into a
 topic file and leave a one-line pointer) and retry in the same turn.
+
+POST `/memory/append` adds lines only through the index guard
+(`mc/memory_index_guard.py`, MC-1266). Send one fact per line:
+
+- Each line is stamped `[date auto]`, the mark of a machine-written line.
+- A line over 200 bytes is shortened; links are kept and the whole line is
+  stored in `index_folded_lines.md` beside the index. A line that cannot be
+  cut without losing a link is a **413** `index line too long`.
+- A line the index already carries, or one sharing its date and most of its
+  words with an existing line, is a **409** `duplicate index line`; the body
+  shows the existing line.
+- Over budget, the oldest `[date auto]` lines move to `index_folded_lines.md`
+  first. Lines without the stamp never move. The 413 above is returned only
+  when the new lines still do not fit.
+- 200 body: `{ok, added, folded_out, shortened, duplicates, too_long}`.
 | GET | `/api/project/<project_id>/memory/search?q=…&k=N` | Ranked memory search (topic files + archive + log). Prefer the `mc-memory-search` skill. |
 | GET | `/api/project/<project_id>/docs/search?q=…&limit=N` | Ranked search over the project's `docs/`, including gitignored docs and `_journal/` that a worktree cannot see. Hits: `file`, `heading`, `line_start`/`line_end`, `snippet`, `score` (higher = better, not a probability: read the snippet). |
 | GET / PUT | `/api/project/<project_id>/memory/continuity` | Working state — what the project is part-way through and what was promised. Fixed slots, replaced whole; PUT omits nothing you want kept. Rendered into every prompt, so you rarely need to GET it. |

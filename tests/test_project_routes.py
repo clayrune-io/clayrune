@@ -1060,8 +1060,10 @@ def test_shared_rules_get_put(client, rules_passcode):
 
 # ── memory editor-CRUD trio ──────────────────────────────────────────────────
 
-def test_memory_get_put_append(client):
+def test_memory_get_put_append(client, monkeypatch):
     _seed(client)
+    # MC-1266: an appended line is stamped as machine-written.
+    monkeypatch.setattr('mc.memory_index_guard.today', lambda: '2026-12-17')
     r = client.get('/api/project/tproj/memory')
     assert r.status_code == 200
     assert r.get_json()['content'] == ''
@@ -1072,10 +1074,10 @@ def test_memory_get_put_append(client):
 
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': 'line 2'}).status_code == 200
-    assert (client.mem_dir / 'tproj.md').read_text(
-        encoding='utf-8') == 'line 1\n\nline 2'
+    appended = 'line 1\n\n- [2026-12-17 auto] line 2'
+    assert (client.mem_dir / 'tproj.md').read_text(encoding='utf-8') == appended
     assert client.get(
-        '/api/project/tproj/memory').get_json()['content'] == 'line 1\n\nline 2'
+        '/api/project/tproj/memory').get_json()['content'] == appended
 
 
 def test_memory_put_refuses_over_index_cap(client, monkeypatch):
@@ -1122,12 +1124,68 @@ def test_memory_put_append_still_work_under_cap(client, monkeypatch):
     _seed(client)
     from mc import state as mc_state
     monkeypatch.setitem(mc_state.CONFIG, 'index_byte_budget', 24 * 1024)
+    monkeypatch.setattr('mc.memory_index_guard.today', lambda: '2026-12-17')
     assert client.put('/api/project/tproj/memory', headers=UI_ORIGIN,
                       json={'content': 'line 1'}).status_code == 200
     assert client.post('/api/project/tproj/memory/append',
                        json={'content': 'line 2'}).status_code == 200
     assert (client.mem_dir / 'tproj.md').read_text(
-        encoding='utf-8') == 'line 1\n\nline 2'
+        encoding='utf-8') == 'line 1\n\n- [2026-12-17 auto] line 2'
+
+
+def test_memory_append_goes_through_the_index_guard(client, monkeypatch):
+    """MC-1266: the append route adds lines only through
+    mc.memory_index_guard. A long line is shortened (whole text kept in the
+    fold file), a same-day rewording is a 409, and over budget the oldest
+    stamped lines move out while hand-typed lines stay where they are."""
+    _seed(client)
+    from mc import state as mc_state
+    from mc import memory_index_guard as guard
+    monkeypatch.setattr(guard, 'today', lambda: '2026-12-17')
+    monkeypatch.setitem(mc_state.CONFIG, 'index_byte_budget', 24 * 1024)
+    mp = client.mem_dir / 'tproj.md'
+    mp.parent.mkdir(parents=True, exist_ok=True)
+    fold = guard.fold_path_for(mp)
+    hand = '- [2026-01-05] Ron: typed by hand, in the dated shape.'
+    mp.write_text('# Index\n\n## Notes\n' + hand, encoding='utf-8')
+    url = '/api/project/tproj/memory/append'
+
+    # Rule 1: over 200 bytes is shortened, the link kept, the whole line stored.
+    long_line = ('MC-1257 conversation list payload slimmed; ' + 'detail ' * 40
+                 + 'see [Payload](payload_note.md)')
+    r = client.post(url, json={'content': long_line})
+    assert r.status_code == 200 and r.get_json()['added'] == 1
+    short = r.get_json()['shortened'][0]['line']
+    assert guard.nbytes(short) <= guard.LINE_BYTE_CAP
+    assert short.endswith('[Payload](payload_note.md)')
+    assert short in mp.read_text(encoding='utf-8')
+    assert guard.stamp(long_line) in fold.read_text(encoding='utf-8')
+
+    # Rule 2: the same fact reworded on the same day is refused, file untouched.
+    first = ('MC-1166 delegation_waiting: empty handoff_boundary rows never '
+             'verify, so the banner said waiting forever (e1fec742).')
+    assert client.post(url, json={'content': first}).status_code == 200
+    before = mp.read_bytes()
+    r = client.post(url, json={'content': (
+        'MC-1166 handoff: empty handoff_boundary rows never verify, and the '
+        'delegation banner said waiting forever.')})
+    assert r.status_code == 409
+    assert 'delegation_waiting' in r.get_json()['duplicates'][0]['existing']
+    assert mp.read_bytes() == before
+
+    # Rule 3: at the budget, the oldest stamped line moves; the hand line stays.
+    old = '- [2026-03-10 auto] MC-900 an old machine line ' + 'w ' * 60
+    mp.write_text(mp.read_text(encoding='utf-8') + '\n' + old.strip(),
+                  encoding='utf-8')
+    size = guard.nbytes(mp.read_text(encoding='utf-8'))
+    monkeypatch.setitem(mc_state.CONFIG, 'index_byte_budget', size + 20)
+    r = client.post(url, json={'content': 'MC-1263 chat rail cache shows in 38 ms.'})
+    assert r.status_code == 200 and r.get_json()['folded_out'] >= 1
+    text = mp.read_text(encoding='utf-8')
+    assert 'MC-1263 chat rail cache' in text and hand in text
+    assert old.strip() not in text
+    assert old.strip() in fold.read_text(encoding='utf-8')
+    assert guard.nbytes(text) <= size + 20
 
 
 def test_memory_routes_refuse_nul_with_409(client):
