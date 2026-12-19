@@ -355,6 +355,10 @@ Same rule for any new sidecar: `data/projects/<id>_topics.json`,
   the release or users still hit Gatekeeper. Identity lives in
   `tools/signing.env` (gitignored), never the repo. Playbook + gotchas:
   `docs/MACOS_NOTARIZATION.md`.
+- **Update ping, every release:** once the release is published (not a draft),
+  set `LATEST_VERSION` in `workers/update-ping/wrangler.toml` (gitignored), run
+  `npx wrangler deploy` there, and confirm the live ping replies with the new
+  version. Skip it and installs are never told. Steps: `workers/update-ping/README.md`.
 - **Video attachments:** this model cannot read video. Run
   `tools/extract-frames.sh <path>` and read the PNGs it writes next to the file.
 - **Skills surface:** built-ins live in `data/skills/builtin/<name>/SKILL.md`

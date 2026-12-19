@@ -12,6 +12,7 @@
 
 - Turning off "Separate copy for each extra agent" used to strand the copies already made: startup cleanup only ran with the switch on. It now runs either way, under the same rule: finished work is merged back, and a copy holding unmerged or uncommitted work is kept.
 - Needs a server restart.
+
 ## [2026-12-18] - Learn on a phone, and the project default's name (MC-1287, MC-1289)
 
 - At 600 px and narrower the "Practice only" notice has its own strip at the top and the app starts below it, in the popped-out practice window too. It no longer sits on a title, a close button or the control a lesson asks for.
