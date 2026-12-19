@@ -553,13 +553,20 @@ def wait_native_delivery(session: dict | None, timeout: float = 10) -> None:
         raise model.RoleError('native role delivery was not acknowledged; recovery held')
 
 
-def scheduler_fire(scheduler: Any, schedule_id: str, *, timer: bool = False) -> dict:
-    """Persist role-only run diagnostics without overwriting human bindings."""
+def scheduler_fire(scheduler: Any, schedule_id: str, *, timer: bool = False,
+                   on_fired: Callable[[], None] | None = None) -> dict:
+    """Persist role-only run diagnostics without overwriting human bindings.
+
+    `on_fired` runs as soon as the delivery has succeeded or been refused,
+    before the row is saved: the timer marks its slot claim there."""
     from mc import steward_role_writes as writes, schedule_skip_log
     try:
         result = fire(scheduler, schedule_id)
     except Exception as exc:
         result = {'ok': False, 'busy': isinstance(exc, RoleBusy), 'error': str(exc)}
+    finally:
+        if on_fired:
+            on_fired()
     notify_row = None
     with writes.WRITE_LOCK:
         rows = writes._schedules()
@@ -659,7 +666,8 @@ def timer_tick(scheduler: Any, row: dict, now: datetime, paused: bool) -> None:
         return
     # A new store instance on every timer/Run Now is intentional: a restarted
     # server sees the same write-ahead claim, not an empty in-memory lease.
-    scheduler_fire(scheduler, row['id'], timer=True)
+    scheduler_fire(scheduler, row['id'], timer=True,
+                   on_fired=lambda: scheduler._settle_slot(row.get('id', ''), next_run))
 
 
 def _save_next_wake(scheduler: Any, expected: dict, wake: str | None) -> None:
