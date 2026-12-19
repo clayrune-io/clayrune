@@ -1,6 +1,6 @@
 """Record a merge review for an agent branch (MC-1075).
 
-POST /api/project/<pid>/agent/<sid>/review   {sha, verdict, report_path?}
+POST /api/project/<pid>/agent/<sid>/review   {sha, verdict, report_path?, reason?}
 
 Agents may call this (a review is a verdict, not a capability grant), so the
 one thing it has to get right is that a builder cannot pass its own work. The
@@ -44,7 +44,7 @@ def _reviewer():
 def record_review(project_id, session_id):
     body = request.get_json(silent=True)
     if not isinstance(body, dict):
-        return jsonify({'error': 'JSON body required: {sha, verdict, report_path?}'}), 400
+        return jsonify({'error': 'JSON body required: {sha, verdict, report_path?, reason?}'}), 400
     project = project_routes.load_project(project_id)
     if not project:
         return jsonify({'error': 'project not found'}), 404
@@ -56,7 +56,8 @@ def record_review(project_id, session_id):
         rec = gate.record(project, agent_worktree.branch_name(session_id),
                           sha=body.get('sha'), verdict=body.get('verdict'),
                           reviewer_session=reviewer, reviewer_character=character,
-                          report_path=body.get('report_path'), attribution=how)
+                          report_path=body.get('report_path'), attribution=how,
+                          reason=body.get('reason'))
     except gate.ReviewRefused as e:
         _log(f'[merge-review] refused for {project_id}/{session_id[:12]}: {e.message}')
         return jsonify({'error': e.message, **e.extra}), e.status

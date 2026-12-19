@@ -69,6 +69,15 @@ Only `/agent/send` counts a typed message. The plan-approve button and a
 question answered from a chat whose input box is not on screen use
 `/agent/followup` and are not counted.
 
+## Recording accepted or sent back
+
+The verdict is the merge-review store's (`docs/MERGE_REVIEW_GATE.md`):
+`pass` is accepted, `changes_requested` is sent back, with an optional `reason`.
+With the flag on, the "dispatched agent finished" message for a child with its
+own branch ends with the call to make (`mc/review_hint.py`). A `pass` also
+satisfies `merge_requires_review` for that commit. A child that worked in the
+shared checkout has no branch, so it has no verdict.
+
 ## Score and report
 
 Start at 1.0; minus 0.15 per typed message, 0.05 per retry, 0.5 for ending in

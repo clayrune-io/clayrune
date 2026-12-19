@@ -5,6 +5,7 @@
 - With `learning_outcomes_enabled` on, every agent session leaves one line in `data/learning/outcomes/`: how it ended, typed follow-ups, review verdict, failed and repeated tool calls, reported test result, tokens and commits. No model call; nothing unknown is written as zero; no message or error text is stored.
 - Incognito and sandboxed sessions are never recorded, and Forget takes a conversation's lines with it.
 - `python tools/learning-outcomes.py` reports the score's mean and spread per project and engine, and how many sessions have no record. See `docs/LEARNING_OUTCOMES.md`.
+- A merge review can now say why work was sent back (`reason`, from a fixed list). With the flag on, the "dispatched agent finished" message for a child with its own branch gives the spawner the call that records the verdict.
 
 ## [2026-12-18] - Three warnings for failures that used to be silent
 
