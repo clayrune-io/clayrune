@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn on a phone, and the project default's name (MC-1287, MC-1289)
+
+- At 600 px and narrower the "Practice only" notice has its own strip at the top and the app starts below it, in the popped-out practice window too. It no longer sits on a title, a close button or the control a lesson asks for.
+- On a phone, a dialog opened during a lesson now sits above the lesson card, with its title kept in view while it scrolls.
+- The pointing hand stays whole on screen. Next to the right or bottom edge it is mirrored, at any screen width.
+- The composer's "Project default" label shows the agent's "Goes by" name, and the type name only when there is none.
+
 ## [2026-12-18] - Learn lesson: handing work over
 
 - New Learn lesson, three actions, all in practice: send a message that asks one agent to bring in another, open the second agent's chat and read the job it was given, then go back and open the report in the first chat. Nothing reaches the server and no model runs.

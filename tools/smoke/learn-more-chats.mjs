@@ -33,6 +33,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -115,6 +116,7 @@ async function newPage(browser, { width = 1440, height = 900, touch = false, red
     return route.abort();
   });
   const page = await ctx.newPage();
+  await watchPhoneFit(page);
   return { ctx, page, server, pageErrors };
 }
 
@@ -323,6 +325,20 @@ async function popChecks(pop, label) {
   const gap = await pop.evaluate(() => document.querySelector('.modal-window[data-modal-id="learn_practice"]').getBoundingClientRect().top
     - document.querySelector('.lrn-banner').getBoundingClientRect().bottom);
   check(gap >= 0, `${label}: the banner does not cover the chat`, String(gap));
+
+  // A popped window can be dragged as narrow as a phone.
+  const wide = pop.viewportSize();
+  await pop.setViewportSize({ width: 390, height: 700 });
+  await pop.waitForTimeout(400);
+  const slim = await pop.evaluate(() => {
+    const b = document.querySelector('.lrn-banner').getBoundingClientRect();
+    const win = document.querySelector('.modal-window[data-modal-id="learn_practice"]').getBoundingClientRect();
+    return { banner: [b.left, b.top, b.right, b.bottom].map(Math.round), windowTop: Math.round(win.top), width: innerWidth };
+  });
+  check(slim.banner[0] >= 0 && slim.banner[1] >= 0 && slim.banner[2] <= slim.width && slim.windowTop >= slim.banner[3],
+    `${label}: at 390 the banner is whole and does not cover the chat`, JSON.stringify(slim));
+  if (SHOT_DIR) await pop.screenshot({ path: resolve(SHOT_DIR, `learn-more-chats-popped-390-${label}.png`) });
+  if (wide) await pop.setViewportSize(wide);
 }
 
 function wireChecks(h, label) {
@@ -433,6 +449,7 @@ for (const [id, tag, opts, mode] of [
     check(/No second window was opened/.test(text), `${tag}: completion says no window was opened`, text);
     if (opts.reducedMotion) check(await h.page.evaluate(() => document.getElementById('lrn-root').classList.contains('lrn-quiet')), 'quiet effects follow reduced motion');
     await shot(h.page, `${tag}-4-done`);
+    if (opts.width === 390) await checkPhoneFit(h.page, check, 2);
     await finishChecks(h, tag);
     await h.ctx.close();
   });

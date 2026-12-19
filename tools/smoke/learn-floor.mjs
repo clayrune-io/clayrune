@@ -35,6 +35,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -109,6 +110,7 @@ async function newPage(browser, { width = 1400, height = 900, touch = false, red
     reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
   });
   const page = await ctx.newPage();
+  await watchPhoneFit(page);
   const server = { calls: [], sseAnswer: '' };
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
@@ -750,6 +752,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     const mdest = await page.evaluate(() => !!document.querySelector('#projects-col .mc-chat-row[data-id="learn_practice"]'));
     check(mdest, 'the mobile practice destination is a real .mc-chat-row');
     await shoot(page, 'mobile-complete');
+    await checkPhoneFit(page, check, 8);
     await page.evaluate(() => LearnEngine.leave());
     check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'mobile run: zero server writes, no practice id on the wire');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 7' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
@@ -1268,7 +1271,9 @@ const handOn = (page, sel) => page.waitForFunction((s) => {
   const h = document.getElementById('lrn-hand'), all = document.querySelectorAll(s), e = all[all.length - 1];
   if (!h || h.hidden || !e || !['rest', 'static'].includes(h.dataset.phase)) return false;
   const hr = h.getBoundingClientRect(), r = e.getBoundingClientRect();
-  const x = hr.left + 15.4 * hr.width / 44, y = hr.top + 5 * hr.height / 53;
+  // A hand mirrored to stay on screen has its fingertip on the mirrored side.
+  const fx = 15.4 * hr.width / 44, fy = 5 * hr.height / 53, flip = h.dataset.flip || '';
+  const x = flip.includes('x') ? hr.right - fx : hr.left + fx, y = flip.includes('y') ? hr.bottom - fy : hr.top + fy;
   return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
 }, sel, { polling: 'raf', timeout: 9000 }).then(() => true, () => false);
 

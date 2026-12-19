@@ -129,7 +129,7 @@ function _composerNoneLabel(p, list) {
     ? list.find(c => ((c.scope || 'global') + ':' + c.name) === p.default_character)
     : null;
   return p.default_character
-    ? 'Project default' + (defRec ? ' (' + (defRec.display_name || defRec.name) + ')' : '')
+    ? 'Project default' + (defRec ? ' (' + (defRec.agent_name || defRec.display_name || defRec.name) + ')' : '')
     : 'None';
 }
 

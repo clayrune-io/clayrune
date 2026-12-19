@@ -31,6 +31,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -111,6 +112,7 @@ async function newPage(browser, { width = 1440, height = 900, touch = false, red
     return route.abort();
   });
   const page = await ctx.newPage();
+  await watchPhoneFit(page);
   return { ctx, page, server, pageErrors };
 }
 
@@ -385,6 +387,7 @@ for (const [id, tag, opts, mode] of [
     await playLesson(h, mode, checker(h.page, tag));
     if (opts.reducedMotion) check(await h.page.evaluate(() => document.getElementById('lrn-root').classList.contains('lrn-quiet')), 'quiet effects follow reduced motion');
     await shot(h.page, `${tag}-4-done`);
+    if (opts.width === 390) await checkPhoneFit(h.page, check, 3);
     await finishChecks(h, tag);
     await h.ctx.close();
   });

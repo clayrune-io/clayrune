@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { watchPhoneFit, checkPhoneFit } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -79,6 +80,7 @@ async function newPage(browser, { width = 1440, height = 900, touch = false, red
     reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
   });
   const page = await ctx.newPage();
+  await watchPhoneFit(page);
   const server = { calls: [], workflows: [REAL_WORKFLOW], schedules: [] };
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
@@ -450,6 +452,7 @@ try {
     await page.tap('.wfb-toolbar .btn-sched-save');
     await page.waitForFunction(() => window.LearnEngine.state.phase === 'completed', null, { timeout: 8000 });
     await shoot(page, 'phone-done');
+    await checkPhoneFit(page, check, 4);
     check((await page.evaluate(() => LearnPractice.refused.length)) === 0, 'phone run: no refused write, so no stray Practice only toast (the viewport watchdog is answered quietly)');
     check(serverWrites(h, callsBefore).length === 0 && wfSurfaceCalls(h, callsBefore).length === 0 && sentinel(h) === before, 'phone run: zero writes, zero workflow/schedule requests, lists unchanged');
     await page.evaluate(() => LearnEngine.leave());
