@@ -42,12 +42,14 @@ def build_checks(*, scheduler, load_agent_log, config, is_role,
                  load_projects, git) -> list:
     from mc.schedule_alarm import ScheduleAlarm
     from mc.unpushed_alarm import UnpushedAlarm
+    from mc.workflows import list_runs
     schedules = ScheduleAlarm(
         load_schedules=scheduler._load_schedules,
         load_agent_log=load_agent_log,
         compute_next_run=scheduler._compute_next_run,
         is_paused=lambda: bool(config.get('scheduler_paused')),
-        is_role=is_role)
+        is_role=is_role,
+        load_workflow_runs=list_runs)
     unpushed = UnpushedAlarm(load_projects=load_projects, git=git)
     return [{'name': 'schedule', 'every': 300, 'fn': schedules.check},
             {'name': 'unpushed', 'every': 1800, 'fn': unpushed.check}]

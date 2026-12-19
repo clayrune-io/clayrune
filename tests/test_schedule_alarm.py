@@ -41,15 +41,18 @@ def push(tmp_path):
 
 
 class Rig:
-    def __init__(self, *schedules, runs=(), paused=False, next_fn=None):
+    def __init__(self, *schedules, runs=(), workflow_runs=(), paused=False,
+                 next_fn=None):
         self.schedules, self.runs = list(schedules), list(runs)
+        self.workflow_runs = list(workflow_runs)
         self.paused = paused
         self.alarm = ScheduleAlarm(
             load_schedules=lambda: self.schedules,
             load_agent_log=lambda pid: self.runs,
             compute_next_run=next_fn or (lambda s: 'later'),
             is_paused=lambda: self.paused,
-            is_role=lambda s: bool(s.get('role')))
+            is_role=lambda s: bool(s.get('role')),
+            load_workflow_runs=lambda wid: self.workflow_runs)
         self.now = T0
 
     def check(self, after=0, times=1):
@@ -190,6 +193,31 @@ def test_one_continued_row_rewritten_each_fire_still_counts(push):
     rig.runs[0] = run('2026-01-02T10', 'error')
     rig.check(300)
     assert 'the last 2 runs' in push.rows[0]['body']
+
+
+def wf_run(day, status, trigger='schedule', error=''):
+    return {'id': f'run-{day}', 'created': f'2026-01-0{day}', 'status': status,
+            'trigger_type': trigger,
+            'steps': {'fetch': {'status': status, 'error': error}}}
+
+
+def test_failed_scheduled_workflow_runs_count(push):
+    rig = Rig(sched(workflow_id='wf1'),
+              workflow_runs=[wf_run(1, 'failed', error='usage_limit'),
+                             wf_run(2, 'failed', error='usage_limit')])
+    rig.check(300)
+    assert push.rows[0]['body'] == ('Morning report: the last 2 runs ended in error: '
+                                    'usage_limit')
+    rig.workflow_runs.append(wf_run(3, 'completed'))
+    rig.check(300)
+    assert push.rows == []
+
+
+def test_hand_started_workflow_failures_are_not_the_schedules(push):
+    rig = Rig(sched(workflow_id='wf1'),
+              workflow_runs=[wf_run(1, 'failed', 'manual'), wf_run(2, 'failed', 'test')])
+    rig.check(300)
+    assert push.rows == []
 
 
 def test_undelivered_notice_is_retried(push):

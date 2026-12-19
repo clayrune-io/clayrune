@@ -6,7 +6,8 @@ Four conditions, one notice per schedule:
 - it is overdue and the scheduler has not touched it, seen on two checks at
   least ``OVERDUE_S`` apart with no sleep in between;
 - it is enabled but has no next run and none can be computed, so it never will;
-- its last ``FAILS`` finished runs ended in error.
+- its last ``FAILS`` finished runs ended in error (agent runs, or for a
+  workflow schedule its scheduled workflow runs).
 
 Silent for: a disabled row (a failed one-shot excepted, the scheduler disables
 that itself), the master pause, a slot skipped on purpose (those roll
@@ -68,11 +69,26 @@ def _count_runs(rows: list, sched_id: str, prior: dict | None) -> dict:
     return state
 
 
+def _workflow_rows(runs: list, sched_id: str) -> list:
+    """A workflow's scheduled runs, shaped like agent-log rows for counting."""
+    rows = []
+    for run in runs:
+        if run.get('trigger_type') != 'schedule':
+            continue
+        error = run.get('error') or next(
+            (s.get('error') for s in (run.get('steps') or {}).values()
+             if s.get('status') == 'failed' and s.get('error')), '')
+        rows.append({'trigger_id': sched_id, 'ts': run.get('created') or '',
+                     'status': run.get('status'), 'summary': error})
+    return rows
+
+
 class ScheduleAlarm:
     def __init__(self, *, load_schedules, load_agent_log, compute_next_run,
-                 is_paused, is_role):
+                 is_paused, is_role, load_workflow_runs=None):
         self._load_schedules = load_schedules
         self._load_agent_log = load_agent_log
+        self._load_workflow_runs = load_workflow_runs or (lambda workflow_id: [])
         self._compute_next_run = compute_next_run
         self._is_paused = is_paused
         self._is_role = is_role
@@ -157,13 +173,22 @@ class ScheduleAlarm:
             return ('Scheduled task will never run',
                     'it is enabled but no next run time can be worked out from its settings')
 
-        pid = sched.get('project_id', '')
-        if pid and not sched.get('workflow_id'):
-            if pid not in logs:
-                logs[pid] = self._load_agent_log(pid)
-            counts[sid] = _count_runs(logs[pid], sid, counts.get(sid))
+        rows = self._runs_of(sched, logs)
+        if rows is not None:
+            counts[sid] = _count_runs(rows, sid, counts.get(sid))
             if counts[sid]['fails'] >= FAILS:
                 reason = counts[sid]['reason'] or 'no error text was captured'
                 return ('Scheduled task keeps failing',
                         f"the last {counts[sid]['fails']} runs ended in error: {reason}")
         return None
+
+    def _runs_of(self, sched, logs) -> list | None:
+        workflow_id = sched.get('workflow_id')
+        if workflow_id:
+            return _workflow_rows(self._load_workflow_runs(workflow_id), sched['id'])
+        pid = sched.get('project_id', '')
+        if not pid:
+            return None
+        if pid not in logs:
+            logs[pid] = self._load_agent_log(pid)
+        return logs[pid]
