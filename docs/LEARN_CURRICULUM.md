@@ -26,7 +26,7 @@ added since the Floor lesson, most of it about agents.
 | 3 | More than one chat | Start a second chat with a different agent; switch between them; pop one out into its own window | Live since 2026-12-18 (3 actions) |
 | 4 | Agents working side by side | Compare sharing one folder with separate copies; turn isolation on; see where the work comes back | Live since 2026-12-18 (3 actions) |
 | 5 | Handing work over | Ask one agent to bring in another; open the child's chat; see the report return to the parent | Live since 2026-12-18 (3 actions) |
-| 6 | When an agent needs you | Answer a question card; use a quick reply; open the background-work row | Not built |
+| 6 | When an agent needs you | Answer a question card; use a quick reply; open the background-work row | Live since 2026-12-18 (4 actions) |
 | 7 | The backlog | Add an item, set its priority, accept an agent's proposal, close it | Not built |
 | 8 | Workflows | Place, connect and save an approval step | Live |
 | 9 | Work on a timer | Create a schedule; turn on lead check-ins | Not built |

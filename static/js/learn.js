@@ -788,7 +788,10 @@ function _announce() { /* the .lrn-progress region is aria-live="polite" and re-
 function _finishCelebration() {
   const dots = _q('#lrn-dots', _root), b = _q('#lrn-bubble', _root);
   if (!dots || !b) return;
-  _placeBubble([]);
+  // A lesson whose last step opens something to read names it (`keepInView`),
+  // so the completion card is placed clear of it rather than on top of it.
+  const kept = _lesson().keepInView ? _lesson().keepInView(_ctx()) : null;
+  _placeBubble(kept ? [_rectOf(kept.el)] : [], kept && kept.around ? _rectOf(kept.around) : null);
   if (_reduced()) { dots.hidden = true; return; }   // static seal only
   const r = b.getBoundingClientRect();
   dots.style.left = (r.left + r.width / 2) + 'px';

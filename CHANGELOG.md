@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: when an agent needs you
+
+- New Learn lesson, four actions, all in practice: open the chat marked "Waiting for you", answer the question card, send a quick reply, and open the background job row above the message box. The question, the replies and the job are scripted; nothing reaches the server, nothing is emailed and no command runs.
+- A lesson can now name what its last step opened (`keepInView`), and the "Practice complete" card is placed clear of it.
+
 ## [2026-12-18] - Separate agent copies are cleaned up after you turn them off (MC-1289)
 
 - Turning off "Separate copy for each extra agent" used to strand the copies already made: startup cleanup only ran with the switch on. It now runs either way, under the same rule: finished work is merged back, and a copy holding unmerged or uncommitted work is kept.
