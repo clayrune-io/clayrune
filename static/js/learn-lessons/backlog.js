@@ -227,10 +227,10 @@ export const backlogLesson = {
   chip: 'Start backlog practice',
   offer: 'See the project’s work list: add to it, set a priority, accept a suggestion and tick work off. '
     + 'All in practice. Want to try?',
-  done: 'Done items are tucked behind the “done” button above the list, where the same box reopens one. In a real '
-    + 'project, an agent in a chat you started adds items directly. One running on its own (scheduled, or sent by '
-    + 'another agent) proposes them, and you accept, or an agent in your chat can. An agent’s own to-do list also '
-    + 'shows here, marked “agent”. Priority starts nothing. Your real projects are untouched.',
+  done: 'The “done” button above the list shows finished items, and the same box reopens one. In a real project, an '
+    + 'agent in a chat you started adds items directly. One running on its own proposes them, and they wait for a '
+    + 'yes. Its to-do list is the exception: that shows here at once, marked “agent”. Priority starts nothing. '
+    + 'Your real projects are untouched.',
   backLabel: 'Back to the project', returnLabel: 'Return to the project', surfaceKey: 'backlog',
   leftMsg: 'You left the lesson’s window. Your progress is saved.',
   rewindMsg: 'That practice item is no longer there, so let’s add one again.',
