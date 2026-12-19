@@ -1120,6 +1120,11 @@ function restoreModal(modalId) {
 const POPOUT_WINDOW_FEATURES = 'popup=yes,width=1000,height=860';
 const POPOUT_HEARTBEAT_MS = 15000;
 
+// No window opened. Learn's chat lesson says so instead of waiting for one.
+function _popoutBlocked(sid) {
+  window.dispatchEvent(new CustomEvent('clayrune:popout-blocked', { detail: { sid } }));
+}
+
 function _popoutUrl(pid, sid) {
   const u = new URL(location.href);
   u.search = ''; u.hash = '';
@@ -1170,6 +1175,7 @@ async function popOutChat(pid, sid) {
     // it instead of reloading it), or a new blank one we then point at the chat.
     win = window.open('', _popoutWindowName(sid), POPOUT_WINDOW_FEATURES);
     if (!win) {
+      _popoutBlocked(sid);
       showToast('The browser blocked the pop-out window. Allow pop-ups for this site, then try again.', 6000);
       return;
     }
@@ -1199,6 +1205,7 @@ async function popOutChat(pid, sid) {
     try { res = await bridge.open_chat_window(pid, sid, _popoutTitle(pid, sid)); } catch (_) {}
     if (!res || !res.ok) {
       _popoutSlot('/api/popout/release', sid).catch(() => {});
+      _popoutBlocked(sid);
       showToast('Could not open the pop-out window.', 5000);
     }
     return;
@@ -1217,6 +1224,8 @@ async function bootPopoutChat() {
       + 'justify-content:center;padding:24px;text-align:center;font:14px Inter,system-ui,sans-serif;'
       + 'color:var(--text-dim,#8a7560);background:var(--bg,#fdfaf6)">' + esc(msg) + '</div>';
   };
+  // Learn's practice gets this window into practice before the project is read.
+  if (window.beforePopoutChat) await window.beforePopoutChat();
   try {
     const claim = await _popoutSlot('/api/popout/claim', sid);
     if (claim.status === 409) { say(claim.body.message || 'Too many pop-out windows are open.'); return; }

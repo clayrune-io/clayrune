@@ -10079,6 +10079,8 @@ body:has(.mc-dialog-overlay.visible) .lrn-root { z-index: 9910; }
   pointer-events: none; white-space: nowrap; max-width: calc(100vw - 16px);
   overflow: hidden; text-overflow: ellipsis; z-index: 1;
 }
+/* A popped-out practice chat: the chat starts under the banner, not behind it. */
+html.mc-popout.lrn-popout .modal-window:not([data-modal-id^="__"]) { top: 34px !important; }
 .lrn-outline {
   position: fixed; border: 2px solid var(--accent); border-radius: 10px;
   box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent);

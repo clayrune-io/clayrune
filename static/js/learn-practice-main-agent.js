@@ -118,14 +118,27 @@ export const practiceMainAgent = {
     if (fresh) localStorage.removeItem(LS_MAIN);
   },
   leave() { _restoreSignInGate(); },
-  // Called by the lesson before each step: seed the types and start answering.
-  arm() {
+  // Called by a lesson before each step: seed its types and start answering.
+  arm(types = TYPES) {
     const state = _load();
     _openSignInGate();
-    for (const t of TYPES) practiceCharacters.seed(t);
+    for (const t of types) practiceCharacters.seed(t);
     if (!state.armed) _save({ ...state, armed: true });
   },
+  // A popped-out window reads an armed run; it seeds and writes nothing.
+  openGateIfArmed() { if (_load().armed) _openSignInGate(); },
+  // A chat that is already there when a lesson starts. Once per run.
+  seedChat(ref, task) {
+    const state = _load();
+    if (state.sessions.some((s) => s.seeded)) return;
+    const now = new Date().toISOString();
+    const n = state.sessions.length + 1;
+    state.sessions.push({ sid: 'learn-main-' + n, csid: 'learn-main-' + n + '-transcript', ref, picked: true,
+      seeded: true, messages: [task], startedAt: now, lastAt: now, run_id: _runId });
+    _save(state);
+  },
   defaultCharacter() { return _load().defaultCharacter; },
+  hasSeededChat() { return _load().sessions.some((s) => s.seeded); },
   // The saved practice agent behind `ref`, or null.
   agent: _agent,
   // Chats started this run: store state, not DOM.

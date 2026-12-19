@@ -14,8 +14,9 @@
 //
 // The lessons share this store: the Floor (roster, plus the agents it makes in
 // learn-practice-characters.js), Workflows (practice workflow records) and the
-// main agent (learn-practice-main-agent.js). All are scoped to the run id, so a
-// Replay starts empty.
+// practice chats (learn-practice-main-agent.js). All are scoped to the run id,
+// so a Replay starts empty. learn-practice-popout.js keeps a popped-out practice
+// chat inside practice.
 //
 // Exposed as window.LearnPractice, consumed by learn.js. Registered once at
 // module load: the wrapper stays installed and routes only while `active`,
@@ -23,6 +24,7 @@
 
 import { practiceCharacters } from './learn-practice-characters.js';
 import { practiceMainAgent } from './learn-practice-main-agent.js';
+import { practicePopout, bootPracticePopout } from './learn-practice-popout.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -243,6 +245,9 @@ function _route(method, url, init) {
   // The project's default agent and the chats started as it.
   const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
   if (lead) return lead;
+  // Pop Out on a practice chat: the window slot is granted here.
+  const slot = practicePopout.route(method, path);
+  if (slot) return slot;
 
   const proj = path.match(/^\/api\/project\/([^/]+)(\/.*)?$/);
   const sub = proj ? (proj[2] || '') : '';
@@ -258,9 +263,12 @@ function _route(method, url, init) {
     if (path === '/api/schedules') return _json([]);
     if (/^\/api\/workflows\/[^/]+\/runs$/.test(path)) return _json([]);
     if (isPracticeProject) {
-      if (sub === '/agent/status') return _json({ sessions: [_sessionRecord(), ...practiceMainAgent.sessionRecords()] });
+      // Once a lesson has seeded a chat of its own, the Floor's placeholder
+      // chat is left out: it has no messages and no agent to tell apart.
+      const pip = !practiceMainAgent.hasSeededChat();
+      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceMainAgent.sessionRecords()] });
       if (sub === '/agent/log') return _json([]);
-      if (sub === '/conversations') return _json([...practiceMainAgent.conversationRows(), _conversationRow()]);
+      if (sub === '/conversations') return _json([...practiceMainAgent.conversationRows(), ...(pip ? [_conversationRow()] : [])]);
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
@@ -351,9 +359,12 @@ window.LearnPractice = {
     if (fresh || _loadWorkflows().runId !== runId) _saveWorkflows({ runId, workflows: [] });
     practiceCharacters.enter(runId, fresh);
     practiceMainAgent.enter(runId, fresh);
+    practicePopout.enter(runId);
   },
-  leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); },
+  leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
   mainAgent: practiceMainAgent,
+  // The chat a popped-out window of this run is showing right now, or ''.
+  popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.
   agents(runId) { return practiceCharacters.list(runId || _runId); },
   // The authoritative practice roster for a run: committed store state, not DOM.
@@ -371,3 +382,13 @@ window.LearnPractice = {
   // Test seam: make the next practice hire fail with `message`.
   failNextHire(message) { _failHire = message || 'Practice hire failed.'; },
 };
+
+// A popped-out practice chat is this app in a second window: put it in practice
+// before its chat loads. Nothing is reset there; the lesson window owns the run.
+bootPracticePopout(PRACTICE_PID, (runId) => {
+  _gen++; _active = true; _runId = runId;
+  if (!runId) return;
+  practiceCharacters.enter(runId, false);
+  practiceMainAgent.enter(runId, false);
+  practiceMainAgent.openGateIfArmed();
+});

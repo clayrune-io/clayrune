@@ -12,9 +12,9 @@
 // agent the new chat resolved to. No step passes on a click.
 
 import { inPane } from './in-pane.js';
+import { REPLY_MARK, firstShown as _shown, cachedStatus as _cached, deliverReply, clearPracticeChats } from './practice-chats.js';
 
 const EXAMPLE = 'What is in this project?';
-const REPLY_MARK = 'no model ran';   // in the practice reply (learn-practice-main-agent.js)
 const FIXED_TYPE = 'Guide is a fixed practice type. Pick helper or planner, so you can name it next.';
 let _used = false;
 
@@ -35,15 +35,6 @@ function _closeOverlays() {
   if (_dialog() && typeof window.closeProfileDialog === 'function') window.closeProfileDialog();
   const e = _editor();
   if (e) e.remove();
-}
-
-// The first of `selectors` that is actually on screen inside `root`.
-function _shown(root, dom, ...selectors) {
-  for (const sel of selectors) {
-    const el = dom.qa(sel, root).find((n) => dom.measurable(n));
-    if (el) return el;
-  }
-  return null;
 }
 
 function _openProject(P) {
@@ -153,7 +144,6 @@ function _leadChat(P) {
   const ref = _main(P).defaultCharacter();
   return _main(P).sessions().find((s) => s.ref === ref) || null;
 }
-const _cached = (sid) => (typeof agentStatusCache !== 'undefined' ? agentStatusCache[sid] : null);
 
 function verify(ctx) {
   const { S, P, step: st, dom } = ctx;
@@ -173,21 +163,6 @@ function verify(ctx) {
   return { ok: true, evidence: { session: chat.sid, character: ref, name: seen.character.agent_name } };
 }
 
-// Practice has no live stream, so the open chat never hears its reply: read the
-// chat's record and redraw it, the way a finished turn would.
-function _deliverReply({ S, P }) {
-  const sid = typeof activeAgentTab !== 'undefined' ? activeAgentTab[P.PID] : '';
-  if (S.reading || !_main(P).sessions().some((s) => s.sid === sid)) return;
-  const out = document.getElementById('agent-output-' + sid);
-  if (!out || out.textContent.includes(REPLY_MARK)) return;
-  S.reading = true;
-  Promise.resolve(window.fetchAgentStatus(P.PID)).then(() => {
-    window._repaintAgentOutput(sid);
-    if (typeof window.refreshModalById === 'function') window.refreshModalById(P.PID);
-  }).catch((e) => console.warn('[learn] could not read the practice chat:', e))
-    .finally(() => { S.reading = false; });
-}
-
 function watchTick(ctx) {
   const { S, P, step: st, renderBubble } = ctx;
   let next = S.notice;
@@ -198,7 +173,7 @@ function watchTick(ctx) {
   } else if (st.id === 'chat') {
     const other = _main(P).sessions().find((s) => s.ref !== _main(P).defaultCharacter());
     if (other && !_leadChat(P)) next = 'That chat opened as a different agent. Start another and leave Persona on Project default.';
-    _deliverReply(ctx);
+    deliverReply(ctx);
   }
   if (next !== S.notice) { S.notice = next; renderBubble(true); }
 }
@@ -209,20 +184,7 @@ function cleanup() {
   if (!_used) return;
   _used = false;
   _closeOverlays();
-  const pid = window.LearnPractice.PID;
-  if (typeof agentHistory !== 'undefined') {
-    for (let i = agentHistory.length - 1; i >= 0; i--) {
-      if (agentHistory[i].projectId !== pid) continue;
-      if (typeof agentStatusCache !== 'undefined') delete agentStatusCache[agentHistory[i].sessionId];
-      delete agentOutputBuffers[agentHistory[i].sessionId];
-      delete agentServerLines[agentHistory[i].sessionId];
-      agentHistory.splice(i, 1);
-    }
-  }
-  if (typeof activeAgentTab !== 'undefined') delete activeAgentTab[pid];
-  if (typeof agentConvNew !== 'undefined') delete agentConvNew[pid];
-  if (typeof conversationsCache !== 'undefined') delete conversationsCache[pid];
-  if (typeof agentLogCache !== 'undefined') delete agentLogCache[pid];
+  clearPracticeChats(window.LearnPractice.PID);
 }
 
 export const mainAgentLesson = {
