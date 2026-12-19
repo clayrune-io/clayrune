@@ -44,6 +44,7 @@ from mc.pending_delivery import complete_or_defer
 from mc.terminal_delivery import TerminalDeliveryGate
 from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
+from mc import session_row_store as _session_row_store
 from mc import runtime_turn_ownership as _runtime_turn_ownership
 from mc import claude_paths as _claude_paths
 from mc import delegation_pull as _delegation_pull
@@ -1944,9 +1945,33 @@ def iter_transcript_files_in_dir(dir_path: Path, seen_names: Optional[set] = Non
 # /agent/log scans the newest 400 PLUS every csid in the 500-row log — ~880
 # rows on mission_control (2,103 transcripts), 2026-09-24. At 512 every call
 # evicted what it had just parsed and re-read ~300 MB: /agent/log went from
-# 0.03 s to 1.6 s per poll. A row is well under 2 KB, so 4096 is ~8 MB.
+# 0.03 s to 1.6 s per poll.
+# 4096 was still too low (MC-1263): the startup backfill lists every project,
+# pushed the cache past the bound and evicted this project's rows, 505 of 690
+# of them, before they could be saved. 25 projects need ~6,500 rows today. A
+# row is well under 2 KB.
 _SESSION_ROW_CACHE: Dict[str, Any] = {}
-_SESSION_ROW_CACHE_MAX = 4096
+_SESSION_ROW_CACHE_MAX = 16384
+
+
+def _row_owner_ids(path: str) -> list:
+    from mc import off_record  # imports this module
+    return off_record.transcript_owner_ids(path)
+
+
+# The same rows on disk, so a restart does not re-read every transcript.
+_SESSION_ROW_STORE = _session_row_store.RowStore(
+    cache_fn=lambda: _SESSION_ROW_CACHE,
+    path_fn=lambda: _incognito_registry_path().with_name('session_row_cache.json'),
+    registry_fn=lambda: _load_incognito_registry(),
+    owner_ids_fn=_row_owner_ids,
+    parser_fn=lambda: _ROW_PARSER)
+_incognito_registry.on_marked(_SESSION_ROW_STORE.forget)
+_ROW_PARSER = _session_row_store.parser_fingerprint(sys.modules[__name__])
+
+
+def start_session_row_store() -> None:
+    _SESSION_ROW_STORE.start()
 
 # Same shape and rationale, for list_written_markdown() (MC-939 Documents tab):
 # path → (mtime, size, [{'path','ts','tool','session_id'}, ...]).
@@ -2651,6 +2676,7 @@ class ClaudeRuntime(AgentRuntime):
 
         results: List[Dict[str, Any]] = []
         touched: set[str] = set()
+        _SESSION_ROW_STORE.load_once()
         for i, (f, mtime, size) in enumerate(files):
             if exclude_transforms and i >= n_must and len(results) >= max(limit, n_must):
                 break
@@ -2754,6 +2780,7 @@ class ClaudeRuntime(AgentRuntime):
         if not scan_complete:
             return row
         _SESSION_ROW_CACHE[ckey] = (mtime, fsize, row)
+        _SESSION_ROW_STORE.changed()
         return dict(row)
 
     def list_written_markdown(self, project_path: str) -> List[Dict[str, Any]]:

@@ -675,6 +675,13 @@ animation frame where each element had a layout box. A missing milestone is
 null. A desktop rail can appear before its chat rows, and some views open
 directly to a chat or composer.
 
+Two fields say why `first_chat_row_ms` is null. `chat_view_ms` is when an open
+chat thread was first on screen (null if never). `list_mode` is the tab of the
+last list seen: `chats`, `topics`, `channel`, or null if no list appeared;
+topics and channel lists have no conversation rows. `chats` with both
+milestones null means the list never came. Pages loaded before these fields
+post without them, and the records stay without them.
+
 `resources` contains same-origin API requests completed within `window_ms`
 (30,000 ms or until pagehide). Each row is
 `[route, start_ms, ttfb_ms, end_ms, transfer_bytes, protocol]`. Start and end
