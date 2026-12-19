@@ -900,7 +900,7 @@ def test_schedule_runs_workflow_branch_returns_run_records(ctx):
     assert body['runs'][0]['id'] == run['id']
 
 
-def test_schedule_runs_workflow_branch_never_falls_back_to_agent_log(ctx):
+def test_schedule_runs_workflow_branch_never_falls_back_to_agent_log(ctx, monkeypatch):
     """A workflow schedule's runs come from the workflow store, never from
     agent_log filtering by trigger_id -- the two ID spaces (schedule ids vs
     run ids) are not interchangeable."""
@@ -909,8 +909,8 @@ def test_schedule_runs_workflow_branch_never_falls_back_to_agent_log(ctx):
         {'id': 's1', 'project_id': '', 'task': '', 'workflow_id': wf['id'],
          'enabled': True, 'schedule_type': 'daily', 'time': '09:00'},
     ])
-    ctx.sr._load_agent_log = lambda pid: (_ for _ in ()).throw(
-        AssertionError('agent_log must not be consulted for a workflow schedule'))
+    monkeypatch.setattr(ctx.sr, '_load_agent_log', lambda pid: (_ for _ in ()).throw(
+        AssertionError('agent_log must not be consulted for a workflow schedule')))
     resp = ctx.client.get('/api/schedule/s1/runs')
     assert resp.status_code == 200
     assert resp.get_json()['total'] == 0
