@@ -87,7 +87,7 @@ function _nextCron(expr, now) {
   return null;
 }
 
-function _nextRun(s) {
+export function nextRun(s) {
   const now = new Date();
   if (s.schedule_type === 'once') {
     const at = new Date(s.run_at || '');
@@ -140,7 +140,7 @@ function _create(state, body, pid) {
   };
   for (const k of FIELDS) if (k in body) s[k] = body[k];
   s.task = task;
-  s.next_run = _nextRun(s);
+  s.next_run = nextRun(s);
   state.schedules.push(s);
   _save(state);
   return _json(_row(s), 201);
@@ -150,7 +150,7 @@ function _update(state, s, body) {
   // Kept so "it was stopped" is read from the store, not from a click.
   if (s.enabled && body.enabled === false) s.was_off = true;
   for (const k of FIELDS) if (k in body) s[k] = body[k];
-  s.next_run = _nextRun(s);
+  s.next_run = nextRun(s);
   _save(state);
   return _json(_row(s));
 }
@@ -191,6 +191,13 @@ const EMPTY_READS = {
   '/api/recent-runs': { runs: [] },
 };
 
+// The same answers for another lesson's Scheduler reads, or null.
+export function quietRead(method, path) {
+  if (method !== 'GET' && method !== 'HEAD') return null;
+  if (path === '/api/config') return _config(path);
+  return path in EMPTY_READS ? _json(EMPTY_READS[path]) : null;
+}
+
 export const practiceTimer = {
   LEAD_REF,
   enter(runId, fresh) {
@@ -222,8 +229,8 @@ export const practiceTimer = {
     if (!state.armed) return null;
     const read = method === 'GET' || method === 'HEAD';
 
-    if (read && path === '/api/config') return _config(path);
-    if (read && path in EMPTY_READS) return _json(EMPTY_READS[path]);
+    const quiet = quietRead(method, path);
+    if (quiet) return quiet;
     if (read && path === '/api/steward-role/options') return _json({ error: 'Not available in practice.' }, 404);
 
     if (path === '/api/schedules') {

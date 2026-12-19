@@ -4815,10 +4815,28 @@ window._wfMakeRoot = _wfMakeRoot;
 // and trigger.entry live in `def`, not in the DOM), and the one reset it needs:
 // a practice canvas must not outlive its run in the singleton, or the next real
 // Workflows tab would ask to discard its unsaved changes.
+let _wfParked = null;
 window._wfLearn = {
   state: () => (_wfState && _wfState._wf ? { projectId: _wfState.projectId, wf: _wfState._wf } : null),
   discard: (projectId) => {
     if (_wfState && _wfState.projectId === projectId) { wfStopLivePoll(); _wfState = null; }
+  },
+  // Sets another project's canvas aside, unsaved edits included, so practice
+  // never asks to discard it and never draws a second canvas beside it.
+  park: (projectId) => {
+    if (!_wfState || !_wfState._wf || _wfState.projectId === projectId) return;
+    _wfSyncDomToModel(_wfState);
+    _wfCloseTriggerPopover();
+    wfStopLivePoll();
+    _wfRenderIdleHost(_wfState.projectId);
+    _wfParked = _wfState;
+    _wfState = null;
+  },
+  unpark: () => {
+    if (!_wfParked) return;
+    _wfState = _wfParked;
+    _wfParked = null;
+    _wfRemountDom(_wfState.projectId);   // a no-op until that tab is on screen
   },
 };
 window._wfRunNow = _wfRunNow;

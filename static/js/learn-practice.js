@@ -32,6 +32,7 @@ import { practiceHandingOver } from './learn-practice-handing-over.js';
 import { practiceNeedsYou } from './learn-practice-needs-you.js';
 import { practiceBacklog } from './learn-practice-backlog.js';
 import { practiceTimer } from './learn-practice-timer.js';
+import { practiceWorkflowRun } from './learn-practice-workflow-run.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -258,6 +259,9 @@ function _route(method, url, init) {
   // A waiting question, its quick replies and the background job after them.
   const needs = practiceNeedsYou.route(method, path, _readBody(init), PRACTICE_PID);
   if (needs) return needs;
+  // Workflow runs, their decisions and a workflow's schedule.
+  const flow = practiceWorkflowRun.route(method, path, _readBody(init), _workflows);
+  if (flow) return flow;
   // Schedules and the project's lead check-ins. Ahead of the main agent, which
   // also takes writes to the project record.
   const timer = practiceTimer.route(method, path, _readBody(init), PRACTICE_PID);
@@ -319,6 +323,8 @@ function _route(method, url, init) {
   // That is telemetry, not a user write: dropped here without a "Practice only"
   // toast the user did nothing to earn.
   if (path === '/api/diag/viewport') return _json({ ok: true });
+  // The same for the project-open timing report, sent 30 s after a window opens.
+  if (path === '/api/project-open-timing') return _json({ ok: true });
   return _refuse(method, path);
 }
 
@@ -335,9 +341,15 @@ function _charactersFor() {
 // never goes to the server.
 const _ofPractice = (url) => (_active || _gen > 0) && String(url).includes('/api/project/' + PRACTICE_PID + '/');
 
+// The timing report names its project in the body, not the URL, and can fire
+// after practice is left.
+const _practiceTiming = (url, init) => _gen > 0 && String(url).includes('/api/project-open-timing')
+  && String((init && init.body) || '').includes(`"project_id":"${PRACTICE_PID}"`);
+
 const _realFetch = window.fetch.bind(window);
 window.fetch = async function practiceFetch(input, init) {
   if (!_active) {
+    if (_practiceTiming((input && input.url) || input, init)) return _json({ ok: true });
     if (_ofPractice((input && input.url) || input)) throw new DOMException('Practice ended', 'AbortError');
     return _realFetch(input, init);
   }
@@ -398,6 +410,7 @@ window.LearnPractice = {
     practiceNeedsYou.enter(runId, fresh);
     practiceBacklog.enter(runId, fresh);
     practiceTimer.enter(runId, fresh);
+    practiceWorkflowRun.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
@@ -407,6 +420,7 @@ window.LearnPractice = {
   needsYou: practiceNeedsYou,
   backlog: practiceBacklog,
   timer: practiceTimer,
+  workflowRun: practiceWorkflowRun,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.

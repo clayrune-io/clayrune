@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-19] - Learn lesson: Run a workflow
+
+- New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
+- The run is played in the browser tab and labelled as practice text. No model runs, no mail is sent, and no workflow, run or schedule reaches the server.
+- An unsaved real canvas is set aside during either Workflows lesson and comes back as it was.
+- Fixed: the 30-second page-timing report could show a "not sent" toast in the middle of a lesson.
+
 ## [2026-12-18] - The Learn window scrolls
 
 - Fixed: the list of lessons could not be scrolled, on a phone or a desktop, so lessons past the bottom edge could not be opened.

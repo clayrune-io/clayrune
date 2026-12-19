@@ -603,6 +603,8 @@ let _handHoldUntil = 0;
 function _syncHand(res) {
   if (S.hirePending || Date.now() < _handHoldUntil) { Hand.stop(); return; }
   if (res.dest) { Hand.drag(res.el, res.dest, { instant: !!res.instant }); return; }
+  // A resolve that says `still` is showing something to watch, not to press.
+  if (res.still) { Hand.stop(); return; }
   const st = _step();
   // A resolve that says `direct` wants the hand on the real control even though
   // the step also offers a button.

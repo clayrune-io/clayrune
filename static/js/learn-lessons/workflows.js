@@ -11,7 +11,7 @@ export const WORKFLOWS_ID = 'workflows-v1';
 // The nodes and the trigger's wiring live in the builder's definition (`def`),
 // not in the DOM, so step 2 and 3 evidence is read from that model through
 // window._wfLearn. Only Save commits anything to the practice store.
-function _wfDef(P) {
+export function wfDef(P) {
   const m = window._wfLearn && window._wfLearn.state();
   return m && m.projectId === P.PID && m.wf ? m.wf.def : null;
 }
@@ -52,11 +52,11 @@ function _canvasDropTarget(vp) {
 // ── Hooks ────────────────────────────────────────────────────────────────────
 // The window this lesson lives in: the practice project's modal, on its
 // Workflows tab.
-function surfaceFront({ P, dom }) { return dom.modalFront(P.PID); }
+export function surfaceFront({ P, dom }) { return dom.modalFront(P.PID); }
 
 // Opening it is navigation, never the taught action (that is pressing
 // "+ New Workflow").
-async function openSurface({ P }) {
+export async function openSurface({ P }) {
   modalActiveTab[P.PID] = 'workflows';
   if (typeof window.openProjectModal === 'function') window.openProjectModal(P.PID);
   if (!document.getElementById('wfb-clayrune-section-' + P.PID) && typeof window.switchModalTab === 'function') {
@@ -93,7 +93,7 @@ function resolveStep({ P, step: st, dom }) {
     const port = dom.only('.wfb-trigger-box .wfb-port-out');
     if (!port) return { error: 'missing' };
     if (port.dup) return { error: 'duplicate' };
-    const def = _wfDef(P), node = def && _wfLooseNode(def);
+    const def = wfDef(P), node = def && _wfLooseNode(def);
     const card = node ? dom.only(`.wfb-node[data-name="${CSS.escape(node.name)}"]`) : null;
     if (!card) return { error: 'missing' };
     if (card.dup) return { error: 'duplicate' };
@@ -113,6 +113,7 @@ function resolveStep({ P, step: st, dom }) {
 // Preparation may navigate and load fixtures. It never performs the action.
 async function prepare(ctx) {
   const { P, step: st } = ctx;
+  if (window._wfLearn) window._wfLearn.park(P.PID);
   if (st.id === 'open-canvas') {
     // The canvas must be opened by the user DURING this step, so a leftover
     // practice modal or canvas from an earlier pass is cleared first.
@@ -123,7 +124,7 @@ async function prepare(ctx) {
   // Resuming after a reload: the canvas is gone with the page. An empty one is
   // the correct start for the steps that follow, so restore it (the user has
   // already done "open the canvas"; nothing here places or connects anything).
-  if (st.id !== 'open-canvas' && !_wfDef(P) && typeof window.openWorkflowBuilder === 'function') {
+  if (st.id !== 'open-canvas' && !wfDef(P) && typeof window.openWorkflowBuilder === 'function') {
     await window.openWorkflowBuilder(null, P.PID, 'a new workflow');
   }
 }
@@ -131,7 +132,7 @@ async function prepare(ctx) {
 // What the canvas held when the step began, so "placed" and "connected" mean
 // "more than before". Runs once the step is prepared and still valid.
 function stepReady({ S, P }) {
-  const def = _wfDef(P);
+  const def = wfDef(P);
   S.baseNodes = def ? (def.nodes || []).length : 0;
   S.baseEntry = def ? _wfEntryNames(def).length : 0;
 }
@@ -141,7 +142,7 @@ function stepReady({ S, P }) {
 function prereqRewind({ P, step }) {
   const id = step.id;
   if (id === 'open-canvas') return -1;
-  const def = _wfDef(P);
+  const def = wfDef(P);
   if (!def) return 0;
   if (id === 'place-node') return -1;
   if (!(def.nodes || []).length) return 1;
@@ -157,7 +158,7 @@ function prereqRewind({ P, step }) {
 // click or at what is painted. The engine has already checked that practice is
 // active and belongs to this run.
 function verify({ S, P, step: st, dom }) {
-  const def = _wfDef(P);
+  const def = wfDef(P);
   if (st.id === 'open-canvas') {
     const vp = dom.q(`#modal-layer [data-modal-id="${P.PID}"] #wfb-canvas-viewport`);
     return def && vp && dom.measurable(vp) ? { ok: true, evidence: { project: P.PID } } : null;
@@ -186,7 +187,7 @@ function fallback({ P, step: st }) {
   if (st.id === 'place-node' && typeof window._wfPlaceToolAtFreeSpot === 'function') {
     window._wfPlaceToolAtFreeSpot('approval');
   } else if (st.id === 'connect' && typeof window._wfMakeRoot === 'function') {
-    const def = _wfDef(P), node = def && _wfLooseNode(def);
+    const def = wfDef(P), node = def && _wfLooseNode(def);
     if (node) window._wfMakeRoot(node.name);
   }
 }
@@ -194,7 +195,7 @@ function fallback({ P, step: st }) {
 // Runs on every leave, whichever lesson was active: a practice canvas must not
 // outlive its run.
 function cleanup({ P }) {
-  if (window._wfLearn) window._wfLearn.discard(P.PID);
+  if (window._wfLearn) { window._wfLearn.discard(P.PID); window._wfLearn.unpark(); }
 }
 
 // A lesson lives in one window (the practice project's Workflows tab); the
@@ -208,7 +209,7 @@ export const workflowsLesson = {
   meta: '4 actions · Practice only',
   chip: 'Start Workflows practice',
   offer: 'Build a workflow in four actions. Want to try?',
-  done: 'You placed a step, connected the trigger to it, and saved the workflow. Saving did not run it or schedule it. Your real workflows are untouched.',
+  done: 'You placed a step, connected the trigger to it, and saved the workflow. Saving did not run it or schedule it. Your real workflows are untouched. To run one, try the next lesson, Run a workflow.',
   backLabel: 'Back to canvas', returnLabel: 'Return to canvas', surfaceKey: 'canvas',
   leftMsg: 'You left the canvas. Your progress is saved.',
   rewindMsg: 'The canvas was reset, so this goes back a step. Only practice state resets.',

@@ -29,9 +29,11 @@ import { agentNeedsYouLesson } from './agent-needs-you.js';
 import { backlogLesson } from './backlog.js';
 import { timerLesson } from './timer.js';
 import { workflowsLesson } from './workflows.js';
+import { workflowRunLesson } from './workflow-run.js';
 
 const LESSON_LIST = [floorLesson, mainAgentLesson, moreChatsLesson, sideBySideLesson, handingOverLesson,
-  agentNeedsYouLesson, backlogLesson, timerLesson, workflowsLesson];
+  agentNeedsYouLesson, backlogLesson, timerLesson, workflowsLesson,
+  workflowRunLesson];
 
 export const LESSONS = Object.fromEntries(LESSON_LIST.map((l) => [l.id, l]));
 export const LESSON_ORDER = LESSON_LIST.map((l) => l.id);
