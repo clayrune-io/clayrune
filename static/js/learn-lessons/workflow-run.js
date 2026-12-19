@@ -338,8 +338,10 @@ function _answerAck() {
   const last = runs.slice().reverse().find((r) => _answers(r).length);
   const choice = last ? _answers(last)[0].chosen_when : '';
   if (!choice) return 'Your answer is saved.';
+  const gates = last.definition.nodes.filter((n) => n.type === 'approval').map((n) => n.name);
+  const ends = !(last.definition.edges || []).some((e) => gates.includes(e.from));
   return `You chose “${choice}”. Only a line from “${choice}” runs next; steps behind the other answers are `
-    + 'skipped. Nothing comes after the gate here, so the run ends. What the agent already did stays done.';
+    + `skipped. ${ends ? 'Nothing comes after the gate here, so the run ends. ' : ''}What the agent already did stays done.`;
 }
 
 export const workflowRunLesson = {
