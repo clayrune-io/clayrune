@@ -29,7 +29,7 @@ added since the Floor lesson, most of it about agents.
 | 6 | When an agent needs you | Answer a question card; use a quick reply; open the background-work row | Live since 2026-12-18 (4 actions) |
 | 7 | The backlog | Open the list, add an item, set its priority, accept an agent's proposal, close it | Live since 2026-12-18 (5 actions) |
 | 8 | Workflows | Place, connect and save an approval step | Live |
-| 9 | Work on a timer | Create a schedule; turn on lead check-ins | Not built |
+| 9 | Work on a timer | Create a schedule, stop and start it; turn on lead check-ins | Live since 2026-12-18 (4 actions) |
 | 10 | The Desk | Write a post, put it on the calendar, review it | Waits until the Desk stops moving |
 
 Lessons 2 to 6 are the agent block and come before 7 to 9. Lesson 4 depends on

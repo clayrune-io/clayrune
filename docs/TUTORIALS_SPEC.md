@@ -232,6 +232,16 @@ Curriculum row 7. Five actions: **Open the backlog** (⋮ > Backlog), **Add an i
 - **Keyboard.** The priority badge is not a button, so step 3 offers a card button that makes the same `cyclePriority` call.
 - **Engine and store changes.** None in `learn.js`. `learn-practice.js` routes `/backlog` to the lesson's store. No new UI.
 
+## Lesson: Work on a timer (`timer-v1`, built 2026-12-18)
+
+Curriculum row 9. Four actions: **Open Automation**, **Create a schedule** (+ Add Schedule, task, Create), **Stop it and start it again** (the row's switch), **Turn on lead check-ins** (⋮ > Edit Profile > tick > Save). Code: `learn-lessons/timer.js`, `learn-practice-timer.js`, smoke `tools/smoke/learn-timer.mjs`.
+
+- **Evidence.** Step 1: the Scheduler in front. Step 2: an enabled schedule with a next run, in the practice store and drawn (any type, any time). Step 3: a stored schedule that was switched off and is on again. Step 4: `checkin_enabled` saved in the practice store.
+- **Practice guards.** Run Now is stopped with a toast; the pause write is refused and the list reads as not paused; steward, suggestion and recent-run reads answer empty; the real Scheduler and banner are redrawn on Leave.
+- **What the copy rests on.** Times use the server's local clock and a missed time runs once at the next start (`scheduler_routes.py` `_compute_next_run`, `_scheduler_loop`); the pause covers schedules, stewards and check-ins (`_scheduler_loop`); a check-in looks at undelivered reports and job results, agent promises and owed restarts, not backlog items (`lead_checkin.py` `THRESHOLD`), starts no agent when there is none (`fire`), and emails only with outbound Agent-mail on (`lead_checkin_settings.py` `capability`); a scheduled agent's adds are proposals (`backlog_proposals.py`), its own to-do list is not (`agent_routes.py` `_sync_todowrite_to_backlog`).
+- **Keyboard.** The side bar row and the schedule switch take no focus, so steps 1 and 3 offer card buttons that make the same calls.
+- **Engine change.** A lesson may return `keep` from `resolveStep`: the phone card docks at the top when that clears it (`learn.js` `_placeBubble`).
+
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 
 Rules for every lesson, held by the engine, not by the lesson.

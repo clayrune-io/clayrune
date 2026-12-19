@@ -15,7 +15,8 @@
 // The lessons share this store: the Floor (roster, plus the agents it makes in
 // learn-practice-characters.js), Workflows (practice workflow records) and the
 // practice chats (learn-practice-main-agent.js) and the practice backlog
-// (learn-practice-backlog.js). All are scoped to the run id,
+// (learn-practice-backlog.js), and schedules and check-ins
+// (learn-practice-timer.js). All are scoped to the run id,
 // so a Replay starts empty. learn-practice-popout.js keeps a popped-out practice
 // chat inside practice.
 //
@@ -30,6 +31,7 @@ import { practiceSideBySide } from './learn-practice-side-by-side.js';
 import { practiceHandingOver } from './learn-practice-handing-over.js';
 import { practiceNeedsYou } from './learn-practice-needs-you.js';
 import { practiceBacklog } from './learn-practice-backlog.js';
+import { practiceTimer } from './learn-practice-timer.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -134,6 +136,7 @@ function projectRecord() {
     ...practiceMainAgent.projectFields(),
     ...practiceSideBySide.projectFields(),
     ...practiceBacklog.projectFields(),
+    ...practiceTimer.projectFields(),
   };
 }
 
@@ -255,6 +258,10 @@ function _route(method, url, init) {
   // A waiting question, its quick replies and the background job after them.
   const needs = practiceNeedsYou.route(method, path, _readBody(init), PRACTICE_PID);
   if (needs) return needs;
+  // Schedules and the project's lead check-ins. Ahead of the main agent, which
+  // also takes writes to the project record.
+  const timer = practiceTimer.route(method, path, _readBody(init), PRACTICE_PID);
+  if (timer) return timer;
   // The project's default agent and the chats started as it.
   const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
   if (lead) return lead;
@@ -390,6 +397,7 @@ window.LearnPractice = {
     practiceHandingOver.enter(runId, fresh);
     practiceNeedsYou.enter(runId, fresh);
     practiceBacklog.enter(runId, fresh);
+    practiceTimer.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
@@ -398,6 +406,7 @@ window.LearnPractice = {
   handingOver: practiceHandingOver,
   needsYou: practiceNeedsYou,
   backlog: practiceBacklog,
+  timer: practiceTimer,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.
