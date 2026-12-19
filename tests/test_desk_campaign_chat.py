@@ -44,6 +44,9 @@ DAVE = {'name': 'dave', 'agent_name': 'Dave', 'body': 'You plan campaigns plainl
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
+    # server.py wires the real avatar folder on import; unpinned, an earlier test file
+    # adds its figures to every storyboard turn's readable list.
+    monkeypatch.setattr('mc.characters.AVATARS_DIR', None)
     app = Flask(__name__)
     app.config['TESTING'] = True
     desk_routes.wire(

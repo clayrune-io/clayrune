@@ -519,11 +519,13 @@ def _hooked_repo(repo, tmp_path, **record_extra):
     point the gate's store at the data root the hooks' check script will read.
     Returns the hooks dir."""
     install = tmp_path / 'install'
-    # The whole mc package: the check script's --merge-head path imports
-    # mc.dev_harness_pending_merge, whose chain reaches mc.agent_worktree, so a
-    # hand-picked module list goes stale every time that chain grows.
-    shutil.copytree(REPO_ROOT / 'mc', install / 'mc',
-                    ignore=shutil.ignore_patterns('__pycache__'))
+    # The whole mc and steward packages: the check script's --merge-head path
+    # imports mc.dev_harness_pending_merge, whose chain reaches mc.agent_runtime
+    # and so steward.fence, so a hand-picked module list goes stale every time
+    # that chain grows.
+    for package in ('mc', 'steward'):
+        shutil.copytree(REPO_ROOT / package, install / package,
+                        ignore=shutil.ignore_patterns('__pycache__'))
     for rel in ('tools/merge-review-check.py',
                 'tools/install-merge-review-hook.sh', 'tools/git-hooks/pre-merge-commit',
                 'tools/git-hooks/commit-msg'):
@@ -534,7 +536,8 @@ def _hooked_repo(repo, tmp_path, **record_extra):
     assert not (hooks / 'pre-merge-commit').exists(), 'must not be installed automatically'
     assert not (hooks / 'commit-msg').exists(), 'must not be installed automatically'
     shutil.copytree(install / 'tools', repo / 'tools')
-    shutil.copytree(install / 'mc', repo / 'mc')
+    for package in ('mc', 'steward'):
+        shutil.copytree(install / package, repo / package)
     r = subprocess.run(['sh', str(repo / 'tools' / 'install-merge-review-hook.sh')],
                        cwd=str(repo), capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 0, r.stderr

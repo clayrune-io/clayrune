@@ -131,6 +131,9 @@ def env(tmp_path, monkeypatch, survive_restart_off):
 
     snapshot = dict(mc_state.agent_sessions)
     mc_state.agent_sessions.clear()
+    # A dispatch registers the fake pid; left behind it makes later test-client
+    # requests look like they come from an agent process.
+    tracked = dict(mc_state.tracked_processes)
     server.app.config['TESTING'] = True
     try:
         yield {'client': server.app.test_client(), 'ar': ar,
@@ -139,6 +142,8 @@ def env(tmp_path, monkeypatch, survive_restart_off):
     finally:
         mc_state.agent_sessions.clear()
         mc_state.agent_sessions.update(snapshot)
+        mc_state.tracked_processes.clear()
+        mc_state.tracked_processes.update(tracked)
 
 
 def test_dispatch_survives_activity_log_save_failure(env, monkeypatch):

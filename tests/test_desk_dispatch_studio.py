@@ -32,6 +32,9 @@ def rig(tmp_path, monkeypatch):
     projects = {'alpha': project}
     desk_routes.wire(load_projects_fn=lambda: list(projects.values()), load_project_fn=projects.get,
                      store_path=tmp_path / 'desk.json', signals_path=tmp_path / 'signals.jsonl', uploads_root=tmp_path)
+    # server.py wires the real avatar folder on import; unpinned, an earlier test file
+    # adds its figures to every storyboard turn's readable list.
+    monkeypatch.setattr('mc.characters.AVATARS_DIR', None)
     monkeypatch.setattr(state, 'CONFIG', {})
     monkeypatch.setattr(state, 'agent_sessions', {})
     monkeypatch.setattr(ar, 'agent_sessions', {})
