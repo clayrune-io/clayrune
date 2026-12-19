@@ -45,6 +45,8 @@ async function sending(browser, viewport) {
     }
     srv.reply = () => ({ status: 503, error: 'Controlled failure' });
     await chat.send('will fail');
+    // The text comes back when the refusal is read, shortly after the request.
+    await page.waitForFunction((f) => f.value === 'will fail', await chat.field.elementHandle(), { timeout: 3000 }).catch(() => {});
     assert.equal(await chat.field.inputValue(), 'will fail');
     await chat.close();
     await chat.open();

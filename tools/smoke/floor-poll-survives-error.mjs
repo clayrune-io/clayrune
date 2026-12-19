@@ -11,7 +11,9 @@
  * "inconsistent" for a full day; the payload was correct every time we checked
  * it directly, because the board had simply stopped asking.
  *
- * Drives the REAL app and fails the first /api/floor call on purpose.
+ * Drives the REAL app and fails /api/floor on purpose until the error is on
+ * screen. (Failing only the first call raced the app's other refreshes: a second
+ * fetch within the first second could replace the error before it was read.)
  *
  * RUN: node floor-poll-survives-error.mjs
  */
@@ -27,9 +29,10 @@ const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), 'f
 try {
   const p = ctx.pages()[0] || await ctx.newPage();
   let calls = 0;
+  let failing = true;
   await p.route('**/api/floor', (route) => {
     calls++;
-    if (calls === 1) return route.abort('failed');   // the poisoned first fetch
+    if (failing) return route.abort('failed');   // poisoned until the error is seen
     return route.continue();
   });
   await p.goto('http://localhost:5199/', { waitUntil: 'domcontentloaded' });
@@ -44,6 +47,7 @@ try {
   errShown ? ok('error state rendered, as designed') : fail('expected the error message after a failed fetch');
 
   // The whole point: it must ask again without the user reopening anything.
+  failing = false;
   const before = calls;
   await p.waitForTimeout(9000);
   calls > before ? ok(`board kept polling after the failure (${before} \u2192 ${calls})`)
