@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - A scheduled run is no longer lost when the server dies right after claiming it (MC-1284)
+
+- A slot claim is now marked once the run has started, was skipped, or failed with an error. After a restart, a claim that was never marked and whose process is gone is taken over and the run is made, once. Claims written before this change count as done. If the server dies between starting a run and marking it, that run is made twice.
+
 ## [2026-12-18] - The learning system stops writing skill and preference proposals
 
 - New setting `distiller_write_lessons`, off by default. A finished session now yields explorations only: no topics or preferences are asked for, and no skill or preference is rendered. Explorations are captured and read back as before, installed skills stay, and Promote and Reject still work on what is already queued.
