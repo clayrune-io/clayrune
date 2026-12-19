@@ -1,0 +1,46 @@
+# Learn: curriculum
+
+Status: active, 2026-12-18. Owner: Dave. The engine, practice sandbox and
+lesson contract are in `docs/TUTORIALS_SPEC.md`; this file only says which
+lessons exist, in what order they get built, and what each one teaches.
+
+Ron, 2026-12-18: tutorials first, usage videos separately. Focus on what was
+added since the Floor lesson, most of it about agents.
+
+## Rules for every lesson
+
+- One job per lesson, 3 to 5 actions, practice only. Split it if it needs more
+  (the Floor lesson is the agreed exception).
+- The user does the action on the real screen. The animated hand shows it.
+- A step advances on evidence, never on Next.
+- One file per lesson in `static/js/learn-lessons/`, one smoke per lesson.
+- Every lesson works on desktop and phone, with no provider signed in.
+- A change that moves a lesson's target updates the lesson in the same change.
+
+## Lessons
+
+| # | Lesson | What the user does | State |
+| --- | --- | --- | --- |
+| 1 | The Floor | Find a figure, open its chat, hire a type; v2 adds: create an agent, pick its vendor and model, hire it | v1 live; v2 next (Ron asked 2026-10-02) |
+| 2 | Your project's main agent | Set the default agent type; name it and give it a face; see a new chat start as it | Not built |
+| 3 | More than one chat | Start a second chat with a different agent; switch between them; pop one out into its own window | Not built |
+| 4 | Agents working side by side | Compare sharing one folder with separate copies; turn isolation on; see where the work comes back | Not built |
+| 5 | Handing work over | Ask one agent to bring in another; open the child's chat; see the report return to the parent | Not built |
+| 6 | When an agent needs you | Answer a question card; use a quick reply; open the background-work row | Not built |
+| 7 | The backlog | Add an item, set its priority, accept an agent's proposal, close it | Not built |
+| 8 | Workflows | Place, connect and save an approval step | Live |
+| 9 | Work on a timer | Create a schedule; turn on lead check-ins | Not built |
+| 10 | The Desk | Write a post, put it on the calendar, review it | Waits until the Desk stops moving |
+
+Lessons 2 to 6 are the agent block and come before 7 to 9. Lesson 4 depends on
+git, so its practice fixture must explain the difference without a real repo.
+
+## Story intros
+
+`docs/LEARN_STORY_SCENES.md` (short clay-figure scenes before a lesson) stays a
+later layer. Only shot 1A of the Floor scene was accepted. Lessons do not wait
+for scenes.
+
+## Build order
+
+One lesson at a time: build, smoke, Dave's review, then the next one.
