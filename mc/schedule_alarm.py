@@ -1,11 +1,12 @@
 """Say so when an enabled schedule is not doing its job.
 
-Four conditions, one notice per schedule:
+Five conditions, one notice per schedule:
 
 - its last due fire failed to dispatch (``last_error`` on the row);
 - it is overdue and the scheduler has not touched it, seen on two checks at
   least ``OVERDUE_S`` apart with no sleep in between;
 - it is enabled but has no next run and none can be computed, so it never will;
+- the workflow it runs no longer exists (the scheduler logs that as a skip);
 - its last ``FAILS`` finished runs ended in error (agent runs, or for a
   workflow schedule its scheduled workflow runs).
 
@@ -85,10 +86,12 @@ def _workflow_rows(runs: list, sched_id: str) -> list:
 
 class ScheduleAlarm:
     def __init__(self, *, load_schedules, load_agent_log, compute_next_run,
-                 is_paused, is_role, load_workflow_runs=None):
+                 is_paused, is_role, load_workflow_runs=None,
+                 workflow_exists=None):
         self._load_schedules = load_schedules
         self._load_agent_log = load_agent_log
         self._load_workflow_runs = load_workflow_runs or (lambda workflow_id: [])
+        self._workflow_exists = workflow_exists or (lambda workflow_id: True)
         self._compute_next_run = compute_next_run
         self._is_paused = is_paused
         self._is_role = is_role
@@ -151,6 +154,15 @@ class ScheduleAlarm:
         sid = sched['id']
         once = sched.get('schedule_type', 'once') == 'once'
         error = sched.get('last_error')
+        workflow_id = sched.get('workflow_id')
+        if workflow_id and not self._workflow_exists(workflow_id):
+            if sched.get('enabled', True):
+                if self._lasting((sid, 'no-workflow', workflow_id), now, seen) <= 0:
+                    return ()      # a store read can fail once; look again
+                return ('Scheduled task will never run',
+                        'the workflow it runs no longer exists')
+            if once and sched.get('last_run') and not error:
+                return ()          # it fired into nothing: keep what is up
         if not sched.get('enabled', True):
             at = _parse(sched.get('last_error_at'))
             if once and error and at and now - at < ONCE_WINDOW:

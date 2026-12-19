@@ -42,9 +42,10 @@ def push(tmp_path):
 
 class Rig:
     def __init__(self, *schedules, runs=(), workflow_runs=(), paused=False,
-                 next_fn=None):
+                 next_fn=None, workflows=('wf1',)):
         self.schedules, self.runs = list(schedules), list(runs)
         self.workflow_runs = list(workflow_runs)
+        self.workflows = set(workflows)
         self.paused = paused
         self.alarm = ScheduleAlarm(
             load_schedules=lambda: self.schedules,
@@ -52,7 +53,8 @@ class Rig:
             compute_next_run=next_fn or (lambda s: 'later'),
             is_paused=lambda: self.paused,
             is_role=lambda s: bool(s.get('role')),
-            load_workflow_runs=lambda wid: self.workflow_runs)
+            load_workflow_runs=lambda wid: self.workflow_runs,
+            workflow_exists=lambda wid: wid in self.workflows)
         self.now = T0
 
     def check(self, after=0, times=1):
@@ -217,6 +219,36 @@ def test_hand_started_workflow_failures_are_not_the_schedules(push):
     rig = Rig(sched(workflow_id='wf1'),
               workflow_runs=[wf_run(1, 'failed', 'manual'), wf_run(2, 'failed', 'test')])
     rig.check(300)
+    assert push.rows == []
+
+
+def test_deleted_workflow_is_reported_then_cleared_when_it_returns(push):
+    rig = Rig(sched(workflow_id='gone'))
+    rig.check(300)
+    assert push.rows == []           # one look could be a failed store read
+    rig.check(300)
+    assert 'no longer exists' in push.rows[0]['body']
+    rig.workflows.add('gone')
+    rig.check(300)
+    assert push.rows == []
+
+
+def test_one_shot_that_fired_into_a_deleted_workflow_stays_up(push):
+    row = sched(workflow_id='gone', schedule_type='once')
+    rig = Rig(row)
+    rig.check(300, times=2)
+    row.update(enabled=False, next_run=None, last_run='2026-01-06T09:00:00Z')
+    rig.check(300)
+    assert len(push.rows) == 1
+    rig.schedules.clear()
+    rig.check(300)
+    assert push.rows == []
+
+
+def test_finished_one_shot_whose_workflow_was_deleted_later_is_silent(push):
+    rig = Rig(sched(workflow_id='gone', schedule_type='once', enabled=False,
+                    next_run=None, last_run='2026-01-01T09:00:00Z'))
+    rig.check(300, times=3)
     assert push.rows == []
 
 
