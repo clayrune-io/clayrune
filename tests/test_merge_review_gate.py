@@ -279,6 +279,25 @@ def test_record_carries_the_documented_fields(project):
     assert gate.find('testproj', w.branch_name('rf1'), tip) == rec
 
 
+def test_a_reason_is_optional_fixed_and_only_for_a_send_back(project):
+    _, tip = _agent(project, 'rf2')
+    branch = w.branch_name('rf2')
+
+    def record(verdict, **kw):
+        return gate.record(project, branch, sha=tip, verdict=verdict,
+                           reviewer_session='r', **kw)
+
+    for verdict, reason in (('pass', 'defect'), ('changes_requested', 'typo')):
+        with pytest.raises(gate.ReviewRefused) as e:
+            record(verdict, reason=reason)
+        assert e.value.status == 400
+    assert 'reason' not in record('changes_requested')
+    assert record('changes_requested', reason='defect')['reason'] == 'defect'
+    assert 'sent_back_count' not in gate.find('testproj', branch, tip)
+    assert record('pass')['sent_back_count'] == 1        # not lost with the old record
+    assert record('changes_requested')['sent_back_count'] == 2
+
+
 # ── the route ───────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -319,6 +338,15 @@ def test_route_records_a_review_by_another_session(client, project, monkeypatch)
     assert rec['reviewer_character'] == 'Fenn'
     assert rec['attribution'] == 'attributed'
     assert w.merge_back(project, 'rt1')[0] == 'clean'
+
+
+def test_route_passes_the_reason_through(client, project, monkeypatch):
+    _, tip = _agent(project, 'rt1r')
+    _as(monkeypatch, ca.ATTRIBUTED, 'fenn-session')
+    r = _post(client, 'rt1r', sha=tip, verdict='changes_requested',
+              reason='missed part of the ask')
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()['record']['reason'] == 'missed part of the ask'
 
 
 def test_route_refuses_the_branch_owner(client, project, monkeypatch):

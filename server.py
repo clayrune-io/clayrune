@@ -587,6 +587,9 @@ def _load_config():
         'read_floor_position_reserve': 2,         # memory.py _position_reserve
         'position_trigger_max_df': 0.10,          # memory.py _position_trigger_max_df
         'continuity_enabled': True,               # memory.py :2571 (Scribe continuity)
+        'learning_outcomes_enabled': False,       # mc/learning_outcomes_poll.py (docs/LEARNING_OUTCOMES.md)
+        'learning_score_weights': {'human_message': 0.15, 'retry': 0.05, 'ended_in_error': 0.5,
+                                   'reverted': 0.5, 'sent_back': 0.25},  # mc/learning_score.py
 
         # §4.6's thirteen new keys. Three of the thirteen (negation_interrupt_
         # mode, negation_interrupt_max_hits — step 8, a49d269; and the concept
@@ -3784,7 +3787,7 @@ def boot(check_port=True):
         scheduler=_bp_sched, load_agent_log=_bp_agent._load_agent_log,
         config=CONFIG, is_role=_role_model.is_role,
         load_project=_bp_projects.load_project, load_projects=_bp_projects.load_projects,
-        git=_proj_sync.git_run))
+        git=_proj_sync.git_run, data_dir=DATA_DIR.parent))
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _start_hivemind_orchestrator()

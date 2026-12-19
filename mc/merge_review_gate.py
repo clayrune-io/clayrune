@@ -48,6 +48,10 @@ PASS = 'pass'
 CHANGES_REQUESTED = 'changes_requested'
 VERDICTS = (PASS, CHANGES_REQUESTED)
 NONE = 'none'   # verdict_for(): nothing on record for this exact SHA
+# Why work was sent back, for the outcome record (mc/learning_outcomes.py).
+# Optional, and a fixed list so it can be counted.
+REASONS = ('missed part of the ask', 'failure path not handled',
+           'evidence does not show the claim', 'defect', 'other')
 
 _FULL_SHA = re.compile(r'^(?:[0-9a-f]{40}|[0-9a-f]{64})$')
 _SAFE_PROJECT_ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
@@ -205,7 +209,7 @@ def _text(value, limit: int = _MAX_TEXT) -> str:
 
 def record(project: dict, branch: str, *, sha, verdict, reviewer_session: str = '',
            reviewer_character: str = '', report_path: object = '', attribution: str = '',
-           cold: bool = False, summary: str = '') -> dict:
+           cold: bool = False, summary: str = '', reason: object = None) -> dict:
     """Write one review. Raises ReviewRefused; returns the stored record.
 
     `reviewer_session` is the session the CALLER was attributed to by the
@@ -217,12 +221,16 @@ def record(project: dict, branch: str, *, sha, verdict, reviewer_session: str = 
     `cold=True` marks a review made by the server-side cold reviewer
     (`mc.cold_review_runner`, MC-1165). Only that internal caller sets it; the
     record route never passes it, so no HTTP caller can mint one. `summary` is
-    the reviewer's own words, kept so a human can see why."""
+    the reviewer's own words, kept so a human can see why. `reason` is one of
+    REASONS and belongs to a `changes_requested` only."""
     pid = (project or {}).get('id') or ''
     if not branch.startswith(BRANCH_PREFIX) or len(branch) == len(BRANCH_PREFIX):
         raise ReviewRefused(400, f'not an agent branch: {branch!r}')
     if verdict not in VERDICTS:
         raise ReviewRefused(400, f'verdict must be one of {list(VERDICTS)}')
+    if reason is not None and (verdict != CHANGES_REQUESTED or reason not in REASONS):
+        raise ReviewRefused(400, f'reason goes with {CHANGES_REQUESTED} only and must be '
+                                 f'one of {list(REASONS)}')
     if not isinstance(sha, str) or not _FULL_SHA.match(sha.strip().lower()):
         raise ReviewRefused(400, 'sha must be the full commit sha of the branch tip')
     sha = sha.strip().lower()
@@ -250,7 +258,26 @@ def record(project: dict, branch: str, *, sha, verdict, reviewer_session: str = 
         rec['cold'] = True
     if summary:
         rec['summary'] = _text(summary, 1000)
-    _mutate(path, lambda doc: doc['records'].__setitem__(_key(branch, sha), rec))
+    if reason is not None:
+        rec['reason'] = reason
+
+    def put(doc):
+        # A later review of the same commit replaces this record; the number of
+        # times it was sent back must not go with it.
+        key = _key(branch, sha)
+        old = doc['records'].get(key)
+        old = old if isinstance(old, dict) else {}
+        was_back = old.get('verdict') == CHANGES_REQUESTED
+        before = old.get('sent_back_count')
+        if not isinstance(before, int):
+            before = int(was_back)
+        now_back = verdict == CHANGES_REQUESTED
+        count = before + int(now_back and not was_back)
+        if count > int(now_back):
+            rec['sent_back_count'] = count
+        doc['records'][key] = rec
+
+    _mutate(path, put)
     return rec
 
 

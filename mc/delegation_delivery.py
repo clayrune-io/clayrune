@@ -19,6 +19,7 @@ from typing import Any, Callable, Literal, Optional
 
 from mc import delegation_receipt_header as receipt_header
 from mc import empty_turn
+from mc import review_hint
 from mc.callback_shape import task_line
 from mc.core import _log
 from mc.delegation_settlement import (REFUSED_BEFORE_HANDOFF, REVIEW_NEEDED, UNCERTAIN_CHECK_SECONDS,
@@ -875,7 +876,8 @@ def callback_payload(child: dict[str, Any], summary: str, event_id: str) -> dict
             'message': (f"[dispatched agent finished] {who} (session {child.get('session_id', '')[:12]}) "
                         f"ended with status={status}. {receipt_header.tag(event_id)}\n\n{task_line(child)}\n\n"
                         f"Its final message:\n{summary or ''}\n\nThis is the callback you asked for at dispatch. Continue "
-                        "the work it was part of -- do not re-dispatch it.")}
+                        "the work it was part of -- do not re-dispatch it."
+                        f"{review_hint.line(child)}")}
     if '_delivery_generation' in child:
         result['delivery_generation'] = child['_delivery_generation']
     return result

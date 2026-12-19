@@ -269,3 +269,6 @@ Known limits (measured, not hypothetical):
 
 Auto-dispatch of the reviewer; the other two adversary moments (contract lock,
 test failing twice). The reviewer is dispatched by hand for now.
+
+A `changes_requested` review may carry a `reason` from the fixed list `REASONS` in
+`mc/merge_review_gate.py`; the outcome record reads it (`docs/LEARNING_OUTCOMES.md`).
