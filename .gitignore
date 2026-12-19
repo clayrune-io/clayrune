@@ -40,6 +40,8 @@ data/media/*
 data/agent_scratch/
 # Merge review records (MC-1075): who reviewed which commit on this machine.
 data/merge_reviews/
+# learning outcome records (mc/learning_outcomes_store.py): per-install, never shipped
+data/learning/
 !data/projects/.gitkeep
 !data/uploads/.gitkeep
 !data/media/.gitkeep

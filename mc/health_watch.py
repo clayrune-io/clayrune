@@ -1,4 +1,4 @@
-"""The thread that runs the health checks.
+"""The thread that runs the health checks (and the outcome-record pass).
 
 Its own thread, not a step of the scheduler loop: one of the things it watches
 for is that loop no longer getting to its schedules. A check that raises is
@@ -39,7 +39,8 @@ def _loop(checks: list, first_delay: float) -> None:
 
 
 def build_checks(*, scheduler, load_agent_log, config, is_role,
-                 load_projects, git) -> list:
+                 load_projects, git, data_dir) -> list:
+    from mc import learning_outcomes_poll
     from mc.schedule_alarm import ScheduleAlarm
     from mc.unpushed_alarm import UnpushedAlarm
     from mc.workflows import get_workflow, list_runs
@@ -52,8 +53,14 @@ def build_checks(*, scheduler, load_agent_log, config, is_role,
         load_workflow_runs=list_runs,
         workflow_exists=lambda wid: get_workflow(wid) is not None)
     unpushed = UnpushedAlarm(load_projects=load_projects, git=git)
+    # Not an alarm: it shares this thread because it too must stay off the
+    # turn path and the scheduler loop. Does nothing while its flag is off.
+    outcomes = learning_outcomes_poll.build_check(
+        config=config, load_projects=load_projects,
+        load_agent_log=load_agent_log, data_dir=data_dir)
     return [{'name': 'schedule', 'every': 300, 'fn': schedules.check},
-            {'name': 'unpushed', 'every': 1800, 'fn': unpushed.check}]
+            {'name': 'unpushed', 'every': 1800, 'fn': unpushed.check},
+            {'name': 'learning-outcomes', 'every': 600, 'fn': outcomes.check}]
 
 
 def start(*, state_path, push, load_project=None, first_delay: float = 90,

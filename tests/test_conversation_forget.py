@@ -340,3 +340,21 @@ def test_route_keep_on_record_unmarks_and_clears_the_launch_shape(env):
     assert row['incognito'] is False and row['scribed'] is False
     assert not off_record.is_off_record(row)         # the Scribe reconciler may take it now
     assert off_record.resume_keeps_incognito('csid-private-1', [row]) is False
+
+
+def test_forget_takes_the_outcome_record_with_it_and_undo_returns_it(env, tmp_path, monkeypatch):
+    from mc import learning_outcomes_store as outcomes
+    monkeypatch.setattr(outcomes, 'ROOT', tmp_path / 'learning')
+    for sid, csid in (('mcsess-target', TARGET), ('mcsess-other', OTHER)):
+        outcomes.append('forgetp', {'type': 'session', 'session_id': sid, 'ids': [sid, csid]})
+        outcomes.record_human_send('forgetp', sid, '2026-12-01T00:00:00+00:00')
+
+    res = _forget(env)
+
+    assert [r['session_id'] for r in outcomes.read('forgetp')] == ['mcsess-other']
+    assert outcomes.human_sends('forgetp', ['mcsess-target']) == 0
+    assert res['outcome_lines_removed'] == 2 and res['outcomes_error'] == ''
+    out = _undo(env, res['forget_id'])
+    assert out['outcome_lines_restored'] == 2
+    assert outcomes.human_sends('forgetp', ['mcsess-target']) == 1
+    assert {r['session_id'] for r in outcomes.read('forgetp')} == {'mcsess-target', 'mcsess-other'}

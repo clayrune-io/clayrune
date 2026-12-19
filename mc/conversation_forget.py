@@ -63,6 +63,7 @@ from mc import conversation_forget_exact as _exact
 from mc import conversation_forget_rivals as _rivals
 from mc import conversation_forget_signals as _signals
 from mc import conversation_forget_titles as _titles
+from mc import learning_outcomes_store as _outcomes_store
 from mc import off_record as _off_record
 from mc.core import _atomic_write_text, _log, now_iso
 
@@ -559,6 +560,19 @@ def _purge_signals(project, ids, dest: Path, manifest) -> int:
     return sum(done.values())
 
 
+def _purge_outcomes(project, ids, dest: Path, manifest) -> None:
+    """Step (g): the learning outcome record. Never raises; a failure is
+    reported in the result and the next re-apply tries again."""
+    try:
+        moved = _outcomes_store.forget(project.get('id', ''), ids, dest)
+    except Exception as e:
+        _log(f'[forget] outcome records could not be moved: {e}')
+        manifest['outcomes_error'] = str(e)[:300]
+        return
+    manifest.pop('outcomes_error', None)
+    manifest['outcome_lines'] = manifest.get('outcome_lines', 0) + moved
+
+
 def _purge_artifacts(project, ids, dest: Path, manifest, *, prefix='') -> int:
     """Step (e). Never raises: an artifact that will not move is logged and
     left, and the rest of the forget stands.
@@ -659,6 +673,7 @@ def forget(project, conversation_id, *, rows, live_sessions=None, update_agent_l
     _purge_memory(project, ids, own, other, dest, manifest, live=bool(own_live),
                   maybe=titled, live_sessions=live_sessions)
     _purge_signals(project, ids, dest, manifest)
+    _purge_outcomes(project, ids, dest, manifest)
     if not own:
         manifest['signals_unchecked'] = _signals_unchecked(project, ids, learned)
     _purge_artifacts(project, ids, dest, manifest)
@@ -739,6 +754,8 @@ def summary(manifest) -> dict:
         'artifacts_moved': [a.get('path', '') for a in manifest.get('artifacts') or []],
         'signals_removed': sum((manifest.get('signals') or {}).values()),
         'signals_error': manifest.get('signals_error', ''),
+        'outcome_lines_removed': manifest.get('outcome_lines', 0),
+        'outcomes_error': manifest.get('outcomes_error', ''),
         'signals_unchecked': manifest.get('signals_unchecked', 0),
         'log_match': _log_match(manifest),
         # Unmatched, needs a person: lines a title links to it. Still in memory.
@@ -794,6 +811,7 @@ def reapply(project, forget_id, *, rows, update_agent_log=None) -> dict:
     fts_rows = fts_purge(project, ids)
     done = _purge_memory(project, ids, own, other, dest, manifest, again=stamp)
     signals = _purge_signals(project, ids, dest, manifest)
+    _purge_outcomes(project, ids, dest, manifest)
     artifacts = _purge_artifacts(project, ids, dest, manifest, prefix=f'r{stamp}-')
     result = {'forget_id': forget_id, 'rows_stamped': len(stamped),
               'fts_rows_removed': fts_rows, 'artifacts_moved': artifacts,
@@ -990,6 +1008,11 @@ def undo(project, forget_id, *, data_dir=None, rows=(), live_sessions=(),
         signals_restored = _signals.restore(project_id, dest)
     except Exception as e:
         _log(f'[forget] undo {forget_id}: Distiller signals not restored: {e}')
+    outcomes_restored = 0
+    try:
+        outcomes_restored = _outcomes_store.unforget(project_id, dest)
+    except Exception as e:
+        _log(f'[forget] undo {forget_id}: outcome records not restored: {e}')
     released = fts_release(project, ids if was_off else to_unmark, data_dir)
     manifest['undone_at'] = now_iso()
     _save(dest, manifest)
@@ -1000,6 +1023,7 @@ def undo(project, forget_id, *, data_dir=None, rows=(), live_sessions=(),
             'artifacts_restored': artifacts_restored,
             'artifact_conflicts': artifact_conflicts,
             'signals_restored': signals_restored,
+            'outcome_lines_restored': outcomes_restored,
             'still_off_record': bool(was_off),
             'index_files_released': released}
 

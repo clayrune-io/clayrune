@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - A record of how each agent session ended (off by default)
+
+- With `learning_outcomes_enabled` on, every agent session leaves one line in `data/learning/outcomes/`: how it ended, typed follow-ups, review verdict, failed and repeated tool calls, reported test result, tokens and commits. No model call; nothing unknown is written as zero; no message or error text is stored.
+- Incognito and sandboxed sessions are never recorded, and Forget takes a conversation's lines with it.
+- `python tools/learning-outcomes.py` reports the score's mean and spread per project and engine, and how many sessions have no record. See `docs/LEARNING_OUTCOMES.md`.
+
 ## [2026-12-18] - Three warnings for failures that used to be silent
 
 - **Restart needed.** When the checkout has server-side commits newer than the ones the running server loaded, the dashboard shows a "Restart needed" chip (desktop and phone), `/api/system/status` reports `running_code`, and agents working on that checkout are told not to report those changes as live. A commit that only touches the frontend or docs does not count. It restarts nothing.
