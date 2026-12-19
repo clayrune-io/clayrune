@@ -39,18 +39,22 @@ class _Request:
     require_active: bool
     document_id: str | None = None
     lease: Lease | None = None
+    frame_session: str | None = None
     reply: Future[dict[str, Any]] = field(default_factory=Future)
 
 
 class PanePage:
     def __init__(self, session: dict[str, Any], target_id: str, *, require_active: bool = True,
-                 document_id: str | None = None, lease: Lease | None = None):
+                 document_id: str | None = None, lease: Lease | None = None,
+                 frame_session: str | None = None):
         self.session = session
         self.target_id = target_id
 
         self.require_active = require_active
         self.document_id = document_id
         self.lease = lease
+        # A cross-site iframe's own CDP session, inside this tab.
+        self.frame_session = frame_session
 
     def for_document(self, document_id: str, *, allow_inactive: bool = False) -> PanePage:
         return PanePage(self.session, self.target_id, require_active=self.require_active and not allow_inactive,
@@ -69,7 +73,8 @@ class PanePage:
             raise TargetChanged('the browser session stopped')
         timeout = 8
         pending = _Request(self.target_id, method, params or {}, monotonic() + timeout,
-                           self.require_active, document_id=self.document_id, lease=self.lease)
+                           self.require_active, document_id=self.document_id, lease=self.lease,
+                           frame_session=self.frame_session)
         self.session['cmd_queue'].put(('_page_call', {'request': pending}))
         try:
             return pending.reply.result(timeout=timeout)
@@ -136,7 +141,7 @@ class ReaderRequests:
                             and (pending.method.startswith('Input.') or pending.method == 'Runtime.evaluate')
                             and not lease.allows(tab.get('url', ''))):
                         raise AddressBlocked('The current page is outside this chat’s approved IP addresses.')
-                msg_id = send(pending.method, pending.params, session_id=sid)
+                msg_id = send(pending.method, pending.params, session_id=pending.frame_session or sid)
         except Exception as exc:
             pending.reply.set_exception(exc)
         else:

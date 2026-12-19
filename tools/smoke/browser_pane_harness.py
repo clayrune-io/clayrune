@@ -78,6 +78,26 @@ app = Flask(__name__, static_folder=str(REPO / 'static'), static_url_path='/stat
 app.register_blueprint(br.bp)
 from mc import browser_input_timing  # noqa: E402
 app.register_blueprint(browser_input_timing.bp)
+from mc.blueprints import browser_clipboard_routes  # noqa: E402
+app.register_blueprint(browser_clipboard_routes.bp)
+
+# A request carrying X-Harness-Agent is an agent in a manual chat, so a smoke can
+# drive the real element/act routes beside the real dashboard ones.
+from mc import caller_attribution as ca  # noqa: E402
+from mc.blueprints import browser_act_routes, browser_elements_routes  # noqa: E402
+app.register_blueprint(browser_elements_routes.bp)
+app.register_blueprint(browser_act_routes.bp)
+_real_attribution = ca.request_attribution
+
+
+def _attribution(req, *a, **k):
+    if not req.headers.get('X-Harness-Agent'):
+        return _real_attribution(req, *a, **k)
+    state.agent_sessions['harness-agent'] = {'session_id': 'harness-agent', 'trigger_type': 'manual'}
+    return ca.Attribution(ca.ATTRIBUTED, 'harness-agent', 1, 'harness')
+
+
+ca.request_attribution = _attribution
 
 
 @app.route('/_harness/crash/<sid>', methods=['POST'])
@@ -119,6 +139,7 @@ def _session_state(sid):
             'desktop_site': s.get('desktop_site'), 'device_mode': s.get('device_mode'),
             'mobile': s.get('mobile'), 'ua': (s.get('ua_override') or {}).get('userAgent'),
             'window_chrome': {str(k): v for k, v in (s.get('window_chrome') or {}).items()},
+            'clip_frames': len((s.get('clip') or {}).get('frames') or {}),
             'error': s.get('error'), 'dpr': s.get('dpr'),
             'frame_seq': s.get('frame_seq', 0), 'frame_b64_len': len(s.get('frame') or ''),
             # browser_frame_guard's episode: `since` is set while the frame and the
@@ -151,7 +172,8 @@ def _shell():
     <body style="margin:0;background:#333">
     <div id="modal-layer"></div><div id="minimized-tray"></div>
     <script>window.nextModalZ = 100;</script>
-    <script type="module" src="/static/js/browser-pane.js"></script></body>"""
+    <script type="module" src="/static/js/browser-pane.js"></script>
+    <script type="module" src="/static/js/browser-pane-clipboard.js"></script></body>"""
 
 
 PAGES = {

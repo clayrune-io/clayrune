@@ -101,6 +101,7 @@ from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, vis
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
+from mc import browser_pane_clipboard as _clip
 from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
 from mc import browser_lease_cleanup, browser_lease_network
@@ -1813,6 +1814,7 @@ def _run_cdp(session):
         send('Page.enable')
         if session.get('init_script'):
             send('Page.addScriptToEvaluateOnNewDocument', {'source': session['init_script']})
+        _clip.install(send, session)
         send('DOM.enable')
         # Intercept <input type=file> instead of letting Chromium open its own
         # native OS picker — that picker opens on the SERVER's desktop, not the
@@ -2158,6 +2160,7 @@ def _run_cdp(session):
                 sid = p.get('sessionId')
                 tid = ti.get('targetId')
                 disposition = _page_disposition(session, ti)
+                _clip.on_attached(send, session, msg_sid, p)
                 if disposition == 'close':
                     pass  # Target.closeTarget already sent on targetCreated
                 elif disposition in ('focus', 'agent-control') and tid in (session.get('tabs') or {}):
@@ -2174,6 +2177,7 @@ def _run_cdp(session):
                     _bump(session, 'tabs_seq')
                     try:
                         send('Page.enable', {}, session_id=sid)
+                        _clip.install(send, session, sid)
                         if disposition == 'agent-control':
                             send('Emulation.setFocusEmulationEnabled', {'enabled': True}, session_id=sid)
                         if trace and trace.on:
@@ -3239,6 +3243,8 @@ def browser_input():
         return refused
     put = dashboard_input_put(session)
     kind = data.get('type')
+    # Before anything is queued: the click's window must open before the page sees it.
+    clip = _clip.note_input(session, data, trusted=not dashboard_unresolved())
     try:
         if kind == 'navigate':
             url = (data.get('url') or '').strip()
@@ -3318,7 +3324,7 @@ def browser_input():
                 put(cmd)
     except (KeyError, ValueError, TypeError) as e:
         return jsonify({'error': f'bad input payload: {e}'}), 400
-    return jsonify({'ok': True})
+    return jsonify({'ok': True, **clip})
 
 
 @bp.route('/api/browser/tab', methods=['POST'])
