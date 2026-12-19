@@ -40,6 +40,7 @@ from mc import slash_commands as slash_cmds
 from mc.atomic_json import write_json_atomic
 from mc import update_requirements, update_resync_guard
 from mc.vault_restart_handover import spawn_replacement
+from mc import stale_code as _stale_code
 from mc.provider_env_scope import claude_child_env, relaunch_env
 from mc.core import _atomic_write_text, _log, now_iso, path_is_within, time_ago
 from mc.state import (
@@ -635,6 +636,7 @@ def _build_system_status_payload():
         except Exception:
             age = None
     payload['cache_age_seconds'] = age
+    payload['running_code'] = _stale_code.status()
     return payload
 
 

@@ -5902,7 +5902,7 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
     # invoke the SAME module directly, which is why this text must never
     # ALSO live in SHARED_RULES.md: it would then appear twice on a fresh
     # dispatch (once here, once inside the SHARED_RULES.md block above).
-    _tail = _behavior_tail.render()
+    _tail = _behavior_tail.render(project_id=project.get('id', ''))
     if _tail:
         parts.append(_tail)
 
@@ -15485,7 +15485,7 @@ def agent_followup(project_id):
                     # existing `_refresh['block'] + '\n\n' + _content`
                     # assembly below unchanged and stays the last STATIC
                     # block before the per-message directive/message text.
-                    _tail_text = _behavior_tail.render(session=existing)
+                    _tail_text = _behavior_tail.render(session=existing, project_id=project_id)
                     if _tail_text:
                         claude_content = _tail_text + '\n\n' + claude_content
 
@@ -15600,7 +15600,7 @@ def agent_followup(project_id):
             # Per-turn conduct tail — see the router-off site above for why
             # this is baked into `claude_content` rather than threaded
             # through `_out` separately.
-            _tail_text = _behavior_tail.render(session=_rs_existing)
+            _tail_text = _behavior_tail.render(session=_rs_existing, project_id=project_id)
             if _tail_text:
                 claude_content = _tail_text + '\n\n' + claude_content
 

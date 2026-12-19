@@ -69,6 +69,7 @@ async function fetchSystemStatus() {
     if (!res.ok) return;
     systemStatusCache = await res.json();
     renderSysStatusPill();
+    window.renderRunningCodeChip?.(systemStatusCache);
     _rerenderSysStatusSurfaces();
   } catch { /* network blip — keep last cache */ }
 }

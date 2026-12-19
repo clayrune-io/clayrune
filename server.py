@@ -3772,6 +3772,9 @@ def boot(check_port=True):
     # else; once per store. Before the scheduler and the Desk tick start.
     from mc import desk_autopilot_carry_over as _desk_carry_over
     _boot_phase('desk autopilot carry-over', _desk_carry_over.run)
+    from mc import stale_code as _stale_code
+    _boot_phase('record boot commit', lambda: _stale_code.capture(
+        _APP_DIR, git=_bp_system._git, load_project=_bp_projects.load_project))
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _start_hivemind_orchestrator()
