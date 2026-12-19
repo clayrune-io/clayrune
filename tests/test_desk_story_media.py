@@ -179,6 +179,9 @@ def env(tmp_path, monkeypatch):
     # These tests pin what `turn_media` allows; the "library"/"avatars" lists add their
     # own images to the allowlist and are pinned in test_desk_story_picture_lists.py.
     monkeypatch.setattr('mc.desk_story_change_picture.library_listing', lambda limit=40: [])
+    # server.py wires the real avatar folder on import; unpinned, an earlier test file
+    # adds its figures to every storyboard turn's readable list.
+    monkeypatch.setattr('mc.characters.AVATARS_DIR', None)
     client = app.test_client()
     for rel in (IMG.format('a'), IMG.format('b'), IMG.format('c'), CLIP.format('clip')):
         f = tmp_path / rel

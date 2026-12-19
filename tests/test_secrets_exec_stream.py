@@ -165,7 +165,14 @@ def test_the_value_never_appears_in_any_output_log_or_audit_record(srv, capfd):
     assert SECRET not in stdout and SECRET not in stderr
     seen = capfd.readouterr()
     assert SECRET not in seen.out and SECRET not in seen.err   # the server's own log
-    audit = srv.vault.audit_path().read_text(encoding='utf-8')
+    # The server tears down after the client has the exit frame, so the end
+    # record can land a moment after the client process is gone.
+    deadline = time.time() + 10
+    while True:
+        audit = srv.vault.audit_path().read_text(encoding='utf-8')
+        if 'exec_stream_end' in audit or time.time() > deadline:
+            break
+        time.sleep(0.05)
     assert SECRET not in audit
     events = [json.loads(line) for line in audit.splitlines() if line.strip()]
     assert any(e.get('event') == 'exec_stream_start' for e in events)

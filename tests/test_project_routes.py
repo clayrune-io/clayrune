@@ -1136,8 +1136,9 @@ def test_memory_put_append_still_work_under_cap(client, monkeypatch):
 def test_memory_append_goes_through_the_index_guard(client, monkeypatch):
     """MC-1266: the append route adds lines only through
     mc.memory_index_guard. A long line is shortened (whole text kept in the
-    fold file), a same-day rewording is a 409, and over budget the oldest
-    stamped lines move out while hand-typed lines stay where they are."""
+    fold file), a same-day rewording is a 409, and over budget the write is
+    refused while the fold gate is closed (MC-892); opened, the oldest stamped
+    lines move out and hand-typed lines stay where they are."""
     _seed(client)
     from mc import state as mc_state
     from mc import memory_index_guard as guard
@@ -1179,7 +1180,12 @@ def test_memory_append_goes_through_the_index_guard(client, monkeypatch):
                   encoding='utf-8')
     size = guard.nbytes(mp.read_text(encoding='utf-8'))
     monkeypatch.setitem(mc_state.CONFIG, 'index_byte_budget', size + 20)
-    r = client.post(url, json={'content': 'MC-1263 chat rail cache shows in 38 ms.'})
+    new_line = {'content': 'MC-1263 chat rail cache shows in 38 ms.'}
+    before = mp.read_bytes()
+    r = client.post(url, json=new_line)
+    assert r.status_code == 413 and mp.read_bytes() == before   # MC-892: gate closed by default
+    monkeypatch.setitem(mc_state.CONFIG, 'index_fold_gate', 'ungated')
+    r = client.post(url, json=new_line)
     assert r.status_code == 200 and r.get_json()['folded_out'] >= 1
     text = mp.read_text(encoding='utf-8')
     assert 'MC-1263 chat rail cache' in text and hand in text

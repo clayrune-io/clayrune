@@ -134,6 +134,11 @@ def env(tmp_path, monkeypatch, survive_restart_off):
     # memory from the project path; unpatched, every run leaves a dir and a
     # SESSION_LOG.md in the operator's real vendor home (MC-1179 T8-7).
     monkeypatch.setattr(mc_memory, 'CLAUDE_HOME', tmp_path / 'vendor_home' / 'projects')
+    # The reader's teardown builds a Scribe one-shot, which asks the installed
+    # CLI its version first. `_popen` below stubs the one-shot but not that
+    # probe, so a cold version cache ran the operator's real `claude`.
+    from mc import desk_peer_fence
+    monkeypatch.setattr(desk_peer_fence, 'cli_version', lambda *_: None)
     project_path = tmp_path / 'proj'
     project_path.mkdir()
     for args in (['init', '-q'], ['config', 'user.email', 't@example.invalid'],

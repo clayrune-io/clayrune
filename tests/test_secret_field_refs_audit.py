@@ -40,7 +40,7 @@ def test_probes_never_dispense_write_or_register(vault, monkeypatch, part):
         assert name != oauth.vault_name('x'), 'status decrypted the token record beyond the readability check'
         return original_open(name, rec)
     # The ordinary lock probe is permitted one _open readability check of tokens.
-    monkeypatch.setattr(oauth._vault_lock, 'probe', lambda name: oauth._vault_lock.OK)
+    monkeypatch.setattr(oauth._vault_lock, 'probe', lambda name, *, open_entry=True: oauth._vault_lock.OK)
     monkeypatch.setattr(vault, '_open', checked_open)
     for _ in range(3):
         assert refs.health('x.client-id') is None

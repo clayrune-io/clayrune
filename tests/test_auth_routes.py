@@ -740,13 +740,15 @@ class TestStructuredAuthDetection:
         installed and on PATH). The hook must now resolve+probe like the other
         runtimes do."""
         import server
+        from mc import cli_health_version
         self._reset()
         with patch.object(server, '_resolve_claude', return_value='/fake/claude.cmd'):
             with patch.object(server, 'shutil') as mock_shutil:
                 mock_shutil.which.return_value = '/fake/claude.cmd'
-                with patch.object(server, 'subprocess') as mock_subprocess:
+                with patch.object(cli_health_version, 'subprocess') as mock_subprocess:
                     mock_subprocess.run.return_value.stdout = '2.1.280 (Claude Code)\n'
                     mock_subprocess.run.return_value.stderr = ''
+                    mock_subprocess.run.return_value.returncode = 0
                     health = server._claude_health_check_hook()
         assert health.installed is True
         assert health.binary_path == Path('/fake/claude.cmd')
@@ -755,11 +757,12 @@ class TestStructuredAuthDetection:
     def test_health_check_version_degrades_to_none_without_raising(self):
         """A failed/slow --version probe must not raise or block the route."""
         import server
+        from mc import cli_health_version
         self._reset()
         with patch.object(server, '_resolve_claude', return_value='/fake/claude.cmd'):
             with patch.object(server, 'shutil') as mock_shutil:
                 mock_shutil.which.return_value = '/fake/claude.cmd'
-                with patch.object(server, 'subprocess') as mock_subprocess:
+                with patch.object(cli_health_version, 'subprocess') as mock_subprocess:
                     mock_subprocess.run.side_effect = OSError('boom')
                     health = server._claude_health_check_hook()
         assert health.installed is True

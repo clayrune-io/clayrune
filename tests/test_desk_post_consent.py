@@ -92,11 +92,12 @@ def test_a_refused_publish_waits_with_the_machine_code(world):
     assert world.wire.posts == []                                        # nothing went out
 
 
-def test_other_failures_carry_no_code(world):
+def test_other_refusals_are_not_reported_as_a_permission_problem(world):
     campaign(world)
     piece, vid = version(world)
     import urllib.error
     world.wire.fail_x = urllib.error.HTTPError('u', 403, 'forbidden', {}, None)
     world.wire.fail_x.read = lambda: b'{"detail":"dup"}'
     v = go(world, piece, vid)
-    assert v['state'] == 'failed' and 'code' not in v['failure']
+    assert v['state'] == 'failed' and v['failure']['code'] == 'edit_post'   # not a permission repair
+    assert 'dup' in v['failure']['reason']

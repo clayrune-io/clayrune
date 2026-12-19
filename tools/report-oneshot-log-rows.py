@@ -66,7 +66,8 @@ def report(projects_dir: Path, project_id: str, cap: int) -> Counter:
             c['no-transcript'] += 1
             continue
         try:
-            is_transform = rt._session_row(f, f.stat().st_mtime).get('transform')  # pyright: ignore[reportAttributeAccessIssue]
+            st = f.stat()
+            is_transform = rt._session_row(f, st.st_mtime, st.st_size).get('transform')  # pyright: ignore[reportAttributeAccessIssue]
         except OSError:
             c['no-transcript'] += 1
             continue
