@@ -1,4 +1,4 @@
-﻿"""Readable, bounded project continuity for the selected lead character."""
+"""Readable, bounded project continuity for the selected lead character."""
 from __future__ import annotations
 
 import json
