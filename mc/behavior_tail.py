@@ -55,6 +55,7 @@ not cost a live turn its stdin write, exactly like `memory_turn.refresh_for_turn
 """
 from __future__ import annotations
 
+from mc import stale_code as _stale_code
 from mc.core import _log
 
 # Kept intentionally under ~750 bytes — this is a per-turn, per-provider cost
@@ -136,7 +137,14 @@ def reset_conversation_state(session) -> None:
     session.pop(_TURN_KEY, None)
 
 
-def render(session=None) -> str:
+def _with_running_code(tail: str, project_id: str) -> str:
+    """Put the old-running-code line (mc/stale_code.py) ahead of the tail, so
+    the tail stays last. Adds nothing unless that project's server is stale."""
+    line = _stale_code.agent_line(project_id)
+    return f'{line}\n\n{tail}' if line else tail
+
+
+def render(session=None, project_id: str = '') -> str:
     """The tail block, or '' when disabled.
 
     With no `session` (the once-per-context-build call inside
@@ -152,11 +160,13 @@ def render(session=None) -> str:
     try:
         if not enabled():
             return ''
+        if not project_id and isinstance(session, dict):
+            project_id = session.get('project_id', '')
         if session is None or not isinstance(session, dict) or not compact_enabled():
-            return _TAIL_TEXT
+            return _with_running_code(_TAIL_TEXT, project_id)
         idx = session.get(_TURN_KEY, 0)
         session[_TURN_KEY] = idx + 1
-        return _TAIL_TEXT if idx == 0 else _TAIL_COMPACT
+        return _with_running_code(_TAIL_TEXT if idx == 0 else _TAIL_COMPACT, project_id)
     except Exception as e:
         _log(f"[behavior-tail] render failed: {e}")
         return ''

@@ -191,6 +191,7 @@ data/session_labels.json
 data/push_vapid.json
 data/push_subscriptions.json
 data/notifications.json
+data/health_alarms.json
 data/system_status.json
 # Per-vendor allowance state (VENDOR_AGNOSTIC_PROGRAM.md §4) — same runtime
 # cache pattern as system_status.json above; regenerated from live CLI output.

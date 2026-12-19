@@ -1853,6 +1853,31 @@ creates the passkey, confirm with the dashboard passcode to save it.
 
 > *Marker*: `[clayrune:goto view="settings"]`
 
+### "Restart needed" chip
+
+The server runs the code it loaded when it started. If the install's checkout
+has newer server-side commits (an update, or a change merged by an agent), a
+**Restart needed** chip appears in the header, or in the top bar on a phone.
+Those changes are not live until you restart. Frontend-only and docs-only
+commits do not show it (reload the page for frontend changes). Clicking the
+chip says which commits are meant; it does not restart anything.
+
+### Warnings about schedules and unpushed commits
+
+Clayrune checks these in the background and puts one notice in the Inbox
+(with a push) when something has gone quietly wrong. The notice is removed
+when the condition ends. The checks only read; they never run, push or edit.
+
+- **A scheduled task did not run or keeps failing:** the last fire failed to
+  start, it is well overdue although the machine was awake, it has no possible
+  next run, its workflow no longer exists, or its last two runs ended in error.
+  Paused schedules, skipped slots and sleep time are not reported. Not
+  detected: a run that finishes normally but did not do its job, and a single
+  failed run.
+- **Commits not pushed:** a project's release branch (its base branch, else
+  `master` or `main`) has been ahead of its remote for over a day. The count
+  is against the remote as last seen by this machine.
+
 ### Update Clayrune
 
 1. Sidebar → **Settings**.

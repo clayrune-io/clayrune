@@ -5902,7 +5902,7 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
     # invoke the SAME module directly, which is why this text must never
     # ALSO live in SHARED_RULES.md: it would then appear twice on a fresh
     # dispatch (once here, once inside the SHARED_RULES.md block above).
-    _tail = _behavior_tail.render()
+    _tail = _behavior_tail.render(project_id=project.get('id', ''))
     if _tail:
         parts.append(_tail)
 

@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Three warnings for failures that used to be silent
+
+- **Restart needed.** When the checkout has server-side commits newer than the ones the running server loaded, the dashboard shows a "Restart needed" chip (desktop and phone), `/api/system/status` reports `running_code`, and agents working on that checkout are told not to report those changes as live. A commit that only touches the frontend or docs does not count. It restarts nothing.
+- **Schedules that stopped working.** One Inbox notice and push per schedule when its last fire failed to start, it is overdue although the machine was awake, it can never run again, its workflow was deleted, or its last two runs ended in error. Paused schedules, deliberately skipped slots and time the machine spent asleep are not reported.
+- **Commits not pushed.** One notice when a project's release branch has been ahead of its remote for over a day, with the commit count. Projects with no remote or nothing to push are not reported. Nothing is fetched or pushed.
+- Each notice goes away by itself when the condition ends.
+
 ## [2026-12-18] - "Fill in" opens the browser pane itself (MC-1279)
 
 - "Fill in on Instagram" (and YouTube) now opens the account's own browser profile when no pane is open, shows it while the post is filled in, and stops before Share or Publish. It is still one passcode-gated click by a person.
