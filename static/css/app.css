@@ -7178,6 +7178,13 @@
   @media (max-width: 960px) {
     .srole-area .schedule-card-actions { flex-wrap: wrap; }
   }
+  /* On a phone the buttons go under the text: beside it they left the task a few
+     letters wide and the switch sat on the project name. */
+  @media (max-width: 600px) {
+    .schedule-card { flex-wrap: wrap; }
+    .schedule-card-body { flex: 1 1 100%; }
+    .schedule-card-meta, .schedule-card-actions { flex-wrap: wrap; }
+  }
 
   /* ── PLAN HISTORY CARDS ─────────────────────────────────────── */
   .plan-history-card {

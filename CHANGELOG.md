@@ -5,6 +5,7 @@
 - New lesson in Learn, four actions, practice only: open Automation, create a schedule, switch it off and on, turn on lead check-ins.
 - Schedules and the check-in setting live in the browser tab. Nothing fires, Run Now only explains itself, the pause-all switch does nothing, and your real schedules are not drawn.
 - Fix for every lesson: on a phone the lesson card now moves to the top when it would cover the rest of the row a step is about.
+- Schedules on a phone: the switch and buttons now sit under the task, so its name and times can be read.
 
 ## [2026-12-18] - Project folders with a space, dot or accent find their Claude data (MC-1286)
 
