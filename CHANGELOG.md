@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: handing work over
+
+- New Learn lesson, three actions, all in practice: send a message that asks one agent to bring in another, open the second agent's chat and read the job it was given, then go back and open the report in the first chat. Nothing reaches the server and no model runs.
+- At 960 px and below the chat header folds the "is working" line into a count, so the lesson has you unfold the header. Leaving practice puts your header choice back.
+
 ## [2026-12-18] - Browser pane: a site's own "Copy link" button reaches your clipboard (MC-1280)
 
 - Click or tap a copy button on a page in the pane and the text lands on the clipboard of the device you are on. Covers `navigator.clipboard.writeText`, `write` with plain text, and `execCommand('copy')`, including iframes and tabs opened from the pane. If the device refuses the write, a "Copy" button appears for 30 seconds.

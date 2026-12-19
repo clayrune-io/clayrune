@@ -199,6 +199,9 @@ if (layer) {
     { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
 }
 PHONE.addEventListener('change', syncAll);
+// The choice, for a caller that has to put it back (a Learn lesson has the user
+// unfold the header in practice).
+window.mobileChatHeader = { get expanded() { return expanded; }, set: setExpanded };
 // refreshModalById calls this before it measures the thread (index.html).
 window.syncMobileChatHeader = syncWindow;
 syncAll();

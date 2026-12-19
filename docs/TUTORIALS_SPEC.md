@@ -197,3 +197,14 @@ Curriculum row 4. Three actions: **See what sharing can do** (open Sage's chat),
 - **Global switch.** `worktree_isolation_enabled` is off by default (`server.py`); the control is Settings > System > Runtime and availability > "Separate copy for each extra agent" (`static/js/settings-worktree-isolation.js`). The lesson reads `/api/config` and, when it is off, says the real projects still share and names that row.
 - **No git.** The practice project has no git, so the lesson states the requirement in the completion text and does not show the fallback.
 - **Engine and store changes.** `rowTarget` moved to `learn-lessons/practice-chats.js`; a seeded practice chat may carry its own reply, and seeding is once per type. No new UI. Product hooks: `data-pm-action="safety"`, `data-tab-name="activity"`.
+
+## Lesson: Handing work over (`handing-over-v1`, built 2026-12-18)
+
+Curriculum row 5. Three actions: **Ask for a second agent** (send "Bring in Sage, in a separate chat, to plan the next release."), **Open the second chat** ("Open" on the "Sage is working" line), **See the report come back** ("Open its chat" on the "Dispatched by" note, then the "Sage finished" line). Code: `learn-lessons/handing-over.js`, `learn-practice-handing-over.js`, smoke `tools/smoke/learn-handing-over.mjs`.
+
+- **Evidence.** Step 1: the sent text, naming Sage, on screen with the running line (or the folded count). Step 2: the second chat on screen with the job and the "Dispatched by Robin" note. Step 3: the report row opened with Sage's final message in it. A message that does not name Sage hands nothing over and the card says so.
+- **Fixtures.** The example text in the box, Robin's and Sage's replies, and Sage finishing before step 3 are scripted. The report uses the wording of `mc/delegation_delivery.py` `callback_payload`.
+- **What the copy rests on.** Agents are told how to dispatch (`agent_routes.py` `_CLAYRUNE_API_POINTER_CARD`); the quick in-process helper has no chat (`_roster_block`); dispatch returns at once (`agent_dispatch`); the finished child's final message and status go to the chat that asked (`callback_payload`, `_maybe_notify_spawner`); the second agent has its own Floor figure (`floor_routes.py`, every session in `agent_sessions`).
+- **Not said in the lesson.** No report is sent for an incognito child; one that asks a question sends the question instead; one held on a usage limit reports later (all `_maybe_notify_spawner`).
+- **Small screens.** At 960 px and below the hand first unfolds the header. The lesson saves the choice and restores it on leaving (`window.mobileChatHeader`, added for this). An opened report is scrolled to the top of the chat so the lesson card does not cover it.
+- **Engine and store changes.** `clearPracticeChats` also drops saved drafts, for every lesson. No new UI.

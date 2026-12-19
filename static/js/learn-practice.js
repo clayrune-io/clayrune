@@ -26,6 +26,7 @@ import { practiceCharacters } from './learn-practice-characters.js';
 import { practiceMainAgent } from './learn-practice-main-agent.js';
 import { practicePopout, bootPracticePopout } from './learn-practice-popout.js';
 import { practiceSideBySide } from './learn-practice-side-by-side.js';
+import { practiceHandingOver } from './learn-practice-handing-over.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -244,6 +245,9 @@ function _route(method, url, init) {
   // character workshop's draft (no model runs in practice).
   const own = practiceCharacters.route(method, path, _readBody(init), PRACTICE_PID, 'Learn practice');
   if (own) return own;
+  // A follow-up that hands work to a second agent.
+  const handed = practiceHandingOver.route(method, path, _readBody(init), PRACTICE_PID);
+  if (handed) return handed;
   // The project's default agent and the chats started as it.
   const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
   if (lead) return lead;
@@ -271,9 +275,9 @@ function _route(method, url, init) {
       // Once a lesson has seeded a chat of its own, the Floor's placeholder
       // chat is left out: it has no messages and no agent to tell apart.
       const pip = !practiceMainAgent.hasSeededChat();
-      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceMainAgent.sessionRecords()] });
+      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceHandingOver.sessionRecords(practiceMainAgent.sessionRecords())] });
       if (sub === '/agent/log') return _json([]);
-      if (sub === '/conversations') return _json([...practiceMainAgent.conversationRows(), ...(pip ? [_conversationRow()] : [])]);
+      if (sub === '/conversations') return _json([...practiceHandingOver.conversationRows(practiceMainAgent.conversationRows()), ...(pip ? [_conversationRow()] : [])]);
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
@@ -365,11 +369,13 @@ window.LearnPractice = {
     practiceCharacters.enter(runId, fresh);
     practiceMainAgent.enter(runId, fresh);
     practiceSideBySide.enter(runId, fresh);
+    practiceHandingOver.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
   mainAgent: practiceMainAgent,
   sideBySide: practiceSideBySide,
+  handingOver: practiceHandingOver,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.
@@ -397,5 +403,6 @@ bootPracticePopout(PRACTICE_PID, (runId) => {
   if (!runId) return;
   practiceCharacters.enter(runId, false);
   practiceMainAgent.enter(runId, false);
+  practiceHandingOver.enter(runId, false);
   practiceMainAgent.openGateIfArmed();
 });
