@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-19] - MCP settings files are deleted when their run ends
+
+- Each Codex, Goose or Kiro turn writes a settings file that names the MCP servers it may use. The file can hold a server's token. It was deleted only when Clayrune closed normally, so it stayed for the life of the server, and for good after a crash or a kill. It is now deleted when its own run ends, or at once when the launch is refused.
+- At startup, files left by an earlier server are deleted from the Codex home, the Kiro agents folder and the temp folder. Only files with Clayrune's own name pattern, older than a day, that no running process names. If the processes cannot be listed, nothing is deleted. The server log shows counts only.
+- OpenCode gets its settings through the environment and writes no file.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
