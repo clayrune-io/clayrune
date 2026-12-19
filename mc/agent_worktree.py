@@ -51,6 +51,7 @@ from typing import Callable, Iterable
 import mc.cold_review_gate as _cold_gate
 import mc.project_sync as _sync
 import mc.vendor_mirror_dirty as _mirror_dirty
+from mc.worktree_ignored_work import has_ignored_work
 
 # ── Injected helpers (set by register()) ────────────────────────────────────
 
@@ -503,7 +504,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
 
 def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> bool:
     """True when this worktree holds work that would be DESTROYED by a delete:
-    either uncommitted changes, or commits not reachable from target_ref.
+    uncommitted changes (including ignored output outside runtime/caches), or
+    commits not reachable from target_ref. `_scratch` is archived on removal.
 
     Guards the teardown paths. Losing an agent's work to an automatic cleanup
     would be the same class of silent data loss this whole feature exists to
@@ -514,7 +516,7 @@ def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> b
         return False
     wts = str(wt)
     try:
-        if dirty_outside_runtime(project, wt, linked_only=True):
+        if _holds_uncommitted_work(project, wt):
             return True
         ref = target_ref or _base_ref(project)
         ok, _ = _sync.git_run(wts, ['rev-parse', '--verify', ref], timeout=10)
@@ -522,8 +524,16 @@ def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> b
             return True  # can't prove it's merged → assume it isn't (fail safe)
         ahead, _behind = _sync._ahead_behind(wts, 'HEAD', ref)
         return ahead > 0
-    except Exception:
+    except Exception as e:
+        _plog(f"[worktree] cannot prove {session_id[:12]} safe to remove: {e}")
         return True  # fail closed
+
+
+def _holds_uncommitted_work(project: dict, wt: Path) -> bool:
+    """Uncommitted changes, or ignored output `git status` does not show.
+    Raises when the ignored files cannot be inspected."""
+    return (dirty_outside_runtime(project, wt, linked_only=True)
+            or has_ignored_work(wt, _shared_runtime(project), is_link=_is_link))
 
 
 def _base_ref(project: dict) -> str:
@@ -924,7 +934,9 @@ def _save_gc_cache(project: dict, cache: dict) -> None:
 
 def _fingerprint(project: dict, wt: Path) -> list | None:
     """Cheap snapshot of a worktree's mergeability: HEAD sha +
-    dirty flag. Only a still-dirty worktree may be preserved from cache.
+    dirty flag, where ignored output counts as dirty so that moving the last
+    journal out permits a later cleanup.
+    Only a still-dirty worktree may be preserved from cache.
     A clean worktree can become mergeable as the base or main checkout changes.
     Measured
     2026-09-25 against the real 269-worktree registry: 9.12s for this cheap
@@ -933,7 +945,11 @@ def _fingerprint(project: dict, wt: Path) -> list | None:
     ok, head = _sync.git_run(wts, ['rev-parse', 'HEAD'], timeout=10)
     if not ok:
         return None
-    return [head.strip(), dirty_outside_runtime(project, wt, linked_only=True)]
+    try:
+        return [head.strip(), _holds_uncommitted_work(project, wt)]
+    except Exception as e:
+        _plog(f"[worktree] cannot fingerprint ignored work in {wt.name}: {e}")
+        return None
 
 
 def gc_stale(project: dict, live_session_ids, merge_first: bool = True,
