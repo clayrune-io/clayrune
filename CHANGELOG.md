@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Floor lesson: make your own agent
+
+- Learn > The Floor now goes on after hiring Guide: start a new agent with "Hire someone new", choose its vendor, choose its model, save it and hire it onto Learn practice. Eight steps, all in practice. No real agent is created, no model runs and no provider sign-in is needed.
+- If you finished the old lesson it stays finished. A half-done run restarts and says why.
+- On a phone, the lesson bubble moves to the top when it would sit on the button you have to press.
+- Your own Ask Claydo conversation is put aside during practice and brought back when you leave.
+
 ## [2026-12-18] - "Fill in" opens the browser pane itself (MC-1279)
 
 - "Fill in on Instagram" (and YouTube) now opens the account's own browser profile when no pane is open, shows it while the post is filled in, and stops before Share or Publish. It is still one passcode-gated click by a person.

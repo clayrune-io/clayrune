@@ -116,6 +116,13 @@ function _unobscured(el) {
   const hit = document.elementFromPoint(x, y);
   return !!hit && (el.contains(hit) || (hit.closest && hit.closest('.lrn-bubble') === null && hit.contains(el)));
 }
+// A target under our own bubble is not covered by the app: placing the bubble
+// is what moves it off, so it must not count as unresolvable.
+function _underBubble(el) {
+  const r = el.getBoundingClientRect();
+  const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return !!(hit && hit.closest && hit.closest('.lrn-bubble'));
+}
 function _modalFront(id) {
   const e = (typeof openModals !== 'undefined') ? openModals.get(id) : null;
   return !!(e && !e.minimized && e.element.classList.contains('focused'));
@@ -186,7 +193,7 @@ function _bubbleHTML() {
     if (S.notice) copy = `${S.notice}\n${copy}`;
     if (S.hint) copy += `\n${S.hintLabel}`;
     if (!S.surfaceFrontNow && st.needsSurface) {
-      actions += `<button class="lrn-btn lrn-primary" data-lrn="back-${L.surfaceKey}">${_esc(L.backLabel)}</button>`;
+      actions += `<button class="lrn-btn lrn-primary" data-lrn="back-${L.surfaceKey}">${_esc(st.backLabel || L.backLabel)}</button>`;
     }
     if (S.retrySave) {
       actions += `<button class="lrn-btn lrn-primary" data-lrn="retry-save">Retry</button>`;
@@ -244,7 +251,9 @@ function _renderBubble(force) {
   b.classList.toggle('lrn-mobile', _isMobile());
 }
 
-function _placeBubble(rects) {
+// `around` is the window holding the target: the bubble stays off it when there
+// is room beside it, and overlaps it (never the target) when there is not.
+function _placeBubble(rects, around) {
   const b = _q('#lrn-bubble', _root);
   if (!b) return;
   if (_isMobile()) {
@@ -261,36 +270,46 @@ function _placeBubble(rects) {
     b.style.left = '8px'; b.style.right = '8px'; b.style.top = 'auto'; b.style.width = 'auto';
     b.style.bottom = `calc(${Math.round(lift)}px + env(safe-area-inset-bottom, 0px) + 8px)`;
     b.style.removeProperty('--lrn-tail-x');
+    // A target low on the screen (a composer's Send, a form's Save) would sit
+    // under the dock and never get the tap: dock at the top when that clears it.
+    const low = rects[0], d = b.getBoundingClientRect();
+    if (low && low.bottom > d.top && low.top < d.bottom && low.top >= d.height + 16) {
+      b.style.bottom = 'auto';
+      b.style.top = 'calc(env(safe-area-inset-top, 0px) + 8px)';
+    }
     return;
   }
   const W = 330, M = 12;
   b.style.right = 'auto'; b.style.bottom = 'auto'; b.style.width = W + 'px';
   const bh = b.offsetHeight || 150;
   const vw = window.innerWidth, vh = window.innerHeight;
-  const avoid = rects.filter(Boolean);
+  let avoid = rects.concat(around || []).filter(Boolean);
   const fits = (x, y) => x >= M && y >= M && x + W <= vw - M && y + bh <= vh - M
     && avoid.every((r) => x + W < r.left - 4 || x > r.right + 4 || y + bh < r.top - 4 || y > r.bottom + 4);
   const t = rects[0];
-  let pos = null;
-  if (t) {
-    const cands = [
-      [t.right + 16, t.top + t.height / 2 - bh / 2],
-      [t.left - W - 16, t.top + t.height / 2 - bh / 2],
-      [t.left + t.width / 2 - W / 2, t.bottom + 16],
-      [t.left + t.width / 2 - W / 2, t.top - bh - 16],
-    ];
-    for (const [x, y] of cands) {
-      const cy = Math.min(vh - M - bh, Math.max(M, y));
-      if (fits(x, cy)) { pos = [x, cy]; break; }
+  const search = () => {
+    for (const s of [t, around]) {
+      if (!t || !s) continue;
+      const cands = [
+        [s.right + 16, t.top + t.height / 2 - bh / 2],
+        [s.left - W - 16, t.top + t.height / 2 - bh / 2],
+        [t.left + t.width / 2 - W / 2, s.bottom + 16],
+        [t.left + t.width / 2 - W / 2, s.top - bh - 16],
+      ];
+      for (const [x, y] of cands) {
+        const cy = Math.min(vh - M - bh, Math.max(M, y));
+        if (fits(x, cy)) return [x, cy];
+      }
     }
-  }
-  if (!pos) {
     // No clear side: dock bottom-right, then bottom-left, away from everything.
     for (const x of [vw - W - M, M]) {
       const y = vh - bh - M;
-      if (fits(x, y)) { pos = [x, y]; break; }
+      if (fits(x, y)) return [x, y];
     }
-  }
+    return null;
+  };
+  let pos = search();
+  if (!pos && around) { avoid = rects.filter(Boolean); pos = search(); }
   if (!pos) pos = [vw - W - M, vh - bh - M];
   b.style.left = Math.round(pos[0]) + 'px';
   b.style.top = Math.round(pos[1]) + 'px';
@@ -656,14 +675,15 @@ function _tick() {
   }
 
   const res = front ? _resolveStep() : { error: 'away' };
-  if (res.el && _measurable(res.el) && _unobscured(res.el)) {
+  if (res.el && _measurable(res.el) && (_unobscured(res.el) || _underBubble(res.el))) {
     S.unresolvedSince = null;
     if (S.phase === 'unavailable') { S.phase = 'active'; }
     _scrollOnce(res.el);
     _showOutline(res.el);
     _showArrow(res.cue || res.el, res.dest || null, false);
     _renderBubble();
-    _placeBubble([_rectOf(res.el), res.dest ? _rectOf(res.dest) : null, res.dest ? _pathRect(res.el, res.dest) : null]);
+    _placeBubble([_rectOf(res.el), res.dest ? _rectOf(res.dest) : null, res.dest ? _pathRect(res.el, res.dest) : null],
+      res.around ? _rectOf(res.around) : null);
     _syncHand(res);   // after the bubble is placed: the hand may point at a button inside it
     return;
   }
@@ -739,7 +759,7 @@ function _commit(v) {
     S.phase = 'completed';
     _renderBubble(true);
     _finishCelebration();
-    _announce('3/3');
+    _announce(L.steps.length + '/' + L.steps.length);
     return;
   }
   S.phase = 'acknowledged';

@@ -185,6 +185,9 @@ function _claydoLoadFabPosition() {
 const _CLAYDO_LS = 'mc_claydo_session';
 
 function _claydoSaveSession() {
+  // Learn practice uses this window for a practice agent. Saving that would
+  // overwrite the user's own conversation, so storage is left as it was.
+  if (window.LearnPractice && window.LearnPractice.active) return;
   try {
     const entry = (typeof openModals !== 'undefined') && openModals.get('__claydo');
     // Closed IS a decision, and it has to be recorded as one — otherwise the
@@ -359,6 +362,7 @@ function _claydoResetConversation(mode) {
   _claydoHistory = [];
   _claydoMode = mode;
   _claydoEpoch++;
+  histDiv.dataset.claydoMode = mode;
   const ui = _CLAYDO_MODE_UI[mode] || _CLAYDO_MODE_UI.ask;
 
   const sub = document.getElementById('claydo-subtitle');
@@ -374,7 +378,7 @@ function _claydoResetConversation(mode) {
   const chips = mode === 'ask'
     ? `<div class="claydo-chips">
          <button class="claydo-chip" onclick="setClaydoMode('prompt')"><span class="claydo-chip-ico">&#x270D;&#xFE0F;</span> Help me write a prompt</button>
-         <button class="claydo-chip" onclick="setClaydoMode('character')"><span class="claydo-chip-ico">&#x1F3AD;</span> Create an agent character</button>
+         <button class="claydo-chip" data-claydo-act="character-mode" onclick="setClaydoMode('character')"><span class="claydo-chip-ico">&#x1F3AD;</span> Create an agent character</button>
          <button class="claydo-chip" onclick="_claydoOpenBrainstormSeed('')"><span class="claydo-chip-ico">&#x1F4A1;</span> Brainstorm an idea</button>
        </div>`
     : '';
@@ -835,7 +839,8 @@ function _claydoRenderReadyCard(botMsg, actions, cleanText) {
     mkBtn('Copy prompt', '', (e) => _claydoCopy(artifact, e.target));
   } else {
     mkBtn('&#x1F4BE; Save character&hellip;', '',
-          () => _claydoOpenSavePanel(artifact, ready.name || ''));
+          () => _claydoOpenSavePanel(artifact, ready.name || ''))
+      .dataset.claydoAct = 'save-character';
     mkBtn('Copy', '', (e) => _claydoCopy(artifact, e.target));
   }
   botMsg.appendChild(card);

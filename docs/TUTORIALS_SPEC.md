@@ -121,6 +121,17 @@ Ron, after using the pilot: the Floor lesson "should also guide on how to hire n
 - Bump the lesson version. Completed v1 history stays completed; an unfinished v1 run gets the explained restart.
 - Sequenced after `learn-workflows` (Tobin, 2026-10-02) because both changed `static/js/learn.js`. Since the 2026-10-03 split the Floor lesson lives in `static/js/learn-lessons/floor.js`, so it no longer collides with other lessons.
 
+### As built (2026-12-18, lesson version 2)
+
+Steps 4 to 8: **Start a new agent** (Bench "+ Hire someone new", Claydo's character workshop, describe, Send, "Save character"), **Choose its vendor**, **Choose its model**, **Save the agent**, **Hire your agent** (drag, or "Hire to practice"). Code: `learn-lessons/floor-new-agent.js` (steps) and `learn-practice-characters.js` (practice store).
+
+- **Where today's UI differs from the text above.** The Bench has no agent form of its own; creating a type goes through Claydo's workshop. The Floor's agent editor (c92bd0cc) edits existing types only, so the lesson does not use it.
+- **No model runs.** The practice store answers the workshop with a fixed draft that says so, and prefills an example description the user can change. Name, face and voice generation are refused in practice.
+- **Vendors.** Every provider the install knows is offered, installed or signed in or not. A vendor with no models does not pass the vendor step.
+- **Practice gate.** Saving without both a vendor and a model is refused with the reason.
+- **Evidence.** Step 4 passes on the real save form being open, steps 5 and 6 on the form's own values, step 7 on the saved practice character, step 8 on the practice roster entry.
+- **Claydo conversation.** Practice never writes `mc_claydo_session`; leaving restores the user's own conversation (minimized unless the page was reloaded).
+
 ## LATER
 
 - Backlog: create, prioritize and complete a practice item.
