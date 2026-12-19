@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: more than one chat
+
+- New Learn lesson, three actions, all in practice: start a second chat with a different agent, switch back to the first one, then give a chat its own window with Pop Out. At 960 px and below there is no Pop Out button, and a browser can block the window; the lesson says so and finishes on a chat switch. Nothing reaches the server and no model runs.
+- A popped-out practice chat stays in practice and closes when you leave or replay the lesson.
+
 ## [2026-12-18] - Learn lesson: your project's main agent
 
 - New Learn lesson, three actions, all in practice: set the project's default agent type (menu > Edit Profile), give it a name and a face (the Floor's pencil), then start a new chat and see it open as that agent. Nothing reaches the server and no model runs.

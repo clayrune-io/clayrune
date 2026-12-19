@@ -589,7 +589,9 @@ function _syncHand(res) {
   if (S.hirePending || Date.now() < _handHoldUntil) { Hand.stop(); return; }
   if (res.dest) { Hand.drag(res.el, res.dest, { instant: !!res.instant }); return; }
   const st = _step();
-  if (st.hire || st.fallback) {
+  // A resolve that says `direct` wants the hand on the real control even though
+  // the step also offers a button.
+  if ((st.hire || st.fallback) && !res.direct) {
     // No usable drop zone (phone, or too little of the tile showing): tapping the
     // card hires nothing, so show the gesture the user can actually complete.
     const btn = _q(`#lrn-bubble [data-lrn="${st.hire ? 'hire' : 'fallback'}"]`, _root);

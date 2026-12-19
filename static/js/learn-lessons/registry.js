@@ -22,9 +22,10 @@
 //   cleanup?(ctx)                 on every leave, whichever lesson ran (shared practice state)
 import { floorLesson } from './floor.js';
 import { mainAgentLesson } from './main-agent.js';
+import { moreChatsLesson } from './more-chats.js';
 import { workflowsLesson } from './workflows.js';
 
-const LESSON_LIST = [floorLesson, mainAgentLesson, workflowsLesson];
+const LESSON_LIST = [floorLesson, mainAgentLesson, moreChatsLesson, workflowsLesson];
 
 export const LESSONS = Object.fromEntries(LESSON_LIST.map((l) => [l.id, l]));
 export const LESSON_ORDER = LESSON_LIST.map((l) => l.id);

@@ -174,3 +174,15 @@ Curriculum row 2. Three actions: **Choose the main agent** (project menu > Edit 
 - **Sign-in gate.** While this lesson's store is armed, the composer's "log in first" check is off; leaving restores it.
 - **Engine changes that help every lesson.** The lesson layer sits above open `.mc-dialog-overlay` dialogs; leaving re-reads character lists, which practice had overwritten for real projects too; the scroll-pane helper moved to `learn-lessons/in-pane.js`. The Floor and Workflows smokes now find hub cards by lesson id.
 - **Product hooks.** `data-pm-action="profile"`, `data-pfd-action="save"`, `window.dropCharacters`. No new UI.
+
+## Lesson: More than one chat (`more-chats-v1`, built 2026-12-18)
+
+Curriculum row 3. Three actions: **Start a second chat** (New conversation > Persona: Sage > send), **Switch between them** (Robin's row in the chat list), **Give a chat its own window** (Pop Out in the chat header). Code: `learn-lessons/more-chats.js`, `learn-lessons/practice-chats.js` (shared with the main-agent lesson), `learn-practice-popout.js`, smoke `tools/smoke/learn-more-chats.mjs`.
+
+- **Fixtures.** Two practice types, `helper` (Robin) and `planner` (Sage), and one chat with Robin already there.
+- **Evidence.** Step 1: an unseeded chat that resolved to `planner`, on screen with its reply. Step 2: Robin's chat on screen with its own message. Step 3: the popped window reports, through localStorage, that it is showing a chat of this run.
+- **No window.** At 960 px and below CSS hides Pop Out. The pop-out code raises `clayrune:popout-blocked` when a window cannot open. Both cases change the step's title and copy, and it passes on a switch to the other chat. The completion text says no window was opened.
+- **Popped window.** It is the same app loaded again, so `learn-practice-popout.js` puts it in practice before the chat loads, answers the window-slot claim and release in the tab, and closes the window on Leave or Replay. It stays open across a reload of the lesson window.
+- **Keyboard.** Chat rows take no focus today, so steps 2 and 3 offer a bubble button that makes the same `openConversation` call.
+- **Phone.** A chat has no on-screen back button (device Back only), so each step starts on the chat list.
+- **Engine and store changes.** A lesson step with a fallback button can still put the hand on the real control (`direct`). The Floor's placeholder chat is not listed once a lesson has seeded its own. `bootPopoutChat` awaits `window.beforePopoutChat`. No new UI.
