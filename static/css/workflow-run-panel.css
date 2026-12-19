@@ -1,0 +1,65 @@
+/* Workflow builder: live-run strip + Cancel (incident run-42a3f2aa). A run
+   whose completion never arrives blocks every future run (one live run per
+   workflow), so the builder shows the live run and a way to cancel it. */
+.wfb-live-run {
+  display: flex; align-items: center; gap: 10px; flex-shrink: 0; margin-bottom: 8px;
+  padding: 8px 12px; border: 1px solid var(--amber, #d98a00); border-radius: 6px;
+  background: var(--amber-dim, rgba(217,138,0,0.08)); color: var(--text); font-size: 12px;
+}
+.wfb-live-run-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--amber, #d98a00); flex-shrink: 0; }
+.wfb-live-run-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wfb-live-run-text code { font-family: var(--mono, monospace); font-size: 11px; }
+.wfb-live-run-cancel { flex-shrink: 0; color: var(--red-text, #c0392b); border-color: var(--red, #c0392b); }
+/* MC-946: the step name(s) in the strip are click targets (_wfFocusLiveNode)
+   -- a real <button> reset to read as inline text, underlined so it still
+   looks clickable without competing with the strip's own bold/amber styling. */
+.wfb-live-run-step-link {
+  background: none; border: none; padding: 0; margin: 0; font: inherit; font-weight: 700;
+  color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.wfb-live-run-step-link:hover, .wfb-live-run-step-link:focus-visible { color: var(--accent); }
+
+/* Approval step and last run, under the strip. The text scrolls inside the
+   panel; the answer buttons never scroll out of it. */
+.wfrp-approval, .wfrp-last {
+  display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; min-width: 0;
+  margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 6px; background: var(--surface); font-size: 12px; color: var(--text);
+}
+.wfrp-approval { border-color: var(--amber, #d98a00); }
+.wfrp-title { font-weight: 700; overflow-wrap: anywhere; }
+.wfrp-body { min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+.wfrp-approval .wfrp-body { max-height: min(28vh, 240px); }
+.wfrp-last .wfrp-body { max-height: min(24vh, 200px); }
+.wfrp-body > * { flex-shrink: 0; }
+.wfrp-from, .wfrp-ask { color: var(--text-faint); overflow-wrap: anywhere; }
+.wfrp-text {
+  margin: 0; padding: 8px; max-height: min(20vh, 170px); overflow: auto;
+  white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  font-family: var(--mono, monospace); font-size: 11.5px; line-height: 1.5;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
+}
+.wfrp-options { display: flex; flex-wrap: wrap; gap: 8px; }
+.wfrp-options .wfrp-option {
+  min-height: 36px; min-width: 96px; max-width: 100%; padding: 6px 14px;
+  overflow-wrap: anywhere; white-space: normal; font-weight: 700;
+}
+.wfrp-step > summary { cursor: pointer; padding: 5px 0; overflow-wrap: anywhere; }
+.wfrp-state { display: inline-block; min-width: 76px; font-weight: 700; color: var(--text-faint); }
+.wfrp-step-failed .wfrp-state, .wfrp-run-error, .wfrp-last-failed > .wfrp-title { color: var(--red-text, #c0392b); }
+.wfrp-run-error { overflow-wrap: anywhere; }
+.wfrp-notice {
+  flex-shrink: 0; margin-bottom: 8px; padding: 8px 12px; font-size: 12px; overflow-wrap: anywhere;
+  border: 1px solid var(--red, #c0392b); border-radius: 6px; color: var(--red-text, #c0392b);
+}
+@media (max-width: 960px) {
+  .wfb-live-run { flex-wrap: wrap; }
+  .wfrp-options .wfrp-option { flex: 1 1 140px; min-height: 44px; }
+  .wfrp-step > summary { min-height: 32px; padding: 8px 0; }
+}
+@media (min-width: 961px) {
+  /* A short window scrolls the tab body instead of clipping the canvas. */
+  .wfb-modal-body:has(.wfrp-approval, .wfrp-last) { overflow-y: auto; }
+  .wfb-modal-body:has(.wfrp-approval, .wfrp-last) .wfb-builder { min-height: 300px; flex-shrink: 0; }
+  .wfb-modal-body:has(.wfrp-approval, .wfrp-last) .wfb-canvas-col { min-height: 300px; }
+}

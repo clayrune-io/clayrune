@@ -1791,11 +1791,15 @@ def on_agent_step_complete(run_id: str, step_name: str, project_id: str,
 
 # ── Approval gate decision ───────────────────────────────────────────────────
 
-def resolve_decision(run_id: str, choice: str) -> dict:
+def resolve_decision(run_id: str, choice: str, *, step: str = '') -> dict:
     """Resolve a parked approval gate. The runner cannot call this itself --
     only a human, via the route layer's agent-caller refusal (spec Scope: 'an
     approval gate cannot be removed, satisfied, or auto-answered by the
-    runner or by any agent step')."""
+    runner or by any agent step').
+
+    `step` names the gate the person was looking at. Two gates can offer the
+    same options, so without it a late answer would land on the next one.
+    It only ever refuses; omitted, the waiting gate is used as before."""
     with _runs_lock:
         run = _read_run(run_id)
         if run is None:
@@ -1806,6 +1810,8 @@ def resolve_decision(run_id: str, choice: str) -> dict:
                           if st.get('status') == 'waiting'), None)
         if step_name is None:
             raise ValueError('no step is currently waiting')
+        if step and step != step_name:
+            raise ValueError(f"step '{step}' is no longer waiting for an answer")
         workflow = _run_definition(run)
         if not workflow:
             _fail_run(run, 'workflow definition no longer exists')
@@ -1897,13 +1903,33 @@ def resume_due_waits() -> int:
     return resumed
 
 
+def _workflow_tab_project(workflow: dict) -> str:
+    """The project whose Workflows tab lists this workflow, in words. Same rule
+    as the tab (agent-console.js `_wfNodeHasProject`): any agent or action step
+    naming that project."""
+    for n in workflow.get('nodes') or []:
+        pid = n.get('project_id') or (n.get('config') or {}).get('project_id')
+        if not pid:
+            continue
+        try:
+            # Lazy for the same cycle as `_load_project_path`.
+            from mc.blueprints.project_routes import load_project
+            name = (load_project(pid) or {}).get('name')
+        except Exception as e:
+            _log(f"[workflows] project name lookup failed for {pid}: {e}")
+            name = None
+        return f"the project '{name or pid}'"
+    return 'a project this workflow uses'
+
+
 def _notify_approval_waiting(run: dict, workflow: dict, node: dict) -> None:
     """Best-effort email so a parked approval gate doesn't sit silent. Reuses
     the existing mailer (AGENT_RULES: no new SMTP code); does not attempt the
     question_channel.py reply-parsing loop -- that module is bound to a live
     agent session's SSE-poll heartbeat, which a workflow run has none of.
-    Resolution is `POST /api/workflow-runs/<run_id>/decision`, called by a
-    human (run-view UI is a later phase)."""
+    A person answers from the workflow's run panel (static/js/
+    workflow-run-panel.js), so the mail says where to go, not which call to
+    make."""
     # Under pytest this function is exercised by every approval-gate test, and
     # it sends REAL mail: Ron's inbox took a run of "[Clayrune workflow]
     # DECISION NEEDED: gated / gated2 / adopt-wait" — those are fixture names,
@@ -1915,13 +1941,15 @@ def _notify_approval_waiting(run: dict, workflow: dict, node: dict) -> None:
         _log('[workflows] approval-gate email suppressed under pytest')
         return
     options = node.get('options') or []
+    name = workflow.get('name', '')
     body = (
-        f"Workflow '{workflow.get('name','')}' is parked on an approval gate.\n\n"
-        f"Run    : {run['id']}\n"
-        f"Step   : {node.get('name','')}\n"
-        f"Options: {', '.join(options)}\n\n"
-        f"Resolve: POST /api/workflow-runs/{run['id']}/decision "
-        f"{{\"choice\": \"<one of the options above>\"}}\n"
+        f"Workflow '{name}' is waiting for your answer at the step "
+        f"'{node.get('name','')}'.\n\n"
+        f"To answer, open Clayrune, open {_workflow_tab_project(workflow)}, "
+        f"go to Workflows, pick '{name}' and press one of these options:\n"
+        + ''.join(f"  - {o}\n" for o in options)
+        + f"\nClayrune will ask for your dashboard passcode.\n\n"
+        f"Run: {run['id']}\n"
     )
     ok, info = _send_operator_notification(
         f"[Clayrune workflow] DECISION NEEDED: {workflow.get('name','')}", body, run=run)

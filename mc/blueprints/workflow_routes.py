@@ -234,7 +234,8 @@ def decide_run(run_id):
     if not choice:
         return jsonify({'error': 'choice required'}), 400
     try:
-        run = _wf.resolve_decision(run_id, choice)
+        run = _wf.resolve_decision(run_id, choice,
+                                   step=(data.get('step') or '').strip())
     except KeyError:
         return jsonify({'error': 'run not found'}), 404
     except ValueError as e:

@@ -5,6 +5,14 @@
 - Fixed: the list of lessons could not be scrolled, on a phone or a desktop, so lessons past the bottom edge could not be opened.
 - The lesson cards now have space between them.
 
+## [2026-12-18] - Workflows: answer an approval step on screen, and see what the last run produced
+
+- While a run waits on an approval step, the panel above the canvas says it is waiting for you, shows what the step before produced, and has one button per option. Each asks for the dashboard passcode, as Cancel run does.
+- When a run has ended, the workflow shows it: finished, failed or cancelled, when, and each step's output or error, collapsed.
+- An answer now names its step, so a late press cannot answer the next approval step by mistake.
+- The "decision needed" email says where to press instead of giving an API call.
+- Needs a server restart for the email text and the step check.
+
 ## [2026-12-18] - Learn lesson: work on a timer
 
 - New lesson in Learn, four actions, practice only: open Automation, create a schedule, switch it off and on, turn on lead check-ins.

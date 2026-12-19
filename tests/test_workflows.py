@@ -1030,6 +1030,21 @@ def test_decision_succeeds_with_origin_header(wf):
     assert resp.get_json()['run']['status'] == 'completed'
 
 
+def test_decision_naming_a_step_that_is_not_waiting_is_refused(wf):
+    """Two gates with the same options: an answer meant for the first must not
+    land on the second (the run panel sends the step the person was reading)."""
+    doc = wf.m.create_workflow(_doc('twice', [
+        _approval('first', options=['go']), _approval('second', options=['go'])]))
+    run = wf.m.start_run(doc['id'])
+    url = f"/api/workflow-runs/{run['id']}/decision"
+    ok = wf.client.post(url, headers=UI_HEADERS, json={'choice': 'go', 'step': 'first'})
+    assert ok.status_code == 200
+    late = wf.client.post(url, headers=UI_HEADERS, json={'choice': 'go', 'step': 'first'})
+    assert late.status_code == 400
+    run = wf.m.get_run(run['id'])
+    assert run['status'] == 'waiting' and run['steps']['second']['status'] == 'waiting'
+
+
 def test_run_endpoint_refused_for_agent_callers_and_open_to_human_ones(wf, monkeypatch):
     """MC-1188 (was `test_run_endpoint_not_gated_for_agent_callers`, which pinned
     the opposite): a run dispatches tooled agents, so an agent may not start one.

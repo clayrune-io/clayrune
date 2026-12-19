@@ -1045,3 +1045,15 @@ no backend or schema change has been made.
 
 *Spec only, all four revisions. Implementation for R4-1 through R4-10 has
 shipped (this pass); R4's "Open" section (Change 11) is proposal-only.*
+
+---
+
+## As built (2026-12-18): answering an approval step, and the last run
+
+- `static/js/workflow-run-panel.js` + `static/css/workflow-run-panel.css` own everything in `#wfb-live-run-slot`: the live strip, Cancel run, the run poll and node badges (all moved out of `workflow-builder.js`), plus the approval panel and the last run.
+- A waiting approval step shows the completed parents' output (escaped text) and one button per authored option. `_wfDecide` posts `{choice, step}` through `humanProofFetch`; the gate itself is unchanged.
+- `resolve_decision(..., step=)` refuses when the named step is not the waiting one. Omitted, behaviour is as before.
+- Last run is the newest run from `GET .../runs`, shown only while nothing is live. There is no history browser.
+- The panel is rewritten only when its markup changes; open steps, scroll and focus are carried over.
+- The email names the project, Workflows, the workflow and the options. No link and no reply-to-answer.
+- Smoke: `tools/smoke/workflow-run-panel.mjs`.
