@@ -160,6 +160,8 @@ def render(session=None, project_id: str = '') -> str:
     try:
         if not enabled():
             return ''
+        if not project_id and isinstance(session, dict):
+            project_id = session.get('project_id', '')
         if session is None or not isinstance(session, dict) or not compact_enabled():
             return _with_running_code(_TAIL_TEXT, project_id)
         idx = session.get(_TURN_KEY, 0)

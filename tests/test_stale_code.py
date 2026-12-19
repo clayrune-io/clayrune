@@ -102,3 +102,5 @@ def test_tail_carries_the_line_and_stays_last(repo):
     assert out.startswith('--- RUNNING CODE IS OLD ---')
     assert out.endswith(plain)
     assert behavior_tail.render(project_id='somebody-else') == plain
+    # the follow-up sites pass only the session, which names its project
+    assert 'RUNNING CODE IS OLD' in behavior_tail.render(session={'project_id': 'self'})
