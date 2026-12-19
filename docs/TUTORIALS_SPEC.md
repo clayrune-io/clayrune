@@ -220,6 +220,18 @@ Curriculum row 6. Four actions: **Find the waiting chat** (the row marked "Waiti
 - **Engine change.** `keepInView` on a lesson places the completion card clear of what the last step opened.
 - **Engine fix, every lesson.** Once a tab has practised, a practice-project URL is never sent to the server, active or not (`learn-practice.js` `_ofPractice`). `sendFollowup` in `conversation.js` reconciles 1.5 s and reconnects 4 s after a send, so leaving soon after one used to reach the server. Smoke section 7.
 
+## Lesson: The backlog (`backlog-v1`, built 2026-12-18)
+
+Curriculum row 7. Five actions: **Open the backlog** (⋮ > Backlog), **Add an item** ("+ Add"), **Set its priority** (the badge), **Accept a suggestion** (Accept), **Mark one done** (the box). Code: `learn-lessons/backlog.js`, `learn-practice-backlog.js`, smoke `tools/smoke/learn-backlog.mjs`.
+
+- **Evidence.** Step 1: the list on screen. Step 2: an item the user added, in the practice store and drawn. Step 3: that item's stored priority was changed, to anything. Step 4: the suggestion carries `accepted_at` and is drawn without Accept. Step 5: an item with status done that was not dismissed.
+- **Recoveries.** A dismissed or deleted suggestion is put back. A deleted item sends the lesson back to adding one. An item ticked early, or hidden by a search, is pointed out.
+- **Fixtures.** One suggestion from "Practice agent", added at step 4. The practice store answers list, add, PATCH, DELETE, accept and dismiss, and the tile counts.
+- **What the copy rests on.** An add from a chat the user started is ordinary work, any other agent run proposes (`project_routes.py` `add_backlog_item`, `backlog_proposals.py` `proposer_from_request`, `stamp_agent_item`); an agent in a user-started chat can also open a proposal (`refuse_proposal_patch`); Dismiss closes and deletes nothing (`backlog_proposal_routes.py`); an agent's own to-do list is mirrored straight onto the list (`agent_routes.py` `_sync_todowrite_to_backlog`); All Backlog Items sorts by priority (`cross-backlog.js` `renderAllBacklog`), a project's list does not (`render-core.js` `backlogViewState`); ▶ only fills the message box (`backlog-actions.js` `dispatchBacklogItem`).
+- **Not said in the lesson.** Priority is also written to GitHub labels when sync is on (`github_sync.py`). A scheduled agent may choose items by priority if its own instructions say so.
+- **Keyboard.** The priority badge is not a button, so step 3 offers a card button that makes the same `cyclePriority` call.
+- **Engine and store changes.** None in `learn.js`. `learn-practice.js` routes `/backlog` to the lesson's store. No new UI.
+
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 
 Rules for every lesson, held by the engine, not by the lesson.
