@@ -32,6 +32,7 @@ import { dirname, resolve } from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
+import { watchPhoneFit, checkPhoneFit, checkHandRests } from './_learn-phone-fit.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(__dirname, '..', '..');
@@ -76,6 +77,7 @@ async function newPage(browser, { width = 1440, height = 900, touch = false, red
     reducedMotion: reducedMotion ? 'reduce' : 'no-preference',
   });
   const page = await ctx.newPage();
+  await watchPhoneFit(page);
   const server = { calls: [] };
   const pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message || String(e)));
@@ -266,6 +268,7 @@ async function playLesson(page, mode, at) {
 const checker = (page, tag) => async (name, sel, label) => {
   await cueOn(page, sel, label);
   await clearOfBubble(page, sel, label);
+  if (tag === '390') await checkHandRests(page, check, sel, label);
   if (SHOT_DIR) await page.screenshot({ path: resolve(SHOT_DIR, `learn-main-agent-${tag}-${name}.png`) });
 };
 const noCheck = async () => {};
@@ -388,6 +391,7 @@ section('3', '390 touch', async () => {
   await start(h.page);
   await playLesson(h.page, 'touch', checker(h.page, '390'));
   if (SHOT_DIR) { await h.page.waitForTimeout(900); await h.page.screenshot({ path: resolve(SHOT_DIR, 'learn-main-agent-390-4-done.png') }); }
+  await checkPhoneFit(h.page, check, 3);
   await finishChecks(h, '390');
   await h.ctx.close();
 });

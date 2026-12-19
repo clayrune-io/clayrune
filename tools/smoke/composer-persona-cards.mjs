@@ -21,6 +21,8 @@
  *   3. Selecting "Resuming: …" (a past conversation) hides the section —
  *      persona is frozen at spawn, matching _composerCharacterPicker's own
  *      resumeId gate.
+ *   4. The "Project default (...)" label names the agent by its "Goes by"
+ *      name, and by its type name when it has none (MC-1289).
  * Also captures a phone and a desktop screenshot for visual review.
  *
  * Hermetic: real index.html + real static/js/*.js + static/css/*.css served
@@ -68,6 +70,7 @@ function fixtureProject(id, name) {
 const PROJECTS_JSON = JSON.stringify([fixtureProject(PID, 'Persona Cards Smoke')]);
 const CHARACTERS_JSON = JSON.stringify([
   { name: 'fenn', scope: 'global', agent_name: 'Fenn', display_name: 'code-reviewer', description: 'x', file: 'fenn.md', size: 10, avatar: '\u{1F9D0}', engine: { model: '' } },
+  { name: 'helper', scope: 'global', display_name: 'helper', description: 'x', file: 'helper.md', size: 10, avatar: '', engine: {} },
   { name: 'vector', scope: 'global', agent_name: 'Vector', display_name: 'default agent', description: 'x', file: 'vector.md', size: 10, avatar: '⚡', engine: { provider: 'claude' } },
 ]);
 const CONVERSATIONS_JSON = JSON.stringify([
@@ -78,7 +81,7 @@ const ok = (m) => console.log('  ✓ ' + m);
 let bad = 0;
 const fail = (m) => { console.error('  ✗ ' + m); bad++; };
 
-async function installRoutes(page) {
+async function installRoutes(page, projectsJson = PROJECTS_JSON) {
   const dispatchBodies = [];
   await page.route('**/*', (route) => {
     const req = route.request();
@@ -86,7 +89,7 @@ async function installRoutes(page) {
     if (path === '/' || path === '/index.html') return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: INDEX_HTML });
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
-    if (path === '/api/projects') return route.fulfill({ status: 200, contentType: 'application/json', body: PROJECTS_JSON });
+    if (path === '/api/projects') return route.fulfill({ status: 200, contentType: 'application/json', body: projectsJson });
     if (path === '/api/config') return route.fulfill({ status: 200, contentType: 'application/json', body: '{}' });
     if (path === '/api/characters') return route.fulfill({ status: 200, contentType: 'application/json', body: CHARACTERS_JSON });
     if (/\/conversations$/.test(path)) return route.fulfill({ status: 200, contentType: 'application/json', body: CONVERSATIONS_JSON });
@@ -190,6 +193,25 @@ try {
       ? ok(`phone: POST /agent/dispatch body.character === "global:vector" (intercepted, not asserted)`)
       : fail(`phone: dispatch body character was ${JSON.stringify(dispatchBodies[0]?.character)} (${dispatchBodies.length} POSTs seen), want "global:vector"`);
 
+    await ctx.close();
+  }
+
+  // ── The project default is named by "Goes by", else by the type ──
+  for (const [ref, want] of [['global:fenn', 'Project default (Fenn)'], ['global:helper', 'Project default (helper)']]) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+    const page = await ctx.newPage();
+    await installRoutes(page, JSON.stringify([{ ...fixtureProject(PID, 'Persona Cards Smoke'), default_character: ref }]));
+    await page.goto(ORIGIN + '/', { waitUntil: 'domcontentloaded' });
+    await openFreshComposer(page);
+    const got = await page.evaluate(() => ({
+      card: document.querySelector('.ces-person-none .ces-person-name')?.textContent || null,
+      option: document.querySelector('.composer-character-row option[value=""]')?.textContent || null,
+    }));
+    await page.screenshot({ path: resolve(SHOT_DIR, `composer-default-${ref.split(':')[1]}-390.png`) });
+    (got.card === want) ? ok(`default ${ref}: the card reads "${want}"`) : fail(`default ${ref}: card reads "${got.card}", want "${want}"`);
+    (got.option === null || got.option === want)
+      ? ok(`default ${ref}: the dropdown ${got.option === null ? 'is not drawn here' : `reads "${want}"`}`)
+      : fail(`default ${ref}: dropdown reads "${got.option}", want "${want}"`);
     await ctx.close();
   }
 

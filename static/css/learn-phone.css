@@ -1,0 +1,42 @@
+/* Learn on a phone (static/js/learn-phone-layout.js holds the same width).
+   The practice notice stops floating over the app: it takes a strip of its own
+   at the top, and everything that is pinned to the top starts below it. So it is
+   always on screen and never on a title, a close button or a target.
+   --mc-app-vh is the app's height (mobile.js); the strip comes out of it. */
+@media (max-width: 600px) {
+  body.lrn-practicing, html.lrn-popout {
+    --lrn-strip: calc(24px + env(safe-area-inset-top, 0px));
+  }
+  body.lrn-practicing {
+    --lrn-app-h: calc(var(--mc-app-vh, 100dvh) - var(--lrn-strip));
+    padding-top: var(--lrn-strip);
+  }
+  .lrn-root .lrn-banner {
+    top: 0; left: 0; right: 0; transform: none; max-width: none; box-sizing: border-box;
+    height: var(--lrn-strip); padding: env(safe-area-inset-top, 0px) 8px 0;
+    display: flex; align-items: center; justify-content: center; text-align: center;
+    border-width: 0 0 1px; border-radius: 0; line-height: 1.2; white-space: normal;
+  }
+
+  body.lrn-practicing #modal-layer { top: var(--lrn-strip); }
+  body.lrn-practicing .modal-content {
+    height: calc(var(--lrn-app-h) - 52px); max-height: calc(var(--lrn-app-h) - 52px);
+  }
+  body.lrn-practicing .modal-window { max-height: calc(var(--lrn-app-h) - 52px); }
+  body.lrn-practicing.mc-modal-fullh .modal-content { height: var(--lrn-app-h); max-height: var(--lrn-app-h); }
+  body.lrn-practicing.mc-modal-fullh .modal-window { max-height: var(--lrn-app-h); }
+  body.lrn-practicing .mobile-drawer { top: var(--lrn-strip); }
+  body.lrn-practicing #toast-container { top: calc(var(--lrn-strip) + 6px); }
+
+  /* A dialog keeps its title in view while it scrolls in the room above the card. */
+  body.lrn-practicing .mc-dialog-overlay { top: var(--lrn-strip); bottom: var(--lrn-dialog-bottom, 0px); }
+  body.lrn-practicing .mc-dialog { max-height: calc(100% - 8px); }
+  body.lrn-practicing .mc-dialog-header {
+    position: sticky; top: -16px; z-index: 2; background: var(--surface);
+  }
+
+  /* The popped-out practice chat: its notice wraps to two lines, and the chat
+     window (pinned to 0 by the phone modal rule) starts under it. */
+  html.lrn-popout { --lrn-strip: calc(36px + env(safe-area-inset-top, 0px)); }
+  html.mc-popout.lrn-popout #modal-layer > div.modal-window:not([data-modal-id^="__"]) { top: var(--lrn-strip) !important; }
+}

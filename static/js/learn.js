@@ -16,6 +16,8 @@
 // Progress lives in localStorage under `learn.*`.
 
 import { LESSONS, LESSON_ORDER, DEFAULT_LESSON_ID } from './learn-lessons/registry.js';
+import { handFlip, fitTip } from './learn-hand-fit.js';
+import { phoneStrip, dialogOnPhone, reserveForCard } from './learn-phone-layout.js';
 
 const FIXTURE_VERSION = 1;
 const LS_PROGRESS = 'learn.progress';
@@ -272,11 +274,12 @@ function _placeBubble(rects, around) {
     b.style.removeProperty('--lrn-tail-x');
     // A target low on the screen (a composer's Send, a form's Save) would sit
     // under the dock and never get the tap: dock at the top when that clears it.
-    const low = rects[0], d = b.getBoundingClientRect();
-    if (low && low.bottom > d.top && low.top < d.bottom && low.top >= d.height + 16) {
+    const low = rects[0], d = b.getBoundingClientRect(), dialog = dialogOnPhone();
+    if (!dialog && low && low.bottom > d.top && low.top < d.bottom && low.top >= d.height + 16 + phoneStrip()) {
       b.style.bottom = 'auto';
-      b.style.top = 'calc(env(safe-area-inset-top, 0px) + 8px)';
+      b.style.top = 'calc(var(--lrn-strip, env(safe-area-inset-top, 0px)) + 8px)';
     }
+    reserveForCard(dialog, b);
     return;
   }
   const W = 330, M = 12;
@@ -385,6 +388,7 @@ function _showArrow(cueEl, towardEl, restart) {
 // Under reduced motion / Quiet effects it is a static hand on the target.
 const HAND_W = 44, HAND_H = 53;
 const HAND_TIP_X = 15.4, HAND_TIP_Y = 5;          // fingertip, in element px (viewBox 40x48 at 1.1x)
+const HAND_SIZE = { w: HAND_W, h: HAND_H, tipX: HAND_TIP_X, tipY: HAND_TIP_Y };
 const HAND_HOLD_MS = 500;                         // phone long-press; the real one (pointer-drag.js) fires at 400
 const HAND_RESUME_MS = 800;                       // after the user lets go, wait out the verify tick before returning
 const HAND_SVG = `<svg viewBox="0 0 40 48" width="${HAND_W}" height="${HAND_H}" focusable="false" aria-hidden="true">
@@ -445,6 +449,13 @@ const Hand = (() => {
     if (E.ghost) E.ghost.innerHTML = '';
   }
   const at = (el, x, y, s) => { el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) scale(${s})`; };
+  // The hand, wholly on screen with its fingertip at (or as near as fits) `tip`.
+  function atTip(el, tip, s, flip) {
+    const p = fitTip(tip, flip, HAND_SIZE);
+    el.dataset.flip = (flip.sx < 0 ? 'x' : '') + (flip.sy < 0 ? 'y' : '');
+    const mirrored = flip.sx < 0 || flip.sy < 0;
+    at(el, p.x - HAND_TIP_X, p.y - HAND_TIP_Y, mirrored ? `${s * flip.sx}, ${s * flip.sy}` : s);
+  }
 
   // A translucent copy of the grabbed card. Inert: no ids, handlers or data-*
   // survive the clone, so nothing document-wide can ever match it.
@@ -470,7 +481,7 @@ const Hand = (() => {
     const c = _handCentre(h.from);
     for (const k of ['ripple', 'hold', 'ghost', 'drop']) E[k].hidden = true;
     E.hand.hidden = false; E.hand.dataset.kind = 'static'; E.hand.dataset.phase = 'static';
-    at(E.hand, c.x - HAND_TIP_X, c.y - HAND_TIP_Y, 1);
+    atTip(E.hand, c, 1, handFlip([c], HAND_SIZE));
     E.hand.style.opacity = '1';
   }
 
@@ -481,7 +492,8 @@ const Hand = (() => {
     const prog = (n) => (P[n] ? _segP(t, P[n][0], P[n][1]) : 0);
     const a = _handCentre(h.from), c0 = { x: a.x, y: a.y };
     const b = drag ? _handCentre(h.to) : null, c1 = b ? { x: b.x, y: b.y } : c0;
-    const start = { x: c0.x + 72, y: c0.y + 56 };
+    const flip = handFlip(drag ? [c0, c1] : [c0], HAND_SIZE);
+    const start = { x: c0.x + 72 * flip.sx, y: c0.y + 56 * flip.sy };   // glides in from the hand's own side
     let tip = c0, scale = 1, opacity = 1;
     if (name === 'glide') { const p = _easeOut(prog('glide')); tip = { x: _lerp(start.x, c0.x, p), y: _lerp(start.y, c0.y, p) }; opacity = _clamp01(p * 2.2); }
     else if (name === 'press') scale = _lerp(1, 0.88, _easeOut(prog('press')));
@@ -496,7 +508,7 @@ const Hand = (() => {
     E.hand.hidden = opacity <= 0.001;
     E.hand.dataset.kind = h.kind;       // hideAll() clears it when a target blinks out of view mid-loop
     E.hand.dataset.phase = name;
-    at(E.hand, tip.x - HAND_TIP_X, tip.y - HAND_TIP_Y, scale);
+    atTip(E.hand, tip, scale, flip);
     E.hand.style.opacity = String(opacity);
 
     // Ripple at the fingertip when the finger lands.

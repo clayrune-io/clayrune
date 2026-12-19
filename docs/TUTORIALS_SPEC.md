@@ -208,3 +208,12 @@ Curriculum row 5. Three actions: **Ask for a second agent** (send "Bring in Sage
 - **Not said in the lesson.** No report is sent for an incognito child; one that asks a question sends the question instead; one held on a usage limit reports later (all `_maybe_notify_spawner`).
 - **Small screens.** At 960 px and below the hand first unfolds the header. The lesson saves the choice and restores it on leaving (`window.mobileChatHeader`, added for this). An opened report is scrolled to the top of the chat so the lesson card does not cover it.
 - **Engine and store changes.** `clearPracticeChats` also drops saved drafts, for every lesson. No new UI.
+
+## Lessons on a phone (MC-1287, built 2026-12-18)
+
+Rules for every lesson, held by the engine, not by the lesson.
+
+- **Practice notice.** At 600 px and narrower it is a strip of its own (`--lrn-strip`); the app, drawer, toasts, dialogs and the popped-out window start below it (`static/css/learn-phone.css`). Wider screens keep the floating pill.
+- **Dialogs.** The lesson card stays docked at the bottom and the dialog gets the room above it (`static/js/learn-phone-layout.js`).
+- **Hand.** Kept wholly on screen, mirrored next to the right or bottom edge, at every width (`static/js/learn-hand-fit.js`). `#lrn-hand[data-flip]` says which way.
+- **Check.** `tools/smoke/_learn-phone-fit.mjs` samples every step of every lesson at 390. A new lesson smoke calls `watchPhoneFit` before loading and `checkPhoneFit` after playing.
