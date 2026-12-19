@@ -2294,6 +2294,10 @@ try {
   const defaultType = await page3.$eval('.sched-type-btn.active', el => el.textContent.trim());
   defaultType === 'Daily' ? ok('cadence defaults to Daily')
                           : fail(`expected Daily to default-active, got "${defaultType}"`);
+  const draftLabel = await page3.$eval('.wfb-trigger-box .wfb-trigger-box-sub', el => el.textContent.trim());
+  /^Daily at/.test(draftLabel) && !/\(/.test(draftLabel)
+    ? ok('an unsaved Daily trigger names no days, as it runs every day')
+    : fail(`an unsaved Daily trigger reads "${draftLabel}"`);
   const dailyDayCount = await page3.$$eval('.sched-day-btn', els => els.length);
   dailyDayCount === 0 ? ok('Daily renders no day picker (days belong to Weekly only)')
                       : fail(`expected no day buttons under Daily, got ${dailyDayCount}`);

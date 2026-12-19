@@ -1009,8 +1009,9 @@ async function _wfLoadLinkedSchedule(st) {
   }
 }
 
+// No days: a daily schedule saves as every day, so the trigger must say so.
 function _wfDraftSchedule() {
-  return { schedule_type: 'daily', time: '09:00', days: [1, 2, 3, 4, 5],
+  return { schedule_type: 'daily', time: '09:00', days: [],
            interval_minutes: 60, run_at: '', cron_expr: '' };
 }
 

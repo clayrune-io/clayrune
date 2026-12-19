@@ -251,7 +251,6 @@ Curriculum row 11. Seven actions: **Add an agent step** (+ New Workflow, the Tri
 - **"No".** The card after the answer names the choice, says only a line from that answer runs next and the rest are skipped, and that what the agent already did stays done. No second run is forced.
 - **What the copy rests on.** A line sets order only; text moves through `{{steps.X.output}}` (`mc/workflows.py` `render_template`); the approval panel shows the step before without a slot (`workflow-run-panel.js` `_approvalHTML`); Save, answering and Cancel ask for the passcode, Run now does not (`workflow_routes.py`, `workflow_human_gate.py`); a real agent step is a real chat (`_dispatch_step`); one live run per workflow (`start_run`); a scheduled time that finds one live is skipped (`scheduler_routes.py` `_scheduler_loop`); a waiting gate emails the operator if mail is set up (`_notify_approval_waiting`).
 - **Engine and product hooks, not lesson logic.** `resolveStep` may return `still` to show something to watch with no hand (`learn.js` `_syncHand`). `window._wfLearn.park` / `unpark` sets another project's canvas aside, unsaved edits included, and brings it back (`workflow-builder.js`); `workflows-v1` uses it too. `learn-practice-timer.js` exports `nextRun` and `quietRead`.
-- **Seen, not changed.** A new daily trigger reads "Daily at 09:00 (Mon to Fri)" before it is saved and saves with no days, so it runs every day (`workflow-builder.js` `_wfDraftSchedule`, `_wfSyncScheduleFormToState`).
 
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 

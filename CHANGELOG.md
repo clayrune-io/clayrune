@@ -6,6 +6,7 @@
 - The run is played in the browser tab and labelled as practice text. No model runs, no mail is sent, and no workflow, run or schedule reaches the server.
 - An unsaved real canvas is set aside during either Workflows lesson and comes back as it was.
 - Fixed: the 30-second page-timing report could show a "not sent" toast in the middle of a lesson.
+- Fixed: a new daily workflow trigger said "Mon to Fri" until its box was closed, though it runs every day.
 
 ## [2026-12-18] - The Learn window scrolls
 
