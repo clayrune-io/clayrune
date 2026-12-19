@@ -2,6 +2,7 @@ import {refreshWorkflowEnginePreview} from './workflow-engine-preview.js';
 import {wfReconcileLabels, wfLiveWhen, wfTypedLabelAt, wfBlankLabelKind} from './workflow-label-sync.js';
 import {wfNameFieldHTML, wfPillValue, wfPillInvalidAttr, wfVocabNoteHTML, wfNameRefused, wfNameAccepted, wfLabelNoteSettled, wfNoteBlankLabel, wfFieldNotesAfterRender, wfFieldNotesInit} from './workflow-field-notes.js';
 import {WF_STEP_REF_RE, wfSlotStepRe, wfSlotAnyRe, isValidStepName, stepNameOfRef, STEP_NAME_RULE_TEXT} from './workflow-slot-grammar.js';
+import {wfRunPanelInit, wfRunPanelMount, wfLoadRuns, wfSetRun, wfApplyLiveRunToDom, wfStartLivePollIfNeeded, wfStopLivePoll} from './workflow-run-panel.js';
 
 // ── Workflow Builder (MC-871, R2-D7 — "the canvas") ──────────────────────────
 //
@@ -132,6 +133,13 @@ import {WF_STEP_REF_RE, wfSlotStepRe, wfSlotAnyRe, isValidStepName, stepNameOfRe
 let _wfState = null;
 function _wfEntry() { return _wfState; }
 wfFieldNotesInit(() => (_wfState && _wfState._wf) || null);
+// Run strip, approval buttons and last run live in workflow-run-panel.js.
+wfRunPanelInit({
+  getState: () => (_wfState && _wfState._wf) || null,
+  syncThenRender: () => _wfSyncThenRender(),
+  focusNode: (st, name) => { _wfPanToNode(st, name); _wfApplyViewport(st); },
+  statusBadge: (status) => _wfLiveStatusBadge(status),
+});
 let _wfNameSeq = 0;
 const _wfCharCache = new Map();
 
@@ -654,16 +662,16 @@ function _wfRemountDom(projectId) {
 
 // WB7: the render above drew the live-run strip from the run as last seen,
 // and the poll stops itself while the canvas is off screen
-// (_wfPollLiveRunTick). Coming back to the tab therefore re-reads the run and
+// (workflow-run-panel.js). Coming back to the tab therefore re-reads the run and
 // restarts the poll, or a run that ended meanwhile stays "running" until the
 // user presses Run now or Cancel. Patched in place, like the poll tick.
 async function _wfRefreshLiveRunOnRemount(st) {
   if (!st || !st.workflowId) return;
-  await _wfLoadLiveRun(st);
+  await wfLoadRuns(st);
   const entry = _wfEntry();
   if (!entry || entry._wf !== st || !document.getElementById('wfb-live-run-slot')) return;
-  _wfApplyLiveRunToDom(st);
-  _wfStartLivePollIfNeeded(st);
+  wfApplyLiveRunToDom(st);
+  wfStartLivePollIfNeeded(st);
 }
 
 function _wfFreshState(def, workflowId, error, hintProjectId) {
@@ -737,8 +745,8 @@ async function _wfLoadInto(entry, workflowId, hintProjectId) {
       found ? null : 'Workflow not found',
       hintProjectId);
     if (found) await _wfLoadLinkedSchedule(entry._wf);
-    if (found) await _wfLoadLiveRun(entry._wf);
-    _wfStartLivePollIfNeeded(entry._wf);
+    if (found) await wfLoadRuns(entry._wf);
+    wfStartLivePollIfNeeded(entry._wf);
   } catch (e) {
     entry._wf = _wfFreshState(_wfBlankDef(), null, 'Failed to load workflow', hintProjectId);
   }
@@ -1526,6 +1534,7 @@ function _wfRender() {
   const body = document.getElementById('wfb-body');
   if (!body) return;
   body.innerHTML = _wfRenderBody(st);
+  wfRunPanelMount(st);
   st._charLoads.forEach(({ seq, want }) => _wfReloadCharacters(seq, want));
   // Run-now/Save set scrollToNode to the first offending card (step 6); pan
   // it into view here, once, then clear the flag so it doesn't re-pan on
@@ -1745,7 +1754,7 @@ function _wfRenderBody(st) {
       <textarea id="wfb-desc" rows="1" placeholder="What this pipeline is for">${esc(def.description || '')}</textarea>
     </div>` : ''}
     ${_wfRenderReviewUnassigned(st)}
-    <div id="wfb-live-run-slot">${_wfRenderLiveRun(st)}</div>
+    <div id="wfb-live-run-slot"></div>
     <div class="wfb-builder">
       <div class="wfb-palette" id="wfb-palette">${_wfRenderPalette(st)}</div>
       <div class="wfb-canvas-col">
@@ -2047,7 +2056,7 @@ function _wfTypeIcon(t) {
 
 // One glyph per live run-step status (build §1: running/waiting/completed/
 // failed/cancelled/skipped each get a distinct look; pending stays plain).
-// Kept a lookup table, not inline ternaries, so `_wfApplyLiveRunToDom`'s
+// Kept a lookup table, not inline ternaries, so `wfApplyLiveRunToDom`'s
 // poll-driven DOM patch can call the exact same function the full render
 // path uses -- one source of truth for what a status looks like.
 function _wfLiveStatusBadge(status) {
@@ -2143,7 +2152,7 @@ function _wfRenderNode(st, node) {
   // like the same thing).
   const reviewBadge = _wfReviewNodeBadge((st.reviewFindings || []).filter(f => f.node === node.name));
   // MC-946: show which step a LIVE run is on, right on the canvas node --
-  // the strip alone (_wfRenderLiveRun) named the step in text but the card
+  // the strip alone (workflow-run-panel.js) named the step in text but the card
   // itself showed nothing. Keyed by node name, the same key run.steps uses
   // (mc/workflows.py _propagate_skips/_compute_frontier). 'pending' is
   // deliberately left unstyled -- it's the vast majority of nodes on any
@@ -4503,7 +4512,7 @@ async function _wfRunNow() {
       // 409 busy = a run is already live. Surface it (with its Cancel) rather
       // than leaving only a toast -- a run whose completion never arrives
       // otherwise blocks every future run with no visible way out.
-      if (data.busy) { await _wfLoadLiveRun(st); _wfStartLivePollIfNeeded(st); _wfRender(); }
+      if (data.busy) { await wfLoadRuns(st); wfStartLivePollIfNeeded(st); _wfRender(); }
       // MC-1201: a 409 whose live run is the one THIS tab started a moment ago
       // (a stray second request for the same tap) is not a failure -- the run
       // is already running on screen, so say nothing.
@@ -4514,9 +4523,9 @@ async function _wfRunNow() {
       showToast('Run failed: ' + msg, 6000);
       return;
     }
-    st.liveRun = (data.run && _WF_LIVE_RUN_STATUSES.includes(data.run.status)) ? data.run : null;
+    wfSetRun(st, data.run);
     if (data.run && data.run.id) st.ownRun = { id: data.run.id, at: Date.now() };
-    _wfStartLivePollIfNeeded(st);
+    wfStartLivePollIfNeeded(st);
     _wfRender();
     showToast('Run started.', 3000);
   } catch (e) {
@@ -4736,170 +4745,6 @@ function _wfDismissUnassignedFinding(i) {
 }
 window._wfDismissUnassignedFinding = _wfDismissUnassignedFinding;
 
-// ── Live run strip + Cancel ──────────────────────────────────────────────────
-// One live run per workflow (mc/workflows.py `_has_live_run`), so the strip
-// shows at most one. Loaded when a saved workflow mounts and after Run now,
-// then kept fresh by the poll below while the run is live (MC-946) -- a run
-// that has since finished is also caught by Cancel's own 409, which clears
-// the strip. Cancel marks the RUN cancelled and deliberately leaves any
-// in-flight agent session running (its chat's Stop owns that), so the toast
-// names what is still going.
-const _WF_LIVE_RUN_STATUSES = ['running', 'waiting'];
-
-async function _wfLoadLiveRun(st) {
-  if (!st || !st.workflowId) { if (st) st.liveRun = null; return; }
-  try {
-    const res = await fetch(`${API_BASE}/api/workflows/${encodeURIComponent(st.workflowId)}/runs?limit=5`);
-    const runs = res.ok ? await res.json() : [];
-    st.liveRun = (runs || []).find(r => _WF_LIVE_RUN_STATUSES.includes(r.status)) || null;
-  } catch (e) {
-    st.liveRun = null;
-  }
-}
-
-// ── Live run polling (MC-946 build §3) ───────────────────────────────────────
-// A GET every few seconds beats a new SSE stream here: Chromium caps HTTP/1.1
-// at 6 connections per origin (arch_sse_slot_management) and this canvas
-// already competes for a slot with the chat pane's own stream, so a stream
-// dedicated to one workflow tab isn't worth the budget for a value that only
-// needs to be a few seconds fresh. One module-level timer, singleton like
-// `_wfState` itself -- `_wfStartLivePollIfNeeded` is a no-op while a timer is
-// already running, so callers never have to know whether one exists.
-let _wfLivePollTimer = null;
-const _WF_LIVE_POLL_MS = 4000;
-
-function _wfStopLivePoll() {
-  if (_wfLivePollTimer) { clearInterval(_wfLivePollTimer); _wfLivePollTimer = null; }
-}
-
-function _wfStartLivePollIfNeeded(st) {
-  if (!st || !st.liveRun) { _wfStopLivePoll(); return; }
-  if (_wfLivePollTimer) return; // already polling
-  _wfLivePollTimer = setInterval(_wfPollLiveRunTick, _WF_LIVE_POLL_MS);
-}
-
-// Re-reads the run and patches the DOM directly (_wfApplyLiveRunToDom) rather
-// than calling the full _wfRender() -- a poll tick fires while Ron may be
-// mid-edit on a card (typing a prompt, an open dropdown); wiping #wfb-body's
-// innerHTML every 4s would drop focus and cursor position on every card, not
-// just the one whose status changed. Self-stops the moment either the host
-// DOM is gone (tab/workflow switched away -- _wfRenderIdleHost/_wfRemountDom
-// replace #wfb-live-run-slot) or the run itself is no longer live.
-async function _wfPollLiveRunTick() {
-  const entry = _wfEntry();
-  const st = entry && entry._wf;
-  if (!st || !st.liveRun || !document.getElementById('wfb-live-run-slot')) { _wfStopLivePoll(); return; }
-  await _wfLoadLiveRun(st);
-  if (!document.getElementById('wfb-live-run-slot')) { _wfStopLivePoll(); return; }
-  _wfApplyLiveRunToDom(st);
-  if (!st.liveRun) _wfStopLivePoll();
-}
-
-const _WF_LIVE_STATUS_CLASSES = ['wfb-node-live-running', 'wfb-node-live-waiting',
-  'wfb-node-live-completed', 'wfb-node-live-failed', 'wfb-node-live-cancelled', 'wfb-node-live-skipped'];
-
-function _wfApplyLiveRunToDom(st) {
-  const slot = document.getElementById('wfb-live-run-slot');
-  if (slot) slot.innerHTML = _wfRenderLiveRun(st);
-  document.querySelectorAll('#wfb-world .wfb-node[data-name]').forEach((el) => {
-    const name = el.dataset.name;
-    el.classList.remove(..._WF_LIVE_STATUS_CLASSES);
-    const oldBadge = el.querySelector('.wfb-node-head > .wfb-node-live-badge');
-    if (oldBadge) oldBadge.remove();
-    const liveStep = (st.liveRun && st.liveRun.steps) ? st.liveRun.steps[name] : null;
-    const status = liveStep ? liveStep.status : null;
-    if (status && status !== 'pending') {
-      el.classList.add(`wfb-node-live-${status}`);
-      const head = el.querySelector('.wfb-node-head');
-      if (head) head.insertAdjacentHTML('afterbegin', _wfLiveStatusBadge(status));
-    }
-  });
-}
-
-function _wfRenderLiveRun(st) {
-  const run = st.liveRun;
-  if (!run) return '';
-  const inFlight = Object.entries(run.steps || {})
-    .filter(([, s]) => _WF_LIVE_RUN_STATUSES.includes(s.status)).map(([n]) => n);
-  const since = (run.trigger && run.trigger.fired_at) || run.created || '';
-  const sinceLabel = since ? new Date(since).toLocaleString() : '';
-  // MC-946 build §2: the step name is now a click target that pans the
-  // canvas to its node (_wfFocusLiveNode) -- a real <button>, not a styled
-  // <span>, so it's reachable the same way the Cancel button already is.
-  const inFlightHtml = inFlight
-    .map(n => `<button type="button" class="wfb-live-run-step-link" onclick="_wfFocusLiveNode('${window.jsAttr(n)}')">${esc(n)}</button>`)
-    .join(', ');
-  return `<div class="wfb-live-run" data-run-id="${esc(run.id)}">
-      <span class="wfb-live-run-dot"></span>
-      <span class="wfb-live-run-text">Run <code>${esc(run.id)}</code> is ${esc(run.status)}${inFlightHtml ? ` on ${inFlightHtml}` : ''}${sinceLabel ? ` · started ${esc(sinceLabel)}` : ''}. A new run can't start until it ends.</span>
-      <button type="button" class="wfb-toolbar-btn wfb-live-run-cancel" onclick="_wfCancelRun()" ${st.cancellingRun ? 'disabled' : ''}
-        title="Stop this run from advancing. Any agent already working keeps going — stop it from its own chat.">${st.cancellingRun ? 'Cancelling…' : 'Cancel run'}</button>
-    </div>`;
-}
-
-// Pans the canvas to a live run's node without a full _wfRender() -- a poll
-// tick or a strip click during active typing elsewhere on the card must not
-// wipe #wfb-body and drop focus/selection (see _wfApplyLiveRunToDom below,
-// same reasoning).
-function _wfFocusLiveNode(name) {
-  const entry = _wfEntry(); if (!entry || !entry._wf) return;
-  const st = entry._wf;
-  _wfPanToNode(st, name);
-  _wfApplyViewport(st);
-}
-
-async function _wfCancelRun() {
-  const entry = _wfEntry(); if (!entry || !entry._wf) return;
-  const st = entry._wf;
-  const run = st.liveRun;
-  if (!run || st.cancellingRun) return;
-  if (!confirm(`Cancel run ${run.id}? Its remaining steps will not run. An agent already working on a step keeps going until you stop it from its chat.`)) return;
-  st.cancellingRun = true;
-  _wfSyncThenRender();
-  try {
-    const result = await humanProofFetch(`${API_BASE}/api/workflow-runs/${encodeURIComponent(run.id)}/cancel`, {
-      method: 'POST',
-    }, {
-      title: 'Cancel run',
-      description: 'Re-enter your dashboard passcode to cancel this run.',
-    });
-    if (result === null) { st.cancellingRun = false; _wfSyncThenRender(); return; }
-    const res = { ok: result.ok, status: result.status };
-    const data = result.body;
-    if (!res.ok || !data || !data.ok) {
-      // Only the cancel route's OWN JSON answer proves the run is no longer
-      // live. A 404 with no JSON body is the server saying the route does not
-      // exist -- a server process older than the route. 2026-09-14: Ron's
-      // Cancel of run-5de9dfa5 got exactly that; this branch cleared the strip
-      // and toasted "already ended" while the run stayed live and kept
-      // refusing every new run.
-      const err = data && data.error;
-      if (err && (res.status === 409 || res.status === 404)) {
-        await _wfLoadLiveRun(st);  // re-read the truth rather than assume it
-        showToast('That run had already ended: ' + err, 5000);
-      } else {
-        showToast('Cancel failed: ' + (err || ('HTTP ' + res.status +
-          (data ? '' : ' — the server did not recognise the cancel request; it may be running older code and need a restart'))), 9000);
-      }
-      return;
-    }
-    st.liveRun = null;
-    const left = (data.run && data.run.left_running) || [];
-    showToast(left.length
-      ? `Run cancelled. Still working: ${left.map(l => `${l.step} (session ${l.session_id})`).join(', ')} — stop it from its chat if you need to.`
-      : 'Run cancelled.', left.length ? 8000 : 3000);
-  } catch (e) {
-    showToast('Cancel failed: ' + e.message, 6000);
-  } finally {
-    st.cancellingRun = false;
-    // Reuses the same null-check the poll starter already does: liveRun is
-    // null on both cancel-succeeded paths above, so this stops the timer;
-    // a genuine network failure leaves liveRun set and the poll running.
-    _wfStartLivePollIfNeeded(st);
-    _wfSyncThenRender();
-  }
-}
-
 // Marks the graph dirty the instant anything changes -- either the delegated
 // #wfb-body input/change listener (typing, dropdowns) or an explicit call
 // from a structural mutator whose action isn't a native input/change event
@@ -4973,12 +4818,10 @@ window._wfMakeRoot = _wfMakeRoot;
 window._wfLearn = {
   state: () => (_wfState && _wfState._wf ? { projectId: _wfState.projectId, wf: _wfState._wf } : null),
   discard: (projectId) => {
-    if (_wfState && _wfState.projectId === projectId) { _wfStopLivePoll(); _wfState = null; }
+    if (_wfState && _wfState.projectId === projectId) { wfStopLivePoll(); _wfState = null; }
   },
 };
 window._wfRunNow = _wfRunNow;
-window._wfCancelRun = _wfCancelRun;
 window._wfMarkDirty = _wfMarkDirty;
 window._wfSetSchedType = _wfSetSchedType;
 window._wfToggleSchedEnabled = _wfToggleSchedEnabled;
-window._wfFocusLiveNode = _wfFocusLiveNode;

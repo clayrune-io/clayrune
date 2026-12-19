@@ -129,8 +129,9 @@ def test_approval_uses_same_context_and_preserves_human_decision(
         assert cmd[-4:] == ['--project', 'project-1', '--session', 'session-1']
     assert not {'--to', '--cc', '--recipient'} & set(cmd)
     body = result.bodies[0]
-    assert 'POST /api/workflow-runs/run-gate/decision' in body
-    assert 'Options: go, stop' in body
+    assert '/api/' not in body
+    assert "go to Workflows, pick 'gated'" in body
+    assert '  - go\n  - stop\n' in body
     assert run['status'] == 'waiting'
     assert f'sent via {"agent-mail" if via_agent_mail else "Gmail"}' in logs[-1]
 
