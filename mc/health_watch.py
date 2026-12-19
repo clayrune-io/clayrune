@@ -38,19 +38,29 @@ def _loop(checks: list, first_delay: float) -> None:
             return
 
 
-def build_checks(*, scheduler, load_agent_log, config, is_role) -> list:
+def build_checks(*, scheduler, load_agent_log, config, is_role,
+                 load_projects, git) -> list:
     from mc.schedule_alarm import ScheduleAlarm
+    from mc.unpushed_alarm import UnpushedAlarm
     schedules = ScheduleAlarm(
         load_schedules=scheduler._load_schedules,
         load_agent_log=load_agent_log,
         compute_next_run=scheduler._compute_next_run,
         is_paused=lambda: bool(config.get('scheduler_paused')),
         is_role=is_role)
-    return [{'name': 'schedule', 'every': 300, 'fn': schedules.check}]
+    unpushed = UnpushedAlarm(load_projects=load_projects, git=git)
+    return [{'name': 'schedule', 'every': 300, 'fn': schedules.check},
+            {'name': 'unpushed', 'every': 1800, 'fn': unpushed.check}]
 
 
-def start(*, state_path, push, first_delay: float = 90, **check_kwargs):
-    health_notice.wire(state_path, push)
+def start(*, state_path, push, load_project=None, first_delay: float = 90,
+          **check_kwargs):
+    def wants_push(project_id):
+        # A project that muted pushes still gets the Inbox row.
+        project = load_project(project_id) if (load_project and project_id) else None
+        return bool((project or {}).get('notify_push_enabled', True))
+
+    health_notice.wire(state_path, push, wants_push=wants_push)
     checks = build_checks(**check_kwargs)
     t = threading.Thread(target=_loop, args=(checks, first_delay),
                          daemon=True, name='health-watch')

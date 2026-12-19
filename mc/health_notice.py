@@ -21,12 +21,14 @@ FILENAME = 'health_alarms.json'
 _lock = threading.RLock()
 _path: Path | None = None
 _push = None     # the push_mobile module (or a test double)
+_wants_push = None
 
 
-def wire(state_path, push) -> None:
-    global _path, _push
+def wire(state_path, push, wants_push=None) -> None:
+    global _path, _push, _wants_push
     _path = Path(state_path)
     _push = push
+    _wants_push = wants_push
 
 
 def _load() -> dict:
@@ -52,8 +54,7 @@ def _url(key: str, project_id: str) -> str:
     return (f'/?project={project_id}&alarm={key}' if project_id else f'/?alarm={key}')
 
 
-def raise_notice(key: str, title: str, body: str, *, project_id: str = '',
-                 push: bool = True) -> bool:
+def raise_notice(key: str, title: str, body: str, *, project_id: str = '') -> bool:
     """Put the notice up unless it already is. True only when newly raised.
 
     Recorded only after the Inbox row is saved, so a failed delivery is tried
@@ -74,12 +75,12 @@ def raise_notice(key: str, title: str, body: str, *, project_id: str = '',
                                  'project_id': project_id, 'url': url}
         _save(state)
     _log(f'[health] {title}: {body}')
-    if push:
-        try:
+    try:
+        if _wants_push is None or _wants_push(project_id):
             _push._notify_push(title, body, url=url, project_id=project_id,
                                kind='agent', log_inbox=False)
-        except Exception as e:
-            _log(f'[health] push for {key} failed: {e}')
+    except Exception as e:
+        _log(f'[health] push for {key} failed: {e}')
     return True
 
 

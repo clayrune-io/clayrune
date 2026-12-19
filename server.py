@@ -3780,7 +3780,9 @@ def boot(check_port=True):
     _boot_phase('health checks', lambda: _health_watch.start(
         state_path=DATA_DIR.parent / 'health_alarms.json', push=_bp_push_mobile,
         scheduler=_bp_sched, load_agent_log=_bp_agent._load_agent_log,
-        config=CONFIG, is_role=_role_model.is_role))
+        config=CONFIG, is_role=_role_model.is_role,
+        load_project=_bp_projects.load_project, load_projects=_bp_projects.load_projects,
+        git=_proj_sync.git_run))
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _start_hivemind_orchestrator()
