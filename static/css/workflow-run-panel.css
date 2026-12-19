@@ -39,7 +39,8 @@
   font-family: var(--mono, monospace); font-size: 11.5px; line-height: 1.5;
   background: var(--bg); border: 1px solid var(--border); border-radius: 5px;
 }
-.wfrp-options { display: flex; flex-wrap: wrap; gap: 8px; }
+/* Only as wide as its buttons, so the Learn hand points at them. */
+.wfrp-options { display: flex; flex-wrap: wrap; gap: 8px; width: fit-content; max-width: 100%; }
 .wfrp-options .wfrp-option {
   min-height: 36px; min-width: 96px; max-width: 100%; padding: 6px 14px;
   overflow-wrap: anywhere; white-space: normal; font-weight: 700;
@@ -54,6 +55,7 @@
 }
 @media (max-width: 960px) {
   .wfb-live-run { flex-wrap: wrap; }
+  .wfrp-options { width: auto; }
   .wfrp-options .wfrp-option { flex: 1 1 140px; min-height: 44px; }
   .wfrp-step > summary { min-height: 32px; padding: 8px 0; }
 }

@@ -10,7 +10,7 @@ added since the Floor lesson, most of it about agents.
 ## Rules for every lesson
 
 - One job per lesson, 3 to 5 actions, practice only. Split it if it needs more
-  (the Floor lesson is the agreed exception).
+  (the Floor lesson and Run a workflow are the agreed exceptions).
 - The user does the action on the real screen. The animated hand shows it.
 - A step advances on evidence, never on Next.
 - One file per lesson in `static/js/learn-lessons/`, one smoke per lesson.
@@ -31,6 +31,7 @@ added since the Floor lesson, most of it about agents.
 | 8 | Workflows | Place, connect and save an approval step | Live |
 | 9 | Work on a timer | Create a schedule, stop and start it; turn on lead check-ins | Live since 2026-12-18 (4 actions) |
 | 10 | The Desk | Write a post, put it on the calendar, review it | Waits until the Desk stops moving |
+| 11 | Run a workflow | Add an agent step and an approval gate, save, run, answer, read a result, put it on a schedule | Live since 2026-12-19 (7 actions) |
 
 Lessons 2 to 6 are the agent block and come before 7 to 9. Lesson 4 depends on
 git, so its practice fixture must explain the difference without a real repo.

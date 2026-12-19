@@ -242,6 +242,17 @@ Curriculum row 9. Four actions: **Open Automation**, **Create a schedule** (+ Ad
 - **Keyboard.** The side bar row and the schedule switch take no focus, so steps 1 and 3 offer card buttons that make the same calls.
 - **Engine change.** A lesson may return `keep` from `resolveStep`: the phone card docks at the top when that clears it (`learn.js` `_placeBubble`).
 
+## Lesson: Run a workflow (`workflow-run-v1`, built 2026-12-19)
+
+Curriculum row 11. Seven actions: **Add an agent step** (+ New Workflow, the Trigger's +, Guide, write the prompt), **Add an approval gate** (the step's +), **Save it**, **Run it now**, **Read it and answer**, **Read a step result** (the Last run list), **Put it on a schedule** (Trigger > Run on a schedule > Update). Code: `learn-lessons/workflow-run.js`, `learn-practice-workflow-run.js`, smoke `tools/smoke/learn-workflow-run.mjs`.
+
+- **Practice run.** The store answers run, runs, decision, cancel and the workflow's schedule with the real routes' shapes, so the real run panel draws them. It follows `mc/workflows.py` for the graph the user built: one step at a time, a branch is taken only on its own answer, other branches are skipped, text moves only through a slot, a second live run is refused. No timers: a running step carries its due time and the next read moves it on, so a reload resumes the same run. Step text is labelled practice text.
+- **Evidence.** Step 1: an agent step with a prompt and project in the builder's definition, its panel closed. Step 2: an approval gate reached from that step. Step 3: the saved practice record. Step 4: a run in the store. Step 5: a recorded answer. Step 6: the agent step opened in the Last run list. Step 7: a schedule-triggered workflow with an enabled schedule in the store.
+- **"No".** The card after the answer names the choice, says only a line from that answer runs next and the rest are skipped, and that what the agent already did stays done. No second run is forced.
+- **What the copy rests on.** A line sets order only; text moves through `{{steps.X.output}}` (`mc/workflows.py` `render_template`); the approval panel shows the step before without a slot (`workflow-run-panel.js` `_approvalHTML`); Save, answering and Cancel ask for the passcode, Run now does not (`workflow_routes.py`, `workflow_human_gate.py`); a real agent step is a real chat (`_dispatch_step`); one live run per workflow (`start_run`); a scheduled time that finds one live is skipped (`scheduler_routes.py` `_scheduler_loop`); a waiting gate emails the operator if mail is set up (`_notify_approval_waiting`).
+- **Engine and product hooks, not lesson logic.** `resolveStep` may return `still` to show something to watch with no hand (`learn.js` `_syncHand`). `window._wfLearn.park` / `unpark` sets another project's canvas aside, unsaved edits included, and brings it back (`workflow-builder.js`); `workflows-v1` uses it too. `learn-practice-timer.js` exports `nextRun` and `quietRead`.
+- **Seen, not changed.** A new daily trigger reads "Daily at 09:00 (Mon to Fri)" before it is saved and saves with no days, so it runs every day (`workflow-builder.js` `_wfDraftSchedule`, `_wfSyncScheduleFormToState`).
+
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 
 Rules for every lesson, held by the engine, not by the lesson.
