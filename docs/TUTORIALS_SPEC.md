@@ -209,6 +209,17 @@ Curriculum row 5. Three actions: **Ask for a second agent** (send "Bring in Sage
 - **Small screens.** At 960 px and below the hand first unfolds the header. The lesson saves the choice and restores it on leaving (`window.mobileChatHeader`, added for this). An opened report is scrolled to the top of the chat so the lesson card does not cover it.
 - **Engine and store changes.** `clearPracticeChats` also drops saved drafts, for every lesson. No new UI.
 
+## Lesson: When an agent needs you (`agent-needs-you-v1`, built 2026-12-18)
+
+Curriculum row 6. Four actions: **Find the waiting chat** (the row marked "Waiting for you"), **Answer the question** (a button on the card), **Send a quick reply** (the Continue chip), **Look at the background work** (open the row docked above the box). Code: `learn-lessons/agent-needs-you.js`, `learn-practice-needs-you.js`, smoke `tools/smoke/learn-agent-needs-you.mjs`.
+
+- **Evidence.** Step 1: the unanswered card on screen. Step 2: the card's answer in the practice store and Robin's next line on screen. Step 3: the chip's words in the store and the job line on screen. Step 4: the job's row open with its command visible. Text typed into the box answers neither step 2 nor step 3, and the card says so.
+- **Fixtures.** The question, Robin's lines, the four chips and the job (`python run-checks.py --all`, always running) are scripted. The practice store answers `/quick-replies` and `/api/background-jobs`, so no real chip list or job shows during the lesson. The send never reaches the server, so no question is emailed or pushed.
+- **What the copy rests on.** List label (`conversation.js` `updateRailRowStatus`); Dashboard "Waiting on you" (`mobile.js`); Floor line (`floor.js` `_floorLine`); nothing answers for the user, and an unwatched question is emailed after a grace period (`question_channel.py` `is_attended`, `_deliver_if_still_unattended`); a chip sends without touching the box, hold or right-click inserts (`quick-replies.js` `_qrSend`, `_qrHeld`); closing a chat cancels no job and the result revives it (`agent_routes.py` `agent_session_delete`, `_job_on_complete`, `_revive_parent_for_delegation`); a restart loses the link (`agent_jobs.py` `list_open_jobs`).
+- **Not said in the lesson.** An incognito chat does not receive a job result after it is closed. A free-text question is not answered by email reply. The engine's own background commands are not in the docked row.
+- **Engine change.** `keepInView` on a lesson places the completion card clear of what the last step opened.
+- **Engine fix, every lesson.** Once a tab has practised, a practice-project URL is never sent to the server, active or not (`learn-practice.js` `_ofPractice`). `sendFollowup` in `conversation.js` reconciles 1.5 s and reconnects 4 s after a send, so leaving soon after one used to reach the server. Smoke section 7.
+
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 
 Rules for every lesson, held by the engine, not by the lesson.

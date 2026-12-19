@@ -27,6 +27,7 @@ import { practiceMainAgent } from './learn-practice-main-agent.js';
 import { practicePopout, bootPracticePopout } from './learn-practice-popout.js';
 import { practiceSideBySide } from './learn-practice-side-by-side.js';
 import { practiceHandingOver } from './learn-practice-handing-over.js';
+import { practiceNeedsYou } from './learn-practice-needs-you.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -248,6 +249,9 @@ function _route(method, url, init) {
   // A follow-up that hands work to a second agent.
   const handed = practiceHandingOver.route(method, path, _readBody(init), PRACTICE_PID);
   if (handed) return handed;
+  // A waiting question, its quick replies and the background job after them.
+  const needs = practiceNeedsYou.route(method, path, _readBody(init), PRACTICE_PID);
+  if (needs) return needs;
   // The project's default agent and the chats started as it.
   const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
   if (lead) return lead;
@@ -275,9 +279,9 @@ function _route(method, url, init) {
       // Once a lesson has seeded a chat of its own, the Floor's placeholder
       // chat is left out: it has no messages and no agent to tell apart.
       const pip = !practiceMainAgent.hasSeededChat();
-      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceHandingOver.sessionRecords(practiceMainAgent.sessionRecords())] });
+      if (sub === '/agent/status') return _json({ sessions: [...(pip ? [_sessionRecord()] : []), ...practiceNeedsYou.sessionRecords(practiceHandingOver.sessionRecords(practiceMainAgent.sessionRecords()))] });
       if (sub === '/agent/log') return _json([]);
-      if (sub === '/conversations') return _json([...practiceHandingOver.conversationRows(practiceMainAgent.conversationRows()), ...(pip ? [_conversationRow()] : [])]);
+      if (sub === '/conversations') return _json([...practiceNeedsYou.conversationRows(practiceHandingOver.conversationRows(practiceMainAgent.conversationRows())), ...(pip ? [_conversationRow()] : [])]);
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
@@ -313,9 +317,17 @@ function _charactersFor() {
     ...practiceCharacters.rows(PRACTICE_PID, 'Learn practice')];
 }
 
+// The app's own late timers (a send reconciles at 1.5 s and reconnects at 4 s)
+// can fire after practice is left. Once this tab has practised, a practice URL
+// never goes to the server.
+const _ofPractice = (url) => (_active || _gen > 0) && String(url).includes('/api/project/' + PRACTICE_PID + '/');
+
 const _realFetch = window.fetch.bind(window);
 window.fetch = async function practiceFetch(input, init) {
-  if (!_active) return _realFetch(input, init);
+  if (!_active) {
+    if (_ofPractice((input && input.url) || input)) throw new DOMException('Practice ended', 'AbortError');
+    return _realFetch(input, init);
+  }
   const isReq = typeof Request !== 'undefined' && input instanceof Request;
   const url = isReq ? input.url : String(input);
   const method = String((init && init.method) || (isReq ? input.method : 'GET')).toUpperCase();
@@ -340,7 +352,7 @@ const _RealEventSource = window.EventSource;
 if (_RealEventSource) {
   window.EventSource = function PracticeEventSource(url, cfg) {
     const s = String(url);
-    if (_active && s.includes('/api/project/' + PRACTICE_PID + '/')) {
+    if (_ofPractice(s)) {
       const stub = { readyState: 1, url: s, withCredentials: false, onopen: null, onmessage: null,
         onerror: null, close() { this.readyState = 2; },
         addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } };
@@ -370,12 +382,14 @@ window.LearnPractice = {
     practiceMainAgent.enter(runId, fresh);
     practiceSideBySide.enter(runId, fresh);
     practiceHandingOver.enter(runId, fresh);
+    practiceNeedsYou.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
   mainAgent: practiceMainAgent,
   sideBySide: practiceSideBySide,
   handingOver: practiceHandingOver,
+  needsYou: practiceNeedsYou,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.
@@ -404,5 +418,6 @@ bootPracticePopout(PRACTICE_PID, (runId) => {
   practiceCharacters.enter(runId, false);
   practiceMainAgent.enter(runId, false);
   practiceHandingOver.enter(runId, false);
+  practiceNeedsYou.enter(runId, false);
   practiceMainAgent.openGateIfArmed();
 });

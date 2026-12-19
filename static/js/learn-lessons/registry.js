@@ -25,10 +25,11 @@ import { mainAgentLesson } from './main-agent.js';
 import { moreChatsLesson } from './more-chats.js';
 import { sideBySideLesson } from './side-by-side.js';
 import { handingOverLesson } from './handing-over.js';
+import { agentNeedsYouLesson } from './agent-needs-you.js';
 import { workflowsLesson } from './workflows.js';
 
 const LESSON_LIST = [floorLesson, mainAgentLesson, moreChatsLesson, sideBySideLesson, handingOverLesson,
-  workflowsLesson];
+  agentNeedsYouLesson, workflowsLesson];
 
 export const LESSONS = Object.fromEntries(LESSON_LIST.map((l) => [l.id, l]));
 export const LESSON_ORDER = LESSON_LIST.map((l) => l.id);
