@@ -546,16 +546,15 @@ def test_session_too_large_finds_dot_flattened_worktree_transcript(tmp_data_dir,
     session_id = '41ee10c4-7594-4e17-b92b-6308102c1750'
 
     encoded = rt._encode_project_path(worktree)
-    assert encoded and '.' in encoded, 'expected the dot to survive the base encoding'
+    assert encoded and '.' not in encoded, 'the CLI name flattens the dot'
 
     # Create ONLY the dot-flattened dir — what the CLI actually writes on disk.
-    cli_dir = fake_home / encoded.replace('.', '-')
+    cli_dir = fake_home / encoded
     cli_dir.mkdir(parents=True)
     jsonl_file = cli_dir / f'{session_id}.jsonl'
     jsonl_file.write_text('{"type":"user"}' * 20)  # > 100 bytes
     assert jsonl_file.stat().st_size > m._SESSION_SIZE_LIMIT
 
-    assert not (fake_home / encoded).exists(), 'base-encoded (unflattened) dir must NOT exist'
 
     too_large, size = m._session_too_large(worktree, session_id)
     assert too_large is True

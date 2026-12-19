@@ -58,6 +58,7 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc import empty_turn as _empty_turn
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
+from mc import claude_paths as _claude_paths
 from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
@@ -17354,10 +17355,8 @@ def _scan_project_workflows(project_path, max_age_h=24):
     encoded = _encode_project_path(project_path or '')
     if not encoded:
         return []
-    dirs = [CLAUDE_HOME / encoded]
-    alt = encoded.replace('_', '-')
-    if alt != encoded:
-        dirs.append(CLAUDE_HOME / alt)
+    dirs = [CLAUDE_HOME / n for n in
+            dict.fromkeys([encoded, *_claude_paths.dir_names(project_path)])]
     cutoff = _time.time() - max_age_h * 3600
     out, seen = [], set()
     for d in dirs:
@@ -17886,10 +17885,8 @@ def _search_project_transcripts(project, query, limit=50):
     encoded = _encode_project_path(pp)
     if not encoded:
         return []
-    dirs = [CLAUDE_HOME / encoded]
-    alt = encoded.replace('_', '-')
-    if alt != encoded:
-        dirs.append(CLAUDE_HOME / alt)
+    dirs = [CLAUDE_HOME / n for n in
+            dict.fromkeys([encoded, *_claude_paths.dir_names(pp)])]
 
     seen = set()
     files = []

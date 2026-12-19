@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Project folders with a space, dot or accent find their Claude data (MC-1286)
+
+- Clayrune now names a project's folder under `~/.claude/projects` the way Claude Code does: every character other than a letter or digit becomes `-`, and names over 200 characters are shortened. Before, memory, transcripts and backups were missed for such paths.
+- Folders made under the old names are still read. A memory folder that holds data keeps being used; if two do, the one whose `MEMORY.md` changed last wins and the server log names both. Nothing is moved, merged or deleted.
+- Fixed: backups archived an older `_` folder instead of the live memory folder when both existed. Make a new backup after updating. Extra folders are now archived too, under `records/memory_other/`.
+- `steward/fence.py` needs `docs/patches/fence-path-encoder.patch`, applied by a person. Until then, fenced agents on such paths can be refused when writing memory notes.
+- Needs a server restart.
+
 ## [2026-12-18] - Learn lesson: handing work over
 
 - New Learn lesson, three actions, all in practice: send a message that asks one agent to bring in another, open the second agent's chat and read the job it was given, then go back and open the report in the first chat. Nothing reaches the server and no model runs.

@@ -7,10 +7,9 @@ found no sessions and printed "0 tasks" as if that were a measurement.
 
 Everything here is derived from the checkout:
 
-  * transcript directories: the encoding `mc.memory._encode_project_path` gives
-    this checkout's path (the helper `_harness.wire` already uses), in the three
-    flattened variants the CLI is known to write (`_` -> `-`, `.` -> `-`, both;
-    see `ClaudeRuntime._encoded_dir_candidates`), plus the per-agent worktree
+  * transcript directories: every name `mc.claude_paths.dir_names` gives this
+    checkout's path (the CLI's own, then the older Clayrune ones that may still
+    hold memory), plus the per-agent worktree
     directories that share it as a prefix (`<encoded>--clayrune-agents-<sid>`).
   * project id: the project record whose `project_path` is this checkout, found
     by `find_project` in tools/merge-review-check.py. That is the one existing
@@ -53,23 +52,11 @@ def default_checkout():
     return canonical_checkout(_REPO)
 
 
-def _encode(path):
+def encoded_variants(checkout):
     if str(_REPO) not in sys.path:
         sys.path.insert(0, str(_REPO))
-    import mc.memory as m
-    return m._encode_project_path(str(path))
-
-
-def encoded_variants(checkout):
-    enc = _encode(checkout)
-    if not enc:
-        return []
-    out = []
-    for v in (enc, enc.replace('_', '-'), enc.replace('.', '-'),
-              enc.replace('_', '-').replace('.', '-')):
-        if v not in out:
-            out.append(v)
-    return out
+    from mc import claude_paths
+    return claude_paths.dir_names(str(checkout))
 
 
 def transcript_dirs(claude_projects, checkout=None):

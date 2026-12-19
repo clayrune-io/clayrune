@@ -1,0 +1,150 @@
+--- a/steward/fence.py
++++ b/steward/fence.py
+@@ -26,6 +26,7 @@
+ import re
+ import shlex
+ import sys
++import unicodedata
+ import urllib.parse
+ import urllib.request
+ from pathlib import Path
+@@ -4857,7 +4858,7 @@
+ # exception is OFF and the `.claude` rule blocks as before. The dir is then
+ # derived the way the server does (mc.memory._native_memory_path, pinned
+ # against the real one by tests/test_fence_memory_dir.py), including its
+-# underscore-to-dash alternate, which maps from that same root.
++# older folder names, which all map from that same root.
+ #
+ # Allowed: <memory dir>/<name>.md, where the RESOLVED target (symlinks and
+ # junctions followed, `..` collapsed, 8.3 names expanded) sits directly in
+@@ -4876,34 +4877,71 @@
+     return Path(home) / '.claude' / 'projects'
+ 
+ 
++def _cli_dir_name(root: str) -> str:
++    """Claude Code's folder name for a path: mc/claude_paths.py's rule, copied
++    because the fence imports nothing an agent can edit. Pinned to it by
++    tests/test_fence_memory_dir.py."""
++    name = re.sub(r'[^A-Za-z0-9]', lambda m: '--' if ord(m[0]) > 0xFFFF else '-', root)
++    if len(name) <= 200:
++        return name
++    data = root.encode('utf-16-le', 'surrogatepass')
++    h = 0
++    for i in range(0, len(data), 2):
++        h = (h * 31 + data[i] + (data[i + 1] << 8)) & 0xFFFFFFFF
++    n = 0x100000000 - h if h >= 0x80000000 else h
++    suffix = ''
++    while True:
++        n, digit = divmod(n, 36)
++        suffix = '0123456789abcdefghijklmnopqrstuvwxyz'[digit] + suffix
++        if not n:
++            return f'{name[:200]}-{suffix}'
++
++
+ def _own_memory_dir(project_root: Optional[str] = None) -> Optional[Path]:
+     """The memory dir of the project rooted at `project_root` (the server's
+-    registered path), picked the way mc.memory._native_memory_path picks it
+-    (including its underscore→dash alternate, which is the real one for a path
+-    like `...\\_claude\\...`). None for no root or a relative one."""
++    registered path), picked the way mc.claude_paths.memory_dir picks it: the
++    newest non-empty MEMORY.md among the CLI's name and Clayrune's older ones,
++    else a folder holding files, else the CLI's name. None for no root or a
++    relative one."""
+     if not project_root or not isinstance(project_root, str):
+         return None
+     try:
+         raw_root = Path(project_root)
+         if not raw_root.is_absolute():
+             return None
+-        root = raw_root.resolve()
++        root = str(raw_root.resolve())
+     except Exception:
+         return None
+-    encoded = str(root).replace(':', '-').replace('\\', '-').replace('/', '-')
+-    if not encoded:
++    old = root.replace(':', '-').replace('\\', '-').replace('/', '-')
++    if not old:
+         return None
++    names = dict.fromkeys([
++        _cli_dir_name(root),
++        _cli_dir_name(unicodedata.normalize('NFC', root)),
++        old,
++        old.replace('_', '-'),
++        old.replace('.', '-'),
++        old.replace('_', '-').replace('.', '-'),
++    ])
+     base = _claude_projects_root()
+-    mem = base / encoded / 'memory' / 'MEMORY.md'
+-    alt_encoded = encoded.replace('_', '-')
+-    if alt_encoded != encoded:
+-        alt = base / alt_encoded / 'memory' / 'MEMORY.md'
+-        if alt.exists() and mem.exists():
+-            if alt.stat().st_mtime > mem.stat().st_mtime:
+-                return alt.parent
+-        elif alt.exists():
+-            return alt.parent
+-    return mem.parent
++    dirs = [base / n / 'memory' for n in names]
++    newest, newest_mtime = None, 0.0
++    for d in dirs:
++        try:
++            st = (d / 'MEMORY.md').stat()
++        except OSError:
++            continue
++        if st.st_size and (newest is None or st.st_mtime > newest_mtime):
++            newest, newest_mtime = d, st.st_mtime
++    if newest is not None:
++        return newest
++    for d in dirs:
++        try:
++            if any(p.is_file() for p in d.iterdir()):
++                return d
++        except OSError:
++            continue
++    return dirs[0]
+ 
+ 
+ def _is_own_memory_topic_file(raw: str, cwd: Optional[str] = None,
+--- a/tests/test_fence_memory_dir.py
++++ b/tests/test_fence_memory_dir.py
+@@ -105,6 +105,30 @@
+     assert fence._own_memory_dir(str(proj)) == server_memory._native_memory_path(str(proj)).parent
+ 
+ 
++def test_the_fences_copy_of_the_rule_matches_claude_paths():
++    from mc import claude_paths
++    for raw in ('C:\\a b_c.d', 'x\U0001F600y', '/p/' + 'long_' * 60):
++        assert fence._cli_dir_name(raw) == claude_paths._cli_name(raw)
++
++
++@pytest.mark.parametrize('leaf', ['my app', 'my.app', 'p_q'])
++@pytest.mark.parametrize('state', ['nothing', 'old-only', 'both'])
++def test_memory_dir_matches_the_server_for_punctuated_paths(tmp_path, monkeypatch,
++                                                            leaf, state):
++    home = tmp_path / 'h'
++    projects = home / '.claude' / 'projects'
++    monkeypatch.setenv('USERPROFILE', str(home))
++    monkeypatch.setenv('HOME', str(home))
++    monkeypatch.setattr(server_memory, 'CLAUDE_HOME', projects, raising=False)
++    proj = tmp_path / leaf
++    proj.mkdir()
++    cli = server_memory._encode_project_path(str(proj))
++    for name in {'nothing': [], 'old-only': [_enc(proj)], 'both': [_enc(proj), cli]}[state]:
++        (projects / name / 'memory').mkdir(parents=True, exist_ok=True)
++        (projects / name / 'memory' / 'MEMORY.md').write_text('x', encoding='utf-8')
++    assert fence._own_memory_dir(str(proj)) == server_memory._native_memory_path(str(proj)).parent
++
++
+ def test_no_project_root_means_no_memory_dir(tmp_path):
+     assert fence._own_memory_dir(None) is None
+     assert fence._own_memory_dir('') is None
+@@ -346,7 +370,8 @@
+         monkeypatch.setenv('HOME', str(home))
+         proj = tmp_path / 'proj'
+         proj.mkdir()
+-        mem = home / '.claude' / 'projects' / _enc(proj) / 'memory'
++        mem = (home / '.claude' / 'projects'
++               / server_memory._encode_project_path(str(proj)) / 'memory')
+         mem.mkdir(parents=True)
+         d = fence.classify_action('Write', {'file_path': str(mem / 'n.md')},
+                                   str(proj), str(proj))

@@ -68,6 +68,7 @@ from typing import Any, Callable, Optional
 
 from mc.blueprints.project_routes import EXCLUDED_SIDECAR_SUFFIXES
 from mc import backup_path_guard as _path_guard
+from mc import claude_paths as _claude_paths
 from mc import backup_stream as _stream
 from mc import backup_restore_point_guard as _rp_guard
 from mc import off_record_repair as _off_record_repair  # the registry is merged on restore, never copied over
@@ -309,36 +310,28 @@ def _untracked_not_ignored(path: Path) -> Optional[list[str]]:
 
 
 def _encode_project_path(project_path: str) -> Optional[str]:
-    """Same encoding as mc.memory._encode_project_path, reimplemented here
-    (rather than imported) so this module never depends on mc.memory's
-    wire()-injected globals — importing mc.memory without calling its wire()
-    first leaves CLAUDE_HOME as None, and this module must work standalone."""
-    if not project_path:
-        return None
-    try:
-        resolved = str(Path(project_path).resolve())
-    except Exception:
-        return None
-    return resolved.replace(':', '-').replace('\\', '-').replace('/', '-')
+    """claude_paths, not mc.memory: this module must work standalone, and
+    mc.memory's globals are empty until its wire() runs."""
+    return _claude_paths.encode(project_path)
 
 
 def _memory_dir_for(project: dict, paths: dict) -> Optional[Path]:
     """The directory holding a project's memory vault (MEMORY.md, archive,
-    topic files, position files, …) — native Claude location preferred,
-    falling back to nothing (the MC fallback is a single flat file, handled
-    separately in _memory_files_for)."""
-    pp = project.get('project_path', '')
-    encoded = _encode_project_path(pp)
-    if not encoded:
-        return None
-    candidates = [paths['claude_projects_dir'] / encoded / 'memory']
-    alt = encoded.replace('_', '-')
-    if alt != encoded:
-        candidates.append(paths['claude_projects_dir'] / alt / 'memory')
-    for d in candidates:
-        if d.is_dir():
-            return d
-    return None
+    topic files, position files, …) — the one the memory reader uses
+    (claude_paths.memory_dir), falling back to nothing (the MC fallback is a
+    single flat file, handled separately in _memory_files_for)."""
+    d = _claude_paths.memory_dir(paths['claude_projects_dir'], project.get('project_path', ''))
+    return d if d is not None and d.is_dir() else None
+
+
+def _other_memory_entries(project: dict, paths: dict) -> list[_Entry]:
+    """Memory folders under this project's other encodings that also hold
+    data. Archived under their own names so no backup drops them; a restore
+    puts them back where they were, an import reports them as skipped."""
+    found = _claude_paths.memory_dirs_with_data(
+        paths['claude_projects_dir'], project.get('project_path', ''))
+    return [e for d in found[1:]
+            for e in _walk_dir(d, 'records', f"records/memory_other/{project['id']}/{d.parent.name}")]
 
 
 def _memory_files_for(project: dict, paths: dict) -> list[Path]:
@@ -453,6 +446,7 @@ def _enumerate_records(paths: dict, projects: list[dict]) -> tuple[list[_Entry],
             entries.append(_Entry(dest=f, category='records',
                                   arc_prefix=f"records/memory/{proj['id']}", relpath=rel,
                                   group_path=base))
+        entries += _other_memory_entries(proj, paths)
     entries += _walk_dir(paths['claude_agents_dir'], 'records', 'records/characters')
     entries += _walk_dir(paths['claude_skills_dir'], 'records', 'records/home-skills')
     return entries, warnings
@@ -1381,6 +1375,7 @@ def _enumerate_project_records(paths: dict, project: dict) -> tuple[list[_Entry]
             rel = f.name
         entries.append(_Entry(dest=f, category='records',
                               arc_prefix=f'records/memory/{pid}', relpath=rel))
+    entries += _other_memory_entries(project, paths)
     pp = project.get('project_path', '')
     if pp:
         rules = Path(pp) / 'AGENT_RULES.md'
@@ -1425,10 +1420,7 @@ def _enumerate_project_transcripts(paths: dict, project: dict) -> tuple[list[_En
     pp = project.get('project_path', '')
     if not pp:
         return entries, []
-    encoded = _encode_project_path(pp)
-    if not encoded:
-        return entries, []
-    for enc in {encoded, encoded.replace('_', '-')}:
+    for enc in _claude_paths.dir_names(pp):
         root = paths['claude_projects_dir'] / enc
         if not root.is_dir():
             continue
@@ -1680,7 +1672,8 @@ def _safety_copy_before_replace(paths: dict, project_id: str) -> Path:
 
 def _remap_import_target(arcname: str, paths: dict, *,
                          old_id: str, new_id: str, new_path: str,
-                         new_encoded: str) -> Optional[tuple[Path, Path]]:
+                         new_encoded: str,
+                         new_memory_dir: Optional[Path] = None) -> Optional[tuple[Path, Path]]:
     """``(dest, root)`` for an archive member: where it would be written and
     the directory its branch computed it under, which ``dest`` must not leave
     (P27). None if no branch maps the member."""
@@ -1691,7 +1684,7 @@ def _remap_import_target(arcname: str, paths: dict, *,
             rel = new_id + rel[len(old_id):]
         return paths['data_dir'] / rel, paths['data_dir']
     if arcname.startswith(f'records/memory/{old_id}/'):
-        root = paths['claude_projects_dir'] / new_encoded / 'memory'
+        root = new_memory_dir or paths['claude_projects_dir'] / new_encoded / 'memory'
         return root / '/'.join(parts[3:]), root
     if arcname == 'records/rules/AGENT_RULES.md':
         return Path(new_path) / 'AGENT_RULES.md', Path(new_path)
@@ -1719,7 +1712,8 @@ def _remap_import_target(arcname: str, paths: dict, *,
 
 def _remap_import_dest(arcname: str, paths: dict, *,
                        old_id: str, new_id: str, new_path: str,
-                       new_encoded: str) -> Optional[Path]:
+                       new_encoded: str,
+                       new_memory_dir: Optional[Path] = None) -> Optional[Path]:
     """Recompute a Phase-2 archive member's destination from the NEW id/path
     rather than trusting the manifest's recorded absolute ``dest`` (which is
     only valid for Phase 1's same-machine restore). This is the §8 remap: the
@@ -1733,7 +1727,8 @@ def _remap_import_dest(arcname: str, paths: dict, *,
     if refusal:
         raise BackupError(f"refused archive member '{arcname}': {refusal}")
     target = _remap_import_target(arcname, paths, old_id=old_id, new_id=new_id,
-                                  new_path=new_path, new_encoded=new_encoded)
+                                  new_path=new_path, new_encoded=new_encoded,
+                                  new_memory_dir=new_memory_dir)
     if target is None:
         return None
     dest, root = target
@@ -1802,6 +1797,8 @@ def import_project(archive_path: Path, *,
         new_encoded = _encode_project_path(new_path)
         if not new_encoded:
             raise BackupError(f"could not encode new_project_path '{new_path}'")
+        # Chosen once, before the first write changes what the choice sees.
+        new_memory_dir = _claude_paths.memory_dir(paths['claude_projects_dir'], new_path)
 
         report: dict[str, Any] = {
             'archive': str(archive_path), 'status': 'applied',
@@ -1825,7 +1822,8 @@ def import_project(archive_path: Path, *,
                 continue
             dest = _remap_import_dest(arcname, paths,
                                       old_id=old_id, new_id=final_id,
-                                      new_path=new_path, new_encoded=new_encoded)
+                                      new_path=new_path, new_encoded=new_encoded,
+                                      new_memory_dir=new_memory_dir)
             if dest is not None:
                 refusal = _validate_records_write(dest, paths, records_manifest)
                 if refusal:
@@ -2221,9 +2219,11 @@ def _restore_point_dest(paths: dict, project_id: str, project_path: str,
     if category == 'record':
         return paths['data_dir'] / rel
     if category in ('memory_topic', 'memory_index'):
-        d = _memory_dir_for({'id': project_id, 'project_path': project_path}, paths)
-        base = d if d is not None else paths['memory_fallback_dir']
-        return base / rel
+        # Where the reader looks, even if that folder is gone and must be made
+        # again. `<id>.md` is the flat fallback file and goes back there.
+        d = (None if rel == f'{project_id}.md' else
+             _claude_paths.memory_dir(paths['claude_projects_dir'], project_path))
+        return (d or paths['memory_fallback_dir']) / rel
     if category == 'rules':
         return (Path(project_path) / 'AGENT_RULES.md') if project_path else None
     return None
