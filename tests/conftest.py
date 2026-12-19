@@ -127,7 +127,7 @@ if not os.environ.get("MC_DATA_DIR"):
         _src = _REPO_ROOT / "data" / _asset
         if _src.is_dir():
             _shutil.copytree(_src, _iso_root / "data" / _asset, dirs_exist_ok=True,
-                             ignore=_shutil.ignore_patterns("_proposed"))
+                             ignore=_shutil.ignore_patterns("_proposed", "_archive"))
     os.environ["MC_DATA_DIR"] = str(_iso_root)
     # Concurrent runs in this checkout share _iso_parent. Only collect roots
     # whose owning PID is gone; another live pytest still reads its root.

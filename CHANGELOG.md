@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The learning system stops writing skill and preference proposals
+
+- New setting `distiller_write_lessons`, off by default. A finished session now yields explorations only: no topics or preferences are asked for, and no skill or preference is rendered. Explorations are captured and read back as before, installed skills stay, and Promote and Reject still work on what is already queued.
+- The learning queue no longer warns about a flat, refusing or unread skill / preference queue while the setting is off.
+- `python tools/archive-lesson-proposals.py` moves the queued skill and preference proposals to `data/skills/_archive/<date>/`. It is a dry run unless given `--apply`, deletes nothing, leaves explorations in place and undoes with `--restore`.
+- "Forget this conversation" also removes archived proposals built from the conversation.
+
 ## [2026-12-18] - Three warnings for failures that used to be silent
 
 - **Restart needed.** When the checkout has server-side commits newer than the ones the running server loaded, the dashboard shows a "Restart needed" chip (desktop and phone), `/api/system/status` reports `running_code`, and agents working on that checkout are told not to report those changes as live. A commit that only touches the frontend or docs does not count. It restarts nothing.

@@ -7,6 +7,10 @@ exploration read-floor puts the relevant ones back into later agents'
 prompts under "RELEVANT PAST EXPLORATIONS", so a forgotten conversation kept
 speaking through them.
 
+Proposals set aside under data/skills/_archive/<date>/ (mc/distiller_archive.py)
+count as proposed here: they can be restored, so a forgotten conversation must
+leave them too.
+
 Forget MOVES every proposed artifact whose evidence names the conversation
 into the forget archive (the whole directory, byte-for-byte; Undo puts it
 back). It moves an artifact even when other sessions are in its evidence
@@ -85,15 +89,25 @@ def _artifact_dirs(proposed: Path):
                 yield sub
 
 
+def _queues(root: Path) -> list:
+    """_proposed/, then each dated _archive/ folder. In that order: a directory
+    the archive tool moves meanwhile is then still met in the archive."""
+    out = [root / '_proposed'] if (root / '_proposed').is_dir() else []
+    archive = root / '_archive'
+    if archive.is_dir():
+        out += sorted(d for d in archive.iterdir() if d.is_dir())
+    return out
+
+
 def find_proposed(ids, root=None) -> list:
-    """Proposed artifact directories whose evidence names one of `ids`."""
+    """Proposed (and archived) artifact directories whose evidence names one of
+    `ids`."""
     root = root or skills_root()
     wanted = {i for i in ids or () if i}
-    proposed = (root / '_proposed') if root else None
-    if not wanted or proposed is None or not proposed.is_dir():
+    if not wanted or root is None:
         return []
     out = []
-    for d in _artifact_dirs(proposed):
+    for d in (d for queue in _queues(root) for d in _artifact_dirs(queue)):
         try:
             mds = [f for f in sorted(d.iterdir()) if f.is_file() and f.name.endswith('.md')]
         except OSError:

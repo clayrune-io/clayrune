@@ -361,6 +361,8 @@ data/skills/_proposed/
 # weekly soak-monitor baseline — runtime state, same class as _proposed/.
 data/skills/_promoted/
 data/skills/_rejected/
+# Lesson proposals set aside by tools/archive-lesson-proposals.py.
+data/skills/_archive/
 data/skills/_soak_baseline.json
 
 # gcp-cost-review is a PRIVATE ops automation: it surveys THIS operator's GCP

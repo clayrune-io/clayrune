@@ -18,6 +18,8 @@ PHRASE = 'fix-route'   # in the closed vocabulary; pinned by the first test
 def quiet(monkeypatch):
     monkeypatch.setattr(d, '_now_iso', lambda: '2026-11-19T12:00:00Z')
     monkeypatch.setattr(d, '_record_vocab_miss', lambda *a, **k: None)
+    # These tests cover all three sections (`distiller_write_lessons` on).
+    monkeypatch.setattr(d, '_write_lessons', lambda: True)
 
 
 def _norm(parsed):

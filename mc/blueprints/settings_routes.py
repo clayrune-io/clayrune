@@ -265,6 +265,7 @@ _CONFIG_EDITABLE_KEYS = {
     'vendor_context_sync_enabled',
     # Phase 4 Distiller (v2.1 §11 global keys).
     'distiller_enabled_global', 'distiller_cross_project_enabled',
+    'distiller_write_lessons',
     'distiller_model', 'distiller_window_days',
     'distiller_cost_cap_tokens_per_project_per_day',
     'distiller_proposal_dedupe_days',
