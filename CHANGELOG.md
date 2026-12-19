@@ -12,15 +12,15 @@
 - The pointing hand stays whole on screen. Next to the right or bottom edge it is mirrored, at any screen width.
 - The composer's "Project default" label shows the agent's "Goes by" name, and the type name only when there is none.
 
-## [2026-12-18] - Learn lesson: when an agent needs you
-
-- New Learn lesson, four actions, all in practice: open the chat marked "Waiting for you", answer the question card, send a quick reply, and open the background job row above the message box. The question, the replies and the job are scripted; nothing reaches the server, nothing is emailed and no command runs.
-- A lesson can now name what its last step opened (`keepInView`), and the "Practice complete" card is placed clear of it.
-
 ## [2026-12-18] - Learn lesson: handing work over
 
 - New Learn lesson, three actions, all in practice: send a message that asks one agent to bring in another, open the second agent's chat and read the job it was given, then go back and open the report in the first chat. Nothing reaches the server and no model runs.
 - At 960 px and below the chat header folds the "is working" line into a count, so the lesson has you unfold the header. Leaving practice puts your header choice back.
+
+## [2026-12-18] - Learn lesson: when an agent needs you
+
+- New Learn lesson, four actions, all in practice: open the chat marked "Waiting for you", answer the question card, send a quick reply, and open the background job row above the message box. The question, the replies and the job are scripted; nothing reaches the server, nothing is emailed and no command runs.
+- A lesson can now name what its last step opened (`keepInView`), and the "Practice complete" card is placed clear of it.
 
 ## [2026-12-18] - Browser pane: a site's own "Copy link" button reaches your clipboard (MC-1280)
 
