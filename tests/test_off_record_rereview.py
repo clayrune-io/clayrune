@@ -25,11 +25,20 @@ from datetime import datetime, timedelta, timezone
 
 from mc import (agent_runtime, conversation_forget, conversation_forget_signals,
                 incognito_registry, off_record, off_record_repair)
+import pytest
+
 from tests.test_conversation_forget import (  # noqa: F401  (env is a fixture)
     OTHER, TARGET, UI, env, _forget, _transcript, _undo)
 
 AGENT = {}                                             # no Origin: an agent's curl
 READER = {'Sec-Fetch-Site': 'same-origin', 'Sec-Fetch-Mode': 'cors'}   # the dashboard's GET
+
+
+@pytest.fixture(autouse=True)
+def _lessons_on(monkeypatch):
+    """These tests cover the skill / preference path (`distiller_write_lessons`)."""
+    import mc.distiller as d
+    monkeypatch.setattr(d, '_write_lessons', lambda: True)
 
 
 def _ago(days):
