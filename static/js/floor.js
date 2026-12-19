@@ -389,7 +389,7 @@ function _floorQuiet(quiet) {
 let floorPickerFor = null;
 
 function _floorBench(bench, rooms, quiet) {
-  const hire = `<button class="fl-hire" onclick="floorHire()"
+  const hire = `<button class="fl-hire" data-fl-action="new-agent" onclick="floorHire()"
       title="Describe a new agent type with Claydo, then save it">&#43; Hire someone new</button>`;
   const head = `<div class="fl-section-head">Bench
       <span class="dave-sub">everyone you have hired, global and per-project &mdash; click one to put it in a room</span>
@@ -876,9 +876,11 @@ function _hireOpenChannel(projectId, characterRef) {
 // menu; every outcome in §6 is still reachable through it. A project-scoped
 // character has exactly one legal target — its own project — so it hires
 // straight there with no picker at all.
-async function floorHireMenu(currentPid, scope, name, display) {
+// `intoCurrent`: the caller's control already names the project (Learn's "Hire
+// to practice"), so a global type is not asked "into which project?".
+async function floorHireMenu(currentPid, scope, name, display, intoCurrent) {
   let targetPid = currentPid;
-  if (scope !== 'project') {
+  if (scope !== 'project' && !intoCurrent) {
     const projects = (typeof allProjects !== 'undefined' ? allProjects : []).filter((p) =>
       !(typeof isIncognitoProject === 'function' && isIncognitoProject(p)) &&
       !(typeof isStewardWorkspace === 'function' && isStewardWorkspace(p)) &&

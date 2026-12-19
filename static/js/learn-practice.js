@@ -12,12 +12,15 @@
 // for a real write (dispatch, send, publish, rename, settings) is refused here
 // with a visible "Practice only" message instead of being sent.
 //
-// Two lessons share this store: the Floor (roster) and Workflows (practice
-// workflow records). Both are scoped to the run id, so a Replay starts empty.
+// Two lessons share this store: the Floor (roster, plus the agents it makes in
+// learn-practice-characters.js) and Workflows (practice workflow records). All
+// are scoped to the run id, so a Replay starts empty.
 //
 // Exposed as window.LearnPractice, consumed by learn.js. Registered once at
 // module load: the wrapper stays installed and routes only while `active`,
 // so there is no uninstall path that could clobber another fetch wrapper.
+
+import { practiceCharacters } from './learn-practice-characters.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -94,11 +97,13 @@ function _guideType() {
 }
 
 function floorPayload() {
+  const hired = new Set(_roster().filter((r) => !r.removed_at).map((r) => r.character));
+  const bench = [_guideType(), ...practiceCharacters.bench(PRACTICE_PID, 'Learn practice', hired)];
   return {
     rooms: [{ id: PRACTICE_PID, name: 'Learn practice', emoji: '🎓', color: '',
               figures: [_pipFigure()] }],
-    quiet: [], bench: [_guideType()],
-    counts: { rooms: 1, figures: 1, quiet: 0, bench: 1 },
+    quiet: [], bench,
+    counts: { rooms: 1, figures: 1, quiet: 0, bench: bench.length },
     activity_states: false, poll_seconds: 5,
   };
 }
@@ -159,15 +164,16 @@ function _hire(body) {
     const msg = _failHire; _failHire = '';
     return _json({ error: msg }, 500);
   }
-  if (body.character !== GUIDE_REF) {
+  const ref = String(body.character || '');
+  if (ref !== GUIDE_REF && !practiceCharacters.has(ref)) {
     return _json({ error: 'Practice only: that type is not part of this lesson.' }, 400);
   }
   const state = _loadRoster();
   const roster = state.runId === _runId ? state.roster : [];
-  const already = roster.some((r) => r.character === GUIDE_REF && !r.removed_at);
+  const already = roster.some((r) => r.character === ref && !r.removed_at);
   if (!already) {
     roster.push({
-      character: GUIDE_REF, hired_at: new Date().toISOString(),
+      character: ref, hired_at: new Date().toISOString(),
       hired_by: body.hired_by || 'drag', removed_at: null,
       run_id: _runId, seq: ++_seq,
     });
@@ -227,6 +233,11 @@ function _route(method, url, init) {
   const path = u.pathname;
   if (!path.startsWith('/api/')) return null;
 
+  // Agent types: create, read, edit and delete stay in the tab, as does the
+  // character workshop's draft (no model runs in practice).
+  const own = practiceCharacters.route(method, path, _readBody(init), PRACTICE_PID, 'Learn practice');
+  if (own) return own;
+
   const proj = path.match(/^\/api\/project\/([^/]+)(\/.*)?$/);
   const sub = proj ? (proj[2] || '') : '';
   const isPracticeProject = !!proj && decodeURIComponent(proj[1]) === PRACTICE_PID;
@@ -234,7 +245,7 @@ function _route(method, url, init) {
   if (method === 'GET' || method === 'HEAD') {
     if (path === '/api/projects') return _json([projectRecord()]);
     if (path === '/api/floor') return _json(floorPayload());
-    if (path === '/api/characters') return _json(_charactersFor(u));
+    if (path === '/api/characters') return _json(_charactersFor());
     // The Workflows lesson: the builder lists and reloads its practice records,
     // and finds no schedule pointing at them.
     if (path === '/api/workflows') return _json(JSON.parse(JSON.stringify(_workflows())));
@@ -271,11 +282,12 @@ function _route(method, url, init) {
   return _refuse(method, path);
 }
 
-function _charactersFor(u) {
+function _charactersFor() {
   // Pickers must not show the user's real types while practicing.
   return [{ name: 'guide', display_name: 'Guide', agent_name: 'Guide', scope: 'project',
             project_id: PRACTICE_PID, description: 'A practice type.',
-            engine: { provider: 'claude', model: '' } }];
+            engine: { provider: 'claude', model: '' } },
+    ...practiceCharacters.rows(PRACTICE_PID, 'Learn practice')];
 }
 
 const _realFetch = window.fetch.bind(window);
@@ -331,8 +343,11 @@ window.LearnPractice = {
     if (fresh) _saveRoster({ runId, roster: [] });
     else if (_loadRoster().runId !== runId) _saveRoster({ runId, roster: [] });
     if (fresh || _loadWorkflows().runId !== runId) _saveWorkflows({ runId, workflows: [] });
+    practiceCharacters.enter(runId, fresh);
   },
-  leave() { _gen++; _active = false; },
+  leave() { _gen++; _active = false; practiceCharacters.leave(); },
+  // The practice agent types saved for a run: store state, not DOM.
+  agents(runId) { return practiceCharacters.list(runId || _runId); },
   // The authoritative practice roster for a run: committed store state, not DOM.
   roster(runId) {
     const s = _loadRoster();

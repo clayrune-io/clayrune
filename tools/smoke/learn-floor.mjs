@@ -23,13 +23,16 @@
  *     completion; reduced motion + Quiet effects
  *
  * RUN
- *   cd tools/smoke && node learn-floor.mjs
+ *   cd tools/smoke && node learn-floor.mjs              every section, 3 at a time
+ *   cd tools/smoke && node learn-floor.mjs 2 11a        only those sections
+ *   MC_SMOKE_CONCURRENCY=1 node learn-floor.mjs         one at a time
  * Screenshots go to MC_SMOKE_SHOT_DIR if set, else are skipped.
  * Exit 0 = all cases behave; 1 = a case regressed / harness error.
  */
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { chromium } from 'playwright';
 import { loadStaticJsCss } from './_static.mjs';
 
@@ -81,9 +84,20 @@ const REAL_CHARACTERS = [
     description: 'reviews a diff', engine: { provider: 'claude', model: 'claude-sonnet-5' } },
 ];
 
-const ok = (m) => console.log('  ✓ ' + m);
-let bad = 0;
-const fail = (m) => { console.error('  ✗ ' + m); bad++; };
+// Sections run concurrently, so each one's lines are buffered and printed together.
+const RUN = new AsyncLocalStorage();
+let bad = 0, total = 0;
+const line = (l) => { const s = RUN.getStore(); if (s) s.out.push(l); else console.log(l); };
+// No provider is installed or signed in: practice must work anyway. "Bare" lists
+// no models, so the vendor step has something to refuse.
+const PROVIDERS = [
+  { name: 'claude', display_name: 'Claude', installed: false, models: [] },
+  { name: 'codex', display_name: 'Codex', installed: false, models: [{ id: 'gpt-6-codex', label: 'GPT-6 Codex' }] },
+  { name: 'bare', display_name: 'Bare', installed: false, models: [] },
+];
+
+const ok = (m) => { total++; line('  ✓ ' + m); };
+const fail = (m) => { total++; bad++; line('  ✗ ' + m); };
 const check = (cond, pass, failMsg) => (cond ? ok(pass) : fail(failMsg || pass));
 
 // ── Page factory ─────────────────────────────────────────────────────────────
@@ -113,6 +127,7 @@ async function newPage(browser, { width = 1400, height = 900, touch = false, red
     const json = (o, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
     if (path === '/api/projects') return json(REAL_PROJECTS);
     if (path === '/api/config') return json({});
+    if (path === '/api/agent/providers') return json({ providers: PROVIDERS });
     if (path === '/api/characters') return json(REAL_CHARACTERS);
     if (path === '/api/floor') return json(REAL_FLOOR);
     if (path === '/api/guide/stream') {
@@ -149,13 +164,61 @@ async function retryKeyboard(page, mode, act, done) {
   }
 }
 
+const pressFor = (page, mode) => async (sel) => {
+  if (mode === 'keyboard') { await page.focus(sel); await page.keyboard.press('Enter'); }
+  else if (mode === 'touch') await page.tap(sel);
+  else await page.click(sel);
+};
+
+// Choose from a real <select>. A keyboard user arrows down to it; a pointer or
+// touch user picks from the native list, which is what selectOption stands for.
+async function choose(page, mode, sel, value) {
+  if (mode !== 'keyboard') return page.selectOption(sel, value);
+  await page.focus(sel);
+  for (let i = 0; i < 12; i++) {
+    if (await page.$eval(sel, (e) => e.value) === value) return;
+    await page.keyboard.press('ArrowDown');
+  }
+  throw new Error(`keyboard could not reach ${value} in ${sel}`);
+}
+
+// Steps 4 to 8 (make your own agent), the way a user would. Starts with
+// "new-agent" live. `at(name)` runs before the action of each step.
+async function makeAgent(page, mode, { vendor = 'codex', model = 'gpt-6-codex', at = async () => {}, hire = true } = {}) {
+  const press = pressFor(page, mode);
+  await waitStep(page, 3);
+  await at('new-agent');
+  await retryKeyboard(page, mode, () => press('#floor-body [data-fl-action="new-agent"]'),
+    () => page.waitForSelector('#claydo-input', { timeout: 2500 }));
+  await page.waitForFunction(() => { const i = document.getElementById('claydo-input'); return i && i.value; });
+  await at('send');
+  await press('#claydo-send');
+  await page.waitForSelector('[data-claydo-act="save-character"]');
+  await at('save-character');
+  await press('[data-claydo-act="save-character"]');
+  await waitStep(page, 4);
+  await at('vendor');
+  await choose(page, mode, '#claydo-save-provider', vendor);
+  await waitStep(page, 5);
+  await at('model');
+  await choose(page, mode, '#claydo-save-model', model);
+  await waitStep(page, 6);
+  await at('save');
+  await press('#claydo-save-go');
+  await waitStep(page, 7);
+  await at('hire-new');
+  if (hire) {
+    await page.waitForSelector('#lrn-bubble [data-lrn="hire"]', { timeout: 5000 });
+    await press('#lrn-bubble [data-lrn="hire"]');
+  }
+}
+const waitDone = (page, timeout = 8000) =>
+  page.waitForFunction(() => { const s = window.LearnEngine.state; return s && s.phase === 'completed'; }, null, { timeout });
+const REF_SCOUT = /^(global|project):scout$/;
+
 // Drive the lesson to completion the way a user would. mode: click | keyboard | touch
 async function playLesson(page, mode) {
-  const press = async (sel) => {
-    if (mode === 'keyboard') { await page.focus(sel); await page.keyboard.press('Enter'); }
-    else if (mode === 'touch') await page.tap(sel);
-    else await page.click(sel);
-  };
+  const press = pressFor(page, mode);
   await waitStep(page, 0);
   // The Floor's own 5 s poll rebuilds #floor-body and drops keyboard focus, so a
   // focus-then-key can land on nothing; a keyboard user simply presses again.
@@ -170,17 +233,19 @@ async function playLesson(page, mode) {
   }, () => waitStep(page, 2, 'active', 2500));
   await page.waitForSelector('#lrn-bubble [data-lrn="hire"]', { timeout: 5000 });
   await press('#lrn-bubble [data-lrn="hire"]');
-  await page.waitForFunction(() => { const s = window.LearnEngine.state; return s && s.phase === 'completed'; }, null, { timeout: 8000 });
+  await makeAgent(page, mode);
+  await waitDone(page);
 }
 
 // ── Sections ─────────────────────────────────────────────────────────────────
+// Each section opens its own browser context and shares nothing with the others.
 let browser, exitCode = 1;
-try {
-  browser = await chromium.launch();
+const SECTIONS = [];
+const section = (id, title, run) => SECTIONS.push({ id, title, run });
+{
 
   // ══ 1. Entry points, offer, hub (fresh browser) ══
-  console.log('1. Entry points, first-open offer, hub');
-  {
+  section('1', '1. Entry points, first-open offer, hub', async () => {
     const h = await newPage(browser);
     const { page } = h;
     await boot(h);
@@ -198,7 +263,7 @@ try {
     }));
     check(hub.title.startsWith('Learn with Claydo'), 'hub titled "Learn with Claydo"');
     check(hub.cards === 2, 'hub lists both lessons (Floor first, then Workflows)');
-    check(/The Floor/.test(hub.text) && /Find a figure, open a chat, hire a type\./.test(hub.text) && /3 actions · Practice only/.test(hub.text),
+    check(/The Floor/.test(hub.text) && /Open a chat, hire a type, make your own agent\./.test(hub.text) && /8 actions · Practice only/.test(hub.text),
       'card carries the specced title, subtitle and metadata');
     check(hub.btn === 'Start', 'new user sees the Start state');
     await shoot(page, 'hub');
@@ -216,7 +281,7 @@ try {
     await page.evaluate(() => window.openFloor());
     await page.waitForSelector('#lrn-offer', { timeout: 4000 });
     const offer = await page.evaluate(() => ({ text: document.getElementById('lrn-offer').innerText, backdrop: !!document.querySelector('.wt-backdrop, #wt-overlay') }));
-    check(/Meet the Floor in three actions\. Want to try\?/.test(offer.text) && /Start practice/.test(offer.text) && /Not now/.test(offer.text),
+    check(/Meet the Floor and make your first agent, all in practice\. Want to try\?/.test(offer.text) && /Start practice/.test(offer.text) && /Not now/.test(offer.text),
       'first Floor opening shows the specced offer with Start practice / Not now');
     check(!offer.backdrop, 'the offer does not block the page (no backdrop)');
     await shoot(page, 'offer');
@@ -274,11 +339,10 @@ try {
 
     check(realErrors(h).length === 0, 'no uncaught page errors in section 1' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 2. Full lesson, desktop, mouse: evidence, fixture-only writes, replay ══
-  console.log('2. Desktop lesson: evidence-only steps, fixture-only writes, replay isolation');
-  {
+  section('2', '2. Desktop lesson: evidence-only steps, fixture-only writes, replay isolation', async () => {
     const h = await newPage(browser);
     const { page } = h;
     await boot(h);
@@ -305,7 +369,7 @@ try {
     check(ctxInfo.tile && !ctxInfo.realTile, 'dashboard shows the practice tile and none of the real projects');
     check(ctxInfo.bannerShown && /Practice only/.test(ctxInfo.banner), 'a persistent "Practice only" banner is visible');
     check(!/Fenn|Real Home/.test(await page.evaluate(() => document.getElementById('floor-body').innerText)), 'no real figure or project leaks into the practice Floor');
-    check((await progressText(page)) === '0/3', 'progress reads 0/3');
+    check((await progressText(page)) === '0/8', 'progress reads 0/8');
     check(!(await bubbleText(page)).match(/\bNext\b/), 'the bubble has no Next control');
     const ctrl = await page.evaluate(() => Array.from(document.querySelectorAll('#lrn-bubble [data-lrn]')).map((b) => b.textContent.trim()));
     check(['Pause', 'Hint', 'Leave practice'].every((c) => ctrl.includes(c)), 'bubble offers Pause, Hint and Leave practice');
@@ -316,19 +380,19 @@ try {
     await page.click('#floor-body .fl-room-head', { trial: false }).catch(() => {});
     await page.click('#lrn-bubble [data-lrn="hint"]');
     check((await bubbleText(page)).includes('Hint:'), 'Hint repeats the cue');
-    check((await state(page)).step === 0 && (await progressText(page)) === '0/3', 'time, clicks elsewhere and Hint advance nothing');
+    check((await state(page)).step === 0 && (await progressText(page)) === '0/8', 'time, clicks elsewhere and Hint advance nothing');
 
     // An action report with no rendered transcript behind it is not evidence.
     await page.evaluate(() => LearnEngine.notify('open-figure', {}));
     await page.waitForTimeout(700);
-    check((await state(page)).step === 0 && (await progressText(page)) === '0/3', 'an open-chat report without the rendered transcript advances nothing');
+    check((await state(page)).step === 0 && (await progressText(page)) === '0/8', 'an open-chat report without the rendered transcript advances nothing');
 
     // Step 1: open the chat. The verdict is the rendered practice transcript.
     await page.click('#floor-body .fl-fig[data-fl-session="learn-pip"]');
     await page.waitForSelector('#agent-output-learn-pip', { timeout: 5000 });
     await waitStep(page, 0, 'acknowledged', 4000);
     check((await bubbleText(page)).includes('That’s Pip’s session. A figure opens a conversation.'), 'step 1 acknowledgment shown after the transcript renders');
-    check((await progressText(page)) === '1/3', 'progress reads 1/3 after step 1');
+    check((await progressText(page)) === '1/8', 'progress reads 1/8 after step 1');
     const transcript = await page.evaluate(() => document.getElementById('agent-output-learn-pip').innerText);
     check(transcript.includes('This is a practice conversation. No agent is running.'), 'Pip\'s chat reads the specced canned transcript');
     await shoot(page, 'step1-done');
@@ -363,19 +427,22 @@ try {
     await page.click('#lrn-bubble [data-lrn="hire"]');
     await page.waitForSelector('#lrn-bubble .lrn-err', { timeout: 4000 });
     check((await bubbleText(page)).includes('Practice hire failed on purpose.'), 'a failed hire shows the actual error');
-    check((await state(page)).step === 2 && (await progressText(page)) === '2/3', 'a failed hire keeps step 3 (2/3)');
+    check((await state(page)).step === 2 && (await progressText(page)) === '2/8', 'a failed hire keeps step 3 (2/8)');
     check(await page.$('#lrn-bubble [data-lrn="hire"]') !== null, 'Retry hire is offered');
     await shoot(page, 'step3-error');
     await page.click('#lrn-bubble [data-lrn="hire"]');
-    await page.waitForFunction(() => window.LearnEngine.state && window.LearnEngine.state.phase === 'completed', null, { timeout: 6000 });
-    check((await progressText(page)) === '3/3', 'progress reads 3/3 on completion');
+    await waitStep(page, 2, 'acknowledged', 6000);
+    check((await progressText(page)) === '3/8', 'progress reads 3/8 after the Guide hire');
+    const rosterNow = await page.evaluate(() => LearnPractice.roster());
+    check(rosterNow.length === 1 && rosterNow[0].character === 'project:guide' && rosterNow[0].hired_by === 'menu', 'the hire is committed to the practice roster (by the Hire control)');
+    await makeAgent(page, 'click');
+    await waitDone(page);
+    check((await progressText(page)) === '8/8', 'progress reads 8/8 on completion');
     const done = await bubbleText(page);
-    check(done.includes('You found a figure, opened its chat, and hired a type. Your real projects are untouched.'), 'completion copy matches the spec');
+    check(done.includes('You opened a chat, hired a type, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.'), 'completion copy matches the spec');
     check(['Return to Floor', 'Replay', 'Learn'].every((c) => done.includes(c)), 'completion offers Return to Floor, Replay, Learn');
     check(await page.$('#lrn-bubble .lrn-seal') !== null, 'the finish seal is shown');
     await shoot(page, 'complete');
-    const rosterNow = await page.evaluate(() => LearnPractice.roster());
-    check(rosterNow.length === 1 && rosterNow[0].character === 'project:guide' && rosterNow[0].hired_by === 'menu', 'the hire is committed to the practice roster (by the Hire control)');
 
     // Server-side silence.
     const after = h.server.calls.slice(callsBefore);
@@ -430,11 +497,10 @@ try {
 
     check(realErrors(h).length === 0, 'no uncaught page errors in section 2' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 3. Resume after reload, Pause/Escape, Leave ══
-  console.log('3. Reload resume, Pause, Escape, Leave');
-  {
+  section('3', '3. Reload resume, Pause, Escape, Leave', async () => {
     const h = await newPage(browser);
     const { page } = h;
     await boot(h);
@@ -452,7 +518,7 @@ try {
     check((await lessonRec(page)).status === 'paused', 'paused is saved, not completed');
     await page.click('#lrn-bubble [data-lrn="resume"]');
     await waitStep(page, 1);
-    check((await progressText(page)) === '1/3', 'Resume returns to step 2 with 1/3 kept');
+    check((await progressText(page)) === '1/8', 'Resume returns to step 2 with 1/8 kept');
     await page.click('#lrn-bubble [data-lrn="pause"]');
     await page.waitForFunction(() => window.LearnEngine.state.phase === 'paused');
 
@@ -467,7 +533,7 @@ try {
     await waitStep(page, 1);
     const rec = await lessonRec(page);
     check(rec.runId === run, 'resume reuses the same run');
-    check((await progressText(page)) === '1/3', 'resume shows 1/3');
+    check((await progressText(page)) === '1/8', 'resume shows 1/8');
     check(!(await bubbleText(page)).includes('Open this chat to see'), 'resume lands on step 2, not step 1');
     await page.evaluate(() => LearnEngine.leave());
     check((await lessonRec(page)).status === 'paused', 'Leave practice keeps the progress (status paused, step kept)');
@@ -490,11 +556,10 @@ try {
 
     check(realErrors(h).length === 0, 'no uncaught page errors in section 3' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 4. Target guards (missing / duplicate / hidden), poll replacement ══
-  console.log('4. Target guards and Floor poll replacement');
-  {
+  section('4', '4. Target guards and Floor poll replacement', async () => {
     const h = await newPage(browser);
     const { page } = h;
     await boot(h);
@@ -512,7 +577,7 @@ try {
     });
     check(follow.shown && follow.near, 'after a poll replaces the nodes, the outline reacquires the new figure');
     check((await state(page)).phase === 'active', 'a poll does not pause or reset the step');
-    check((await progressText(page)) === '0/3', 'a poll does not change progress');
+    check((await progressText(page)) === '0/8', 'a poll does not change progress');
 
     // Hidden target: a persistent style survives the rebuilds.
     await page.addStyleTag({ content: '#floor-body .fl-fig { display: none !important; }' });
@@ -550,17 +615,16 @@ try {
     });
     await page.click('#lrn-bubble [data-lrn="retry-target"]');
     await page.waitForFunction(() => window.LearnEngine.state.phase === 'unavailable', null, { timeout: 9000 });
-    check((await progressText(page)) === '0/3', 'a missing target pauses and leaves progress at 0/3');
+    check((await progressText(page)) === '0/8', 'a missing target pauses and leaves progress at 0/8');
     await page.evaluate(() => window.__missObs.disconnect());
     await page.evaluate(() => LearnEngine.leave());
     check(serverWrites(h).length === 0, 'target guards caused zero server writes');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 4' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 5. Real drag hire, cancelled drag, mid-drag refresh, tile exposure ══
-  console.log('5. Drag hire at 1920 (tile exposed), cancelled drag, mid-drag refresh');
-  {
+  section('5', '5. Drag hire at 1920 (tile exposed), cancelled drag, mid-drag refresh', async () => {
     const h = await newPage(browser, { width: 1920, height: 1000 });
     const { page } = h;
     await boot(h);
@@ -610,35 +674,48 @@ try {
     await page.waitForSelector('body.hire-active', { timeout: 3000 });
     await page.mouse.move(tile.x, tile.y, { steps: 12 });
     await page.mouse.up();
-    await page.waitForFunction(() => window.LearnEngine.state && window.LearnEngine.state.phase === 'completed', null, { timeout: 8000 });
+    await waitStep(page, 2, 'acknowledged', 8000);
     const hire = await page.evaluate(() => LearnPractice.roster());
-    check(hire.length === 1 && hire[0].hired_by === 'drag', 'the real drag-and-drop hire completes the lesson (hired_by=drag)');
+    check(hire.length === 1 && hire[0].hired_by === 'drag', 'the real drag-and-drop hire completes step 3 (hired_by=drag)');
     check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'drag hire caused zero server writes');
+    await makeAgent(page, 'click', { hire: false });
+    await page.waitForTimeout(700);
+    const SCOUT = '#floor-body .fl-bench-card.fl-draggable[data-fl-type$=":scout"]';
+    const card3 = await page.$eval(SCOUT, (el) => { el.scrollIntoView({ block: 'nearest' }); const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const tile3 = await page.$eval('#projects-col .card[data-id="learn_practice"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    await page.mouse.move(card3.x, card3.y);
+    await page.mouse.down();
+    await page.mouse.move(card3.x - 60, card3.y + 10, { steps: 6 });
+    await page.waitForSelector('body.hire-active', { timeout: 3000 });
+    await page.mouse.move(tile3.x, tile3.y, { steps: 12 });
+    await page.mouse.up();
+    await waitDone(page);
+    const both = await page.evaluate(() => LearnPractice.roster());
+    check(both.length === 2 && REF_SCOUT.test(both[1].character) && both[1].hired_by === 'drag', 'the new agent is hired by dragging it too, and that completes the lesson');
+    check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'making and dragging an agent caused zero server writes');
     await page.evaluate(() => LearnEngine.leave());
     check(realErrors(h).length === 0, 'no uncaught page errors in section 5' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 6. Keyboard-only completion at the 960 boundary ══
-  console.log('6. Keyboard-only completion (960 px)');
-  {
+  section('6', '6. Keyboard-only completion (960 px)', async () => {
     const h = await newPage(browser, { width: 960, height: 800 });
     const { page } = h;
     await boot(h);
     await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
     await playLesson(page, 'keyboard');
-    check(true, 'all three steps completed with keyboard only, no drag');
+    check(true, 'all eight steps completed with keyboard only, no drag');
     const roster = await page.evaluate(() => LearnPractice.roster());
-    check(roster.length === 1 && roster[0].hired_by === 'menu', 'keyboard hire went through the Hire control');
+    check(roster.length === 2 && roster.every((r) => r.hired_by === 'menu'), 'both keyboard hires went through the Hire control');
     await page.evaluate(() => LearnEngine.leave());
     check(serverWrites(h).length === 0, 'keyboard run: zero server writes');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 6' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 7. Mobile 390: touch, bottom-docked bubble, drawer entry ══
-  console.log('7. Mobile 390 touch');
-  {
+  section('7', '7. Mobile 390 touch', async () => {
     const h = await newPage(browser, { width: 390, height: 844, touch: true });
     const { page } = h;
     await boot(h);
@@ -669,7 +746,7 @@ try {
     check(coll.collapsed && coll.task && coll.prog, 'collapsing keeps the task and progress visible');
     await page.tap('#lrn-bubble [data-lrn="collapse"]');
     await playLesson(page, 'touch');
-    check(true, 'touch-only completion: tap figure, tap Back to Floor, tap Guide, tap Hire to practice');
+    check(true, 'touch-only completion of all eight steps, no drag');
     const mdest = await page.evaluate(() => !!document.querySelector('#projects-col .mc-chat-row[data-id="learn_practice"]'));
     check(mdest, 'the mobile practice destination is a real .mc-chat-row');
     await shoot(page, 'mobile-complete');
@@ -677,11 +754,10 @@ try {
     check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'mobile run: zero server writes, no practice id on the wire');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 7' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 8. Reduced motion and Quiet effects ══
-  console.log('8. Reduced motion + Quiet effects');
-  {
+  section('8', '8. Reduced motion + Quiet effects', async () => {
     const probe = async (page) => page.evaluate(() => {
       const names = ['#lrn-bubble', '#lrn-arrow', '#lrn-arrow .lrn-arrow-in', '#lrn-outline'].map((s) => {
         const e = document.querySelector(s); return e ? [s, getComputedStyle(e).animationName, getComputedStyle(e).transitionDuration] : [s, 'absent', ''];
@@ -723,11 +799,10 @@ try {
     await p2.evaluate(() => LearnEngine.leave());
     check(realErrors(h2).length === 0 && realErrors(h).length === 0, 'no uncaught page errors in section 8');
     await h2.ctx.close();
-  }
+  });
 
   // ══ 9. Offer never covers a user's editor; copy has no em-dashes ══
-  console.log('9. Offer guard, copy hygiene');
-  {
+  section('9', '9. Offer guard, copy hygiene', async () => {
     const h = await newPage(browser);
     const { page } = h;
     await boot(h);
@@ -754,7 +829,14 @@ try {
       texts.push(await bubbleText(page));
       if (i === 0) { await page.click('#lrn-bubble [data-lrn="hint"]'); texts.push(await bubbleText(page)); await page.click('#floor-body .fl-fig'); await waitStep(page, 0, 'acknowledged', 4000); texts.push(await bubbleText(page)); await waitStep(page, 1); }
       if (i === 1) { texts.push(await bubbleText(page)); await page.click('#lrn-bubble [data-lrn="back-floor"]'); await page.click('#floor-body .fl-bench-main'); await waitStep(page, 1, 'acknowledged', 4000); texts.push(await bubbleText(page)); await waitStep(page, 2); }
-      if (i === 2) { await page.click('#lrn-bubble [data-lrn="hire"]'); await page.waitForFunction(() => window.LearnEngine.state.phase === 'completed'); texts.push(await bubbleText(page)); }
+      if (i === 2) {
+        await page.click('#lrn-bubble [data-lrn="hire"]');
+        await waitStep(page, 2, 'acknowledged', 4000);
+        texts.push(await bubbleText(page));
+        await makeAgent(page, 'click', { at: async () => { texts.push(await bubbleText(page)); } });
+        await waitDone(page);
+        texts.push(await bubbleText(page));
+      }
     }
     await page.click('#lrn-bubble [data-lrn="pause"]').catch(() => {});
     const dashes = texts.filter((t) => /[—–]/.test(t));
@@ -765,11 +847,10 @@ try {
     await page.evaluate(() => LearnEngine.leave());
     check(realErrors(h).length === 0, 'no uncaught page errors in section 9' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
+  });
 
   // ══ 10. Phone: a visible, tappable Leave in EVERY phase (MC-1031) ══
-  console.log('10. Phone Leave control in every phase (390, 344)');
-  for (const [w, hgt] of [[390, 844], [344, 882]]) {
+  for (const [w, hgt] of [[390, 844], [344, 882]]) section(`10-${w}`, `10. Phone Leave control in every phase (${w})`, async () => {
     const h = await newPage(browser, { width: w, height: hgt, touch: true });
     const { page } = h;
     await boot(h);
@@ -825,8 +906,8 @@ try {
     }, 'paused');
     check(realErrors(h).length === 0, `no uncaught page errors in section 10 at ${w}` + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
-  }
-  {
+  });
+  section('10-desktop', '10. Desktop keeps its own Leave control', async () => {
     const h = await newPage(browser, { width: 1400, height: 900 });
     const { page } = h;
     await boot(h);
@@ -836,10 +917,9 @@ try {
     check(await page.evaluate(() => { const e = document.querySelector('#lrn-bubble .lrn-foot-leave'); return !!e && getComputedStyle(e).display !== 'none'; }), 'desktop 1400: the footer "Leave practice" is still shown');
     await page.evaluate(() => LearnEngine.leave());
     await h.ctx.close();
-  }
+  });
 
   // ══ 11. Hand cue: where to click, what to drag ══
-  console.log('11. Hand cue (desktop 1440, phone 390, reduced motion)');
   {
     const ALL_PARTS = ['lrn-hand', 'lrn-hand-ghost', 'lrn-hand-ripple', 'lrn-hand-hold', 'lrn-hand-drop'];
     const FIG = '#floor-body .fl-fig[data-fl-session="learn-pip"]';
@@ -897,7 +977,7 @@ try {
     };
 
     // ── 11a. Desktop 1440 ──
-    {
+    section('11a', '11. Hand cue, desktop 1440', async () => {
       const h = await newPage(browser, { width: 1440, height: 900 });
       const { page } = h;
       await boot(h);
@@ -1011,7 +1091,10 @@ try {
 
       // Completing the step removes the hand.
       await page.click('#lrn-bubble [data-lrn="hire"]');
-      await page.waitForFunction(() => window.LearnEngine.state && window.LearnEngine.state.phase === 'completed', null, { timeout: 8000 });
+      await waitStep(page, 2, 'acknowledged', 8000);
+      check(await handGone(page), 'desktop step 3: the hand is gone once the step verifies');
+      await makeAgent(page, 'click');
+      await waitDone(page);
       check(await handGone(page), 'desktop: the hand is gone when the lesson completes');
       await page.waitForTimeout(1500);
       check(await handGone(page), 'desktop: and it stays gone (no loop left running)');
@@ -1019,12 +1102,12 @@ try {
       check(await page.$('#lrn-hand') === null, 'leaving removes the hand from the page');
       check(realErrors(h).length === 0, 'no uncaught page errors in section 11a' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
       await h.ctx.close();
-    }
+    });
 
     // ── 11a2. Desktop 1440, default layout: the real lesson flow, no window moved ──
     // The Floor covers most of the practice tile here, so the drag must land on
     // the sliver that is showing.
-    {
+    section('11a2', '11. Hand cue, desktop 1440 default layout', async () => {
       const h = await newPage(browser, { width: 1440, height: 900 });
       const { page } = h;
       await boot(h);
@@ -1060,10 +1143,10 @@ try {
       check(serverWrites(h).length === 0, 'desktop 1440: zero server writes');
       check(realErrors(h).length === 0, 'no uncaught page errors in section 11a2' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
       await h.ctx.close();
-    }
+    });
 
     // ── 11b. Phone 390: long-press, then drag ──
-    {
+    section('11b', '11. Hand cue, phone 390', async () => {
       const h = await newPage(browser, { width: 390, height: 844, touch: true });
       const { page } = h;
       await boot(h);
@@ -1116,17 +1199,18 @@ try {
       await page.tap('#lrn-bubble [data-lrn="resume"]');
       await waitStep(page, 2);
       await page.tap('#lrn-bubble [data-lrn="hire"]');
-      await page.waitForFunction(() => window.LearnEngine.state && window.LearnEngine.state.phase === 'completed', null, { timeout: 8000 });
+      await makeAgent(page, 'touch');
+      await waitDone(page);
       check(await handGone(page), 'phone: the hand is gone when the lesson completes');
       await page.evaluate(() => LearnEngine.leave());
 
       check(serverWrites(h).length === 0, 'phone hand run: zero server writes');
       check(realErrors(h).length === 0, 'no uncaught page errors in section 11b' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
       await h.ctx.close();
-    }
+    });
 
     // ── 11c. Reduced motion: a static hand, no animation ──
-    {
+    section('11c', '11. Hand cue, reduced motion and Quiet effects', async () => {
       const h = await newPage(browser, { width: 1440, height: 900, reducedMotion: true });
       const { page } = h;
       await boot(h);
@@ -1161,11 +1245,241 @@ try {
       await p2.evaluate(() => LearnEngine.leave());
       check(realErrors(h2).length === 0 && realErrors(h).length === 0, 'no uncaught page errors in section 11c');
       await h2.ctx.close();
-    }
+    });
   }
 
+}
+
+// ══ 12. Floor v2: make your own agent ══
+// Steps 1 to 3 as quickly as the UI allows, leaving step 4 ("new-agent") live.
+async function toStep4(page) {
+  await waitStep(page, 0);
+  await page.evaluate(() => document.querySelector('#floor-body .fl-fig[data-fl-session="learn-pip"]').click());
+  await waitStep(page, 1);
+  await page.evaluate(() => window.openFloor());
+  await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main').click());
+  await waitStep(page, 2);
+  await page.waitForSelector('#lrn-bubble [data-lrn="hire"]');
+  await page.evaluate(() => document.querySelector('#lrn-bubble [data-lrn="hire"]').click());
+  await waitStep(page, 3);
+}
+// The hand's fingertip rests on the control (it loops, so wait for that moment).
+const handOn = (page, sel) => page.waitForFunction((s) => {
+  const h = document.getElementById('lrn-hand'), all = document.querySelectorAll(s), e = all[all.length - 1];
+  if (!h || h.hidden || !e || !['rest', 'static'].includes(h.dataset.phase)) return false;
+  const hr = h.getBoundingClientRect(), r = e.getBoundingClientRect();
+  const x = hr.left + 15.4 * hr.width / 44, y = hr.top + 5 * hr.height / 53;
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}, sel, { polling: 'raf', timeout: 9000 }).then(() => true, () => false);
+
+// Is the control fully on screen, and does a pointer at its centre hit it?
+const reachable = (page, sel) => page.evaluate((s) => {
+  const all = document.querySelectorAll(s), e = all[all.length - 1];
+  if (!e) return false;
+  const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return r.width > 0 && r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && !!hit && e.contains(hit);
+}, sel);
+
+// What the hand should be pointing at before each step's action.
+const CONTROL = {
+  'new-agent': '#floor-body [data-fl-action="new-agent"]',
+  send: '#claydo-send',
+  'save-character': '[data-claydo-act="save-character"]',
+  vendor: '#claydo-save-provider',
+  model: '#claydo-save-model',
+  save: '#claydo-save-go',
+  'hire-new': '#lrn-bubble [data-lrn="hire"]',
+};
+const USER_CHAT = JSON.stringify({ history: [{ role: 'user', text: 'my own question' }], mode: 'ask', open: false, ts: 1 });
+const characterWrites = (h) => h.server.calls.filter((c) => c.method !== 'GET' && /\/api\/(characters|guide)/.test(c.path));
+
+for (const [id, width, height, touch] of [['12', 1440, 900, false], ['12-390', 390, 844, true]]) {
+  section(id, `12. Floor v2 new agent, ${width} px`, async () => {
+    const h = await newPage(browser, { width, height, touch, storage: { mc_claydo_session: USER_CHAT } });
+    const { page } = h;
+    const mode = touch ? 'touch' : 'click';
+    await boot(h);
+    await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+    await toStep4(page);
+    check((await progressText(page)) === '3/8', `${width}: after hiring Guide the lesson goes on (3/8)`);
+    check((await bubbleText(page)).includes('No provider sign-in is needed for practice'), `${width}: the copy says no sign-in is needed`);
+
+    await makeAgent(page, mode, { at: async (name) => {
+      // With the practice tile showing, the last step is demonstrated as a drag
+      // of the new card (as step 3 is for Guide), not a press on the button.
+      if (name === 'hire-new' && !touch) {
+        check(await page.waitForFunction(() => { const h = document.getElementById('lrn-hand'), g = document.getElementById('lrn-hand-ghost');
+          return !!h && h.dataset.kind === 'drag' && !!g && !g.hidden && /scout/.test(g.textContent); }, null, { polling: 'raf', timeout: 9000 }).then(() => true, () => false),
+          `${width} ${name}: the hand drags a copy of the new agent's card`);
+      } else check(await handOn(page, CONTROL[name]), `${width} ${name}: the hand points at the real control`);
+      check(await reachable(page, CONTROL[name]), `${width} ${name}: the control is on screen and nothing covers it`);
+      await shoot(page, `v2-${width}-${name}`);
+      if (name === 'vendor') {
+        check((await page.$eval('#claydo-save-provider', (e) => e.value)) === '' , `${width}: no vendor is chosen for the user`);
+        // Save without an engine: the practice store refuses, nothing advances.
+        await page.evaluate(() => document.querySelector('#claydo-save-go').click());
+        await page.waitForSelector('#claydo-save-err', { state: 'visible', timeout: 4000 });
+        check(/choose a vendor and a model/.test(await page.textContent('#claydo-save-err')), `${width}: saving with no vendor is refused with the reason`);
+        check((await state(page)).step === 4 && (await page.evaluate(() => LearnPractice.agents().length)) === 0, `${width}: a refused save stores nothing and advances nothing`);
+        // A vendor with no models does not pass the step.
+        await page.selectOption('#claydo-save-provider', 'bare');
+        await page.waitForFunction(() => /lists no models/.test(document.getElementById('lrn-bubble').innerText), null, { timeout: 4000 });
+        check((await state(page)).step === 4, `${width}: a vendor that lists no models does not pass the vendor step`);
+      }
+      if (name === 'model') {
+        await page.waitForTimeout(700);
+        check((await state(page)).step === 5 && (await progressText(page)) === '5/8', `${width}: waiting on the model step advances nothing`);
+      }
+      if (name === 'hire-new') {
+        const saved = await page.evaluate(() => LearnPractice.agents());
+        check(saved.length === 1 && saved[0].name === 'scout' && saved[0].provider === 'codex' && saved[0].model === 'gpt-6-codex',
+          `${width}: the practice character is saved with the chosen provider and model`);
+        check((await page.evaluate(() => LearnPractice.roster().length)) === 1, `${width}: saving is not hiring`);
+        check(await page.evaluate(() => !!document.querySelector('#floor-body .fl-bench-card.fl-draggable[data-fl-type$=":scout"]')), `${width}: the new agent is on the practice Bench`);
+      }
+    } });
+    await waitDone(page);
+    const roster = await page.evaluate(() => LearnPractice.roster());
+    check(roster.length === 2 && REF_SCOUT.test(roster[1].character), `${width}: the new agent is in the practice roster`);
+    check((await progressText(page)) === '8/8', `${width}: the lesson completes at 8/8`);
+    await shoot(page, `v2-${width}-complete`);
+
+    // Edit and delete of the practice agent stay in the tab; a real one is refused.
+    const crud = await page.evaluate(async () => {
+      const a = LearnPractice.agents()[0], url = `/api/characters/${a.scope}/${a.name}`;
+      const send = async (u, method, body) => (await fetch(u, { method, headers: { 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) })).status;
+      const out = { put: await send(url, 'PUT', { description: 'edited' }) };
+      out.edited = LearnPractice.agents()[0].description;
+      out.del = await send(url, 'DELETE');
+      out.left = LearnPractice.agents().length;
+      out.realDel = await send('/api/characters/global/code-reviewer', 'DELETE');
+      return out;
+    });
+    check(crud.put === 200 && crud.edited === 'edited' && crud.del === 200 && crud.left === 0, `${width}: practice edit and delete act on the practice store`);
+    check(crud.realDel === 403, `${width}: deleting a real character from practice is refused`);
+    check(characterWrites(h).length === 0, `${width}: no character or workshop request was written to the server`);
+    check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, `${width}: zero server writes and no practice id on the wire`);
+
+    await page.evaluate(() => LearnEngine.leave());
+    check(await page.evaluate(() => !openModals.has('__claydo') || !openModals.get('__claydo').element.innerText.includes('practice draft')), `${width}: the practice workshop is gone after leaving`);
+    // Leaving brings their conversation back, and restoring re-saves the snapshot,
+    // so the content is compared, not the bytes.
+    check(await page.waitForFunction(() => /my own question/.test((document.getElementById('claydo-history') || {}).textContent || ''), null, { timeout: 6000 }).then(() => true, () => false),
+      `${width}: the user's own Claydo conversation is back after leaving`);
+    const kept = await page.evaluate(() => JSON.parse(localStorage.getItem('mc_claydo_session') || 'null'));
+    check(!!kept && kept.mode === 'ask' && JSON.stringify(kept.history) === JSON.stringify(JSON.parse(USER_CHAT).history),
+      `${width}: the user's own Claydo conversation is untouched`);
+    check(await page.evaluate(async () => (await (await fetch('/api/characters')).json()).every((c) => c.name !== 'scout')), `${width}: no real character exists after practice`);
+    check(realErrors(h).length === 0, `no uncaught page errors in section ${id}` + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
+    await h.ctx.close();
+  });
+}
+
+section('13', '13. Floor v2: version change, resume mid-form, wandering off, reduced motion', async () => {
+  const h = await newPage(browser, { width: 1440, height: 900 });
+  const { page } = h;
+  await boot(h);
+
+  // Completed under v1 stays completed.
+  await page.evaluate(() => localStorage.setItem('learn.progress', JSON.stringify({ lessons: { 'floor-v1': {
+    version: 1, fixture: 1, runId: 'old', status: 'completed', step: 2, verified: [], stepStartedAt: 0, offered: true, completions: 1, completedAt: 1 } } })));
+  await page.evaluate(() => openLearn());
+  check((await page.$eval('#lrn-hub-body .lrn-card-go', (b) => b.textContent.trim())) === 'Replay', 'a lesson completed under v1 stays completed (hub shows Replay)');
+  await page.evaluate(() => closeHub());
+
+  // Unfinished under v1: explained restart, never silently continued.
+  await page.evaluate(() => LearnEngine.start('floor-v1', 'test', { fresh: true }));
+  await waitStep(page, 0);
+  await page.evaluate(() => LearnEngine.leave());
+  await page.evaluate(() => {
+    const p = JSON.parse(localStorage.getItem('learn.progress'));
+    p.lessons['floor-v1'].version = 1;
+    localStorage.setItem('learn.progress', JSON.stringify(p));
+  });
+  await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await page.waitForSelector('#lrn-bubble [data-lrn="restart"]', { timeout: 5000 });
+  check(/This lesson was updated/.test(await bubbleText(page)), 'an unfinished v1 run gets the explained restart');
+  await page.click('#lrn-bubble [data-lrn="restart"]');
+  await toStep4(page);
+
+  // Closing the window mid-form does not strand the lesson.
+  await makeAgent(page, 'click', { at: async (name) => {
+    if (name === 'model') {
+      await page.evaluate(() => closeModalById('__claydo'));
+      await page.waitForFunction(() => !document.querySelector('.modal-window[data-modal-id="__claydo"]'));
+      check((await state(page)).step === 5 && (await state(page)).phase === 'active', 'closing the form keeps the step live');
+      await page.waitForSelector('#floor-body [data-fl-action="new-agent"]');
+      check(await handOn(page, CONTROL['new-agent']), 'closing the form points the hand back at Hire someone new');
+      await page.click(CONTROL['new-agent']);
+      await page.waitForFunction(() => { const i = document.getElementById('claydo-input'); return i && i.value; });
+      await page.click('#claydo-send');
+      await page.click('[data-claydo-act="save-character"]');
+      await page.selectOption('#claydo-save-provider', 'claude');
+      await page.waitForFunction(() => document.querySelectorAll('#claydo-save-model option').length > 1);
+      // Reload mid-step: progress is kept and the same path leads back.
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
+      await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+      await waitStep(page, 5);
+      check((await progressText(page)) === '5/8', 'reload on the model step resumes there with 5/8 kept');
+      await page.click(CONTROL['new-agent']);
+      await page.waitForFunction(() => { const i = document.getElementById('claydo-input'); return i && i.value; });
+      await page.click('#claydo-send');
+      await page.click('[data-claydo-act="save-character"]');
+      await page.selectOption('#claydo-save-provider', 'codex');
+    }
+  } });
+  await waitDone(page);
+  check(true, 'the lesson completes after closing the form and reloading');
+  const made = await page.evaluate(() => ({ a: LearnPractice.agents()[0], r: LearnPractice.roster()[1] }));
+  check(made.a.scope === 'global' && made.r.character === 'global:scout' && made.r.hired_by === 'menu',
+    'a global agent is hired into practice by the button, with no "which project" question');
+  await page.evaluate(() => LearnEngine.leave());
+  check(serverWrites(h).length === 0, 'section 13: zero server writes');
+  check(realErrors(h).length === 0, 'no uncaught page errors in section 13' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
+  await h.ctx.close();
+
+  const r = await newPage(browser, { width: 1440, height: 900, reducedMotion: true });
+  await boot(r);
+  await r.page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await toStep4(r.page);
+  await makeAgent(r.page, 'keyboard', { vendor: 'claude', model: await firstClaudeModel(r.page), at: async (name) => {
+    // With the practice tile showing, the last step's hand rests on the new card.
+    const target = name === 'hire-new' ? '#floor-body .fl-bench-card[data-fl-type$=":scout"]' : CONTROL[name];
+    check(await handOn(r.page, target) && (await r.page.$eval('#lrn-hand', (e) => e.dataset.kind)) === 'static', `reduced motion ${name}: a static hand on the control`);
+  } });
+  await waitDone(r.page);
+  check(realErrors(r).length === 0, 'no uncaught page errors in section 13 reduced motion' + (realErrors(r).length ? ': ' + realErrors(r).join(' | ') : ''));
+  await r.ctx.close();
+});
+// The first model the real picker offers for Claude.
+const firstClaudeModel = (page) => page.evaluate(() => {
+  const list = window.MC_MODEL_CHOICES || [];
+  return (list.find(([v]) => v) || [''])[0];
+});
+
+try {
+  const wanted = process.argv.slice(2);
+  const unknown = wanted.filter((id) => !SECTIONS.some((s) => s.id === id));
+  if (unknown.length) throw new Error(`unknown section(s) ${unknown.join(', ')}; known: ${SECTIONS.map((s) => s.id).join(' ')}`);
+  const queue = SECTIONS.filter((s) => !wanted.length || wanted.includes(s.id));
+  const count = queue.length, started = Date.now();
+  const workers = Math.max(1, Number(process.env.MC_SMOKE_CONCURRENCY) || 3);
+  browser = await chromium.launch();
+  await Promise.all(Array.from({ length: workers }, async () => {
+    for (let s = queue.shift(); s; s = queue.shift()) {
+      const store = { out: [] };
+      const t0 = Date.now();
+      await RUN.run(store, async () => {
+        try { await s.run(); }
+        catch (err) { fail(`section ${s.id} harness error: ${err && err.stack ? err.stack : err}`); }
+      });
+      console.log([`[${s.id}] ${s.title} (${((Date.now() - t0) / 1000).toFixed(1)}s)`, ...store.out].join('\n'));
+    }
+  }));
+  const tail = `${total} checks in ${count} section(s), ${((Date.now() - started) / 1000).toFixed(1)}s, ${workers} at a time`;
   exitCode = bad === 0 ? 0 : 1;
-  console.log(exitCode === 0 ? '\n✅ PASS: learn-floor, every case behaved.' : `\n❌ FAIL: ${bad} problem(s).`);
+  console.log(exitCode === 0 ? `\n✅ PASS: learn-floor, every case behaved. ${tail}.` : `\n❌ FAIL: ${bad} problem(s). ${tail}.`);
 } catch (err) {
   console.error('❌ FAIL: smoke harness error:', err && err.stack ? err.stack : err);
 } finally {

@@ -1,9 +1,16 @@
-// ── Learn lesson: the Floor (floor-v1) ───────────────────────────────────────
+// ── Learn lesson: the Floor (floor-v1, lesson version 2) ─────────────────────
 // One lesson, one file: its copy, the elements each step points at, the
 // evidence each step is verified against, and how its window is opened. The
 // engine (static/js/learn.js) owns progress, cues and navigation and calls the
 // hooks below; the contract is documented in learn-lessons/registry.js.
 // Copy is verbatim from docs/TUTORIALS_SPEC.md; no em-dashes in any of it.
+// The five "make your own agent" steps live in floor-new-agent.js and are
+// composed in here; this file routes each hook to whichever block owns the step.
+
+import {
+  agentSteps, isAgentStep, resolveAgentStep, agentSurfaceFront, openAgentSurface,
+  prepareAgentStep, verifyAgentStep, watchAgentStep, hireAgent, cleanupAgentSteps,
+} from './floor-new-agent.js';
 
 export const FLOOR_ID = 'floor-v1';
 
@@ -56,13 +63,18 @@ function _exposedTarget(tile, first) {
 }
 
 // ── Hooks ────────────────────────────────────────────────────────────────────
-function surfaceFront({ dom }) { return dom.modalFront('__floor'); }
+function surfaceFront(ctx) {
+  return isAgentStep(ctx.step.id) ? agentSurfaceFront(ctx) : ctx.dom.modalFront('__floor');
+}
 
-async function openSurface() {
+async function openSurface(ctx) {
+  if (isAgentStep(ctx.step.id)) return openAgentSurface(ctx);
   if (typeof window.openFloor === 'function') await window.openFloor();
 }
 
-function resolveStep({ P, step: st, dom }) {
+function resolveStep(ctx) {
+  const { P, step: st, dom } = ctx;
+  if (isAgentStep(st.id)) return resolveAgentStep(ctx, _resolveHire);
   if (st.id === 'open-chat') {
     const fig = dom.only('#floor-body .fl-room .fl-fig');
     if (!fig) return { error: 'missing' };
@@ -76,7 +88,12 @@ function resolveStep({ P, step: st, dom }) {
     if (main.dup) return { error: 'duplicate' };
     return { el: main.closest('.fl-bench-card') || main, cue: main };
   }
-  const card = dom.only(`#floor-body .fl-bench-card.fl-draggable[data-fl-type="${P.GUIDE_REF}"]`);
+  return _resolveHire(ctx, P.GUIDE_REF);
+}
+
+// A Bench card to drag onto the practice project: Guide, or the agent just made.
+function _resolveHire({ P, dom }, ref) {
+  const card = dom.only(`#floor-body .fl-bench-card.fl-draggable[data-fl-type="${ref}"]`);
   if (!card) return { error: 'missing' };
   if (card.dup) return { error: 'duplicate' };
   const destSel = dom.isMobile()
@@ -92,16 +109,21 @@ function resolveStep({ P, step: st, dom }) {
 // Preparation may navigate and load fixtures. It never performs the action.
 async function prepare(ctx) {
   const { P, step: st, dom } = ctx;
+  if (isAgentStep(st.id)) {
+    await prepareAgentStep(ctx);
+    if (st.id === 'hire-new') _exposeDestination(P, dom);
+    return;
+  }
   if (st.id === 'open-chat') {
     // The chat must be opened by the user DURING this step, so a leftover open
     // practice chat from an earlier pass is closed first.
     if (typeof openModals !== 'undefined' && openModals.has(P.PID) && typeof closeModalById === 'function') closeModalById(P.PID);
-    await openSurface();
+    await openSurface(ctx);
   } else if (typeof window.floorClosePicker === 'function') {
     window.floorClosePicker();
   }
   if (st.id === 'hire') {
-    if (!surfaceFront(ctx)) await openSurface();
+    if (!surfaceFront(ctx)) await openSurface(ctx);
     _exposeDestination(P, dom);
   }
 }
@@ -125,7 +147,9 @@ function _exposeDestination(P, dom) {
 
 // Authoritative evidence for the active step, or null. The engine has already
 // checked that practice is active and belongs to this run.
-function verify({ S, P, step: st, dom }) {
+function verify(ctx) {
+  const { S, P, step: st, dom } = ctx;
+  if (isAgentStep(st.id)) return verifyAgentStep(ctx);
   const acted = (kind) => S.actions.some((a) => a.kind === kind && a.at >= S.stepStartedMs);
   if (st.id === 'open-chat') {
     if (!acted('open-figure')) return null;
@@ -153,7 +177,9 @@ function verify({ S, P, step: st, dom }) {
 }
 
 // A failed practice hire keeps the step and shows the real error with Retry.
-function watchTick({ S, step: st, renderBubble }) {
+function watchTick(ctx) {
+  const { S, step: st, renderBubble } = ctx;
+  if (isAgentStep(st.id)) watchAgentStep(ctx);
   if (!st.hire) return;
   const at = window._floorLastHireErrorAt || 0;
   if (at >= S.stepStartedMs && window._floorLastHireError && !S.hirePending) {
@@ -164,17 +190,20 @@ function watchTick({ S, step: st, renderBubble }) {
   }
 }
 
-// The explicit control for step 3: the same real call the Bench's drag ends in,
-// reached without a pointer. It performs the hire; it does not mark the step.
+// The explicit control for a hire step: the same real call the Bench's drag ends
+// in, reached without a pointer. It performs the hire; it does not mark the step.
 // (The engine owns the pending/failed flags around this call.)
-async function hire({ P }) {
+async function hire(ctx) {
+  const { P, step: st } = ctx;
   window._floorLastHireError = ''; window._floorLastHireErrorAt = 0;
+  if (isAgentStep(st.id)) return hireAgent(ctx);
   if (typeof window.floorHireMenu === 'function') await window.floorHireMenu(P.PID, 'project', 'guide', 'Guide');
 }
 
 // Runs on every leave, whichever lesson was active.
 function cleanup() {
   window._floorLastHireError = ''; window._floorLastHireErrorAt = 0;
+  cleanupAgentSteps();
 }
 
 // A lesson lives in one window (the Floor); the bubble offers `backLabel` when
@@ -182,14 +211,14 @@ function cleanup() {
 // explicit control for a gesture that needs a pointer (the Floor's hire has its
 // own, `hire`): it makes the same real call the gesture ends in.
 export const floorLesson = {
-  id: FLOOR_ID, version: 1,
+  id: FLOOR_ID, version: 2,
   title: 'The Floor',
-  subtitle: 'Find a figure, open a chat, hire a type.',
-  meta: '3 actions · Practice only',
+  subtitle: 'Open a chat, hire a type, make your own agent.',
+  meta: '8 actions · Practice only',
   chip: 'Start Floor practice',
-  offer: 'Meet the Floor in three actions. Want to try?',
+  offer: 'Meet the Floor and make your first agent, all in practice. Want to try?',
   offerOn: 'floor-opened',
-  done: 'You found a figure, opened its chat, and hired a type. Your real projects are untouched.',
+  done: 'You opened a chat, hired a type, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.',
   backLabel: 'Back to Floor', returnLabel: 'Return to Floor', surfaceKey: 'floor',
   leftMsg: 'You left the Floor. Your progress is saved.',
   steps: [
@@ -208,9 +237,10 @@ export const floorLesson = {
     {
       id: 'hire', short: 'Hire Guide',
       copy: 'Give Guide a place to work. Drag it onto Learn practice, or use Hire to practice. Hiring adds the type. It does not start a task.',
-      ack: '',
+      ack: 'Guide works in Learn practice now. Next, make your own.',
       nudge: true, hire: true, needsSurface: true,
     },
+    ...agentSteps,
   ],
   surfaceFront, openSurface, resolveStep, prepare, verify, watchTick, hire, cleanup,
 };
