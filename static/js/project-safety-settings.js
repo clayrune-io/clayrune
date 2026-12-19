@@ -83,7 +83,7 @@ function _render(p) {
   const taStyle = 'width:100%;box-sizing:border-box;background:var(--bg);border:1px solid var(--border);'
     + 'color:var(--text);border-radius:6px;padding:8px;font-size:12px;font-family:\'JetBrains Mono\',monospace;resize:vertical';
   const globalNote = _globalWorktree === false
-    ? ' <strong>The global worktree switch is off, so agents share the project folder whatever this says.</strong>'
+    ? ' <strong>The global worktree switch is off, so agents share the project folder whatever this says. Turn it on in Settings &rsaquo; System &rsaquo; Runtime and availability.</strong>'
     : _globalWorktree === null ? ' (Could not read the global worktree switch.)' : '';
   box.innerHTML = `
     <div class="mc-dialog-header">

@@ -271,6 +271,7 @@ async function playLesson(h, mode, at) {
   await waitStep(page, 0);
   await openShared(page, mode, at);
   await waitStep(page, 1);
+  await shot(page, `${page.viewportSize().width}-2-copies`);
   await turnOn(page, mode, at);
   await waitStep(page, 2);
   await openActivity(page, mode, at);
@@ -341,7 +342,8 @@ section('1', 'Desktop 1440: full run, wrong choices advance nothing, leaving cle
   await page.waitForTimeout(700);
   check(await stepNow(page) === 1 && !(await lesson(page)).isolated, 'saving another box does not advance step 2');
   const note = await bubbleText(page);
-  check(/worktree switch is off/.test(note), 'the bubble says the install switch is off', note);
+  check(/main switch is off/.test(note) && /Separate copy for each extra agent/.test(note),
+    'the bubble says the install switch is off and names the Settings row', note);
   await turnOn(page, 'click', at);
   await waitStep(page, 2);
 
@@ -406,7 +408,7 @@ section('5', 'Install switch on, reload mid-lesson, copies switched off again, R
   await openShared(page, 'click', noCheck);
   await waitStep(page, 1);
   const note = await bubbleText(page);
-  check(!/worktree switch is off/.test(note), 'no switch note when the install switch is on', note);
+  check(!/main switch is off/.test(note), 'no switch note when the install switch is on', note);
 
   await reload(page);
   await start(page);
