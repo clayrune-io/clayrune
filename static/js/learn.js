@@ -255,7 +255,9 @@ function _renderBubble(force) {
 
 // `around` is the window holding the target: the bubble stays off it when there
 // is room beside it, and overlaps it (never the target) when there is not.
-function _placeBubble(rects, around) {
+// `keep` is what the step is about beyond the target (the row holding a switch):
+// the phone dock moves to the top when that clears it.
+function _placeBubble(rects, around, keep) {
   const b = _q('#lrn-bubble', _root);
   if (!b) return;
   if (_isMobile()) {
@@ -275,7 +277,8 @@ function _placeBubble(rects, around) {
     // A target low on the screen (a composer's Send, a form's Save) would sit
     // under the dock and never get the tap: dock at the top when that clears it.
     const low = rects[0], d = b.getBoundingClientRect(), dialog = dialogOnPhone();
-    if (!dialog && low && low.bottom > d.top && low.top < d.bottom && low.top >= d.height + 16 + phoneStrip()) {
+    const clears = (r) => !!r && r.bottom > d.top && r.top < d.bottom && r.top >= d.height + 16 + phoneStrip();
+    if (!dialog && (clears(keep) || clears(low))) {
       b.style.bottom = 'auto';
       b.style.top = 'calc(var(--lrn-strip, env(safe-area-inset-top, 0px)) + 8px)';
     }
@@ -697,7 +700,7 @@ function _tick() {
     _showArrow(res.cue || res.el, res.dest || null, false);
     _renderBubble();
     _placeBubble([_rectOf(res.el), res.dest ? _rectOf(res.dest) : null, res.dest ? _pathRect(res.el, res.dest) : null],
-      res.around ? _rectOf(res.around) : null);
+      res.around ? _rectOf(res.around) : null, res.keep ? _rectOf(res.keep) : null);
     _syncHand(res);   // after the bubble is placed: the hand may point at a button inside it
     return;
   }

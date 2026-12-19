@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: work on a timer
+
+- New lesson in Learn, four actions, practice only: open Automation, create a schedule, switch it off and on, turn on lead check-ins.
+- Schedules and the check-in setting live in the browser tab. Nothing fires, Run Now only explains itself, the pause-all switch does nothing, and your real schedules are not drawn.
+- Fix for every lesson: on a phone the lesson card now moves to the top when it would cover the rest of the row a step is about.
+
 ## [2026-12-18] - Project folders with a space, dot or accent find their Claude data (MC-1286)
 
 - Clayrune now names a project's folder under `~/.claude/projects` the way Claude Code does: every character other than a letter or digit becomes `-`, and names over 200 characters are shortened. Before, memory, transcripts and backups were missed for such paths.
