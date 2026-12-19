@@ -11,6 +11,8 @@
 // Evidence: the form steps read the real form's own values; Save and the hire
 // read the practice store (learn-practice.js). No step passes on a click.
 
+import { inPane } from './in-pane.js';
+
 const CLAYDO = '__claydo';
 const EXAMPLE = 'A scout that looks around a project and reports what it finds.';
 const NO_MODELS = 'That vendor lists no models here. Choose another one.';
@@ -31,28 +33,11 @@ export function savedAgent({ S, P }) {
   return list.length ? list[list.length - 1] : null;
 }
 
-// A target inside a scrolling pane is scrolled to once per step. If the user
-// scrolls it away afterwards the pane itself is the target, so the lesson never
-// fights their scrolling or reports a control as missing.
-function _inPane(el, key) {
-  let pane = el.parentElement;
-  while (pane && !(pane.scrollHeight > pane.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(pane).overflowY))) pane = pane.parentElement;
-  if (!pane) return { el };
-  const seen = () => {
-    const r = el.getBoundingClientRect(), b = pane.getBoundingClientRect();
-    const mid = r.top + r.height / 2;
-    return mid > b.top && mid < b.bottom;
-  };
-  if (!seen() && el.dataset.lrnScrolled !== key) el.scrollIntoView({ block: 'center', inline: 'nearest' });
-  el.dataset.lrnScrolled = key;
-  return { el: seen() ? el : pane };
-}
-
 // The next control on the way to this step's own.
 function _next(ctx) {
   const { step: st, dom, S } = ctx;
   const key = S.runId + ':' + st.id;
-  const at = (el, win) => (el ? { ..._inPane(el, key), around: win && win.querySelector('.modal-content') } : { error: 'missing' });
+  const at = (el, win) => (el ? { ...inPane(el, key), around: win && win.querySelector('.modal-content') } : { error: 'missing' });
   if (!dom.modalFront(CLAYDO)) {
     return at(dom.q('#floor-body [data-fl-action="new-agent"]'), null);
   }

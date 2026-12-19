@@ -826,7 +826,7 @@ function _renderProfileDialog() {
     </div>
     <div class="mc-dialog-footer">
       <button class="btn-dispatch" style="background:var(--surface3);border-color:var(--border2);color:var(--text)" onclick="closeProfileDialog()">Cancel</button>
-      <button class="btn-add" onclick="saveProfileDialog()">Save</button>
+      <button class="btn-add" data-pfd-action="save" onclick="saveProfileDialog()">Save</button>
     </div>`;
   bindCheckinSettings(p, box);
 }

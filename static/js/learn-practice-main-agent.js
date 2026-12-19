@@ -1,0 +1,176 @@
+// ── Learn practice: a project's main agent (browser only) ────────────────────
+// The part of the practice store behind the "Your project's main agent" lesson:
+// the practice project's default agent type, the two types on offer, and the
+// chats started in it. learn-practice.js owns the fetch routing and asks this
+// module first; nothing here reaches the server and nothing runs a model.
+//
+// Dormant until the lesson arms it for a run, so every other lesson keeps the
+// practice project exactly as it was. Scoped to the run id like the roster.
+
+import { practiceCharacters } from './learn-practice-characters.js';
+
+const LS_MAIN = 'learn.practice.mainAgent';
+
+// Both are editable practice types with no name and no face yet: giving them
+// one is the lesson's second step.
+const TYPES = [
+  { scope: 'project', name: 'helper', description: 'Answers questions about this project. A practice type.',
+    body: 'You answer questions about this project. This is a practice type.' },
+  { scope: 'project', name: 'planner', description: 'Turns a goal into steps. A practice type.',
+    body: 'You turn a goal into steps. This is a practice type.' },
+];
+const TYPE_REFS = TYPES.map((t) => t.scope + ':' + t.name);
+
+let _runId = '';
+let _signInGate = null;   // the real check, restored on leave
+
+// No model runs in practice, so the composer's "log in first" gate must not
+// stop the practice chat. `providerAuthKnownBad` is provider-auth.js's.
+function _openSignInGate() {
+  if (_signInGate || typeof window.providerAuthKnownBad !== 'function') return;
+  _signInGate = window.providerAuthKnownBad;
+  window.providerAuthKnownBad = () => false;
+}
+function _restoreSignInGate() {
+  if (!_signInGate) return;
+  window.providerAuthKnownBad = _signInGate;
+  _signInGate = null;
+}
+
+function _load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(LS_MAIN) || 'null');
+    if (s && s.runId === _runId && Array.isArray(s.sessions)) return s;
+  } catch (e) { /* unreadable reads as not armed */ }
+  return { runId: _runId, armed: false, defaultCharacter: '', description: null, sessions: [] };
+}
+function _save(state) {
+  try { localStorage.setItem(LS_MAIN, JSON.stringify(state)); }
+  catch (e) { console.warn('[learn] could not save the practice project:', e); }
+}
+
+const _agent = (ref) => practiceCharacters.list(_runId).find((c) => c.scope + ':' + c.name === ref) || null;
+
+// The same shape mc/blueprints/agent_routes.py::_resolve_character puts on a
+// session record, read at answer time so a rename shows on an open chat.
+function _meta(ref, source) {
+  const c = _agent(ref);
+  const [scope, name] = ref.split(':');
+  if (!c) return name ? { name, scope, display_name: name === 'guide' ? 'Guide' : name, source } : null;
+  const meta = { name: c.name, scope: c.scope, display_name: c.name, source };
+  if (c.agent_name) meta.agent_name = c.agent_name;
+  if (c.avatar) meta.avatar = c.avatar;
+  return meta;
+}
+const _who = (meta) => (meta && (meta.agent_name || meta.display_name)) || 'The agent';
+
+function _sessionRecord(s) {
+  const meta = s.ref ? _meta(s.ref, s.picked ? 'picked' : 'project') : null;
+  const reply = `${_who(meta)} here. This is practice, so no model ran and nothing was changed.`;
+  const cfg = window._globalConfig || {};
+  const user = cfg.user_name || cfg.user_display_name || 'User';
+  const lines = [];
+  for (const m of s.messages) lines.push(`> ${user}: ${m}\n`, reply + '\n');
+  return {
+    session_id: s.sid, status: 'idle', task: s.messages[0] || 'Practice chat',
+    started_at: s.startedAt, claude_session_id: s.csid, provider_session_id: '', provider: 'claude',
+    character: meta,
+    identity: meta ? { key: s.ref, name: _who(meta), avatar: meta.avatar || '' } : null,
+    process_alive: false, log_lines: lines, log_line_ts: lines.map(() => null),
+    log_epoch: 0, usage: {}, cost_usd: 0, num_turns: s.messages.length,
+  };
+}
+
+function _json(obj, status) {
+  return new Response(JSON.stringify(obj), { status: status || 200, headers: { 'Content-Type': 'application/json' } });
+}
+
+// The New chat write. Mirrors mc/lead_conversation.py: a chat that starts as the
+// project's default agent is the one continuing chat, so a later unpicked New
+// chat lands back in it.
+function _dispatch(body) {
+  const state = _load();
+  const task = String(body.task || '').trim();
+  if (!task) return _json({ ok: false, error: 'Type a message first.' }, 400);
+  const picked = String(body.character || '');
+  const ref = picked || state.defaultCharacter;
+  const lead = !!ref && ref === state.defaultCharacter;
+  const prior = lead ? state.sessions.find((s) => s.ref === ref) : null;
+  if (prior) {
+    prior.messages.push(task);
+    prior.lastAt = new Date().toISOString();
+    _save(state);
+    return _json({ ok: true, session_id: prior.sid, reopened_lead: true });
+  }
+  const n = state.sessions.length + 1;
+  const now = new Date().toISOString();
+  const s = { sid: 'learn-main-' + n, csid: 'learn-main-' + n + '-transcript', ref, picked: !!picked,
+    messages: [task], startedAt: now, lastAt: now, run_id: _runId };
+  state.sessions.push(s);
+  _save(state);
+  return _json({ ok: true, session_id: s.sid });
+}
+
+export const practiceMainAgent = {
+  TYPE_REFS,
+  enter(runId, fresh) {
+    _runId = runId;
+    if (fresh) localStorage.removeItem(LS_MAIN);
+  },
+  leave() { _restoreSignInGate(); },
+  // Called by the lesson before each step: seed the types and start answering.
+  arm() {
+    const state = _load();
+    _openSignInGate();
+    for (const t of TYPES) practiceCharacters.seed(t);
+    if (!state.armed) _save({ ...state, armed: true });
+  },
+  defaultCharacter() { return _load().defaultCharacter; },
+  // The saved practice agent behind `ref`, or null.
+  agent: _agent,
+  // Chats started this run: store state, not DOM.
+  sessions() { return _load().sessions.map((s) => ({ ...s })); },
+
+  // ── What learn-practice.js merges into its own answers ─────────────────────
+  projectFields() {
+    const state = _load();
+    if (!state.armed) return {};
+    const fields = { default_character: state.defaultCharacter };
+    if (state.description !== null) fields.description = state.description;
+    return fields;
+  },
+  sessionRecords() { return _load().sessions.map(_sessionRecord); },
+  conversationRows() {
+    return _load().sessions.map((s) => ({
+      claude_session_id: s.csid, mc_session_id: s.sid, status: 'idle',
+      label: s.messages[0], first_user: s.messages[0], last_user: s.messages[s.messages.length - 1],
+      turns: s.messages.length, ts_relative: 'now', ts: s.lastAt, live: false, provider: 'claude',
+      character: s.ref ? _meta(s.ref, s.picked ? 'picked' : 'project') : null,
+    }));
+  },
+  route(method, path, body, pid) {
+    const state = _load();
+    if (!state.armed) return null;
+    const base = '/api/project/' + pid;
+    if ((method === 'GET' || method === 'HEAD') && path === base + '/lead-checkin') {
+      return _json({ checkin_reason: 'Check-ins are off in practice.', mail_supported: false });
+    }
+    if (method !== 'POST') return null;
+    // The Project profile dialog's Save.
+    if (path === base && body.default_character !== undefined) {
+      const ref = String(body.default_character || '');
+      state.defaultCharacter = ref;
+      if (body.description !== undefined) state.description = String(body.description || '');
+      _save(state);
+      return _json({ ok: true });
+    }
+    // Save pressed with the default unchanged: nothing to teach, nothing refused.
+    if (path === base && body.description !== undefined) {
+      state.description = String(body.description || '');
+      _save(state);
+      return _json({ ok: true });
+    }
+    if (path === base + '/agent/dispatch') return _dispatch(body);
+    return null;
+  },
+};

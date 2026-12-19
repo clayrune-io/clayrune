@@ -339,6 +339,8 @@ function resolveCharacterMeta(projectId, character) {
 window.setComposerCharacter = setComposerCharacter;
 window.editComposerCharacter = editComposerCharacter;
 window.reloadCharacters = reloadCharacters;
+// Forget one project's list without re-reading it (Learn, leaving practice).
+window.dropCharacters = (pid) => { delete characterCache[pid]; delete characterCacheLoading[pid]; };
 // MC-871 follow-up (stale-name fix): claydo.js's persona editor already calls
 // reloadCharacters(projectId) directly for the ONE project it was opened
 // from, so that picker was never stale. What it can't reach is every OTHER

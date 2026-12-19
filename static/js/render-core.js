@@ -788,7 +788,7 @@ function modalContentHTML(p) {
                 onkeydown="if(event.key==='Enter'){event.stopPropagation();addDomainFromMenu(event,'${window.jsAttr(p.id)}',this.value)}">
             </div>
           </div>
-          <button class="modal-menu-item" onclick="_mcMenuClose();openProjectProfileDialog('${window.jsAttr(p.id)}')">
+          <button class="modal-menu-item" data-pm-action="profile" onclick="_mcMenuClose();openProjectProfileDialog('${window.jsAttr(p.id)}')">
             <span class="menu-icon">${p.emoji ? esc(p.emoji) : '<svg class="menu-svg"><use href="#ic-edit"/></svg>'}</span> Edit Profile&#8230;
           </button>
           <button class="modal-menu-item" onclick="_mcMenuClose();openAgentSettingsDialog('${window.jsAttr(p.id)}')" title="Provider-specific project defaults for new work">

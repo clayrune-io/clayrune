@@ -127,6 +127,14 @@ export const practiceCharacters = {
   },
   leave() { _restoreProviders(); },
   list(runId) { return JSON.parse(JSON.stringify(_list(runId))); },
+  // A type a lesson starts from (no name, face or engine yet). Kept if it is
+  // already there, so a resume never undoes what the user saved on it.
+  seed(type) {
+    const list = _list();
+    if (list.some((c) => _ref(c) === _ref(type))) return;
+    list.push({ name: type.name, scope: type.scope, run_id: _runId, saved_at: new Date().toISOString(), ..._fields(type, {}) });
+    _save(list);
+  },
   has(ref) { return _list().some((c) => _ref(c) === ref); },
   // Rows for GET /api/characters.
   rows(pid, projectName) { return _list().map((c) => _record(c, pid, projectName)); },

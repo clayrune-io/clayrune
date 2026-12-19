@@ -257,12 +257,12 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     await page.waitForSelector('#lrn-hub-body .lrn-card', { timeout: 3000 });
     const hub = await page.evaluate(() => ({
       title: document.querySelector('.modal-window[data-modal-id="__learn"] .modal-header').innerText.trim(),
-      cards: document.querySelectorAll('#lrn-hub-body .lrn-card').length,
+      ids: Array.from(document.querySelectorAll('#lrn-hub-body .lrn-card')).map((c) => c.dataset.lesson),
       text: document.querySelector('#lrn-hub-body .lrn-card').innerText,
       btn: document.querySelector('#lrn-hub-body .lrn-card-go').innerText.trim(),
     }));
     check(hub.title.startsWith('Learn with Claydo'), 'hub titled "Learn with Claydo"');
-    check(hub.cards === 2, 'hub lists both lessons (Floor first, then Workflows)');
+    check(hub.ids[0] === 'floor-v1' && hub.ids.includes('workflows-v1'), 'hub lists the Floor lesson first and the Workflows lesson');
     check(/The Floor/.test(hub.text) && /Open a chat, hire a type, make your own agent\./.test(hub.text) && /8 actions · Practice only/.test(hub.text),
       'card carries the specced title, subtitle and metadata');
     check(hub.btn === 'Start', 'new user sees the Start state');
