@@ -2,6 +2,8 @@
 // Shared by main-agent.js and more-chats.js. The chats themselves live in
 // learn-practice-main-agent.js; these touch only what the page holds about them.
 
+import { inPane } from './in-pane.js';
+
 export const REPLY_MARK = 'no model ran';   // in the practice reply
 
 // The first of `selectors` that is actually on screen inside `root`.
@@ -11,6 +13,16 @@ export function firstShown(root, dom, ...selectors) {
     if (el) return el;
   }
   return null;
+}
+
+// The chat's row in the list; on a phone inside a chat there is no list on
+// screen, so the bubble's own button is the target.
+export function rowTarget(ctx, win, chat) {
+  const { S, P, step: st, dom } = ctx;
+  const row = firstShown(win.element, dom, `.conv-row[data-mcsid="${chat.sid}"]`);
+  if (row) return { ...inPane(row, S.runId + ':' + st.id), direct: true };
+  const btn = dom.q('#lrn-bubble [data-lrn="fallback"]');
+  return btn && P ? { el: btn } : { error: 'missing' };
 }
 
 // The chat's output when it is on screen in the frontmost window with its

@@ -13,7 +13,7 @@
 // screen, and the popped window reporting the chat it shows.
 
 import { inPane } from './in-pane.js';
-import { firstShown, chatOutput, cachedStatus, deliverReply, clearPracticeChats } from './practice-chats.js';
+import { firstShown, rowTarget, chatOutput, cachedStatus, deliverReply, clearPracticeChats } from './practice-chats.js';
 
 const FIRST = 'project:helper', SECOND = 'project:planner';
 const TYPES = [
@@ -56,16 +56,6 @@ function _openProject(P) {
 function surfaceFront({ P, dom }) { return dom.modalFront(P.PID); }
 async function openSurface({ P }) { _openProject(P); }
 
-// The chat's row in the list; on a phone inside a chat there is no list on
-// screen, so the bubble's own button is the target.
-function _rowTarget(ctx, win, chat) {
-  const { S, P, step: st, dom } = ctx;
-  const row = firstShown(win.element, dom, `.conv-row[data-mcsid="${chat.sid}"]`);
-  if (row) return { ...inPane(row, S.runId + ':' + st.id), direct: true };
-  const btn = dom.q('#lrn-bubble [data-lrn="fallback"]');
-  return btn && P ? { el: btn } : { error: 'missing' };
-}
-
 function resolveStep(ctx) {
   const { S, P, step: st, dom } = ctx;
   const win = _modal(P.PID);
@@ -97,11 +87,11 @@ function resolveStep(ctx) {
     return at(firstShown(win.element, dom, '.btn-dispatch', '.composer-action .btn-send-arrow') || input, null);
   }
 
-  if (st.id === 'switch') return _rowTarget(ctx, win, _first(P));
+  if (st.id === 'switch') return rowTarget(ctx, win, _first(P));
 
-  if (_mode() !== 'window') return _rowTarget(ctx, win, _otherChat(P));
+  if (_mode() !== 'window') return rowTarget(ctx, win, _otherChat(P));
   const pop = firstShown(win.element, dom, '.btn-popout-window');
-  return pop ? at(pop, null) : _rowTarget(ctx, win, _first(P));
+  return pop ? at(pop, null) : rowTarget(ctx, win, _first(P));
 }
 
 // Preparation may navigate and load fixtures. It never performs the action.

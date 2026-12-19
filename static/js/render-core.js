@@ -728,7 +728,7 @@ function modalContentHTML(p) {
             <button class="modal-menu-item" onclick="_mcMenuClose();openMediaSurface('${window.jsAttr(p.id)}')">
               <span class="menu-icon"><svg class="menu-svg"><use href="#ic-media"/></svg></span> Media
             </button>
-            <button class="modal-menu-item${activeTab==='activity'?' active':''}" onclick="_mcMenuSwitchTab('${window.jsAttr(p.id)}','activity')">
+            <button class="modal-menu-item${activeTab==='activity'?' active':''}" data-tab-name="activity" onclick="_mcMenuSwitchTab('${window.jsAttr(p.id)}','activity')">
               <span class="menu-icon"><svg class="menu-svg"><use href="#ic-activity"/></svg></span> Activity
             </button>
             ${window.ProjectTestRuns?.navigationHTML(p.id, activeTab, true) || ''}<button class="modal-menu-item${activeTab==='workflows'?' active':''}" data-tab-name="workflows" onclick="_mcMenuSwitchTab('${window.jsAttr(p.id)}','workflows')">
@@ -794,7 +794,7 @@ function modalContentHTML(p) {
           <button class="modal-menu-item" onclick="_mcMenuClose();openAgentSettingsDialog('${window.jsAttr(p.id)}')" title="Provider-specific project defaults for new work">
             <span class="menu-icon"><svg class="menu-svg"><use href="#ic-settings"/></svg></span> Providers
           </button>
-          <button class="modal-menu-item" onclick="_mcMenuClose();openProjectSafetyDialog('${window.jsAttr(p.id)}')" title="Merge review, verify command and worktree controls (human-only)">
+          <button class="modal-menu-item" data-pm-action="safety" onclick="_mcMenuClose();openProjectSafetyDialog('${window.jsAttr(p.id)}')" title="Merge review, verify command and worktree controls (human-only)">
             <span class="menu-icon"><svg class="menu-svg"><use href="#ic-secrets"/></svg></span> Safety&#8230;
           </button>
           <button class="modal-menu-item" onclick="_mcMenuClose();openQuickRepliesDialog('${window.jsAttr(p.id)}')" title="This project's quick replies, and which global ones it shows"><span class="menu-icon"><svg class="menu-svg"><use href="#ic-feed"/></svg></span> Quick replies&#8230;</button>
