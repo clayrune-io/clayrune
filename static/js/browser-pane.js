@@ -198,6 +198,7 @@ function _bpPumpOrdered() {
           });
           inputTiming.ack(timing, response);
           _bpNoteSendFailure(response);
+          window.bpClipFollow?.(body, response);   // browser-pane-clipboard.js
         } catch (e) { inputTiming.failed(timing); /* aborted or offline: keep typing alive */ }
       }
     } finally { _bpOrderedBusy = false; }

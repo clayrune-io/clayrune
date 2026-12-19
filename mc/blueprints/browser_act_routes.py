@@ -7,6 +7,7 @@ import re
 
 from flask import Blueprint
 
+from mc import browser_pane_clipboard
 from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
 from mc.blueprints.browser_screenshot_routes import capture_to_file
@@ -176,6 +177,8 @@ def browser_act(conn, pane, access, data):
     if not isinstance(action, str) or action not in _ACTIONS:
         raise pc.PageError('bad_request', 'action must be one of ' + ', '.join(sorted(_ACTIONS)), 400)
     access.action = 'act:' + action
+    if pane is not None:
+        browser_pane_clipboard.agent_acted(pane)
     if access.unattended and (action in ('hover', 'key') or (action == 'click' and ('x' in data or 'y' in data))):
         raise pc.PageError('unsupported', 'unattended input requires a bound element action', 422)
     value, screenshot = data.get('value'), data.get('screenshot', False)

@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Browser pane: a site's own "Copy link" button reaches your clipboard (MC-1280)
+
+- Click or tap a copy button on a page in the pane and the text lands on the clipboard of the device you are on. Covers `navigator.clipboard.writeText`, `write` with plain text, and `execCommand('copy')`, including iframes and tabs opened from the pane. If the device refuses the write, a "Copy" button appears for 30 seconds.
+- Only the viewer whose own click caused the write receives it, within 4 seconds of the click. Writes with no click and clicks made by an agent are dropped. Plain text, 100,000 characters at most; it is not logged.
+- Changed: a page in the pane no longer writes the clipboard of the computer running Clayrune through these three calls. Keyboard copy (Ctrl+C) inside the page is not affected.
+- Needs a server restart, then a hard reload of the dashboard. Panes opened before the restart stay as they were.
+
 ## [2026-12-18] - Settings: turn on separate copies for extra agents
 
 - New toggle in Settings > System > Runtime and availability, "Separate copy for each extra agent" (`worktree_isolation_enabled`). Until now nothing in the product could turn it on, so the per-project box under menu > Safety did nothing on a fresh install. Still off by default, still passcode-gated, applies to the next agent started. The Safety dialog and the Learn lesson now point to it.
