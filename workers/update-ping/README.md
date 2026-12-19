@@ -25,8 +25,17 @@ wrangler d1 execute clayrune-update-ping --remote --file=schema.sql
 wrangler deploy
 ```
 
-Release a new version: change `LATEST_VERSION` and `wrangler deploy`. Clients show
-"update available" when it is newer than the version they run.
+## Every release
+
+Do this after the release is published, not while it is a draft. Clients show
+"update available" when `LATEST_VERSION` is newer than the version they run.
+
+1. Set `LATEST_VERSION = "v<VERSION>"` in `wrangler.toml`.
+2. Run `npx wrangler deploy` from this folder.
+3. POST a ping to the live route and confirm it replies
+   `{"latest_version":"v<VERSION>"}`. Use your own install's `~/.clayrune/ping_id`
+   and running version: every accepted ping writes a row, so a made-up id
+   inflates the install count.
 
 ## Count installs
 
