@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Separate agent copies are cleaned up after you turn them off (MC-1289)
+
+- Turning off "Separate copy for each extra agent" used to strand the copies already made: startup cleanup only ran with the switch on. It now runs either way, under the same rule: finished work is merged back, and a copy holding unmerged or uncommitted work is kept.
+- Needs a server restart.
+
 ## [2026-12-18] - Learn lesson: handing work over
 
 - New Learn lesson, three actions, all in practice: send a message that asks one agent to bring in another, open the second agent's chat and read the job it was given, then go back and open the report in the first chat. Nothing reaches the server and no model runs.

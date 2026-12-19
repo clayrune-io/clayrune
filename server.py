@@ -1337,9 +1337,12 @@ def _worktree_gc_snapshot_on_startup():
     started from here, restricted to exactly this snapshot's ids via
     `only_session_ids`, with a live re-check on every id right before it's
     touched — so a session dispatched after boot, while gc is still working
-    through the snapshot, can never have its worktree merged or removed."""
-    if not CONFIG.get('worktree_isolation_enabled', False):
-        return
+    through the snapshot, can never have its worktree merged or removed.
+
+    Runs whether or not `worktree_isolation_enabled` is on: the switch only
+    decides if NEW copies are made, and copies left from when it was on would
+    otherwise be stranded (MC-1289). With no copies it is one directory check
+    per project."""
     snapshot = []
     try:
         for p in load_projects():
