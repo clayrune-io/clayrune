@@ -14,7 +14,8 @@
 //
 // The lessons share this store: the Floor (roster, plus the agents it makes in
 // learn-practice-characters.js), Workflows (practice workflow records) and the
-// practice chats (learn-practice-main-agent.js). All are scoped to the run id,
+// practice chats (learn-practice-main-agent.js) and the practice backlog
+// (learn-practice-backlog.js). All are scoped to the run id,
 // so a Replay starts empty. learn-practice-popout.js keeps a popped-out practice
 // chat inside practice.
 //
@@ -28,6 +29,7 @@ import { practicePopout, bootPracticePopout } from './learn-practice-popout.js';
 import { practiceSideBySide } from './learn-practice-side-by-side.js';
 import { practiceHandingOver } from './learn-practice-handing-over.js';
 import { practiceNeedsYou } from './learn-practice-needs-you.js';
+import { practiceBacklog } from './learn-practice-backlog.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -131,6 +133,7 @@ function projectRecord() {
     roster: _roster(), _is_practice: true,
     ...practiceMainAgent.projectFields(),
     ...practiceSideBySide.projectFields(),
+    ...practiceBacklog.projectFields(),
   };
 }
 
@@ -258,6 +261,9 @@ function _route(method, url, init) {
   // The practice project's Safety settings.
   const safety = practiceSideBySide.route(method, path, _readBody(init), PRACTICE_PID);
   if (safety) return safety;
+  // The practice project's work list.
+  const backlog = practiceBacklog.route(method, path, _readBody(init), PRACTICE_PID);
+  if (backlog) return backlog;
   // Pop Out on a practice chat: the window slot is granted here.
   const slot = practicePopout.route(method, path);
   if (slot) return slot;
@@ -383,6 +389,7 @@ window.LearnPractice = {
     practiceSideBySide.enter(runId, fresh);
     practiceHandingOver.enter(runId, fresh);
     practiceNeedsYou.enter(runId, fresh);
+    practiceBacklog.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
@@ -390,6 +397,7 @@ window.LearnPractice = {
   sideBySide: practiceSideBySide,
   handingOver: practiceHandingOver,
   needsYou: practiceNeedsYou,
+  backlog: practiceBacklog,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.

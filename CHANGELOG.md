@@ -38,6 +38,11 @@
 - A lesson can now name what its last step opened (`keepInView`), and the "Practice complete" card is placed clear of it.
 - Fixed for every lesson: leaving practice within about 4 seconds of sending a message no longer lets the app's own reconnect timers call the server with the practice project's id.
 
+## [2026-12-18] - Learn lesson: the backlog
+
+- New Learn lesson, five actions, all in practice: open the backlog from the ⋮ menu, add an item, change its priority, accept a suggestion marked "Agent proposed", and tick an item done. The suggestion is scripted and says so.
+- The practice list lives in the browser tab. No item is added to a real project, ▶ does not reach the message box, and leaving drops the practice items from the undo stack, All Backlog Items and the project counts.
+
 ## [2026-12-18] - Browser pane: a site's own "Copy link" button reaches your clipboard (MC-1280)
 
 - Click or tap a copy button on a page in the pane and the text lands on the clipboard of the device you are on. Covers `navigator.clipboard.writeText`, `write` with plain text, and `execCommand('copy')`, including iframes and tabs opened from the pane. If the device refuses the write, a "Copy" button appears for 30 seconds.
