@@ -25,6 +25,7 @@
 import { practiceCharacters } from './learn-practice-characters.js';
 import { practiceMainAgent } from './learn-practice-main-agent.js';
 import { practicePopout, bootPracticePopout } from './learn-practice-popout.js';
+import { practiceSideBySide } from './learn-practice-side-by-side.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -127,6 +128,7 @@ function projectRecord() {
     distiller_skip_errors: true,
     roster: _roster(), _is_practice: true,
     ...practiceMainAgent.projectFields(),
+    ...practiceSideBySide.projectFields(),
   };
 }
 
@@ -245,6 +247,9 @@ function _route(method, url, init) {
   // The project's default agent and the chats started as it.
   const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
   if (lead) return lead;
+  // The practice project's Safety settings.
+  const safety = practiceSideBySide.route(method, path, _readBody(init), PRACTICE_PID);
+  if (safety) return safety;
   // Pop Out on a practice chat: the window slot is granted here.
   const slot = practicePopout.route(method, path);
   if (slot) return slot;
@@ -359,10 +364,12 @@ window.LearnPractice = {
     if (fresh || _loadWorkflows().runId !== runId) _saveWorkflows({ runId, workflows: [] });
     practiceCharacters.enter(runId, fresh);
     practiceMainAgent.enter(runId, fresh);
+    practiceSideBySide.enter(runId, fresh);
     practicePopout.enter(runId);
   },
   leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); practicePopout.leave(); },
   mainAgent: practiceMainAgent,
+  sideBySide: practiceSideBySide,
   // The chat a popped-out window of this run is showing right now, or ''.
   popoutShown(runId) { return practicePopout.shownSid(runId || _runId); },
   // The practice agent types saved for a run: store state, not DOM.

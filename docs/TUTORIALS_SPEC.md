@@ -186,3 +186,14 @@ Curriculum row 3. Three actions: **Start a second chat** (New conversation > Per
 - **Keyboard.** Chat rows take no focus today, so steps 2 and 3 offer a bubble button that makes the same `openConversation` call.
 - **Phone.** A chat has no on-screen back button (device Back only), so each step starts on the chat list.
 - **Engine and store changes.** A lesson step with a fallback button can still put the hand on the real control (`direct`). The Floor's placeholder chat is not listed once a lesson has seeded its own. `bootPopoutChat` awaits `window.beforePopoutChat`. No new UI.
+
+## Lesson: Agents working side by side (`side-by-side-v1`, built 2026-12-18)
+
+Curriculum row 4. Three actions: **See what sharing can do** (open Sage's chat), **Give each its own copy** (project menu > Safety > tick "Isolate agents in their own worktree" > Save), **See where work comes back** (project menu > Activity). Code: `learn-lessons/side-by-side.js`, `learn-practice-side-by-side.js`, smoke `tools/smoke/learn-side-by-side.mjs`.
+
+- **Evidence.** Step 1: Sage's chat on screen with its reply. Step 2: `worktree_isolation === true` on the practice project's saved record. Step 3: a "merged back" line on screen in Activity.
+- **Fixtures.** Two chats (Robin, Sage) whose replies describe a script rewriting a file from a stale read, and, from step 3, three Activity lines worded like the server's. The conflict detail ("both changed pricing.txt") is written for the lesson.
+- **What the copy rests on.** A copy is made only for an agent that starts while another is open, and only with both switches on (`agent_routes.py` `_maybe_isolate_worktree`); it needs git (`agent_worktree.py` `create`). Only committed work merges; uncommitted changes or a conflict keep the copy and write an Activity line; a dirty project folder or another checked-out branch is skipped with a server log line only (`agent_worktree.py` `_merge_back_locked`).
+- **Global switch.** `worktree_isolation_enabled` is off by default (`server.py`) and has no control in Settings. The lesson reads `/api/config` and, when it is off, says the real projects still share.
+- **No git.** The practice project has no git, so the lesson states the requirement in the completion text and does not show the fallback.
+- **Engine and store changes.** `rowTarget` moved to `learn-lessons/practice-chats.js`; a seeded practice chat may carry its own reply, and seeding is once per type. No new UI. Product hooks: `data-pm-action="safety"`, `data-tab-name="activity"`.

@@ -67,10 +67,11 @@ const _who = (meta) => (meta && (meta.agent_name || meta.display_name)) || 'The 
 function _sessionRecord(s) {
   const meta = s.ref ? _meta(s.ref, s.picked ? 'picked' : 'project') : null;
   const reply = `${_who(meta)} here. This is practice, so no model ran and nothing was changed.`;
+  // A seeded chat may carry its own answer to its first message.
   const cfg = window._globalConfig || {};
   const user = cfg.user_name || cfg.user_display_name || 'User';
   const lines = [];
-  for (const m of s.messages) lines.push(`> ${user}: ${m}\n`, reply + '\n');
+  s.messages.forEach((m, i) => lines.push(`> ${user}: ${m}\n`, ((i === 0 && s.reply) || reply) + '\n'));
   return {
     session_id: s.sid, status: 'idle', task: s.messages[0] || 'Practice chat',
     started_at: s.startedAt, claude_session_id: s.csid, provider_session_id: '', provider: 'claude',
@@ -127,14 +128,14 @@ export const practiceMainAgent = {
   },
   // A popped-out window reads an armed run; it seeds and writes nothing.
   openGateIfArmed() { if (_load().armed) _openSignInGate(); },
-  // A chat that is already there when a lesson starts. Once per run.
-  seedChat(ref, task) {
+  // A chat that is already there when a lesson starts. Once per run and type.
+  seedChat(ref, task, reply = '') {
     const state = _load();
-    if (state.sessions.some((s) => s.seeded)) return;
+    if (state.sessions.some((s) => s.seeded && s.ref === ref)) return;
     const now = new Date().toISOString();
     const n = state.sessions.length + 1;
     state.sessions.push({ sid: 'learn-main-' + n, csid: 'learn-main-' + n + '-transcript', ref, picked: true,
-      seeded: true, messages: [task], startedAt: now, lastAt: now, run_id: _runId });
+      seeded: true, reply, messages: [task], startedAt: now, lastAt: now, run_id: _runId });
     _save(state);
   },
   defaultCharacter() { return _load().defaultCharacter; },

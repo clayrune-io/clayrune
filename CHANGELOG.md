@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: agents working side by side
+
+- New Learn lesson, three actions, all in practice: read what one agent's save did to another's line in a shared folder, tick "Isolate agents in their own worktree" (menu > Safety) and save, then read the merged and kept copies in Activity. Nothing reaches the server and no model runs. While the install-wide worktree switch is off (the default, with no control in Settings), the lesson says the real projects still share.
+
 ## [2026-12-18] - Learn lesson: more than one chat
 
 - New Learn lesson, three actions, all in practice: start a second chat with a different agent, switch back to the first one, then give a chat its own window with Pop Out. At 960 px and below there is no Pop Out button, and a browser can block the window; the lesson says so and finishes on a chat switch. Nothing reaches the server and no model runs.
