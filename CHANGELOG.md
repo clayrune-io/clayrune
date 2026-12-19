@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The chat list works without a pointer, and the phone chat has a full-size Back (MC-1288)
+
+- The project window's chat list is one Tab stop. Arrows, Home and End move between rows, Enter or Space opens one, and the row's own buttons follow it in the Tab order. People and Topics rows work the same way.
+- A focused row has a visible ring and a name for screen readers, and the open chat's row is marked as current. A list refresh keeps focus on its row.
+- At 960 px and below the open chat's ← is now 44 px (it was 32). It does what the device's Back button does.
+
 ## [2026-12-18] - Separate agent copies are cleaned up after you turn them off (MC-1289)
 
 - Turning off "Separate copy for each extra agent" used to strand the copies already made: startup cleanup only ran with the switch on. It now runs either way, under the same rule: finished work is merged back, and a copy holding unmerged or uncommitted work is kept.

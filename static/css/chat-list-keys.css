@@ -1,0 +1,13 @@
+/* Keyboard focus in the project window's chat list (static/js/chat-list-keys.js).
+   The ring goes round the whole row although the row's text block holds focus. */
+.conv-row:has(> .conv-main:focus-visible),
+.conv-row.channel-row:has(.conv-name:focus-visible),
+.rail-topic:focus-visible,
+.conv-row button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.conv-row > .conv-main:focus-visible,
+.conv-row.channel-row .conv-name:focus-visible { outline: none; }
+
+/* The split button is faint until hovered; keyboard focus counts as well. */
+.conv-row:focus-within .conv-split { opacity: 0.85; }
+.conv-row .conv-split:focus-visible { opacity: 1; }
