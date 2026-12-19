@@ -1,5 +1,5 @@
 // ── Learn: helpers for lessons that use practice chats ───────────────────────
-// Shared by main-agent.js and more-chats.js. The chats themselves live in
+// Shared by the lessons that show chats. The chats themselves live in
 // learn-practice-main-agent.js; these touch only what the page holds about them.
 
 import { inPane } from './in-pane.js';
@@ -58,6 +58,8 @@ export function clearPracticeChats(pid) {
       if (typeof agentStatusCache !== 'undefined') delete agentStatusCache[agentHistory[i].sessionId];
       delete agentOutputBuffers[agentHistory[i].sessionId];
       delete agentServerLines[agentHistory[i].sessionId];
+      // A draft left in a practice chat would refill the next run's box.
+      if (typeof textareaValues !== 'undefined') delete textareaValues['agent-followup-' + agentHistory[i].sessionId];
       agentHistory.splice(i, 1);
     }
   }
