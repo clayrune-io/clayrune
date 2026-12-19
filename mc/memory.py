@@ -41,6 +41,7 @@ from contextvars import ContextVar
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
 from mc import off_record as _off_record   # which conversations memory may never ingest
 from mc import project_ledger as _ledger
+from mc import claude_paths as _claude_paths
 from mc import continuity_threads as _cont_threads
 from mc import continuity_authority as _cont_authority  # S2.5: authority screen on extracted lines
 from mc import scribe_user_turn as _scribe_user_turn
@@ -222,22 +223,11 @@ def _model_for_provider(config_key: str, provider: str | None,
 
 
 def _encode_project_path(project_path):
-    """Encode a project path to Claude Code's ~/.claude/projects/<encoded>
-    directory name.  C:\\Users\\foo\\bar  →  C--Users-foo-bar.
-
-    Returns None when the path is empty or cannot be resolved (callers
-    treat that as "no transcript dir").  Extracted from four inline
-    duplicates (IMPROVEMENT_PLAN_V2.md P1-2); the underscore→dash
-    fallback some callers also try stays at the call site since not all
-    of them want it.
+    """Claude Code's ~/.claude/projects/<encoded> folder name for a project
+    path (mc/claude_paths.py). None when the path is empty or cannot be
+    resolved (callers treat that as "no transcript dir").
     """
-    if not project_path:
-        return None
-    try:
-        resolved = str(Path(project_path).resolve())
-    except Exception:
-        return None
-    return resolved.replace(':', '-').replace('\\', '-').replace('/', '-')
+    return _claude_paths.encode(project_path)
 
 
 def _session_transcript_path(project_path, claude_session_id):
@@ -521,24 +511,12 @@ def _parse_transcript_messages(f, max_messages=2000, **kw):
 def _native_memory_path(project_path):
     """Derive the Claude Code native MEMORY.md path for a project.
 
-    Claude stores memory at ~/.claude/projects/<encoded-path>/memory/MEMORY.md
-    where the path encoding replaces : and path separators with -.
+    ~/.claude/projects/<encoded-path>/memory/MEMORY.md. A folder under an
+    older Clayrune encoding that holds data is still the one used; see
+    claude_paths.memory_dir().
     """
-    encoded = _encode_project_path(project_path)
-    if not encoded:
-        return None
-    mem_path = CLAUDE_HOME / encoded / 'memory' / 'MEMORY.md'
-    # Claude Code may also replace underscores with dashes — check both
-    # and prefer whichever was modified most recently
-    encoded_alt = encoded.replace('_', '-')
-    if encoded_alt != encoded:
-        alt_path = CLAUDE_HOME / encoded_alt / 'memory' / 'MEMORY.md'
-        if alt_path.exists() and mem_path.exists():
-            if alt_path.stat().st_mtime > mem_path.stat().st_mtime:
-                return alt_path
-        elif alt_path.exists():
-            return alt_path
-    return mem_path
+    d = _claude_paths.memory_dir(CLAUDE_HOME, project_path)
+    return d / 'MEMORY.md' if d else None
 
 
 def _get_memory_path(project):

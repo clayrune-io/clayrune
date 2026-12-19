@@ -45,6 +45,7 @@ from mc.terminal_delivery import TerminalDeliveryGate
 from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
 from mc import runtime_turn_ownership as _runtime_turn_ownership
+from mc import claude_paths as _claude_paths
 from mc import delegation_pull as _delegation_pull
 from mc import vendor_fence
 from mc import test_run_detection as _test_run_detection
@@ -2098,20 +2099,11 @@ class ClaudeRuntime(AgentRuntime):
 
     @staticmethod
     def _encode_project_path(project_path: str) -> Optional[str]:
-        """Encode a project path to Claude Code's directory naming convention.
+        """Claude Code's folder name for a project path (mc/claude_paths.py).
 
-        C:\\Users\\foo\\bar  →  C--Users-foo-bar
-        /home/user/project   →  -home-user-project
-
-        Mirrors _encode_project_path() in server.py.
+        C:\\Users\\foo\\my app  →  C--Users-foo-my-app
         """
-        if not project_path:
-            return None
-        try:
-            resolved = str(Path(project_path).resolve())
-        except Exception:
-            return None
-        return resolved.replace(':', '-').replace('\\', '-').replace('/', '-')
+        return _claude_paths.encode(project_path)
 
     # ── Binary resolution — lifted from _resolve_claude() in server.py ────────
 
@@ -2482,32 +2474,11 @@ class ClaudeRuntime(AgentRuntime):
 
     @classmethod
     def _encoded_dir_candidates(cls, project_path: str) -> List[str]:
-        """All plausible ~/.claude/projects/<dir> names for a project path.
-
-        `_encode_project_path` only substitutes `:` and the path separators, but
-        the CLI flattens more than that. Two substitutions are known:
-
-        - `_` → `-`  (long-standing; `…\\_claude\\…` → `…--claude-…`)
-        - `.` → `-`  (found 2026-07-31; `…\\.clayrune\\agents\\<sid>` →
-          `…--clayrune-agents-<sid>`)
-
-        The dot case never mattered until per-agent worktree isolation
-        (b264200a) started running agents from `<project>/.clayrune/agents/<sid>`
-        — the first path we hand the CLI with a dot-prefixed directory in it.
-        Because the lookup missed, the worktree fallback in
-        `mc.memory._find_transcript_file` was dead on arrival: isolated sessions
-        were invisible to /reconstruct (chat wouldn't open), to resume, and to
-        Scribe. Returns the variants in most- to least-likely order, deduped.
+        """All plausible ~/.claude/projects/<dir> names for a project path:
+        the CLI's own name first, then the ones Clayrune used before it
+        matched the CLI's rule (mc/claude_paths.py).
         """
-        encoded = cls._encode_project_path(project_path)
-        if not encoded:
-            return []
-        out: List[str] = []
-        for v in (encoded, encoded.replace('_', '-'), encoded.replace('.', '-'),
-                  encoded.replace('_', '-').replace('.', '-')):
-            if v not in out:
-                out.append(v)
-        return out
+        return _claude_paths.dir_names(project_path)
 
     @classmethod
     def _transform_dirs(cls) -> List[Path]:
@@ -3088,28 +3059,11 @@ class ClaudeRuntime(AgentRuntime):
     def memory_path(self, project_path: str) -> Optional[Path]:
         """Return the Claude Code native MEMORY.md path for a project.
 
-        Mirrors _native_memory_path() in server.py. Returns the path even if
-        the file doesn't exist yet (callers create it on first write).
-
-        Checks both encoded variants and prefers whichever was modified most
-        recently. Falls back to the canonical variant when neither exists.
+        Returns the path even if the file doesn't exist yet (callers create
+        it on first write). Which folder: claude_paths.memory_dir().
         """
-        encoded = self._encode_project_path(project_path)
-        if not encoded:
-            return None
-        mem_path = _CLAUDE_HOME / encoded / 'memory' / 'MEMORY.md'
-        encoded_alt = encoded.replace('_', '-')
-        if encoded_alt != encoded:
-            alt_path = _CLAUDE_HOME / encoded_alt / 'memory' / 'MEMORY.md'
-            try:
-                if alt_path.exists() and mem_path.exists():
-                    if alt_path.stat().st_mtime > mem_path.stat().st_mtime:
-                        return alt_path
-                elif alt_path.exists():
-                    return alt_path
-            except OSError:
-                pass
-        return mem_path
+        d = _claude_paths.memory_dir(_CLAUDE_HOME, project_path)
+        return d / 'MEMORY.md' if d else None
 
     # ── Oneshot — lifted from _scribe_call() in server.py ────────────────────
 

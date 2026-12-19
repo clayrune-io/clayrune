@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Project folders with a space, dot or accent find their Claude data (MC-1286)
+
+- Clayrune now names a project's folder under `~/.claude/projects` the way Claude Code does: every character other than a letter or digit becomes `-`, and names over 200 characters are shortened. Before, memory, transcripts and backups were missed for such paths.
+- Folders made under the old names are still read. A memory folder that holds data keeps being used; if two do, the one whose `MEMORY.md` changed last wins and the server log names both. Nothing is moved, merged or deleted.
+- Fixed: backups archived an older `_` folder instead of the live memory folder when both existed. Make a new backup after updating. Extra folders are now archived too, under `records/memory_other/`.
+- `steward/fence.py` needs `docs/patches/fence-path-encoder.patch`, applied by a person. Until then, fenced agents on such paths can be refused when writing memory notes.
+- Needs a server restart.
+
 ## [2026-12-18] - Separate agent copies are cleaned up after you turn them off (MC-1289)
 
 - Turning off "Separate copy for each extra agent" used to strand the copies already made: startup cleanup only ran with the switch on. It now runs either way, under the same rule: finished work is merged back, and a copy holding unmerged or uncommitted work is kept.
@@ -10,6 +18,7 @@
 - On a phone, a dialog opened during a lesson now sits above the lesson card, with its title kept in view while it scrolls.
 - The pointing hand stays whole on screen. Next to the right or bottom edge it is mirrored, at any screen width.
 - The composer's "Project default" label shows the agent's "Goes by" name, and the type name only when there is none.
+
 
 ## [2026-12-18] - Learn lesson: handing work over
 

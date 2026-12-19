@@ -468,15 +468,14 @@ def test_transcript_path_checks_dot_dash_variant(tmp_path, monkeypatch):
     session_id = '41ee10c4-7594-4e17-b92b-6308102c1750'
 
     encoded = rt._encode_project_path(worktree)
-    assert encoded and '.' in encoded, 'expected the dot to survive the base encoding'
+    assert encoded and '.' not in encoded, 'the CLI name flattens the dot'
 
     # Create ONLY the dot-flattened dir — what the CLI actually writes.
-    cli_dir = fake_home / encoded.replace('.', '-')
+    cli_dir = fake_home / encoded
     cli_dir.mkdir(parents=True)
     jsonl_file = cli_dir / f'{session_id}.jsonl'
     jsonl_file.write_text('{"type":"user"}')
 
-    assert not (fake_home / encoded).exists(), 'base-encoded dir must NOT exist'
     result = rt.transcript_path(worktree, session_id)
     assert result == jsonl_file
 

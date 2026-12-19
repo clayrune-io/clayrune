@@ -175,8 +175,9 @@ def test_retrieval_probe_prefers_the_variant_dir_whose_index_changed_last(tmp_pa
     checkout.mkdir(parents=True)
     monkeypatch.setattr(_checkout, 'default_checkout', lambda: checkout)
     projects = tmp_path / 'p'
-    unflat = projects / _enc(checkout) / 'memory'
-    flat = projects / _enc(checkout).replace('_', '-') / 'memory'
+    old = str(checkout.resolve()).replace(':', '-').replace('\\', '-').replace('/', '-')
+    unflat = projects / old / 'memory'
+    flat = projects / _enc(checkout) / 'memory'
     for d in (unflat, flat):
         d.mkdir(parents=True)
         (d / 'MEMORY.md').write_text('x', encoding='utf-8')
