@@ -10201,7 +10201,10 @@ html.mc-popout.lrn-popout .modal-window:not([data-modal-id^="__"]) { top: 34px !
 }
 
 /* Hub */
-.lrn-hub-body { padding: 4px 24px 22px 28px; }
+/* .modal-content clips (overflow: hidden), so the list has to scroll itself. */
+.lrn-hub-body { padding: 4px 24px 22px 28px; flex: 1 1 auto; min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.lrn-card + .lrn-card { margin-top: 12px; }
 .lrn-hub-lede { font-size: 12px; color: var(--text-dim); margin-bottom: 14px; line-height: 1.5; }
 .lrn-card { border: 1px solid var(--border); border-radius: 12px; background: var(--surface2); padding: 16px 18px; }
 .lrn-card-top { display: flex; align-items: center; gap: 8px; }

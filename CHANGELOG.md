@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The Learn window scrolls
+
+- Fixed: the list of lessons could not be scrolled, on a phone or a desktop, so lessons past the bottom edge could not be opened.
+- The lesson cards now have space between them.
+
 ## [2026-12-18] - Learn lesson: work on a timer
 
 - New lesson in Learn, four actions, practice only: open Automation, create a schedule, switch it off and on, turn on lead check-ins.
