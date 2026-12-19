@@ -521,6 +521,24 @@ section('6', 'The user’s own chat window, draft, quick replies and Claydo sess
   await h.ctx.close();
 });
 
+section('7', 'Leaving right after a send: the app\u2019s late timers stay in practice', async () => {
+  const h = await newPage(browser);
+  const { page } = h;
+  await boot(h);
+  await start(page);
+  await find(page, 'click', noCheck);
+  await waitStep(page, 1);
+  await answer(page, 'click', noCheck);
+  await waitStep(page, 2);
+  await reply(page, 'click', noCheck);
+  await leave(page);
+  // sendFollowup (conversation.js) reconciles 1.5 s after a send and reconnects
+  // at 4 s when no turn started; practice has no stream, so both still fire.
+  await page.waitForTimeout(4600);
+  wireChecks(h, 'leave after a send');
+  await h.ctx.close();
+});
+
 const wanted = process.argv.slice(2);
 const queue = SECTIONS.filter((s) => !wanted.length || wanted.includes(s.id));
 const count = queue.length, started = Date.now();

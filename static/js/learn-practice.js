@@ -317,9 +317,17 @@ function _charactersFor() {
     ...practiceCharacters.rows(PRACTICE_PID, 'Learn practice')];
 }
 
+// The app's own late timers (a send reconciles at 1.5 s and reconnects at 4 s)
+// can fire after practice is left. Once this tab has practised, a practice URL
+// never goes to the server.
+const _ofPractice = (url) => (_active || _gen > 0) && String(url).includes('/api/project/' + PRACTICE_PID + '/');
+
 const _realFetch = window.fetch.bind(window);
 window.fetch = async function practiceFetch(input, init) {
-  if (!_active) return _realFetch(input, init);
+  if (!_active) {
+    if (_ofPractice((input && input.url) || input)) throw new DOMException('Practice ended', 'AbortError');
+    return _realFetch(input, init);
+  }
   const isReq = typeof Request !== 'undefined' && input instanceof Request;
   const url = isReq ? input.url : String(input);
   const method = String((init && init.method) || (isReq ? input.method : 'GET')).toUpperCase();
@@ -344,7 +352,7 @@ const _RealEventSource = window.EventSource;
 if (_RealEventSource) {
   window.EventSource = function PracticeEventSource(url, cfg) {
     const s = String(url);
-    if (_active && s.includes('/api/project/' + PRACTICE_PID + '/')) {
+    if (_ofPractice(s)) {
       const stub = { readyState: 1, url: s, withCredentials: false, onopen: null, onmessage: null,
         onerror: null, close() { this.readyState = 2; },
         addEventListener() {}, removeEventListener() {}, dispatchEvent() { return true; } };

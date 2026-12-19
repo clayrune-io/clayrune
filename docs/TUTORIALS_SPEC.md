@@ -218,6 +218,7 @@ Curriculum row 6. Four actions: **Find the waiting chat** (the row marked "Waiti
 - **What the copy rests on.** List label (`conversation.js` `updateRailRowStatus`); Dashboard "Waiting on you" (`mobile.js`); Floor line (`floor.js` `_floorLine`); nothing answers for the user, and an unwatched question is emailed after a grace period (`question_channel.py` `is_attended`, `_deliver_if_still_unattended`); a chip sends without touching the box, hold or right-click inserts (`quick-replies.js` `_qrSend`, `_qrHeld`); closing a chat cancels no job and the result revives it (`agent_routes.py` `agent_session_delete`, `_job_on_complete`, `_revive_parent_for_delegation`); a restart loses the link (`agent_jobs.py` `list_open_jobs`).
 - **Not said in the lesson.** An incognito chat does not receive a job result after it is closed. A free-text question is not answered by email reply. The engine's own background commands are not in the docked row.
 - **Engine change.** `keepInView` on a lesson places the completion card clear of what the last step opened.
+- **Engine fix, every lesson.** Once a tab has practised, a practice-project URL is never sent to the server, active or not (`learn-practice.js` `_ofPractice`). `sendFollowup` in `conversation.js` reconciles 1.5 s and reconnects 4 s after a send, so leaving soon after one used to reach the server. Smoke section 7.
 
 ## Lessons on a phone (MC-1287, built 2026-12-18)
 

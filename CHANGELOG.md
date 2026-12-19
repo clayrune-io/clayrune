@@ -21,6 +21,7 @@
 
 - New Learn lesson, four actions, all in practice: open the chat marked "Waiting for you", answer the question card, send a quick reply, and open the background job row above the message box. The question, the replies and the job are scripted; nothing reaches the server, nothing is emailed and no command runs.
 - A lesson can now name what its last step opened (`keepInView`), and the "Practice complete" card is placed clear of it.
+- Fixed for every lesson: leaving practice within about 4 seconds of sending a message no longer lets the app's own reconnect timers call the server with the practice project's id.
 
 ## [2026-12-18] - Browser pane: a site's own "Copy link" button reaches your clipboard (MC-1280)
 
