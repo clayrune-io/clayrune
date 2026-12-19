@@ -148,6 +148,11 @@ ALLOWLIST: tuple[AllowlistedException, ...] = (
     AllowlistedException("mc/delegation_transcript_reconcile.py", "<module>",
                          "concrete-adapter-import", 1, "delegation-delivery owner",
                          "move Claude receipt scanning behind a provider-neutral transcript reconciliation seam"),
+    # Runs only `claude auth status` (a plan label, no inference) to prefill the
+    # Anthropic API-credit amount, which no other provider has.
+    AllowlistedException("mc/api_credits_plan.py", "_read_auth_status",
+                         "concrete-adapter-import", 1, "API-credits owner",
+                         "read the plan label through Runtime.auth_status"),
 )
 
 
