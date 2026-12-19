@@ -482,6 +482,9 @@ section('6', 'Undo inside practice stays there; after Leave it has nothing to ac
   ok('Undo in the practice window puts the priority back, in practice');
   await page.click(BADGE);
   await page.waitForFunction(() => window.LearnPractice.backlog.items().find((i) => i.source === 'dashboard').priority === 'high', null, { timeout: 4000 });
+  // The store changes before the practice reply lands. Leave once the list is
+  // redrawn, as a person would, or the late reply is rejected as "Practice ended".
+  await page.waitForFunction((sel) => /high/i.test(document.querySelector(sel)?.textContent || ''), BADGE, { timeout: 4000 });
   check(await page.evaluate((pid) => undoStack.some((u) => u.projectId === pid), PID), 'a practice action is on the undo stack before leaving');
   await leave(page);
   const after = await residue(page);
