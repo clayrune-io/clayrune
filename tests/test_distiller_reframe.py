@@ -15,7 +15,15 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from mc import distiller
+
+
+@pytest.fixture(autouse=True)
+def _lessons_on(monkeypatch):
+    """These tests cover the skill / preference path (`distiller_write_lessons`)."""
+    monkeypatch.setattr(distiller, '_write_lessons', lambda: True)
 
 
 def _make_exploration(skills_root: Path, scope_dir: str, slug: str,

@@ -11,6 +11,15 @@ lock pattern, kill-switch shape, atomic-write discipline,
 `distiller.py`-outside-server.py) carry forward verbatim where this
 spec does not override them.
 
+> **2026-12-18: skill and preference proposals are off**
+> (`distiller_write_lessons`, default false; `docs/LEARNING_PLAN_2026-12.md`
+> step 1). Extraction is the same single call, asking for explorations only;
+> topic and preference signals are not stored and no skill or preference is
+> rendered. Explorations, readback, suppressions, promote / reject and the
+> human-run exploration reframe are unchanged. Queued skill / preference
+> proposals can be set aside in `data/skills/_archive/<date>/` with
+> `tools/archive-lesson-proposals.py` (`mc/distiller_archive.py`).
+
 > **v2.1 changelog — closes 14 must-fix-in-design conditions from the
 > 2026-05-27 four-seat committee.** Architectural picks locked
 > 2026-05-29: (D2) coarse fingerprint threshold = exact + 1 (Option A,

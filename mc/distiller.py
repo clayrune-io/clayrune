@@ -255,7 +255,13 @@ _DEFAULTS_GLOBAL = {
     'distiller_proposal_dedupe_days': 7,
     'distiller_cross_project_walk_debounce_session_count': 5,
     'distiller_cross_project_walk_debounce_seconds': 600,
+    # Skill / preference proposals. Off (docs/LEARNING_PLAN_2026-12.md step 1):
+    # explorations only. Nothing about promote / reject / readback depends on it.
+    'distiller_write_lessons': False,
 }
+
+# The artifact kinds `distiller_write_lessons` gates.
+_LESSON_KINDS = ('skill', 'preference')
 
 _DEFAULTS_PER_PROJECT = {
     'distiller_mode': 'proposed',                         # off | proposed | auto
@@ -273,6 +279,11 @@ def _cfg(key, default=None):
     if _config_get is None:
         return _DEFAULTS_GLOBAL.get(key, default)
     return _config_get(key, _DEFAULTS_GLOBAL.get(key, default))
+
+
+def _write_lessons() -> bool:
+    """True only for a real JSON `true`: a hand-edited string stays off."""
+    return _cfg('distiller_write_lessons', False) is True
 
 
 def _pcfg(project, key, default=None):
@@ -681,6 +692,8 @@ def _extraction_prompt(project_id: str, project: dict) -> str:
     verbs_str = ', '.join(sorted(VERBS))
     nouns_str = ', '.join(sorted(NOUNS))
     mods_str = ', '.join(sorted(MODIFIERS))
+    if not _write_lessons():
+        return _exploration_only_prompt(max_expl, verbs_str, nouns_str, mods_str)
     return (
         "You are the Phase 4 Distiller extraction model. You read a rendered "
         "session transcript and emit a JSON object describing what topics, "
@@ -757,16 +770,57 @@ def _extraction_prompt(project_id: str, project: dict) -> str:
         "preference, correction, confirmation, or constraint. "
         "`evidence_quote` MUST be a verbatim user-message substring. If "
         "the user didn't express a preference, return empty list.\n\n"
-        "EXPLORATIONS — only emit when the agent performed substantive "
-        "external research (WebSearch / WebFetch / multi-step Grep across "
-        "unfamiliar subsystems / explicit alternatives comparison). "
-        "`question`, `paths_tried`, `outcome` are all required when emitted. "
-        "If the session had no substantive exploration, return empty list.\n\n"
+        + _EXPLORATION_EXTRACTION_RULE +
         "REFUSE PATH — empty session, gibberish, or nothing salient: "
         'return `{"scope_tag": "ambiguous", "signals": {"topics": [], '
         '"preferences": [], "explorations": []}}`. Padding noise is worse '
         "than silence."
     )
+
+
+def _exploration_only_prompt(max_expl, verbs_str: str, nouns_str: str,
+                             mods_str: str) -> str:
+    """The extraction prompt with `distiller_write_lessons` off: the same one
+    call, asking for explorations alone (no topics, no preferences)."""
+    return (
+        "You are the Phase 4 Distiller extraction model. You read a rendered "
+        "session transcript and emit a JSON object describing what "
+        "explorations occurred. You are NOT an agent: no tools, no writes, no "
+        "prose, no markdown fences. Return ONLY a JSON object.\n\n"
+        "OUTPUT SCHEMA (exact keys):\n"
+        '{"scope_tag": "cross-project"|"project-specific"|"ambiguous",\n'
+        ' "signals": {\n'
+        '   "explorations": [{"phrase": "<verb>-<noun>[-<modifier>]", '
+        '"question": "<what was being investigated>", '
+        '"paths_tried": ["<path1>", ...], "outcome": "<what worked + why>", '
+        '"tools_used": ["WebSearch", "WebFetch", "Grep", ...]}, ...]\n'
+        " }}\n\n"
+        f"CAPS — emit AT MOST {max_expl} explorations.\n\n"
+        "CLOSED VOCABULARY — every `phrase` field MUST match the form "
+        "`<verb>-<noun>[-<modifier>]` where:\n"
+        f"  verbs: {verbs_str}\n"
+        f"  nouns: {nouns_str}\n"
+        f"  modifiers (optional): {mods_str}\n"
+        "Do NOT invent verbs, nouns, or modifiers — out-of-vocabulary "
+        "phrases will be discarded.\n\n"
+        "SCOPE TAG — default `cross-project`. Narrow to `project-specific` "
+        "ONLY when the evidence references project-local files, paths, "
+        "configs, or services not shared across projects. Use `ambiguous` "
+        "when you genuinely cannot tell.\n\n"
+        + _EXPLORATION_EXTRACTION_RULE +
+        "REFUSE PATH — empty session, gibberish, or nothing salient: "
+        'return `{"scope_tag": "ambiguous", "signals": {"explorations": []}}`. '
+        "Padding noise is worse than silence."
+    )
+
+
+_EXPLORATION_EXTRACTION_RULE = (
+    "EXPLORATIONS — only emit when the agent performed substantive "
+    "external research (WebSearch / WebFetch / multi-step Grep across "
+    "unfamiliar subsystems / explicit alternatives comparison). "
+    "`question`, `paths_tried`, `outcome` are all required when emitted. "
+    "If the session had no substantive exploration, return empty list.\n\n"
+)
 
 
 # ── Per-kind generation prompts (§4.3, §4.4, §4.5 with D5 elements 6+7) ──────
@@ -1175,8 +1229,11 @@ def _normalize_signals(project_id: str, sid: str, parsed: dict,
     if not isinstance(signals, dict):
         signals = {}
     ts = _now_iso() if _now_iso else ''
+    # With lessons off, topics and preferences are not stored even if the model
+    # returns them unasked.
+    lessons = _write_lessons()
     # Topics
-    for sig in _signal_items(signals, 'topics'):
+    for sig in _signal_items(signals, 'topics') if lessons else []:
         phrase = _signal_phrase(sig)
         fp = fingerprint(phrase)
         if fp is None:
@@ -1196,7 +1253,7 @@ def _normalize_signals(project_id: str, sid: str, parsed: dict,
             'resolution': str(sig.get('resolution', '') or '').strip()[:2000],
         })
     # Preferences
-    for sig in _signal_items(signals, 'preferences'):
+    for sig in _signal_items(signals, 'preferences') if lessons else []:
         phrase = _signal_phrase(sig)
         fp = fingerprint(phrase)
         if fp is None:
@@ -1398,7 +1455,7 @@ def _aggregate_per_project(project_id: str, project: dict,
         # flood the skill renderer with REFUSEs (they're content-starved), and
         # explorations are single-shot off new_signals by design.
         eval_fingerprints = set(new_fingerprints)
-        for s in window_signals:
+        for s in window_signals if _write_lessons() else []:
             if s.get('kind') == 'preference' and s.get('exact') and s.get('coarse'):
                 eval_fingerprints.add((s['exact'], s['coarse'], 'preference'))
         for (exact, coarse, kind) in eval_fingerprints:
@@ -1920,6 +1977,8 @@ def _generate_and_write_artifact(project_id: str, project: dict,
     if not _distiller_should_proceed(project_id, 'proposal_generate'):
         return
     kind = candidate['kind']
+    if kind in _LESSON_KINDS and not _write_lessons():
+        return  # no render, so no model call
     try:
         if kind == 'skill':
             if provider:
@@ -2787,7 +2846,11 @@ def loop_health() -> dict:
     # structural signal — SKILL flatline was the REFUSE-bug signature; PREFERENCE
     # has never once fired (recurrence-3 bar likely too high for single-task
     # sessions, the same problem that killed Phase 1).
-    for kind in ('skill', 'preference'):
+    # With `distiller_write_lessons` off, skills and preferences are not made
+    # and their queue is not fed, so neither leg can be "flatlined", refusing,
+    # or "nothing leaves the queue": those three alerts are skipped for them.
+    lessons = _write_lessons()
+    for kind in _LESSON_KINDS if lessons else ():
         if gen[kind]['proposed'] == 0 and pipeline_alive:
             snap['alerts'].append(
                 f"{kind} generation flatlined: 0 {kind.upper()} artifacts "
@@ -2795,6 +2858,8 @@ def loop_health() -> dict:
                 f"- check render_refuse:{kind} and the recurrence threshold.")
     # High refuse rate on any kind with enough samples to be real.
     for kind in _ARTIFACT_KINDS:
+        if kind in _LESSON_KINDS and not lessons:
+            continue
         g = gen[kind]
         if g['refuse_rate'] is not None and g['refuse_rate'] >= 0.5 \
                 and g['refused'] >= 3:
@@ -2815,7 +2880,7 @@ def loop_health() -> dict:
     # while promotion was actively draining the real backlog.
     by_kind = snap['queue'].get('by_kind', {}) or {}
     promotable_backlog = snap['queue']['total'] - int(by_kind.get('exploration', 0))
-    if promotable_backlog >= 10:
+    if lessons and promotable_backlog >= 10:
         snap['alerts'].append(
             f"promotion backlog: {promotable_backlog} promotable artifacts "
             f"(skill/preference) queued in _proposed/ awaiting human review.")

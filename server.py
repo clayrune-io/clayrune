@@ -274,6 +274,8 @@ def _load_config():
         # paths. distiller_cross_project_enabled gates only the cross-project
         # walk independently. See docs/SKILLS_CURATION_PHASE4_SPEC_V2.md.
         'distiller_enabled_global': True,
+        # Skill / preference proposals (docs/LEARNING_PLAN_2026-12.md step 1).
+        'distiller_write_lessons': False,
         'distiller_cross_project_enabled': True,
         'distiller_model': '',                  # '' → haiku
         'distiller_window_days': 30,
