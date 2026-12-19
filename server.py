@@ -3775,6 +3775,12 @@ def boot(check_port=True):
     from mc import stale_code as _stale_code
     _boot_phase('record boot commit', lambda: _stale_code.capture(
         _APP_DIR, git=_bp_system._git, load_project=_bp_projects.load_project))
+    from mc import health_watch as _health_watch
+    from mc import steward_role_model as _role_model
+    _boot_phase('health checks', lambda: _health_watch.start(
+        state_path=DATA_DIR.parent / 'health_alarms.json', push=_bp_push_mobile,
+        scheduler=_bp_sched, load_agent_log=_bp_agent._load_agent_log,
+        config=CONFIG, is_role=_role_model.is_role))
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _start_hivemind_orchestrator()
