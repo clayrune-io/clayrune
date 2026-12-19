@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Settings: turn on separate copies for extra agents
+
+- New toggle in Settings > System > Runtime and availability, "Separate copy for each extra agent" (`worktree_isolation_enabled`). Until now nothing in the product could turn it on, so the per-project box under menu > Safety did nothing on a fresh install. Still off by default, still passcode-gated, applies to the next agent started. The Safety dialog and the Learn lesson now point to it.
+
 ## [2026-12-18] - Learn lesson: agents working side by side
 
 - New Learn lesson, three actions, all in practice: read what one agent's save did to another's line in a shared folder, tick "Isolate agents in their own worktree" (menu > Safety) and save, then read the merged and kept copies in Activity. Nothing reaches the server and no model runs. While the install-wide worktree switch is off (the default, with no control in Settings), the lesson says the real projects still share.

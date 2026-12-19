@@ -1,4 +1,5 @@
 import { renderTierFallbackSetting } from './tier-fallback-settings.js';
+import { worktreeIsolationSettingRow } from './settings-worktree-isolation.js';
 
 // Ownership of relocated Settings controls. Data stays in its original
 // store; only its editor moves. Existing passcode and unattended gates apply.
@@ -23,7 +24,8 @@ function systemExtras(cfg, {toggle}) { return `
           <div class="settings-hint">Bakes brevity + model/effort into each chat at spawn (cached, fewer tokens per turn) instead of re-sending every message. Changing one of those mid-chat resumes the agent so it takes effect. Experimental.</div>
         </div>
         ${toggle('sticky_agent_settings', cfg.sticky_agent_settings)}
-      </div></div>`; }
+      </div>
+      ${worktreeIsolationSettingRow(cfg, {toggle})}</div>`; }
 function securityRow(cfg, {toggle}) { return `      <div class="settings-row" id="codex-sandbox-row">
         <div>
           <div class="settings-label">Sandbox unattended Codex runs</div>

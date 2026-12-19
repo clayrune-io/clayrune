@@ -301,7 +301,8 @@ try {
     const { ctx, page } = await boot(browser, server);
     await openSafety(page);
     const d = await read(page);
-    /switch is off/i.test(d.text) ? ok('dialog says the global worktree switch is off') : fail('no global-switch-off note');
+    /switch is off/i.test(d.text) && /Settings . System . Runtime and availability/.test(d.text)
+      ? ok('dialog says the global worktree switch is off and where to turn it on') : fail('no global-switch-off note');
     await ctx.close();
   }
 

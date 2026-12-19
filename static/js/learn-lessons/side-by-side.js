@@ -11,7 +11,8 @@
 //     (mc/blueprints/agent_routes.py _maybe_isolate_worktree)
 //   - it needs git, else the folder is shared (mc/agent_worktree.py create)
 //   - the box only counts while the install-wide worktree_isolation_enabled is
-//     on; it is off by default and has no control in Settings (server.py)
+//     on; it is off by default (server.py) and set in Settings > System >
+//     Runtime and availability (settings-worktree-isolation.js)
 //   - only committed work merges back; a conflict or uncommitted changes keep
 //     the copy, and a busy or other-branch project folder is skipped without a
 //     line in Activity (mc/agent_worktree.py _merge_back_locked)
@@ -156,8 +157,8 @@ function cleanup() {
   clearPracticeChats(window.LearnPractice.PID);
 }
 
-const SWITCH_NOTE = ' On this install the main worktree switch is off (the default), with no control in Settings, '
-  + 'so your real projects still share. Practice acts as if it were on.';
+const SWITCH_NOTE = ' The main switch is off here, so real projects still share. Turn on '
+  + '“Separate copy for each extra agent” in Settings, System. Practice acts as if it were on.';
 
 export const sideBySideLesson = {
   id: 'side-by-side-v1', version: 1,
