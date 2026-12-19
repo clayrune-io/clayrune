@@ -911,6 +911,11 @@ function leave(quiet) {
   const ctx = _ctx();
   for (const id of LESSON_ORDER) { if (LESSONS[id].cleanup) LESSONS[id].cleanup(ctx); }   // shared practice state: every lesson clears its own residue
   P.leave();
+  // Character lists read during practice came from the practice store, for real
+  // projects too: forget the practice one and re-read the rest, or a real
+  // composer keeps offering practice agents and loses the user's pick.
+  if (typeof window.dropCharacters === 'function') window.dropCharacters(P.PID);
+  window.dispatchEvent(new CustomEvent('clayrune:characters-changed'));
   if (!quiet) {
     _refreshSurfaces(false);
     if (_priorFocus && _priorFocus.isConnected) { try { _priorFocus.focus(); } catch (e) { /* gone */ } }

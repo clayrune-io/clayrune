@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - Learn lesson: your project's main agent
+
+- New Learn lesson, three actions, all in practice: set the project's default agent type (menu > Edit Profile), give it a name and a face (the Floor's pencil), then start a new chat and see it open as that agent. Nothing reaches the server and no model runs.
+- Fixed: leaving a Learn lesson could leave a real project's Persona list showing practice agents, and lose the persona you had picked.
+
 ## [2026-12-18] - A scheduled run is no longer lost when the server dies right after claiming it (MC-1284)
 
 - A slot claim is now marked once the run has started, was skipped, or failed with an error. After a restart, a claim that was never marked and whose process is gone is taken over and the run is made, once. Claims written before this change count as done. If the server dies between starting a run and marking it, that run is made twice.

@@ -12,15 +12,17 @@
 // for a real write (dispatch, send, publish, rename, settings) is refused here
 // with a visible "Practice only" message instead of being sent.
 //
-// Two lessons share this store: the Floor (roster, plus the agents it makes in
-// learn-practice-characters.js) and Workflows (practice workflow records). All
-// are scoped to the run id, so a Replay starts empty.
+// The lessons share this store: the Floor (roster, plus the agents it makes in
+// learn-practice-characters.js), Workflows (practice workflow records) and the
+// main agent (learn-practice-main-agent.js). All are scoped to the run id, so a
+// Replay starts empty.
 //
 // Exposed as window.LearnPractice, consumed by learn.js. Registered once at
 // module load: the wrapper stays installed and routes only while `active`,
 // so there is no uninstall path that could clobber another fetch wrapper.
 
 import { practiceCharacters } from './learn-practice-characters.js';
+import { practiceMainAgent } from './learn-practice-main-agent.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
@@ -122,6 +124,7 @@ function projectRecord() {
     distiller_max_explorations_per_session: 3, distiller_min_turns: 5,
     distiller_skip_errors: true,
     roster: _roster(), _is_practice: true,
+    ...practiceMainAgent.projectFields(),
   };
 }
 
@@ -237,6 +240,9 @@ function _route(method, url, init) {
   // character workshop's draft (no model runs in practice).
   const own = practiceCharacters.route(method, path, _readBody(init), PRACTICE_PID, 'Learn practice');
   if (own) return own;
+  // The project's default agent and the chats started as it.
+  const lead = practiceMainAgent.route(method, path, _readBody(init), PRACTICE_PID);
+  if (lead) return lead;
 
   const proj = path.match(/^\/api\/project\/([^/]+)(\/.*)?$/);
   const sub = proj ? (proj[2] || '') : '';
@@ -252,9 +258,9 @@ function _route(method, url, init) {
     if (path === '/api/schedules') return _json([]);
     if (/^\/api\/workflows\/[^/]+\/runs$/.test(path)) return _json([]);
     if (isPracticeProject) {
-      if (sub === '/agent/status') return _json({ sessions: [_sessionRecord()] });
+      if (sub === '/agent/status') return _json({ sessions: [_sessionRecord(), ...practiceMainAgent.sessionRecords()] });
       if (sub === '/agent/log') return _json([]);
-      if (sub === '/conversations') return _json([_conversationRow()]);
+      if (sub === '/conversations') return _json([...practiceMainAgent.conversationRows(), _conversationRow()]);
       if (sub === '/backlog' || sub === '/social/queue') return _json([]);
       if (sub === '/workflows') return _json({ workflows: [] });
       if (sub === '/terminal/status') return _json({ sessions: [] });
@@ -344,8 +350,10 @@ window.LearnPractice = {
     else if (_loadRoster().runId !== runId) _saveRoster({ runId, roster: [] });
     if (fresh || _loadWorkflows().runId !== runId) _saveWorkflows({ runId, workflows: [] });
     practiceCharacters.enter(runId, fresh);
+    practiceMainAgent.enter(runId, fresh);
   },
-  leave() { _gen++; _active = false; practiceCharacters.leave(); },
+  leave() { _gen++; _active = false; practiceCharacters.leave(); practiceMainAgent.leave(); },
+  mainAgent: practiceMainAgent,
   // The practice agent types saved for a run: store state, not DOM.
   agents(runId) { return practiceCharacters.list(runId || _runId); },
   // The authoritative practice roster for a run: committed store state, not DOM.

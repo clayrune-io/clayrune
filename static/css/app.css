@@ -10070,6 +10070,8 @@ html.mc-popout .btn-popout:not(.btn-chat-search) { display: none !important; }
    Motion is bounded and every cue has a static equivalent: `.lrn-quiet` is set
    by prefers-reduced-motion OR the in-lesson "Quiet effects" toggle. */
 .lrn-root { position: fixed; inset: 0; z-index: 1900; pointer-events: none; }
+/* A lesson that teaches a dialog (.mc-dialog-overlay, z 9900) has to sit on it. */
+body:has(.mc-dialog-overlay.visible) .lrn-root { z-index: 9910; }
 .lrn-banner {
   position: fixed; top: 6px; left: 50%; transform: translateX(-50%);
   background: var(--surface); color: var(--text); border: 1px solid var(--accent);

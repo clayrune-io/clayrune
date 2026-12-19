@@ -162,3 +162,15 @@ Four actions: open a blank canvas from the practice project's Workflows tab, pla
 - **No-drag fallbacks.** "Place it for me" calls `_wfPlaceToolAtFreeSpot('approval')` and "Connect it for me" calls `_wfMakeRoot(name)`: the same calls a toolbar tap and a port drag end in. No new builder UI was added.
 - **Reload.** The canvas is in memory, so a reload empties it. Resume restores an empty canvas and, if the saved step needs a placed or wired step, goes back to the step that makes it and says so. Only practice state resets.
 - **Engine.** Lesson definitions carry `surfaceKey`, `backLabel`, `returnLabel` and an optional per-step `fallback`; progress, telemetry and the hub are per lesson id.
+
+## Lesson: Your project's main agent (`main-agent-v1`, built 2026-12-18)
+
+Curriculum row 2. Three actions: **Choose the main agent** (project menu > Edit Profile > Default agent type > Save), **Name it and give it a face** (the Floor's pencil > Goes by, Face, Save changes), **Start a chat** (New conversation > send). Code: `learn-lessons/main-agent.js`, `learn-practice-main-agent.js`, smoke `tools/smoke/learn-main-agent.mjs`.
+
+- **Practice types.** Two editable types with no name or face, `helper` and `planner`. The Floor lesson's Guide is fixed, so choosing it is explained and does not pass.
+- **Evidence.** Step 1: `default_character` on the practice project record. Step 2: the saved practice agent has both a name and a face. Step 3: a chat that opened as the default, resolved to that agent, with its reply on screen. A chat opened as another agent does not pass.
+- **No model runs.** The practice store answers the dispatch with a fixed reply that says so. It mirrors the continuing lead chat: a later unpicked New chat reopens it.
+- **No live stream.** The stream is inert in practice, so the lesson reads the chat's record and redraws it to show the reply.
+- **Sign-in gate.** While this lesson's store is armed, the composer's "log in first" check is off; leaving restores it.
+- **Engine changes that help every lesson.** The lesson layer sits above open `.mc-dialog-overlay` dialogs; leaving re-reads character lists, which practice had overwritten for real projects too; the scroll-pane helper moved to `learn-lessons/in-pane.js`. The Floor and Workflows smokes now find hub cards by lesson id.
+- **Product hooks.** `data-pm-action="profile"`, `data-pfd-action="save"`, `window.dropCharacters`. No new UI.

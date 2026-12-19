@@ -236,10 +236,10 @@ try {
     await boot(h);
     await page.click('.sidebar-item[data-nav="learn"]');
     await page.waitForSelector('#lrn-hub-body .lrn-card', { timeout: 3000 });
-    const cards = await page.evaluate(() => Array.from(document.querySelectorAll('#lrn-hub-body .lrn-card')).map((c) => ({
+    const cards = await page.evaluate(() => ['floor-v1', 'workflows-v1'].map((id) => document.querySelector(`#lrn-hub-body [data-lesson="${id}"].lrn-card`)).filter(Boolean).map((c) => ({
       id: c.dataset.lesson, text: c.innerText, btn: c.querySelector('.lrn-card-go').textContent.trim(),
     })));
-    check(cards.length === 2 && cards[0].id === 'floor-v1' && cards[1].id === 'workflows-v1', 'hub shows the Floor lesson then the Workflows lesson');
+    check(cards.length === 2 && cards[0].id === 'floor-v1' && cards[1].id === 'workflows-v1', 'hub lists the Floor lesson and the Workflows lesson');
     check(/Workflows/.test(cards[1].text) && /Place a step, connect the trigger, save it\./.test(cards[1].text) && /4 actions · Practice only/.test(cards[1].text), 'Workflows card carries its own title, subtitle and metadata');
     check(cards[0].btn === 'Start' && cards[1].btn === 'Start', 'both start in the Start state');
     await shoot(page, 'hub');
@@ -254,7 +254,7 @@ try {
     check(ev.length > 0 && ev.every((e) => e.lesson === 'workflows-v1'), 'telemetry events carry the real lesson id');
     await page.evaluate(() => LearnEngine.leave());
     await page.evaluate(() => openLearn());
-    const after = await page.evaluate(() => Array.from(document.querySelectorAll('#lrn-hub-body .lrn-card')).map((c) => c.querySelector('.lrn-card-go').textContent.trim()));
+    const after = await page.evaluate(() => ['floor-v1', 'workflows-v1'].map((id) => document.querySelector(`#lrn-hub-body [data-lesson="${id}"] .lrn-card-go`).textContent.trim()));
     check(after[0] === 'Start' && after[1] === 'Resume', 'after Leave: Floor still Start, Workflows now Resume');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 1' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
     await h.ctx.close();
@@ -502,7 +502,7 @@ try {
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     check(await page.evaluate(() => window.LearnEngine.state === null && !window.LearnPractice.active), 'after reload nothing is running and practice is off');
     await page.evaluate(() => openLearn());
-    const labels = await page.evaluate(() => Array.from(document.querySelectorAll('#lrn-hub-body .lrn-card-go')).map((b) => b.textContent.trim()));
+    const labels = await page.evaluate(() => ['floor-v1', 'workflows-v1'].map((id) => document.querySelector(`#lrn-hub-body [data-lesson="${id}"] .lrn-card-go`).textContent.trim()));
     check(labels[0] === 'Start' && labels[1] === 'Resume', 'the hub shows Resume on Workflows only, Floor untouched');
     await page.click('#lrn-hub-body [data-lesson="workflows-v1"] .lrn-card-go');
     await waitStep(page, 1);

@@ -21,9 +21,10 @@
 //   hire?(ctx), fallback?(ctx)    the explicit controls for steps flagged hire / fallback
 //   cleanup?(ctx)                 on every leave, whichever lesson ran (shared practice state)
 import { floorLesson } from './floor.js';
+import { mainAgentLesson } from './main-agent.js';
 import { workflowsLesson } from './workflows.js';
 
-const LESSON_LIST = [floorLesson, workflowsLesson];
+const LESSON_LIST = [floorLesson, mainAgentLesson, workflowsLesson];
 
 export const LESSONS = Object.fromEntries(LESSON_LIST.map((l) => [l.id, l]));
 export const LESSON_ORDER = LESSON_LIST.map((l) => l.id);
