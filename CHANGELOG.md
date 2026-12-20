@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Warn before a Claude sign-in ends
+
+- Claude Code 2.1.318+ reports the date a sign-in ends. Clayrune now records the newest one (from `claude auth status` on the provider **Refresh**, and from each run's result) and, from 10 days before it, shows a **Needs you** row naming the date in UTC with a **Renew** button. Renew uses the same sign-in as Settings on every device: a link to open, and a box for the code. After the date the row says the sign-in has ended; it clears once a newer date is recorded, or ten days after the date.
+- When no one is watching the run, the same notice is emailed once per expiry date through the existing offline mail channel (persisted, so restarts and repeated runs do not resend; a new date re-arms it). The `~/.clayrune/mail_paused` switch and the question channel's `off` setting are respected.
+- An older CLI that omits the date, or a value that does not parse, means unknown: nothing is cleared and no notice appears. Claude only; other engines are untouched. `/api/agent/provider/claude/auth` gains `login_expires_at`; the Claude auth-status routes gain `login_expiry`.
+- Needs a server restart.
+
 ## [2026-12-20] - Claude Code's own turns are no longer shown as yours
 
 - After a reload, a chat showed text that Claude Code wrote itself as if you had typed it: image size notes, the text of a loaded skill, "Your response above was cut off". These are gone, and the next session no longer gets them as "User: ..." when a chat rolls over.
