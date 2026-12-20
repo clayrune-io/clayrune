@@ -636,15 +636,39 @@ def test_parse_event_auth_error_in_json_not_triggered():
     assert ev.type == EventType.ASSISTANT_TEXT  # not AUTH_ERROR
 
 
-def test_signin_advisory_only_filtered_on_raw_stream():
+_SIGNIN_WARNINGS = [
+    # (a) after the hard end
+    "Warning: this sign-in may have ended between 2026-12-30 and 2027-01-01. "
+    "If requests are refused, run claude auth login, or use claude setup-token "
+    "for unattended jobs.",
+    # (b) last days
+    "Warning: this sign-in can end at any time from now until 2026-12-06.",
+    # (c) from 10 days out
+    "Warning: this sign-in ends between 2026-12-30 and 2027-01-01 (in 9 day(s) "
+    "at the earliest). Renewing it does not move those dates. Run claude auth "
+    "login now, or use claude setup-token for unattended jobs.",
+]
+
+
+@pytest.mark.parametrize("warning", _SIGNIN_WARNINGS)
+def test_signin_advisory_only_filtered_on_raw_stream(warning):
     from mc.agent_runtime import ClaudeRuntime, EventType
     rt = ClaudeRuntime()
-    warning = "Warning: this sign-in can end at any time from now until 2026-12-06."
     assert rt.parse_event(warning) is None
     event = rt.parse_event(json.dumps({
         "type": "assistant", "message": {"content": [{"type": "text", "text": warning}]},
     }))
     assert event is not None and event.type == EventType.ASSISTANT_TEXT
+
+
+def test_other_claude_warnings_stay_visible():
+    from mc import claude_signin_advisory
+    from mc.agent_runtime import ClaudeRuntime
+    line = ("Warning: the claude.ai login on this machine has ended. This run uses "
+            "the sign-in from ant auth login instead, and its usage is billed to "
+            "Acme. Run claude auth login to switch back.")
+    assert claude_signin_advisory.log_if_advisory(line) is False
+    assert ClaudeRuntime().parse_event(line) is not None
 
 
 def test_parse_event_assistant_text():

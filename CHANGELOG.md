@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Keep every Claude sign-in expiry notice out of replies
+
+- All three of Claude Code's sign-in expiry notices ("ends between", "can end at any time", "may have ended") go to the server log. Only the middle one was caught before, so the 10-day and after-the-end notices appeared as part of the agent's reply. Other Claude warnings, such as the ant-auth billing notice, still show.
+
 ## [2026-12-18] - A "don't" you typed early survives a context rollover
 
 - When a long chat rolls over to a fresh context, lines you typed that contain "do not", "don't", "never", "must not", "should not", "no need to" or "did not ask" are now carried along even when the message itself was dropped for length: newest first, 300 characters a line, 1,500 in all, marked as giving way to anything you said later. When there is no room for all of them, orders stay and everyday lines such as "I don't see the button" go first. They last across repeated rollovers and a restart.
