@@ -5384,7 +5384,11 @@ def _maybe_checkpoint(session, force=False):
         if not tf:
             return False
         try:
-            size = os.path.getsize(tf)
+            if str(tf).endswith('.jsonl.zst'):
+                # Debounce in decompressed bytes, the unit the watermark uses.
+                size = len(_agent_runtime.read_codex_rollout_bytes(Path(tf)))
+            else:
+                size = os.path.getsize(tf)
         except OSError:
             return False
         if not force and size - _checkpoint_prev_offset(p, sid) < kb * 1024:
@@ -5875,18 +5879,28 @@ def _scribe_render_delta(path, byte_offset, provider='claude'):
     to 0. If no complete new line is available, returns ('', byte_offset)
     unchanged (caller skips this checkpoint, retries next turn).
     """
-    try:
-        size = os.path.getsize(path)
-    except OSError:
-        return '', byte_offset
-    if byte_offset > size:
-        byte_offset = 0  # transcript rotated/truncated
-    try:
-        with open(path, 'rb') as fh:
-            fh.seek(byte_offset)
-            blob = fh.read()
-    except OSError:
-        return '', byte_offset
+    if str(path).endswith('.jsonl.zst'):
+        # A compressed Codex rollout: offsets are in decompressed bytes.
+        try:
+            data = _agent_runtime.read_codex_rollout_bytes(Path(path))
+        except OSError:
+            return '', byte_offset
+        if byte_offset > len(data):
+            byte_offset = 0
+        blob = data[byte_offset:]
+    else:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return '', byte_offset
+        if byte_offset > size:
+            byte_offset = 0  # transcript rotated/truncated
+        try:
+            with open(path, 'rb') as fh:
+                fh.seek(byte_offset)
+                blob = fh.read()
+        except OSError:
+            return '', byte_offset
     last_nl = blob.rfind(b'\n')
     if last_nl < 0:
         return '', byte_offset  # no complete line yet

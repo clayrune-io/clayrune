@@ -89,6 +89,9 @@ hidden += ['psutil']
 # MC-1166 pull sign-up (unit 19), pull schema (unit 15), pull client (unit 18) and local kill switch (W02) were named here before
 # they had importers. All five are imported statically now; the names stay as a backstop (tests/test_agent_mail_installer_assets.py).
 hidden += ['mc.agent_mail_signup', 'mc.agent_mail_pull_schema', 'mc.agent_mail_pull_client', 'mc.agent_mail_disable', 'mc.agent_mail_service_review_schema']
+# zstandard is imported lazily by mc/agent_runtime.py to read compressed Codex
+# rollouts (.jsonl.zst, openai/codex#54008) on the 3.12 this build uses.
+hidden += collect_submodules('zstandard')
 # py_webauthn (mc/passkeys/ceremony.py) is imported lazily so a build without it
 # degrades to "passkeys unavailable"; name its package so a build that has it
 # bundles every submodule (docs/PASSKEYS_SPEC.md: verify frozen builds).

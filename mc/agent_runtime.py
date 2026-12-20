@@ -5846,8 +5846,7 @@ def codex_turn_context_tokens(rollout: Optional[Path],
     reqs: List[Dict[str, Any]] = []
     for attempt in range(max(1, attempts)):
         try:
-            reqs = codex_rollout_token_counts(
-                rollout.read_text(encoding='utf-8', errors='replace'))
+            reqs = codex_rollout_token_counts(read_codex_rollout_text(rollout))
         except OSError as e:
             print(f'[runtime:codex] rollout read failed: {e}', flush=True)
             reqs = []
@@ -6997,12 +6996,95 @@ _CODEX_ROW_CACHE_MAX = 512
 _CODEX_SCRIBE_RESULT_CAP = 2000
 
 
+# codex-cli compresses rollouts in place (openai/codex#54008, merged
+# 2026-10-14): `rollout-...jsonl` becomes `rollout-...jsonl.zst`. Measured
+# 2026-10-24 on codex-cli 0.164.0: 1024 of 1082 rollouts on Ron's box were
+# .zst, every one dated before 2026-10-16. A reader that globs only `*.jsonl`
+# silently drops those conversations, so every rollout reader goes through
+# `_codex_glob_rollouts` / `open_codex_rollout` below.
+_CODEX_ZST_SUFFIX = '.zst'
+_codex_zstd_warned = False
+
+
+def _codex_zstd_open_binary(f: Path):
+    """A binary stream of `f`'s decompressed bytes. stdlib `compression.zstd`
+    (Python 3.14+), else the `zstandard` package (requirements.txt, for the
+    3.11/3.12 the installer sets up). Neither present -> OSError, logged
+    once, so every caller's existing read-failure path handles it."""
+    global _codex_zstd_warned
+    try:
+        from compression import zstd as _zstd  # type: ignore[import-not-found]
+        return _zstd.open(f, 'rb')
+    except ImportError:
+        pass
+    try:
+        import zstandard as _zstandard  # type: ignore[import-not-found]
+        return _zstandard.open(f, 'rb')
+    except ImportError:
+        pass
+    if not _codex_zstd_warned:
+        _codex_zstd_warned = True
+        print('[runtime:codex] compressed Codex rollouts (.jsonl.zst) cannot be '
+              'read: no zstd decoder (needs Python 3.14+ or the zstandard '
+              'package). Those conversations are hidden.', flush=True)
+    raise OSError(f'no zstd decoder for {f}')
+
+
+def open_codex_rollout(f: Path):
+    """Open a rollout for text reading, `.jsonl` or `.jsonl.zst` alike."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        import io
+        return io.TextIOWrapper(_codex_zstd_open_binary(f),
+                                encoding='utf-8', errors='replace')
+    return open(f, 'r', encoding='utf-8', errors='replace')
+
+
+def read_codex_rollout_text(f: Path) -> str:
+    with open_codex_rollout(f) as fh:
+        return fh.read()
+
+
+def read_codex_rollout_bytes(f: Path) -> bytes:
+    """The rollout's whole content, decompressed when it is `.jsonl.zst`."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        with _codex_zstd_open_binary(f) as fh:
+            return fh.read()
+    return f.read_bytes()
+
+
+def read_codex_rollout_tail(f: Path, nbytes: int) -> bytes:
+    """Last `nbytes` of the rollout's decompressed content. A plain file is
+    seeked; a .zst one has to be decompressed from the start."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        with _codex_zstd_open_binary(f) as fh:
+            data = fh.read()
+        return data[-nbytes:] if len(data) > nbytes else data
+    size = f.stat().st_size
+    with open(f, 'rb') as fh:
+        if size > nbytes:
+            fh.seek(size - nbytes)
+        return fh.read()
+
+
+def _codex_glob_rollouts(stem_pattern: str) -> List[Path]:
+    """`<stem_pattern>.jsonl` and `<stem_pattern>.jsonl.zst` under
+    ~/.codex/sessions/<Y>/<M>/<D>/, one entry per rollout: when both forms of
+    the same file exist (mid-compression), the plain one wins."""
+    found: Dict[str, Path] = {}
+    for f in _CODEX_HOME.glob(f'*/*/*/{stem_pattern}.jsonl.zst'):
+        found[str(f)[:-len(_CODEX_ZST_SUFFIX)]] = f
+    for f in _CODEX_HOME.glob(f'*/*/*/{stem_pattern}.jsonl'):
+        found[str(f)] = f
+    return list(found.values())
+
+
 def _codex_rollout_files() -> List[Path]:
-    """Every rollout*.jsonl under ~/.codex/sessions, unsorted. [] on any OSError."""
+    """Every rollout (`.jsonl` or `.jsonl.zst`) under ~/.codex/sessions,
+    unsorted. [] on any OSError."""
     try:
         if not _CODEX_HOME.exists():
             return []
-        return list(_CODEX_HOME.glob('*/*/*/rollout-*.jsonl'))
+        return _codex_glob_rollouts('rollout-*')
     except OSError:
         return []
 
@@ -7022,7 +7104,7 @@ def _codex_read_meta(f: Path) -> Tuple[Optional[str], Optional[str]]:
     cwd: Optional[str] = None
     thread_id: Optional[str] = None
     try:
-        with open(f, 'r', encoding='utf-8', errors='replace') as fh:
+        with open_codex_rollout(f) as fh:
             first = fh.readline()
         rec = json.loads(first)
         if isinstance(rec, dict) and rec.get('type') == 'session_meta':
@@ -9041,7 +9123,7 @@ class CodexRuntime(AgentRuntime):
             return None
         try:
             matches = sorted(
-                _CODEX_HOME.glob(f'*/*/*/rollout-*-{session_id}.jsonl'),
+                _codex_glob_rollouts(f'rollout-*-{session_id}'),
                 key=lambda f: (f.stat().st_mtime if f.exists() else 0),
             )
         except OSError:
@@ -9125,7 +9207,7 @@ class CodexRuntime(AgentRuntime):
             last_user = ''
             turns = 0
             try:
-                with open(f, 'r', encoding='utf-8', errors='replace') as fh:
+                with open_codex_rollout(f) as fh:
                     for raw_line in fh:
                         try:
                             rec = json.loads(raw_line)
@@ -9229,7 +9311,7 @@ class CodexRuntime(AgentRuntime):
         """
         out: List[str] = []
         try:
-            with open(path, encoding='utf-8', errors='replace') as fh:
+            with open_codex_rollout(Path(path)) as fh:
                 for raw in fh:
                     raw = raw.strip()
                     if not raw:
@@ -9344,7 +9426,7 @@ class CodexRuntime(AgentRuntime):
         pending_tools = 0
         pending_ts: Optional[str] = None
         try:
-            with open(path, encoding='utf-8', errors='replace') as fh:
+            with open_codex_rollout(Path(path)) as fh:
                 for raw in fh:
                     raw = raw.strip()
                     if not raw:

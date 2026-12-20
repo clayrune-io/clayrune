@@ -903,13 +903,8 @@ def _fetch_codex_weekly_usage() -> Optional[dict]:
         files = _agent_runtime._codex_rollout_files()
         if files:
             latest = max(files, key=lambda f: f.stat().st_mtime)
-            st = latest.stat()
-            mtime = st.st_mtime
-            size = st.st_size
-            with open(latest, 'rb') as fh:
-                if size > _CODEX_TAIL_BYTES:
-                    fh.seek(size - _CODEX_TAIL_BYTES)
-                chunk = fh.read()
+            mtime = latest.stat().st_mtime
+            chunk = _agent_runtime.read_codex_rollout_tail(latest, _CODEX_TAIL_BYTES)
             lines = chunk.decode('utf-8', errors='ignore').split('\n')
             for line in reversed(lines):
                 if '"token_count"' not in line or '"rate_limits"' not in line:
@@ -1036,13 +1031,8 @@ def _fetch_codex_usage_detail() -> Optional[dict]:
         files = _agent_runtime._codex_rollout_files()
         if files:
             latest = max(files, key=lambda f: f.stat().st_mtime)
-            st = latest.stat()
-            mtime = st.st_mtime
-            size = st.st_size
-            with open(latest, 'rb') as fh:
-                if size > _CODEX_TAIL_BYTES:
-                    fh.seek(size - _CODEX_TAIL_BYTES)
-                chunk = fh.read()
+            mtime = latest.stat().st_mtime
+            chunk = _agent_runtime.read_codex_rollout_tail(latest, _CODEX_TAIL_BYTES)
             lines = chunk.decode('utf-8', errors='ignore').split('\n')
             for line in reversed(lines):
                 if '"token_count"' not in line or '"rate_limits"' not in line:

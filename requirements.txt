@@ -57,3 +57,9 @@ tzdata>=2024.1; sys_platform == "win32"
 # trusting the request's own Origin header (no crash). Also used, optionally, by
 # the guardian and the PID-reuse guard.
 psutil>=5.9.0
+
+# ── Compressed Codex rollouts ────────────────────────────────────────────────
+# codex-cli writes old rollouts as .jsonl.zst (openai/codex#54008). Python
+# 3.14 reads them with stdlib compression.zstd; the 3.11/3.12 the installer
+# sets up needs this. Without either, those Codex conversations are hidden.
+zstandard>=0.23.0; python_version < "3.14"
