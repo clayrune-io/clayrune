@@ -10026,6 +10026,8 @@ def _process_inbox_locked(row):
     store = _delivery_store
     raw = json.loads(row['payload'])
     payload = raw['payload']
+    # A report that sat in the queue says when it was queued (Quill, 2026-10-07).
+    message = _delegation_wake.delivery_message(payload['message'], row.get('accepted_at'))
     token = row.get('fence_token') or ''
     if not store or not token or not store.revalidate_claim('inbox', row['event_id'], token):
         raise DeliveryNotHandedOff('inbox claim expired or was fenced before action')
@@ -10079,7 +10081,7 @@ def _process_inbox_locked(row):
                 raise DeliveryBlocked(_delegation_wake.ABSENT_PARENT_BLOCK)
             handoff_at = store.clock()
             return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
-                row['project_id'], row['parent_session_id'], payload['message'],
+                row['project_id'], row['parent_session_id'], message,
                 (load_project(row['project_id']) if callable(load_project) else None) or {},
                 from_session_id=from_child)}
         # Preserve the parent's existing provider/model/effort by addressing its
@@ -10102,7 +10104,7 @@ def _process_inbox_locked(row):
         handoff_at = store.clock()
         store.record_handoff(row, parent)
         with _delegation_app.test_request_context(
-                json={'message': payload['message'],
+                json={'message': message,
                       'session_id': row['parent_session_id'],
                       '_durable_delivery_ack': needs_write_ack}):
             request.environ['clayrune.defer_delivery_ack'] = True

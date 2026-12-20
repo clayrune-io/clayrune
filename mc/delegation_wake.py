@@ -18,11 +18,23 @@ live, idle or completed, and ready for another turn:
   requirement that survives the claim. If the parent disappears before the
   claim is handed off, it can wait for the parent to return again.
 
+Two kinds of parked row are NOT re-armed. They keep their state with a reason
+that says why, and a person can still retry them (2026-10-07, Quill: three
+reports blocked 2-4 days earlier replayed into a parent as fresh news):
+- superseded: a later turn from the same child was already submitted or
+  processed to the same parent, so this report is old news;
+- older than `AUTO_RETRY_MAX_AGE_S` since it was accepted.
+
+A report handed over more than `QUEUED_NOTE_AFTER_S` after it was accepted
+says so in its message (`delivery_message`): when it was queued, and that the
+child may have reported again since.
+
 Never raises: the delivery loop must survive this.
 """
 from __future__ import annotations
 
-from typing import Any, Mapping
+import time
+from typing import Any, Mapping, Optional
 
 from mc.core import _log
 from mc.delegation_delivery import uncertain_cause
@@ -33,6 +45,14 @@ from mc.delegation_settlement import waiting_for_human
 PARENT_STATUS_BLOCK_PREFIX = 'parent status '
 # Session statuses `_process_inbox` accepts a delivery for.
 DELIVERABLE_STATUSES = ('idle', 'completed')
+# A blocked report older than this is not auto-retried. Long enough to cover a
+# parent repaired the next morning; past it the parent has almost certainly
+# moved on and a person decides. Proposed default; Ron owns the number.
+AUTO_RETRY_MAX_AGE_S = 12 * 3600
+# A report handed over this long after it was accepted is labelled as queued.
+QUEUED_NOTE_AFTER_S = 5 * 60
+# States in which an inbox row has already reached the parent.
+_HANDED_STATES = ('submitted', 'processed')
 
 
 def parent_status_block_message(status: Any) -> str:
@@ -69,6 +89,54 @@ def parent_wait_reason(parent: Mapping[str, Any]) -> str:
     return ''
 
 
+def _utc(ts: float) -> str:
+    return time.strftime('%Y-%m-%d %H:%MZ', time.gmtime(float(ts)))
+
+
+def _span(seconds: float) -> str:
+    m = int(max(0.0, seconds) // 60)
+    d, m = divmod(m, 1440)
+    h, m = divmod(m, 60)
+    if d:
+        return f'{d} d {h} h'
+    if h:
+        return f'{h} h {m} min'
+    return f'{m} min'
+
+
+def _turn_of(event_id: str) -> tuple[str, Optional[int]]:
+    child, sep, turn = str(event_id).rpartition(':turn:')
+    if not sep:
+        return '', None
+    try:
+        return child, int(turn)
+    except ValueError:
+        return child, None
+
+
+def delivery_message(message: Any, accepted_at: Any, now: Optional[float] = None) -> str:
+    """The callback text to hand the parent, labelled if it sat in the queue.
+
+    The note goes after the first line so `[dispatched agent finished] ...
+    ended with status=X.` still opens the message (the chat collapses
+    callbacks on that line). The stored payload is untouched: it is the
+    event's immutable identity.
+    """
+    text = str(message or '')
+    try:
+        accepted = float(accepted_at or 0.0)
+    except (TypeError, ValueError):
+        return text
+    now = time.time() if now is None else float(now)
+    waited = now - accepted
+    if accepted <= 0 or waited <= QUEUED_NOTE_AFTER_S:
+        return text
+    note = (f"[queued since {_utc(accepted)}, delivered {_span(waited)} later. The child "
+            "may have reported again since; check that before acting on this.]")
+    head, nl, rest = text.partition('\n')
+    return f'{head}\n{note}{nl}{rest}' if nl else f'{text}\n{note}'
+
+
 class ParentWaker:
     """Per-loop memory of each queued row's parent state. Not thread-shared."""
 
@@ -91,7 +159,7 @@ class ParentWaker:
         with store._db() as db:
             rows = db.execute(
                 "SELECT event_id,project_id,parent_session_id,state,attempts,next_attempt,last_error,"
-                "fence_token,handoff_boundary,live_parent_only FROM inbox "
+                "fence_token,handoff_boundary,live_parent_only,accepted_at FROM inbox "
                 "WHERE state IN ('pending','blocked','recovery_required')").fetchall()
         now = store.clock()
         live = {r['event_id'] for r in rows}
@@ -116,7 +184,7 @@ class ParentWaker:
             if r['state'] == 'blocked' and r['last_error'] == UNSETTLED_STDIN_BLOCK and self._can_rearm(r):
                 # These older rows never reached the parent's pipe. Bring
                 # them back into the regular retry queue even if it is busy.
-                changed += self._rearm_parked(store, r, now)
+                changed += self._rearm_or_park(store, r, now)
                 continue
             if not ready:
                 continue
@@ -125,8 +193,55 @@ class ParentWaker:
                         and r['attempts'] > 0 and r['next_attempt'] > now):
                     changed += self._wake_pending(store, event_id, now)
             elif self._can_rearm(r):
-                changed += self._rearm_parked(store, r, now)
+                changed += self._rearm_or_park(store, r, now)
         return changed
+
+    @staticmethod
+    def _not_replayable(store, r, now: float) -> str:
+        """Why a blocked report must not be replayed, or '' if it may."""
+        child, turn = _turn_of(r['event_id'])
+        if turn is not None:
+            with store._db() as db:
+                handed = db.execute(
+                    "SELECT event_id FROM inbox WHERE parent_session_id=? AND event_id LIKE ? "
+                    f"AND state IN ({','.join('?' * len(_HANDED_STATES))})",
+                    (r['parent_session_id'], f'{child}:turn:%', *_HANDED_STATES)).fetchall()
+            newer = sorted((t, e) for e, (c, t) in ((h[0], _turn_of(h[0])) for h in handed)
+                           if c == child and t is not None and t > turn)
+            if newer:
+                return (f'superseded by {newer[-1][1]}, already handed to this parent; '
+                        'not auto-retried, a person can still retry it')
+        accepted = float(r['accepted_at'] or 0.0)
+        if accepted and now - accepted > AUTO_RETRY_MAX_AGE_S:
+            return (f'queued since {_utc(accepted)}, older than the '
+                    f'{AUTO_RETRY_MAX_AGE_S // 3600} h auto-retry window; not auto-retried, '
+                    'a person can still retry it')
+        return ''
+
+    @classmethod
+    def _rearm_or_park(cls, store, row, now: float) -> int:
+        why = cls._not_replayable(store, row, now)
+        if not why:
+            return cls._rearm_parked(store, row, now)
+        # A row waiting for review keeps its recorded cause: the review reads
+        # from it whether the report ever left. It is only left alone here.
+        return cls._park(store, row, why) if row['state'] == 'blocked' else 0
+
+    @staticmethod
+    def _park(store, row, why: str) -> int:
+        # Rewriting the reason takes the row out of `_can_rearm`, so no later
+        # tick or restart reconsiders it. A person's retry clears it as before.
+        with store._db() as db:
+            db.execute('BEGIN IMMEDIATE')
+            n = db.execute("UPDATE inbox SET last_error=? WHERE event_id=? AND state=? "
+                           "AND fence_token=? AND last_error=? AND handoff_boundary=''",
+                           (why[:1000], row['event_id'], row['state'], row['fence_token'],
+                            row['last_error'])).rowcount
+            db.execute('COMMIT')
+        if n:
+            _log(f"[delegation-wake] {row['event_id']}: parent is ready again, NOT retrying a "
+                 f"parked report: {why}", flush=True)
+        return n
 
     @staticmethod
     def _wake_pending(store, event_id: str, now: float) -> int:
