@@ -310,6 +310,8 @@ function _floorFigure(pid, f) {
         <button type="button" onclick="event.stopPropagation();floorCancelLimitResume('${window.jsAttr(pid)}','${window.jsAttr(f.session_id)}')">Cancel resume</button></div>` : ''}
       ${f.allowance_exhausted ? `<div class="fl-allowance">${esc(f.allowance_exhausted)}</div>` : ''}
       <div class="fl-act">${esc(_floorLine(f, helperActive))}</div>
+      ${f.state === 'asking' && (f.reason === 'plan' || f.reason === 'question') && window.aipSlotHTML
+        ? window.aipSlotHTML('floor', { kind: f.reason, projectId: pid, sessionId: f.session_id }) : ''}
       ${testRunFloorHTML(f.test_runs, { secondary: f.state === 'asking' })}
       ${floorJobsHTML(f)}
       ${f.report_waiting ? `<div class="fl-report">${esc(f.report_waiting)}</div>` : ''}
@@ -637,7 +639,10 @@ async function refreshFloor() {
 
     const counts = document.getElementById('floor-counts');
     if (counts) counts.textContent = countsText;
+    if (window.aipFreeze) window.aipFreeze();
     body.innerHTML = bodyHTML;
+    // Answer-in-place cards under each asking figure (see answer-in-place.js).
+    if (window.aipMountAll && body.querySelector('.aip-slot')) { window.aipMountAll(); window.aipEnsurePending(); }
   } finally {
     _floorSchedulePoll(parseInt(d.poll_seconds, 10) || 5);
   }

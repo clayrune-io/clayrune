@@ -5317,6 +5317,50 @@ function _planCardHTML(projectId, sessionId, rawLines) {
     + `</div>`;
 }
 
+// ── Shared answer / approval wire format ────────────────────────────────────
+// ONE definition of what a question answer and a plan approval say to the
+// agent, used by this chat AND the overview cards (answer-in-place.js), so the
+// two surfaces cannot drift: same bytes by construction, not by copy.
+const PLAN_APPROVED_MESSAGE = 'Plan approved, please continue.';
+
+// answers = [{question, answer}]. Directive phrasing: the prior turn was
+// killed mid-tool_use, so claude resumes with an unresolved AskUserQuestion in
+// its transcript and, without explicit framing, can treat the reply as a fresh
+// turn and re-ask. Tell it up front: this IS the answer, do not re-ask.
+function buildQuestionAnswerMessage(answers) {
+  return (
+    'I answered your AskUserQuestion through the Clayrune UI. The values '
+    + 'below are my chosen responses — proceed with the task using them. '
+    + 'Do NOT re-ask these questions.\n\n'
+  ) + answers.map(a =>
+    a.question ? `Q: ${a.question}\nA: ${a.answer}` : a.answer
+  ).join('\n\n');
+}
+
+// The raw followup POST (no composer involved). `extra` fields are appended
+// after message/session_id and before the mobile tag; the chat passes none, so
+// its body is byte-identical to what it always sent.
+function postAgentFollowup(projectId, sessionId, message, extra) {
+  const body = { message, session_id: sessionId };
+  if (extra) Object.assign(body, extra);
+  return fetch(API_BASE + `/api/project/${projectId}/agent/followup`, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(_maybeTagMobileClient(body))
+  });
+}
+
+// An answer given somewhere other than this chat's form (the overview): stop
+// this chat re-rendering the question from cache and grey out an open form.
+function markQuestionAnswered(sessionId, questionId) {
+  if (!questionId) return;
+  (_answeredQuestionIds[sessionId] || (_answeredQuestionIds[sessionId] = new Set())).add(questionId);
+  document.querySelectorAll(`#agent-output-${sessionId} .agent-question[data-qid="${questionId}"]`).forEach(c => {
+    c.classList.add('answered');
+    c.querySelectorAll('input, button').forEach(i => { i.disabled = true; });
+  });
+}
+
 function approvePlan(projectId, sessionId) {
   // Guard against double-click
   const row = document.getElementById(`plan-approve-${sessionId}`);
@@ -5330,18 +5374,14 @@ function approvePlan(projectId, sessionId) {
   if (echoEl) {
     const div = document.createElement('div');
     div.className = 'agent-line agent-line-prompt agent-echo';
-    div.textContent = '> Plan approved, please continue.';
+    div.textContent = '> ' + PLAN_APPROVED_MESSAGE;
     div.insertAdjacentHTML('beforeend', window.promptTimeTagHTML(new Date()));
     div.style.whiteSpace = 'pre-wrap';
     echoEl.appendChild(div);
     echoEl.scrollTop = echoEl.scrollHeight;
   }
   // Always send directly via API (more reliable than going through input element)
-  fetch(API_BASE + `/api/project/${projectId}/agent/followup`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify(_maybeTagMobileClient({ message: 'Plan approved, please continue.', session_id: sessionId }))
-  }).catch(e => console.error('Plan approval failed:', e));
+  postAgentFollowup(projectId, sessionId, PLAN_APPROVED_MESSAGE).catch(e => console.error('Plan approval failed:', e));
 }
 
 let _aqCounter = 0;
@@ -5547,17 +5587,7 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
   if (!container || !answers || !answers.length) return;
   if (container.classList.contains('answered')) return;
 
-  // Directive phrasing: the prior turn was killed mid-tool_use, so claude
-  // resumes with an unresolved AskUserQuestion in its transcript and, without
-  // explicit framing, can treat the reply as a fresh turn and re-ask. Tell it
-  // up front: this IS the answer, do not re-ask.
-  const message = (
-    'I answered your AskUserQuestion through the Clayrune UI. The values '
-    + 'below are my chosen responses — proceed with the task using them. '
-    + 'Do NOT re-ask these questions.\n\n'
-  ) + answers.map(a =>
-    a.question ? `Q: ${a.question}\nA: ${a.answer}` : a.answer
-  ).join('\n\n');
+  const message = buildQuestionAnswerMessage(answers);
 
   // Mark answered (DOM + per-turn answered-set so a rebuild can't re-render it
   // from cache before turn_start).
@@ -5607,11 +5637,7 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
     window.mcSendRefusal.noteQuestionAnswer(sessionId, container, _answeredPq);
     sendFollowup(projectId, sessionId);
   } else {
-    fetch(API_BASE + `/api/project/${projectId}/agent/followup`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(_maybeTagMobileClient({ message, session_id: sessionId }))
-    }).catch(() => {});
+    postAgentFollowup(projectId, sessionId, message).catch(() => {});
   }
 }
 
@@ -6417,6 +6443,10 @@ window.approvePlan = approvePlan;
 window._subagentPollStart = _subagentPollStart;
 window._subagentPollStop = _subagentPollStop;
 window._parsePlanSteps = _parsePlanSteps;
+window.PLAN_APPROVED_MESSAGE = PLAN_APPROVED_MESSAGE;
+window.buildQuestionAnswerMessage = buildQuestionAnswerMessage;
+window.postAgentFollowup = postAgentFollowup;
+window.markQuestionAnswered = markQuestionAnswered;
 window._planCardHTML = _planCardHTML;
 window.mcBackFromConv = mcBackFromConv;
 window.newAgentTab = newAgentTab;
