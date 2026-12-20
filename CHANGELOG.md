@@ -1755,6 +1755,12 @@
 - Removed the expiry thin-slice xfail and test-side expiry workaround. The separate unsolicited-status xfail remains pending Dave's paging decision: pages containing only held/leased events need progress even when no event produces an ack/hold.
 - Branch candidate only; no deployment or real mail. The client's strict request-id guard is unchanged.
 
+## [2026-11-12] - Keep tracked MCP runtime paths out of agent commits
+
+- Projects that track `.mcp.json` can merge isolated agent commits back normally. Retargeted MCP paths use the agent worktree's `skip-worktree` index bit, keeping the original tracked config out of local status changes and preserving it through normal staging, commits and merge-back.
+- Retargeting refuses to hide existing config edits and reports index/write failures. Failed retargeting refuses worktree launch/reuse; repeated retargeting keeps the same local paths. Ignored configs retain their copied runtime behavior.
+- Dirty and skipped merge-back outcomes now reach the server log for session-end and startup callers. Added throwaway-repository tests for merge-back, config/index preservation, failures and logging; no existing agent branches were migrated or merged.
+
 ## [2026-11-11] - Isolate sandbox browser profiles and identify profile owners (MC-1172)
 
 - Browser profiles and downloads use `<MC_DATA_DIR>/.clayrune` only for non-packaged sandbox instances with a separate data root. Packaged apps (which automatically set `MC_DATA_DIR`) and servers without an override keep the existing `~/.clayrune` paths and saved sign-ins.

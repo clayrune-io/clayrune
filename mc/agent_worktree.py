@@ -68,10 +68,9 @@ _live_processes: Callable[[], Iterable[dict]] | None = None
 DEFAULT_SHARED_RUNTIME = (
     '.venv', 'venv', 'node_modules', 'data/projects', 'data/uploads',
     'config.json', 'data/settings.json',
-    # `.mcp.json` is GITIGNORED, so it never reaches a worktree on its own —
-    # without copying it the agent silently loses every per-project MCP server
-    # (filesystem, browser). Copied (not linked) so retarget_mcp() can rewrite
-    # its absolute paths without touching the main tree's file.
+    # Copy `.mcp.json` when untracked/ignored; retain a tracked checkout copy.
+    # retarget_mcp() rewrites local paths without touching the main file and
+    # protects tracked configs with this worktree's skip-worktree index bit.
     '.mcp.json',
 )
 
@@ -389,31 +388,9 @@ def prepare_delete(project: dict, wt: Path) -> bool:
 # ── Rewriting .mcp.json (requirement #2) ────────────────────────────────────
 
 def retarget_mcp(project: dict, wt: Path) -> bool:
-    """Rewrite absolute main-tree paths in the worktree's .mcp.json so MCP
-    servers (notably filesystem) operate on the WORKTREE, not the main tree.
-
-    Without this the agent edits the worktree through Edit/Bash but reads and
-    writes the main tree through MCP — a split brain worse than the original
-    clobbering bug.
-    """
-    p = wt / '.mcp.json'
-    if not p.exists():
-        return True  # nothing to retarget
-    base = str(Path(project.get('project_path') or '')).replace('\\', '/')
-    if not base:
-        return False
-    try:
-        raw = p.read_text(encoding='utf-8')
-        wt_s = str(wt).replace('\\', '/')
-        # Match both slash conventions the file might use.
-        out = raw.replace(base, wt_s).replace(base.replace('/', '\\\\'),
-                                              wt_s.replace('/', '\\\\'))
-        if out != raw:
-            p.write_text(out, encoding='utf-8')
-        return True
-    except Exception as e:
-        _plog(f"[worktree] mcp retarget failed: {e}")
-        return False
+    """Rewrite worktree-local MCP paths without creating tracked source dirt."""
+    from mc.worktree_mcp import retarget_mcp as retarget
+    return retarget(project, wt, log=_plog)
 
 
 # ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -474,6 +451,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
     with _lock(pid):
         if wt.exists() and (wt / '.git').exists():
             good, why = valid_worktree(base, wt)
+            if good and not isolated and not retarget_mcp(project, wt):
+                return False, f'MCP retarget failed; worktree preserved at {wt}'
             return (True, str(wt)) if good else (False, f'{wt} is not a usable worktree: {why}')
         if wt.exists():
             return False, f'{wt} exists but is not a worktree'
@@ -493,7 +472,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
         # Frozen verification must never inherit live data/config/venv links.
         linked = [] if isolated else link_runtime(project, wt)
         if not isolated:
-            retarget_mcp(project, wt)
+            if not retarget_mcp(project, wt):
+                return False, f'MCP retarget failed; worktree preserved at {wt}'
             _sync._ensure_gitignore_entry(base, '.clayrune/')
         _plog(f"[worktree] created {wt.name} on {branch} (linked: {', '.join(linked) or 'none'})")
         if _log_activity:
@@ -538,7 +518,10 @@ def merge_back(project: dict, session_id: str, target_ref: str = ''):
     if wt is None or not wt.exists():
         return 'nothing', 'no worktree'
     from mc.dev_harness_landing import merge_back as managed_landing
-    return managed_landing(project, session_id, target_ref, _merge_back_locked)
+    status, detail = managed_landing(project, session_id, target_ref, _merge_back_locked)
+    if status in ('dirty', 'skipped'):
+        _plog(f"[worktree] merge-back {session_id[:12]} {status}: {detail}")
+    return status, detail
 
 
 def _merge_back_locked(project: dict, session_id: str, target_ref: str, owner):

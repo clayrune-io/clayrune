@@ -538,12 +538,29 @@ directory containing `.gitkeep`**, so an "already exists → skip" check leaves 
 empty dir that merely *looks* present. It is replaced only when it holds
 nothing but placeholders; real content is never clobbered.
 
-**2. `.mcp.json` is gitignored AND pins absolute paths.** It therefore never
-reaches a worktree on its own — so the agent silently loses **every**
-per-project MCP server (filesystem, browser). Copying it verbatim is worse: the
+**2. `.mcp.json` pins absolute paths and may be ignored OR tracked.** An ignored
+config never reaches a worktree on its own — so the agent silently loses
+**every** per-project MCP server (filesystem, browser). Copying it verbatim is worse: the
 agent edits the worktree via Edit/Bash while reading and writing the **main**
 tree via MCP — a split brain strictly worse than the clobbering we're fixing.
-`retarget_mcp()` copies it and rewrites the paths to the worktree.
+`link_runtime()` copies it when needed; `retarget_mcp()` rewrites the paths.
+
+For a tracked config, `mc/worktree_mcp.py` sets `skip-worktree` in the agent's
+own index before rewriting local paths. The index blob and main checkout's
+index/file remain unchanged; normal staging and commits omit the runtime
+override, so it cannot dirty or leak into merge-back. Existing staged/unstaged
+config edits are refused instead of hidden. Index/write failures are logged,
+and creation/reuse refuses an unsuccessful retarget while preserving the tree.
+Repeated retargeting is idempotent. Verification-only isolated worktrees still
+skip runtime linking/retargeting entirely.
+
+The tracked worktree config is a local runtime override: edit the main config
+to make a source change. Deliberately clearing `skip-worktree` or using Git's
+explicit sparse-path overrides defeats this protection. Incoming source config
+changes can cause Git to refuse a checkout over a local override; it must be
+resolved without force-discarding runtime data. Existing dirty legacy worktrees
+are not automatically repaired by this change. Dirty/skipped merge-back verdicts
+are logged centrally by `agent_worktree.merge_back()` for all callers.
 
 **3. Transcripts follow the CWD.** The CLI keys its transcript directory on the
 process working directory, so an isolated agent's transcript lands under the
