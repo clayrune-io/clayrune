@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Claude Code's own turns are no longer shown as yours
+
+- After a reload, a chat showed text that Claude Code wrote itself as if you had typed it: image size notes, the text of a loaded skill, "Your response above was cut off". These are gone, and the next session no longer gets them as "User: ..." when a chat rolls over.
+- A wake-up that the agent set for itself, and a message from another Claude session, are shown as one neutral line, because the answer below them needs a cause.
+- Needs a server restart.
+
 ## [2026-12-20] - Claude Code's own notices show in the chat
 
 - A notice or warning that Claude Code sends about itself is now one plain line in the chat, live and when the chat is opened again. Example: the safeguard stopped an answer and Claude Code tries once more.
