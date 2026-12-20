@@ -2639,6 +2639,55 @@ _INLINE_UNSAFE_TYPES = {
     'application/xml', 'text/xml',
 }
 
+# The narrowing above decides WHETHER such a file renders inline; this decides
+# what it can do once it does. Every inline response of an unsafe type gets a
+# CSP `sandbox`, which gives the document an opaque origin: it can no longer
+# read any Clayrune API, cookies or storage as same-origin (the SneakPeek shape,
+# Noma Security 2026-10-14). connect-src never names 'self', so it cannot fire
+# fetch/XHR at Clayrune at all, not even a no-cors write.
+#
+# _CSP_INLINE_PAGE is for HTML from a registered project's own dir (the only
+# HTML that renders inline at all): scripts run, so model-web-viewer's pages
+# still work — inline script, a <model-viewer> module from a CDN over https,
+# the glTF embedded as a data: URL. Residual, stated rather than hidden: over
+# the tunnel Clayrune itself is https:, so a script/img/style GET at it is
+# still possible; with the opaque origin it cannot read the answer, and a
+# cross-site subresource is not sent the SameSite=Lax Access cookie.
+# _CSP_INLINE_DOC is for the SVG/XML this route serves inline: no script at all.
+# Neither header affects an <img>: a CSP on an image response is ignored when it
+# is drawn as an image. Uploads and /api/serve-image have their own policy, in
+# mc/inline_safety.py.
+_CSP_INLINE_PAGE = (
+    "sandbox allow-scripts; default-src 'none'; "
+    "script-src 'unsafe-inline' https: blob:; "
+    "style-src 'unsafe-inline' https:; "
+    "img-src data: blob: https:; font-src data: https:; "
+    "media-src data: blob: https:; connect-src data: blob:; "
+    "worker-src blob:; form-action 'none'; base-uri 'none'"
+)
+_CSP_INLINE_DOC = (
+    "sandbox; default-src 'none'; style-src 'unsafe-inline'; "
+    "img-src data:; font-src data:; form-action 'none'; base-uri 'none'"
+)
+
+
+def _with_served_file_csp(resp, real_path: str, allow_scripts: bool = False):
+    """Attach the sandboxing CSP to an inline response whose type would render
+    as an active document. Attachments (downloads) and inert types pass
+    through unchanged apart from nosniff, so a mislabelled file is never
+    sniffed up into HTML."""
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    # startswith, not `in`: a file NAMED attachment.html is still inline.
+    if (resp.headers.get('Content-Disposition') or '').lower().startswith('attachment'):
+        return resp
+    ctype = (resp.mimetype or '').lower()
+    guessed, _ = mimetypes.guess_type(real_path)
+    if ctype in _INLINE_UNSAFE_TYPES or (guessed or '').lower() in _INLINE_UNSAFE_TYPES:
+        resp.headers['Content-Security-Policy'] = (
+            _CSP_INLINE_PAGE if allow_scripts and ctype in ('text/html', 'application/xhtml+xml')
+            else _CSP_INLINE_DOC)
+    return resp
+
 
 def _clayrune_home_realpath() -> str | None:
     try:
@@ -2723,8 +2772,10 @@ def serve_file():
             under_clayrune_home = bool(home) and (rn == home or rn.startswith(home + os.sep))
             if not matched_project or under_clayrune_home:
                 inline = False
-    return send_file(real, as_attachment=not inline,
+    resp = send_file(real, as_attachment=not inline,
                      download_name=os.path.basename(real), max_age=0)
+    # Only HTML that passed the project-dir gate above is still inline here.
+    return _with_served_file_csp(resp, real, allow_scripts=matched_project)
 
 
 @bp.route('/api/project/<project_id>/backlog/<item_id>/attachments/<att_id>', methods=['DELETE'])

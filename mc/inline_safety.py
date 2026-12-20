@@ -20,6 +20,7 @@ really HTML is not promoted to a page.
 
 `/api/serve-file` is deliberately not routed through here: its `inline=1`
 form shows generated HTML viewers on purpose (see `_INLINE_UNSAFE_TYPES`).
+Those pages run script in a sandbox of their own (`_CSP_INLINE_PAGE` there).
 """
 from __future__ import annotations
 
