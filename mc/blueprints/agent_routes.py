@@ -17913,6 +17913,22 @@ def _extract_msg_text_from_raw(raw):
     return ''
 
 
+def _is_api_request_record(raw):
+    """True for Claude Code 2.1.300+ `api-request`, `api-request-blob` and
+    `api-request-shape` transcript records. They copy message content (and
+    the system prompt) that the conversation records already hold, so a
+    search that counted them reported duplicate hits, and a session could
+    match on its system prompt alone. Parsed only for lines that already
+    matched the query, so the raw-substring fast path is unchanged."""
+    if '"api-request' not in raw:
+        return False
+    try:
+        t = json.loads(raw).get('type', '')
+    except Exception:
+        return False
+    return isinstance(t, str) and t.startswith('api-request')
+
+
 def _make_search_snippet(display_text, raw, query, window=90):
     """Build a context window around `query`. Prefer clean display text; fall
     back to a whitespace-collapsed window of the raw line when the hit was in
@@ -17999,6 +18015,8 @@ def _search_project_transcripts(project, query, limit=50):
                     if not first_user and '"type":"user"' in raw:
                         first_user = _extract_msg_text_from_raw(raw)[:200]
                     if ql in raw.lower():
+                        if _is_api_request_record(raw):
+                            continue
                         match_count += 1
                         if not snippet:
                             snippet = _make_search_snippet(

@@ -5747,6 +5747,12 @@ def _scribe_render_lines(lines):
         if not msg:
             continue
         mtype = m.get('type', '')
+        # Only conversation records. Claude Code 2.1.300+ also writes
+        # `api-request-blob` records whose message.content copies the same
+        # thinking / tool_use / tool_result / text blocks; rendering them
+        # double-counted every action in the Scribe and Distiller input.
+        if mtype not in ('user', 'assistant'):
+            continue
         content = msg.get('content')
         if mtype == 'user' and not any(m.get(k) for k in
                                       ('isMeta', 'isSynthetic', 'isCompactSummary')):
