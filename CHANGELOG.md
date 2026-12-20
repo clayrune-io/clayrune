@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Claude Code's own notices show in the chat
+
+- A notice or warning that Claude Code sends about itself is now one plain line in the chat, live and when the chat is opened again. Example: the safeguard stopped an answer and Claude Code tries once more.
+- Needs a server restart.
+
 ## [2026-12-20] - A chat says when Claude's safeguard moved it to another model
 
 - Claude Code can decline a message and let a second model answer, and keep that model for the rest of the chat. The chat now has one line with both model names and the category, also when it is opened again from history.

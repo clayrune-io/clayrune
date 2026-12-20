@@ -68,6 +68,7 @@ from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
 from mc import cli_health_version
+from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
 from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import model_refusal as _model_refusal  # safeguard moved the chat to another model
@@ -3024,7 +3025,10 @@ class ClaudeRuntime(AgentRuntime):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as fh:
                 for raw_line in fh:
-                    ev = self.parse_event(_redact_secrets(raw_line))
+                    raw_line = _redact_secrets(raw_line)
+                    if _cli_notice.history_notice(raw_line, messages):
+                        continue
+                    ev = self.parse_event(raw_line)
                     if ev is None:
                         if not _model_refusal.history_notice(raw_line, messages):
                             _mark_stop_hook_from_record(raw_line, messages)
