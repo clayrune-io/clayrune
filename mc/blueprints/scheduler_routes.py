@@ -647,6 +647,93 @@ def _skipped_by_condition(sched, now):
     return True
 
 
+def _parse_utc(iso):
+    try:
+        dt = datetime.fromisoformat(str(iso).replace('Z', '+00:00'))
+    except Exception:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _slots_between(sched, start, end, cap=1000):
+    """How many times `sched` was due in (start, end]. Capped; None if unknown.
+
+    Used to say what a pause cost. Mirrors _compute_next_run's reading of each
+    type (daily/weekly/cron in host-local time) without its "from now" anchor.
+    """
+    if not start or not end or end <= start:
+        return 0
+    stype = sched.get('schedule_type', 'once')
+    if stype == 'once':
+        run_at = _parse_utc(sched.get('run_at', ''))
+        return 1 if run_at and start < run_at <= end else 0
+    if stype == 'interval':
+        mins = sched.get('interval_minutes', 60) or 60
+        if mins <= 0:
+            return None
+        return min(cap, int((end - start).total_seconds() // (mins * 60)))
+    if stype in ('daily', 'weekly'):
+        try:
+            h, m = (int(x) for x in str(sched.get('time', '09:00')).split(':')[:2])
+        except Exception:
+            h, m = 9, 0
+        days = _normalize_days(sched.get('days'))
+        if stype == 'weekly' and not days:
+            days = {1}
+        s_local, e_local = start.astimezone(), end.astimezone()
+        day = s_local.replace(hour=h, minute=m, second=0, microsecond=0)
+        n = 0
+        while day <= e_local and n < cap:
+            if day > s_local and (not days or day.isoweekday() in days):
+                n += 1
+            day += timedelta(days=1)
+        return n
+    if stype == 'cron':
+        expr = sched.get('cron_expr', '')
+        if not expr:
+            return None
+        t, n = start.astimezone(), 0
+        while n < cap:
+            t = _next_cron_match(expr, t)
+            if t is None or t > end:
+                break
+            n += 1
+        return n
+    return None
+
+
+def _note_enabled_change(sched, was_enabled, data):
+    """Stamp a pause on disable; on re-enable, record what the pause skipped.
+
+    2026-10-24: six daily schedules were switched off on 10-17 to save the
+    weekly allowance, the one-shot meant to switch them back on was itself
+    switched off by a bulk PUT on 10-18, and after a hand re-enable on 10-23
+    each card showed a healthy row with last_error null. Seven days of slots
+    left no trace anywhere. A disabled row now says since when and why, and
+    re-enabling writes the skipped-slot count to the Runs panel and to
+    `last_pause` on the row.
+    """
+    now_enabled = bool(sched.get('enabled', True))
+    if was_enabled and not now_enabled:
+        sched['disabled_at'] = now_iso()
+        sched['disabled_reason'] = str(data.get('disabled_reason') or '').strip()[:300]
+    elif not was_enabled and now_enabled:
+        since = sched.pop('disabled_at', None)
+        reason = sched.pop('disabled_reason', '') or ''
+        start = _parse_utc(since) if since else None
+        if not start:
+            return
+        now = datetime.now(timezone.utc)
+        missed = _slots_between(sched, start, now)
+        sched['last_pause'] = {'from': since, 'to': now_iso(),
+                               'reason': reason, 'missed_slots': missed}
+        if missed:
+            why = f" ({reason})" if reason else ''
+            _skip_log.record(SCHEDULES_PATH, sched.get('id', ''),
+                             f"disabled from {since} to re-enable{why}: "
+                             f"{missed} slot(s) did not run", 'disabled')
+
+
 def _read_character(scope, name, project_path=None):
     from mc import characters as _chars
     return _chars.read_character(scope, name, project_path=project_path)
@@ -710,6 +797,11 @@ def _scheduler_loop():
                     stype = sched.get('schedule_type', 'once')
                     if stype == 'once':
                         continue
+                    # The slot is gone for good; say so where the row's runs
+                    # are listed, or a paused week reads as a healthy one.
+                    _skip_log.record(SCHEDULES_PATH, sched.get('id', ''),
+                                     f"slot {next_run} skipped: scheduler paused "
+                                     f"(master switch)", 'paused')
                     if stype == 'interval':
                         mins = sched.get('interval_minutes', 60) or 60
                         sched['next_run'] = (now + timedelta(minutes=mins)) \
@@ -1743,12 +1835,14 @@ def update_schedule(schedule_id):
         return jsonify({'error': rcerr}), 400
     sched['run_condition'] = cond
 
+    was_enabled = bool(sched.get('enabled', True))
     for key in ('project_id', 'task', 'workflow_id', 'description', 'continue_session',
                 'schedule_type', 'time', 'days',
                 'interval_minutes', 'enabled', 'run_at', 'cron_expr',
                 'delete_after_run', 'billing'):
         if key in data:
             sched[key] = data[key]
+    _note_enabled_change(sched, was_enabled, data)
 
     # Recompute next_run
     sched['next_run'] = _compute_next_run(sched)

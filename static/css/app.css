@@ -10204,3 +10204,5 @@ html.mc-popout.lrn-popout .modal-window:not([data-modal-id^="__"]) { top: 34px !
 .upn-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
 .upn-label { font-size: 13px; }
 .upn-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+/* Paused, not failed: amber rather than the error red. */
+.schedule-card-error.sched-pause-line { color: var(--amber-text); background: var(--amber-dim); }

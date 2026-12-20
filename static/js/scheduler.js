@@ -185,6 +185,20 @@ async function refreshScheduleList() {
              &#9888; Failed ${s.last_error_at && typeof timeAgoShort === 'function' ? timeAgoShort(s.last_error_at) : ''}: ${esc(s.last_error)}
            </div>`
         : '';
+      // A switched-off row says since when and why; a re-enabled one says what
+      // the pause skipped for two weeks after. Otherwise a week of missed slots
+      // reads as a healthy card with no error (2026-10-24).
+      const ago = (iso) => iso && typeof timeAgoShort === 'function' ? timeAgoShort(iso) : '';
+      const lp = s.last_pause;
+      const pauseLine = !s.enabled && s.disabled_at
+        ? `<div class="schedule-card-error sched-pause-line" title="${esc(s.disabled_reason || '')}">
+             Disabled ${ago(s.disabled_at)}${s.disabled_reason ? ': ' + esc(s.disabled_reason) : ''}
+           </div>`
+        : (s.enabled && lp && lp.missed_slots && (Date.now() - new Date(lp.to).getTime()) < 14 * 864e5)
+          ? `<div class="schedule-card-error sched-pause-line" title="${esc(`Disabled ${lp.from} to ${lp.to}${lp.reason ? ' (' + lp.reason + ')' : ''}`)}">
+               Skipped ${lp.missed_slots} run${lp.missed_slots === 1 ? '' : 's'} while disabled (re-enabled ${ago(lp.to)})
+             </div>`
+          : '';
       const nextRun = _schedPaused && s.enabled
         ? 'paused'   // the master switch is on — a next-run time would be a lie
         : (s.next_run ? formatScheduleTime(s.next_run) : (s.enabled ? 'calculating...' : 'disabled'));
@@ -231,7 +245,7 @@ async function refreshScheduleList() {
               esc(s.project_name || s.project_id)}${agentPill}</div>
             ${descLine}
             ${targetLine}
-            ${errorLine}
+            ${errorLine}${pauseLine}
             <div class="schedule-card-meta">
               <span>${desc}</span>
               <span>Last: ${lastRun}</span>
