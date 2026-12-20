@@ -15,11 +15,19 @@ name that a NON-claude provider saved, the Claude child gets:
   3. nothing (the var is removed, so the subscription login is used).
 A guarded name nobody else saved is left exactly as it is in the env.
 
+Last, an ANTHROPIC_API_KEY the user DECLINED in Claude Code's own terminal is
+dropped (`_drop_declined_api_key`). The TUI keeps that answer in
+customApiKeyResponses.rejected of the global config (keyed by the trimmed key's
+last 20 chars) and stays on the plan; `claude -p` never reads it and would bill
+the key. Approved, unanswered and unreadable-config cases are left alone.
+ANTHROPIC_AUTH_TOKEN has no such prompt in Claude Code, so it is not checked.
+
 The original-env snapshot is taken at import, before `_hydrate_provider_env_into_os`
 (agent_routes.wire) or `agent_provider_set_env` can write anything.
 """
 from __future__ import annotations
 
+import json
 import os
 import threading
 from typing import Any, Dict, Mapping, MutableMapping, Optional
@@ -67,7 +75,43 @@ def scope_claude_env(env: MutableMapping[str, str]) -> MutableMapping[str, str]:
         value = by_provider.get(CLAUDE_PROVIDER, {}).get(name) or _ORIGINAL_ENV.get(name)
         if value:
             env[name] = value
+    _drop_declined_api_key(env)
     return env
+
+
+def _claude_global_config_path(env: Mapping[str, str]) -> str:
+    """The global config the Claude child will read: $CLAUDE_CONFIG_DIR/.claude.json
+    when the child env sets it, else ~/.claude.json (Node's os.homedir())."""
+    lookup = {k.upper(): v for k, v in env.items()}
+    config_dir = lookup.get('CLAUDE_CONFIG_DIR')
+    if config_dir:
+        return os.path.join(config_dir, '.claude.json')
+    home = lookup.get('USERPROFILE' if os.name == 'nt' else 'HOME') or os.path.expanduser('~')
+    return os.path.join(home, '.claude.json')
+
+
+def _declined_api_key_suffixes(env: Mapping[str, str]) -> frozenset:
+    """customApiKeyResponses.rejected of that config; empty on any read error."""
+    try:
+        with open(_claude_global_config_path(env), encoding='utf-8') as f:
+            rejected = json.load(f)['customApiKeyResponses']['rejected']
+    except Exception:
+        return frozenset()
+    if not isinstance(rejected, list):
+        return frozenset()
+    return frozenset(r for r in rejected if isinstance(r, str))
+
+
+def _drop_declined_api_key(env: MutableMapping[str, str]) -> None:
+    """Remove ANTHROPIC_API_KEY when the user rejected it in Claude Code's TUI
+    (same normalisation as Claude Code: key.trim().slice(-20))."""
+    names = [k for k in env if k.upper() == 'ANTHROPIC_API_KEY']
+    keys = {str(env[k]).strip()[-20:] for k in names if str(env[k]).strip()}
+    if not keys:
+        return
+    if keys & _declined_api_key_suffixes(env):
+        for k in names:
+            del env[k]
 
 
 def relaunch_env(base: Optional[Mapping[str, str]] = None) -> Dict[str, str]:
