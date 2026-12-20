@@ -32,8 +32,32 @@ On first run, a `config.json` file is created with defaults:
 | `user_name` | Your name (shown in agent context) | `""` |
 | `agent_name` | Agent display name | `""` |
 | `delegation_payload_warning_bytes` | WARN-ONLY logical delivery payload advisory per project; `0` disables the warning | `1073741824` (1 GiB) |
+| `allowed_hosts` | Extra `Host` names the server answers to (comma-separated string or list). See "Host and Origin allowlist" below | unset |
+| `allowed_origins` | Extra browser `Origin`s allowed to POST/PUT/PATCH/DELETE (full origins or bare hostnames). See below | unset |
 
 You can also set the port via environment variable: `MC_PORT=8080 python server.py`
+
+### Host and Origin allowlist
+
+The server only answers requests whose `Host` header is `localhost`, `*.localhost`,
+an IP address (any port), this machine's hostname (and `<hostname>.local`), or the
+Clayrune remote-access tunnel hostname. Requests that change state (POST, PUT,
+PATCH, DELETE) must also either carry no `Origin` header (curl, agents) or an
+`Origin` that is same-origin, loopback, an app shell (`tauri://localhost`,
+`http(s)://tauri.localhost`, `capacitor://localhost`, `ionic://localhost`) or an
+allowed host. A refused request gets a 403 whose message names the setting to
+change.
+
+If you reach Clayrune through a reverse proxy or a custom DNS name, add it:
+
+| Setting | Environment variable | Example |
+|---------|----------------------|---------|
+| `allowed_hosts` | `MC_ALLOWED_HOSTS` | `dash.example.com,box.lan` |
+| `allowed_origins` | `MC_ALLOWED_ORIGINS` | `https://dash.example.com` |
+
+Both take a comma-separated list; the environment variable and the config key are
+combined. Every allowed host is also an allowed `Origin` host. Restart Clayrune
+after changing either.
 
 ## Features
 

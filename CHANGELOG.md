@@ -1,5 +1,30 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Host and Origin allowlist for the local server
+
+- New `mc/host_guard.py`, registered as the first `before_request` hook (ahead of
+  the LAN passcode gate). A request is refused with a 403 JSON message unless its
+  `Host` is `localhost`, `*.localhost`, an IP address, this machine's own
+  hostname (and `<name>.local`), the remote-access tunnel hostname, or a name you
+  add.
+- POST/PUT/PATCH/DELETE that carry an `Origin` are refused unless it is
+  same-origin, a loopback origin, an app shell (`tauri://localhost`,
+  `http(s)://tauri.localhost`, `capacitor://localhost`, `ionic://localhost`) or
+  an allowed host. Requests with no `Origin` (curl, agents, server-to-server) are
+  unchanged. With no `Origin`, `Sec-Fetch-Site: cross-site` is also refused.
+- New settings, both optional, comma-separated: `MC_ALLOWED_HOSTS` and
+  `MC_ALLOWED_ORIGINS` (environment), or `allowed_hosts` / `allowed_origins` in
+  `config.json`. The refusal message names the one to change. Restart to apply.
+  See `docs/reference-config-and-features.md`.
+- Routes that parsed their body as JSON whatever the content type
+  (`POST /api/agent/provider/<name>/env`, `DELETE|POST
+  /api/project/<id>/agent/session`, `POST /api/plans/delete`,
+  `POST /api/diag/viewport`, `POST /api/popout/claim|release`) now require
+  `Content-Type: application/json`. The in-app callers already send it.
+- If you reach Clayrune through a reverse proxy or a custom DNS name, add that
+  name to `MC_ALLOWED_HOSTS`.
+- Tests: `tests/test_host_guard.py`.
+
 ## [2026-12-20] - Warn before a Claude sign-in ends
 
 - Claude Code 2.1.318+ reports the date a sign-in ends. Clayrune now records the newest one (from `claude auth status` on the provider **Refresh**, and from each run's result) and, from 10 days before it, shows a **Needs you** row naming the date in UTC with a **Renew** button. Renew uses the same sign-in as Settings on every device: a link to open, and a box for the code. After the date the row says the sign-in has ended; it clears once a newer date is recorded, or ten days after the date.

@@ -196,9 +196,10 @@ def test_authenticated_lan_can_reduce_operate_when_dashboard_verifier_is_damaged
     from mc.blueprints import local_auth
 
     cookie = local_auth._local_auth_make_cookie()
-    ctx.client.set_cookie(local_auth._LOCAL_AUTH_COOKIE, cookie)
+    ctx.client.set_cookie(local_auth._LOCAL_AUTH_COOKIE, cookie, domain='192.168.1.10')
     lan = {'REMOTE_ADDR': '192.168.1.27'}
-    headers = {'Origin': 'http://192.168.1.10:5199'}
+    # A phone's browser sends the address it opened as both Host and Origin.
+    headers = {'Host': '192.168.1.10:5199', 'Origin': 'http://192.168.1.10:5199'}
     key = browser_operate.CONFIG_KEY
     browser_operate.set_enabled(True)
     browser_operate.set_domains('saved', ['example.org'])
@@ -211,7 +212,7 @@ def test_authenticated_lan_can_reduce_operate_when_dashboard_verifier_is_damaged
     assert ctx.client.put(grant_path, json={'domains': []},
                           headers=headers, environ_overrides=lan).status_code == 200
     assert not browser_operate.enabled() and not browser_operate.profiles()
-    ctx.client.delete_cookie(local_auth._LOCAL_AUTH_COOKIE)
+    ctx.client.delete_cookie(local_auth._LOCAL_AUTH_COOKIE, domain='192.168.1.10')
     assert ctx.client.put('/api/config', json={key: False},
                           headers=headers, environ_overrides=lan).status_code == 401
 

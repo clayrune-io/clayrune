@@ -63,7 +63,7 @@ def _reset_for_tests():
 
 
 def _session_id_from_request():
-    body = request.get_json(force=True, silent=True)
+    body = request.get_json(silent=True)
     if not isinstance(body, dict):
         return ''
     sid = body.get('session_id')

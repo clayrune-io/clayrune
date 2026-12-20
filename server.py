@@ -3180,6 +3180,19 @@ _bp_local_auth.wire(
 app.register_blueprint(_bp_local_auth.bp)
 
 
+# Host / Origin allowlist (mc/host_guard.py). Registered BEFORE the passcode
+# gate on purpose: the gate exempts loopback, so the allowlist has to run first
+# to see requests the gate would wave through. Hook order = registration order.
+from mc import host_guard as _host_guard  # noqa: E402
+
+_host_guard.wire(get_remote_provider_fn=_bp_remote._get_remote_provider)
+
+
+@app.before_request
+def _host_origin_guard():
+    return _host_guard.check_request()
+
+
 @app.before_request
 def _local_auth_gate():
     return _bp_local_auth.local_auth_gate()
