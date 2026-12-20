@@ -409,7 +409,9 @@ def note_runtime_exit(session: dict, store) -> None:
 
 def settle(store, row: dict, sessions, parent_guard: Callable) -> int:
     """Evaluate/apply under the same parent manager lock as actual handoffs."""
-    with parent_guard(row['project_id']):
+    # The handoff ran under the parent's own project, which need not be the row's.
+    live = sessions.get(row['parent_session_id']) or {}
+    with parent_guard(live.get('project_id') or row['project_id']):
         parent = sessions.get(row['parent_session_id'])
         verdict, proof = evaluate(row, parent)
         if verdict == 'delivered':

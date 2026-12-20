@@ -183,6 +183,7 @@ import mc.delegation_running as _delegation_running  # running children shown on
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
 import mc.delegation_pull as _delegation_pull
 import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
+import mc.delegation_parent_project as _delegation_parent_project  # callback to a parent in another project
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
@@ -203,7 +204,8 @@ import mc.project_sync as _project_sync  # MC-998 phase 3: LOC attribution git n
 from mc.delegation_delivery import (DeliveryStore, callback_payload,
                                     DeliveryBlocked, DeliveryDeferred,
                                     DeliveryNotHandedOff, DeliveryUncertain,
-                                    drain_once, event_id_for_turn, uncertain_cause)
+                                    WAKE_NOT_OWED_KEY, drain_once, event_id_for_turn,
+                                    uncertain_cause)
 import mc.question_callback as _question_callback  # a paused child's question -> its spawner
 import mc.limit_wait_callback as _limit_wait_callback  # a child parked on a usage limit -> its spawner
 from mc.delegation_completion_pin import delegation_row_fields  # MC-1196
@@ -6560,6 +6562,8 @@ def _read_agent_stream(proc, session):
                             session['circuit_breaker_tripped'] = False
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
+                if _failed_resume_due(session, proc_turns):
+                    session[_RESUME_HANDOFF_KEY] = my_proc   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
@@ -6576,13 +6580,10 @@ def _read_agent_stream(proc, session):
                     _delegation_pull.turn_finished(session)
 
         # Auto-recover failed resume (Mode A)
-        if (recovery_owner is not None and _completion_owned_by(session, my_proc)
-                and session.get('_resume_id')
-                and session.get('status') == 'error'
-                and not session.get('_resume_recovery_attempted')
-                and _time.time() - session.get('_dispatch_time', 0) < 60
-                and not proc_turns.get('num_turns')):
-            _auto_recover_failed_resume(session, expected_owner=recovery_owner)
+        if recovery_owner is not None and _resume_handoff_held(session):
+            _hand_off_failed_resume(session, recovery_owner)
+        elif session.get(_RESUME_HANDOFF_KEY) is my_proc:
+            session.pop(_RESUME_HANDOFF_KEY, None)  # a queued follow-up took over instead
 
 
 def _read_agent_stream_b(proc, session):
@@ -6658,6 +6659,24 @@ def _read_agent_stream_b(proc, session):
             if successful:
                 _stdin_ack_owner.note_turn_complete(session)
             _delegation_settlement.note_claude_turn(session, msg, _delivery_store, _midturn.note_turn_complete)
+            if (msg.get('is_error') is True and not proc_turns.get('num_turns')
+                    and session.get('status') != 'stopped'
+                    and not session.get('_limit_resume_exhaustion')):
+                # The first result of this process is an error and no turn ran:
+                # it died on arrival (a `-r` of a session whose transcript is
+                # gone: one result event, is_error, num_turns 0, then exit 1).
+                # That is not a turn boundary. 'idle' here made finish() read the
+                # exit code 1 as post-turn teardown and record 'completed', so the
+                # failed-resume recovery never ran. is_error alone is NOT the
+                # signal: an error after a turn is a real boundary and stays idle.
+                errs = msg.get('errors')
+                why = ('; '.join(str(e) for e in errs) if isinstance(errs, list) and errs
+                       else str(msg.get('result') or msg.get('subtype') or 'error'))
+                session['log_lines'].append(
+                    f'[Process failed before producing a turn: {why[:300]}]')
+                session['status'] = 'error'
+                session['last_status_change_time'] = _time.time()
+                return
             if session.get('status') != 'stopped':
                 session['status'] = 'idle'
                 session['last_status_change_time'] = _time.time()
@@ -6720,18 +6739,17 @@ def _read_agent_stream_b(proc, session):
                             session['circuit_breaker_tripped'] = False
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
+                if _failed_resume_due(session, proc_turns):
+                    session[_RESUME_HANDOFF_KEY] = my_proc   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
         # Auto-recover failed resume: if we tried to resume a prior session and
         # it died quickly without producing meaningful output, restart fresh.
-        if (recovery_owner is not None and _completion_owned_by(session, my_proc)
-                and session.get('_resume_id')
-                and session.get('status') == 'error'
-                and not session.get('_resume_recovery_attempted')
-                and _time.time() - session.get('_dispatch_time', 0) < 60
-                and not proc_turns.get('num_turns')):
-            _auto_recover_failed_resume(session, expected_owner=recovery_owner)
+        if recovery_owner is not None and _resume_handoff_held(session):
+            _hand_off_failed_resume(session, recovery_owner)
+        elif session.get(_RESUME_HANDOFF_KEY) is my_proc:
+            session.pop(_RESUME_HANDOFF_KEY, None)  # a queued follow-up took over instead
 
     try:
         for raw_line in proc.stdout:
@@ -6958,6 +6976,65 @@ def _read_agent_stream_b(proc, session):
         rc = proc.wait()
         _unregister_process(proc.pid)
         terminal(lambda: finish(rc))
+
+
+# A resume that dies before producing a turn is restarted fresh in the SAME
+# session dict (`_auto_recover_failed_resume`): same session id, same
+# `_notify_session`, same durable turn. The key below holds the process that is
+# being replaced, so its exit does not send the spawner a final callback while
+# the replacement is still working. It is bound to that process: as soon as the
+# session has another one, the hold no longer applies. The process itself is
+# kept, not its id(): Python hands a freed id to a later process, and that one's
+# healthy turn would then be held back.
+_RESUME_HANDOFF_KEY = '_resume_handoff_pending'
+
+
+def _failed_resume_due(session, proc_turns):
+    """True when the process that just exited was a resume that died quickly
+    without a turn, and the one-shot fresh restart has not been tried."""
+    return bool(session.get('_resume_id')
+                and session.get('status') == 'error'
+                and not session.get('_resume_recovery_attempted')
+                and _time.time() - session.get('_dispatch_time', 0) < 60
+                and not proc_turns.get('num_turns'))
+
+
+def _resume_handoff_held(session):
+    held = session.get(_RESUME_HANDOFF_KEY)
+    return held is not None and held is session.get('proc')
+
+
+def _hand_off_failed_resume(session, owner):
+    """Run the fresh restart. If it did not start, the failure is final: send
+    the callback `_maybe_notify_spawner` held back. A replacement that did start
+    sends the real one at its own end, once, because the latch was never spent."""
+    marker = '[Fresh restart also failed'
+    try:
+        _auto_recover_failed_resume(session, expected_owner=owner)
+    finally:
+        last = next((l.strip() for l in reversed(session.get('log_lines') or [])
+                     if (l or '').strip()), '')
+        launch_failed = session.get('status') == 'error' and last.startswith(marker)
+        final = launch_failed or (_resume_handoff_held(session)
+                                  and _completion_owned_by(session, owner[0]))
+        session.pop(_RESUME_HANDOFF_KEY, None)
+        if final:
+            reason = (last[1:-1] if launch_failed
+                      else 'the project or its folder is unavailable, or the chat was stopped')
+            # Keep the engine's own words for why the resume died (result()).
+            died = next((l.strip()[1:-1] for l in reversed(session.get('log_lines') or [])
+                         if (l or '').strip().startswith('[Process failed before producing a turn')), '')
+            if died:
+                reason = f'{reason}. {died}'
+            try:
+                _notify_spawner_unless_jobs_open(
+                    session,
+                    f"[no assistant output — resume of session "
+                    f"{(session.get('_resume_id') or '')[:12]} failed and the fresh "
+                    f"restart did not start: {reason}]")
+            except Exception as e:
+                _log(f"[dispatch] final callback after failed hand-off not sent for "
+                     f"{session.get('session_id', '')[:12]}: {e}")
 
 
 def _auto_recover_failed_resume(session, *, expected_owner=None):
@@ -9250,6 +9327,10 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
             else ''
         ),
     }
+    if entry['spawned_by_session_id'] and session.get('_notify_session_sent'):
+        # The spawner already has its callback and this turn is not its own (a
+        # human typed it, MC-970): a restart must not report it either.
+        entry[WAKE_NOT_OWED_KEY] = True
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
     _user_prohibitions.carry_to_row(entry, session)
@@ -9528,6 +9609,15 @@ def _maybe_notify_spawner(session, summary):
         # dedupe, never touches `_notify_session_sent` -- see mc/question_callback.py.
         if not _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or ''):
             _question_callback.notify_spawner_of_question(session, _delivery_store)
+        return
+    if _resume_handoff_held(session):
+        # The process that just exited was a failed resume that is being replaced
+        # by a fresh one in this same session. Its error is not the outcome of
+        # the work: the replacement's end, or a launch that fails
+        # (`_hand_off_failed_resume`), sends the one real callback.
+        _log(f"[notify-spawner] callback held for {session.get('session_id', '')}: "
+             f"resume failed, work handed off to a fresh process in the same session",
+             flush=True)
         return
     notify_sid = (session.get('_notify_session') or '').strip()
     has_spawner = bool(notify_sid) and notify_sid != session.get('session_id')
@@ -9985,17 +10075,68 @@ def _process_inbox(row):
         raise DeliveryUncertain(f'parent revival delivery failed: {exc}') from exc
 
 
+def _child_spawner_of_record(child_sid, project_id):
+    """The child's IMMUTABLE dispatcher, strictly: live `_spawned_by`, else the
+    newest log row's `dispatched_by_session_id`. Unlike `_durable_spawner_of_record`
+    it never falls back to the re-armable `spawned_by_session_id`: this value
+    authorizes a cross-project wake, so '' (unknown) must stay unknown."""
+    try:
+        live = agent_sessions.get(child_sid)
+        if live is not None:
+            return (live.get('_spawned_by') or '').strip()
+        rows = [e for e in _load_agent_log(project_id) if e.get('session_id') == child_sid]
+        if not rows:
+            return ''
+        newest = sorted(rows, key=lambda e: e.get('ts', ''))[-1]
+        return (newest.get('dispatched_by_session_id') or '').strip()
+    except Exception as e:
+        _log(f"[delegation-delivery] spawner-of-record lookup for {child_sid} failed: {e}")
+        return ''
+
+
+def _durable_parent_project(parent_sid, home_project):
+    """The single OTHER project whose agent log holds `parent_sid`, else ''.
+
+    For a parent that is not in memory: a revive reads the parent's own
+    project's log. Ambiguous (two logs hold it) or not found -> '' so the
+    delivery stays under the row's project and blocks as before."""
+    found = set()
+    try:
+        for log_file in Path(DATA_DIR).glob('*_agent_log.json'):
+            pid = log_file.name[:-len('_agent_log.json')]
+            if pid == home_project:
+                continue
+            try:
+                if any(e.get('session_id') == parent_sid for e in _load_agent_log(pid)):
+                    found.add(pid)
+            except Exception as e:
+                _log(f"[delegation-delivery] parent lookup in {pid} failed: {e}")
+    except Exception as e:
+        _log(f"[delegation-delivery] durable parent project lookup failed: {e}")
+        return ''
+    return next(iter(found)) if len(found) == 1 else ''
+
+
 def _process_inbox_locked(row):
     """Process an accepted receipt through the guarded parent handoff."""
     store = _delivery_store
     raw = json.loads(row['payload'])
     payload = raw['payload']
+    # A report that sat in the queue says when it was queued (Quill, 2026-10-07).
+    message = _delegation_wake.delivery_message(payload['message'], row.get('accepted_at'))
     token = row.get('fence_token') or ''
     if not store or not token or not store.revalidate_claim('inbox', row['event_id'], token):
         raise DeliveryNotHandedOff('inbox claim expired or was fenced before action')
+    # The row's project is the CHILD's. A parent that dispatched the child from
+    # another project is handed off under ITS project (lock + followup route);
+    # any other cross-project parent keeps the row's project and is blocked
+    # below. See mc/delegation_parent_project.py.
+    parent_project = _delegation_parent_project.delivery_project(
+        row, payload, agent_sessions, _child_spawner_of_record,
+        _durable_parent_project)
     # Revalidate before and after waiting for the manager lock. The second
     # fenced check closes the expired-lease/stale-sender window.
-    manager = get_manager(row['project_id'])
+    manager = get_manager(parent_project)
     with manager.lock:
         if not store.revalidate_claim('inbox', row['event_id'], token):
             raise DeliveryNotHandedOff('inbox claim expired while waiting for parent lock')
@@ -10022,7 +10163,7 @@ def _process_inbox_locked(row):
                       or row['event_id'].rsplit(':turn:', 1)[0])
         needs_revival = False
         if parent is not None:
-            if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
+            if parent.get('project_id') != parent_project or parent.get('incognito'):
                 raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
             wait_reason = _delegation_wake.parent_wait_reason(parent)
             if wait_reason and (wait_reason != _delegation_wake.UNSETTLED_STDIN_BLOCK
@@ -10043,8 +10184,8 @@ def _process_inbox_locked(row):
                 raise DeliveryBlocked(_delegation_wake.ABSENT_PARENT_BLOCK)
             handoff_at = store.clock()
             return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
-                row['project_id'], row['parent_session_id'], payload['message'],
-                (load_project(row['project_id']) if callable(load_project) else None) or {},
+                parent_project, row['parent_session_id'], message,
+                (load_project(parent_project) if callable(load_project) else None) or {},
                 from_session_id=from_child)}
         # Preserve the parent's existing provider/model/effort by addressing its
         # live session. Never call the fresh-dispatch branch and never substitute a
@@ -10066,14 +10207,14 @@ def _process_inbox_locked(row):
         handoff_at = store.clock()
         store.record_handoff(row, parent)
         with _delegation_app.test_request_context(
-                json={'message': payload['message'],
+                json={'message': message,
                       'session_id': row['parent_session_id'],
                       '_durable_delivery_ack': needs_write_ack}):
             request.environ['clayrune.defer_delivery_ack'] = True
             request.environ[_delegation_wake_rearm.ENVIRON_KEY] = from_child
             try:
                 response = _delegation_app.make_response(
-                    agent_followup(row['project_id']))
+                    agent_followup(parent_project))
             except Exception as exc:
                 # The provider call may have happened before the exception was
                 # observed; it is never safe to replay this action implicitly.
@@ -10180,7 +10321,9 @@ def start_delegation_delivery(interval_s: float = 5.0):
 
                             drain_once(local_store, send_outbox=_deliver_outbox,
                                        process_inbox=_process_inbox, claim_inbox=claim_inbox)
-                            local_waker.tick(local_store, agent_sessions)
+                            local_waker.tick(local_store, agent_sessions, lambda r: _child_spawner_of_record(
+                                _delegation_parent_project.child_session_id(r, {}),
+                                r['project_id']) == r['parent_session_id'])
                         except Exception as exc:
                             _log(f'[delegation-delivery] drain failed: {exc}')
                     ended_turn = local_turn_ends.wait(interval)
@@ -10528,6 +10671,8 @@ def _spawner_notify_owed(session):
     enqueue has not committed (`_notify_session_sent` is its latch)."""
     if session.get('incognito') or session.get('waiting_for_question'):
         return False
+    if _resume_handoff_held(session):
+        return False  # the replacement process owes it, not the one that just exited
     sid = (session.get('_notify_session') or '').strip()
     return bool(sid) and sid != session.get('session_id') and not session.get('_notify_session_sent')
 
