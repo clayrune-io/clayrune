@@ -18,6 +18,8 @@ import pytest
 
 
 ROOT = Path(__file__).parents[1]
+# How long a step may take on a busy machine. A step ends as soon as it is done, so this costs nothing otherwise.
+PATIENCE = 30
 HARNESS = r'''
 import json, sys, urllib.request
 from flask import Flask, jsonify, request
@@ -96,15 +98,25 @@ def _port():
     s = socket.socket(); s.bind(('127.0.0.1', 0)); p = s.getsockname()[1]; s.close(); return p
 
 
-def _http(port, path, method='GET', body=None):
+def _http(port, path, method='GET', body=None, timeout=PATIENCE):
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request('http://127.0.0.1:%d%s' % (port, path), data=data,
                                  method=method, headers={'Content-Type': 'application/json'})
     try:
-        with urllib.request.urlopen(req, timeout=3) as r:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
             return r.status, json.loads(r.read())
     except urllib.error.HTTPError as e:
         return e.code, json.loads(e.read())
+
+
+def _ready(port):
+    deadline = time.time() + PATIENCE
+    while time.time() < deadline:
+        try:
+            if _http(port, '/api/project/x/agent/delegation/status?event_id=x', timeout=3)[0] == 404: return True
+        except Exception: pass
+        time.sleep(.05)
+    return False
 
 
 @pytest.fixture()
@@ -127,7 +139,7 @@ def harness(tmp_path):
         for child in reversed(children):
             if child.poll() is None:
                 child.terminate()
-            child.wait(timeout=3)
+            child.wait(timeout=PATIENCE)
         assert all(child.poll() is not None for child in children)
     proc = start()
     register_url = os.environ.get('MC_TEST_PROCESS_REGISTER_URL')
@@ -141,22 +153,16 @@ def harness(tmp_path):
         except Exception:
             cleanup_children()
             raise
-    ready = False
-    for _ in range(40):
-        try:
-            if _http(port, '/api/project/x/agent/delegation/status?event_id=x')[0] == 404: break
-        except Exception: pass
-        time.sleep(.05)
-    else:
+    if not _ready(port):
         cleanup_children()
-        raise AssertionError('restart harness did not become ready within 2 seconds')
+        raise AssertionError(f'restart harness did not become ready within {PATIENCE} seconds')
     try:
         class HarnessHandle:
             def __init__(self): self.proc = proc
             @property
             def port(self): return port
             def restart(self):
-                self.proc.terminate(); self.proc.wait(timeout=3); self.proc = start()
+                self.proc.terminate(); self.proc.wait(timeout=PATIENCE); self.proc = start()
                 if register_url:
                     try:
                         status, body = _http_external(register_url, {'pid': self.proc.pid, 'name': 'delegation restart test harness',
@@ -166,29 +172,25 @@ def harness(tmp_path):
                     except Exception:
                         cleanup_children()
                         raise
-                for _ in range(40):
-                    try:
-                        if _http(port, '/api/project/x/agent/delegation/status?event_id=x')[0] == 404: return
-                    except Exception: pass
-                    time.sleep(.05)
-                cleanup_children()
-                raise AssertionError('restarted harness did not become ready within 2 seconds')
+                if not _ready(port):
+                    cleanup_children()
+                    raise AssertionError(f'restarted harness did not become ready within {PATIENCE} seconds')
         handle = HarnessHandle()
         yield handle
     finally:
         current = locals().get('handle')
         if current is not None:
-            current.proc.terminate(); current.proc.wait(timeout=3)
+            current.proc.terminate(); current.proc.wait(timeout=PATIENCE)
             assert current.proc.poll() is not None
             assert all(child.poll() is not None for child in children)
         else:
-            proc.terminate(); proc.wait(timeout=3)
+            proc.terminate(); proc.wait(timeout=PATIENCE)
 
 
 def _http_external(url, body):
     req = urllib.request.Request(url, json.dumps(body).encode(),
                                  {'Content-Type': 'application/json'}, method='POST')
-    with urllib.request.urlopen(req, timeout=3) as response:
+    with urllib.request.urlopen(req, timeout=PATIENCE) as response:
         return response.status, json.loads(response.read())
 
 
@@ -196,6 +198,22 @@ def _seed(port, event='e1', project='p', parent='parent'):
     p = {'event_id': event, 'project_id': project, 'parent_session_id': parent,
          'payload': {'event_id': event, 'child_session_id': 'child', 'summary': 'full result', 'message': 'full result'}}
     assert _http(port, '/seed', 'POST', p)[0] == 201
+
+
+def _drain_until(port, event, state):
+    """Drain until `event` was tried once and is in `state`.
+
+    One drain takes the oldest due row of each kind. A row that failed is due again after one second, so on a busy
+    machine an older event can go first and this one needs another drain.
+    """
+    deadline = time.time() + PATIENCE
+    while True:
+        _http(port, '/drain', 'POST', {})
+        row = _http(port, '/api/project/p/agent/delegation/status?event_id=' + event)[1].get('inbox')
+        if row and row['attempts'] and row['state'] == state:
+            return
+        assert time.time() < deadline, f'{event} did not reach {state}: {row}'
+        time.sleep(.05)
 
 
 def test_restart_before_receipt_and_duplicate_safe_recovery(harness, tmp_path):
@@ -208,7 +226,7 @@ def test_restart_before_receipt_and_duplicate_safe_recovery(harness, tmp_path):
     # an explicit restart with the same disposable database.
     harness.restart()
     assert _http(harness.port, '/mode', 'POST', {'value': 'ok'})[0] == 200
-    deadline = time.time() + 4
+    deadline = time.time() + PATIENCE
     while time.time() < deadline:
         _http(harness.port, '/drain', 'POST', {})
         state = _http(harness.port, '/api/project/p/agent/delegation/status?event_id=e1')[1]
@@ -234,12 +252,11 @@ def test_restart_before_receipt_and_duplicate_safe_recovery(harness, tmp_path):
 def test_lost_receipt_response_busy_and_ambiguous_are_not_replayed(harness):
     _seed(harness.port, 'e2')
     assert _http(harness.port, '/mode', 'POST', {'value': 'lost_response'})[0] == 200
-    _http(harness.port, '/drain', 'POST', {})
-    assert _http(harness.port, '/api/project/p/agent/delegation/status?event_id=e2')[1]['inbox']['state'] == 'pending'
-    _seed(harness.port, 'e3'); _http(harness.port, '/mode', 'POST', {'value': 'busy'}); _http(harness.port, '/drain', 'POST', {})
-    assert _http(harness.port, '/api/project/p/agent/delegation/status?event_id=e3')[1]['inbox']['state'] == 'pending'
-    _seed(harness.port, 'e4'); _http(harness.port, '/mode', 'POST', {'value': 'ambiguous'}); _http(harness.port, '/drain', 'POST', {})
-    assert _http(harness.port, '/api/project/p/agent/delegation/status?event_id=e4')[1]['inbox']['state'] == 'uncertain'
+    _drain_until(harness.port, 'e2', 'pending')
+    _seed(harness.port, 'e3'); _http(harness.port, '/mode', 'POST', {'value': 'busy'})
+    _drain_until(harness.port, 'e3', 'pending')
+    _seed(harness.port, 'e4'); _http(harness.port, '/mode', 'POST', {'value': 'ambiguous'})
+    _drain_until(harness.port, 'e4', 'uncertain')
 
 
 def test_wrong_project_status_and_retry_are_404(harness):
