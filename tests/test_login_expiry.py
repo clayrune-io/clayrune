@@ -116,6 +116,16 @@ def test_past_expiry_says_ended():
     assert 'Press Renew' in n['text']
 
 
+def test_goes_quiet_ten_days_after_the_date():
+    """Somebody who moved to an API key never records a later date."""
+    le.record(EXP)
+    ten = timedelta(days=10)
+    assert le.notice(EXP_DT + ten - timedelta(seconds=1))['expired'] is True
+    assert le.notice(EXP_DT + ten) is None
+    mail = Mail()
+    assert le.notify_once(EXP_DT + timedelta(days=40), sender=mail) is False and mail.sent == []
+
+
 def test_notice_clears_when_newer_date_recorded():
     le.record(EXP)
     now = EXP_DT - timedelta(days=2)

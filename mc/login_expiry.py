@@ -11,7 +11,9 @@ Contract
   raises a notice.
 - The newest date wins. A recorded date is only replaced by a later one.
 - The notice shows from WARN_DAYS before the date until a later date is
-  recorded; after the date its wording says the sign-in has ended.
+  recorded; after the date its wording says the sign-in has ended. It goes
+  quiet WARN_DAYS after the date: somebody who moved to an API key or another
+  engine never records a later one.
 - One email per expiry date. `notified_for` holds the date last mailed and is
   persisted, so repeated runs and server restarts do not re-send; a new date
   re-arms it. Mail honours the ~/.clayrune/mail_paused kill switch: while it
@@ -127,7 +129,8 @@ def notice(now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
             return None
         now = now or datetime.now(timezone.utc)
         remaining = _to_dt(known) - now
-        if remaining > timedelta(days=WARN_DAYS):
+        window = timedelta(days=WARN_DAYS)
+        if remaining > window or remaining <= -window:
             return None
         expired = remaining <= timedelta(0)
         when = _to_dt(known).strftime('%Y-%m-%d %H:%M UTC')
