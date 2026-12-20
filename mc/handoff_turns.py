@@ -23,6 +23,7 @@ from typing import List, Tuple
 
 from mc import agent_runtime as _agent_runtime
 from mc import midturn_rollover as _midturn
+from mc import user_prohibitions as _user_prohibitions
 
 USER_TURN_CAP = 5000
 USER_HEAD_KEEP = 2000    # of USER_TURN_CAP; the rest is kept from the end
@@ -55,6 +56,7 @@ def clean_turns(turns: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
     out: List[Tuple[str, str]] = []
     for role, text in turns:
         if role == 'user':
+            text = _user_prohibitions.strip_section(text)
             text = _cap(_agent_runtime.strip_injected_preamble(text)
                         or _carried_by_state_block(text))
         if text:
@@ -82,6 +84,12 @@ def _fit(turn: str, room: int) -> str:
     return f'{label}: {text[:head]}{note}{text[-(keep - head):]}'
 
 
+def user_turns(section: str) -> List[str]:
+    """The user's turns inside a section `earlier_history` built."""
+    body = _FRAME_LINE_RE.sub('', section).strip()
+    return [t for t in _TURN_BREAK_RE.split(body) if t.startswith('User: ')]
+
+
 def earlier_history(turns: List[Tuple[str, str]], room: int) -> str:
     """Turns of the handoff this session itself started from, as one labelled
     section of at most `room` chars, or '' when there is no such handoff or no
@@ -96,7 +104,7 @@ def earlier_history(turns: List[Tuple[str, str]], room: int) -> str:
     lineage = _agent_runtime.handoff_lineage(first_user)
     if not lineage or room < _EARLIER_MIN_ROOM:
         return ''
-    body = _FRAME_LINE_RE.sub('', lineage[2]).strip()
+    body = _FRAME_LINE_RE.sub('', _user_prohibitions.strip_section(lineage[2])).strip()
     older = [t.strip() for t in _TURN_BREAK_RE.split(body) if t.strip()]
     room -= len(EARLIER_HEAD) + len(EARLIER_END) + 2
     kept: List[str] = []

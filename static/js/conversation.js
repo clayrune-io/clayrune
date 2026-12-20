@@ -5638,6 +5638,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     return;
   }
 
+  const typed = retryRequest ? undefined : window.mcTyped?.take(input);  // before the field is cleared
   // Clear the field before any await so a second tap can't re-send the message.
   if (!retryRequest) {
     input.value = '';
@@ -5776,7 +5777,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   // so we only forward the request-level flag if the project is currently set
   // to incognito (matters when the server falls back to dispatching fresh —
   // e.g. revive of a purged session that has no log entry).
-  const sendBody = { message: fullMessage, session_id: sessionId };
+  const sendBody = { message: fullMessage, session_id: sessionId, typed };
   const nativeHistory = agentStatusCache[sessionId];
   if (nativeHistory && nativeHistory._nativeHistory) {
     sendBody.provider = nativeHistory.provider;

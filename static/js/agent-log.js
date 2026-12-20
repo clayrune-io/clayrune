@@ -701,6 +701,7 @@ async function dispatchContinue(projectId, entryId, resumeSessionId, provider) {
   const input = document.getElementById(`continue-msg-${entryId}`);
   const task = input.value.trim();
   if (!task) { input.focus(); return; }
+  const typed = window.mcTyped?.take(input);
   input.value = '';
   if (input.id) delete textareaValues[input.id];
   continueInputOpen = {};
@@ -711,6 +712,7 @@ async function dispatchContinue(projectId, entryId, resumeSessionId, provider) {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify(_maybeTagMobileClient({
         task,
+        typed,
         resume_conversation_id: resumeSessionId,
         provider: provider || 'claude',
       }))
