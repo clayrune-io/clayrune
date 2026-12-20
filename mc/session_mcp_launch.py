@@ -55,6 +55,8 @@ def prepare(vendor: str, cmd: List[str], *, session: Dict[str, Any], cwd: str,
     env.update(session.get('_mcp_launch_env_extra') or {})
     env.update(env_extra or {})
     if servers is None:
+        if vendor == 'opencode':
+            env.update(mcp_bridge_opencode.automations_off_env(env))
         return cmd, env
     result = list(cmd)
     if vendor == 'codex':
