@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-19] - MCP settings files are deleted when their run ends
+
+- Each Codex, Goose or Kiro turn writes a settings file that names the MCP servers it may use. The file can hold a server's token. It was deleted only when Clayrune closed normally, so it stayed for the life of the server, and for good after a crash or a kill. It is now deleted when its own run ends, or at once when the launch is refused.
+- At startup, files left by an earlier server are deleted from the Codex home, the Kiro agents folder and the temp folder. Only files with Clayrune's own name pattern, older than a day, that no running process names. If the processes cannot be listed, nothing is deleted. The server log shows counts only.
+- OpenCode gets its settings through the environment and writes no file.
+- Needs a server restart.
+
 ## [2026-11-11] - Describe the Claude reset picker without limiting it to 5-hour resets
 
 - Updated the usage popup label and instructions to cover the 5-hour, weekly or Fable resets an account holds. Redemption remains manual in Claude Code; no reset behavior changed.

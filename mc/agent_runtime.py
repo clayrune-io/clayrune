@@ -72,6 +72,7 @@ from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
+from mc import mcp_launch_config as _mcp_launch_files
 from mc import turn_clock as _turn_clock  # elapsed-since-last-reply stamp (mc/turn_clock.py)
 from mc import transform_sandbox as _transform_sandbox
 from mc import transform_deadline as _transform_deadline
@@ -6688,6 +6689,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             rc = proc.wait()
         except Exception:
             rc = -1
+        else:
+            _mcp_launch_files.run_ended(getattr(proc, 'args', None))
         if cleanup is not None:
             cleanup()
 
@@ -9624,6 +9627,7 @@ class CodexRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -9819,6 +9823,7 @@ class CodexRuntime(AgentRuntime):
         session.pop('_codex_retried_without_model', None)  # one retry PER turn
         self._spawn_turn(handle, cmd, full_prompt, resume_id)
 
+    @_mcp_launch_files.discard_if_not_started()
     def _spawn_turn(self, handle: SessionHandle, cmd: List[str],
                     full_prompt: str, resume_id: str) -> None:
         """Start one codex turn and its reader. The prompt and resume id are
@@ -10725,6 +10730,7 @@ class GooseRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -10772,6 +10778,7 @@ class GooseRuntime(AgentRuntime):
             system_prompt=system_prompt,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def write_followup(self, handle: SessionHandle, message: str,
                        attachments: Optional[List[str]] = None) -> None:
         vendor_fence.check_launch(self.name, handle.session_dict)
@@ -11335,6 +11342,7 @@ class KiroRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -11382,6 +11390,7 @@ class KiroRuntime(AgentRuntime):
             system_prompt=system_prompt,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def write_followup(self, handle: SessionHandle, message: str,
                        attachments: Optional[List[str]] = None) -> None:
         vendor_fence.check_launch(self.name, handle.session_dict)
