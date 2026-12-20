@@ -209,6 +209,19 @@ def test_transcript_render_redacts(dispensed, tmp_path):
     _no_leak([m.get('text', '') for m in msgs])
 
 
+def test_transcript_notices_redact(dispensed, tmp_path):
+    """Claude Code's own notices are read before parse_event; same masking."""
+    from mc import agent_runtime as ar
+    f = tmp_path / 'session.jsonl'
+    f.write_text(json.dumps({'type': 'system', 'subtype': 'informational', 'level': 'notice',
+                             'content': f'stopped at {SECRET}', 'timestamp': 't'}) + '\n',
+                 encoding='utf-8')
+    msgs = ar.get_runtime('claude').parse_transcript_file(f)
+    assert [m['role'] for m in msgs] == ['notice']
+    # A notice line turns brackets into parentheses, the marker's own too.
+    assert msgs[0]['text'] == f"[stopped at ({MARKER[1:-1]})]"
+
+
 def test_codex_and_qwen_history_redacts(dispensed, tmp_path):
     import mc.agent_runtime as ar
     codex = tmp_path / 'rollout.jsonl'

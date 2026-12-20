@@ -136,7 +136,7 @@ def wf_client(tmp_path, monkeypatch):
     monkeypatch.setattr(wr._wf, 'update_workflow', lambda wid, doc: {'id': wid, **doc})
     monkeypatch.setattr(wr._wf, 'delete_workflow', lambda wid: True)
     monkeypatch.setattr(wr._wf, 'draft_workflow', lambda desc, pid: {'ok': True, 'definition': {}})
-    monkeypatch.setattr(wr._wf, 'resolve_decision', lambda rid, choice: {'id': rid, 'status': 'done'})
+    monkeypatch.setattr(wr._wf, 'resolve_decision', lambda rid, choice, step='': {'id': rid, 'status': 'done'})
     monkeypatch.setattr(wr._wf, 'cancel_run', lambda rid: {'id': rid, 'status': 'cancelled', 'left_running': []})
     server.app.config['TESTING'] = True
     return server.app.test_client()

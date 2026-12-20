@@ -119,6 +119,7 @@ LIVE_EXCLUDED = {
 # 'error' is the expected refusal code. Bodies carry no valid passcode or proof.
 PROBE_OVERRIDES = {
     ('POST', '/api/backup/import'): {'json': {'path': 'probe.crbackup', 'apply': True}},
+    ('POST', '/api/browser/clipboard'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/dialog'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/file-chooser'): {'attributed_agent': True, 'error': 'human_only'},
     ('POST', '/api/browser/input'): {'attributed_agent': True, 'error': 'human_only'},
