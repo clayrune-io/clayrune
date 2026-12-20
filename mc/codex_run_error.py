@@ -10,7 +10,8 @@ reply, and no allowance was recorded.
 
 Three pure-ish pieces, each used from one place in `mc/agent_runtime.py`:
 
-* `is_tracing_line` / `is_mcp_startup_warning` -- classify stderr lines.
+* `is_tracing_line` / `is_mcp_startup_warning` / `is_exec_approval_warning`
+  -- classify stderr lines.
 * `read_rollout_error` -- the rollout's own error for THIS run.
 * `begin_turn` / `capture` / `summary_override` -- session bookkeeping.
 
@@ -61,6 +62,33 @@ def is_mcp_startup_warning(line: str) -> bool:
     raw or already carrying an MC `[codex warn]` label."""
     t = line or ''
     return 'rmcp::transport' in t and any(p in t for p in _MCP_STARTUP_PHRASES)
+
+
+# codex-cli 0.174.0 `codex exec` with an approval policy other than `never`
+# prints this four-line block on stderr (captured verbatim 2026-12-04):
+#   WARNING: This thread is configured to ask a human for approval. `codex exec` runs non-interactively and immediately rejects approval requests it receives.
+#   - To review requests yourself, run this turn from the TUI.
+#   - To change the thread's saved reviewer, pass `--config 'approvals_reviewer="auto_review"'` to `codex exec resume`.
+#   - To disable approval prompts for this and future turns, pass `--config 'approval_policy="never"'` to `codex exec resume`.
+# Unattended argv pins approval_policy="never" so it should not appear; this
+# is the backstop so it never lands in reply text. Exact phrases only: a
+# reply line that merely starts with "- To" must stay reply text.
+_EXEC_APPROVAL_WARNING_HEAD = 'This thread is configured to ask a human for approval'
+_EXEC_APPROVAL_WARNING_TAIL = (
+    'To review requests yourself, run this turn from the TUI',
+    "To change the thread's saved reviewer",
+    'To disable approval prompts for this and future turns',
+)
+
+
+def is_exec_approval_warning(line: str) -> bool:
+    """True for a line of codex exec's approval-policy warning block."""
+    t = (line or '').strip()
+    if t.startswith('WARNING: '):
+        return _EXEC_APPROVAL_WARNING_HEAD in t
+    if t.startswith('- To '):
+        return any(p in t for p in _EXEC_APPROVAL_WARNING_TAIL)
+    return False
 
 
 def _record_epoch(rec: dict, payload: dict) -> Optional[float]:
