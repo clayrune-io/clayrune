@@ -1223,3 +1223,89 @@ def test_run_now_success_clears_stale_error(ctx):
     saved = json.loads(ctx.sched_path.read_text(encoding='utf-8'))
     assert 'last_error' not in saved[0]
     assert 'last_error_at' not in saved[0]
+
+
+# ── a pause is visible, not silent (2026-10-24) ───────────────────────────────
+# Three clayrune_website dailies were switched off by PUT on 10-16 23:25 and on
+# again 10-23 08:19 (local). Afterwards each card read enabled, last_error null,
+# with a week of slots gone and nothing anywhere saying so.
+
+def _daily_row(**over):
+    row = {'id': 'd1', 'project_id': 'p1', 'task': 'do the thing',
+           'enabled': True, 'schedule_type': 'daily', 'time': '08:00'}
+    row.update(over)
+    return row
+
+
+def _skips(ctx, sid):
+    from mc import schedule_skip_log as sl
+    return sl.list_for(ctx.sched_path, sid)
+
+
+def test_disable_stamps_when_and_why(ctx):
+    _seed_schedules(ctx, [_daily_row()])
+    r = ctx.client.put('/api/schedules/d1',
+                       json={'enabled': False, 'disabled_reason': 'save allowance'})
+    assert r.status_code == 200
+    row = json.loads(ctx.sched_path.read_text(encoding='utf-8'))[0]
+    assert row['enabled'] is False
+    assert row['disabled_at'].endswith('Z')
+    assert row['disabled_reason'] == 'save allowance'
+
+
+def test_reenable_records_the_slots_the_pause_skipped(ctx):
+    _seed_schedules(ctx, [_daily_row(enabled=False,
+                                     disabled_at='2020-01-01T00:00:00Z',
+                                     disabled_reason='save allowance')])
+    r = ctx.client.put('/api/schedules/d1', json={'enabled': True})
+    assert r.status_code == 200
+    row = json.loads(ctx.sched_path.read_text(encoding='utf-8'))[0]
+    assert 'disabled_at' not in row and 'disabled_reason' not in row
+    lp = row['last_pause']
+    assert lp['from'] == '2020-01-01T00:00:00Z' and lp['reason'] == 'save allowance'
+    assert lp['missed_slots'] >= 1000 - 1   # years of dailies, capped at 1000
+    skips = _skips(ctx, 'd1')
+    assert skips and skips[0]['kind'] == 'disabled'
+    assert 'did not run' in skips[0]['reason']
+
+
+def test_edit_that_keeps_enabled_does_not_touch_pause_fields(ctx):
+    _seed_schedules(ctx, [_daily_row()])
+    ctx.client.put('/api/schedules/d1', json={'time': '09:00'})
+    row = json.loads(ctx.sched_path.read_text(encoding='utf-8'))[0]
+    assert 'disabled_at' not in row and 'last_pause' not in row
+    assert _skips(ctx, 'd1') == []
+
+
+def test_reenable_of_a_row_disabled_before_this_fix_is_quiet(ctx):
+    """No disabled_at means we cannot count; say nothing rather than guess."""
+    _seed_schedules(ctx, [_daily_row(enabled=False)])
+    ctx.client.put('/api/schedules/d1', json={'enabled': True})
+    row = json.loads(ctx.sched_path.read_text(encoding='utf-8'))[0]
+    assert 'last_pause' not in row
+    assert _skips(ctx, 'd1') == []
+
+
+def test_slots_between_counts_dailies_weeklies_and_intervals(ctx):
+    from datetime import datetime, timedelta
+    sr = ctx.sr
+    start = datetime(2026, 10, 16, 23, 25).astimezone()
+    end = datetime(2026, 10, 23, 8, 19).astimezone()
+    # 08:00 daily: 10-17 .. 10-23 = 7 slots (10-23 08:00 is before 08:19).
+    assert sr._slots_between({'schedule_type': 'daily', 'time': '08:00'}, start, end) == 7
+    # 09:00 daily: 10-17 .. 10-22 = 6 (10-23 09:00 is after the re-enable).
+    assert sr._slots_between({'schedule_type': 'daily', 'time': '09:00'}, start, end) == 6
+    # Weekly Monday (isoweekday 1): 10-19 only.
+    assert sr._slots_between({'schedule_type': 'weekly', 'time': '09:00', 'days': [1]},
+                             start, end) == 1
+    assert sr._slots_between({'schedule_type': 'interval', 'interval_minutes': 60},
+                             start, start + timedelta(hours=5)) == 5
+    assert sr._slots_between({'schedule_type': 'daily'}, end, start) == 0
+
+
+def test_master_pause_logs_each_skipped_slot(ctx, monkeypatch):
+    _seed_schedules(ctx, [_due_cron_row()])
+    _run_one_loop_iteration(ctx, monkeypatch, paused=True)
+    skips = _skips(ctx, 's1')
+    assert skips and skips[0]['kind'] == 'paused'
+    assert '2020-01-01T00:00:00Z' in skips[0]['reason']

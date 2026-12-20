@@ -538,12 +538,29 @@ directory containing `.gitkeep`**, so an "already exists → skip" check leaves 
 empty dir that merely *looks* present. It is replaced only when it holds
 nothing but placeholders; real content is never clobbered.
 
-**2. `.mcp.json` is gitignored AND pins absolute paths.** It therefore never
-reaches a worktree on its own — so the agent silently loses **every**
-per-project MCP server (filesystem, browser). Copying it verbatim is worse: the
+**2. `.mcp.json` pins absolute paths and may be ignored OR tracked.** An ignored
+config never reaches a worktree on its own — so the agent silently loses
+**every** per-project MCP server (filesystem, browser). Copying it verbatim is worse: the
 agent edits the worktree via Edit/Bash while reading and writing the **main**
 tree via MCP — a split brain strictly worse than the clobbering we're fixing.
-`retarget_mcp()` copies it and rewrites the paths to the worktree.
+`link_runtime()` copies it when needed; `retarget_mcp()` rewrites the paths.
+
+For a tracked config, `mc/worktree_mcp.py` sets `skip-worktree` in the agent's
+own index before rewriting local paths. The index blob and main checkout's
+index/file remain unchanged; normal staging and commits omit the runtime
+override, so it cannot dirty or leak into merge-back. Existing staged/unstaged
+config edits are refused instead of hidden. Index/write failures are logged,
+and creation/reuse refuses an unsuccessful retarget while preserving the tree.
+Repeated retargeting is idempotent. Verification-only isolated worktrees still
+skip runtime linking/retargeting entirely.
+
+The tracked worktree config is a local runtime override: edit the main config
+to make a source change. Deliberately clearing `skip-worktree` or using Git's
+explicit sparse-path overrides defeats this protection. Incoming source config
+changes can cause Git to refuse a checkout over a local override; it must be
+resolved without force-discarding runtime data. Existing dirty legacy worktrees
+are not automatically repaired by this change. Dirty/skipped merge-back verdicts
+are logged centrally by `agent_worktree.merge_back()` for all callers.
 
 **3. Transcripts follow the CWD.** The CLI keys its transcript directory on the
 process working directory, so an isolated agent's transcript lands under the
@@ -553,6 +570,30 @@ centrally in `_find_transcript_file()` with a worktree fallback that only runs
 when the primary lookup misses — one fix covering all ~9 call sites.
 
 ---
+
+### Automatic cleanup and ignored output (2026-11-12)
+
+`has_unmerged_work()` protects both session-end removal and startup `gc_stale()`:
+ignored output outside runtime/cache paths counts as work, including
+`docs/_journal/` and `tools/_*`. The scanner lives separately in
+`mc/worktree_ignored_work.py`. It uses NUL-delimited Git paths without stripping
+whitespace, inspects collapsed ignored directories, and never follows symlinks
+or Windows junctions. Inspection failures preserve the tree and are logged.
+
+The shared-runtime list (`_shared_runtime(project)`) is excluded, as are cache
+directories named `__pycache__`, `.pytest_cache`, `node_modules`, `.venv`, `venv`,
+`.mypy_cache`, `.ruff_cache`, `.tox`, `.nox`, `.cache`, `.eggs`, `dist` and `build`,
+plus `.pyc`/`.pyo` paths, and a root AGENTS.md / GEMINI.md / QWEN.md carrying the
+context sync's marker. Unknown ignored files keep their original location;
+empty directories alone do not prevent removal. `_scratch/` continues through
+the existing verified archive rather than this guard. Directory names in the
+cache exclusion list are reserved for disposable output, even when nested.
+
+The GC fingerprint includes the presence of ignored work so rescuing the last
+journal invalidates a cached preservation verdict. Explicit `force=True` still
+overrides work preservation; this change protects automatic cleanup, not a
+human-requested destructive removal. Regression tests exercise only throwaway
+Git repositories in `tests/test_worktree_ignored_work.py`.
 
 ## 14. Safety evidence (why this can be enabled)
 

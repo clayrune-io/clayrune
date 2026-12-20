@@ -29,6 +29,24 @@ def translate(servers: Servers, inherited: Mapping[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def automations_off_env(env: Mapping[str, str]) -> Dict[str, str]:
+    """OPENCODE_CONFIG_CONTENT with `"automations": false`, other inline keys kept.
+
+    OpenCode 2.4+ runs prompt/shell automations on a timer, cron or MCP event by
+    default. Clayrune-launched runs must not start them. Raises ValueError (launch
+    refused) when the inherited inline config is not a JSON object, as OpenCode
+    itself cannot load that either.
+    """
+    try:
+        content = json.loads(env.get('OPENCODE_CONFIG_CONTENT') or '{}')
+        if not isinstance(content, dict):
+            raise ValueError()
+    except ValueError:
+        raise ValueError('Cannot merge OpenCode inline config; launch refused') from None
+    content['automations'] = False
+    return {'OPENCODE_CONFIG_CONTENT': json.dumps(content)}
+
+
 def launch_env(servers: Servers, prefix: List[str], env: Mapping[str, str],
                cwd: str) -> Dict[str, str]:
     try:
@@ -46,6 +64,7 @@ def launch_env(servers: Servers, prefix: List[str], env: Mapping[str, str],
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
         raise ValueError('Cannot resolve native OpenCode MCP names; launch refused') from None
     content['mcp'] = translate(servers, inherited)
+    content['automations'] = False
     overrides = {'OPENCODE_CONFIG_CONTENT': json.dumps(content)}
     try:
         proof = subprocess.run(prefix + ['debug', 'config'], env={**env, **overrides}, cwd=cwd,

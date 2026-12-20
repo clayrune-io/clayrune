@@ -1,5 +1,67 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Repairs from September to December, in one go
+
+- Schedules: daily, weekly and cron times stay right across a clock change. Before, a run could fire twice, or an hour late.
+- Schedules: a paused schedule says since when, why, and how many runs it missed. Missed runs are not caught up.
+- Codex: the key field in Settings now saves the key under the name Codex reads (`CODEX_API_KEY`). A key saved earlier keeps working.
+- Codex: chats that Codex has compressed show up again in the chat list and can be read.
+- Codex: runs nobody watches always use approval policy "never", and Codex's approval warning no longer ends up in replies.
+- Model lists of OpenCode, Goose and Aider no longer offer models that were retired.
+- Claude: an empty global config file is refused instead of being overwritten with only the MCP servers.
+- Claude: for runs nobody watches, Claude Code may restore its damaged config file from its own newest good backup.
+- Claude: an API key you declined in Claude Code's terminal is no longer used, or billed, by Clayrune's runs.
+- Claude: a chat moved from API credits back to the subscription resumes on newer Claude Code versions.
+- Claude: when Claude in Chrome's helper blocks an update, Clayrune names it and says how to clear it.
+- Secrets: a vault value is masked in chat text and in transcripts shown by Clayrune, also in base64, hex, URL and JSON form. Files that other programs write are not changed.
+- Secrets: a key that a web page shows is masked before an agent reads the page.
+- Qwen: one turn is limited to 1,000 tool calls, unless your own Qwen settings say otherwise.
+- OpenCode: runs started by Clayrune no longer start OpenCode's own automations.
+- Gemini: the sign-in error text no longer points to a way of signing in that does not work.
+- Memory: the memory writer and the search skip Claude Code's internal copies of each request, and a missing model no longer stops the writer.
+- Project pages opened in Clayrune run in a sandbox: scripts, links, downloads and pictures work, but the page can no longer call Clayrune or use browser storage. A page that needs either has to be opened another way.
+- Process manager: Stop never ends another program that got the number of one that has already exited.
+- Test runs no longer write into the real mail log.
+- Needs a server restart.
+
+## [2026-12-20] - A turn that waits on a long hook is no longer ended as hung
+
+- While a turn waits on a hook, Claude Code sends a sign of life every 30 seconds. Clayrune ignored it, so after 15 silent minutes the Guardian ended the chat. It now counts, and the chat shows one line: "[Waiting on hook: Stop]".
+- A normal tool's progress message is handled as before.
+- Needs a server restart.
+
+## [2026-12-20] - Keep every Claude sign-in expiry notice out of replies
+
+- All three of Claude Code's sign-in expiry notices ("ends between", "can end at any time", "may have ended") go to the server log. Only the middle one was caught before, so the 10-day and after-the-end notices appeared as part of the agent's reply. Other Claude warnings, such as the ant-auth billing notice, still show.
+
+## [2026-12-18] - A "don't" you typed early survives a context rollover
+
+- When a long chat rolls over to a fresh context, lines you typed that contain "do not", "don't", "never", "must not", "should not", "no need to" or "did not ask" are now carried along even when the message itself was dropped for length: newest first, 300 characters a line, 1,500 in all, marked as giving way to anything you said later. When there is no room for all of them, orders stay and everyday lines such as "I don't see the button" go first. They last across repeated rollovers and a restart.
+- Only text typed into the chat box counts. A message with such a word inside pasted text is skipped, and so is anything sent by an agent or a script. Messages sent before this update are not covered.
+
+## [2026-12-18] - The parent chat hears when its agent waits for a usage limit
+
+- When a dispatched agent runs out of its engine's allowance and waits for the reset, the chat that dispatched it now gets one message: which agent, which engine, when the limit resets, and that the agent continues by itself. The finished report still arrives afterwards.
+- An automatic retry that meets the same limit again sends nothing. A later limit sends one new message.
+
+## [2026-12-19] - Cleaning up agent copies keeps files that Git ignores
+
+- A copy that holds ignored output, such as a journal or a local script, is no longer removed when its session ends or at startup. `git status` does not show such files, so the copy used to look finished. This also covers the startup cleanup that runs with "Separate copy for each extra agent" off.
+- Shared runtime paths, links, known dependency or build caches and an AGENTS.md / GEMINI.md / QWEN.md generated from CLAUDE.md still do not keep a copy. `_scratch/` is still archived before removal.
+- If the ignored files cannot be read, the copy is kept and the server log says why. Once the last ignored file is moved out, a later startup removes the copy.
+- Needs a server restart.
+
+## [2026-12-19] - MCP settings files are deleted when their run ends
+
+- Each Codex, Goose or Kiro turn writes a settings file that names the MCP servers it may use. The file can hold a server's token. It was deleted only when Clayrune closed normally, so it stayed for the life of the server, and for good after a crash or a kill. It is now deleted when its own run ends, or at once when the launch is refused.
+- At startup, files left by an earlier server are deleted from the Codex home, the Kiro agents folder and the temp folder. Only files with Clayrune's own name pattern, older than a day, that no running process names. If the processes cannot be listed, nothing is deleted. The server log shows counts only.
+- OpenCode gets its settings through the environment and writes no file.
+- Needs a server restart.
+
+## [2026-11-11] - Describe the Claude reset picker without limiting it to 5-hour resets
+
+- Updated the usage popup label and instructions to cover the 5-hour, weekly or Fable resets an account holds. Redemption remains manual in Claude Code; no reset behavior changed.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
@@ -1754,6 +1816,12 @@
 - Accepted send receipts return the Worker's reserved thread expiry; the install verifies and atomically persists it to the intent and both local thread bindings. Existing outbound stores migrate with correlation and payload guards preserved.
 - Removed the expiry thin-slice xfail and test-side expiry workaround. The separate unsolicited-status xfail remains pending Dave's paging decision: pages containing only held/leased events need progress even when no event produces an ack/hold.
 - Branch candidate only; no deployment or real mail. The client's strict request-id guard is unchanged.
+
+## [2026-11-12] - Keep tracked MCP runtime paths out of agent commits
+
+- Projects that track `.mcp.json` can merge isolated agent commits back normally. Retargeted MCP paths use the agent worktree's `skip-worktree` index bit, keeping the original tracked config out of local status changes and preserving it through normal staging, commits and merge-back.
+- Retargeting refuses to hide existing config edits and reports index/write failures. Failed retargeting refuses worktree launch/reuse; repeated retargeting keeps the same local paths. Ignored configs retain their copied runtime behavior.
+- Dirty and skipped merge-back outcomes now reach the server log for session-end and startup callers. Added throwaway-repository tests for merge-back, config/index preservation, failures and logging; no existing agent branches were migrated or merged.
 
 ## [2026-11-11] - Isolate sandbox browser profiles and identify profile owners (MC-1172)
 

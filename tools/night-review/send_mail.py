@@ -201,6 +201,26 @@ def build_message(subject: str, body: str, user: str, to_addr: str, *,
     return msg
 
 
+def _clayrune_home() -> Path:
+    """Operator-state dir for the sender ledger.
+
+    Same rule as ``mc.secrets_store.clayrune_home()`` (the source of truth):
+    ``CLAYRUNE_HOME`` if set and non-empty, else ``~/.clayrune``. Replicated
+    rather than imported because this is a standalone script run with
+    ``tools/night-review`` (not the repo root) on ``sys.path``. tests/conftest.py
+    (MC-965) sets CLAYRUNE_HOME for the whole suite; before this the ledger
+    ignored it and every pytest run appended ``refused`` rows to the
+    operator's real ``~/.clayrune/sent_mail.log``.
+    """
+    override = os.environ.get("CLAYRUNE_HOME")
+    if override:
+        return Path(override)
+    home = (os.environ.get("USERPROFILE")
+            or os.environ.get("HOME")
+            or str(Path.home()))
+    return Path(home) / ".clayrune"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(
         description="Send plain text plus styled Markdown HTML via Gmail SMTP.")
@@ -228,13 +248,18 @@ def main() -> int:
 
     import datetime as _dt
     import os as _os
-    _home = Path(_os.path.expanduser("~")) / ".clayrune"
+    _home = _clayrune_home()
+    # The kill switch below also stays pinned to the real ~/.clayrune whatever
+    # CLAYRUNE_HOME says (the override is honoured as well): a pause that
+    # silently stopped working because the state dir moved would put mail
+    # back in Ron's inbox.
+    _kill_homes = (Path(_os.path.expanduser("~")) / ".clayrune", _home)
 
     # KILL SWITCH (2026-09-10). Touch ~/.clayrune/mail_paused and every sender
     # stops, whatever called it. Added after Ron's inbox kept filling through
     # paths I had already "fixed" twice: the only place that reliably stops all
     # of them is the mailer itself. Delete the file to resume.
-    if (_home / "mail_paused").exists():
+    if any((_h / "mail_paused").exists() for _h in _kill_homes):
         print("send_mail: refused, ~/.clayrune/mail_paused exists", flush=True)
         return 4
 

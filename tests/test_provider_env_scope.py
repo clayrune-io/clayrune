@@ -33,12 +33,18 @@ TOKEN = 'ANTHROPIC_AUTH_TOKEN'
 
 
 @pytest.fixture()
-def scope(monkeypatch):
-    """Empty scope state, empty original shell env, no guarded vars in os.environ."""
+def scope(monkeypatch, tmp_path):
+    """Empty scope state, empty original shell env, no guarded vars in os.environ,
+    and an empty home so the real ~/.claude.json is never read."""
     monkeypatch.setattr(pes, '_saved', {})
     monkeypatch.setattr(pes, '_ORIGINAL_ENV', {})
     monkeypatch.delenv(KEY, raising=False)
     monkeypatch.delenv(TOKEN, raising=False)
+    monkeypatch.delenv('CLAUDE_CONFIG_DIR', raising=False)
+    home = tmp_path / 'home'
+    home.mkdir()
+    monkeypatch.setenv('USERPROFILE', str(home))
+    monkeypatch.setenv('HOME', str(home))
     return pes
 
 
@@ -148,6 +154,70 @@ def test_mcp_scan_claude_call_is_scoped(scope, monkeypatch):
     assert KEY not in seen['env']
     mcp_installer._run(['git', 'status'])  # non-Claude callers keep the full env
     assert seen['env'][KEY] == 'sk-aider'
+
+
+# ── a key the user declined in Claude Code's own terminal ─────────────────
+# Claude Code's TUI stores the answer in customApiKeyResponses of the global
+# config, keyed by key.trim().slice(-20); `claude -p` ignores it and bills the key.
+
+DECLINED = 'sk-ant-api03-FAKE-declined-0123456789abcdefghij'
+
+
+def _write_config(dirpath, responses):
+    (dirpath / '.claude.json').write_text(json.dumps({'customApiKeyResponses': responses}),
+                                          encoding='utf-8')
+
+
+def _home():
+    import os
+    return Path(os.environ['USERPROFILE' if os.name == 'nt' else 'HOME'])
+
+
+def test_rejected_key_is_dropped(scope, monkeypatch):
+    _write_config(_home(), {'approved': [], 'rejected': [DECLINED[-20:]]})
+    monkeypatch.setenv(KEY, '  ' + DECLINED + '\n')  # Claude Code trims before slicing
+    assert KEY not in launch_marker.launch_env('manual')
+    assert KEY not in pes.claude_child_env()
+    assert KEY not in pes.scope_claude_env({'anthropic_api_key': DECLINED, 'HOME': str(_home()),
+                                            'USERPROFILE': str(_home())})
+
+
+def test_approved_key_is_kept(scope, monkeypatch):
+    _write_config(_home(), {'approved': [DECLINED[-20:]], 'rejected': []})
+    monkeypatch.setenv(KEY, DECLINED)
+    assert pes.claude_child_env()[KEY] == DECLINED
+
+
+def test_unanswered_key_is_kept(scope, monkeypatch):
+    _write_config(_home(), {'approved': [], 'rejected': ['some-other-key-suffix']})
+    monkeypatch.setenv(KEY, DECLINED)
+    assert pes.claude_child_env()[KEY] == DECLINED
+
+
+@pytest.mark.parametrize('content', [None, '', '{not json', '[]', '{"customApiKeyResponses": 5}',
+                                     '{"customApiKeyResponses": {"rejected": "x"}}'])
+def test_missing_or_garbled_config_keeps_the_key(scope, monkeypatch, content):
+    if content is not None:
+        (_home() / '.claude.json').write_text(content, encoding='utf-8')
+    monkeypatch.setenv(KEY, DECLINED)
+    assert pes.claude_child_env()[KEY] == DECLINED
+
+
+def test_claude_config_dir_is_honoured(scope, monkeypatch, tmp_path):
+    cfg = tmp_path / 'cfgdir'
+    cfg.mkdir()
+    _write_config(cfg, {'approved': [], 'rejected': [DECLINED[-20:]]})
+    _write_config(_home(), {'approved': [DECLINED[-20:]], 'rejected': []})
+    monkeypatch.setenv(KEY, DECLINED)
+    assert pes.claude_child_env()[KEY] == DECLINED  # home says approved
+    monkeypatch.setenv('CLAUDE_CONFIG_DIR', str(cfg))
+    assert KEY not in pes.claude_child_env()  # the child reads CLAUDE_CONFIG_DIR's config
+
+
+def test_auth_token_is_not_checked(scope, monkeypatch):
+    _write_config(_home(), {'approved': [], 'rejected': ['tok-FAKE-0123456789abc'[-20:]]})
+    monkeypatch.setenv(TOKEN, 'tok-FAKE-0123456789abc')
+    assert pes.claude_child_env()[TOKEN] == 'tok-FAKE-0123456789abc'
 
 
 # ── in-app restart: the successor must not inherit the hydrated keys ──────

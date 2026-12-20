@@ -575,6 +575,9 @@ def _load_config():
         # Default ON; set false to disable both the startup pass and the
         # periodic loop (see browser_routes.sweep_leaked_pane_chromiums).
         'browser_pane_leak_sweep_enabled': True,
+        # Mask API keys and tokens a page shows before /api/browser/read or
+        # the element picker hands its text to an agent (mc/browser_read_redact.py).
+        'browser_read_redact_secrets': True,
 
         # ── MEMORY_DESIGN_V2_SPEC.md §16 step 1 (MC-944) ─────────────────────
         # Condition 9: these four were already read from CONFIG.get(...) with a
@@ -1319,6 +1322,7 @@ _proj_sync.register(_POPEN_FLAGS, _STARTUPINFO,
 # ── Per-agent worktree isolation (b264200a) ─────────────────────────────────
 # Builds on project_sync's git plumbing, so it registers right after it.
 import mc.agent_worktree as _agent_worktree
+from mc import mcp_launch_sweep as _mcp_launch_sweep
 _agent_worktree.register(_log_agent_activity, load_project, _log)
 
 
@@ -3798,6 +3802,9 @@ def boot(check_port=True):
     _start_hivemind_orchestrator()
     _bp_coord.start_coordination_loop()  # cross-agent coordination daemon (9518ec62)
     _boot_phase('worktree gc snapshot', _worktree_gc_snapshot_on_startup)  # gc'd in background
+    # Per-launch MCP settings files a killed server left behind (they can hold a
+    # server's token). Lists processes first, so it never delays serving.
+    threading.Thread(target=_mcp_launch_sweep.sweep, daemon=True, name='mcp-launch-sweep').start()
     _start_session_guardian()
     # Install built-in skills bundled with MC into ~/.claude/skills/.
     # Checksum-aware: user edits to managed skills are preserved.

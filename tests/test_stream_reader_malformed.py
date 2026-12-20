@@ -113,15 +113,26 @@ def test_mode_b_reader_survives_malformed_envelopes(tmp_data_dir):
     assert any('hello world' in ln for ln in session['log_lines'])
 
 
+_SIGNIN_WARNINGS = [
+    ("Warning: this sign-in may have ended between 2026-12-30 and 2027-01-01. "
+     "If requests are refused, run claude auth login, or use claude setup-token "
+     "for unattended jobs."),
+    ("Warning: this sign-in can end at any time from now until 2026-12-06. "
+     "Renewing it does not move that date. Run claude auth login now, "
+     "or use claude setup-token for unattended jobs."),
+    ("Warning: this sign-in ends between 2026-12-30 and 2027-01-01 (in 9 day(s) "
+     "at the earliest). Renewing it does not move those dates. Run claude auth "
+     "login now, or use claude setup-token for unattended jobs."),
+]
+
+
+@pytest.mark.parametrize("warning", _SIGNIN_WARNINGS)
 @pytest.mark.parametrize("reader", ["_read_agent_stream", "_read_agent_stream_b"])
-def test_signin_warning_before_init_is_diagnostic(reader, tmp_data_dir, monkeypatch):
+def test_signin_warning_before_init_is_diagnostic(reader, warning, tmp_data_dir, monkeypatch):
     from mc import agent_runtime, claude_signin_advisory
     server = importlib.reload(importlib.import_module("server"))
     diagnostics = []
     monkeypatch.setattr(claude_signin_advisory, "_log", diagnostics.append)
-    warning = ("Warning: this sign-in can end at any time from now until 2026-12-06. "
-               "Renewing it does not move that date. Run claude auth login now, "
-               "or use claude setup-token for unattended jobs.")
     init = json.dumps({"type": "system", "subtype": "init", "session_id": "abc"})
     session = _new_session("p-signin-advisory")
     # Only init carries the ID, so a later result cannot mask a skipped init.

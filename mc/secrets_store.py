@@ -79,6 +79,7 @@ import subprocess
 import threading
 import time
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
@@ -2126,6 +2127,7 @@ def audit_tail(limit: int = 100) -> list[dict[str, Any]]:
 
 _dispensed: dict[str, str] = {}  # value -> secret name
 _dispensed_lock = threading.Lock()
+_forms_cache: tuple[list, list] | None = None  # see dispensed_forms
 
 
 def register_dispensed(name: str, value: str) -> None:
@@ -2135,18 +2137,192 @@ def register_dispensed(name: str, value: str) -> None:
         _dispensed[value] = name
 
 
+# encodeURIComponent's unreserved set; Python's quote() keeps only '_.-~' (+ '/').
+_URI_COMPONENT_SAFE = "-_.!~*'()"
+
+
+def _base64_forms(raw: bytes) -> set[str]:
+    """The value base64-encoded on its own (padded and not), plus the part of its
+    encoding that is the same wherever it sits inside a longer encoded string.
+
+    Base64 works in 3-byte groups, so a value embedded after k bytes of other data
+    (``user:`` in a Basic auth header) encodes differently for each k mod 3. For each
+    offset this keeps only the characters whose 6 bits all come from the value; the
+    1-2 characters at either edge that mix in a neighbour's bits are left in place.
+    Standard and URL-safe alphabets both."""
+    out: set[str] = set()
+    n = len(raw)
+    for enc in (base64.b64encode, base64.urlsafe_b64encode):
+        full = enc(raw).decode('ascii')
+        out.update((full, full.rstrip('=')))
+        for k in range(3):
+            shifted = enc(bytes(k) + raw).decode('ascii')
+            out.add(shifted[-(-8 * k // 6):(8 * (k + n)) // 6])
+    return out
+
+
+def redaction_forms(value: str) -> list[str]:
+    """Every spelling of ``value`` the redactors look for, longest first.
+
+    Raw; inside a JSON string (both ``ensure_ascii`` settings, and with ``/`` escaped);
+    percent-encoded (``quote`` with and without ``/`` safe, ``encodeURIComponent``'s
+    safe set, ``quote_plus``, each with upper- and lower-case hex digits); hex of its
+    UTF-8 bytes (both cases); and base64 / base64url, standalone or embedded at any
+    offset (see `_base64_forms`). Not covered, see docs/SECRETS.md: UTF-16, base32,
+    MIME-wrapped base64, double encoding, and anything a process transforms on purpose.
+    """
+    raw = value.encode('utf-8')
+    forms = {value}
+    for ascii_only in (True, False):
+        escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+        forms.update((escaped, escaped.replace('/', '\\/')))
+    for quoted in (urllib.parse.quote(value), urllib.parse.quote(value, safe=''),
+                   urllib.parse.quote(value, safe=_URI_COMPONENT_SAFE),
+                   urllib.parse.quote_plus(value)):
+        forms.add(quoted)
+        forms.add(re.sub(r'%[0-9A-F]{2}', lambda m: m.group(0).lower(), quoted))
+    forms.update((raw.hex(), raw.hex().upper()))
+    forms |= _base64_forms(raw)
+    return sorted((f for f in forms if len(f) >= MIN_REDACTABLE_LEN), key=len, reverse=True)
+
+
+def dispensed_forms() -> list[tuple[str, str]]:
+    """``(form, name)`` for every `redaction_forms` spelling of every dispensed value,
+    longest first, so a longer spelling is replaced before a shorter one inside it.
+
+    Kept until the table changes: `redact` asks for it once per streamed or stored
+    transcript line."""
+    global _forms_cache
+    values = dispensed_values()
+    cached = _forms_cache
+    if cached is None or cached[0] != values:
+        out = [(f, name) for value, name in values for f in redaction_forms(value)]
+        out.sort(key=lambda fn: len(fn[0]), reverse=True)
+        cached = _forms_cache = (values, out)
+    return cached[1]
+
+
+# ── Cross-process sync ──────────────────────────────────────────────────────
+#
+# with-secret runs as its own process, so the register_dispensed() it triggers
+# fills a table the server never sees. Until this existed the server's
+# redact() had nothing to scrub for the main dispense path: a synthetic secret
+# handed out by with-secret left the server's table at 0 entries (verified
+# 2026-09-15). The audit log is the one record every process shares, so the
+# server reads its 'read' events and registers those values as well.
+#
+# The invariant above still holds: a value is registered only when a read of
+# it was audited at or after the moment it was last set. A rotated-in value
+# nobody has used yet cannot be fingerprinted through the redactor.
+
+_audit_sync_lock = threading.Lock()
+_audit_sync_offset: dict[str, int] = {}  # audit path -> bytes already consumed
+_audit_sync_last_error = ''
+
+
+def _ts_key(ts: Any) -> datetime:
+    """now_iso() drops the fraction when microseconds are 0, so its strings do
+    not sort correctly as text ('...00Z' > '...00.5Z'). Compare as datetimes."""
+    try:
+        return datetime.fromisoformat(str(ts).replace('Z', '+00:00'))
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
+
+
+def sync_dispensed_from_audit() -> int:
+    """Register values other processes dispensed, per the audit log.
+
+    Returns how many values were newly registered. Reads only the audit bytes
+    added since the last call, so the common case is a single stat(). An
+    absent audit log or store is a no-op: this must never mint a master key on
+    an install that has no vault.
+    """
+    global _audit_sync_last_error
+    ap = audit_path()
+    try:
+        size = ap.stat().st_size
+    except OSError:
+        return 0
+    latest: dict[str, datetime] = {}
+    with _audit_sync_lock:
+        offset = _audit_sync_offset.get(str(ap), 0)
+        if size == offset:
+            return 0
+        if size < offset:
+            offset = 0  # audit log was truncated or replaced
+        try:
+            with open(ap, 'rb') as fh:
+                fh.seek(offset)
+                blob = fh.read(size - offset)
+        except OSError as e:
+            _log(f"[secrets] dispensed sync could not read the audit log: {e}")
+            return 0
+        last_nl = blob.rfind(b'\n')
+        if last_nl < 0:
+            return 0  # a record is mid-write; take it next time
+        _audit_sync_offset[str(ap)] = offset + last_nl + 1
+        for line in blob[:last_nl].decode('utf-8', 'replace').splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(rec, dict) or rec.get('event') != 'read':
+                continue
+            name, ts = rec.get('name'), _ts_key(rec.get('ts'))
+            if isinstance(name, str) and (name not in latest or ts > latest[name]):
+                latest[name] = ts
+    if not latest or not store_path().is_file():
+        return 0
+    added = 0
+    with _lock:
+        store = _load_store()
+        for name, ts in latest.items():
+            rec = store['secrets'].get(name)
+            # Deleted since, or a TOTP seed (never meant to be registered; see
+            # generate_totp_code), or rotated after its last audited read.
+            if rec is None or rec.get('kind') == KIND_TOTP:
+                continue
+            if ts < _ts_key(rec.get('updated_at')):
+                continue
+            try:
+                value = _open(name, rec)
+            except Exception as e:
+                msg = f"[secrets] dispensed sync could not open '{name}': {e}"
+                if msg != _audit_sync_last_error:
+                    _log(msg)
+                    _audit_sync_last_error = msg
+                continue
+            with _dispensed_lock:
+                known = value in _dispensed
+            if not known and len(value) >= MIN_REDACTABLE_LEN:
+                register_dispensed(name, value)
+                added += 1
+    return added
+
+
 def redact(text: str) -> str:
-    """Replace any dispensed secret value with a named marker.
+    """Replace any dispensed secret value with a named marker, in any of the
+    encodings `redaction_forms` lists (base64 in a Basic auth header, a token
+    percent-encoded into a git remote URL, hex, a JSON string).
 
     Call this on anything headed for a transcript, a log, or MEMORY.md.
+
+    Covers values dispensed by THIS process and, through the audit log, by
+    any other process on this machine (with-secret is one). It cannot cover a
+    value that was never audited as read, one shorter than
+    MIN_REDACTABLE_LEN, a TOTP seed or code, or a value an agent transformed
+    in a way `redaction_forms` does not list (split across lines, encrypted).
     """
     if not text:
         return text
-    with _dispensed_lock:
-        items = sorted(_dispensed.items(), key=lambda kv: len(kv[0]), reverse=True)
-    for value, name in items:
-        if value in text:
-            text = text.replace(value, f'[redacted:{name}]')
+    try:
+        sync_dispensed_from_audit()
+    except Exception as e:
+        # Never let the sync block redacting what this process already knows.
+        _log(f"[secrets] dispensed sync failed: {e}")
+    for form, name in dispensed_forms():
+        if form in text:
+            text = text.replace(form, f'[redacted:{name}]')
     return text
 
 

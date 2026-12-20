@@ -102,6 +102,39 @@ class TestGeminiRuntime:
         # Reset bin cache so resolve_binary actually searches
         self.rt._bin_cache = None
 
+    def test_not_signed_in_message_leads_with_paid_api_key(self, monkeypatch, tmp_path):
+        # Since 2026-06-18 Google's Gemini CLI no longer serves personal
+        # Google accounts: it needs a paid GEMINI_API_KEY or a Code Assist
+        # Standard/Enterprise license. The message must not promise a free
+        # "sign in with Google" path.
+        monkeypatch.delenv('GEMINI_API_KEY', raising=False)
+        monkeypatch.setenv('USERPROFILE', str(tmp_path))
+        monkeypatch.setenv('HOME', str(tmp_path))
+        status, _method, err = self.rt._gemini_auth_state()
+        assert status == 'not_logged_in'
+        assert err.startswith('Not signed in. Set GEMINI_API_KEY')
+        assert 'paid' in err and 'Google AI Studio' in err
+        assert 'Standard or Enterprise' in err
+        assert 'Launch terminal login' not in err
+        assert '—' not in err
+
+    def test_auth_error_translation_leads_with_paid_api_key(self):
+        # explain_exit_error's auth branch must match the not-signed-in
+        # message: no Google OAuth promise, no "Launch terminal login"
+        # button (removed 2026-09-22).
+        msg = self.rt.explain_exit_error(1, 'Error: not authenticated')
+        assert msg.startswith("Gemini isn't signed in. Set GEMINI_API_KEY")
+        assert 'paid' in msg and 'Google AI Studio' in msg
+        assert 'Standard or Enterprise' in msg
+        assert 'Launch terminal login' not in msg
+        assert '—' not in msg
+
+    def test_oauth_rejected_message_has_no_em_dash(self):
+        msg = self.rt.explain_exit_error(
+            1, self.rt._OAUTH_REJECTED_PATTERNS[0])
+        assert msg.startswith('Google rejected this Gemini sign-in')
+        assert '—' not in msg
+
     def test_capabilities_session_resume(self):
         # gemini CLI supports --resume, so this should be True
         caps = self.rt.capabilities()

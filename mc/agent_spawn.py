@@ -72,6 +72,7 @@ from mc import launch_transaction as _launch_transaction
 from mc import agent_shim as _shim
 from mc import agent_shim_client as _client
 from mc import agent_uncertain_launch as _uncertain
+from mc import mcp_launch_config as _mcp_files
 from mc.proc_kill import POPEN_NEW_SESSION
 from mc.spawn_refusal import PromptCaptureIncomplete, is_prechild_refusal
 from mc.utf8_stdio import with_utf8_stdio
@@ -221,6 +222,7 @@ def _popen(cmd: Sequence[Any], *, cwd: Any, env: Optional[Mapping[str, str]],
     from mc.agent_runtime import _POPEN_FLAGS, _STARTUPINFO
     if pipe_stdin is None:
         pipe_stdin = deliver is not None
+    _mcp_files.mark_started(cmd)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -244,6 +246,7 @@ def _popen(cmd: Sequence[Any], *, cwd: Any, env: Optional[Mapping[str, str]],
         # Delivery errors occur below this boundary.
         if is_prechild_refusal(exc):
             setattr(exc, '_mc_prechild_refusal', True)
+            _mcp_files.run_ended(cmd)
         raise
     if deliver is not None:
         if defer_delivery:
@@ -427,6 +430,7 @@ def spawn_engine_proc(cmd: Sequence[Any], *, session_id: Optional[str], engine: 
     except OSError:
         start_offset = 0
 
+    _mcp_files.mark_started(cmd, survives=True)
     try:
         res = _client.launch(base, str(session_id), argv=[os.fspath(a) for a in cmd],
                              cwd=os.fspath(cwd) if cwd is not None else None,

@@ -225,6 +225,11 @@ def build_pick_envelope(url, js_result, screenshot_file=None, screenshot_status=
     content['warning'] = content['warning'] + _PICK_WARNING_SUFFIX
     content['text'], text_cut = br._truncate_text(content['text'], bp_mod.PICK_MAX_TEXT_CHARS)
     html = js_result.get('html') if isinstance(js_result.get('html'), str) else ''
+    if br._read_redact.enabled():
+        # The text was masked by _build_read_envelope; the element's HTML is
+        # page-supplied too (a key in a value= attribute), so mask it as well.
+        html, n_html = br._read_redact.mask(html)
+        body['secrets_masked'] = body.get('secrets_masked', 0) + n_html
     html, html_cut = br._truncate_text(html, bp_mod.PICK_MAX_HTML_CHARS)
     content.update({
         'tag': bp_mod.clip_str(js_result.get('tag'), 40),

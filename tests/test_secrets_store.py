@@ -8,8 +8,10 @@ and nothing is ever written inside the repo.
 import base64
 import json
 import os
+import re
 import subprocess
 import sys
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -405,6 +407,59 @@ def test_deleting_a_secret_stops_redacting_its_old_value(vault):
     vault.get_secret_value('c.d', consumer='t')
     vault.delete_secret('c.d')
     assert vault.redact('handed-out-value') == 'handed-out-value'
+
+
+# A value an agent prints encoded rather than raw (Quill, competitor watch 2026-10-13:
+# ai-maestro v0.68.1 scrubs raw, base64, URL, JSON and hex). One token with a '/', '+',
+# ':' and '=' so every encoding differs from the raw form.
+ENC_TOKEN = 'ghp_S3cr3t/Tok+en:with=chars'
+
+
+def _b64(s):
+    return base64.b64encode(s.encode()).decode()
+
+
+@pytest.mark.parametrize('leak', [
+    pytest.param(_b64(ENC_TOKEN), id='base64'),
+    pytest.param(base64.urlsafe_b64encode(ENC_TOKEN.encode()).decode().rstrip('='), id='base64url-unpadded'),
+    # Basic auth: the token sits after 'user:', at every offset mod 3 inside the encoding.
+    pytest.param('Authorization: Basic ' + _b64('ali:' + ENC_TOKEN), id='basic-auth-offset-1'),
+    pytest.param('Authorization: Basic ' + _b64('alic:' + ENC_TOKEN), id='basic-auth-offset-2'),
+    pytest.param('Authorization: Basic ' + _b64('alice:' + ENC_TOKEN), id='basic-auth-offset-0'),
+    pytest.param('https://bot:%s@github.com/o/r.git' % urllib.parse.quote(ENC_TOKEN, safe=''), id='url-remote'),
+    pytest.param('https://bot:%s@github.com/o/r.git'
+                 % re.sub('%[0-9A-F]{2}', lambda m: m.group(0).lower(),
+                          urllib.parse.quote(ENC_TOKEN, safe='')), id='url-lowercase-hex'),
+    pytest.param('?token=' + urllib.parse.quote_plus(ENC_TOKEN), id='url-quote-plus'),
+    pytest.param(json.dumps({'token': ENC_TOKEN}), id='json'),
+    pytest.param(json.dumps({'token': ENC_TOKEN}).replace('/', '\\/'), id='json-escaped-slash'),
+    pytest.param('0x' + ENC_TOKEN.encode().hex(), id='hex'),
+    pytest.param(ENC_TOKEN.encode().hex().upper(), id='hex-upper'),
+])
+def test_redaction_catches_a_dispensed_value_in_common_encodings(vault, leak):
+    vault.set_secret('gh.token', ENC_TOKEN)
+    vault.get_secret_value('gh.token', consumer='t')
+    out = vault.redact('before ' + leak + ' after')
+    assert '[redacted:gh.token]' in out
+    assert ENC_TOKEN not in out
+    # What is left of an encoded form is at most the 1-2 base64 characters at each
+    # edge that mix in a neighbour's bits, never enough to decode the value back.
+    assert len(out) < len('before ' + leak + ' after')
+
+
+def test_encoded_forms_of_an_undispensed_value_are_left_alone(vault):
+    vault.set_secret('a.b', ENC_TOKEN)
+    text = 'Basic ' + _b64('alice:' + ENC_TOKEN) + ' ' + ENC_TOKEN.encode().hex()
+    assert vault.redact(text) == text
+
+
+def test_every_encoded_form_is_at_least_as_long_as_the_minimum_value(vault):
+    # The shortest form (a base64 core of a 6-byte value) must still be long enough
+    # that scrubbing it cannot hit unrelated text by chance.
+    forms = vault.redaction_forms('abcdef')
+    assert len('abcdef') == vault.MIN_REDACTABLE_LEN
+    assert min(map(len, forms)) >= vault.MIN_REDACTABLE_LEN
+    assert forms == sorted(forms, key=len, reverse=True)
 
 
 # ── Storage location — the repo must stay clean ──────────────────────────────

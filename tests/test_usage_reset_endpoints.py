@@ -194,8 +194,9 @@ class TestResetTerminal:
         assert j['ok'] is True
         assert j['session_id']
         assert j['is_pty'] is True
-        assert '/limit-reset' in j['instruction']
-        assert 'weekly cap still applies' in j['instruction']
+        assert j['instruction'] == (
+            'Type /limit-reset and press Enter, then pick the reset to use: '
+            'Claude Code lists the 5-hour, weekly or Fable resets your account holds.')
 
         # Exactly one spawn, the bare resolved binary — no extra args, no
         # command auto-sent.

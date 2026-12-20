@@ -19,6 +19,8 @@ PROJECT_ROOT = Path(__file__).parent.parent
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+import pytest  # noqa: E402
+
 from mc.blueprints import agent_routes as ar  # noqa: E402
 
 
@@ -45,6 +47,10 @@ class TestCarryCodexUsage:
 
 
 class TestModeATokenRolloverCarriesCodexUsage:
+    @pytest.fixture(autouse=True)
+    def _rollover_log_in_tmp(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(ar._midturn, '_log_dir', lambda: tmp_path / 'midturn_log')
+
     def _session(self, ctx=250_000, usage=None):
         return {'context_tokens': ctx, 'provider_session_id': 'thread-1',
                'usage': usage or {'input_tokens': 205936, 'output_tokens': 509},

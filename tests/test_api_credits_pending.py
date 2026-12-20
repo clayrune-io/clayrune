@@ -110,7 +110,7 @@ def test_actual_downgrade_stays_oauth_through_snapshot(isolated):
     s = session(billing='credits')
     budget.save_settings({**budget.load_settings(), 'mode': 'off'})
     base = {'ANTHROPIC_API_KEY': 'configured-key', 'anthropic_auth_token': 'configured-token', 'X': '1'}
-    assert billing.env_for_session(s, base) == {'X': '1'}
+    assert billing.env_for_session(s, base) == {'X': '1', billing.ACCOUNT_DIALOG_ENV: '1'}
     restored = {**session(), **billing.snapshot(s)}
     assert restored['billing_oauth'] is True
-    assert billing.env_for_session(restored, base) == {'X': '1'}
+    assert billing.env_for_session(restored, base) == {'X': '1', billing.ACCOUNT_DIALOG_ENV: '1'}

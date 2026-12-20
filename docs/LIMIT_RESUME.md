@@ -36,6 +36,23 @@ submission may occur up to one tick after the reset-plus-two-minute deadline.
   is unchanged. Stop, closing the chat tab and the explicit cancel action cancel
   the pending wait durably.
 
+## The spawner is told, once per wait
+
+The finished callback of a parked child is held until the resumed run ends, and
+the wait has no cap. `mc/limit_wait_callback.py` therefore sends the session in
+`_notify_session` one `[dispatched agent is waiting for a usage limit]` message
+through the durable delegation outbox when the child is parked. It never sets
+`_notify_session_sent`, so the finished report still follows. Desk sinks,
+incognito and human-owned turns get nothing.
+
+`told_resets_at` on the wait row records the reset the spawner was told of. A
+re-park whose reset is at most 10 minutes later is the same wait and stays quiet;
+a later reset sends one new message. A failed or interrupted enqueue leaves the
+row unmarked and the 30-second scheduler tick tries again.
+
+Workflow steps have no `_notify_session` and get no message; the step stays in
+flight, as described above.
+
 ## State and recovery
 
 `mc/limit_resume.py` owns policy and the atomic store at `data/limit_resume.json`,

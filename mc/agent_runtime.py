@@ -72,6 +72,7 @@ from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
+from mc import mcp_launch_config as _mcp_launch_files
 from mc import turn_clock as _turn_clock  # elapsed-since-last-reply stamp (mc/turn_clock.py)
 from mc import transform_sandbox as _transform_sandbox
 from mc import transform_deadline as _transform_deadline
@@ -213,6 +214,11 @@ class EventType(str, Enum):
     # limit resets. Not output from the model, but proof the process is alive
     # and deliberately waiting: readers stamp last_output_time on it.
     API_RETRY = 'api_retry'
+    # Claude Code's `tool_progress` heartbeat while a turn waits on a
+    # long-running hook (every ~30 s; tool_name = the hook event, tool_use_id
+    # starts with 'hook-'). Proof the CLI is alive and deliberately waiting:
+    # readers stamp last_output_time on it, as for API_RETRY.
+    HOOK_PROGRESS = 'hook_progress'
     # A vendor's own signal that its usage allowance is exhausted (not merely
     # a soft rate-limit warning — RATE_LIMIT covers the ordinary "allowed" /
     # "allowed_warning" states too). VENDOR_AGNOSTIC_PROGRAM.md §4: normalized
@@ -2425,6 +2431,20 @@ class ClaudeRuntime(AgentRuntime):
                 raw=msg,
             )
 
+        if msg_type == 'tool_progress' and is_hook_progress(msg):
+            return AgentEvent(
+                type=EventType.HOOK_PROGRESS, provider='claude',
+                session_id=session_id, mc_session_id=mc_session_id,
+                timestamp=_now_iso(),
+                payload={
+                    'hook_event': msg.get('tool_name') or '',
+                    'tool_use_id': msg.get('tool_use_id') or '',
+                    'elapsed_time_seconds': msg.get('elapsed_time_seconds'),
+                    'text': format_hook_progress_line(msg),
+                },
+                raw=msg,
+            )
+
         if msg_type == 'rate_limit_event':
             ri = msg.get('rate_limit_info', {}) or {}
             # A rejected/exceeded status is exhaustion, not a soft warning —
@@ -3003,7 +3023,7 @@ class ClaudeRuntime(AgentRuntime):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as fh:
                 for raw_line in fh:
-                    ev = self.parse_event(raw_line)
+                    ev = self.parse_event(_redact_secrets(raw_line))
                     if ev is None:
                         _mark_stop_hook_from_record(raw_line, messages)
                         continue
@@ -4286,8 +4306,10 @@ class GeminiRuntime(AgentRuntime):
         except Exception:
             pass
         return ('not_logged_in', None,
-                'Not signed in. Set GEMINI_API_KEY in Provider Settings, or '
-                'click "Launch terminal login" to sign in with Google.')
+                'Not signed in. Set GEMINI_API_KEY in Provider Settings. It '
+                'needs a paid key from Google AI Studio, billed by Google. '
+                'A Google sign-in only works with a Gemini Code Assist '
+                'Standard or Enterprise license.')
 
     def health_check(self) -> HealthStatus:
         bin_path = self.resolve_binary()
@@ -4807,7 +4829,7 @@ class GeminiRuntime(AgentRuntime):
                     'error_text': real_line or 'Google rejected this Gemini OAuth login.',
                     'last_checked': _now_iso(),
                 })
-            return ("Google rejected this Gemini sign-in — personal-account "
+            return ("Google rejected this Gemini sign-in: personal-account "
                     "OAuth for Gemini Code Assist has been retired. Set "
                     "GEMINI_API_KEY in Settings → Agent Providers instead.")
         if 'command line is too long' in s:
@@ -4820,9 +4842,11 @@ class GeminiRuntime(AgentRuntime):
                 'invalid api key', 'api_key_invalid', 'gemini_api_key',
                 'please log in', 'please sign in', 'login required',
                 'oauth')):
-            return ("Gemini isn't logged in. Either set GEMINI_API_KEY in "
-                    "Settings → Agent Providers, or click \"Launch terminal "
-                    "login\" there to complete Google OAuth.")
+            return ("Gemini isn't signed in. Set GEMINI_API_KEY in "
+                    "Settings → Agent Providers. It needs a paid key from "
+                    "Google AI Studio, billed by Google. A Google sign-in "
+                    "only works with a Gemini Code Assist Standard or "
+                    "Enterprise license.")
         if any(p in s for p in (
                 'enoent', "is not recognized as", 'no such file',
                 'cannot find the path', 'command not found')):
@@ -4908,7 +4932,7 @@ class GeminiRuntime(AgentRuntime):
             for raw_line in cast(Iterable[str], proc.stdout):
                 if session.get('proc') is not proc:
                     break
-                line = raw_line.rstrip('\n\r')
+                line = _redact_secrets(raw_line.rstrip('\n\r'))
                 if not line:
                     continue
 
@@ -5822,8 +5846,7 @@ def codex_turn_context_tokens(rollout: Optional[Path],
     reqs: List[Dict[str, Any]] = []
     for attempt in range(max(1, attempts)):
         try:
-            reqs = codex_rollout_token_counts(
-                rollout.read_text(encoding='utf-8', errors='replace'))
+            reqs = codex_rollout_token_counts(read_codex_rollout_text(rollout))
         except OSError as e:
             print(f'[runtime:codex] rollout read failed: {e}', flush=True)
             reqs = []
@@ -5852,7 +5875,19 @@ def codex_turn_context_tokens(rollout: Optional[Path],
 # qwen's own store: measured 12,459 extra input tokens on a one-word turn,
 # and a second memory system competing with Clayrune's. Off by default here;
 # a user who wants it sets it in their own settings.json.
-QWEN_SYSTEM_DEFAULTS: Dict[str, Any] = {'memory': {'enableManagedAutoMemory': False}}
+#
+# `model.maxToolCallsPerTurn` (2026-11-27): qwen-code 0.28.7 (PR #18418)
+# removed loop detection and its 1000-call backstop; unset/0/negative now
+# means NO cap, and Guardian only kills a process silent for 600s, so a
+# looping turn would be unbounded. 1000 restores the old backstop. Being the
+# defaults layer, any value the user sets in ~/.qwen/settings.json or a
+# project .qwen/settings.json wins (including 0 to opt out). Older qwen
+# (0.28.4) has its own loop detection and ignores/tolerates the unknown key.
+QWEN_MAX_TOOL_CALLS_PER_TURN = 1000
+QWEN_SYSTEM_DEFAULTS: Dict[str, Any] = {
+    'memory': {'enableManagedAutoMemory': False},
+    'model': {'maxToolCallsPerTurn': QWEN_MAX_TOOL_CALLS_PER_TURN},
+}
 QWEN_DEFAULTS_ENV = 'QWEN_CODE_SYSTEM_DEFAULTS_PATH'
 
 
@@ -6094,6 +6129,38 @@ def note_api_retry(session, ev, now=None):
         'delay': delay, 'attempt': attempt}
     if show:
         session['log_lines'].append(payload.get('text') or format_api_retry_line(payload))
+
+
+def is_hook_progress(msg):
+    """True for a Claude `tool_progress` line that is the hook-wait heartbeat
+    (tool_use_id starts with 'hook-'), as opposed to a real tool's progress."""
+    return (isinstance(msg, dict) and msg.get('type') == 'tool_progress'
+            and str(msg.get('tool_use_id') or '').startswith('hook-'))
+
+
+def format_hook_progress_line(msg):
+    return f"[Waiting on hook: {msg.get('tool_name') or 'unknown'}]"
+
+
+def note_hook_progress(session, ev, now=None):
+    """Handle one Claude HOOK_PROGRESS event on a session (every Claude reader).
+
+    Always stamps last_output_time: the CLI is alive and blocked on a hook on
+    purpose, and Guardian kills a `running` proc silent for its
+    provider's limit (Claude: 900 s) and CPU-idle. Appends the status line only
+    when the waited-on hook event changes or every API_RETRY_NOTICE_EVERY_S,
+    so a 30 s heartbeat does not scroll the chat.
+    """
+    now = _time.time() if now is None else now
+    session['last_output_time'] = now
+    payload = ev.payload if isinstance(getattr(ev, 'payload', None), dict) else {}
+    name = payload.get('hook_event') or ''
+    prev = session.get('_hook_wait_notice') or {}
+    if (not prev or name != prev.get('name')
+            or now - prev.get('at', 0) >= API_RETRY_NOTICE_EVERY_S):
+        session['_hook_wait_notice'] = {'at': now, 'name': name}
+        session['log_lines'].append(
+            payload.get('text') or f"[Waiting on hook: {name or 'unknown'}]")
 
 
 def note_cli_init(proc_cost, msg, find_transcript=None):
@@ -6383,6 +6450,25 @@ def _format_tool_activity(name, inp):
     return f'[tool: {name}]'
 
 
+def _redact_secrets(text: str) -> str:
+    """Scrub vault-dispensed secret values from text on its way into Clayrune.
+
+    Applied where provider output first enters (each stream reader's raw line,
+    each transcript line parsed for display) so log_lines, the SSE feed, the
+    agent_log summary and anything Scribe renders all inherit it. Never raises:
+    a redaction failure must not take down a stream reader.
+    """
+    if not text:
+        return text
+    try:
+        from mc.secrets_store import redact  # local import: keep this module leaf-level
+        return redact(text)
+    except Exception as e:
+        from mc.core import _log
+        _log(f"[secrets] redaction skipped: {e}")
+        return text
+
+
 def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                    runtime: 'AgentRuntime',
                    cleanup: Optional[Callable[[], None]] = None) -> None:
@@ -6481,7 +6567,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
         for raw_line in cast(Iterable[str], proc.stdout):
             if session.get('proc') is not proc:
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             if raw_record and not capture_failed:
@@ -6596,6 +6682,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                         # requested --model or override an explicit native default.
                         session['observed_model'] = native_model
                     _cb('on_init', ev)
+                elif ev.type == EventType.HOOK_PROGRESS:
+                    note_hook_progress(session, ev)
                 elif ev.type == EventType.TURN_END:
                     if terminal_gate is None:
                         _finish_turn(ev)
@@ -6672,6 +6760,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             rc = proc.wait()
         except Exception:
             rc = -1
+        else:
+            _mcp_launch_files.run_ended(getattr(proc, 'args', None))
         if cleanup is not None:
             cleanup()
 
@@ -6925,12 +7015,95 @@ _CODEX_ROW_CACHE_MAX = 512
 _CODEX_SCRIBE_RESULT_CAP = 2000
 
 
+# codex-cli compresses rollouts in place (openai/codex#54008, merged
+# 2026-10-14): `rollout-...jsonl` becomes `rollout-...jsonl.zst`. Measured
+# 2026-10-24 on codex-cli 0.164.0: 1024 of 1082 rollouts on Ron's box were
+# .zst, every one dated before 2026-10-16. A reader that globs only `*.jsonl`
+# silently drops those conversations, so every rollout reader goes through
+# `_codex_glob_rollouts` / `open_codex_rollout` below.
+_CODEX_ZST_SUFFIX = '.zst'
+_codex_zstd_warned = False
+
+
+def _codex_zstd_open_binary(f: Path):
+    """A binary stream of `f`'s decompressed bytes. stdlib `compression.zstd`
+    (Python 3.14+), else the `zstandard` package (requirements.txt, for the
+    3.11/3.12 the installer sets up). Neither present -> OSError, logged
+    once, so every caller's existing read-failure path handles it."""
+    global _codex_zstd_warned
+    try:
+        from compression import zstd as _zstd  # type: ignore[import-not-found]
+        return _zstd.open(f, 'rb')
+    except ImportError:
+        pass
+    try:
+        import zstandard as _zstandard  # type: ignore[import-not-found]
+        return _zstandard.open(f, 'rb')
+    except ImportError:
+        pass
+    if not _codex_zstd_warned:
+        _codex_zstd_warned = True
+        print('[runtime:codex] compressed Codex rollouts (.jsonl.zst) cannot be '
+              'read: no zstd decoder (needs Python 3.14+ or the zstandard '
+              'package). Those conversations are hidden.', flush=True)
+    raise OSError(f'no zstd decoder for {f}')
+
+
+def open_codex_rollout(f: Path):
+    """Open a rollout for text reading, `.jsonl` or `.jsonl.zst` alike."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        import io
+        return io.TextIOWrapper(_codex_zstd_open_binary(f),
+                                encoding='utf-8', errors='replace')
+    return open(f, 'r', encoding='utf-8', errors='replace')
+
+
+def read_codex_rollout_text(f: Path) -> str:
+    with open_codex_rollout(f) as fh:
+        return fh.read()
+
+
+def read_codex_rollout_bytes(f: Path) -> bytes:
+    """The rollout's whole content, decompressed when it is `.jsonl.zst`."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        with _codex_zstd_open_binary(f) as fh:
+            return fh.read()
+    return f.read_bytes()
+
+
+def read_codex_rollout_tail(f: Path, nbytes: int) -> bytes:
+    """Last `nbytes` of the rollout's decompressed content. A plain file is
+    seeked; a .zst one has to be decompressed from the start."""
+    if f.name.endswith(_CODEX_ZST_SUFFIX):
+        with _codex_zstd_open_binary(f) as fh:
+            data = fh.read()
+        return data[-nbytes:] if len(data) > nbytes else data
+    size = f.stat().st_size
+    with open(f, 'rb') as fh:
+        if size > nbytes:
+            fh.seek(size - nbytes)
+        return fh.read()
+
+
+def _codex_glob_rollouts(stem_pattern: str) -> List[Path]:
+    """`<stem_pattern>.jsonl` and `<stem_pattern>.jsonl.zst` under
+    ~/.codex/sessions/<Y>/<M>/<D>/, one entry per rollout: when both forms of
+    the same file exist (mid-compression), the plain one wins."""
+    found: Dict[str, Path] = {}
+    for f in _CODEX_HOME.glob(f'*/*/*/{stem_pattern}.jsonl.zst'):
+        found[str(f)[:-len(_CODEX_ZST_SUFFIX)]] = f
+    for f in _CODEX_HOME.glob(f'*/*/*/{stem_pattern}.jsonl'):
+        found[str(f)] = f
+    return list(found.values())
+
+
 def _codex_rollout_files() -> List[Path]:
-    """Every rollout*.jsonl under ~/.codex/sessions, unsorted. [] on any OSError."""
+    """Every rollout (`.jsonl` or `.jsonl.zst`) under ~/.codex/sessions,
+    unsorted. [] on any OSError."""
     try:
         if not _CODEX_HOME.exists():
             return []
-        return list(_CODEX_HOME.glob('*/*/*/rollout-*.jsonl'))
+        return _codex_glob_rollouts('rollout-*')
     except OSError:
         return []
 
@@ -6950,7 +7123,7 @@ def _codex_read_meta(f: Path) -> Tuple[Optional[str], Optional[str]]:
     cwd: Optional[str] = None
     thread_id: Optional[str] = None
     try:
-        with open(f, 'r', encoding='utf-8', errors='replace') as fh:
+        with open_codex_rollout(f) as fh:
             first = fh.readline()
         rec = json.loads(first)
         if isinstance(rec, dict) and rec.get('type') == 'session_meta':
@@ -7466,7 +7639,7 @@ class QwenRuntime(AgentRuntime):
         try:
             with open(path, encoding='utf-8', errors='replace') as fh:
                 for raw in fh:
-                    raw = raw.strip()
+                    raw = _redact_secrets(raw.strip())
                     if not raw:
                         continue
                     try:
@@ -8122,6 +8295,9 @@ def codex_reasoning_effort(effort: str) -> str:
 # a real error a notice is silence on a failure, which is strictly worse than
 # the cosmetic bug being fixed. Only add a pattern after seeing the line in a
 # transcript whose turn SUCCEEDED.
+# See CodexRuntime.build_command: unattended exec pins this so codex-cli
+# >=0.174 does not fall back to `on-request` and auto-reject approvals.
+_CODEX_UNATTENDED_APPROVAL = 'approval_policy="never"'
 _CODEX_HOOK_TRUST_RE = re.compile(r'`?--dangerously-bypass-hook-trust`? is enabled', re.I)
 _CODEX_NOTICE_PATTERNS = (
     _CODEX_HOOK_TRUST_RE,
@@ -8566,6 +8742,16 @@ class CodexRuntime(AgentRuntime):
         off the flag that's actually documented and tested for that branch.
         """
         prefix = self._cmd_prefix()
+        # `-c approval_policy="never"` rides with the sandbox too. codex-cli
+        # 0.174.0 (openai/codex PR #63515) made `codex exec` honor the
+        # configured approval policy instead of forcing `never`; with nothing
+        # configured that is `on-request`, and exec then auto-REJECTS every
+        # approval request and prints a four-line "WARNING: This thread is
+        # configured to ask a human for approval" block on stderr (merged
+        # into our stdout). Measured 2026-12-04 on 0.174.0 with an empty
+        # CODEX_HOME: header `approval: on-request` + the warning; with this
+        # override, `approval: never`, no warning, same sandbox. Pinning it
+        # restores the pre-0.174 behaviour on both branches.
         # `--skip-git-repo-check` rides with the sandbox: the bypass flag used to
         # skip codex's trusted-directory check implicitly, and the sandbox does
         # not. Without it every unattended run in a non-git project died at
@@ -8576,7 +8762,8 @@ class CodexRuntime(AgentRuntime):
             # See the `exec resume` note above: '-s' is not a valid resume
             # argument on 0.155.1 ('unexpected argument', exit 2) — use the
             # '-c sandbox_mode=' config-override form instead.
-            sandbox_flags = (['-c', 'sandbox_mode="workspace-write"', '--skip-git-repo-check']
+            sandbox_flags = (['-c', 'sandbox_mode="workspace-write"',
+                              '-c', _CODEX_UNATTENDED_APPROVAL, '--skip-git-repo-check']
                              if unattended_sandbox
                              else ['--dangerously-bypass-approvals-and-sandbox'])
             cmd = prefix + ['exec', 'resume']
@@ -8587,7 +8774,8 @@ class CodexRuntime(AgentRuntime):
             cmd.append('--json')
             cmd.extend(sandbox_flags)
         else:
-            sandbox_flags = (['-s', 'workspace-write', '--skip-git-repo-check'] if unattended_sandbox
+            sandbox_flags = (['-s', 'workspace-write', '-c', _CODEX_UNATTENDED_APPROVAL,
+                              '--skip-git-repo-check'] if unattended_sandbox
                              else ['--dangerously-bypass-approvals-and-sandbox'])
             cmd = prefix + ['exec', '--json'] + sandbox_flags
         if model:
@@ -8663,8 +8851,10 @@ class CodexRuntime(AgentRuntime):
             if not isinstance(msg, dict):
                 raise ValueError('not a dict')
         except (json.JSONDecodeError, ValueError):
-            if _codex_run_error.is_mcp_startup_warning(line):
-                # An MCP server needing sign-in: the run goes on without it.
+            if (_codex_run_error.is_mcp_startup_warning(line)
+                    or _codex_run_error.is_exec_approval_warning(line)):
+                # An MCP server needing sign-in, or codex>=0.174's exec
+                # approval-policy warning block: the run goes on either way.
                 return AgentEvent(
                     type=EventType.WARN, provider='codex',
                     session_id=None, mc_session_id=mc_session_id,
@@ -8952,7 +9142,7 @@ class CodexRuntime(AgentRuntime):
             return None
         try:
             matches = sorted(
-                _CODEX_HOME.glob(f'*/*/*/rollout-*-{session_id}.jsonl'),
+                _codex_glob_rollouts(f'rollout-*-{session_id}'),
                 key=lambda f: (f.stat().st_mtime if f.exists() else 0),
             )
         except OSError:
@@ -9036,7 +9226,7 @@ class CodexRuntime(AgentRuntime):
             last_user = ''
             turns = 0
             try:
-                with open(f, 'r', encoding='utf-8', errors='replace') as fh:
+                with open_codex_rollout(f) as fh:
                     for raw_line in fh:
                         try:
                             rec = json.loads(raw_line)
@@ -9140,7 +9330,7 @@ class CodexRuntime(AgentRuntime):
         """
         out: List[str] = []
         try:
-            with open(path, encoding='utf-8', errors='replace') as fh:
+            with open_codex_rollout(Path(path)) as fh:
                 for raw in fh:
                     raw = raw.strip()
                     if not raw:
@@ -9255,9 +9445,9 @@ class CodexRuntime(AgentRuntime):
         pending_tools = 0
         pending_ts: Optional[str] = None
         try:
-            with open(path, encoding='utf-8', errors='replace') as fh:
+            with open_codex_rollout(Path(path)) as fh:
                 for raw in fh:
-                    raw = raw.strip()
+                    raw = _redact_secrets(raw.strip())
                     if not raw:
                         continue
                     try:
@@ -9608,6 +9798,7 @@ class CodexRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -9803,6 +9994,7 @@ class CodexRuntime(AgentRuntime):
         session.pop('_codex_retried_without_model', None)  # one retry PER turn
         self._spawn_turn(handle, cmd, full_prompt, resume_id)
 
+    @_mcp_launch_files.discard_if_not_started()
     def _spawn_turn(self, handle: SessionHandle, cmd: List[str],
                     full_prompt: str, resume_id: str) -> None:
         """Start one codex turn and its reader. The prompt and resume id are
@@ -10005,7 +10197,7 @@ class CodexRuntime(AgentRuntime):
         if any(p in s for p in ('not authenticated', 'invalid api key',
                                 'unauthorized', 'auth_error',
                                 'login required', 'chatgpt')):
-            return ("Codex isn't authenticated. Set CODEX_API_KEY or OPENAI_API_KEY "
+            return ("Codex isn't authenticated. Set CODEX_API_KEY "
                     "in Settings → Agent Providers, or run: codex login")
         if any(p in s for p in ('enoent', 'command not found', 'no such file',
                                 'cannot find the path', "is not recognized")):
@@ -10053,8 +10245,8 @@ class OpenCodeRuntime(AgentRuntime):
     MODEL_CHOICES = [
         ('anthropic/claude-sonnet-5', 'Claude Sonnet 5'),
         ('anthropic/claude-opus-5', 'Claude Opus 5'),
-        ('openai/gpt-5', 'GPT-5'),
-        ('google/gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('openai/gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('google/gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
@@ -10452,9 +10644,12 @@ class OpenCodeRuntime(AgentRuntime):
             cmd.extend(['--model', model])
         # No positional message → opencode reads `full` from stdin instead.
         try:
+            from mc import mcp_bridge_opencode
+            env = os.environ.copy()
+            env.update(mcp_bridge_opencode.automations_off_env(env))
             r = subprocess.run(
                 cmd, input=full, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                cwd=cwd or str(Path.home()),
+                cwd=cwd or str(Path.home()), env=env,
                 text=True, encoding='utf-8', errors='replace',
                 timeout=180, creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
             )
@@ -10494,8 +10689,8 @@ class GooseRuntime(AgentRuntime):
     MODEL_CHOICES = [
         ('claude-sonnet-5', 'Claude Sonnet 5'),
         ('claude-opus-5', 'Claude Opus 5'),
-        ('gpt-5', 'GPT-5'),
-        ('gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
@@ -10706,6 +10901,7 @@ class GooseRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -10753,6 +10949,7 @@ class GooseRuntime(AgentRuntime):
             system_prompt=system_prompt,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def write_followup(self, handle: SessionHandle, message: str,
                        attachments: Optional[List[str]] = None) -> None:
         vendor_fence.check_launch(self.name, handle.session_dict)
@@ -10871,8 +11068,8 @@ class AiderRuntime(AgentRuntime):
         ('sonnet', 'Claude Sonnet (alias)'),
         ('opus', 'Claude Opus (alias)'),
         ('haiku', 'Claude Haiku (alias)'),
-        ('gpt-5', 'GPT-5'),
-        ('gemini/gemini-2.5-pro', 'Gemini 2.5 Pro'),
+        ('gpt-6.1-sol', 'GPT-6.1 Sol'),
+        ('gemini/gemini-pro-latest', 'Gemini Pro (latest)'),
     ]
 
     _bin_cache: Optional[str] = None
@@ -11316,6 +11513,7 @@ class KiroRuntime(AgentRuntime):
             oneshot_supported=True,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def dispatch(self, *,
                  project_path: str,
                  task: str,
@@ -11363,6 +11561,7 @@ class KiroRuntime(AgentRuntime):
             system_prompt=system_prompt,
         )
 
+    @_mcp_launch_files.discard_if_not_started()
     def write_followup(self, handle: SessionHandle, message: str,
                        attachments: Optional[List[str]] = None) -> None:
         vendor_fence.check_launch(self.name, handle.session_dict)

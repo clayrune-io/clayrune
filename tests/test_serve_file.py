@@ -160,3 +160,116 @@ def test_inline_html_downloads_from_clayrune_home_even_via_project_path(client, 
     r = _get(c, d['clayrune_home'] / 'inside.html', inline='1')
     assert r.status_code == 200
     assert 'attachment' in r.headers.get('Content-Disposition', '')
+
+
+# ── Sandboxing CSP on inline active documents ────────────────────────────────
+# Noma Security's SneakPeek (2026-10-14): an agent-written page opened from a
+# project dir must not be able to call back into Clayrune's own APIs. The
+# project-dir gate above still lets that HTML render inline; the CSP sandbox
+# takes away its same-origin powers.
+
+def _csp(r):
+    return r.headers.get('Content-Security-Policy', '')
+
+
+def _directive(csp, name):
+    return next((p.strip() for p in csp.split(';') if p.strip().startswith(name)), '')
+
+
+def test_inline_project_html_is_sandboxed_but_keeps_scripts(client):
+    c, d = client
+    r = _get(c, d['proj'] / 'viewer.html', inline='1')
+    assert r.status_code == 200
+    assert 'attachment' not in r.headers.get('Content-Disposition', '')
+    csp = _csp(r)
+    assert csp.startswith('sandbox allow-scripts ')
+    assert 'allow-same-origin' not in csp           # opaque origin
+    assert "default-src 'none'" in csp
+    # No fetch/XHR back at Clayrune, not even no-cors.
+    connect = _directive(csp, 'connect-src')
+    assert "'self'" not in connect and 'http' not in connect
+    # model-web-viewer's pages: CDN module script + embedded data: glTF.
+    assert 'https:' in _directive(csp, 'script-src')
+    assert 'data:' in connect
+    assert r.headers.get('X-Content-Type-Options') == 'nosniff'
+
+
+@pytest.mark.parametrize('name,body', [
+    ('pic.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>fetch("/api/projects")</script></svg>'),
+    ('feed.xml', '<?xml version="1.0"?><a/>'),
+    ('page.xhtml', '<html xmlns="http://www.w3.org/1999/xhtml"></html>'),
+])
+def test_inline_project_svg_xml_xhtml_are_sandboxed(client, name, body):
+    c, d = client
+    (d['proj'] / name).write_text(body, encoding='utf-8')
+    r = _get(c, d['proj'] / name, inline='1')
+    assert r.status_code == 200
+    assert 'attachment' not in r.headers.get('Content-Disposition', '')
+    csp = _csp(r)
+    if name.endswith('.xhtml'):
+        # XHTML is an HTML page from a project dir: same policy as .html.
+        assert csp.startswith('sandbox allow-scripts ')
+    else:
+        assert csp.startswith('sandbox;')
+        assert 'script-src' not in csp and "default-src 'none'" in csp
+
+
+def _page_csp(client):
+    c, d = client
+    csp = _csp(_get(c, d['proj'] / 'viewer.html', inline='1'))
+    assert 'allow-same-origin' not in csp and "'self'" not in _directive(csp, 'connect-src')
+    return csp
+
+
+def test_project_page_new_tab_link_opens_an_ordinary_tab(client):
+    sandbox = _directive(_page_csp(client), 'sandbox').split()
+    assert 'allow-popups' in sandbox and 'allow-popups-to-escape-sandbox' in sandbox
+
+
+def test_project_page_download_link_works(client):
+    assert 'allow-downloads' in _directive(_page_csp(client), 'sandbox').split()
+
+
+def test_project_page_shows_pictures_served_by_clayrune(client):
+    assert "'self'" in _directive(_page_csp(client), 'img-src').split()
+
+
+def test_downloads_and_inert_inline_types_get_no_csp(client):
+    c, d = client
+    assert _csp(_get(c, d['proj'] / 'viewer.html')) == ''                 # download
+    assert _csp(_get(c, d['uploads'] / 'upload.html', inline='1')) == ''  # forced download
+    r = _get(c, d['proj'] / 'report.log', inline='1')
+    assert _csp(r) == '' and r.headers.get('X-Content-Type-Options') == 'nosniff'
+
+
+def test_file_named_attachment_is_still_sandboxed(client):
+    c, d = client
+    (d['proj'] / 'attachment.html').write_text('<html></html>', encoding='utf-8')
+    r = _get(c, d['proj'] / 'attachment.html', inline='1')
+    assert not r.headers.get('Content-Disposition', '').startswith('attachment')
+    assert _csp(r).startswith('sandbox allow-scripts ')
+
+
+def test_serve_image_svg_is_sandboxed_without_scripts(client):
+    """serve-image's allowlist adds the whole data root; its .svg must never run
+    script on Clayrune's origin when opened as a page."""
+    c, d = client
+    svg = d['uploads'] / 'evil.svg'
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg"><script>1</script></svg>',
+                   encoding='utf-8')
+    r = c.get('/api/serve-image', query_string={'path': str(svg)})
+    assert r.status_code == 200 and r.mimetype == 'image/svg+xml'
+    assert _csp(r).startswith('sandbox;') and 'script-src' not in _csp(r)
+    # Raster images are unchanged apart from nosniff.
+    r = c.get('/api/serve-image', query_string={'path': str(d['uploads'] / 'shot.png')})
+    assert r.status_code == 200 and _csp(r) == ''
+
+
+def test_attachment_route_html_is_sandboxed_without_scripts(client):
+    c, d = client
+    (d['uploads'] / 'att.html').write_text('<script>1</script>', encoding='utf-8')
+    r = c.get('/api/attachments/att.html')
+    assert r.status_code == 200
+    assert _csp(r).startswith('sandbox;') and 'script-src' not in _csp(r)
+    r = c.get('/api/attachments/shot.png')
+    assert r.status_code == 200 and _csp(r) == ''

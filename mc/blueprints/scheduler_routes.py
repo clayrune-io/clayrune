@@ -266,6 +266,92 @@ def _next_cron_match(cron_expr, after_dt):
     return None
 
 
+# ── Local wall time across clock changes ─────────────────────────────────────
+# `datetime.now().astimezone()` attaches the offset in force NOW, as a fixed
+# offset. Adding days to that kept today's offset, so a slot past a clock
+# change came out an hour wrong. MEASURED 2026-10-27 (US Pacific host): every
+# daily/weekly/cron row fired twice at its first slot after clocks went back
+# (an hour early, then on time) and an hour late after they went forward.
+# The fix: all calendar arithmetic is on NAIVE wall time, and each candidate
+# gets the offset valid on its own date only when it is converted to UTC.
+#
+# Two rules, both as Vixie cron does it:
+#   * Repeated hour (clocks go back; 01:00-01:59 happens twice): a wall time
+#     fires ONCE, at its first occurrence. A cron row whose hour field is '*'
+#     is therefore idle through the second pass of that hour.
+#   * Skipped hour (clocks go forward; 02:00-02:59 never happens): a wall time
+#     inside it fires once, at the first valid minute after the gap (03:00).
+#
+# None = the host's own zone, which needs no tzdata (the product venv has
+# none, so zoneinfo cannot load America/Los_Angeles there). Tests set a tzinfo.
+_LOCAL_TZ = None
+
+
+def _now_utc():
+    """The scheduler's idea of now, tz-aware UTC. A seam for tests."""
+    return datetime.now(timezone.utc)
+
+
+def _utc_to_wall(dt_utc):
+    """Aware datetime -> naive local wall time."""
+    local = dt_utc.astimezone(_LOCAL_TZ) if _LOCAL_TZ else dt_utc.astimezone()
+    return local.replace(tzinfo=None, fold=0)
+
+
+def _wall_to_utc(wall):
+    """Naive local wall time -> aware UTC, per the two rules above.
+
+    fold=0 picks the FIRST occurrence of a repeated wall time. A wall time in
+    a skipped hour does not round-trip, so it moves to the first minute that
+    does, which is the end of the gap.
+    """
+    probe = wall.replace(tzinfo=None, fold=0)
+    for _ in range(24 * 60):        # no real gap is longer than a few hours
+        aware = probe.replace(tzinfo=_LOCAL_TZ) if _LOCAL_TZ else probe.astimezone()
+        utc = aware.astimezone(timezone.utc)
+        if _utc_to_wall(utc) == probe:
+            return utc
+        probe = probe.replace(second=0, microsecond=0) + timedelta(minutes=1)
+    aware = wall.replace(tzinfo=_LOCAL_TZ) if _LOCAL_TZ else wall.astimezone()
+    return aware.astimezone(timezone.utc)
+
+
+def _reconcile_wall_clock_rows(schedules, now=None):
+    """Re-derive future next_run values on daily/weekly/cron rows. -> ids changed.
+
+    Rows stored before the wall-time fix carry the offset in force when they
+    were computed, so a slot past a clock change sits an hour off; left alone,
+    such a row fires early once and then again on time. Only rows whose stored
+    next_run is still in the FUTURE are touched: a past one is a missed fire
+    and must still catch up on restart, as it always has. For a correct row
+    this is a no-op, because no slot has passed between the time it was
+    computed and now, so recomputing from now gives the same slot.
+    """
+    now = now or _now_utc()
+    changed = []
+    for sched in schedules:
+        if not sched.get('enabled', True):
+            continue
+        if sched.get('schedule_type') not in ('daily', 'weekly', 'cron'):
+            continue
+        stored = sched.get('next_run') or ''
+        try:
+            dt = datetime.fromisoformat(stored.replace('Z', '+00:00'))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+        except Exception:
+            continue
+        if dt <= now:
+            continue
+        fresh = _compute_next_run(sched)
+        if fresh and fresh != stored:
+            _log(f"[scheduler] {sched.get('id')}: next_run {stored} -> {fresh} "
+                 f"(re-derived on local wall time)")
+            sched['next_run'] = fresh
+            changed.append(sched.get('id'))
+    return changed
+
+
 # Every type `_compute_next_run` can actually schedule. Keep the two in step —
 # a type listed here that it cannot compute is an enabled schedule that never
 # fires, and a type it can compute that is missing here is rejected at create.
@@ -323,10 +409,11 @@ def _compute_next_run(schedule):
     converts to local — so the user sees their wall clock end-to-end.
     """
     stype = schedule.get('schedule_type', 'once')
-    # Local-aware "now" — datetime.now() with no arg gives naive local time;
-    # .astimezone() attaches the system tz. Used for daily/cron computations.
-    now_local = datetime.now().astimezone()
-    now_utc = datetime.now(timezone.utc)
+    # Calendar arithmetic is done on naive local WALL time, and each candidate
+    # gets the offset valid on its own date (see _wall_to_utc). Never add days
+    # to an aware local time: that keeps today's offset across a clock change.
+    now_utc = _now_utc()
+    now_wall = _utc_to_wall(now_utc)
 
     def _to_utc_z(dt):
         """Normalize a tz-aware datetime to a UTC ISO 8601 string with Z."""
@@ -365,13 +452,14 @@ def _compute_next_run(schedule):
             _log(f"[scheduler] weekly schedule {schedule.get('id')} has no valid "
                  f"days ({schedule.get('days')!r}); defaulting to Monday")
             days = {1}
-        # Build candidates in LOCAL time (matches the user's input intent).
+        # Build candidates in local WALL time (matches the user's input intent).
         for offset in range(8):
-            candidate = now_local.replace(hour=h, minute=m, second=0, microsecond=0) \
-                                 + timedelta(days=offset)
-            if candidate <= now_local:
+            wall = now_wall.replace(hour=h, minute=m, second=0, microsecond=0) \
+                           + timedelta(days=offset)
+            if days and wall.isoweekday() not in days:
                 continue
-            if days and candidate.isoweekday() not in days:
+            candidate = _wall_to_utc(wall)
+            if candidate <= now_utc:
                 continue
             return _to_utc_z(candidate)
         return None
@@ -398,13 +486,20 @@ def _compute_next_run(schedule):
         expr = schedule.get('cron_expr', '')
         if not expr:
             return None
-        # Cron fields are also local-time-of-day per user intent.
-        nxt = _next_cron_match(expr, now_local)
-        if nxt:
-            if nxt.tzinfo is None:
-                # _next_cron_match returns naive — assume local.
-                nxt = nxt.replace(tzinfo=now_local.tzinfo)
-            return _to_utc_z(nxt)
+        # Cron fields are also local-time-of-day per user intent. Match on
+        # naive wall time, then convert each match with its own date's offset.
+        # A match can land at or before now in UTC (the second pass of a
+        # repeated hour, or several gap minutes moved to the same end-of-gap
+        # instant), so keep stepping past those.
+        after = now_wall
+        for _ in range(200):
+            nxt = _next_cron_match(expr, after)
+            if not nxt:
+                return None
+            utc = _wall_to_utc(nxt)
+            if utc > now_utc:
+                return _to_utc_z(utc)
+            after = nxt
         return None
 
     # The failure that hid 'weekly' for as long as it did: an unhandled type
@@ -552,6 +647,93 @@ def _skipped_by_condition(sched, now):
     return True
 
 
+def _parse_utc(iso):
+    try:
+        dt = datetime.fromisoformat(str(iso).replace('Z', '+00:00'))
+    except Exception:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _slots_between(sched, start, end, cap=1000):
+    """How many times `sched` was due in (start, end]. Capped; None if unknown.
+
+    Used to say what a pause cost. Mirrors _compute_next_run's reading of each
+    type (daily/weekly/cron in host-local time) without its "from now" anchor.
+    """
+    if not start or not end or end <= start:
+        return 0
+    stype = sched.get('schedule_type', 'once')
+    if stype == 'once':
+        run_at = _parse_utc(sched.get('run_at', ''))
+        return 1 if run_at and start < run_at <= end else 0
+    if stype == 'interval':
+        mins = sched.get('interval_minutes', 60) or 60
+        if mins <= 0:
+            return None
+        return min(cap, int((end - start).total_seconds() // (mins * 60)))
+    if stype in ('daily', 'weekly'):
+        try:
+            h, m = (int(x) for x in str(sched.get('time', '09:00')).split(':')[:2])
+        except Exception:
+            h, m = 9, 0
+        days = _normalize_days(sched.get('days'))
+        if stype == 'weekly' and not days:
+            days = {1}
+        s_local, e_local = start.astimezone(), end.astimezone()
+        day = s_local.replace(hour=h, minute=m, second=0, microsecond=0)
+        n = 0
+        while day <= e_local and n < cap:
+            if day > s_local and (not days or day.isoweekday() in days):
+                n += 1
+            day += timedelta(days=1)
+        return n
+    if stype == 'cron':
+        expr = sched.get('cron_expr', '')
+        if not expr:
+            return None
+        t, n = start.astimezone(), 0
+        while n < cap:
+            t = _next_cron_match(expr, t)
+            if t is None or t > end:
+                break
+            n += 1
+        return n
+    return None
+
+
+def _note_enabled_change(sched, was_enabled, data):
+    """Stamp a pause on disable; on re-enable, record what the pause skipped.
+
+    2026-10-24: six daily schedules were switched off on 10-17 to save the
+    weekly allowance, the one-shot meant to switch them back on was itself
+    switched off by a bulk PUT on 10-18, and after a hand re-enable on 10-23
+    each card showed a healthy row with last_error null. Seven days of slots
+    left no trace anywhere. A disabled row now says since when and why, and
+    re-enabling writes the skipped-slot count to the Runs panel and to
+    `last_pause` on the row.
+    """
+    now_enabled = bool(sched.get('enabled', True))
+    if was_enabled and not now_enabled:
+        sched['disabled_at'] = now_iso()
+        sched['disabled_reason'] = str(data.get('disabled_reason') or '').strip()[:300]
+    elif not was_enabled and now_enabled:
+        since = sched.pop('disabled_at', None)
+        reason = sched.pop('disabled_reason', '') or ''
+        start = _parse_utc(since) if since else None
+        if not start:
+            return
+        now = datetime.now(timezone.utc)
+        missed = _slots_between(sched, start, now)
+        sched['last_pause'] = {'from': since, 'to': now_iso(),
+                               'reason': reason, 'missed_slots': missed}
+        if missed:
+            why = f" ({reason})" if reason else ''
+            _skip_log.record(SCHEDULES_PATH, sched.get('id', ''),
+                             f"disabled from {since} to re-enable{why}: "
+                             f"{missed} slot(s) did not run", 'disabled')
+
+
 def _read_character(scope, name, project_path=None):
     from mc import characters as _chars
     return _chars.read_character(scope, name, project_path=project_path)
@@ -560,6 +742,7 @@ def _read_character(scope, name, project_path=None):
 def _scheduler_loop():
     """Background daemon: check schedules every 30s and dispatch due tasks."""
     was_paused = None
+    reconciled = False
     while not _scheduler_stop.is_set():
         obs.heartbeat('scheduler')
         try:
@@ -579,6 +762,12 @@ def _scheduler_loop():
             now = datetime.now(timezone.utc)
             changed = False
             to_delete = []  # ids of once+delete_after_run schedules to drop post-fire
+            if not reconciled:
+                # Once per process: rows stored before the wall-time fix may
+                # sit an hour off past a clock change. See the helper.
+                if _reconcile_wall_clock_rows(schedules, now):
+                    changed = True
+                reconciled = True
             for sched in schedules:
                 if _role_model.is_role(sched):
                     _role_dispatch.timer_tick(sys.modules[__name__], sched, now, paused)
@@ -608,6 +797,11 @@ def _scheduler_loop():
                     stype = sched.get('schedule_type', 'once')
                     if stype == 'once':
                         continue
+                    # The slot is gone for good; say so where the row's runs
+                    # are listed, or a paused week reads as a healthy one.
+                    _skip_log.record(SCHEDULES_PATH, sched.get('id', ''),
+                                     f"slot {next_run} skipped: scheduler paused "
+                                     f"(master switch)", 'paused')
                     if stype == 'interval':
                         mins = sched.get('interval_minutes', 60) or 60
                         sched['next_run'] = (now + timedelta(minutes=mins)) \
@@ -1641,12 +1835,14 @@ def update_schedule(schedule_id):
         return jsonify({'error': rcerr}), 400
     sched['run_condition'] = cond
 
+    was_enabled = bool(sched.get('enabled', True))
     for key in ('project_id', 'task', 'workflow_id', 'description', 'continue_session',
                 'schedule_type', 'time', 'days',
                 'interval_minutes', 'enabled', 'run_at', 'cron_expr',
                 'delete_after_run', 'billing'):
         if key in data:
             sched[key] = data[key]
+    _note_enabled_change(sched, was_enabled, data)
 
     # Recompute next_run
     sched['next_run'] = _compute_next_run(sched)

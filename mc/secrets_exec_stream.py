@@ -48,7 +48,6 @@ from __future__ import annotations
 
 import atexit
 import ctypes
-import json
 import os
 import queue
 import secrets as _pysecrets
@@ -190,22 +189,17 @@ class StreamRedactor:
         self._buf = b''
 
     @staticmethod
-    def _forms(value: str, name: str) -> list[tuple[bytes, bytes]]:
-        """The value as it appears in a byte stream: raw, and inside a JSON string
-        (an MCP reply escapes quotes, backslashes, control characters and, by default,
-        non-ASCII, so a token holding one never matches its raw form). Encodings a child
-        chooses on purpose (base64, hex, UTF-16) are not recognised; see docs/SECRETS.md."""
-        marker = f'[redacted:{name}]'.encode('utf-8')
-        forms = [(value.encode('utf-8'), marker)]
-        for ascii_only in (True, False):
-            escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1].encode('utf-8')
-            if escaped and all(escaped != f for f, _m in forms):
-                forms.append((escaped, marker))
-        return forms
+    def _forms() -> list[tuple[bytes, bytes]]:
+        """Every dispensed value as it can appear in the byte stream, longest first:
+        raw, inside a JSON string (an MCP reply escapes quotes, backslashes, control
+        characters and, by default, non-ASCII), percent-encoded, hex and base64, one
+        list shared with `vault.redact` (`vault.redaction_forms`; limits in
+        docs/SECRETS.md)."""
+        return [(form.encode('utf-8'), f'[redacted:{name}]'.encode('utf-8'))
+                for form, name in vault.dispensed_forms()]
 
     def feed(self, data: bytes) -> bytes:
-        values = [form for v, n in vault.dispensed_values() for form in self._forms(v, n)]
-        values.sort(key=lambda f: len(f[0]), reverse=True)
+        values = self._forms()
         buf = self._buf + data
         if not values:
             self._buf = b''

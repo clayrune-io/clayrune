@@ -57,3 +57,67 @@ def test_native_merge_or_managed_override_mismatch_refuses(monkeypatch, native):
                         subprocess.CompletedProcess(a, 0, json.dumps({'mcp': native})))
     with pytest.raises(ValueError, match='exact per-launch MCP selection'):
         bridge.launch_env({'selected': {'command': 'fixture'}}, ['opencode'], {}, '/work')
+
+
+# ── automations are off for every Clayrune-launched opencode run ─────────────
+
+def test_launch_env_forces_automations_off(monkeypatch):
+    calls = []
+    def run(cmd, **kw):
+        calls.append(kw)
+        if len(calls) == 2:
+            return subprocess.CompletedProcess(cmd, 0, kw['env']['OPENCODE_CONFIG_CONTENT'])
+        return subprocess.CompletedProcess(cmd, 0, json.dumps({'mcp': {}}))
+    monkeypatch.setattr(bridge.subprocess, 'run', run)
+    env = {'OPENCODE_CONFIG_CONTENT': json.dumps({'automations': True, 'model': 'keep'})}
+    out = json.loads(bridge.launch_env({'clayrune': {'command': 'fixture'}}, ['opencode'], env,
+                                       '/work')['OPENCODE_CONFIG_CONTENT'])
+    assert out['automations'] is False and out['model'] == 'keep'
+    # the proof run saw the same content, not a pre-automations copy
+    assert json.loads(calls[1]['env']['OPENCODE_CONFIG_CONTENT'])['automations'] is False
+
+
+def test_automations_off_env_without_prior_content_or_mcp():
+    assert json.loads(bridge.automations_off_env({})['OPENCODE_CONFIG_CONTENT']) == {'automations': False}
+    merged = bridge.automations_off_env({'OPENCODE_CONFIG_CONTENT': '{"model": "m"}'})
+    assert json.loads(merged['OPENCODE_CONFIG_CONTENT']) == {'model': 'm', 'automations': False}
+
+
+@pytest.mark.parametrize('bad', ['not json', '[]'])
+def test_automations_off_env_refuses_unmergeable_content(bad):
+    with pytest.raises(ValueError, match='launch refused'):
+        bridge.automations_off_env({'OPENCODE_CONFIG_CONTENT': bad})
+
+
+def test_prepare_sets_automations_off_when_no_mcp_selection(monkeypatch):
+    from mc import session_mcp_launch
+    monkeypatch.delenv('OPENCODE_CONFIG_CONTENT', raising=False)
+    cmd, env = session_mcp_launch.prepare('opencode', ['opencode', 'run'], session={}, cwd='/work',
+                                          config_json='')
+    assert cmd == ['opencode', 'run']
+    assert json.loads(env['OPENCODE_CONFIG_CONTENT']) == {'automations': False}
+
+
+def test_prepare_leaves_other_vendors_untouched_without_mcp(monkeypatch):
+    from mc import session_mcp_launch
+    monkeypatch.delenv('OPENCODE_CONFIG_CONTENT', raising=False)
+    _, env = session_mcp_launch.prepare('codex', ['codex', 'exec'], session={}, cwd='/work',
+                                        config_json='')
+    assert 'OPENCODE_CONFIG_CONTENT' not in env
+
+
+def test_oneshot_passes_automations_off_env(monkeypatch):
+    import subprocess as sp
+    from mc import agent_runtime
+    seen = {}
+    class R:
+        stdout = ''
+    def run(cmd, **kw):
+        seen.update(kw)
+        return R()
+    monkeypatch.setattr(sp, 'run', run)
+    monkeypatch.setenv('OPENCODE_CONFIG_CONTENT', '{"model": "keep"}')
+    rt = agent_runtime.OpenCodeRuntime()
+    rt._bin_cache = 'opencode'
+    rt.oneshot(prompt='x')
+    assert json.loads(seen['env']['OPENCODE_CONFIG_CONTENT']) == {'model': 'keep', 'automations': False}

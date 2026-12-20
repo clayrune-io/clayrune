@@ -312,7 +312,29 @@ def os_users(name: str, binary: Any,
                 hits.append(p)
         elif process_sweep._under_dir(exe, root):
             hits.append(p)
-    return ['pid %s (%s)' % (p.get('pid'), p.get('name')) for p in hits], ''
+    return [_user_label(p) for p in hits], ''
+
+
+# Claude in Chrome's native-messaging host: Chrome launches the CLI's own exe
+# with this flag and keeps it alive as long as Chrome runs. It holds the exe
+# open exactly like a session does, so it still blocks the update: Windows
+# will not delete or overwrite a mapped exe, and what npm's reify does when it
+# hits that mid-swap has not been tested here, so not counting it could turn
+# "skipped" into a half-replaced install. The user must instead be told WHICH
+# thing to close, or the row reads "waiting" forever with no way out.
+CHROME_HOST_FLAG = '--chrome-native-host'
+CHROME_HOST_HINT = ('Claude in Chrome keeps Claude Code open while Chrome runs. '
+                    'Quit Chrome fully (or update Claude Code by hand) to let the update through.')
+
+
+def _is_chrome_host(p: dict) -> bool:
+    return CHROME_HOST_FLAG in str(p.get('cmdline') or '')
+
+
+def _user_label(p: dict) -> str:
+    if _is_chrome_host(p):
+        return 'pid %s (Claude in Chrome helper)' % p.get('pid')
+    return 'pid %s (%s)' % (p.get('pid'), p.get('name'))
 
 
 # ── one CLI ──────────────────────────────────────────────────────────────────
@@ -363,8 +385,13 @@ def check_one(name: str, binary: Any, *, in_use_fn: Callable[[str], List[str]],
         else:
             reasons.extend(users)
         if reasons:
+            # The Chrome helper goes first so the 3-reason cut never hides it.
+            reasons.sort(key=lambda r: 'Claude in Chrome helper' not in r)
+            detail = 'in use: ' + '; '.join(reasons[:3])
+            if any('Claude in Chrome helper' in r for r in reasons):
+                detail += '. ' + CHROME_HOST_HINT
             return {**rec, 'status': 'skipped_in_use', 'in_use_by': reasons[:5],
-                    'detail': 'in use: ' + '; '.join(reasons[:3])}
+                    'detail': detail}
 
         rc, out = run_fn(argv, UPDATE_TIMEOUT_S, env)
         after = installed_version(binary, run_fn)

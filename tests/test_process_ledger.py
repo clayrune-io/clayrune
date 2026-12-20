@@ -199,3 +199,17 @@ def test_unreadable_ledger_at_boot_is_logged(tmp_path, monkeypatch):
     monkeypatch.setattr(pl, '_log', lambda m, **k: logs.append(m))
     pl._reap_prior_instance_strays()              # never raises
     assert any('ledger read failed' in m for m in logs)
+
+
+# ── pid_matches_identity (shared by the Process Manager's PID-reuse guard) ───
+
+def test_pid_matches_identity_uses_the_reaper_predicate(monkeypatch):
+    import mc.process_ledger as pl
+    live = {'v': ('python.exe', 1000.0)}
+    monkeypatch.setattr(pl, '_proc_identity', lambda pid: live['v'])
+    assert pl.pid_matches_identity(1, 'python.exe', 1001.0) is True
+    assert pl.pid_matches_identity(1, 'python.exe', 1500.0) is False   # recreated
+    assert pl.pid_matches_identity(1, 'chrome.exe', 1000.0) is False   # reused
+    assert pl.pid_matches_identity(1, None, None) is False             # nothing recorded
+    live['v'] = (None, None)
+    assert pl.pid_matches_identity(1, 'python.exe', 1000.0) is False   # unreadable

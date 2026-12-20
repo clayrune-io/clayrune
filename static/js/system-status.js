@@ -722,12 +722,12 @@ function _renderUsageTab() {
 
   // ── Claude reset actions (MC-989 Part B) — neither one is auto-sent. The
   // weekly reset is Anthropic's own web toggle (only some accounts have one);
-  // the 5-hour reset is the CLI's interactive `/limit-reset`, typed by hand
+  // the CLI's interactive `/limit-reset` offers the resets the account holds, typed by hand
   // in a terminal pop-out this only OPENS. ─────────────────────────────────
   const claudeResetHTML = `
     <div class="ssp-action-row">
       <a class="ssp-refresh" href="https://claude.ai/settings/usage" target="_blank" rel="noopener">Reset weekly limit (if granted) →</a>
-      <button class="ssp-refresh" onclick="_ubLaunchResetTerminal('claude', event)">Reset 5-hour session (/limit-reset)</button>
+      <button class="ssp-refresh" onclick="_ubLaunchResetTerminal('claude', event)">Use a Claude reset (/limit-reset)</button>
     </div>`;
 
   // ── Codex section — weekly + 5h % (when the record carries one), plan

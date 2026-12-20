@@ -408,6 +408,21 @@ def test_the_redactor_catches_a_value_split_across_reads_and_holds_nothing_back_
     assert red.feed(SECRET.encode()[:4]) == b'' and red.finish() == SECRET.encode()[:4]
 
 
+def test_the_redactor_catches_an_encoded_value_split_across_reads(srv):
+    # A Basic auth header carries the value base64-encoded behind 'user:', and a git
+    # remote URL carries it percent-encoded; both are scrubbed even split mid-encoding.
+    import base64, urllib.parse
+    srv.vault._dispensed.clear()
+    srv.vault.get_secret_value('demo.token', consumer='test')
+    for leak in (base64.b64encode(b'alice:' + SECRET.encode()),
+                 urllib.parse.quote(SECRET, safe='').encode(),
+                 SECRET.encode().hex().encode()):
+        red = srv.stream.StreamRedactor()
+        half = len(leak) // 2
+        out = red.feed(b'x ' + leak[:half]) + red.feed(leak[half:] + b' y\n') + red.finish()
+        assert b'[redacted:demo.token]' in out and leak not in out, (leak, out)
+
+
 # ── the wire format ─────────────────────────────────────────────────────────
 
 def test_wire_frames_round_trip_and_reject_corruption():

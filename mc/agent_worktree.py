@@ -51,6 +51,7 @@ from typing import Callable, Iterable
 import mc.cold_review_gate as _cold_gate
 import mc.project_sync as _sync
 import mc.vendor_mirror_dirty as _mirror_dirty
+from mc.worktree_ignored_work import has_ignored_work
 
 # ── Injected helpers (set by register()) ────────────────────────────────────
 
@@ -68,10 +69,9 @@ _live_processes: Callable[[], Iterable[dict]] | None = None
 DEFAULT_SHARED_RUNTIME = (
     '.venv', 'venv', 'node_modules', 'data/projects', 'data/uploads',
     'config.json', 'data/settings.json',
-    # `.mcp.json` is GITIGNORED, so it never reaches a worktree on its own —
-    # without copying it the agent silently loses every per-project MCP server
-    # (filesystem, browser). Copied (not linked) so retarget_mcp() can rewrite
-    # its absolute paths without touching the main tree's file.
+    # Copy `.mcp.json` when untracked/ignored; retain a tracked checkout copy.
+    # retarget_mcp() rewrites local paths without touching the main file and
+    # protects tracked configs with this worktree's skip-worktree index bit.
     '.mcp.json',
 )
 
@@ -389,31 +389,9 @@ def prepare_delete(project: dict, wt: Path) -> bool:
 # ── Rewriting .mcp.json (requirement #2) ────────────────────────────────────
 
 def retarget_mcp(project: dict, wt: Path) -> bool:
-    """Rewrite absolute main-tree paths in the worktree's .mcp.json so MCP
-    servers (notably filesystem) operate on the WORKTREE, not the main tree.
-
-    Without this the agent edits the worktree through Edit/Bash but reads and
-    writes the main tree through MCP — a split brain worse than the original
-    clobbering bug.
-    """
-    p = wt / '.mcp.json'
-    if not p.exists():
-        return True  # nothing to retarget
-    base = str(Path(project.get('project_path') or '')).replace('\\', '/')
-    if not base:
-        return False
-    try:
-        raw = p.read_text(encoding='utf-8')
-        wt_s = str(wt).replace('\\', '/')
-        # Match both slash conventions the file might use.
-        out = raw.replace(base, wt_s).replace(base.replace('/', '\\\\'),
-                                              wt_s.replace('/', '\\\\'))
-        if out != raw:
-            p.write_text(out, encoding='utf-8')
-        return True
-    except Exception as e:
-        _plog(f"[worktree] mcp retarget failed: {e}")
-        return False
+    """Rewrite worktree-local MCP paths without creating tracked source dirt."""
+    from mc.worktree_mcp import retarget_mcp as retarget
+    return retarget(project, wt, log=_plog)
 
 
 # ── Lifecycle ───────────────────────────────────────────────────────────────
@@ -474,6 +452,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
     with _lock(pid):
         if wt.exists() and (wt / '.git').exists():
             good, why = valid_worktree(base, wt)
+            if good and not isolated and not retarget_mcp(project, wt):
+                return False, f'MCP retarget failed; worktree preserved at {wt}'
             return (True, str(wt)) if good else (False, f'{wt} is not a usable worktree: {why}')
         if wt.exists():
             return False, f'{wt} exists but is not a worktree'
@@ -493,7 +473,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
         # Frozen verification must never inherit live data/config/venv links.
         linked = [] if isolated else link_runtime(project, wt)
         if not isolated:
-            retarget_mcp(project, wt)
+            if not retarget_mcp(project, wt):
+                return False, f'MCP retarget failed; worktree preserved at {wt}'
             _sync._ensure_gitignore_entry(base, '.clayrune/')
         _plog(f"[worktree] created {wt.name} on {branch} (linked: {', '.join(linked) or 'none'})")
         if _log_activity:
@@ -503,7 +484,8 @@ def create(project: dict, session_id: str, base_ref: str = 'HEAD', *, isolated: 
 
 def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> bool:
     """True when this worktree holds work that would be DESTROYED by a delete:
-    either uncommitted changes, or commits not reachable from target_ref.
+    uncommitted changes (including ignored output outside runtime/caches), or
+    commits not reachable from target_ref. `_scratch` is archived on removal.
 
     Guards the teardown paths. Losing an agent's work to an automatic cleanup
     would be the same class of silent data loss this whole feature exists to
@@ -514,7 +496,7 @@ def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> b
         return False
     wts = str(wt)
     try:
-        if dirty_outside_runtime(project, wt, linked_only=True):
+        if _holds_uncommitted_work(project, wt):
             return True
         ref = target_ref or _base_ref(project)
         ok, _ = _sync.git_run(wts, ['rev-parse', '--verify', ref], timeout=10)
@@ -522,8 +504,16 @@ def has_unmerged_work(project: dict, session_id: str, target_ref: str = '') -> b
             return True  # can't prove it's merged → assume it isn't (fail safe)
         ahead, _behind = _sync._ahead_behind(wts, 'HEAD', ref)
         return ahead > 0
-    except Exception:
+    except Exception as e:
+        _plog(f"[worktree] cannot prove {session_id[:12]} safe to remove: {e}")
         return True  # fail closed
+
+
+def _holds_uncommitted_work(project: dict, wt: Path) -> bool:
+    """Uncommitted changes, or ignored output `git status` does not show.
+    Raises when the ignored files cannot be inspected."""
+    return (dirty_outside_runtime(project, wt, linked_only=True)
+            or has_ignored_work(wt, _shared_runtime(project), is_link=_is_link))
 
 
 def _base_ref(project: dict) -> str:
@@ -538,7 +528,10 @@ def merge_back(project: dict, session_id: str, target_ref: str = ''):
     if wt is None or not wt.exists():
         return 'nothing', 'no worktree'
     from mc.dev_harness_landing import merge_back as managed_landing
-    return managed_landing(project, session_id, target_ref, _merge_back_locked)
+    status, detail = managed_landing(project, session_id, target_ref, _merge_back_locked)
+    if status in ('dirty', 'skipped'):
+        _plog(f"[worktree] merge-back {session_id[:12]} {status}: {detail}")
+    return status, detail
 
 
 def _merge_back_locked(project: dict, session_id: str, target_ref: str, owner):
@@ -924,7 +917,9 @@ def _save_gc_cache(project: dict, cache: dict) -> None:
 
 def _fingerprint(project: dict, wt: Path) -> list | None:
     """Cheap snapshot of a worktree's mergeability: HEAD sha +
-    dirty flag. Only a still-dirty worktree may be preserved from cache.
+    dirty flag, where ignored output counts as dirty so that moving the last
+    journal out permits a later cleanup.
+    Only a still-dirty worktree may be preserved from cache.
     A clean worktree can become mergeable as the base or main checkout changes.
     Measured
     2026-09-25 against the real 269-worktree registry: 9.12s for this cheap
@@ -933,7 +928,11 @@ def _fingerprint(project: dict, wt: Path) -> list | None:
     ok, head = _sync.git_run(wts, ['rev-parse', 'HEAD'], timeout=10)
     if not ok:
         return None
-    return [head.strip(), dirty_outside_runtime(project, wt, linked_only=True)]
+    try:
+        return [head.strip(), _holds_uncommitted_work(project, wt)]
+    except Exception as e:
+        _plog(f"[worktree] cannot fingerprint ignored work in {wt.name}: {e}")
+        return None
 
 
 def gc_stale(project: dict, live_session_ids, merge_first: bool = True,

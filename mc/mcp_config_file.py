@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from typing import Any
 
@@ -44,16 +45,34 @@ _logged: set[tuple[str, str]] = set()
 _logged_lock = threading.Lock()
 
 
-def read_strict(path: Path) -> dict[str, Any]:
-    path = Path(path)
-    if not path.exists():
-        return {}
+EMPTY_RETRY_WAIT = 0.25   # seconds before the one re-read of a present-but-empty file
+
+
+def _read_text(path: Path) -> str:
     try:
-        text = path.read_text(encoding='utf-8-sig')
+        return path.read_text(encoding='utf-8-sig')
     except UnicodeDecodeError as e:
         raise McpConfigUnreadable(path, f'not valid UTF-8: {e.reason}') from e
     except OSError as e:
         raise McpConfigUnreadable(path, f'{type(e).__name__}: {e.strerror or e}') from e
+
+
+def read_strict(path: Path, *, refuse_empty: bool = False) -> dict[str, Any]:
+    """With `refuse_empty`, a present file with no content (0 bytes, whitespace, BOM only) is
+    re-read once after `EMPTY_RETRY_WAIT`, then refused. For `~/.claude.json`, whose owner
+    rewrites it in place, an empty read is a half-written file, not an empty config; replacing it
+    with only `mcpServers` would erase the account and settings state. An absent file is still {}."""
+    path = Path(path)
+    if not path.exists():
+        return {}
+    text = _read_text(path)
+    if refuse_empty and not text.strip():
+        time.sleep(EMPTY_RETRY_WAIT)
+        if not path.exists():
+            return {}
+        text = _read_text(path)
+        if not text.strip():
+            raise McpConfigUnreadable(path, 'file is empty')
     if not text.strip():
         return {}
     try:

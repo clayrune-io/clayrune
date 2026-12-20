@@ -62,6 +62,7 @@ from mc import claude_paths as _claude_paths
 from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
+from mc import user_prohibitions as _user_prohibitions
 from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import lead_checkin as _lead_checkin
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
@@ -204,6 +205,7 @@ from mc.delegation_delivery import (DeliveryStore, callback_payload,
                                     DeliveryNotHandedOff, DeliveryUncertain,
                                     drain_once, event_id_for_turn, uncertain_cause)
 import mc.question_callback as _question_callback  # a paused child's question -> its spawner
+import mc.limit_wait_callback as _limit_wait_callback  # a child parked on a usage limit -> its spawner
 from mc.delegation_completion_pin import delegation_row_fields  # MC-1196
 
 # Cross-blueprint imports (the 1.4/1.5/1.11 precedent — defs, not wire
@@ -2637,6 +2639,17 @@ def _hydrate_provider_env_into_os() -> None:
                 _provider_env_scope.note_saved(_provider, k, v)
             if k and v is not None and k not in os.environ:
                 os.environ[k] = str(v)
+            # Legacy: the Codex Settings field used to save OPENAI_API_KEY,
+            # which `codex exec` never sends as bearer auth (see
+            # CodexRuntime._codex_auth_state). Offer a value saved under the
+            # codex provider as CODEX_API_KEY too, unless one is already set.
+            # In-memory only: provider_env.json is left as the user saved it,
+            # and OPENAI_API_KEY still reaches Aider/Goose unchanged.
+            if (_provider == 'codex' and k == 'OPENAI_API_KEY' and v
+                    and not os.environ.get('CODEX_API_KEY')
+                    and not any(isinstance(o, dict) and o.get('CODEX_API_KEY')
+                                for o in data.values())):
+                os.environ['CODEX_API_KEY'] = str(v)
 
 
 # _hydrate_provider_env_into_os() is called from wire() — the module-level
@@ -6239,6 +6252,21 @@ def _note_api_retry(session, line):
     session['last_output_time'] = _time.time()
 
 
+def _note_hook_progress(session, line):
+    """A Claude `tool_progress` hook-wait heartbeat: the CLI is alive, blocked
+    on a long-running hook. Stamps last_output_time so Guardian does not kill
+    the wait as hung. Never raises: an exception here would end the reader."""
+    try:
+        ev = _agent_runtime.get_runtime('claude').parse_event(
+            line, session.get('session_id', ''))
+        if ev is not None and ev.type == _agent_runtime.EventType.HOOK_PROGRESS:
+            _agent_runtime.note_hook_progress(session, ev)
+            return
+    except Exception as e:
+        _log(f"[hook-progress] could not render hook heartbeat: {e}")
+    session['last_output_time'] = _time.time()
+
+
 def _read_agent_stream(proc, session):
     """Reader thread: captures stdout lines into session log_lines."""
     # Snapshot the proc we were launched with so we can detect if a follow-up
@@ -6258,7 +6286,7 @@ def _read_agent_stream(proc, session):
             # superseded us — stop writing.
             if not _session_owned_by(session, my_proc):
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _agent_runtime._redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             _resume_target.observe_child_line(session, my_proc, line, log=_log)
@@ -6293,6 +6321,9 @@ def _read_agent_stream(proc, session):
                 _track_stop_hook_boundary(session, msg)
                 if msg_type == 'system' and msg.get('subtype') == 'api_retry':
                     _note_api_retry(session, line)
+                    continue
+                if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
+                    _note_hook_progress(session, line)
                     continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
@@ -6630,9 +6661,8 @@ def _read_agent_stream_b(proc, session):
             if session.get('status') != 'stopped':
                 session['status'] = 'idle'
                 session['last_status_change_time'] = _time.time()
-            if not _limit_resume.hold_completion(
-                    session, state.CONFIG,
-                    completion_kind='turn' if not msg.get('is_error') else None):
+            if not _hold_for_limit(
+                    session, completion_kind='turn' if not msg.get('is_error') else None):
                 _complete_agent_turn(session)
                 if successful:
                     _delegation_pull.turn_finished(session)
@@ -6708,7 +6738,7 @@ def _read_agent_stream_b(proc, session):
             obs.heartbeat('stream-reader:b')  # Phase 2 loop observability (1.12)
             if not _session_owned_by(session, my_proc):
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _agent_runtime._redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             _resume_target.observe_child_line(session, my_proc, line, log=_log)
@@ -6739,6 +6769,9 @@ def _read_agent_stream_b(proc, session):
                     if msg.get('subtype') == 'api_retry':
                         _note_api_retry(session, line)
                         continue
+                if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
+                    _note_hook_progress(session, line)
+                    continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
                     continue
@@ -8299,6 +8332,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             'trigger_type': entry.get('trigger_type') or '',
             'trigger_id': entry.get('trigger_id', ''),
             'human_joined': bool(entry.get('human_joined')),   # display-only
+            _user_prohibitions.KEY: _user_prohibitions.merge(entry.get(_user_prohibitions.ROW_KEY)),
             'provider': entry.get('provider') or 'claude',
             'model': revive_model,
             'agent_model': revive_model,
@@ -8461,6 +8495,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         'trigger_type': entry.get('trigger_type') or '',
         'trigger_id': entry.get('trigger_id', ''),
         'human_joined': bool(entry.get('human_joined')),   # display-only
+        _user_prohibitions.KEY: _user_prohibitions.merge(entry.get(_user_prohibitions.ROW_KEY)),
         'provider': entry.get('provider') or 'claude',
         'model': revive_model,
         'agent_model': revive_model,
@@ -9217,6 +9252,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
     }
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
+    _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     superseded = False
     def upsert(log):
@@ -9262,6 +9298,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
             # fresh session dict that never saw the human message.
             if prev.get('human_joined'):
                 entry['human_joined'] = True
+            _user_prohibitions.carry_to_row(entry, session, prev)
             entry.update(_resume_cwd.isolation_log_fields(session, prev))
             # Union with the outgoing row's history rather than replacing it
             # -- a new process reusing this session_id (server restart across
@@ -9421,6 +9458,16 @@ def _allocate_delegation_turn(session):
     return turn
 
 
+def _hold_for_limit(session, completion_kind=None):
+    """`hold_completion`, and tell the spawner when the hold is a usage-limit
+    wait. Every completion path goes through here: whichever parks the child
+    returns before `_maybe_notify_spawner` would be reached."""
+    if not _limit_resume.hold_completion(session, state.CONFIG, completion_kind=completion_kind):
+        return False
+    _limit_wait_callback.notify_spawner_of_wait(session, _delivery_store)
+    return True
+
+
 def _maybe_notify_spawner(session, summary):
     """Fire the spawner/workflow callback at most once PER TURN for this session.
 
@@ -9471,7 +9518,7 @@ def _maybe_notify_spawner(session, summary):
     only the spawner/workflow WAKE is suppressed here, so a client watching
     the conversation rail is unaffected.
     """
-    if _limit_resume.hold_completion(session, state.CONFIG):
+    if _hold_for_limit(session):
         return
     if session.get('incognito'):
         return
@@ -10455,7 +10502,7 @@ def _log_agent_completion(session):
     # side effect, so a restart in the middle of them cannot run them twice, and
     # stamp it with the completion now owed so a crash in the middle cannot lose
     # them either. Acknowledged below only once the body AND the wake succeeded.
-    if _limit_resume.hold_completion(session, state.CONFIG, completion_kind='exit'):
+    if _hold_for_limit(session, completion_kind='exit'):
         return
     if not _limit_resume.finalizing(session):
         _agent_shim_completion.begin(session, 'exit')
@@ -10754,6 +10801,7 @@ def _log_agent_completion_body(session):
         entry.update(attempt_metadata(session))
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
+    _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     if _ckey:
         entry['completion_key'] = _ckey
@@ -10773,6 +10821,7 @@ def _log_agent_completion_body(session):
                         or (_replay and e.get('status') == 'interrupted')):
                     if e.get('human_joined'):
                         entry['human_joined'] = True
+                    _user_prohibitions.carry_to_row(entry, session, e)
                     entry.update(_resume_cwd.isolation_log_fields(session, e))
                     log.pop(i)
                     break
@@ -12338,7 +12387,8 @@ def _gemini_session_log_turns(project_id, native_id):
     return turns
 
 
-def _build_handoff_context(project_path, owning_provider, native_id, project_id=''):
+def _build_handoff_context(project_path, owning_provider, native_id, project_id='',
+                           session_id='', quoted=''):
     """Rebuild an owning provider's real turns for injection into a NEW
     conversation on a different vendor (W5, 2026-09-18 — explicit,
     opt-in cross-provider handoff; NOT a native resume).
@@ -12411,7 +12461,13 @@ def _build_handoff_context(project_path, owning_provider, native_id, project_id=
     # said in between still opens with what came before the previous roll.
     earlier = ('' if omitted else _handoff_turns.earlier_history(
         raw_turns, _HANDOFF_MAX_CHARS - kept_chars))
-    body = '\n\n'.join(([earlier] if earlier else []) + kept)
+    # A "don't" the person typed in a turn dropped above (mc/user_prohibitions.py).
+    # `quoted` is what the caller prints after this text.
+    donts = _user_prohibitions.section(
+        _user_prohibitions.collect(sys.modules[__name__], project_id, session_id, native_id),
+        [quoted, *(k for k in kept if k.startswith('User: ')),
+         *_handoff_turns.user_turns(earlier)])
+    body = '\n\n'.join([part for part in (donts, earlier) if part] + kept)
     footer = _agent_runtime.HANDOFF_FOOTER
     context = f"{header}\n\n{body}\n\n{footer}"
     return context, {'owning_provider': owning_provider, 'total_turns': total,
@@ -12669,7 +12725,7 @@ def _in_flight_children(project_id, session_id):
 
 
 def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
-                        *, reason, detail, fallback_native_id=None):
+                        *, reason, detail, fallback_native_id=None, quoted=''):
     """Build the real rollover handoff (§3) that replaces the old one-sentence
     'Continuing from a previous conversation ... too large to resume' prefix,
     plus the log/activity lines auto-fresh call sites append.
@@ -12695,12 +12751,14 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
     _source_sid = claude_sid
     try:
         handoff_text, _meta = _build_handoff_context(
-            pp, provider, claude_sid, project_id=project_id)
+            pp, provider, claude_sid, project_id=project_id,
+            session_id=session_id, quoted=quoted)
     except ValueError as e:
         if fallback_native_id and fallback_native_id != claude_sid:
             try:
                 handoff_text, _meta = _build_handoff_context(
-                    pp, provider, fallback_native_id, project_id=project_id)
+                    pp, provider, fallback_native_id, project_id=project_id,
+                    session_id=session_id, quoted=quoted)
                 _source_sid = fallback_native_id
             except ValueError as e2:
                 handoff_text = (
@@ -12712,6 +12770,10 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
                 f"[Continuing from a previous conversation (session {claude_sid}) "
                 f"that rolled to a fresh session. Real handoff unavailable: {e}. "
                 f"Start fresh but continue the user's request below.]")
+    if handoff_text.startswith('[Continuing from'):
+        donts = _user_prohibitions.section(_user_prohibitions.collect(
+            sys.modules[__name__], project_id, session_id, claude_sid, fallback_native_id), [quoted])
+        handoff_text = '\n\n'.join(part for part in (handoff_text, donts) if part)
     if _source_sid != claude_sid:
         handoff_text = (
             f"[Note: session {claude_sid} rolled but was stopped before its "
@@ -12993,6 +13055,12 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         raise ValueError('project_path not set or invalid')
 
     _handoff_meta = None
+    # The new session may get a new native id below (a roll, a cross-provider
+    # handoff), so it takes the old chat's kept lines with it.
+    _kept_donts = _user_prohibitions.collect(
+        sys.modules[__name__], project_id, reuse_session_id, resume_id) if resume_id else []
+    if _kept_donts:
+        session_metadata = {**(session_metadata or {}), _user_prohibitions.KEY: _kept_donts}
     if resume_id:
         # Opt-in only (W5, 2026-09-18): every existing caller (UI resume, the
         # scheduler, hivemind, workflow steps) leaves cross_provider_handoff
@@ -13274,36 +13342,39 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         else:
             _rt_agent_cwd, _rt_isolated = _maybe_isolate_worktree(p, _rt_planned_sid, incognito)
         try:
-            return _dispatch_via_runtime(p, task, provider_name=provider_name,
-                                         outgoing_task=_clock_task,
-                                         incognito=incognito,
-                                         trigger_type=trigger_type,
-                                         trigger_id=trigger_id,
-                                         reuse_session_id=reuse_session_id,
-                                         display_task=display_task,
-                                         character_meta=character_meta,
-                                         character_body=character_body,
-                                         model_override=model_override,
-                                         effort_override=effort_override,
-                                         resume_id=resume_id,
-                                         source=source,
-                                         notify_session=notify_session,
-                                         notify_workflow=notify_workflow,
-                                         spawned_by=spawned_by,
-                                         turn_owner=(session_metadata or {}).get('_turn_owner'),
-                                         **({'lead_turn': lead_turn} if lead_turn else {}),
-                                         project_generation=canonical_project_generation,
-                                         agent_cwd=_rt_agent_cwd,
-                                         isolated=_rt_isolated,
-                                         borrowed_worktree=bool(borrowed_worktree_override
-                                                                or (_rt_resume_tree and _rt_isolated)),
-                                         planned_session_id=_rt_planned_sid,
-                                         engine_fallback=_engine_fallback_record,
-                                         **({'role_context': prepared_context}
-                                            if getattr(prepared_context, 'steward_role', False) else {}),
-                                         lifecycle_bridge_factory=(
-                                             _runtime_lifecycle_service.bridge_factory
-                                             if _runtime_lifecycle_service is not None else None))
+            _rt_sid = _dispatch_via_runtime(p, task, provider_name=provider_name,
+                                           outgoing_task=_clock_task,
+                                           incognito=incognito,
+                                           trigger_type=trigger_type,
+                                           trigger_id=trigger_id,
+                                           reuse_session_id=reuse_session_id,
+                                           display_task=display_task,
+                                           character_meta=character_meta,
+                                           character_body=character_body,
+                                           model_override=model_override,
+                                           effort_override=effort_override,
+                                           resume_id=resume_id,
+                                           source=source,
+                                           notify_session=notify_session,
+                                           notify_workflow=notify_workflow,
+                                           spawned_by=spawned_by,
+                                           turn_owner=(session_metadata or {}).get('_turn_owner'),
+                                           **({'lead_turn': lead_turn} if lead_turn else {}),
+                                           project_generation=canonical_project_generation,
+                                           agent_cwd=_rt_agent_cwd,
+                                           isolated=_rt_isolated,
+                                           borrowed_worktree=bool(borrowed_worktree_override
+                                                                  or (_rt_resume_tree and _rt_isolated)),
+                                           planned_session_id=_rt_planned_sid,
+                                           engine_fallback=_engine_fallback_record,
+                                           **({'role_context': prepared_context}
+                                              if getattr(prepared_context, 'steward_role', False) else {}),
+                                           lifecycle_bridge_factory=(
+                                               _runtime_lifecycle_service.bridge_factory
+                                               if _runtime_lifecycle_service is not None else None))
+            if _kept_donts and _rt_sid in agent_sessions:
+                agent_sessions[_rt_sid][_user_prohibitions.KEY] = _kept_donts
+            return _rt_sid
         except Exception as e:
             _log(f"[dispatch] runtime '{provider_name}' failed, no fallback: {e}")
             raise
@@ -13977,6 +14048,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     return session_id
 
 @bp.route('/api/project/<project_id>/agent/dispatch', methods=['POST'])
+@_user_prohibitions.track('task')
 def agent_dispatch(project_id):
     data = request.get_json()
     if not isinstance(data, dict) or any(
@@ -14216,6 +14288,7 @@ def agent_set_model(project_id, session_id):
 @bp.route('/api/project/<project_id>/agent/send', methods=['POST'])
 @delivery_response
 @_track_ledger_human_send
+@_user_prohibitions.track('message')
 def agent_send(project_id):
     """Single user-intent endpoint. The server reads live session state
     under the per-project lock and routes to the correct internal handler:
@@ -16393,7 +16466,7 @@ def agent_interrupt(project_id, *, _internal=None):
                     _handoff_text, _log_line, _activity_line = _auto_fresh_handoff(
                         pp, 'claude', claude_sid, project_id, session_id,
                         reason=_af_reason, detail=_af_detail,
-                        fallback_native_id=session.get('_rolled_from'))
+                        fallback_native_id=session.get('_rolled_from'), quoted=midturn_state)
                     if not is_midturn:
                         _midturn.record_boundary_roll(_roll_decisions, _roll_source, project_id,
                             session_id, claude_sid, _af_reason, _af_detail)
@@ -17840,6 +17913,22 @@ def _extract_msg_text_from_raw(raw):
     return ''
 
 
+def _is_api_request_record(raw):
+    """True for Claude Code 2.1.300+ `api-request`, `api-request-blob` and
+    `api-request-shape` transcript records. They copy message content (and
+    the system prompt) that the conversation records already hold, so a
+    search that counted them reported duplicate hits, and a session could
+    match on its system prompt alone. Parsed only for lines that already
+    matched the query, so the raw-substring fast path is unchanged."""
+    if '"api-request' not in raw:
+        return False
+    try:
+        t = json.loads(raw).get('type', '')
+    except Exception:
+        return False
+    return isinstance(t, str) and t.startswith('api-request')
+
+
 def _make_search_snippet(display_text, raw, query, window=90):
     """Build a context window around `query`. Prefer clean display text; fall
     back to a whitespace-collapsed window of the raw line when the hit was in
@@ -17926,6 +18015,8 @@ def _search_project_transcripts(project, query, limit=50):
                     if not first_user and '"type":"user"' in raw:
                         first_user = _extract_msg_text_from_raw(raw)[:200]
                     if ql in raw.lower():
+                        if _is_api_request_record(raw):
+                            continue
                         match_count += 1
                         if not snippet:
                             snippet = _make_search_snippet(

@@ -216,10 +216,19 @@ def _model_for_provider(config_key: str, provider: str | None,
     portable CLI model ids and can turn a harmless memory write into a failed
     provider invocation. A compatible explicit override wins; otherwise CR
     uses that provider's lightweight mapping when known, then its native choice.
+
+    Never raises: scribe/condense callers promise not to. A runtime lookup
+    that fails (unregistered provider, broken tier pin) degrades to '' — the
+    same "no verified mapping, use the native choice" answer
+    automatic_model() already gives.
     """
     from mc.provider_preferences import background_model
-    return background_model(state.CONFIG, str(provider or 'claude').strip().lower(),
-                            config_key, default=default)
+    name = str(provider or 'claude').strip().lower()
+    try:
+        return background_model(state.CONFIG, name, config_key, default=default)
+    except Exception as e:
+        print(f"[memory] {config_key} lookup for {name!r} failed: {e}")
+        return default if name == 'claude' else ''
 
 
 def _encode_project_path(project_path):
@@ -5375,7 +5384,11 @@ def _maybe_checkpoint(session, force=False):
         if not tf:
             return False
         try:
-            size = os.path.getsize(tf)
+            if str(tf).endswith('.jsonl.zst'):
+                # Debounce in decompressed bytes, the unit the watermark uses.
+                size = len(_agent_runtime.read_codex_rollout_bytes(Path(tf)))
+            else:
+                size = os.path.getsize(tf)
         except OSError:
             return False
         if not force and size - _checkpoint_prev_offset(p, sid) < kb * 1024:
@@ -5738,6 +5751,12 @@ def _scribe_render_lines(lines):
         if not msg:
             continue
         mtype = m.get('type', '')
+        # Only conversation records. Claude Code 2.1.300+ also writes
+        # `api-request-blob` records whose message.content copies the same
+        # thinking / tool_use / tool_result / text blocks; rendering them
+        # double-counted every action in the Scribe and Distiller input.
+        if mtype not in ('user', 'assistant'):
+            continue
         content = msg.get('content')
         if mtype == 'user' and not any(m.get(k) for k in
                                       ('isMeta', 'isSynthetic', 'isCompactSummary')):
@@ -5796,7 +5815,9 @@ def _scribe_render_lines(lines):
                     half = _SCRIBE_RESULT_CAP // 2
                     c = f"{c[:half]}\n…[{len(c)-_SCRIBE_RESULT_CAP} chars elided]…\n{c[-half:]}"
                 out.append(f"RESULT: {c}")
-    return '\n'.join(out)
+    # The raw .jsonl on disk is written by the CLI, not by us, so it can hold a
+    # dispensed value; scrub it here before Scribe or the Distiller sees it.
+    return _agent_runtime._redact_secrets('\n'.join(out))
 
 
 def _scribe_render_transcript(path):
@@ -5844,7 +5865,7 @@ def _render_log_lines_as_transcript(log_lines):
                 out.append(f"ACTION {tag}" + (f": {rest}" if rest else ""))
         else:
             out.append(f"ASSISTANT: {s}")
-    return '\n'.join(out)
+    return _agent_runtime._redact_secrets('\n'.join(out))
 
 
 def _scribe_render_delta(path, byte_offset, provider='claude'):
@@ -5860,18 +5881,28 @@ def _scribe_render_delta(path, byte_offset, provider='claude'):
     to 0. If no complete new line is available, returns ('', byte_offset)
     unchanged (caller skips this checkpoint, retries next turn).
     """
-    try:
-        size = os.path.getsize(path)
-    except OSError:
-        return '', byte_offset
-    if byte_offset > size:
-        byte_offset = 0  # transcript rotated/truncated
-    try:
-        with open(path, 'rb') as fh:
-            fh.seek(byte_offset)
-            blob = fh.read()
-    except OSError:
-        return '', byte_offset
+    if str(path).endswith('.jsonl.zst'):
+        # A compressed Codex rollout: offsets are in decompressed bytes.
+        try:
+            data = _agent_runtime.read_codex_rollout_bytes(Path(path))
+        except OSError:
+            return '', byte_offset
+        if byte_offset > len(data):
+            byte_offset = 0
+        blob = data[byte_offset:]
+    else:
+        try:
+            size = os.path.getsize(path)
+        except OSError:
+            return '', byte_offset
+        if byte_offset > size:
+            byte_offset = 0  # transcript rotated/truncated
+        try:
+            with open(path, 'rb') as fh:
+                fh.seek(byte_offset)
+                blob = fh.read()
+        except OSError:
+            return '', byte_offset
     last_nl = blob.rfind(b'\n')
     if last_nl < 0:
         return '', byte_offset  # no complete line yet
@@ -5922,15 +5953,19 @@ def _scribe_call(model, instruction, body):
              "summarization call (Scribe/condense/Distiller degrade on a "
              "non-Claude install)", flush=True)
         raise RuntimeError("scribe claude call skipped: claude unavailable")
+    # Redaction here is the last gate before session text reaches a model whose
+    # answer is written to MEMORY.md, the session log or a distilled skill. It
+    # covers renderers that bypass _scribe_render_lines (e.g. Codex's
+    # render_transcript_for_scribe).
     # Through the transform seam, so the TOOL_FREE_TRANSFORM profile is
     # authorized (execution_policy.authorize_execution) on every Scribe,
     # condense and Distiller call -- not just on the feature routes.
     try:
         return _agent_runtime.run_text_transform(
             'claude',
-            prompt=instruction,
+            prompt=_agent_runtime._redact_secrets(instruction),
             model=model,
-            stdin_text=body,
+            stdin_text=_agent_runtime._redact_secrets(body),
             cwd=str(Path.home()),
         )
     except (RuntimeError, TimeoutError) as e:

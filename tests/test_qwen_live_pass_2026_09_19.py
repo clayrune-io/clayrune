@@ -446,3 +446,74 @@ def test_under_threshold_qwen_followup_resumes(env):
     assert seen_session['provider_session_id'] == QSID
     assert msg == 'keep going'
     assert not any('Auto-fresh' in l for l in env['activity'])
+
+
+# ── 3. per-turn tool-call cap (qwen-code >= 0.28.7 has no default cap) ──────
+
+class TestToolCallCapDefault:
+    """`model.maxToolCallsPerTurn` rides the lowest-precedence defaults layer,
+    so it reaches attended AND unattended launches without touching the
+    user's own settings (which still win)."""
+
+    def _stub_popen(self, monkeypatch, captured):
+        class _Stdin:
+            def write(self, s): pass
+            def close(self): pass
+
+        class _Proc:
+            stdin = _Stdin()
+            stdout = iter([])
+            pid = 1
+            def wait(self): return 0
+            def poll(self): return None
+
+        def _popen(*a, **k):
+            captured['env'] = k.get('env')
+            return _Proc()
+        monkeypatch.setattr(art.subprocess, 'Popen', _popen)
+
+    def _followup(self, monkeypatch, tmp_path, trigger):
+        monkeypatch.setenv('MC_DATA_DIR', str(tmp_path))
+        monkeypatch.delenv('QWEN_CODE_SYSTEM_DEFAULTS_PATH', raising=False)
+        captured = {}
+        self._stub_popen(monkeypatch, captured)
+        seen = {}
+
+        def _prepare(vendor, session, env, **kw):
+            # The unattended fenced copy (prepare_env) only rewrites the
+            # SYSTEM settings file; the defaults path must already be in env.
+            seen['defaults'] = env.get('QWEN_CODE_SYSTEM_DEFAULTS_PATH')
+            return env
+        monkeypatch.setattr(art.vendor_fence, 'check_launch', lambda *a, **k: None)
+        monkeypatch.setattr(art.vendor_fence, 'prepare_env', _prepare)
+        rt = QwenRuntime()
+        rt._bin_cache = 'qwen'
+        sess = {'log_lines': [], 'proc': None, 'trigger_type': trigger}
+        rt.write_followup(SessionHandle(mc_session_id='s', provider='qwen', mode='A',
+                                        project_path='/p', project_id='p',
+                                        session_dict=sess), 'hi')
+        return captured['env'], seen
+
+    @staticmethod
+    def _cap(env):
+        data = json.loads(Path(env['QWEN_CODE_SYSTEM_DEFAULTS_PATH']).read_text(encoding='utf-8'))
+        return data['model']['maxToolCallsPerTurn']
+
+    def test_constant_is_1000_and_keeps_memory_off(self):
+        assert art.QWEN_SYSTEM_DEFAULTS['model']['maxToolCallsPerTurn'] == 1000
+        assert art.QWEN_SYSTEM_DEFAULTS['memory']['enableManagedAutoMemory'] is False
+
+    def test_dispatch_attended_carries_cap(self, tmp_path, monkeypatch):
+        monkeypatch.setenv('MC_DATA_DIR', str(tmp_path))
+        monkeypatch.delenv('QWEN_CODE_SYSTEM_DEFAULTS_PATH', raising=False)
+        env = TestAutoMemoryExtractorOff()._capture_dispatch_env(monkeypatch)
+        assert self._cap(env) == 1000
+
+    def test_followup_attended_carries_cap(self, tmp_path, monkeypatch):
+        env, seen = self._followup(monkeypatch, tmp_path, 'manual')
+        assert self._cap(env) == 1000
+
+    def test_followup_unattended_carries_cap_into_prepare_env(self, tmp_path, monkeypatch):
+        env, seen = self._followup(monkeypatch, tmp_path, 'dispatch')
+        assert seen['defaults'] == env['QWEN_CODE_SYSTEM_DEFAULTS_PATH']
+        assert self._cap(env) == 1000

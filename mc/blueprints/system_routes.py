@@ -30,7 +30,7 @@ from mc.human_only_gate import human_only
 from mc import allowance_state as _allowance_state
 from mc import codex_live_usage as _codex_live_usage
 from mc import provider_allowance as _provider_allowance
-from mc import agent_jobs, cli_update, mac_update, obs, process_sweep, state
+from mc import agent_jobs, cli_update, mac_update, obs, process_ledger, process_sweep, state
 from mc.blueprints.terminal_routes import launch_pty_session
 from mc.blueprints.workflow_routes import _is_agent_caller
 from mc.blueprints.secrets_routes import _require_human_passcode
@@ -155,6 +155,18 @@ def slash_commands():
 
 # ── Process Tracker endpoints ─────────────────────────────────────────────────
 
+def _external_identity_matches(entry):
+    """True if the live process at an externally registered PID is still the
+    one recorded at registration (image name + creation time, the same check
+    mc/process_ledger.py uses for its startup reaper). The identity is stored
+    under identity_* keys, NOT os_image/create_time: those feed
+    _persist_pid_ledger, and a ledgered external entry would be reaped at the
+    next MC start — an agent-registered dev server must outlive a restart.
+    No recorded identity (PID already dead/unreadable at registration) -> False."""
+    return process_ledger.pid_matches_identity(
+        entry['pid'], entry.get('identity_image'), entry.get('identity_create_time'))
+
+
 @bp.route('/api/processes')
 def list_processes():
     """Return all tracked processes with live status."""
@@ -167,8 +179,9 @@ def list_processes():
             alive = proc.poll() is None
             exit_code = proc.poll()
         else:
-            # External process — check via OS
-            alive = _pid_is_alive(entry['pid'])
+            # External process — check via OS, and that the PID is still the
+            # process that was registered (a reused PID is somebody else's).
+            alive = _pid_is_alive(entry['pid']) and _external_identity_matches(entry)
             exit_code = None
         # Cross-reference agent/housekeeping entries to the matching session so the UI
         # can show running/idle/error/stopped distinct from raw process liveness.
@@ -212,13 +225,35 @@ def kill_tracked_process(pid):
             if proc.poll() is not None:
                 tracked_processes.pop(pid, None)
                 return jsonify({'ok': True, 'already_dead': True})
+            # A live Popen/pty handle pins the PID (poll() is None only while
+            # that very child runs; Windows keeps the process object alive
+            # while the handle is open, POSIX keeps an unreaped zombie), so
+            # unlike the external branch below the PID cannot have been reused.
             _kill_pid(pid, tree=True)
             try:
                 proc.kill()
             except Exception as e:
                 return jsonify({'error': f'kill failed: {e}'}), 500
         else:
-            # External process — kill via OS
+            # External process — known only by PID, no handle to vouch for it.
+            # Windows recycles PIDs quickly: once the registered process has
+            # exited, `taskkill /T /PID` would end whatever now owns the number
+            # (the 2026-08-29 incident class). Kill only if the live process
+            # is still the one recorded at registration.
+            if not _external_identity_matches(entry):
+                if not entry.get('identity_image') and _pid_is_alive(pid):
+                    # No identity was captured (unreadable at registration) yet
+                    # something is running there: refuse, keep the entry.
+                    return jsonify({
+                        'error': 'cannot verify that PID %d is the registered process '
+                                 '(no identity recorded at registration); not killed' % pid,
+                        'killed': False}), 409
+                tracked_processes.pop(pid, None)
+                return jsonify({
+                    'ok': True, 'already_dead': True, 'killed': False,
+                    'pid_reused': _pid_is_alive(pid),
+                    'message': 'the registered process is gone (its PID may now belong '
+                               'to a different process); nothing was killed'})
             if not _kill_pid(pid, tree=True):
                 tracked_processes.pop(pid, None)
                 return jsonify({'ok': True, 'already_dead': True})
@@ -261,7 +296,11 @@ def register_external_process():
     # Verify PID is actually running (warn but still register — process may have exited quickly)
     alive = _pid_is_alive(pid)
     if not alive:
-        _log(f"[process-register] Warning: PID {pid} not detected as alive, registering anyway")
+        _log(f"[process-register] Warning: PID {pid} not detected as alive, registering anyway "
+             f"(no identity to record — Kill will refuse this entry)")
+    # Process identity (image + creation time) for the PID-reuse guard on list/kill.
+    # (None, None) when the PID is dead or unreadable: kill then refuses.
+    _img, _ct = process_ledger._proc_identity(pid)
     project_name = project_id
     try:
         p = load_project(project_id)
@@ -279,6 +318,8 @@ def register_external_process():
             'project_name': project_name,
             'command_preview': (command_preview or '')[:80],
             'started_at': now_iso(),
+            'identity_image': _img,
+            'identity_create_time': _ct,
             'proc': None,
         }
     return jsonify({'ok': True, 'pid': pid})
@@ -903,13 +944,8 @@ def _fetch_codex_weekly_usage() -> Optional[dict]:
         files = _agent_runtime._codex_rollout_files()
         if files:
             latest = max(files, key=lambda f: f.stat().st_mtime)
-            st = latest.stat()
-            mtime = st.st_mtime
-            size = st.st_size
-            with open(latest, 'rb') as fh:
-                if size > _CODEX_TAIL_BYTES:
-                    fh.seek(size - _CODEX_TAIL_BYTES)
-                chunk = fh.read()
+            mtime = latest.stat().st_mtime
+            chunk = _agent_runtime.read_codex_rollout_tail(latest, _CODEX_TAIL_BYTES)
             lines = chunk.decode('utf-8', errors='ignore').split('\n')
             for line in reversed(lines):
                 if '"token_count"' not in line or '"rate_limits"' not in line:
@@ -1036,13 +1072,8 @@ def _fetch_codex_usage_detail() -> Optional[dict]:
         files = _agent_runtime._codex_rollout_files()
         if files:
             latest = max(files, key=lambda f: f.stat().st_mtime)
-            st = latest.stat()
-            mtime = st.st_mtime
-            size = st.st_size
-            with open(latest, 'rb') as fh:
-                if size > _CODEX_TAIL_BYTES:
-                    fh.seek(size - _CODEX_TAIL_BYTES)
-                chunk = fh.read()
+            mtime = latest.stat().st_mtime
+            chunk = _agent_runtime.read_codex_rollout_tail(latest, _CODEX_TAIL_BYTES)
             lines = chunk.decode('utf-8', errors='ignore').split('\n')
             for line in reversed(lines):
                 if '"token_count"' not in line or '"rate_limits"' not in line:
@@ -1542,8 +1573,8 @@ def system_usage_windows_get():
 # `launch_pipe_session`, which only fakes TTY-ness for Python subprocesses
 # via its PYTHONPATH shim and does nothing for these non-Python CLIs.
 _USAGE_RESET_INSTRUCTIONS = {
-    'claude': ('Type /limit-reset and press Enter to reset the 5-hour session '
-               'limit (once per week — the weekly cap still applies).'),
+    'claude': ('Type /limit-reset and press Enter, then pick the reset to use: '
+               'Claude Code lists the 5-hour, weekly or Fable resets your account holds.'),
     'codex': ('Type /usage, then choose "Redeem usage limit reset" if your '
               'account has one banked.'),
 }
