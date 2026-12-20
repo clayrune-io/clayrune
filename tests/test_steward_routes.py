@@ -381,3 +381,52 @@ def test_one_refused_read_is_not_an_empty_schedule_list(sclient, monkeypatch):
     sr._save_schedules([{'id': 's0', 'project_id': 'p1'}])
     _fail_schedule_reads(sr, monkeypatch, lambda n: n == 1)
     assert [s['id'] for s in sr._load_schedules()] == ['s0']
+
+
+# A failure on that second read used to answer 500 with the Steward already on and
+# the fence installed but no schedule saved. It is fully off, or as it was.
+def _fence_in(proj_path):
+    hooks = _settings(proj_path).get('hooks', {}).get('PreToolUse', [])
+    return any('fence.py' in h['command'] for entry in hooks for h in entry['hooks'])
+
+
+def test_a_failed_second_read_leaves_the_steward_fully_off(sclient, monkeypatch):
+    from mc import atomic_json
+    client, proj_path, pr, sr = sclient
+    monkeypatch.setattr(atomic_json.time, 'sleep', lambda s: None)
+    rows = [{'id': 's0', 'project_id': 'p1', 'enabled': True, 'task': 't'}]
+    sr._save_schedules(rows)
+    door = _reads_at_the_door(client, sr, monkeypatch)
+    client.post('/api/project/p1/steward/disable')
+    sr._save_schedules(rows)
+    with monkeypatch.context() as m:
+        _fail_schedule_reads(sr, m, lambda n: n > door)
+        r = client.post('/api/project/p1/steward/enable',
+                        json={'objective': 'x', 'cadence_minutes': 60})
+    assert r.status_code == 500
+    assert pr.load_project('p1').get('steward_mode') != 'on'
+    assert not _fence_in(proj_path)
+    assert not any(s.get('steward') for s in json.loads(sr.SCHEDULES_PATH.read_text(encoding='utf-8')))
+
+
+def test_a_failed_second_read_leaves_a_running_steward_as_it_was(sclient, monkeypatch):
+    from mc import atomic_json
+    client, proj_path, pr, sr = sclient
+    monkeypatch.setattr(atomic_json.time, 'sleep', lambda s: None)
+    rows = [{'id': 's0', 'project_id': 'p1', 'enabled': True, 'task': 't'}]
+    sr._save_schedules(rows)
+    door = _reads_at_the_door(client, sr, monkeypatch)
+    client.post('/api/project/p1/steward/disable')
+    sr._save_schedules(rows)
+    assert client.post('/api/project/p1/steward/enable',
+                       json={'objective': 'first', 'cadence_minutes': 60}).status_code == 200
+    with monkeypatch.context() as m:
+        _fail_schedule_reads(sr, m, lambda n: n > door)
+        r = client.post('/api/project/p1/steward/enable',
+                        json={'objective': 'second', 'cadence_minutes': 30})
+    assert r.status_code == 500
+    saved = pr.load_project('p1')
+    assert saved['steward_mode'] == 'on' and saved['steward_objective'] == 'first'
+    assert saved['steward_cadence_minutes'] == 60
+    assert _fence_in(proj_path)
+    assert sum(1 for s in json.loads(sr.SCHEDULES_PATH.read_text(encoding='utf-8')) if s.get('steward')) == 1

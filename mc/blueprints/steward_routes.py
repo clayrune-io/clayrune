@@ -101,6 +101,25 @@ def steward_status(project_id):
     })
 
 
+_ENABLE_KEYS = ('steward_mode', 'steward_objective', 'steward_cadence_minutes')
+
+
+def _undo_enable(project_id, project_path, before, was_on):
+    """Put the project's Steward settings back as they were before this enable, and
+    take the fence out again if the Steward was off. Charter notes stay, as on disable."""
+    p = load_project(project_id)
+    if p is not None:
+        for key in _ENABLE_KEYS:
+            if key in before:
+                p[key] = before[key]
+            else:
+                p.pop(key, None)
+        p['last_updated'] = now_iso()
+        save_project(project_id, p)
+    if not was_on:
+        _core.remove_fence_from_project(project_path)
+
+
 @_role_writes.serialized_write
 def _do_enable(project_id, objective, cadence) -> tuple[dict[str, Any], int]:
     """Shared enable bootstrap (used by the per-project AND standalone paths).
@@ -111,6 +130,10 @@ def _do_enable(project_id, objective, cadence) -> tuple[dict[str, Any], int]:
     p = load_project(project_id)
     if p is None:
         return {'error': 'not found'}, 404
+
+    # What a failed step 4 puts back: the Steward is fully on or fully off.
+    before = {k: p[k] for k in _ENABLE_KEYS if k in p}
+    was_on = _core.steward_enabled(p)
 
     # 1. Persist config.
     p['steward_mode'] = 'on'
@@ -162,6 +185,7 @@ def _do_enable(project_id, objective, cadence) -> tuple[dict[str, Any], int]:
         schedules = _role_writes._schedules()
     except OSError as exc:
         _log(f"[steward] {project_id}: schedules not read, none saved: {exc}", flush=True)
+        _undo_enable(project_id, project_path, before, was_on)
         return {'error': 'schedules store unavailable, try again'}, 500
     existing = _find_steward_schedule(project_id, schedules)
     if existing:
