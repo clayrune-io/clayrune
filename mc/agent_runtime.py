@@ -214,6 +214,11 @@ class EventType(str, Enum):
     # limit resets. Not output from the model, but proof the process is alive
     # and deliberately waiting: readers stamp last_output_time on it.
     API_RETRY = 'api_retry'
+    # Claude Code's `tool_progress` heartbeat while a turn waits on a
+    # long-running hook (every ~30 s; tool_name = the hook event, tool_use_id
+    # starts with 'hook-'). Proof the CLI is alive and deliberately waiting:
+    # readers stamp last_output_time on it, as for API_RETRY.
+    HOOK_PROGRESS = 'hook_progress'
     # A vendor's own signal that its usage allowance is exhausted (not merely
     # a soft rate-limit warning — RATE_LIMIT covers the ordinary "allowed" /
     # "allowed_warning" states too). VENDOR_AGNOSTIC_PROGRAM.md §4: normalized
@@ -2422,6 +2427,20 @@ class ClaudeRuntime(AgentRuntime):
                     'error_status': msg.get('error_status'),
                     'error': msg.get('error'),
                     'text': format_api_retry_line(msg),
+                },
+                raw=msg,
+            )
+
+        if msg_type == 'tool_progress' and is_hook_progress(msg):
+            return AgentEvent(
+                type=EventType.HOOK_PROGRESS, provider='claude',
+                session_id=session_id, mc_session_id=mc_session_id,
+                timestamp=_now_iso(),
+                payload={
+                    'hook_event': msg.get('tool_name') or '',
+                    'tool_use_id': msg.get('tool_use_id') or '',
+                    'elapsed_time_seconds': msg.get('elapsed_time_seconds'),
+                    'text': format_hook_progress_line(msg),
                 },
                 raw=msg,
             )
@@ -6113,6 +6132,38 @@ def note_api_retry(session, ev, now=None):
         session['log_lines'].append(payload.get('text') or format_api_retry_line(payload))
 
 
+def is_hook_progress(msg):
+    """True for a Claude `tool_progress` line that is the hook-wait heartbeat
+    (tool_use_id starts with 'hook-'), as opposed to a real tool's progress."""
+    return (isinstance(msg, dict) and msg.get('type') == 'tool_progress'
+            and str(msg.get('tool_use_id') or '').startswith('hook-'))
+
+
+def format_hook_progress_line(msg):
+    return f"[Waiting on hook: {msg.get('tool_name') or 'unknown'}]"
+
+
+def note_hook_progress(session, ev, now=None):
+    """Handle one Claude HOOK_PROGRESS event on a session (every Claude reader).
+
+    Always stamps last_output_time: the CLI is alive and blocked on a hook on
+    purpose, and Guardian kills a `running` proc silent for its
+    provider's limit (Claude: 900 s) and CPU-idle. Appends the status line only
+    when the waited-on hook event changes or every API_RETRY_NOTICE_EVERY_S,
+    so a 30 s heartbeat does not scroll the chat.
+    """
+    now = _time.time() if now is None else now
+    session['last_output_time'] = now
+    payload = ev.payload if isinstance(getattr(ev, 'payload', None), dict) else {}
+    name = payload.get('hook_event') or ''
+    prev = session.get('_hook_wait_notice') or {}
+    if (not prev or name != prev.get('name')
+            or now - prev.get('at', 0) >= API_RETRY_NOTICE_EVERY_S):
+        session['_hook_wait_notice'] = {'at': now, 'name': name}
+        session['log_lines'].append(
+            payload.get('text') or f"[Waiting on hook: {name or 'unknown'}]")
+
+
 def note_cli_init(proc_cost, msg, find_transcript=None):
     """Record what a Claude `system/init` (raw msg, or the parsed INIT payload
     plus `session_id`) tells accumulate_result_cost about THIS process.
@@ -6613,6 +6664,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                         # requested --model or override an explicit native default.
                         session['observed_model'] = native_model
                     _cb('on_init', ev)
+                elif ev.type == EventType.HOOK_PROGRESS:
+                    note_hook_progress(session, ev)
                 elif ev.type == EventType.TURN_END:
                     if terminal_gate is None:
                         _finish_turn(ev)

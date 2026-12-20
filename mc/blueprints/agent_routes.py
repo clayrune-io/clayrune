@@ -6252,6 +6252,21 @@ def _note_api_retry(session, line):
     session['last_output_time'] = _time.time()
 
 
+def _note_hook_progress(session, line):
+    """A Claude `tool_progress` hook-wait heartbeat: the CLI is alive, blocked
+    on a long-running hook. Stamps last_output_time so Guardian does not kill
+    the wait as hung. Never raises: an exception here would end the reader."""
+    try:
+        ev = _agent_runtime.get_runtime('claude').parse_event(
+            line, session.get('session_id', ''))
+        if ev is not None and ev.type == _agent_runtime.EventType.HOOK_PROGRESS:
+            _agent_runtime.note_hook_progress(session, ev)
+            return
+    except Exception as e:
+        _log(f"[hook-progress] could not render hook heartbeat: {e}")
+    session['last_output_time'] = _time.time()
+
+
 def _read_agent_stream(proc, session):
     """Reader thread: captures stdout lines into session log_lines."""
     # Snapshot the proc we were launched with so we can detect if a follow-up
@@ -6306,6 +6321,9 @@ def _read_agent_stream(proc, session):
                 _track_stop_hook_boundary(session, msg)
                 if msg_type == 'system' and msg.get('subtype') == 'api_retry':
                     _note_api_retry(session, line)
+                    continue
+                if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
+                    _note_hook_progress(session, line)
                     continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
@@ -6751,6 +6769,9 @@ def _read_agent_stream_b(proc, session):
                     if msg.get('subtype') == 'api_retry':
                         _note_api_retry(session, line)
                         continue
+                if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
+                    _note_hook_progress(session, line)
+                    continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
                     continue

@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - A turn that waits on a long hook is no longer ended as hung
+
+- While a turn waits on a hook, Claude Code sends a sign of life every 30 seconds. Clayrune ignored it, so after 15 silent minutes the Guardian ended the chat. It now counts, and the chat shows one line: "[Waiting on hook: Stop]".
+- A normal tool's progress message is handled as before.
+- Needs a server restart.
+
 ## [2026-12-20] - Keep every Claude sign-in expiry notice out of replies
 
 - All three of Claude Code's sign-in expiry notices ("ends between", "can end at any time", "may have ended") go to the server log. Only the middle one was caught before, so the 10-day and after-the-end notices appeared as part of the agent's reply. Other Claude warnings, such as the ant-auth billing notice, still show.
