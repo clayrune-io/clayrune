@@ -40,13 +40,21 @@ def test_dispatch_accepts_notify_session_kwarg():
     assert sig.parameters['notify_session'].default == ''
 
 
-def test_roster_tells_agents_the_callback_exists():
+def test_roster_tells_agents_the_callback_exists(tmp_path, monkeypatch):
     """A capability no agent is told about is a capability nobody uses.
 
     Dave reached for the in-process Agent tool specifically because he believed
     HTTP dispatch could not notify him. The roster block is where that belief
     is formed, so it has to carry the correction.
     """
+    # No hired type with a name, no roster. Bring one, or the result depends
+    # on ~/.claude/agents of the computer the tests run on.
+    agents = tmp_path / 'agents'
+    agents.mkdir()
+    (agents / 'sample.md').write_text(
+        '---\nname: sample\nagent_name: Sample\ndescription: A sample type\n---\nYou help.\n',
+        encoding='utf-8')
+    monkeypatch.setattr('mc.characters.GLOBAL_AGENTS_DIR', agents)
     text = ar._roster_block({'id': 'mission_control'}, 5199, 'sess-abc-123')
     assert 'notify_session' in text
     # The agent's OWN id is interpolated — telling it the parameter exists

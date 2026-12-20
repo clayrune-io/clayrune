@@ -107,6 +107,14 @@ def env(tmp_path, monkeypatch):
                         lambda *a, **k: [{'session_id': 'abc123def456', 'turns': 3,
                                           'last_user': 'do the thing', 'first_user': 'hi'}])
     monkeypatch.setattr(ar, '_load_agent_log', lambda project_id, **_kw: [])
+    # The delegation card needs a hired type with a name. Bring one, or the
+    # result depends on ~/.claude/agents of the computer the tests run on.
+    agents = tmp_path / 'agents'
+    agents.mkdir()
+    (agents / 'sample.md').write_text(
+        '---\nname: sample\nagent_name: Sample\ndescription: A sample type\n---\nYou help.\n',
+        encoding='utf-8')
+    monkeypatch.setattr('mc.characters.GLOBAL_AGENTS_DIR', agents)
 
     project = {
         'id': 'tc', 'name': 'TC', 'project_path': str(proj_path),

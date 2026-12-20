@@ -523,7 +523,13 @@ def test_get_presence_on_an_unset_project_is_not_a_404(client):
     assert body['desk_agent'] is None
 
 
-def test_patch_presence_sets_a_valid_agent(client, monkeypatch):
+def test_patch_presence_sets_a_valid_agent(client, tmp_path, monkeypatch):
+    # Bring the agent type: ~/.claude/agents differs from computer to computer.
+    agents = tmp_path / 'agents'
+    agents.mkdir()
+    (agents / 'claydo.md').write_text(
+        '---\nname: claydo\ndescription: A sample type\n---\nYou help.\n', encoding='utf-8')
+    monkeypatch.setattr('mc.characters.GLOBAL_AGENTS_DIR', agents)
     monkeypatch.setattr(desk_routes, 'load_project', lambda pid: {'id': pid, 'name': 'Proj Nine'})
     r = client.patch('/api/desk/presence/proj-9', json={'desk_agent': 'global:claydo'})
     assert r.status_code == 200
