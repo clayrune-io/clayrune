@@ -571,6 +571,30 @@ when the primary lookup misses — one fix covering all ~9 call sites.
 
 ---
 
+### Automatic cleanup and ignored output (2026-11-12)
+
+`has_unmerged_work()` protects both session-end removal and startup `gc_stale()`:
+ignored output outside runtime/cache paths counts as work, including
+`docs/_journal/` and `tools/_*`. The scanner lives separately in
+`mc/worktree_ignored_work.py`. It uses NUL-delimited Git paths without stripping
+whitespace, inspects collapsed ignored directories, and never follows symlinks
+or Windows junctions. Inspection failures preserve the tree and are logged.
+
+The shared-runtime list (`_shared_runtime(project)`) is excluded, as are cache
+directories named `__pycache__`, `.pytest_cache`, `node_modules`, `.venv`, `venv`,
+`.mypy_cache`, `.ruff_cache`, `.tox`, `.nox`, `.cache`, `.eggs`, `dist` and `build`,
+plus `.pyc`/`.pyo` paths, and a root AGENTS.md / GEMINI.md / QWEN.md carrying the
+context sync's marker. Unknown ignored files keep their original location;
+empty directories alone do not prevent removal. `_scratch/` continues through
+the existing verified archive rather than this guard. Directory names in the
+cache exclusion list are reserved for disposable output, even when nested.
+
+The GC fingerprint includes the presence of ignored work so rescuing the last
+journal invalidates a cached preservation verdict. Explicit `force=True` still
+overrides work preservation; this change protects automatic cleanup, not a
+human-requested destructive removal. Regression tests exercise only throwaway
+Git repositories in `tests/test_worktree_ignored_work.py`.
+
 ## 14. Safety evidence (why this can be enabled)
 
 Measured, reproducible, and re-runnable:

@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-19] - Cleaning up agent copies keeps files that Git ignores
+
+- A copy that holds ignored output, such as a journal or a local script, is no longer removed when its session ends or at startup. `git status` does not show such files, so the copy used to look finished. This also covers the startup cleanup that runs with "Separate copy for each extra agent" off.
+- Shared runtime paths, links, known dependency or build caches and an AGENTS.md / GEMINI.md / QWEN.md generated from CLAUDE.md still do not keep a copy. `_scratch/` is still archived before removal.
+- If the ignored files cannot be read, the copy is kept and the server log says why. Once the last ignored file is moved out, a later startup removes the copy.
+- Needs a server restart.
+
 ## [2026-12-19] - MCP settings files are deleted when their run ends
 
 - Each Codex, Goose or Kiro turn writes a settings file that names the MCP servers it may use. The file can hold a server's token. It was deleted only when Clayrune closed normally, so it stayed for the life of the server, and for good after a crash or a kill. It is now deleted when its own run ends, or at once when the launch is refused.
