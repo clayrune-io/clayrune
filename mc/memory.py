@@ -216,10 +216,19 @@ def _model_for_provider(config_key: str, provider: str | None,
     portable CLI model ids and can turn a harmless memory write into a failed
     provider invocation. A compatible explicit override wins; otherwise CR
     uses that provider's lightweight mapping when known, then its native choice.
+
+    Never raises: scribe/condense callers promise not to. A runtime lookup
+    that fails (unregistered provider, broken tier pin) degrades to '' — the
+    same "no verified mapping, use the native choice" answer
+    automatic_model() already gives.
     """
     from mc.provider_preferences import background_model
-    return background_model(state.CONFIG, str(provider or 'claude').strip().lower(),
-                            config_key, default=default)
+    name = str(provider or 'claude').strip().lower()
+    try:
+        return background_model(state.CONFIG, name, config_key, default=default)
+    except Exception as e:
+        print(f"[memory] {config_key} lookup for {name!r} failed: {e}")
+        return default if name == 'claude' else ''
 
 
 def _encode_project_path(project_path):
