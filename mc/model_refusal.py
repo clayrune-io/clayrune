@@ -1,7 +1,7 @@
 """Claude's safeguard can move a chat to another model, or stop it.
 
 Claude Code reports it on stream-json and in the transcript (measured on
-2.1.353; the transcript uses camelCase names for the same fields):
+2.1.352 and 2.1.353; the transcript uses camelCase names for the same fields):
 
 - `system/model_refusal_fallback`: the safeguard of `original_model` declined,
   `fallback_model` answers instead. With scope `session` every later turn of
@@ -10,6 +10,9 @@ Claude Code reports it on stream-json and in the transcript (measured on
   answer after it can name the same ones in `supersedes`.
 - `system/model_refusal_no_fallback`: declined, and no second model answers.
   Its `content` is empty, and it can repeat many times for one user message.
+  Each one is followed by an assistant message of the CLI itself that says the
+  same in three paragraphs (model `<synthetic>`, `is_api_error_message`,
+  `refused_message_id`). The chat gets one line for it all: ours.
 
 The state lives in `session['model_fallback']` = {from, to, category, rechosen}
 for as long as the process answers from `to`. `session['model']` stays what was
@@ -25,6 +28,8 @@ _SENT = '_refusal_sent'            # [(message uuid, [visible lines], [raw texts
 _SENT_MAX = 200
 _TAKEN = '_refusal_taken_back'     # [(one-based line position, text)] for open streams
 _NO_FALLBACK_SEEN = '_refusal_no_fallback_seen'
+_HIDE = '_refusal_hide'            # the reader is on the CLI's copy of a stop already shown
+_STOPPED = '_refusal_stopped'      # the line that stands in for this turn's reply
 # A taken-back line is blanked, not deleted: the SSE cursor counts lines.
 TAKEN_BACK = ''
 
@@ -60,6 +65,14 @@ def parse(msg):
         'retracted': [u for u in retracted if isinstance(u, str)] if isinstance(retracted, list) else [],
         'user_message': str(field('refused_user_message_uuid', 'refusedUserMessageUuid') or ''),
     }
+
+
+def is_cli_copy(msg):
+    """True for the CLI's own assistant message about a stopped answer."""
+    return (isinstance(msg, dict) and msg.get('type') == 'assistant'
+            and bool(msg.get('is_api_error_message') or msg.get('isApiErrorMessage'))
+            and bool(msg.get('refused_message_id') or msg.get('refusedMessageId'))
+            and (msg.get('message') or {}).get('model') == '<synthetic>')
 
 
 def notice(info):
@@ -144,11 +157,31 @@ def history_notice(raw_line, messages):
     if not info or rec.get('isSidechain'):
         return False
     text = notice(info)
-    last = messages[-1] if messages else {}
-    if not (last.get('role') == 'notice' and last.get('text') == text):
-        messages.append({'role': 'notice', 'text': text,
-                         'timestamp': rec.get('timestamp', '')})
+    entry = {'role': 'notice', 'text': text, 'timestamp': rec.get('timestamp', '')}
+    if info['kind'] == 'no_fallback':
+        entry['stopped'] = info['user_message'] or 'unknown'
+        told = any(m.get('stopped') == entry['stopped'] and m.get('text') == text
+                   for m in _this_turn(messages))
+    else:
+        last = messages[-1] if messages else {}
+        told = last.get('role') == 'notice' and last.get('text') == text
+    if not told:
+        messages.append(entry)
     return True
+
+
+def _this_turn(messages):
+    """The entries after the last user turn."""
+    for i in range(len(messages) - 1, -1, -1):
+        if messages[i].get('role') == 'user':
+            return messages[i + 1:]
+    return messages
+
+
+def history_cli_copy(rec, messages):
+    """True when this transcript record is the CLI's own message about a stop
+    the turn already has a line for, so the reader leaves it out."""
+    return is_cli_copy(rec) and any(m.get('stopped') for m in _this_turn(messages))
 
 
 def observe(session, msg):
@@ -158,9 +191,12 @@ def observe(session, msg):
     if mtype == 'assistant':
         if isinstance(msg.get('supersedes'), list) and not msg.get('parent_tool_use_id'):
             take_back(session, [u for u in msg['supersedes'] if isinstance(u, str)])
+        if not msg.get('parent_tool_use_id'):
+            _note_answer(session, msg)
         return False
     if mtype == 'result':
         session.pop(_SENT, None)
+        session.pop(_NO_FALLBACK_SEEN, None)
         return False
     if mtype != 'system':
         return False
@@ -168,6 +204,7 @@ def observe(session, msg):
         state = session.get(KEY)
         if state and msg.get('model') and msg['model'] != state['to']:
             session.pop(KEY, None)     # a new process, back on the asked-for model
+        session.pop(_STOPPED, None)    # every turn opens with an init
         return False
     info = parse(msg)
     if not info:
@@ -179,6 +216,7 @@ def observe(session, msg):
         if session.get(_NO_FALLBACK_SEEN) != key:
             session[_NO_FALLBACK_SEEN] = key
             session['log_lines'].append(notice(info))
+        session[_STOPPED] = notice(info)
         return True
     take_back(session, info['retracted'])
     if info['to'] and info['scope'] == 'session':
@@ -186,6 +224,27 @@ def observe(session, msg):
                         'category': info['category'], 'rechosen': False}
     session['log_lines'].append(notice(info))
     return True
+
+
+def _note_answer(session, msg):
+    session.pop(_HIDE, None)
+    if not is_cli_copy(msg):
+        session.pop(_STOPPED, None)    # the model went on after all
+    elif session.get(_STOPPED):
+        session[_HIDE] = True
+
+
+def hides(session, msg):
+    """True while the reader is on the CLI's copy of a stop the chat already
+    shows. The text still counts as the turn's output (a stopped turn is not an
+    empty one); only the chat line is left out."""
+    return bool(session.get(_HIDE)) and is_cli_copy(msg)
+
+
+def stopped_reply(session):
+    """What a spawner or a workflow gets as the reply of a turn that ended on a
+    stop, else ''. Without it they would get text from before the stop."""
+    return session.get(_STOPPED) or ''
 
 
 def note_choice(session):

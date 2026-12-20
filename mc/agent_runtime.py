@@ -3040,6 +3040,8 @@ class ClaudeRuntime(AgentRuntime):
                                              'timestamp': ts})
                     elif ev.type in (EventType.ASSISTANT_TEXT, EventType.TOOL_USE,
                                      EventType.THINKING):
+                        if _model_refusal.history_cli_copy(ev.raw, messages):
+                            continue
                         for block in ev.payload.get('blocks', []):
                             btype = block.get('type', '')
                             if btype == 'text':

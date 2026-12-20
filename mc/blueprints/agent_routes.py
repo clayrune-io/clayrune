@@ -6329,7 +6329,7 @@ def _read_agent_stream(proc, session):
                             # agent. The fence is a tool call, not prose.
                             _visible = _harness_text.strip_system_reminders(
                                 _agent_runtime.strip_mc_tool_blocks(block['text']))
-                            if _visible.strip():
+                            if _visible.strip() and not _model_refusal.hides(session, msg):
                                 session['log_lines'].append(_visible)
                                 _shown.append(_visible)
                                 # Media gallery: index diagrams/images off the
@@ -6781,7 +6781,7 @@ def _read_agent_stream_b(proc, session):
                             # agent. The fence is a tool call, not prose.
                             _visible = _harness_text.strip_system_reminders(
                                 _agent_runtime.strip_mc_tool_blocks(block['text']))
-                            if _visible.strip():
+                            if _visible.strip() and not _model_refusal.hides(session, msg):
                                 session['log_lines'].append(_visible)
                                 _shown.append(_visible)
                                 # Media gallery: index diagrams/images off the
@@ -9390,6 +9390,8 @@ def _last_reply_text(session):
     matcher take down both the primary scan AND its own backstop
     (test_a_raise_before_the_wake_still_wakes_the_workflow pins this).
     """
+    if _model_refusal.stopped_reply(session):
+        return _model_refusal.stopped_reply(session)
     collected = []
     lines = session.get('log_lines') or []
     # Reconstructed or older buffers can still contain plain rendered prompts.
@@ -10609,6 +10611,7 @@ def _log_agent_completion_body(session):
     # in the summary instead of whatever partial text preceded the failure
     # (MC-1147).
     summary = (_codex_run_error.summary_override(session)
+               or _model_refusal.stopped_reply(session)
                or _agent_runtime._collect_trailing_reply_text(lines))
     if not summary:
         # No real assistant text survived the turn. Say so explicitly rather
