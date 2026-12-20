@@ -5852,7 +5852,19 @@ def codex_turn_context_tokens(rollout: Optional[Path],
 # qwen's own store: measured 12,459 extra input tokens on a one-word turn,
 # and a second memory system competing with Clayrune's. Off by default here;
 # a user who wants it sets it in their own settings.json.
-QWEN_SYSTEM_DEFAULTS: Dict[str, Any] = {'memory': {'enableManagedAutoMemory': False}}
+#
+# `model.maxToolCallsPerTurn` (2026-11-27): qwen-code 0.28.7 (PR #18418)
+# removed loop detection and its 1000-call backstop; unset/0/negative now
+# means NO cap, and Guardian only kills a process silent for 600s, so a
+# looping turn would be unbounded. 1000 restores the old backstop. Being the
+# defaults layer, any value the user sets in ~/.qwen/settings.json or a
+# project .qwen/settings.json wins (including 0 to opt out). Older qwen
+# (0.28.4) has its own loop detection and ignores/tolerates the unknown key.
+QWEN_MAX_TOOL_CALLS_PER_TURN = 1000
+QWEN_SYSTEM_DEFAULTS: Dict[str, Any] = {
+    'memory': {'enableManagedAutoMemory': False},
+    'model': {'maxToolCallsPerTurn': QWEN_MAX_TOOL_CALLS_PER_TURN},
+}
 QWEN_DEFAULTS_ENV = 'QWEN_CODE_SYSTEM_DEFAULTS_PATH'
 
 
