@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - One failed read can no longer delete every schedule
+
+- Fixed: if another program held the schedules file at the moment you turned on a Steward or imported a project, your other schedules were deleted. Both now wait for the file, up to about a second. If it still cannot be read, nothing is saved: the Steward reports an error, and the import lists a warning and leaves your schedules as they were.
+- The timer waits in the same way, so a short lock no longer looks like "no schedules".
+- An import now writes the schedules file in one step, so the running server never reads half of it.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.

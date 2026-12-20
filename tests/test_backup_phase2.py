@@ -232,6 +232,45 @@ def test_collision_schedule_id_detected_and_imported_disabled(fake_install_a, tm
     assert dry['collisions']['schedule_id'][0]['id'] == 'sched1'
 
 
+@pytest.mark.parametrize('damage', ['refused once', 'refused', 'half a file'])
+def test_import_never_saves_over_schedules_it_could_not_read(fake_install_a, tmp_path,
+                                                             monkeypatch, damage):
+    """The merge saves the list it read, so a read that failed must not count
+    as "this machine has no schedules"."""
+    from mc import atomic_json
+    monkeypatch.setattr(atomic_json.time, 'sleep', lambda s: None)
+    archive = Path(bk.export_project('proj_x', vault=False)['path'])
+    schedules = bk._paths()['schedules_json']
+    own = json.dumps([{'id': f'own{n}', 'project_id': 'other', 'enabled': True} for n in range(3)])
+    if damage == 'half a file':
+        own = own[:-20]
+    schedules.write_text(own, encoding='utf-8')
+    new_path = tmp_path / 'copy_checkout'
+    new_path.mkdir()
+
+    real, seen = Path.read_text, []
+
+    def read_text(self, *args, **kwargs):
+        if self == schedules:
+            seen.append(1)
+            if damage == 'refused' or (damage == 'refused once' and len(seen) == 1):
+                raise PermissionError(13, 'Permission denied', str(self))
+        return real(self, *args, **kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(Path, 'read_text', read_text)
+        result = bk.import_project(archive, project_resolution='import-as-copy',
+                                   new_project_path=str(new_path))
+
+    left = schedules.read_text(encoding='utf-8')
+    if damage == 'refused once':
+        assert [s['id'] for s in json.loads(left)] == ['own0', 'own1', 'own2', 'sched1']
+        assert result['schedules_imported'] == 1
+    else:
+        assert left == own
+        assert result['schedules_imported'] == 0
+        assert any('schedules' in w and 'not imported' in w for w in result['warnings'])
+
+
 def test_collision_character_name_detected(fake_install_a, tmp_path):
     """export_project() never bundles characters (spec §4.1 scopes a project
     export to that project's own slice) — so this hand-augments an archive

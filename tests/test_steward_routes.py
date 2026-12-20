@@ -325,3 +325,59 @@ def test_unreadable_schedules_file_read_is_logged(sclient, monkeypatch):
     monkeypatch.setattr(sr, '_log', lambda msg, **k: seen.append(msg))
     assert sr._load_schedules() == []
     assert any('schedules' in m and 'unreadable' in m for m in seen)
+
+
+# The refusal above is made on the strict read at the door. The list that is
+# saved came from a second read further in, which answered a failure with "no
+# schedules", so one sharing violation between the two cost every other row.
+def _fail_schedule_reads(sr, monkeypatch, fails):
+    """Let `fails(n)` decide whether the nth read of the schedules file is refused."""
+    from pathlib import Path
+    real, seen = Path.read_text, []
+
+    def read_text(self, *args, **kwargs):
+        if self == sr.SCHEDULES_PATH:
+            seen.append(1)
+            if fails(len(seen)):
+                raise PermissionError(13, 'Permission denied', str(self))
+        return real(self, *args, **kwargs)
+    monkeypatch.setattr(Path, 'read_text', read_text)
+    return seen
+
+
+def _reads_at_the_door(client, sr, monkeypatch):
+    """How often one enable reads the file before the list it saves is loaded."""
+    with monkeypatch.context() as m:
+        seen = _fail_schedule_reads(sr, m, lambda n: False)
+        real, before = sr._save_schedules, []
+        m.setattr(sr, '_save_schedules', lambda rows: (before.append(len(seen)), real(rows)))
+        assert client.post('/api/project/p1/steward/enable',
+                           json={'objective': 'x', 'cadence_minutes': 60}).status_code == 200
+    return before[0] - 1
+
+
+@pytest.mark.parametrize('lasting', [False, True])
+def test_enable_keeps_every_other_schedule_when_a_read_is_refused(sclient, monkeypatch, lasting):
+    from mc import atomic_json
+    client, proj_path, pr, sr = sclient
+    monkeypatch.setattr(atomic_json.time, 'sleep', lambda s: None)
+    rows = [{'id': f's{n}', 'project_id': 'p1', 'enabled': True, 'task': 't'} for n in range(3)]
+    sr._save_schedules(rows)
+    door = _reads_at_the_door(client, sr, monkeypatch)
+    sr._save_schedules(rows)
+
+    with monkeypatch.context() as m:
+        _fail_schedule_reads(sr, m, lambda n: n > door if lasting else n == door + 1)
+        r = client.post('/api/project/p1/steward/enable',
+                        json={'objective': 'x', 'cadence_minutes': 60})
+    left = json.loads(sr.SCHEDULES_PATH.read_text(encoding='utf-8'))
+    assert [s['id'] for s in left if not s.get('steward')] == ['s0', 's1', 's2']
+    assert r.status_code == (500 if lasting else 200)
+    assert len(left) == (3 if lasting else 4)
+
+
+def test_one_refused_read_is_not_an_empty_schedule_list(sclient, monkeypatch):
+    client, proj_path, pr, sr = sclient
+    sr._save_schedules([{'id': 's0', 'project_id': 'p1'}])
+    _fail_schedule_reads(sr, monkeypatch, lambda n: n == 1)
+    assert [s['id'] for s in sr._load_schedules()] == ['s0']

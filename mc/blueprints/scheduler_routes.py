@@ -49,7 +49,7 @@ from flask import Blueprint, jsonify, request
 from mc import obs
 from mc import state
 from mc.lead_checkin import tick as _lead_checkin_tick
-from mc.atomic_json import write_json_atomic
+from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.core import _log, now_iso
 from mc.state import (
     _scheduler_stop,
@@ -147,10 +147,11 @@ def steward_role_lifecycle(project: dict, schedule: dict, event: str, detail: di
 def _load_schedules():
     if SCHEDULES_PATH.exists():
         try:
-            return json.loads(SCHEDULES_PATH.read_text(encoding='utf-8'))
+            return json.loads(read_text_with_retry(SCHEDULES_PATH))
         except Exception as e:
-            # Still reads as "no schedules" (callers tolerate that); the
-            # enable path fails closed in steward_role_writes._schedules.
+            # Still reads as "no schedules" (callers tolerate that). One that
+            # would save the empty answer back reads with
+            # steward_role_writes._schedules, which raises instead.
             _log(f"[scheduler] schedules file unreadable, treating as empty: {e}", flush=True)
     return []
 
