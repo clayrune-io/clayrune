@@ -575,6 +575,9 @@ def _load_config():
         # Default ON; set false to disable both the startup pass and the
         # periodic loop (see browser_routes.sweep_leaked_pane_chromiums).
         'browser_pane_leak_sweep_enabled': True,
+        # Mask API keys and tokens a page shows before /api/browser/read or
+        # the element picker hands its text to an agent (mc/browser_read_redact.py).
+        'browser_read_redact_secrets': True,
 
         # ── MEMORY_DESIGN_V2_SPEC.md §16 step 1 (MC-944) ─────────────────────
         # Condition 9: these four were already read from CONFIG.get(...) with a

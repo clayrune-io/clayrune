@@ -78,6 +78,8 @@ _TOKEN_PREFIXES = re.compile(
     r'\bgithub_pat_[A-Za-z0-9_]{20,}|\bxox[abeprs]-[A-Za-z0-9-]{10,}|\bAKIA[0-9A-Z]{16}\b|'
     r'\bAIza[0-9A-Za-z_\-]{30,}|\bey[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{5,}|'
     r'\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/=\-]{16,})')
+# Public name for callers outside this module (mc/browser_read_redact.py).
+TOKEN_PREFIXES = _TOKEN_PREFIXES
 _TOKEN_SHAPE = re.compile(r'^[A-Za-z0-9_\-+/=]{28,}$')
 # Wider than the vault's own placeholder patterns (`mc/secrets_store.py`): any spelling that could be
 # mistaken for one is refused, not just the ones that would resolve.

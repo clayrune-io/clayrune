@@ -755,6 +755,13 @@ async function _renderSettings() {
         </div>
         ${toggle('vault_keep_unlocked_on_restart', cfg.vault_keep_unlocked_on_restart !== false)}
       </div>
+      <div class="settings-row">
+        <div>
+          <div class="settings-label">Mask secrets in pages agents read</div>
+          <div class="settings-hint">Hide API keys and tokens a web page shows (for example on a service's settings page) from the text the browser pane hands an agent. Off passes the page text through as shown. Takes effect immediately.</div>
+        </div>
+        ${toggle('browser_read_redact_secrets', cfg.browser_read_redact_secrets !== false)}
+      </div>
     </div>
 
 

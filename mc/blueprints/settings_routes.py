@@ -190,6 +190,9 @@ _CONFIG_EDITABLE_KEYS = {
     # Leaked pane-Chromium sweep (MC-997, mc/blueprints/browser_routes.py).
     # Read live by the periodic loop and the startup pass — no respawn needed.
     'browser_pane_leak_sweep_enabled',
+    # Mask secrets a page shows in /api/browser/read and the picker
+    # (mc/browser_read_redact.py). Read live per read, no restart.
+    'browser_read_redact_secrets',
     'long_session_advisory_enabled', 'long_session_advisory_turns',
     'context_rollover_tokens', 'context_rollover_by_character', 'context_rollover_overrides',
     'midturn_rollover_enabled',

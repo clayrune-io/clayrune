@@ -106,6 +106,7 @@ from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
 from mc import browser_lease_cleanup, browser_lease_network
 from mc import browser_profile_sizes
+from mc import browser_read_redact as _read_redact
 
 bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
@@ -3774,6 +3775,15 @@ def _build_read_envelope(url, js_result):
             f"document content-type is {content_type!r}, not HTML", 415)
 
     visible_text, stripped = _filter_hidden_runs(js_result.get('runs'))
+    # Mask secrets the page shows (an API key on a settings page) BEFORE the
+    # truncation below, so a cut can never leave a partial key unmatched.
+    # Only the count is reported. Off: config browser_read_redact_secrets.
+    title = js_result.get('title') or ''
+    secrets_masked = 0
+    if _read_redact.enabled():
+        visible_text, n_text = _read_redact.mask(visible_text)
+        title, n_title = _read_redact.mask(title)
+        secrets_masked = n_text + n_title
     # max_chars passed explicitly (not left to the default arg) so a test can
     # monkeypatch _READ_MAX_CHARS and have it actually take effect — a default
     # arg binds its value at def-time, not at call-time.
@@ -3799,11 +3809,12 @@ def _build_read_envelope(url, js_result):
         'ok': True,
         'url': url,
         'content_type': content_type or 'text/html',
-        'title': js_result.get('title') or '',
+        'title': title,
         'length': len(text),
         'truncated': truncated,
         'hidden_content_flagged': bool(hidden),
         'hidden_content': hidden,
+        'secrets_masked': secrets_masked,
         'content': {
             'origin_url': url,
             'warning': _UNTRUSTED_CONTENT_WARNING,
