@@ -182,7 +182,7 @@ def test_inline_project_html_is_sandboxed_but_keeps_scripts(client):
     assert r.status_code == 200
     assert 'attachment' not in r.headers.get('Content-Disposition', '')
     csp = _csp(r)
-    assert csp.startswith('sandbox allow-scripts;')
+    assert csp.startswith('sandbox allow-scripts ')
     assert 'allow-same-origin' not in csp           # opaque origin
     assert "default-src 'none'" in csp
     # No fetch/XHR back at Clayrune, not even no-cors.
@@ -208,10 +208,30 @@ def test_inline_project_svg_xml_xhtml_are_sandboxed(client, name, body):
     csp = _csp(r)
     if name.endswith('.xhtml'):
         # XHTML is an HTML page from a project dir: same policy as .html.
-        assert csp.startswith('sandbox allow-scripts;')
+        assert csp.startswith('sandbox allow-scripts ')
     else:
         assert csp.startswith('sandbox;')
         assert 'script-src' not in csp and "default-src 'none'" in csp
+
+
+def _page_csp(client):
+    c, d = client
+    csp = _csp(_get(c, d['proj'] / 'viewer.html', inline='1'))
+    assert 'allow-same-origin' not in csp and "'self'" not in _directive(csp, 'connect-src')
+    return csp
+
+
+def test_project_page_new_tab_link_opens_an_ordinary_tab(client):
+    sandbox = _directive(_page_csp(client), 'sandbox').split()
+    assert 'allow-popups' in sandbox and 'allow-popups-to-escape-sandbox' in sandbox
+
+
+def test_project_page_download_link_works(client):
+    assert 'allow-downloads' in _directive(_page_csp(client), 'sandbox').split()
+
+
+def test_project_page_shows_pictures_served_by_clayrune(client):
+    assert "'self'" in _directive(_page_csp(client), 'img-src').split()
 
 
 def test_downloads_and_inert_inline_types_get_no_csp(client):
@@ -227,7 +247,7 @@ def test_file_named_attachment_is_still_sandboxed(client):
     (d['proj'] / 'attachment.html').write_text('<html></html>', encoding='utf-8')
     r = _get(c, d['proj'] / 'attachment.html', inline='1')
     assert not r.headers.get('Content-Disposition', '').startswith('attachment')
-    assert _csp(r).startswith('sandbox allow-scripts;')
+    assert _csp(r).startswith('sandbox allow-scripts ')
 
 
 def test_serve_image_svg_is_sandboxed_without_scripts(client):

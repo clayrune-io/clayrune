@@ -2649,7 +2649,9 @@ _INLINE_UNSAFE_TYPES = {
 # _CSP_INLINE_PAGE is for HTML from a registered project's own dir (the only
 # HTML that renders inline at all): scripts run, so model-web-viewer's pages
 # still work — inline script, a <model-viewer> module from a CDN over https,
-# the glTF embedded as a data: URL. Residual, stated rather than hidden: over
+# the glTF embedded as a data: URL. So do a new-tab link (the new tab is an
+# ordinary one, hence escape-sandbox), a download link and a picture served by
+# Clayrune. Residual, stated rather than hidden: over
 # the tunnel Clayrune itself is https:, so a script/img/style GET at it is
 # still possible; with the opaque origin it cannot read the answer, and a
 # cross-site subresource is not sent the SameSite=Lax Access cookie.
@@ -2658,10 +2660,11 @@ _INLINE_UNSAFE_TYPES = {
 # is drawn as an image. Uploads and /api/serve-image have their own policy, in
 # mc/inline_safety.py.
 _CSP_INLINE_PAGE = (
-    "sandbox allow-scripts; default-src 'none'; "
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads; "
+    "default-src 'none'; "
     "script-src 'unsafe-inline' https: blob:; "
     "style-src 'unsafe-inline' https:; "
-    "img-src data: blob: https:; font-src data: https:; "
+    "img-src 'self' data: blob: https:; font-src data: https:; "
     "media-src data: blob: https:; connect-src data: blob:; "
     "worker-src blob:; form-action 'none'; base-uri 'none'"
 )

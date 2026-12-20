@@ -1,5 +1,29 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Repairs from September to December, in one go
+
+- Schedules: daily, weekly and cron times stay right across a clock change. Before, a run could fire twice, or an hour late.
+- Schedules: a paused schedule says since when, why, and how many runs it missed. Missed runs are not caught up.
+- Codex: the key field in Settings now saves the key under the name Codex reads (`CODEX_API_KEY`). A key saved earlier keeps working.
+- Codex: chats that Codex has compressed show up again in the chat list and can be read.
+- Codex: runs nobody watches always use approval policy "never", and Codex's approval warning no longer ends up in replies.
+- Model lists of OpenCode, Goose and Aider no longer offer models that were retired.
+- Claude: an empty global config file is refused instead of being overwritten with only the MCP servers.
+- Claude: for runs nobody watches, Claude Code may restore its damaged config file from its own newest good backup.
+- Claude: an API key you declined in Claude Code's terminal is no longer used, or billed, by Clayrune's runs.
+- Claude: a chat moved from API credits back to the subscription resumes on newer Claude Code versions.
+- Claude: when Claude in Chrome's helper blocks an update, Clayrune names it and says how to clear it.
+- Secrets: a vault value is masked in chat text and in transcripts shown by Clayrune, also in base64, hex, URL and JSON form. Files that other programs write are not changed.
+- Secrets: a key that a web page shows is masked before an agent reads the page.
+- Qwen: one turn is limited to 1,000 tool calls, unless your own Qwen settings say otherwise.
+- OpenCode: runs started by Clayrune no longer start OpenCode's own automations.
+- Gemini: the sign-in error text no longer points to a way of signing in that does not work.
+- Memory: the memory writer and the search skip Claude Code's internal copies of each request, and a missing model no longer stops the writer.
+- Project pages opened in Clayrune run in a sandbox: scripts, links, downloads and pictures work, but the page can no longer call Clayrune or use browser storage. A page that needs either has to be opened another way.
+- Process manager: Stop never ends another program that got the number of one that has already exited.
+- Test runs no longer write into the real mail log.
+- Needs a server restart.
+
 ## [2026-12-20] - A turn that waits on a long hook is no longer ended as hung
 
 - While a turn waits on a hook, Claude Code sends a sign of life every 30 seconds. Clayrune ignored it, so after 15 silent minutes the Guardian ended the chat. It now counts, and the chat shows one line: "[Waiting on hook: Stop]".
