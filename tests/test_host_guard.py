@@ -371,6 +371,11 @@ def test_real_app_cross_origin_post_refused_before_the_route_runs(real, monkeypa
 
 # ── force=True removed: non-JSON content types are not parsed as JSON ────────
 
+# The dashboard's own page. The provider route also refuses callers that are not
+# a person at the dashboard, and that check reads Origin.
+_PAGE = {'Origin': 'http://localhost'}
+
+
 def _provider_name():
     from mc import agent_runtime as ar
     return next(iter(ar._RUNTIMES))
@@ -381,7 +386,7 @@ def test_provider_env_text_plain_body_is_not_parsed(real, monkeypatch):
     # data/provider_env.json from a body a cross-site form can send.
     monkeypatch.delenv('MC_GUARD_TEST_KEY', raising=False)
     r = real.post(f'/api/agent/provider/{_provider_name()}/env',
-                  headers={'Content-Type': 'text/plain'},
+                  headers={'Content-Type': 'text/plain', **_PAGE},
                   data=json.dumps({'key': 'MC_GUARD_TEST_KEY', 'value': 'pwned'}))
     assert r.status_code == 400
     assert 'MC_GUARD_TEST_KEY' not in os.environ
@@ -390,11 +395,11 @@ def test_provider_env_text_plain_body_is_not_parsed(real, monkeypatch):
 def test_provider_env_json_body_still_works(real, monkeypatch):
     monkeypatch.setenv('MC_GUARD_TEST_KEY', '')  # so monkeypatch restores it
     r = real.post(f'/api/agent/provider/{_provider_name()}/env',
-                  json={'key': 'MC_GUARD_TEST_KEY', 'value': 'ok'})
+                  headers=_PAGE, json={'key': 'MC_GUARD_TEST_KEY', 'value': 'ok'})
     assert r.status_code == 200
     assert os.environ.get('MC_GUARD_TEST_KEY') == 'ok'
     real.post(f'/api/agent/provider/{_provider_name()}/env',
-              json={'key': 'MC_GUARD_TEST_KEY', 'value': ''})
+              headers=_PAGE, json={'key': 'MC_GUARD_TEST_KEY', 'value': ''})
 
 
 def test_session_delete_text_plain_body_is_not_parsed(real):
