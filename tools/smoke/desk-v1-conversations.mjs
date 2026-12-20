@@ -247,7 +247,8 @@ async function runRowMatchesThread(browser) {
 async function runSimulatedSend(browser) {
   const { ctx, page, pageErrors } = await newBootedPage(browser, { ls: {} });
   const requests = [];
-  page.on('request', (r) => { if (r.url().includes('/api/')) requests.push(r.url()); });
+  // update-power.js asks /api/system/heartbeat once, 1.5 s after load; Send did not make that call.
+  page.on('request', (r) => { if (r.url().includes('/api/') && !r.url().endsWith('/api/system/heartbeat')) requests.push(r.url()); });
   await navToConversations(page, 'conv-1');
   await page.waitForSelector('.desk-v1-conv-layout', { timeout: 8000 });
 

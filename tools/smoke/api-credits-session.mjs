@@ -26,7 +26,11 @@ try {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.addInitScript(() => localStorage.setItem('walkthrough_done', '1'));
+    await page.addInitScript(() => {
+      localStorage.setItem('walkthrough_done', '1');
+      // The badge lives in the full phone header; collapsed is the default (mobile-chat-header.mjs).
+      localStorage.setItem('mc_chat_header', 'expanded');
+    });
     let settings = { mode: 'on', secret_name: 'test-key', plan_credit_usd: 200,
       budget_usd: 100, stop_pct: 90, reset_day: 1, session_reserve_usd: 3 };
     const cycle = { background_spent_usd: 2.5, session_spent_usd: 8.25, spent_usd: 10.75 };

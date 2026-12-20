@@ -279,9 +279,9 @@ try {
       : fail('Claude weekly-reset link missing');
 
     const resetBtns = await page.$$eval('.ssp-action-row button.ssp-refresh', (els) => els.map((el) => el.textContent.trim()));
-    resetBtns.some((t) => /5-hour session/.test(t) && /limit-reset/.test(t))
-      ? ok('Claude "Reset 5-hour session (/limit-reset)" button present')
-      : fail(`Claude 5h reset button missing, got: ${JSON.stringify(resetBtns)}`);
+    resetBtns.some((t) => /Use a Claude reset/.test(t) && /limit-reset/.test(t))
+      ? ok('Claude "Use a Claude reset (/limit-reset)" button present')
+      : fail(`Claude reset button missing, got: ${JSON.stringify(resetBtns)}`);
     resetBtns.some((t) => /Redeem a banked reset/.test(t))
       ? ok('Codex "Redeem a banked reset" button present')
       : fail(`Codex redeem button missing, got: ${JSON.stringify(resetBtns)}`);

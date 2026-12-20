@@ -278,7 +278,11 @@ try {
       await until('the dispatch', () => api.dispatches.length === 1);
       assert.equal(api.dispatches[0].task, 'Continue');
       await page.waitForTimeout(300);
-      assert.equal(await page.evaluate(id => textareaValues[id], task), 'my own idea');
+      // Below the three-pane width the same box moves on into the new chat
+      // (replaceMobileComposerContent), so the draft is there, on screen.
+      const kept = three ? task : 'agent-followup-qr_dispatched';
+      assert.equal(await page.evaluate(id => textareaValues[id], kept), 'my own idea');
+      if (!three) assert.equal(await page.locator(`#${kept}`).inputValue(), 'my own idea');
     });
 
     await check(`${name} no page errors`, async () => assert.equal(api.errors.join(' ;; '), ''));

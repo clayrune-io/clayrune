@@ -91,7 +91,11 @@ async function open(width, usage = USAGE) {
   const world = { floor: idleFloor(), floorStatus: 200, floorHits: 0, children: [], parentListed: true, usage };
   const ctx = await browser.newContext({ viewport: { width, height: width > 500 ? 900 : 844 } });
   const page = await ctx.newPage();
-  await page.addInitScript(() => { localStorage.setItem('walkthrough_done', '1'); localStorage.setItem('mc_walkthrough_done', '1'); });
+  await page.addInitScript(() => {
+    localStorage.setItem('walkthrough_done', '1'); localStorage.setItem('mc_walkthrough_done', '1');
+    // The children line lives in the full phone header; collapsed is the default (mobile-chat-header.mjs).
+    localStorage.setItem('mc_chat_header', 'expanded');
+  });
   const errors = [];
   // Off-origin requests are aborted here, so the lazy mermaid CDN import fails.
   page.on('pageerror', (e) => { if (!/cdn\.jsdelivr\.net\/npm\/mermaid/.test(e.message || '')) errors.push(e.message || String(e)); });

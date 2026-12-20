@@ -281,7 +281,12 @@ async function run(browser, viewport, real) {
     await openWindow();
     await field.fill('drop the end');
     await field.press('Enter');
-    await page.waitForFunction(() => document.querySelector('.desk-v1-agent-window [data-chat-input]').readOnly);
+    // The box takes no edits while the agent works: read-only on a desktop, and on a
+    // phone each edit is refused so the keyboard stays open (desk-v1-agent-field.js).
+    await page.waitForFunction((phone) => {
+      const box = document.querySelector('.desk-v1-agent-window [data-chat-input]');
+      return phone ? !box.dispatchEvent(new InputEvent('beforeinput', { bubbles: true, cancelable: true, inputType: 'insertText', data: 'x' })) : box.readOnly;
+    }, phone);
     await page.evaluate(() => { const scenes = window.DeskV1Studio.board().bridge.ctx().detail.scenes; scenes.splice(0, 1); });
     answer();
     srv.gate = null;

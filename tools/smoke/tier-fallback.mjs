@@ -45,8 +45,8 @@ try {
       await card.getByRole('button', { name: 'Continue on opus this time' }).click();
       await page.waitForSelector('#agent-output-lower-model-session');
       assert.deepEqual(requests, [
-        { task, source: 'ui' },
-        { task, source: 'ui', provider: 'claude', model: 'opus', tier_fallback_once: true },
+        { task, source: 'ui', typed: { pasted: [] } },
+        { task, source: 'ui', typed: { pasted: [] }, provider: 'claude', model: 'opus', tier_fallback_once: true },
       ]);
     });
   });
