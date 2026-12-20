@@ -4,6 +4,7 @@
 
 - Fixed: if another program held the schedules file at the moment you turned on a Steward or imported a project, your other schedules were deleted. Both now wait for the file, up to about a second. If it still cannot be read, nothing is saved: the Steward reports an error, and the import lists a warning and leaves your schedules as they were.
 - The timer waits in the same way, so a short lock no longer looks like "no schedules".
+- Fixed: a schedule you added, edited, switched off or deleted while another run was starting is no longer put back to how it was before.
 - An import now writes the schedules file in one step, so the running server never reads half of it.
 - Needs a server restart.
 

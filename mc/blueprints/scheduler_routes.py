@@ -36,6 +36,7 @@ stays in server.py.
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
 from pathlib import Path
+import copy
 import json
 import os
 import sys
@@ -577,6 +578,7 @@ def _scheduler_loop():
                      "[scheduler] resumed — schedules dispatch normally")
                 was_paused = paused
             schedules = _load_schedules()
+            loaded = copy.deepcopy(schedules)
             now = datetime.now(timezone.utc)
             changed = False
             to_delete = []  # ids of once+delete_after_run schedules to drop post-fire
@@ -819,17 +821,16 @@ def _scheduler_loop():
                             # in agent_log (trigger_id=sched_id), so no history
                             # is lost.
                             to_delete.append(sched.get('id'))
-                        else:
-                            # Either a normal one-shot completion (park it,
-                            # disabled, same as always) or a FAILED one-shot —
-                            # which must never be deleted (delete_after_run or
-                            # not) and must never retry on its own: `next_run`
-                            # is already unrecomputable once `run_at` is past,
-                            # so disabling is what keeps the card from reading
-                            # "calculating…" forever. Ron retries it by hand via
-                            # Run Now once he's read last_error.
-                            sched['enabled'] = False
-                            sched['next_run'] = None
+                        # Either a normal one-shot completion (park it,
+                        # disabled, same as always) or a FAILED one-shot —
+                        # which must never be deleted (delete_after_run or
+                        # not) and must never retry on its own: `next_run`
+                        # is already unrecomputable once `run_at` is past,
+                        # so disabling is what keeps the card from reading
+                        # "calculating…" forever. Ron retries it by hand via
+                        # Run Now once he's read last_error.
+                        sched['enabled'] = False
+                        sched['next_run'] = None
                     elif not dispatch_ok and sched.get('schedule_type') == 'interval':
                         # MC-1179 OS1: an interval row computes its next fire
                         # from `last_run`, and a failed dispatch leaves
@@ -844,10 +845,8 @@ def _scheduler_loop():
                     else:
                         sched['next_run'] = _compute_next_run(sched)
                     changed = True
-            if to_delete:
-                schedules = [s for s in schedules if s.get('id') not in to_delete]
             if changed:
-                _role_writes.save_runtime_schedules(schedules)
+                _role_writes.save_runtime_schedules(schedules, loaded, to_delete)
             if not paused:
                 _lead_checkin_tick(load_projects(), now)
         except Exception as e:
@@ -1676,6 +1675,7 @@ def schedule_run_now(schedule_id):
     the schedule still fires at its normal cadence; this is an extra dispatch.
     """
     schedules = _load_schedules()
+    loaded = copy.deepcopy(schedules)
     sched = next((s for s in schedules if s.get('id') == schedule_id), None)
     if not sched:
         return jsonify({'error': 'schedule not found'}), 404
@@ -1702,7 +1702,7 @@ def schedule_run_now(schedule_id):
         sched['last_run'] = now_iso()
         sched.pop('last_error', None)
         sched.pop('last_error_at', None)
-        _role_writes.save_runtime_schedules(schedules)
+        _role_writes.save_runtime_schedules(schedules, loaded)
         return jsonify({'ok': True, 'run': run})
     pid = sched.get('project_id', '')
     task = sched.get('task', '')
@@ -1722,7 +1722,7 @@ def schedule_run_now(schedule_id):
                 except _isolated_launch.RevivalRefused as e:
                     sched['last_error'] = str(e)
                     sched['last_error_at'] = now_iso()
-                    _role_writes.save_runtime_schedules(schedules)
+                    _role_writes.save_runtime_schedules(schedules, loaded)
                     return jsonify({'ok': False, 'refused': True, 'session_id': prev_sid,
                                     'error': str(e)}), 409
                 except Exception as e:
@@ -1731,7 +1731,7 @@ def schedule_run_now(schedule_id):
                     _delivery_failure.record_failure(pid, schedule_id, prev_sid, task, e)
                     sched['last_error'] = str(e)
                     sched['last_error_at'] = now_iso()
-                    _role_writes.save_runtime_schedules(schedules)
+                    _role_writes.save_runtime_schedules(schedules, loaded)
                     return jsonify({'ok': False, 'delivered': False, 'session_id': prev_sid,
                                     'error': str(e)}), 502
                 if outcome == 'busy':
@@ -1742,7 +1742,7 @@ def schedule_run_now(schedule_id):
                     sched['last_run'] = now_iso()
                     sched.pop('last_error', None)
                     sched.pop('last_error_at', None)
-                    _role_writes.save_runtime_schedules(schedules)
+                    _role_writes.save_runtime_schedules(schedules, loaded)
                     return jsonify({'ok': True, 'session_id': prev_sid,
                                     'continued': outcome})
     resume_id, resume_provider = '', ''
@@ -1770,7 +1770,7 @@ def schedule_run_now(schedule_id):
             except _isolated_launch.RevivalRefused as e:
                 sched['last_error'] = str(e)
                 sched['last_error_at'] = now_iso()
-                _role_writes.save_runtime_schedules(schedules)
+                _role_writes.save_runtime_schedules(schedules, loaded)
                 return jsonify({'ok': False, 'refused': True, 'session_id': reuse_sid,
                                 'error': str(e)}), 409
     try:
@@ -1787,7 +1787,7 @@ def schedule_run_now(schedule_id):
         # gone); same 409 shape as the refusals above, never a second run.
         sched['last_error'] = str(e)
         sched['last_error_at'] = now_iso()
-        _role_writes.save_runtime_schedules(schedules)
+        _role_writes.save_runtime_schedules(schedules, loaded)
         return jsonify({'ok': False, 'refused': True, 'session_id': reuse_sid,
                         'error': str(e)}), 409
     except ValueError as e:
@@ -1800,7 +1800,7 @@ def schedule_run_now(schedule_id):
     sched['last_run'] = now_iso()
     sched.pop('last_error', None)
     sched.pop('last_error_at', None)
-    _role_writes.save_runtime_schedules(schedules)
+    _role_writes.save_runtime_schedules(schedules, loaded)
     return jsonify({'ok': True, 'session_id': sid, 'resumed': bool(resume_id)})
 
 
