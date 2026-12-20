@@ -817,6 +817,23 @@ def _scheduler_loop():
                     changed = True
                     continue
                 if now >= nr_dt:
+                    # An earlier schedule of this tick may have taken seconds to
+                    # start, and somebody may have switched this one off or
+                    # deleted it meanwhile: `schedules` was loaded at tick start.
+                    # Ask the file again (strict: an unreadable store is not
+                    # "deleted"; the slot then waits for the next tick).
+                    try:
+                        now_row = next((r for r in _role_writes._schedules()
+                                        if r.get('id') == sched.get('id')), None)
+                    except OSError as e:
+                        _log(f"[scheduler] schedule {sched.get('id')} not fired this "
+                             f"tick, schedules not re-read: {e}")
+                        continue
+                    if now_row is None or not now_row.get('enabled', True):
+                        _log(f"[scheduler] schedule {sched.get('id')} not fired: "
+                             f"{'deleted' if now_row is None else 'switched off'} "
+                             f"while this tick ran")
+                        continue
                     # Time to dispatch — but claim this exact slot first, so a
                     # second scheduler (another live instance) can't dispatch it
                     # too. See mc/schedule_claims.py. Every way out of this

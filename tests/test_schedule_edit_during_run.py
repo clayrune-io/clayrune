@@ -159,3 +159,48 @@ def test_without_an_edit_the_run_records_what_it_did_before(ctx, monkeypatch, ho
     assert 'last_error' not in rows['s1'] and 'last_error_at' not in rows['s1']
     assert (rows['s1']['next_run'] == PAST) is (how == 'run now')
     assert rows['s2']['next_run'] > _at() and rows['s2']['task'] == 'old task'
+
+
+# The tick works from the list it loaded at its start. A second schedule that is
+# due in the same tick must still honour a switch-off or delete made while the
+# first one was starting.
+def _two_due(ctx, monkeypatch, during):
+    _seed_schedules(ctx, [_row('s1', next_run=PAST), _row('s2', next_run=PAST, task='second')])
+    started = []
+
+    def dispatch(project_id, task, *args, **kwargs):
+        started.append(task)
+        if len(started) == 1:
+            with ctx.client.application.test_client() as other:
+                during(other)
+        return 'sess'
+    from mc import state
+    monkeypatch.setitem(state.CONFIG, 'scheduler_paused', False)
+    monkeypatch.setattr(ctx.sr, '_dispatch_agent_internal', dispatch)
+    monkeypatch.setattr(ctx.sr, '_scheduler_stop', _OneShotStop())
+    ctx.sr._scheduler_loop()
+    return started
+
+
+def test_a_second_due_schedule_switched_off_during_the_tick_does_not_fire(ctx, monkeypatch):
+    started = _two_due(ctx, monkeypatch, _put('s2', enabled=False))
+    assert started == ['old task']
+
+
+def test_a_second_due_schedule_deleted_during_the_tick_does_not_fire(ctx, monkeypatch):
+    def delete(client):
+        assert client.delete('/api/schedules/s2').status_code == 200
+    assert _two_due(ctx, monkeypatch, delete) == ['old task']
+
+
+def test_a_second_due_schedule_left_alone_still_fires(ctx, monkeypatch):
+    assert _two_due(ctx, monkeypatch, lambda client: None) == ['old task', 'second']
+
+
+def test_an_unreadable_store_is_not_a_deletion(ctx, monkeypatch):
+    """The re-read failing skips the slot for this tick; the row stays due."""
+    def corrupt(client):
+        ctx.sched_path.write_text('{"truncated": [', encoding='utf-8')
+    started = _two_due(ctx, monkeypatch, corrupt)
+    assert started == ['old task']
+    assert ctx.sched_path.read_text(encoding='utf-8') == '{"truncated": ['
