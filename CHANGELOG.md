@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Remote access, Steward and schedule follow-ups
+
+- Fixed: pressing Resume or finishing an enrollment on a server running on another port than the one remote access reaches could still start a remote-access connector. Resume now answers 409 `wrong_port` naming both ports and starts nothing. An enrollment is still saved, but its tunnel is not started, and the result says so.
+- Fixed: turning on a Steward when the schedules file could not be read left the Steward on with no schedule. It is now left fully off, or as it was if it was already on.
+- Fixed: a schedule switched off or deleted while another schedule was starting in the same tick still fired once. Each schedule is now read again right before it starts.
+- Needs a server restart.
+
 ## [2026-12-20] - One failed read can no longer delete every schedule
 
 - Fixed: if another program held the schedules file at the moment you turned on a Steward or imported a project, your other schedules were deleted. Both now wait for the file, up to about a second. If it still cannot be read, nothing is saved: the Steward reports an error, and the import lists a warning and leaves your schedules as they were.
