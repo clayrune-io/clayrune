@@ -12,8 +12,9 @@ against the clayrune.io platform. It manages:
   - Spawning and supervising the proprietary `mc-tunnel` Rust binary
   - Surfacing tunnel state to MC's frontend
 
-Importing this package registers it as the active provider. MC core's
-Settings panel discovers it via `mc_remote_iface.get_provider()`.
+Importing this package registers it as the active provider and starts nothing.
+MC core's Settings panel discovers it via `mc_remote_iface.get_provider()`; the
+server starts the connector itself, with `start_connector()` from boot().
 
 See `docs/remote-access/01-architecture.md` for system context.
 """
@@ -41,10 +42,20 @@ def _maybe_register() -> None:
     register_provider(ClayruneProvider())
     log.info("mc_remote registered as remote-access provider: %s", config.summary())
 
-    # If a device is already enrolled (user enrolled in a previous run),
-    # start the tunnel supervisor automatically so the panel shows the
-    # right state without requiring the user to click anything.
-    #
+
+def start_connector() -> None:
+    """Start the tunnel supervisor if a device is already enrolled.
+
+    Called once, by server.py boot(). Importing this package must never do it:
+    many processes import it only to read something (the browser pane asks for
+    this computer's remote name), and each of them used to start a real
+    connector on the operator's tunnel and leave it behind (2026-12-20: 25
+    connectors on one machine, one of them the server's).
+
+    MC_REMOTE_ENABLED=0 turns this off together with the registration.
+    """
+    if not config.REMOTE_ACCESS_ENABLED:
+        return
     # Runs on a daemon thread because:
     # - tunnel_supervisor.maybe_start() calls device_keys.load_identity()
     #   which calls keyring.get_password()
@@ -53,9 +64,8 @@ def _maybe_register() -> None:
     #   backend tries to talk to org.freedesktop.secrets over D-Bus, and
     #   when that service isn't running OR D-Bus is unavailable, the call
     #   blocks INDEFINITELY waiting for a reply
-    # - Doing this synchronously at module-import time meant `import
-    #   mc_remote` from server.py never returned, so server.py never
-    #   reached app.run() and nothing bound to port 5199
+    # - Doing this synchronously meant server.py never reached app.run()
+    #   and nothing served port 5199
     # The daemon thread isolates the hang: if keyring hangs forever, the
     # main MC process still starts and serves traffic; remote-access just
     # stays "not yet started" until the user explicitly clicks Enable.

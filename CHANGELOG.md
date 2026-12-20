@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Remote access: one connector per server, and it ends with the server
+
+- Fixed: checks and scripts that only loaded Clayrune's code could start a second remote-access connector and leave it running. Only the server starts one now, while it boots, and only on the port that remote access reaches (5199). A test copy on another port no longer ends the real server's connection.
+- On Windows the connector now ends with its server, also when the server is killed. On macOS and Linux a leftover is still ended at the next server start.
+- The connector's key is no longer on its command line, where any program listing showed it.
+- `MC_REMOTE_ENABLED=0` works as before.
+- Needs a server restart.
+
 ## [2026-12-20] - Host and Origin allowlist for the local server
 
 - New `mc/host_guard.py`, registered as the first `before_request` hook (ahead of
