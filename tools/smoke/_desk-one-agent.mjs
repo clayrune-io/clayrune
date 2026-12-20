@@ -107,7 +107,10 @@ export function agentWindow(page, srv) {
     if (!await win.isVisible()) await page.locator('.desk-v1-agent-bar [data-bar-identity]').click();
     await win.waitFor();
   };
-  const settled = () => page.waitForFunction(() => !document.querySelector('.desk-v1-agent-window [data-chat-input]').readOnly);
+  // A send is over when its pending message has left the thread. The box's readOnly
+  // only says so on a wide screen: a phone keeps it editable while sending (MC-1273).
+  const settled = () => page.waitForFunction(() => !document.querySelector('.desk-v1-agent-window [data-chat-input]').readOnly
+    && !document.querySelector('.desk-v1-agent-window [data-pending]'));
   return {
     win, field, open, settled,
     close: async () => { if (await win.isVisible()) await win.locator('[data-chat-close]').click(); },
