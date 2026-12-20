@@ -146,6 +146,19 @@ def _should_reap_entry(entry, live_image, live_ct):
     return True
 
 
+def pid_matches_identity(pid, os_image, create_time):
+    """Is the live process at `pid` still the one recorded as (os_image,
+    create_time)? Same predicate the startup reaper applies (_should_reap_entry:
+    image-name match + creation time within 2s, no recorded image -> no), so a
+    PID Windows/the kernel has handed to a stranger is never mistaken for the
+    original. Any failure reading the live process means "can't confirm" ->
+    False. Used by the Process Manager before it kills a PID it only knows by
+    number (an externally registered process has no Popen handle to vouch for it)."""
+    live_image, live_ct = _proc_identity(pid)
+    return _should_reap_entry({'os_image': os_image, 'create_time': create_time},
+                              live_image, live_ct)
+
+
 def _reap_prior_instance_strays(protected=()):
     """Startup: kill child process trees orphaned by a prior MC instance that
     exited (restart/crash) without tearing them down. Reads the prior instance's
