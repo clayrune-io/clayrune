@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Claude Code's own notices show in the chat
+
+- A notice or warning that Claude Code sends about itself is now one plain line in the chat, live and when the chat is opened again. Example: the safeguard stopped an answer and Claude Code tries once more.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.

@@ -68,6 +68,7 @@ from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
 from mc import cli_health_version
+from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
 from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
@@ -3003,6 +3004,8 @@ class ClaudeRuntime(AgentRuntime):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as fh:
                 for raw_line in fh:
+                    if _cli_notice.history_notice(raw_line, messages):
+                        continue
                     ev = self.parse_event(raw_line)
                     if ev is None:
                         _mark_stop_hook_from_record(raw_line, messages)

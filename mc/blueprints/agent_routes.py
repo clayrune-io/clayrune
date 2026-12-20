@@ -66,6 +66,7 @@ from mc import project_ledger as _ledger, project_ledger_git as _ledger_git
 from mc import lead_checkin as _lead_checkin
 from mc import human_only_gate as _human_only_gate  # off-the-record rows: dashboard only
 from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing write clears its own uncertain flag
+from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
 from mc import mid_turn_send as _mid_turn_send  # MC-1086: steer / queue / interrupt routing
@@ -6294,6 +6295,8 @@ def _read_agent_stream(proc, session):
                 if msg_type == 'system' and msg.get('subtype') == 'api_retry':
                     _note_api_retry(session, line)
                     continue
+                if _cli_notice.observe(session, msg):
+                    continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
                     continue
@@ -6738,6 +6741,8 @@ def _read_agent_stream_b(proc, session):
                     _note_background_system_event(session, msg)
                     if msg.get('subtype') == 'api_retry':
                         _note_api_retry(session, line)
+                        continue
+                    if _cli_notice.observe(session, msg):
                         continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
@@ -7872,7 +7877,7 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
                 if not txt or _agent_runtime.is_nonuser_message(txt):
                     continue
                 line = _triggered_turns.user_turn_line(user_label, txt)
-            elif role == 'assistant':
+            elif role in ('assistant', 'notice'):
                 line = text.strip()
                 if not line:
                     continue
