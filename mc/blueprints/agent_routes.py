@@ -6307,6 +6307,8 @@ def _read_agent_stream(proc, session):
     # replaced us with a newer process while we were still draining stdout.
     my_proc = proc
     floor_probe = _rollover_floor.FloorProbe(my_proc)
+    if not _agent_shim_adopt.take_skip_drain(session):  # an adopted process is the same one
+        _model_refusal.new_process(session)
     # Last total_cost_usd THIS process reported, plus its CLI version and, on
     # CLI >= 2.1.277, the total its resume carried over (read from the
     # transcript at init). This reader IS the process. See accumulate_result_cost.
@@ -6638,7 +6640,10 @@ def _read_agent_stream_b(proc, session):
     # respawn (followup, eviction, AskUserQuestion) means they are gone —
     # say so instead of letting the promised wake silently never come.
     # MC-1150 P4: an ADOPTED process is the one that started them, so they did survive.
-    _gone = [] if _agent_shim_adopt.take_skip_drain(session) else _bg_tasks.drain(session)
+    _adopted = _agent_shim_adopt.take_skip_drain(session)
+    if not _adopted:
+        _model_refusal.new_process(session)
+    _gone = [] if _adopted else _bg_tasks.drain(session)
     if _gone:
         session['log_lines'].append(
             f"[{len(_gone)} background task(s) did not survive the previous "

@@ -6,11 +6,13 @@ repeat on every retry. Shapes from runs of Claude Code 2.1.352/353 against a
 stand-in API; the texts are ours.
 """
 import json
+import time
 
 import pytest
 
 from tests.test_background_task_wake import ar  # noqa: F401
-from tests.test_model_refusal_fallback import FROM, READERS, STREAM, _read
+from mc import model_refusal
+from tests.test_model_refusal_fallback import FROM, READERS, STREAM, _read, _StreamProc
 
 STOP = ("[Claude's safeguard stopped Opus 5.5 (category: cyber). No other model "
         "took over. Rephrase the message, or choose another model.]")
@@ -52,8 +54,50 @@ def test_live_retries_give_one_line(ar, reader):
 @READERS
 def test_live_a_turn_with_only_a_stop_is_not_called_empty(ar, reader):
     s = _live(ar, reader, [_stop(1), _copy(1), {'type': 'result', 'subtype': 'success',
-                                                'is_error': True, 'result': COPY}])
+                                                'is_error': True, 'num_turns': 2, 'result': COPY}])
     assert _told(s) == [STOP]
+    assert model_refusal.stopped_reply(s) == STOP
+
+
+# A `-r` of a chat that is gone: this one record, no init before it (2.1.353).
+GONE = {'type': 'result', 'subtype': 'error_during_execution', 'is_error': True, 'num_turns': 0,
+        'session_id': 'cc', 'errors': ['No conversation found with session ID: cc']}
+
+
+def _second_process(ar, reader, s, events, rc, **extra):
+    s.update(status='running', _resume_id='cc', _dispatch_time=time.time(), **extra)
+    for k in ('_completion_logged', '_notify_session_sent'):
+        s.pop(k, None)
+    proc = _StreamProc([json.dumps(e) for e in events], s, [])
+    proc.returncode = rc
+    s['proc'] = proc
+    getattr(ar, reader)(proc, s)
+
+
+@READERS
+def test_live_a_dead_resume_after_a_stopped_turn_is_still_a_dead_resume(ar, reader, monkeypatch):
+    restarts, replies = [], []
+    monkeypatch.setattr(ar, '_auto_recover_failed_resume', lambda *a, **k: restarts.append(1))
+    end = {'type': 'result', 'subtype': 'success', 'is_error': True, 'num_turns': 2, 'result': COPY}
+    s = _live(ar, reader, [_stop(1), _copy(1), end])
+    assert restarts == [] and model_refusal.stopped_reply(s) == STOP
+    real = ar._log_agent_completion
+    monkeypatch.setattr(ar, '_log_agent_completion',
+                        lambda x: (replies.append(model_refusal.stopped_reply(x)), real(x))[1])
+    _second_process(ar, reader, s, [GONE], 1)
+    assert restarts == [1]
+    assert s['status'] == 'error'
+    assert replies and set(replies) == {''}     # the old stop is not this run's reply
+
+
+@READERS
+def test_live_an_adopted_process_keeps_its_stop(ar, reader):
+    """Clayrune restarted between the stop and the end of the turn."""
+    s = _live(ar, reader, [_stop(1), _copy(1)])
+    end = {'type': 'result', 'subtype': 'success', 'is_error': True, 'num_turns': 2, 'result': COPY}
+    _second_process(ar, reader, s, [end], 0, _adopt_skip_drain=True)
+    assert model_refusal.stopped_reply(s) == STOP
+    assert '_adopt_skip_drain' not in s         # spent: the next process is a new one
 
 
 @READERS

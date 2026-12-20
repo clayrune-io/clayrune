@@ -241,6 +241,12 @@ def hides(session, msg):
     return bool(session.get(_HIDE)) and is_cli_copy(msg)
 
 
+def new_process(session):
+    """A reader starts on a process of its own. The stop of the turn before is
+    not its reply: a resume that dies on arrival sends no init to clear it."""
+    session.pop(_STOPPED, None)
+
+
 def stopped_reply(session):
     """What a spawner or a workflow gets as the reply of a turn that ended on a
     stop, else ''. Without it they would get text from before the stop."""
