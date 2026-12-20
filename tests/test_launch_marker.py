@@ -34,6 +34,7 @@ UNATTENDED = ['dispatch', 'schedule', 'workflow', 'hivemind_orchestrator', 'hive
 def test_unattended_trigger_types_set_the_marker(trigger_type):
     assert launch_env(trigger_type, base={'A': '1'}) == {
         'A': '1', 'PYTHONIOENCODING': 'utf-8', LAUNCH_MARKER_ENV: '1', launch_marker.RETRY_WATCHDOG_ENV: '1',
+        launch_marker.RESTORE_CONFIG_ENV: '1',
         'CLAUDE_CODE_RETRY_WATCHDOG_MAX_WAIT_MS': '1800000',
         'CLAUDE_CODE_RETRY_WATCHDOG_MAX_USAGE_LIMIT_WAIT_MS': '7200000',
         'CLAUDE_CODE_RETRY_WATCHDOG_USAGE_LIMIT_RECHECK_MS': '300000'}
