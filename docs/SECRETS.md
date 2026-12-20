@@ -579,8 +579,9 @@ How the streaming route behaves (`mc/secrets_exec_stream.py`; the frames are in
 - **Redaction is stream-aware.** A dispensed value split across two reads is still replaced
   with `[redacted:<name>]`; a chunk that ends in something that could begin a value is held
   back until the next read or the end of the stream. This is an accident guard, not a
-  sandbox: a child that deliberately prints a transformed value (base64, a split with a
-  pause) is not caught, here or on the one-shot route. `--raw` in-process does not redact;
+  sandbox: base64, hex, percent-encoding and JSON escaping are caught (see the limits
+  below), but a child that deliberately transforms a value another way (UTF-16, base32,
+  reversing it, a split with a pause) is not, here or on the one-shot route. `--raw` in-process does not redact;
   through the server it does, so a locked vault never gets a weaker scrub than an unlocked one.
 - **The child lives and dies with its relay.** If the CLI exits or is killed, the connection
   drops and the server kills the child's whole tree: an idle stream sends a heartbeat frame
@@ -623,8 +624,15 @@ How the streaming route behaves (`mc/secrets_exec_stream.py`; the frames are in
 - **Redaction limits, stated precisely.** Matches the raw UTF-8 bytes of every value the
   server has dispensed since boot (not only this child's: the table is process-wide) and the
   value as it would appear inside a JSON string (escaped quotes, backslashes, control
-  characters, `\uXXXX`), which is how an MCP reply carries a token containing one. Not
-  recognised: base64, hex, URL-encoding, UTF-16, or a child that splits the value on purpose.
+  characters, `\uXXXX`, with or without `\/`), which is how an MCP reply carries a token
+  containing one. Also matched, the same list `vault.redact` uses (`redaction_forms`):
+  percent-encoding (`quote` with and without `/` safe, `encodeURIComponent`'s safe set,
+  `quote_plus`, upper- or lower-case hex digits), hex of the UTF-8 bytes (either case), and
+  base64 or base64url, padded or not, standalone or embedded at any byte offset inside a
+  longer encoded string such as a Basic auth header (for an embedded value the 1-2
+  characters at each edge that mix in a neighbour's bits stay; they cannot decode the value).
+  Not recognised: UTF-16, base32, MIME-wrapped base64 (line breaks every 76 characters),
+  double encoding, or a child that splits or transforms the value on purpose.
   The caller chooses argv, so it can always read its own secret through the child: this is
   an accident guard, not a barrier. Values under 6 characters are not tracked at all.
   The replacement `[redacted:<name>]` is a bare token, so a purely numeric secret that

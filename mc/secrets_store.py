@@ -2135,18 +2135,74 @@ def register_dispensed(name: str, value: str) -> None:
         _dispensed[value] = name
 
 
+# encodeURIComponent's unreserved set; Python's quote() keeps only '_.-~' (+ '/').
+_URI_COMPONENT_SAFE = "-_.!~*'()"
+
+
+def _base64_forms(raw: bytes) -> set[str]:
+    """The value base64-encoded on its own (padded and not), plus the part of its
+    encoding that is the same wherever it sits inside a longer encoded string.
+
+    Base64 works in 3-byte groups, so a value embedded after k bytes of other data
+    (``user:`` in a Basic auth header) encodes differently for each k mod 3. For each
+    offset this keeps only the characters whose 6 bits all come from the value; the
+    1-2 characters at either edge that mix in a neighbour's bits are left in place.
+    Standard and URL-safe alphabets both."""
+    out: set[str] = set()
+    n = len(raw)
+    for enc in (base64.b64encode, base64.urlsafe_b64encode):
+        full = enc(raw).decode('ascii')
+        out.update((full, full.rstrip('=')))
+        for k in range(3):
+            shifted = enc(bytes(k) + raw).decode('ascii')
+            out.add(shifted[-(-8 * k // 6):(8 * (k + n)) // 6])
+    return out
+
+
+def redaction_forms(value: str) -> list[str]:
+    """Every spelling of ``value`` the redactors look for, longest first.
+
+    Raw; inside a JSON string (both ``ensure_ascii`` settings, and with ``/`` escaped);
+    percent-encoded (``quote`` with and without ``/`` safe, ``encodeURIComponent``'s
+    safe set, ``quote_plus``, each with upper- and lower-case hex digits); hex of its
+    UTF-8 bytes (both cases); and base64 / base64url, standalone or embedded at any
+    offset (see `_base64_forms`). Not covered, see docs/SECRETS.md: UTF-16, base32,
+    MIME-wrapped base64, double encoding, and anything a process transforms on purpose.
+    """
+    raw = value.encode('utf-8')
+    forms = {value}
+    for ascii_only in (True, False):
+        escaped = json.dumps(value, ensure_ascii=ascii_only)[1:-1]
+        forms.update((escaped, escaped.replace('/', '\\/')))
+    for quoted in (urllib.parse.quote(value), urllib.parse.quote(value, safe=''),
+                   urllib.parse.quote(value, safe=_URI_COMPONENT_SAFE),
+                   urllib.parse.quote_plus(value)):
+        forms.add(quoted)
+        forms.add(re.sub(r'%[0-9A-F]{2}', lambda m: m.group(0).lower(), quoted))
+    forms.update((raw.hex(), raw.hex().upper()))
+    forms |= _base64_forms(raw)
+    return sorted((f for f in forms if len(f) >= MIN_REDACTABLE_LEN), key=len, reverse=True)
+
+
+def dispensed_forms() -> list[tuple[str, str]]:
+    """``(form, name)`` for every `redaction_forms` spelling of every dispensed value,
+    longest first, so a longer spelling is replaced before a shorter one inside it."""
+    out = [(f, name) for value, name in dispensed_values() for f in redaction_forms(value)]
+    return sorted(out, key=lambda fn: len(fn[0]), reverse=True)
+
+
 def redact(text: str) -> str:
-    """Replace any dispensed secret value with a named marker.
+    """Replace any dispensed secret value with a named marker, in any of the
+    encodings `redaction_forms` lists (base64 in a Basic auth header, a token
+    percent-encoded into a git remote URL, hex, a JSON string).
 
     Call this on anything headed for a transcript, a log, or MEMORY.md.
     """
     if not text:
         return text
-    with _dispensed_lock:
-        items = sorted(_dispensed.items(), key=lambda kv: len(kv[0]), reverse=True)
-    for value, name in items:
-        if value in text:
-            text = text.replace(value, f'[redacted:{name}]')
+    for form, name in dispensed_forms():
+        if form in text:
+            text = text.replace(form, f'[redacted:{name}]')
     return text
 
 
