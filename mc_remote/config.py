@@ -89,6 +89,36 @@ MC_LOCAL_HOST: str = "127.0.0.1"
 MC_LOCAL_PORT: int = int(os.environ.get("MC_REMOTE_MC_PORT", "5199"))
 MC_LOCAL_BASE_URL: str = f"http://{MC_LOCAL_HOST}:{MC_LOCAL_PORT}"
 
+# The port this server listens on, noted once by server.py boot(). None in a
+# process that is not the server (a script, a test): nothing to compare.
+_server_port: int | None = None
+
+
+def note_server_port(port: int) -> None:
+    global _server_port
+    _server_port = int(port)
+
+
+class WrongPort(RuntimeError):
+    """Raised instead of starting the tunnel from a server on the wrong port."""
+    code = "wrong_port"
+
+
+def port_problem(server_port: int | None = None) -> str | None:
+    """THE port rule for remote access. None when the tunnel may be started,
+    else a sentence naming both ports.
+
+    All traffic of the tunnel goes to MC_LOCAL_PORT. A server on another port
+    (a test copy, say) would get none of it, and starting a connector from it
+    would end the real server's (reap_orphans). Every path that starts the
+    tunnel asks here: boot, resume, and both enrollment completions.
+    """
+    port = server_port if server_port is not None else _server_port
+    if port is None or port == MC_LOCAL_PORT:
+        return None
+    return (f"this server is on port {port}, "
+            f"the tunnel goes to port {MC_LOCAL_PORT}")
+
 # Browser callback path served by MC during enrollment.
 MC_CALLBACK_PATH: str = "/api/mc-callback"
 MC_CALLBACK_URL: str = f"{MC_LOCAL_BASE_URL}{MC_CALLBACK_PATH}"

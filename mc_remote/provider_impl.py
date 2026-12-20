@@ -17,6 +17,7 @@ Shape matches `mc_remote_iface.RemoteAccessProvider`.
 from __future__ import annotations
 
 import logging
+import urllib.parse
 from typing import Optional
 
 from mc_remote_iface import ProviderCaps, ProviderStatus
@@ -111,7 +112,7 @@ class ClayruneProvider:
             log.info("direct-enroll mode: cp=%s user=%s email=%s",
                      cp_url, dev_user, dev_email)
             try:
-                identity = enrollment.enroll_via_cp(
+                identity, tunnel = enrollment.enroll_via_cp(
                     cp_base_url=cp_url,
                     email=dev_email,
                     username=dev_user,
@@ -129,6 +130,8 @@ class ClayruneProvider:
                 "%3Ch2%3EEnrolled%20%26%20connected%3C%2Fh2%3E"
                 f"%3Cp%3EHostname%3A%20%3Ccode%3E{identity.hostname}%3C%2Fcode%3E%3C%2Fp%3E"
                 "%3Cp%3EYou%20can%20close%20this%20window%20and%20return%20to%20Mission%20Control.%3C%2Fp%3E"
+                + (urllib.parse.quote(f"<p>The tunnel was not started: {tunnel['tunnel_note']}.</p>")
+                   if not tunnel["tunnel_started"] and tunnel["tunnel_note"] else "") +
                 "%3C%2Fbody%3E"
             )
 
@@ -150,6 +153,9 @@ class ClayruneProvider:
         """
         if not device_keys.is_enrolled():
             raise RuntimeError("Cannot resume: no enrolled device.")
+        problem = config.port_problem()
+        if problem:
+            raise config.WrongPort(f"Cannot resume: {problem}.")
         tunnel_supervisor.ensure_connected(
             cp_base_url=config.control_plane_base_url())
 

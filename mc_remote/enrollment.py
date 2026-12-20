@@ -153,19 +153,33 @@ def complete(query: dict) -> dict:
 
     # Start the tunnel supervisor immediately so the user's status pill
     # reflects the live tunnel rather than waiting for the next refresh.
+    tunnel = _start_tunnel_after_enrollment(config.control_plane_base_url())
+    return {"ok": True, "identity": identity, **tunnel}
+
+
+def _start_tunnel_after_enrollment(cp_base_url: str) -> dict:
+    """Start the tunnel unless the port rule forbids it. Never raises.
+
+    The identity is already saved by now; only the start is skipped. Returns
+    {"tunnel_started": bool, "tunnel_note": str | None} for the caller's result.
+    """
+    problem = config.port_problem()
+    if problem:
+        log.warning("enrolled, tunnel not started: %s", problem)
+        return {"tunnel_started": False, "tunnel_note": problem}
     try:
         from . import tunnel_supervisor
-        tunnel_supervisor.maybe_start(cp_base_url=config.control_plane_base_url())
+        tunnel_supervisor.maybe_start(cp_base_url=cp_base_url)
     except Exception as e:
         log.warning("could not start tunnel supervisor after enrollment: %s", e)
-
-    return {"ok": True, "identity": identity}
+        return {"tunnel_started": False, "tunnel_note": f"could not start: {e}"}
+    return {"tunnel_started": True, "tunnel_note": None}
 
 
 def enroll_via_cp(*, cp_base_url: str, email: str, username: str,
                   device_name: str = "Mission Control PC", os_str: str = "win32",
                   mc_version: str = "1.4.2",
-                  dev_auth: bool = True) -> device_keys.DeviceIdentity:
+                  dev_auth: bool = True) -> tuple[device_keys.DeviceIdentity, dict]:
     """Direct API enrollment — call /v1/enroll via HTTP, persist to keystore, return identity.
 
     Bypasses the browser flow (begin/complete). Used when:
@@ -232,13 +246,7 @@ def enroll_via_cp(*, cp_base_url: str, email: str, username: str,
              username, identity.device_id, identity.hostname)
 
     # Start the supervisor so the tunnel comes up immediately
-    try:
-        from . import tunnel_supervisor
-        tunnel_supervisor.maybe_start(cp_base_url=cp_base_url)
-    except Exception as e:
-        log.warning("could not start tunnel supervisor after direct enrollment: %s", e)
-
-    return identity
+    return identity, _start_tunnel_after_enrollment(cp_base_url)
 
 
 def _auth_headers(*, email: str = "", device_id: str = "",

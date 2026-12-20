@@ -95,9 +95,10 @@ def start_remote_connector(server_port: int) -> None:
         from mc_remote import config as remote_config
     except ImportError:
         return  # open-source build; already logged when this module loaded
-    if server_port != remote_config.MC_LOCAL_PORT:
-        _log(f"[remote-access] not started: this server is on port {server_port}, "
-             f"the tunnel goes to port {remote_config.MC_LOCAL_PORT}")
+    remote_config.note_server_port(server_port)
+    problem = remote_config.port_problem(server_port)
+    if problem:
+        _log(f"[remote-access] not started: {problem}")
         return
     mc_remote.start_connector()
 
@@ -956,6 +957,8 @@ def remote_resume():
     except NotImplementedError as e:
         return jsonify({'error': 'not_implemented', 'message': str(e)}), 501
     except RuntimeError as e:
+        if getattr(e, 'code', None) == 'wrong_port':
+            return jsonify({'error': 'wrong_port', 'message': str(e)}), 409
         # e.g. "Cannot resume: no enrolled device."
         return jsonify({'error': 'not_enrolled', 'message': str(e)}), 409
     except Exception as e:
