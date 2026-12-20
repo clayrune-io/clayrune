@@ -5815,7 +5815,9 @@ def _scribe_render_lines(lines):
                     half = _SCRIBE_RESULT_CAP // 2
                     c = f"{c[:half]}\n…[{len(c)-_SCRIBE_RESULT_CAP} chars elided]…\n{c[-half:]}"
                 out.append(f"RESULT: {c}")
-    return '\n'.join(out)
+    # The raw .jsonl on disk is written by the CLI, not by us, so it can hold a
+    # dispensed value; scrub it here before Scribe or the Distiller sees it.
+    return _agent_runtime._redact_secrets('\n'.join(out))
 
 
 def _scribe_render_transcript(path):
@@ -5863,7 +5865,7 @@ def _render_log_lines_as_transcript(log_lines):
                 out.append(f"ACTION {tag}" + (f": {rest}" if rest else ""))
         else:
             out.append(f"ASSISTANT: {s}")
-    return '\n'.join(out)
+    return _agent_runtime._redact_secrets('\n'.join(out))
 
 
 def _scribe_render_delta(path, byte_offset, provider='claude'):
@@ -5951,15 +5953,19 @@ def _scribe_call(model, instruction, body):
              "summarization call (Scribe/condense/Distiller degrade on a "
              "non-Claude install)", flush=True)
         raise RuntimeError("scribe claude call skipped: claude unavailable")
+    # Redaction here is the last gate before session text reaches a model whose
+    # answer is written to MEMORY.md, the session log or a distilled skill. It
+    # covers renderers that bypass _scribe_render_lines (e.g. Codex's
+    # render_transcript_for_scribe).
     # Through the transform seam, so the TOOL_FREE_TRANSFORM profile is
     # authorized (execution_policy.authorize_execution) on every Scribe,
     # condense and Distiller call -- not just on the feature routes.
     try:
         return _agent_runtime.run_text_transform(
             'claude',
-            prompt=instruction,
+            prompt=_agent_runtime._redact_secrets(instruction),
             model=model,
-            stdin_text=body,
+            stdin_text=_agent_runtime._redact_secrets(body),
             cwd=str(Path.home()),
         )
     except (RuntimeError, TimeoutError) as e:

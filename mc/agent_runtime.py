@@ -3023,7 +3023,7 @@ class ClaudeRuntime(AgentRuntime):
         try:
             with open(path, 'r', encoding='utf-8', errors='replace') as fh:
                 for raw_line in fh:
-                    ev = self.parse_event(raw_line)
+                    ev = self.parse_event(_redact_secrets(raw_line))
                     if ev is None:
                         _mark_stop_hook_from_record(raw_line, messages)
                         continue
@@ -4932,7 +4932,7 @@ class GeminiRuntime(AgentRuntime):
             for raw_line in cast(Iterable[str], proc.stdout):
                 if session.get('proc') is not proc:
                     break
-                line = raw_line.rstrip('\n\r')
+                line = _redact_secrets(raw_line.rstrip('\n\r'))
                 if not line:
                     continue
 
@@ -6450,6 +6450,25 @@ def _format_tool_activity(name, inp):
     return f'[tool: {name}]'
 
 
+def _redact_secrets(text: str) -> str:
+    """Scrub vault-dispensed secret values from text on its way into Clayrune.
+
+    Applied where provider output first enters (each stream reader's raw line,
+    each transcript line parsed for display) so log_lines, the SSE feed, the
+    agent_log summary and anything Scribe renders all inherit it. Never raises:
+    a redaction failure must not take down a stream reader.
+    """
+    if not text:
+        return text
+    try:
+        from mc.secrets_store import redact  # local import: keep this module leaf-level
+        return redact(text)
+    except Exception as e:
+        from mc.core import _log
+        _log(f"[secrets] redaction skipped: {e}")
+        return text
+
+
 def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                    runtime: 'AgentRuntime',
                    cleanup: Optional[Callable[[], None]] = None) -> None:
@@ -6548,7 +6567,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
         for raw_line in cast(Iterable[str], proc.stdout):
             if session.get('proc') is not proc:
                 break
-            line = raw_line.rstrip('\n\r')
+            line = _redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
             if raw_record and not capture_failed:
@@ -7620,7 +7639,7 @@ class QwenRuntime(AgentRuntime):
         try:
             with open(path, encoding='utf-8', errors='replace') as fh:
                 for raw in fh:
-                    raw = raw.strip()
+                    raw = _redact_secrets(raw.strip())
                     if not raw:
                         continue
                     try:
@@ -9428,7 +9447,7 @@ class CodexRuntime(AgentRuntime):
         try:
             with open_codex_rollout(Path(path)) as fh:
                 for raw in fh:
-                    raw = raw.strip()
+                    raw = _redact_secrets(raw.strip())
                     if not raw:
                         continue
                     try:
