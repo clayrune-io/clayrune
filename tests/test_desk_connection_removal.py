@@ -189,6 +189,15 @@ def test_corrupt_config_not_overwritten(env):
     assert directory.exists() and mcp.GLOBAL_CLAUDE_JSON.read_text() == 'broken json'
 
 
+def test_empty_global_config_not_overwritten_by_removal(env, monkeypatch):
+    from mc import mcp_config_file
+    monkeypatch.setattr(mcp_config_file, 'EMPTY_RETRY_WAIT', 0)
+    body, directory, _ = saved(env)
+    mcp.GLOBAL_CLAUDE_JSON.write_bytes(b'')
+    assert env[0].delete('/api/desk/connect/custom/connections', json=body).status_code == 500
+    assert directory.exists() and mcp.GLOBAL_CLAUDE_JSON.read_bytes() == b''
+
+
 def test_removed_connection_manifest_and_observation_are_cleared(env, monkeypatch):
     body, _, _ = saved(env, 'remote')
     key = store.key('global', None, 'youtube')
