@@ -290,7 +290,12 @@ def test_dormant_parent_uses_native_revival_only_after_handoff_is_clear(setup, m
     now[0] = inbox(store)['next_attempt']
     drain(store, ar._process_inbox)
     assert inbox(store)['state'] == 'submitted'
-    assert revived == [(PROJECT, PARENT, f'[dispatched agent finished] worker [event {FIRST}]\nRESULT BODY', 'child')]
+    # The fixture clock sits in 1970, so the report also carries its "queued since" line.
+    [(project_id, session_id, message, from_session_id)] = revived
+    lines = message.split('\n')
+    assert (project_id, session_id, from_session_id) == (PROJECT, PARENT, 'child')
+    assert lines[0] == f'[dispatched agent finished] worker [event {FIRST}]' and lines[-1] == 'RESULT BODY'
+    assert len(lines) == 3 and lines[1].startswith('[queued since ')
 
 
 def test_missing_native_identity_surfaces_as_failed_in_saved_chat(setup, monkeypatch):

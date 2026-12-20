@@ -142,12 +142,18 @@ class ParentWaker:
 
     def __init__(self) -> None:
         self._stamp: dict[str, tuple[float, bool]] = {}
+        self._foreign: dict[str, bool] = {}   # event_id -> its parent in another project dispatched the child
         self._last_error = ''
 
-    def tick(self, store, sessions: Mapping[str, Any]) -> int:
-        """Wake what a parent's turn-end unblocked; returns rows changed."""
+    def tick(self, store, sessions: Mapping[str, Any], dispatched_by_parent=None) -> int:
+        """Wake what a parent's turn-end unblocked; returns rows changed.
+
+        `dispatched_by_parent(row)` says whether the row's parent is the one
+        that dispatched the child. Only then may the parent live in another
+        project than the row (see mc/delegation_parent_project.py).
+        """
         try:
-            return self._tick(store, sessions)
+            return self._tick(store, sessions, dispatched_by_parent)
         except Exception as e:
             msg = f'{type(e).__name__}: {e}'
             if msg != self._last_error:
@@ -155,7 +161,7 @@ class ParentWaker:
                 _log(f'[delegation-wake] tick failed: {msg}', flush=True)
             return 0
 
-    def _tick(self, store, sessions: Mapping[str, Any]) -> int:
+    def _tick(self, store, sessions: Mapping[str, Any], dispatched_by_parent) -> int:
         with store._db() as db:
             rows = db.execute(
                 "SELECT event_id,project_id,parent_session_id,state,attempts,next_attempt,last_error,"
@@ -165,11 +171,15 @@ class ParentWaker:
         live = {r['event_id'] for r in rows}
         for gone in [e for e in self._stamp if e not in live]:
             del self._stamp[gone]
+        for gone in [e for e in self._foreign if e not in live]:
+            del self._foreign[gone]
         changed = 0
         for r in rows:
             event_id = r['event_id']
             s = sessions.get(r['parent_session_id'])
-            if not isinstance(s, dict) or s.get('project_id') != r['project_id'] or s.get('incognito'):
+            if (not isinstance(s, dict) or s.get('incognito')
+                    or (s.get('project_id') != r['project_id']
+                        and not self._foreign_ok(r, dispatched_by_parent))):
                 self._stamp.pop(event_id, None)
                 continue
             stamp = float(s.get('last_status_change_time') or 0.0)
@@ -195,6 +205,13 @@ class ParentWaker:
             elif self._can_rearm(r):
                 changed += self._rearm_or_park(store, r, now)
         return changed
+
+    def _foreign_ok(self, row, dispatched_by_parent) -> bool:
+        # Asked once per row: who dispatched a child never changes.
+        event_id = row['event_id']
+        if event_id not in self._foreign:
+            self._foreign[event_id] = bool(dispatched_by_parent and dispatched_by_parent(row))
+        return self._foreign[event_id]
 
     @staticmethod
     def _not_replayable(store, r, now: float) -> str:

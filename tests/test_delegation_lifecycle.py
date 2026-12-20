@@ -23,7 +23,7 @@ def test_transcript_confirmation_runs_before_drain_and_wake(lifecycle, monkeypat
             trace.append('confirm')
 
     class Waker:
-        def tick(self, store, sessions):
+        def tick(self, store, sessions, dispatched_by_parent=None):
             trace.append('wake')
             entered.set()
 
@@ -44,7 +44,7 @@ def test_turn_end_wakes_sleeping_worker_and_claims_parked_report(lifecycle, monk
     monkeypatch.setattr(ar, 'agent_sessions', {'parent': parent})
 
     class ObserveDelivery:
-        def tick(self, store, sessions):
+        def tick(self, store, sessions, dispatched_by_parent=None):
             row = store.status('inbox', event_id, 'p')
             if row and row['state'] == 'submitted':
                 delivered.set()

@@ -71,6 +71,7 @@ def retry_version(row: dict) -> str:
 
 
 MAX_ATTEMPTS = 8
+WAIT_PARENT_BUSY = 'parent_busy'  # inbox.wait_reason of a row deferred to the parent's next idle
 LEASE_SECONDS = 30.0
 BASE_BACKOFF_SECONDS = 1.0
 
@@ -191,6 +192,7 @@ class DeliveryStore(SettlementStore):
                 ('inbox', 'check_status', "TEXT NOT NULL DEFAULT ''"),
                 ('inbox', 'check_requested', "INTEGER NOT NULL DEFAULT 0"),
                 ('inbox', 'live_parent_only', "INTEGER NOT NULL DEFAULT 0"),
+                ('inbox', 'wait_reason', "TEXT NOT NULL DEFAULT ''"),
             ):
                 columns = {r[1] for r in db.execute(f'PRAGMA table_info({table})')}
                 if column not in columns:
@@ -453,7 +455,7 @@ class DeliveryStore(SettlementStore):
             return changed == 1
 
     def _finish(self, table: str, event_id: str, token: str, ok: bool,
-                error: str = '', forced_state: str = '') -> None:
+                error: str = '', forced_state: str = '', wait_reason: str = '') -> None:
         now = self.clock()
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -480,10 +482,15 @@ class DeliveryStore(SettlementStore):
                 state, next_at, detail = 'pending', now + retry_delay, error[:1000]
             check = (f",check_status=CASE WHEN handoff_boundary='' THEN '{REFUSED_BEFORE_HANDOFF}' "
                      "ELSE check_status END" if table == 'inbox' and state == 'blocked' else '')
-            db.execute(f"UPDATE {table} SET state=?,attempts=?,next_attempt=?,lease_until=0,last_error=?,recovery_required=?{check} "
+            # Why a row is waiting, written by the attempt that left it pending;
+            # any other outcome clears it. Inbox only.
+            wait = wait_reason if state == 'pending' and not ok else ''
+            wait_set = ',wait_reason=?' if table == 'inbox' else ''
+            db.execute(f"UPDATE {table} SET state=?,attempts=?,next_attempt=?,lease_until=0,last_error=?,recovery_required=?{check}{wait_set} "
                        "WHERE event_id=? AND fence_token=? AND state=?",
                        (state, attempts, next_at, detail,
                         1 if state in ('uncertain', 'recovery_required') else 0,
+                        *((wait,) if table == 'inbox' else ()),
                         event_id, token, 'dispatch_intent' if table == 'inbox' else 'pending'))
             db.execute('COMMIT')
 
@@ -512,8 +519,8 @@ class DeliveryStore(SettlementStore):
             db.execute('COMMIT')
 
     def finish_inbox(self, event_id: str, token: str, error: str,
-                     *, state: str = '') -> None:
-        self._finish('inbox', event_id, token, False, error, state)
+                     *, state: str = '', wait_reason: str = '') -> None:
+        self._finish('inbox', event_id, token, False, error, state, wait_reason)
 
     def retry(self, table: str, event_id: str, project_id: str, *, reviewed: bool = False,
               expected_version: Optional[str] = None, absence_proof: Optional[dict] = None) -> bool:
@@ -734,16 +741,22 @@ class DeliveryStore(SettlementStore):
             rows = db.execute(
                 f"SELECT 'outbox' AS table_name,event_id,parent_session_id,state,attempts,"
                 f"next_attempt,last_error,recovery_required,created_at,fence_token,'' AS check_status,"
-                f"0 AS check_requested FROM outbox "
+                f"0 AS check_requested,'' AS wait_reason FROM outbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) UNION ALL "
                 f"SELECT 'inbox' AS table_name,event_id,parent_session_id,state,attempts,"
-                f"next_attempt,last_error,recovery_required,created_at,fence_token,check_status,check_requested FROM inbox "
+                f"next_attempt,last_error,recovery_required,created_at,fence_token,check_status,check_requested,wait_reason FROM inbox "
                 f"WHERE project_id=? AND state IN ({placeholders}) "
                 "ORDER BY created_at DESC, table_name ASC, event_id DESC LIMIT ? OFFSET ?",
                 [*params, limit, offset]).fetchall()
-        def safe_reason(state: str, raw: str, check_status: str) -> tuple[str, str]:
+        def safe_reason(state: str, raw: str, check_status: str,
+                        wait: str) -> tuple[str, str]:
             if check_status == REVIEW_NEEDED:
                 return 'submission_outcome_unknown', 'Receipt could not be confirmed; review required.'
+            # The stored code wins; the text prefix is only for rows written
+            # before the column existed.
+            if state == 'pending' and (wait == WAIT_PARENT_BUSY or
+                                       (not wait and (raw or '').startswith('parent is busy'))):
+                return 'parent_busy', "Waiting for the parent's turn to end; retried automatically."
             if state == 'uncertain':
                 return 'submission_outcome_unknown', 'Submission outcome is unknown; review required.'
             if state == 'blocked':
@@ -771,6 +784,8 @@ class DeliveryStore(SettlementStore):
         items = []
         for row in rows:
             version = retry_version(dict(row))
+            reason_code, reason = safe_reason(row['state'], row['last_error'],
+                                              row['check_status'], row['wait_reason'])
             items.append({
                 'table': row['table_name'],
                 'event_id': row['event_id'],
@@ -780,8 +795,8 @@ class DeliveryStore(SettlementStore):
                 'state': row['state'],
                 'attempts': int(row['attempts']),
                 'next_attempt': row['next_attempt'],
-                'reason_code': safe_reason(row['state'], row['last_error'], row['check_status'])[0],
-                'reason': safe_reason(row['state'], row['last_error'], row['check_status'])[1],
+                'reason_code': reason_code,
+                'reason': reason,
                 'recovery_required': bool(row['recovery_required']),
                 'created_at': row['created_at'],
                 'retry_version': version,
@@ -909,5 +924,6 @@ def drain_once(store: DeliveryStore, *, send_outbox: Callable[[dict[str, Any]], 
         except Exception as exc:
             from mc.delegation_retry import classify_inbox_failure  # imports this module
             state = classify_inbox_failure(row, exc)
-            store.finish_inbox(row['event_id'], row['fence_token'], str(exc), state=state)
+            store.finish_inbox(row['event_id'], row['fence_token'], str(exc), state=state,
+                               wait_reason=(WAIT_PARENT_BUSY if isinstance(exc, DeliveryDeferred) else ''))
     return done

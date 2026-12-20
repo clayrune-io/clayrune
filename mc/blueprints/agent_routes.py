@@ -182,6 +182,7 @@ import mc.delegation_running as _delegation_running  # running children shown on
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
 import mc.delegation_pull as _delegation_pull
 import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
+import mc.delegation_parent_project as _delegation_parent_project  # callback to a parent in another project
 import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
@@ -10021,6 +10022,48 @@ def _process_inbox(row):
         raise DeliveryUncertain(f'parent revival delivery failed: {exc}') from exc
 
 
+def _child_spawner_of_record(child_sid, project_id):
+    """The child's IMMUTABLE dispatcher, strictly: live `_spawned_by`, else the
+    newest log row's `dispatched_by_session_id`. Unlike `_durable_spawner_of_record`
+    it never falls back to the re-armable `spawned_by_session_id`: this value
+    authorizes a cross-project wake, so '' (unknown) must stay unknown."""
+    try:
+        live = agent_sessions.get(child_sid)
+        if live is not None:
+            return (live.get('_spawned_by') or '').strip()
+        rows = [e for e in _load_agent_log(project_id) if e.get('session_id') == child_sid]
+        if not rows:
+            return ''
+        newest = sorted(rows, key=lambda e: e.get('ts', ''))[-1]
+        return (newest.get('dispatched_by_session_id') or '').strip()
+    except Exception as e:
+        _log(f"[delegation-delivery] spawner-of-record lookup for {child_sid} failed: {e}")
+        return ''
+
+
+def _durable_parent_project(parent_sid, home_project):
+    """The single OTHER project whose agent log holds `parent_sid`, else ''.
+
+    For a parent that is not in memory: a revive reads the parent's own
+    project's log. Ambiguous (two logs hold it) or not found -> '' so the
+    delivery stays under the row's project and blocks as before."""
+    found = set()
+    try:
+        for log_file in Path(DATA_DIR).glob('*_agent_log.json'):
+            pid = log_file.name[:-len('_agent_log.json')]
+            if pid == home_project:
+                continue
+            try:
+                if any(e.get('session_id') == parent_sid for e in _load_agent_log(pid)):
+                    found.add(pid)
+            except Exception as e:
+                _log(f"[delegation-delivery] parent lookup in {pid} failed: {e}")
+    except Exception as e:
+        _log(f"[delegation-delivery] durable parent project lookup failed: {e}")
+        return ''
+    return next(iter(found)) if len(found) == 1 else ''
+
+
 def _process_inbox_locked(row):
     """Process an accepted receipt through the guarded parent handoff."""
     store = _delivery_store
@@ -10031,9 +10074,16 @@ def _process_inbox_locked(row):
     token = row.get('fence_token') or ''
     if not store or not token or not store.revalidate_claim('inbox', row['event_id'], token):
         raise DeliveryNotHandedOff('inbox claim expired or was fenced before action')
+    # The row's project is the CHILD's. A parent that dispatched the child from
+    # another project is handed off under ITS project (lock + followup route);
+    # any other cross-project parent keeps the row's project and is blocked
+    # below. See mc/delegation_parent_project.py.
+    parent_project = _delegation_parent_project.delivery_project(
+        row, payload, agent_sessions, _child_spawner_of_record,
+        _durable_parent_project)
     # Revalidate before and after waiting for the manager lock. The second
     # fenced check closes the expired-lease/stale-sender window.
-    manager = get_manager(row['project_id'])
+    manager = get_manager(parent_project)
     with manager.lock:
         if not store.revalidate_claim('inbox', row['event_id'], token):
             raise DeliveryNotHandedOff('inbox claim expired while waiting for parent lock')
@@ -10060,7 +10110,7 @@ def _process_inbox_locked(row):
                       or row['event_id'].rsplit(':turn:', 1)[0])
         needs_revival = False
         if parent is not None:
-            if parent.get('project_id') != row['project_id'] or parent.get('incognito'):
+            if parent.get('project_id') != parent_project or parent.get('incognito'):
                 raise DeliveryBlocked('parent identity/privacy state changed; explicit recovery required')
             wait_reason = _delegation_wake.parent_wait_reason(parent)
             if wait_reason and (wait_reason != _delegation_wake.UNSETTLED_STDIN_BLOCK
@@ -10081,8 +10131,8 @@ def _process_inbox_locked(row):
                 raise DeliveryBlocked(_delegation_wake.ABSENT_PARENT_BLOCK)
             handoff_at = store.clock()
             return {'handoff_at': handoff_at, **_revive_parent_for_delegation(
-                row['project_id'], row['parent_session_id'], message,
-                (load_project(row['project_id']) if callable(load_project) else None) or {},
+                parent_project, row['parent_session_id'], message,
+                (load_project(parent_project) if callable(load_project) else None) or {},
                 from_session_id=from_child)}
         # Preserve the parent's existing provider/model/effort by addressing its
         # live session. Never call the fresh-dispatch branch and never substitute a
@@ -10111,7 +10161,7 @@ def _process_inbox_locked(row):
             request.environ[_delegation_wake_rearm.ENVIRON_KEY] = from_child
             try:
                 response = _delegation_app.make_response(
-                    agent_followup(row['project_id']))
+                    agent_followup(parent_project))
             except Exception as exc:
                 # The provider call may have happened before the exception was
                 # observed; it is never safe to replay this action implicitly.
@@ -10218,7 +10268,9 @@ def start_delegation_delivery(interval_s: float = 5.0):
 
                             drain_once(local_store, send_outbox=_deliver_outbox,
                                        process_inbox=_process_inbox, claim_inbox=claim_inbox)
-                            local_waker.tick(local_store, agent_sessions)
+                            local_waker.tick(local_store, agent_sessions, lambda r: _child_spawner_of_record(
+                                _delegation_parent_project.child_session_id(r, {}),
+                                r['project_id']) == r['parent_session_id'])
                         except Exception as exc:
                             _log(f'[delegation-delivery] drain failed: {exc}')
                     ended_turn = local_turn_ends.wait(interval)
