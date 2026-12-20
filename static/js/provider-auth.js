@@ -84,22 +84,46 @@ function _setLoginExpiryNotice(n) {
   try { if (typeof renderFeed === 'function') renderFeed(); } catch (_) {}
   try { if (typeof renderWaitingOnYou === 'function') renderWaitingOnYou(); } catch (_) {}
 }
-// `claude auth login` opens a terminal on the machine running Clayrune, so the
-// Renew action is only honest when this page is served from that machine. From
-// any other device the row is text only (action '' = no button, no click).
-function _loginExpiryHostLocal() {
-  return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
-}
 function loginExpiryAttentionItems() {
   if (!_loginExpiryNotice) return [];
   return [{
     projectId: '__login_expiry__', project: 'Claude sign-in', domain: '',
     msg: _loginExpiryNotice.text, icon: '\u{1F511}', kind: 'login_expiry',
-    action: _loginExpiryHostLocal() ? 'Renew' : '', sessionId: null,
+    action: 'Renew', sessionId: null,
   }];
 }
-function loginExpiryRenew() {
-  if (_loginExpiryHostLocal()) claudeAuthenticate();
+// Renew takes the one sign-in path every device has (settingsProviderTerminalLogin).
+// The row is redrawn with the dashboard, so the link and the code box go in a
+// dialog of their own. A sign-in can finish without a code (in a terminal, or in
+// the host's browser), so the end date is read again for a while afterwards; the
+// server then drops the notice.
+const LOGIN_RENEW_POLL_MS = 15000;
+let _loginRenewBusy = false;
+let _loginRenewPoll = null;
+async function _loginExpiryReread() {
+  try {
+    await fetch(API_BASE + '/api/agent/provider/claude/auth');
+    const raw = await (await fetch(API_BASE + '/api/agent/claude/auth-status')).json();
+    _setLoginExpiryNotice(raw.login_expiry);
+  } catch (_) { return; }
+  if (_loginExpiryNotice) return;
+  clearInterval(_loginRenewPoll);
+  _loginRenewPoll = null;
+  if (openModals.has(REMOTE_LOGIN_DIALOG + 'claude')) closeModalById(REMOTE_LOGIN_DIALOG + 'claude');
+  showToast('Claude sign-in renewed.', 6000);
+}
+async function loginExpiryRenew() {
+  if (_loginRenewBusy) return;
+  _loginRenewBusy = true;
+  try {
+    await settingsProviderTerminalLogin('claude', null, { dialog: true });
+  } finally { _loginRenewBusy = false; }
+  clearInterval(_loginRenewPoll);
+  const until = Date.now() + 10 * 60 * 1000;  // the server ends an unfinished sign-in after 10 minutes
+  _loginRenewPoll = setInterval(() => {
+    if (Date.now() > until) { clearInterval(_loginRenewPoll); _loginRenewPoll = null; return; }
+    _loginExpiryReread();
+  }, LOGIN_RENEW_POLL_MS);
 }
 window.loginExpiryAttentionItems = loginExpiryAttentionItems;
 window.loginExpiryRenew = loginExpiryRenew;
@@ -394,7 +418,9 @@ async function settingsProviderSetEnv(provider, key, btnEl) {
 // spawns — see docs/_journal/provider-install-terminal-popout.md for the
 // same defect class in the install path), so its response's `verified:false`
 // is shown honestly instead of the old unconditional "a terminal opened".
-async function settingsProviderTerminalLogin(provider, btnEl) {
+// opts.dialog: show the link and the code box in a dialog, for a caller that has
+// no provider row on screen.
+async function settingsProviderTerminalLogin(provider, btnEl, opts) {
   const prevLabel = btnEl ? btnEl.textContent : '';
   if (btnEl) { btnEl.disabled = true; btnEl.textContent = 'Starting...'; }
   try {
@@ -443,7 +469,7 @@ async function settingsProviderTerminalLogin(provider, btnEl) {
         tries++;
       }
       if (data.url) {
-        _renderRemoteLoginBox(provider, data.url);
+        _renderRemoteLoginBox(provider, data.url, !!(opts && opts.dialog));
         return;
       }
       showToast(`${provider} didn't print a sign-in link in time. Try Sign in again.`, 8000);
@@ -497,24 +523,51 @@ async function settingsInstallSelectedProviders(btnEl) {
 // CLI's OAuth URL from a piped subprocess (only works where the CLI
 // cooperates — see AgentRuntime.auth_login_argv). Tappable link + browser-pane
 // button + a box to paste the code back.
-function _renderRemoteLoginBox(provider, url) {
+const REMOTE_LOGIN_DIALOG = '__remote-login-';
+function _remoteLoginDialogHost(provider) {
+  const modalId = REMOTE_LOGIN_DIALOG + provider;
+  if (openModals.has(modalId)) closeModalById(modalId);
+  const win = document.createElement('div');
+  win.className = 'modal-window';
+  win.dataset.modalId = modalId;
+  win.dataset.noAsk = '';  // a sign-in code is typed here: no agent control on this window
+  const content = document.createElement('div');
+  content.className = 'modal-content modal-compact';
+  _clampModalSize(content, 460);
+  content.innerHTML = `
+    <div class="modal-header" style="display:flex;align-items:center;justify-content:space-between;padding:16px 24px 12px 28px">
+      <span style="font-size:16px;font-weight:700;color:var(--text)">Sign in to ${esc(provider === 'claude' ? 'Claude' : provider)}</span>
+      <div class="modal-window-controls" style="position:static;display:flex;gap:4px">
+        <button class="modal-close" onclick="closeModalById('${window.jsAttr(modalId)}')" title="Close">&#10005;</button>
+      </div>
+    </div>
+    <div class="remote-login-host" style="padding:0 24px 20px 28px"></div>`;
+  win.appendChild(content);
+  document.getElementById('modal-layer').appendChild(win);
+  const z = nextModalZ++;
+  win.style.zIndex = z;
+  openModals.set(modalId, { projectId: null, element: win, minimized: false, zIndex: z });
+  return content.querySelector('.remote-login-host');
+}
+function _renderRemoteLoginBox(provider, url, inDialog) {
   const hostId = `settings-remote-login-${provider}`;
   let box = document.getElementById(hostId);
+  // One box per provider: the ids inside it are fixed. A box left in Settings
+  // would otherwise take the link while the caller's screen shows nothing.
+  if (box && inDialog) { box.remove(); box = null; }
   if (!box) {
-    // Fall back to the row itself, then fail LOUDLY. The one thing this must
-    // never do again is return silently: the URL is the only way to sign in
-    // from a device that cannot see the host's browser.
-    const anchor = document.querySelector(`[data-remote-login-anchor="${provider}"]`)
-                || document.querySelector(`.prov-row[data-provider="${provider}"]`);
-    if (!anchor) {
-      window.prompt(`Open this link on any device to sign in to ${provider}:`, url);
-      return;
-    }
+    // The provider's row if it is on screen, else a dialog. The one thing this
+    // must never do again is return silently: the URL is the only way to sign
+    // in from a device that cannot see the host's browser.
+    const anchor = inDialog ? null
+      : document.querySelector(`[data-remote-login-anchor="${provider}"]`)
+        || document.querySelector(`.prov-row[data-provider="${provider}"]`);
     box = document.createElement('div');
     box.id = hostId;
     box.className = 'settings-hint';
     box.style.cssText = 'margin-top:8px;padding:8px;border:1px solid var(--border);border-radius:6px';
-    anchor.after(box);
+    if (anchor) anchor.after(box);
+    else _remoteLoginDialogHost(provider).appendChild(box);
   }
   box.innerHTML = `
     <div>Open this on any device signed into the right account, then paste the code it gives you back here:</div>
@@ -523,10 +576,12 @@ function _renderRemoteLoginBox(provider, url) {
             onclick="openBrowserPane('${window.jsAttr(url)}', window.currentProjectId, null, '${esc(provider)}-login')">Open in browser pane</button>
     <div style="display:flex;gap:6px;margin-top:8px">
       <input id="settings-remote-code-${esc(provider)}" type="text" class="settings-input"
-             placeholder="Paste code here" style="flex:1" autocomplete="off">
+             placeholder="Paste code here" style="flex:1;text-align:start" autocomplete="off">
       <button class="btn-add" onclick="settingsRemoteLoginSubmitCode('${esc(provider)}')">Submit</button>
     </div>
     <div id="settings-remote-code-result-${esc(provider)}" style="margin-top:4px;font-size:11px;color:var(--text-faint)"></div>`;
+  const win = box.closest(`[data-modal-id^="${REMOTE_LOGIN_DIALOG}"]`);
+  if (win) { centerModalElement(win); focusModal(win.dataset.modalId); }  // sized by its content, so only now
 }
 
 async function settingsRemoteLoginSubmitCode(provider) {
@@ -547,7 +602,7 @@ async function settingsRemoteLoginSubmitCode(provider) {
     }
     // A wrong code leaves the CLI re-prompting; a right one flips auth_status —
     // reuse the existing check/refresh paths rather than inventing a new one.
-    if (provider === 'claude') { settingsClaudeAuthCheck(); } else { settingsProviderRefresh(provider); }
+    if (provider === 'claude') { settingsClaudeAuthCheck(); if (_loginExpiryNotice) _loginExpiryReread(); } else { settingsProviderRefresh(provider); }
   } catch (e) {
     if (resultEl) resultEl.textContent = 'Submit failed: ' + e;
   } finally {

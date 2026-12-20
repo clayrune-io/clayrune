@@ -137,7 +137,7 @@ def notice(now: Optional[datetime] = None) -> Optional[Dict[str, Any]]:
             'expired': expired,
             'days_left': None if expired else remaining.days,
             'text': (f'Your Claude sign-in {verb} on {when}. '
-                     'Run `claude auth login` in a terminal to renew it.'),
+                     'Press Renew in Clayrune to sign in again.'),
         }
     except Exception as e:
         _log(f'[login-expiry] notice failed: {e}', flush=True)

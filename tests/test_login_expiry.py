@@ -104,7 +104,7 @@ def test_window_boundary():
     inside = le.notice(EXP_DT - ten)
     assert inside is not None and inside['expired'] is False
     assert '2026-11-21 06:27 UTC' in inside['text']
-    assert 'claude auth login' in inside['text']
+    assert 'Press Renew' in inside['text']
     assert 'ends' in inside['text']
 
 
@@ -113,7 +113,7 @@ def test_past_expiry_says_ended():
     n = le.notice(EXP_DT + timedelta(days=3))
     assert n['expired'] is True
     assert 'ended' in n['text'] and 'ends' not in n['text']
-    assert 'claude auth login' in n['text']
+    assert 'Press Renew' in n['text']
 
 
 def test_notice_clears_when_newer_date_recorded():
@@ -313,7 +313,7 @@ def test_auth_status_route_carries_notice_only_for_claude(client, monkeypatch):
     le.record((datetime.now(timezone.utc) + timedelta(days=3)).strftime('%Y-%m-%dT%H:%M:%S.000Z'))
     claude = client.get('/api/agent/claude/auth-status').get_json()
     assert claude['login_expiry']['expired'] is False
-    assert 'claude auth login' in claude['login_expiry']['text']
+    assert 'Press Renew' in claude['login_expiry']['text']
     assert 'login_expiry' not in client.get('/api/agent/codex/auth-status').get_json()
 
 
@@ -362,23 +362,29 @@ def test_background_failure_and_exception_release_the_claim():
 
 
 # ── Needs-you row has no dead control ──────────────────────────────────────
-# No JS test harness exists in this repo (tests/ is pytest only), so these
-# read the sources. They pin the wiring, not rendered behaviour.
+# tests/ is pytest only, so these
+# read the sources. Rendered behaviour: tools/smoke/login-expiry-renew.mjs.
 
 _JS = Path(__file__).resolve().parent.parent / 'static' / 'js'
 
 
-def test_renew_is_wired_to_claude_authenticate_and_hidden_off_host():
+def test_renew_uses_the_sign_in_path_every_device_has():
     pa = (_JS / 'provider-auth.js').read_text(encoding='utf-8')
-    assert "action: _loginExpiryHostLocal() ? 'Renew' : ''" in pa
-    assert 'claudeAuthenticate()' in pa.split('function loginExpiryRenew')[1].split('}')[0]
-    assert "window.loginExpiryRenew = loginExpiryRenew" in pa
+    renew = pa.split('async function loginExpiryRenew')[1].split('\n}')[0]
+    assert "settingsProviderTerminalLogin('claude', null, { dialog: true })" in renew
+    items = pa.split('function loginExpiryAttentionItems')[1].split('\n}')[0]
+    assert "action: 'Renew'" in items
+    assert '_loginExpiryHostLocal' not in pa and 'location.hostname' not in pa
 
 
-def test_row_handlers_call_renew_and_empty_action_renders_no_button():
-    mob = (_JS / 'mobile.js').read_text(encoding='utf-8')
-    feed = (_JS / 'feed.js').read_text(encoding='utf-8')
-    assert "it.action === '' ? ''" in mob
-    for src, marker in ((mob, "pid === '__login_expiry__'"), (feed, "projectId === '__login_expiry__'")):
+def test_the_sign_in_link_never_lands_in_a_prompt_without_a_code_box():
+    pa = (_JS / 'provider-auth.js').read_text(encoding='utf-8')
+    assert 'window.prompt' not in pa
+
+
+def test_row_handlers_call_renew():
+    for name, marker in (('mobile.js', "pid === '__login_expiry__'"),
+                         ('feed.js', "projectId === '__login_expiry__'")):
+        src = (_JS / name).read_text(encoding='utf-8')
         line = next(l for l in src.splitlines() if marker in l)
         assert 'loginExpiryRenew()' in line

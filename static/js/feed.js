@@ -359,7 +359,7 @@ function renderFeed() {
       // project modal as before.
       if (el.dataset.projectId === '__addons__') { window.openAddonsSettings(); return; }
       if (el.dataset.projectId === '__browser_signin__') { window.openSecretsVault(); return; }
-      if (el.dataset.projectId === '__login_expiry__') { if (window.loginExpiryRenew) window.loginExpiryRenew(); return; }  // opens the host terminal only when served from the host
+      if (el.dataset.projectId === '__login_expiry__') { if (window.loginExpiryRenew) window.loginExpiryRenew(); return; }
       const sid = el.dataset.sessionId;
       if (sid) openProjectAtSession(el.dataset.projectId, sid);
       else openProjectModal(el.dataset.projectId);
