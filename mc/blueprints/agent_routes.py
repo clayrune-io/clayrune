@@ -7872,7 +7872,7 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
                 if not txt or _agent_runtime.is_nonuser_message(txt):
                     continue
                 line = _triggered_turns.user_turn_line(user_label, txt)
-            elif role == 'assistant':
+            elif role in ('assistant', 'notice'):
                 line = text.strip()
                 if not line:
                     continue

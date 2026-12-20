@@ -68,6 +68,7 @@ from mc import allowance_state as _allowance_state
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
 from mc import cli_health_version
+from mc import cli_own_turns as _cli_own_turns  # isMeta turns nobody typed
 from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
@@ -2720,6 +2721,8 @@ class ClaudeRuntime(AgentRuntime):
                     turns += 1
                     if first_raw is None:
                         first_raw = text
+                    if _cli_own_turns.is_own_turn(ev.raw):
+                        continue  # not in the handoff, not a chat label
                     if not is_stop_hook_feedback(ev.raw or {}):
                         last_turn = 'User: ' + text[:5000]
                     # Derive the label from REAL user text only: strip
@@ -2984,7 +2987,8 @@ class ClaudeRuntime(AgentRuntime):
         blocks are silently skipped to match the original behaviour.
 
         Returns [{role, text, tool?, timestamp}] where role is
-        'user' | 'assistant' | 'tool_call'. On file/parse failure returns
+        'user' | 'assistant' | 'tool_call' | 'stop_hook_redo' | 'notice' (a
+        ready status line, see mc/cli_own_turns.py). On file/parse failure returns
         [{'role': 'error', 'text': '<reason>'}].
 
         When the transcript has more than `max_messages` entries, returns the
@@ -3021,6 +3025,12 @@ class ClaudeRuntime(AgentRuntime):
                             messages.append({'role': 'stop_hook_redo',
                                              'text': '', 'timestamp': ts,
                                              'kind': stop_hook_kind(ev.raw or {})})
+                            continue
+                        if _cli_own_turns.is_own_turn(ev.raw):
+                            line = _cli_own_turns.cause_line(ev.raw)
+                            if line:
+                                messages.append({'role': 'notice', 'text': line,
+                                                 'timestamp': ts})
                             continue
                         content = ev.payload.get('content', '')
                         if isinstance(content, list):
