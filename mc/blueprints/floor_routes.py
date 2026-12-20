@@ -32,6 +32,7 @@ from mc import allowance_state as _allowance_state
 from mc import background_tasks as _bg_tasks
 from mc import delegation_waiting as _delegation_waiting
 from mc import identity as _identity
+from mc import pending_view as _pending_view
 from mc import state
 from mc import job_view as _job_view
 from mc import test_run_floor as _test_runs
@@ -491,6 +492,34 @@ def name_figure(session_id):
     return jsonify({'ok': True, 'name': (rec or {}).get('name', ''),
                     'avatar': (rec or {}).get('avatar', ''),
                     'by': (rec or {}).get('by', '')})
+
+
+@bp.route('/api/floor/pending')
+def floor_pending():
+    """The question / plan each ASKING session is waiting on, trimmed for a card.
+
+    Same asking rule as the figures (`_figure_state`) and the same exclusions as
+    `_live_sessions`, so a card here exists exactly when the Floor / Waiting-on-you
+    line says someone is waiting. Kept off `/api/projects` `live_agent` on purpose:
+    that payload also feeds the Beacon digest and must not carry question text.
+    Read-only.
+    """
+    out = []
+    for s in list(agent_sessions.values()):
+        if s.get('incognito'):
+            continue
+        if s.get('housekeeping') and not s.get('hivemind_id'):
+            continue
+        if _figure_state(s)[0] != 'asking':
+            continue
+        pid = s.get('project_id')
+        if not pid:
+            continue
+        v = _pending_view.view(s)
+        if v is None:
+            continue
+        out.append({'project_id': pid, 'session_id': s.get('session_id'), **v})
+    return jsonify(out)
 
 
 @bp.route('/api/floor')

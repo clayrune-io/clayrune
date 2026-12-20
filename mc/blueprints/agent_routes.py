@@ -116,6 +116,8 @@ from mc import launch_transaction as _launch_transaction
 from mc import delivery_attempt as _delivery_attempt
 from mc.pending_delivery import after_publication, complete_or_defer, delivery_failure_handler, publication_boundary
 from mc.pending_delivery_http import delivery_response
+from mc import answer_guard as _answer_guard
+from mc import pending_view as _pending_view
 from mc import workflows as _workflows  # leaf module (no Flask import); see _notify_workflow_step
 from mc import state as _mc_state  # readers write _mc_state._LAST_SYSTEM_STATUS verbatim
 from mc.atomic_json import read_text_with_retry, write_json_atomic
@@ -14932,10 +14934,43 @@ def agent_followup(project_id):
     _explicit_notify_session = (data.get('notify_session') or '').strip()
     if _desk_dispatch_launch.is_desk_sink(_explicit_notify_session):
         return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403
-    if not (request.environ.get('clayrune.api_credits_retry')
-            or _lead_checkin.holds_send(agent_sessions.get(session_id))):
-        _mark_human_joined(project_id, session_id)   # marks human ownership; no-op for agent callers
-    _observe_habit_cue(project_id, session_id, message)
+    # Answer-in-place (D3): only the overview sends `expect`. Checked before any
+    # side effect (human-joined mark, habit cue, session revival) so a stale
+    # card delivers nothing and wakes nothing. Chat / email send no `expect`
+    # and skip this entirely.
+    _expect = None
+    if 'expect' in data:
+        _expect = _answer_guard.parse(data.get('expect'))
+        if _expect is None:
+            return jsonify({'error': 'expect must be {kind:"question",question_id} or {kind:"plan",plan_id}'}), 400
+        with get_manager(project_id).lock:
+            _cur = agent_sessions.get(session_id)
+            if _cur is not None and _cur.get('project_id') != project_id:
+                _cur = None
+            _stale = _answer_guard.check(_cur, _expect)
+        if _stale:
+            return jsonify({'ok': False, 'stale': True, 'error': _stale}), 409
+    # Read now: a lead check-in that holds this send is preempted further down.
+    _skip_human_mark = bool(request.environ.get('clayrune.api_credits_retry')
+                            or _lead_checkin.holds_send(agent_sessions.get(session_id)))
+
+    def _human_side_effects(pid=project_id, sid=session_id, msg=message):
+        if not _skip_human_mark:
+            _mark_human_joined(pid, sid)   # marks human ownership; no-op for agent callers
+        _observe_habit_cue(pid, sid, msg)
+    if _expect is None:
+        _human_side_effects()
+    else:
+        # A guarded answer can still lose the locked re-check below (or be
+        # refused later), so its human-joined stamp and habit cue run only
+        # once the request has actually succeeded, outside any lock.
+        from flask import after_this_request
+
+        @after_this_request
+        def _after(resp):
+            if resp.status_code < 400:
+                _human_side_effects()
+            return resp
     # MC-970: this endpoint is answered by a human (chat form, plan-approval
     # click, the emailed-question-reply relay in question_channel.py) far more
     # often than by an agent, and none of those callers should re-fire a
@@ -15019,6 +15054,10 @@ def agent_followup(project_id):
     with mgr_pre.lock:
         _has_session = (session_id in agent_sessions
                         and agent_sessions[session_id].get('project_id') == project_id)
+    if not _has_session and _expect is not None:
+        # The session vanished after the early check (purge/restart). A guarded
+        # answer never revives or re-routes: the card was for a live question.
+        return jsonify({'ok': False, 'stale': True, 'error': 'session is gone'}), 409
     if not _has_session:
         # Same conversation-owner resolution as /agent/send: never revive a
         # second process for a chat another session already holds.
@@ -15095,6 +15134,13 @@ def agent_followup(project_id):
 
         _mail_continuation.guard_session(existing, p)
         _limit_attempt = existing.get('_limit_resume_attempt') if _limit_internal else None
+
+        # Re-check under the lock that clears the gates (further down): two overview answers
+        # racing past the early check cannot both win.
+        if _expect is not None:
+            _stale = _answer_guard.check(existing, _expect)
+            if _stale:
+                return jsonify({'ok': False, 'stale': True, 'error': _stale}), 409
 
         # ── Multi-provider followup ─────────────────────────────────────────
         # Non-claude providers route through the runtime; their write_followup
@@ -16690,7 +16736,10 @@ def agent_plan_file(project_id):
         content = p.read_text(encoding='utf-8')
     except Exception as e:
         return jsonify({'error': str(e)}), 500
-    return jsonify({'path': str(p), 'filename': p.name, 'content': content})
+    # plan_id names exactly this text: answer-in-place sends it back in
+    # `expect` so an approval is only accepted for the plan that was shown.
+    return jsonify({'path': str(p), 'filename': p.name, 'content': content,
+                    'plan_id': _pending_view.plan_id_of_text(content)})
 
 
 @bp.route('/api/plan-file')

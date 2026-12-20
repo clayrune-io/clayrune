@@ -6434,6 +6434,34 @@
   #waiting-on-you .woy-act.woy-primary { background: var(--accent); color: #fff; }
   #waiting-on-you .woy-act.woy-ghost { background: transparent; color: var(--accent); }
 
+  /* Answer in place (static/js/answer-in-place.js): the chat's question / plan
+     classes, sized for a card inside a Waiting-on-you row or a Floor figure. */
+  .aip-slot:empty { display: none; }
+  /* Its own line under the row: beside the button a phone leaves it 170px. */
+  .woy-row:has(> .aip-slot) { flex-wrap: wrap; }
+  .woy-row > .aip-slot { flex: 1 0 100%; min-width: 0; }
+  .aip.agent-question { margin: 8px 0 0; padding: 10px 12px; cursor: default; text-align: start; }
+  .aip .agent-question-text { margin-bottom: 8px; }
+  .aip .aip-clamp {
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+    overflow: hidden; cursor: pointer;
+  }
+  .aip .aip-clamp.aip-expanded { -webkit-line-clamp: unset; display: block; }
+  .aip .aip-toggle {
+    background: transparent; border: 1px solid var(--border2); color: var(--accent);
+    border-radius: 6px; padding: 6px 12px; font-size: 12px; cursor: pointer;
+    font-family: 'Inter', sans-serif; min-height: 32px;
+  }
+  .aip .aip-toggle:hover { border-color: var(--accent); }
+  .aip .aip-form, .aip .aip-plan-body { display: none; margin-top: 8px; }
+  .aip.aip-open .aip-form, .aip.aip-open .aip-plan-body { display: block; }
+  .aip .aip-plan-text { max-height: 260px; overflow: auto; margin-bottom: 8px; }
+  .aip .aip-status:empty { display: none; }
+  .aip .aip-status { font-size: 11.5px; margin-top: 6px; color: var(--text-dim); }
+  .aip .aip-status.aip-err { color: var(--red-text, #d9534f); }
+  .aip .agent-question-chip, .aip .btn-plan-approve { min-height: 34px; }
+  .aip .btn-plan-approve:disabled { opacity: .5; cursor: default; }
+
   /* Desktop redesign step 3: the right-hand activity feed is replaced by the
      Inbox surface — remove the column + its expand tab. */
   .feed-col, .feed-expand-tab { display: none !important; }

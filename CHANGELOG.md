@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Answer a waiting agent without opening its chat
+
+- "Waiting on you" (desktop and phone) and the Floor now show the agent's question with its options, or its plan. Your answer goes to the agent exactly as if you had sent it in the chat.
+- A plan can be approved there only after its text is on screen. If the agent has changed the plan since, the approval is refused and the new text must be read first.
+- An answer to a question that was already answered elsewhere is refused instead of reaching an agent that has moved on.
+- A group of questions too large for the card, or several at once, still opens the chat.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.

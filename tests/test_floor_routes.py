@@ -956,3 +956,67 @@ def test_load_projects_is_called_once_per_floor_request(monkeypatch):
     assert r.status_code == 200
     assert r.get_json()['counts']['figures'] == 6, 'fixture setup is wrong'
     assert len(calls) == 1, f'load_projects() called {len(calls)}x, want 1'
+
+
+# ── /api/floor/pending: the question / plan behind an 'asking' figure ───────
+
+def _pending(client):
+    r = client.get('/api/floor/pending')
+    assert r.status_code == 200
+    return r.get_json()
+
+
+def _asking_q(qid='q1'):
+    return {'waiting_for_question': True, 'status': 'idle',
+            'pending_questions': [{'question_id': qid, 'questions': [
+                {'question': 'Which?', 'options': [{'label': 'a'}, {'label': 'b'}]}]}]}
+
+
+def test_pending_is_empty_when_nothing_asks(floor):
+    _, c, sessions, projects, _ = floor
+    projects.append({'id': 'a', 'name': 'Alpha'})
+    sessions['1'] = _session('a', '1')
+    assert _pending(c) == []
+
+
+def test_pending_lists_only_asking_sessions(floor, tmp_path):
+    _, c, sessions, projects, _ = floor
+    plan = tmp_path / 'plan.md'
+    plan.write_text('# plan', encoding='utf-8')
+    sessions['q'] = _session('a', 'q', **_asking_q('qq'))
+    sessions['p'] = _session('b', 'p', waiting_for_plan_approval=True, plan_file=str(plan))
+    sessions['w'] = _session('a', 'w')
+    got = {e['session_id']: e for e in _pending(c)}
+    assert set(got) == {'q', 'p'}
+    assert (got['q']['project_id'], got['q']['kind'], got['q']['question_id']) == ('a', 'question', 'qq')
+    assert got['q']['questions'][0]['options'] == [{'label': 'a', 'description': ''},
+                                                   {'label': 'b', 'description': ''}]
+    assert (got['p']['kind'], got['p']['has_plan_file']) == ('plan', True)
+    from mc.pending_view import plan_id_of_text
+    assert got['p']['plan_id'] == plan_id_of_text('# plan')
+
+
+def test_pending_plan_without_a_file(floor):
+    _, c, sessions, _, _ = floor
+    sessions['p'] = _session('a', 'p', waiting_for_plan_approval=True)
+    assert _pending(c)[0]['has_plan_file'] is False
+
+
+def test_pending_plan_wins_over_question_like_the_figure(floor):
+    _, c, sessions, _, _ = floor
+    sessions['x'] = _session('a', 'x', waiting_for_plan_approval=True, **_asking_q())
+    assert [e['kind'] for e in _pending(c)] == ['plan']
+
+
+def test_pending_excludes_incognito_and_housekeeping_unless_hivemind(floor):
+    _, c, sessions, _, _ = floor
+    sessions['i'] = _session('a', 'i', incognito=True, **_asking_q())
+    sessions['h'] = _session('a', 'h', housekeeping=True, **_asking_q())
+    sessions['m'] = _session('a', 'm', housekeeping=True, hivemind_id='hm1', **_asking_q())
+    assert [e['session_id'] for e in _pending(c)] == ['m']
+
+
+def test_pending_skips_an_asking_session_with_unrenderable_payload(floor):
+    _, c, sessions, _, _ = floor
+    sessions['bad'] = _session('a', 'bad', waiting_for_question=True, pending_questions=[{'x': 1}])
+    assert _pending(c) == []
