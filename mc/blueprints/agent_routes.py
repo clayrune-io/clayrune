@@ -202,7 +202,8 @@ import mc.project_sync as _project_sync  # MC-998 phase 3: LOC attribution git n
 from mc.delegation_delivery import (DeliveryStore, callback_payload,
                                     DeliveryBlocked, DeliveryDeferred,
                                     DeliveryNotHandedOff, DeliveryUncertain,
-                                    drain_once, event_id_for_turn, uncertain_cause)
+                                    WAKE_NOT_OWED_KEY, drain_once, event_id_for_turn,
+                                    uncertain_cause)
 import mc.question_callback as _question_callback  # a paused child's question -> its spawner
 from mc.delegation_completion_pin import delegation_row_fields  # MC-1196
 
@@ -9284,6 +9285,10 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
             else ''
         ),
     }
+    if entry['spawned_by_session_id'] and session.get('_notify_session_sent'):
+        # The spawner already has its callback and this turn is not its own (a
+        # human typed it, MC-970): a restart must not report it either.
+        entry[WAKE_NOT_OWED_KEY] = True
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
     entry.update(_resume_cwd.isolation_log_fields(session))

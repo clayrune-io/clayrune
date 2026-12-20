@@ -1389,6 +1389,7 @@ def _worktree_gc_background_run(snapshot):
 
 import copy
 from mc import agent_log_maintenance as _log_maintenance
+from mc import delegation_restart_notice as _restart_notice
 from mc import off_record as _off_record  # the reconciler never scribes an off-the-record row
 from mc import agent_log_file as _agent_log_file
 
@@ -1872,13 +1873,15 @@ def _reconcile_pending_agent_log_entries():
         try:
             log = _log_maintenance.snapshot(pid)
             before = copy.deepcopy(log)
-            changed = False
+            flipped = []
             for e in log:
                 if e.get('status') == 'in_progress' and e.get('session_id') not in adopted:
                     e['status'] = 'interrupted'
-                    changed = True
-            if changed:
+                    flipped.append(e)
+            if flipped:
                 flipped_total += _log_maintenance.commit(pid, before, log)
+                # After the flip is saved, so the next boot cannot note it again.
+                _restart_notice.note(pid, flipped)
         except Exception as e:
             _log(f"[reconcile-pending] {pid}: {e}")
     if flipped_total:
@@ -3855,6 +3858,9 @@ def boot(check_port=True):
     # read its half-finished agent_log row as an interrupted run.
     from mc import agent_shim_completion as _agent_shim_completion
     _boot_phase('replay pending completions', _agent_shim_completion.replay_pending)
+    # Tell each parent that the restart cut off an agent it dispatched. After the
+    # replay: a child whose result survived on disk reports that instead.
+    _boot_phase('restart interrupt notices', _restart_notice.deliver)
     # Workflow run restart adoption (MC-871 spec §Q5, fail-closed): a run whose
     # current step was 'running' when the server went down is checked against
     # the agent_log just reconciled above; confirmed-complete children advance
