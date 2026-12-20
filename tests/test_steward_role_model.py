@@ -73,6 +73,14 @@ def rows():
     return json.loads(sr.SCHEDULES_PATH.read_text(encoding='utf-8')) if sr.SCHEDULES_PATH.exists() else []
 
 
+def after_a_run(loaded):
+    """The list as the timer holds it after a run: an old copy with the run's own fields changed."""
+    ran = copy.deepcopy(loaded)
+    for row in ran:
+        row.update(last_run='2020-01-01T00:00:00Z', next_run='2020-01-01T03:00:00Z')
+    return ran
+
+
 def snapshots(ctx):
     return sr.SCHEDULES_PATH.read_bytes(), (ctx.projects / 'p1.json').read_bytes()
 
@@ -312,13 +320,27 @@ def test_stale_timer_snapshot_cannot_restore_reassigned_or_deleted_binding(ctx):
     stale = copy.deepcopy(rows())
     assert ctx.client.put('/api/schedules/' + row['id'], headers=UI,
         json={'interval_minutes': 999, 'passcode': PROOF}).status_code == 200
-    w.save_runtime_schedules(stale)
-    assert rows()[0]['interval_minutes'] == 999
+    saved = rows()
+    w.save_runtime_schedules(after_a_run(stale), stale)
+    assert rows() == saved and saved[0]['interval_minutes'] == 999
     assert ctx.client.delete('/api/schedules/' + row['id'], headers=UI,
                               json={'passcode': PROOF}).status_code == 200
-    w.save_runtime_schedules(stale)
+    w.save_runtime_schedules(after_a_run(stale), stale)
     assert rows() == []
     assert 'steward_assignment' not in pr.load_project('p1')
+
+
+def test_a_run_cannot_change_a_schedule_that_became_a_role_meanwhile(ctx):
+    made = ctx.client.post('/api/schedules', json={'project_id': 'p1', 'task': 'ordinary',
+                           'schedule_type': 'interval', 'interval_minutes': 180})
+    assert made.status_code == 201
+    stale = copy.deepcopy(rows())
+    assert ctx.client.put('/api/schedules/' + made.json['id'], headers=UI,
+                          json=spec(passcode=PROOF, task='')).status_code == 200
+    saved = rows()
+    assert 'steward_role' in saved[0]
+    w.save_runtime_schedules(after_a_run(stale), stale)
+    assert rows() == saved
 
 
 def test_corrupt_schedule_store_does_not_get_reset(ctx):
@@ -440,8 +462,9 @@ def test_human_detach_retains_schedule_identity_and_cannot_be_resurrected(ctx):
     assert response.json['enabled'] is False
     assert 'steward_role' not in response.json
     assert 'steward_assignment' not in pr.load_project('p1')
-    w.save_runtime_schedules(stale)
-    assert len(rows()) == 1 and 'steward_role' not in rows()[0]
+    saved = rows()
+    w.save_runtime_schedules(after_a_run(stale), stale)
+    assert rows() == saved and len(saved) == 1 and 'steward_role' not in saved[0]
 
 
 def test_no_passcode_configured_cannot_activate_role(ctx, monkeypatch):
