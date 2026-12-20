@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Keep every Claude sign-in expiry notice out of replies
+
+- All three of Claude Code's sign-in expiry notices ("ends between", "can end at any time", "may have ended") go to the server log. Only the middle one was caught before, so the 10-day and after-the-end notices appeared as part of the agent's reply. Other Claude warnings, such as the ant-auth billing notice, still show.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
