@@ -3882,7 +3882,7 @@ def boot(check_port=True):
     # Remote access: start the tunnel of an already enrolled device. Only an
     # actual server does this; loading mc_remote starts nothing. Returns at
     # once (own thread). Off switch: MC_REMOTE_ENABLED=0.
-    _boot_phase('remote connector', _bp_remote.start_remote_connector)
+    _boot_phase('remote connector', lambda: _bp_remote.start_remote_connector(PORT))
     # Enrollment-liveness watchdog: notices when the device-enrollment
     # identity disappears from the OS keystore (2026-09-08 KB5124008 vault
     # wipe). Deliberately outside the tunnel supervisor — see

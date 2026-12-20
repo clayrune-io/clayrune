@@ -70,7 +70,7 @@ os._exit(0)
 '''
 
 
-def _child(code, tmp_path, *, switch=None):
+def _child(code, tmp_path, *, switch=None, port=None):
     home = tmp_path / "home"
     env = {"PATH": os.environ.get("PATH", ""), "PYTHONPATH": str(ROOT),
            "SystemRoot": os.environ.get("SystemRoot", r"C:\Windows"),
@@ -88,6 +88,8 @@ def _child(code, tmp_path, *, switch=None):
         "keep_awake_enabled": False}), encoding="utf-8")
     if switch is not None:
         env["MC_REMOTE_ENABLED"] = switch
+    if port is not None:
+        env["MC_PORT"] = port
     done = subprocess.run([sys.executable, "-c", code], cwd=str(ROOT), env=env,
                           capture_output=True, text=True, encoding="utf-8",
                           errors="replace", timeout=120, stdin=subprocess.DEVNULL)
@@ -114,12 +116,18 @@ def test_boot_starts_nothing_with_the_switch_off(tmp_path):
     assert got == {"loaded": [], "calls": []}
 
 
+def test_a_second_server_on_another_port_starts_nothing(tmp_path):
+    # The tunnel goes to 5199 only, and starting one ends the real server's.
+    got = _child(BOOT, tmp_path, port="5300")
+    assert got == {"loaded": [], "calls": []}
+
+
 def test_the_dev_stub_keeps_the_real_connector_off(monkeypatch):
     import mc_remote
     from mc.blueprints import remote_routes
     monkeypatch.setattr(mc_remote, "start_connector", lambda: pytest.fail("started"))
     monkeypatch.setattr(remote_routes, "_dev_stub_active", True, raising=False)
-    remote_routes.start_remote_connector()
+    remote_routes.start_remote_connector(5199)
 
 
 @pytest.fixture

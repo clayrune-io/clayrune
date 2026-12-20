@@ -77,19 +77,28 @@ if mc_remote_iface is not None:
 bp = Blueprint('remote_routes', __name__)
 
 
-def start_remote_connector() -> None:
+def start_remote_connector(server_port: int) -> None:
     """Start the tunnel of an already enrolled device. server.py boot() only.
 
     Not at import: every process that loads this module would start a real
     connector. Does nothing without the provider, with the dev stub, or with
     MC_REMOTE_ENABLED=0 (checked inside the package).
+
+    Nor on another port than the tunnel's: all of its traffic goes to
+    MC_LOCAL_PORT. A second server beside the real one (a test copy, say) would
+    get none of it, and would end the real server's connector (reap_orphans).
     """
     if mc_remote_iface is None or _dev_stub_active:
         return
     try:
         import mc_remote
+        from mc_remote import config as remote_config
     except ImportError:
         return  # open-source build; already logged when this module loaded
+    if server_port != remote_config.MC_LOCAL_PORT:
+        _log(f"[remote-access] not started: this server is on port {server_port}, "
+             f"the tunnel goes to port {remote_config.MC_LOCAL_PORT}")
+        return
     mc_remote.start_connector()
 
 # ── wired by server.py (see wire()) ──────────────────────────────────────────────
