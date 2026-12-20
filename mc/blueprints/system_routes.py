@@ -1542,8 +1542,8 @@ def system_usage_windows_get():
 # `launch_pipe_session`, which only fakes TTY-ness for Python subprocesses
 # via its PYTHONPATH shim and does nothing for these non-Python CLIs.
 _USAGE_RESET_INSTRUCTIONS = {
-    'claude': ('Type /limit-reset and press Enter to reset the 5-hour session '
-               'limit (once per week — the weekly cap still applies).'),
+    'claude': ('Type /limit-reset and press Enter, then pick the reset to use: '
+               'Claude Code lists the 5-hour, weekly or Fable resets your account holds.'),
     'codex': ('Type /usage, then choose "Redeem usage limit reset" if your '
               'account has one banked.'),
 }

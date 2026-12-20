@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-11-11] - Describe the Claude reset picker without limiting it to 5-hour resets
+
+- Updated the usage popup label and instructions to cover the 5-hour, weekly or Fable resets an account holds. Redemption remains manual in Claude Code; no reset behavior changed.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
