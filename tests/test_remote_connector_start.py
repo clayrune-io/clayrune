@@ -247,11 +247,20 @@ def _run_parent(tmp_path, mode):
                PYTHONPATH=os.pathsep.join([str(ROOT), *[p for p in sys.path if p]]))
     parent = subprocess.Popen([python, "-c", PARENT, python, FAKE_KEY, mode], cwd=str(tmp_path),
                               env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    report = tmp_path / "standin.json"
-    if not _until(report.exists):
+    said = []
+
+    def read():
+        # Windows can refuse a file for a moment right after it was put in place.
+        try:
+            said.append(json.loads((tmp_path / "standin.json").read_text(encoding="utf-8")))
+        except OSError:
+            return False
+        return True
+
+    if not _until(read):
         parent.kill()
         pytest.fail("stand-in never started: " + parent.communicate()[0][-2000:])
-    return parent, json.loads(report.read_text(encoding="utf-8"))
+    return parent, said[0]
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="job objects are Windows only; "
