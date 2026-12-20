@@ -76,9 +76,12 @@ def test_running_unattended_session_refuses_a_caller_with_no_origin(env, monkeyp
     assert not la._local_auth_is_configured()
 
 
-def test_tunnel_client_cannot_set_the_first_passcode(env):
+def test_tunnel_client_cannot_set_the_first_passcode(env, monkeypatch):
     client, la = env
-    r = _set(client, TUNNEL)                           # loopback peer + Cf-* headers
+    # A real tunnel request names the tunnel host; the Host/Origin guard (which
+    # runs before this gate) must let it through so the gate's own refusal shows.
+    monkeypatch.setenv('MC_ALLOWED_HOSTS', 'dash.example.invalid')
+    r = _set(client, {**TUNNEL, 'Host': 'dash.example.invalid'})  # loopback peer + Cf-* headers
     assert r.status_code == 403
     assert r.get_json()['error'] == 'setup_requires_host'
     assert not la._local_auth_is_configured()

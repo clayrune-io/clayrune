@@ -2685,7 +2685,7 @@ def agent_provider_set_env(name):
     via this surface)."""
     if name not in _agent_runtime._RUNTIMES:
         return jsonify({'error': f'unknown provider {name}'}), 404
-    body = request.get_json(force=True, silent=True)
+    body = request.get_json(silent=True)
     if not isinstance(body, dict) or not isinstance(body.get('key'), str):
         return jsonify({'error': 'key must be text'}), 400
     key = body['key'].strip()
@@ -16612,7 +16612,7 @@ def _maybe_midturn_roll(session, proc=None):
 def agent_session_delete(project_id):
     """Kill process (if running), wait for exit, and remove session entirely.
     Accepts POST in addition to DELETE for navigator.sendBeacon compatibility."""
-    data = request.get_json(force=True, silent=True) or {}
+    data = request.get_json(silent=True) or {}
     session_id = data.get('session_id', '')
     if not session_id:
         return jsonify({'error': 'session_id required'}), 400
@@ -16718,7 +16718,7 @@ def read_plan_file():
 @bp.route('/api/plans/delete', methods=['POST'])
 def delete_plans():
     """Delete plan files from disk and scrub references from agent logs."""
-    data = request.get_json(force=True)
+    data = request.get_json()
     paths = data.get('paths') if isinstance(data, dict) else None
     if not isinstance(paths, list) or not paths or any(not isinstance(p, str) for p in paths):
         return jsonify({'error': 'paths must be a nonempty array of strings'}), 400
