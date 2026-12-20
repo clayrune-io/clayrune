@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - A chat says when Claude's safeguard moved it to another model
+
+- Claude Code can decline a message and let a second model answer, and keep that model for the rest of the chat. The chat now has one line with both model names and the category, also when it is opened again from history.
+- The model button shows the model that answers. Choosing the first model again restarts the chat on it with its history; before, that choice did nothing.
+- The part of the answer that Claude Code takes back leaves the chat, also in an open window. Tool lines stay, because the tool may have run.
+- When no second model takes over, the chat says so once and suggests what to do.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
