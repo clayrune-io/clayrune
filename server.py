@@ -3879,6 +3879,10 @@ def boot(check_port=True):
     # Auto-cleanup unnamed CF Access sessions (per-session revoke, strict mode).
     # Roll back: set auto_revoke_unnamed_sessions=false in data/config.json.
     threading.Thread(target=_session_label_enforcer_loop, daemon=True).start()
+    # Remote access: start the tunnel of an already enrolled device. Only an
+    # actual server does this; loading mc_remote starts nothing. Returns at
+    # once (own thread). Off switch: MC_REMOTE_ENABLED=0.
+    _boot_phase('remote connector', _bp_remote.start_remote_connector)
     # Enrollment-liveness watchdog: notices when the device-enrollment
     # identity disappears from the OS keystore (2026-09-08 KB5124008 vault
     # wipe). Deliberately outside the tunnel supervisor — see

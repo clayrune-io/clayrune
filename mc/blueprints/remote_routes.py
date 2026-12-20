@@ -76,6 +76,22 @@ if mc_remote_iface is not None:
 
 bp = Blueprint('remote_routes', __name__)
 
+
+def start_remote_connector() -> None:
+    """Start the tunnel of an already enrolled device. server.py boot() only.
+
+    Not at import: every process that loads this module would start a real
+    connector. Does nothing without the provider, with the dev stub, or with
+    MC_REMOTE_ENABLED=0 (checked inside the package).
+    """
+    if mc_remote_iface is None or _dev_stub_active:
+        return
+    try:
+        import mc_remote
+    except ImportError:
+        return  # open-source build; already logged when this module loaded
+    mc_remote.start_connector()
+
 # ── wired by server.py (see wire()) ──────────────────────────────────────────────
 SESSION_LABELS_PATH: Path = None  # type: ignore[assignment]
 ENROLLMENT_LIVENESS_PATH: Path = None  # type: ignore[assignment]

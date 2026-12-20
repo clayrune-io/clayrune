@@ -28,9 +28,10 @@ from pathlib import Path
 import pytest
 
 # ── No test may start the operator's REAL remote tunnel ──────────────────────
-# `import mc_remote` (pulled in transitively by `import server`) runs
-# _maybe_register(), which spawns a daemon thread calling
-# tunnel_supervisor.maybe_start(). On a machine that already has a device
+# Since 2026-12-20 only server.boot() starts the connector; before that,
+# `import mc_remote` (pulled in transitively by `import server`) did, in a
+# daemon thread calling tunnel_supervisor.maybe_start(). The switch stays, for
+# tests that boot a server. On a machine that already has a device
 # enrolled, that starts a LIVE attestation loop: it re-attests to the control
 # plane every ~5s for the REST OF THE PYTEST SESSION and shells out to
 # `tasklist` from a NON-MAIN thread (cloudflared.reap_orphans).

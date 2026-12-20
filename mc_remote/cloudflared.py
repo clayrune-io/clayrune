@@ -155,8 +155,9 @@ def find_binary() -> Optional[str]:
 # Every spawned connector's PID is written to a ledger so a LATER server start
 # can kill it. The explicit teardown in system_routes._graceful_stop_all() only
 # covers /api/system/restart; ANY other exit — crash, Task-Manager kill, closing
-# the console, a machine reboot — leaves cloudflared running, because it is
-# spawned detached and nothing else reaps it.
+# the console — can leave cloudflared running. On Windows a job object now ends
+# it with the server (_tie_to_this_process); the ledger covers other systems,
+# a job that could not be set up, and connectors from older versions.
 #
 # Measured 2026-08-08: 24 connectors, all on the SAME tunnel, accumulated over
 # ~40h across restarts — 910 MB resident, 3,698 CPU-seconds, and 96 live QUIC
@@ -267,6 +268,31 @@ def _ledger_drop(pid: int) -> None:
     _ledger_write([p for p in _ledger_read() if p != pid])
 
 
+# ─── Ending with the server ──────────────────────────────────────────────────
+
+
+def _tie_to_this_process(pid: int):
+    """Windows: make the connector end when this process ends, however it ends.
+
+    The job handle belongs to this process alone, so Windows closes it on a
+    crash or a hard kill too, and closing it ends the connector. Returns the
+    job to keep, or None where that is not possible: on other systems, or when
+    the job cannot be set up. Then the PID ledger above is what cleans up, at
+    the next server start. A missing job must not cost the user the tunnel.
+    """
+    if sys.platform != "win32":
+        return None
+    try:
+        from mc import windows_process_job as jobs
+        handle = jobs.create_for(pid, kill_on_close=True)
+        if handle:
+            return jobs.OwnedJob(handle)
+        log.warning("cloudflared pid=%s is not tied to this server: no job object", pid)
+    except Exception as e:
+        log.warning("cloudflared pid=%s is not tied to this server: %s", pid, e)
+    return None
+
+
 # ─── Real cloudflared subprocess ─────────────────────────────────────────────
 
 
@@ -278,6 +304,7 @@ class CloudflaredProcess:
         # start() owns verification and network work on the supervisor thread.
         self._binary = binary_path or find_binary()
         self._proc: Optional[subprocess.Popen] = None
+        self._job = None  # Windows job that ends the connector with this process
         self._token: Optional[str] = None
         self._started_at: Optional[float] = None
         self._last_error: Optional[str] = None
@@ -315,9 +342,14 @@ class CloudflaredProcess:
                 log.warning("cloudflared orphan reap skipped: %s", e)
 
             log.info("starting cloudflared (%s)", self._binary)
+            self._close_job()  # left over from a connector that died by itself
             try:
+                # The token goes in the environment, never in the arguments:
+                # any program listing shows a command line (CWE-214).
+                # cloudflared reads TUNNEL_TOKEN as its --token.
                 self._proc = subprocess.Popen(
-                    [self._binary, "tunnel", "--no-autoupdate", "run", "--token", token],
+                    [self._binary, "tunnel", "--no-autoupdate", "run"],
+                    env={**os.environ, "TUNNEL_TOKEN": token},
                     stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT,
                     text=True,
@@ -328,6 +360,7 @@ class CloudflaredProcess:
                 self._last_error = f"cloudflared launch failed: {e}"
                 raise CloudflaredError(str(e)) from e
 
+            self._job = _tie_to_this_process(self._proc.pid)
             updater.track_running(Path(self._binary), self._proc)
             _ledger_add(self._proc.pid)
             self._token = token
@@ -384,10 +417,17 @@ class CloudflaredProcess:
                 _ledger_drop(proc.pid)
             except Exception:
                 pass
+            self._close_job()
             self._proc = None
             self._token = None
             self._started_at = None
             self._reader_thread = None
+
+    def _close_job(self) -> None:
+        """Close the job handle. Ends the connector too if it is still alive."""
+        job, self._job = self._job, None
+        if job is not None:
+            job.close()
 
     def _read_output_loop(self) -> None:
         """Pipe cloudflared's combined stdout/stderr into MC's log.
@@ -396,6 +436,7 @@ class CloudflaredProcess:
         reports as errors, are excluded from the status error summary.
         """
         proc = self._proc
+        token = self._token
         if proc is None or proc.stdout is None:
             return
 
@@ -412,6 +453,8 @@ class CloudflaredProcess:
                 line = line.rstrip()
                 if not line:
                     continue
+                if token:  # never expected; a log must not hold it either way
+                    line = line.replace(token, "***")
                 lowered = line.lower()
                 is_benign = any(p in lowered for p in BENIGN_PATTERNS)
                 log.info("[cloudflared] %s", line)
@@ -497,7 +540,7 @@ _instance_lock = threading.Lock()
 def _atexit_stop() -> None:
     """Second line of defence: stop the connector on ANY normal interpreter
     exit, not just /api/system/restart. Doesn't cover SIGKILL / Task-Manager
-    kill / a power cut — the PID ledger + reap_orphans() cover those."""
+    kill — the Windows job, or the PID ledger + reap_orphans(), cover those."""
     inst = _instance
     if inst is None:
         return

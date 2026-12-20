@@ -15,9 +15,9 @@ probes were run by hand; the plan's nightly eval schedule (S11) would have taken
 the tunnel down every night. Hence: the probes wire `mc.memory` directly and
 `assert_no_server()` fails loudly if anything drags `server` back in.
 
-The underlying `reap_orphans(keep_pid=None)` behaviour is a remote-access defect
-and is deliberately NOT fixed here — filed separately. This file only stops the
-memory probes from tripping it.
+Since 2026-12-20 loading mc_remote starts nothing (only server.boot() starts the
+tunnel), so that chain is gone. The rule stays: a probe has no business loading
+the server.
 
 Also fixes two things that made the old probe measure the wrong system:
 
