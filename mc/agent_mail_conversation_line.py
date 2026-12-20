@@ -42,6 +42,7 @@ _USER_LINE_RE = re.compile(r'\A>\s*(?:\[queued\]\s*)?(?P<label>[^:\n]{1,60}):\s?
 # user lines. Compared case-insensitively against the cleaned text.
 _MACHINE_PREFIXES = (
     '[dispatched agent finished]',
+    '[dispatched agent is waiting for a usage limit]',
     '[background job finished]',
     'stop hook feedback:',
     'i answered your askuserquestion',

@@ -204,6 +204,7 @@ from mc.delegation_delivery import (DeliveryStore, callback_payload,
                                     DeliveryNotHandedOff, DeliveryUncertain,
                                     drain_once, event_id_for_turn, uncertain_cause)
 import mc.question_callback as _question_callback  # a paused child's question -> its spawner
+import mc.limit_wait_callback as _limit_wait_callback  # a child parked on a usage limit -> its spawner
 from mc.delegation_completion_pin import delegation_row_fields  # MC-1196
 
 # Cross-blueprint imports (the 1.4/1.5/1.11 precedent — defs, not wire
@@ -6641,9 +6642,8 @@ def _read_agent_stream_b(proc, session):
             if session.get('status') != 'stopped':
                 session['status'] = 'idle'
                 session['last_status_change_time'] = _time.time()
-            if not _limit_resume.hold_completion(
-                    session, state.CONFIG,
-                    completion_kind='turn' if not msg.get('is_error') else None):
+            if not _hold_for_limit(
+                    session, completion_kind='turn' if not msg.get('is_error') else None):
                 _complete_agent_turn(session)
                 if successful:
                     _delegation_pull.turn_finished(session)
@@ -9432,6 +9432,16 @@ def _allocate_delegation_turn(session):
     return turn
 
 
+def _hold_for_limit(session, completion_kind=None):
+    """`hold_completion`, and tell the spawner when the hold is a usage-limit
+    wait. Every completion path goes through here: whichever parks the child
+    returns before `_maybe_notify_spawner` would be reached."""
+    if not _limit_resume.hold_completion(session, state.CONFIG, completion_kind=completion_kind):
+        return False
+    _limit_wait_callback.notify_spawner_of_wait(session, _delivery_store)
+    return True
+
+
 def _maybe_notify_spawner(session, summary):
     """Fire the spawner/workflow callback at most once PER TURN for this session.
 
@@ -9482,7 +9492,7 @@ def _maybe_notify_spawner(session, summary):
     only the spawner/workflow WAKE is suppressed here, so a client watching
     the conversation rail is unaffected.
     """
-    if _limit_resume.hold_completion(session, state.CONFIG):
+    if _hold_for_limit(session):
         return
     if session.get('incognito'):
         return
@@ -10466,7 +10476,7 @@ def _log_agent_completion(session):
     # side effect, so a restart in the middle of them cannot run them twice, and
     # stamp it with the completion now owed so a crash in the middle cannot lose
     # them either. Acknowledged below only once the body AND the wake succeeded.
-    if _limit_resume.hold_completion(session, state.CONFIG, completion_kind='exit'):
+    if _hold_for_limit(session, completion_kind='exit'):
         return
     if not _limit_resume.finalizing(session):
         _agent_shim_completion.begin(session, 'exit')

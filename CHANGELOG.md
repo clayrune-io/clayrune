@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-18] - The parent chat hears when its agent waits for a usage limit
+
+- When a dispatched agent runs out of its engine's allowance and waits for the reset, the chat that dispatched it now gets one message: which agent, which engine, when the limit resets, and that the agent continues by itself. The finished report still arrives afterwards.
+- An automatic retry that meets the same limit again sends nothing. A later limit sends one new message.
+
 ## [2026-12-19] - Cleaning up agent copies keeps files that Git ignores
 
 - A copy that holds ignored output, such as a journal or a local script, is no longer removed when its session ends or at startup. `git status` does not show such files, so the copy used to look finished. This also covers the startup cleanup that runs with "Separate copy for each extra agent" off.

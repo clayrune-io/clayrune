@@ -27,6 +27,7 @@ CUT_MARKERS = (
     '=== Mid-task rollover state ===',
     '=== Prior conversation, started on',
     '[dispatched agent finished]',
+    '[dispatched agent is waiting for a usage limit]',
 )
 
 

@@ -180,10 +180,19 @@ class ResumeStore:
                    'resume_at': (due + timedelta(seconds=GRACE_SECONDS)).isoformat(),
                    'attempts': prior.get('attempts', 0), 'phase': 'waiting',
                    'snapshot': snapshot}
+            if prior.get('told_resets_at'):  # a retry of a wait its spawner knows of
+                row['told_resets_at'] = prior['told_resets_at']
             self._commit({**self.rows, sid: row})
             session['status'] = 'waiting_for_reset'
             session['log_lines'].append(f"[Waiting for usage reset until {row['resume_at']}]")
             return True
+
+    def mark_told(self, sid: str, resets_at: str) -> None:
+        """The spawner has been told of this wait (mc/limit_wait_callback.py)."""
+        with self._transaction():
+            row = self.rows.get(sid)
+            if row and row['phase'] == 'waiting' and row['resets_at'] == resets_at:
+                self._commit({**self.rows, sid: {**row, 'told_resets_at': resets_at}})
 
     def claim(self, sid: str, now: datetime) -> dict | None:
         with self._transaction():

@@ -59,6 +59,7 @@ const check = (cond, pass, failMsg) => (cond ? ok(pass) : fail(failMsg));
 // The buffer under test, in the exact line shapes the server writes.
 const FINISHED = '> Ron: [dispatched agent finished] Tobin (session abc123def456) ended with status=completed.\n\nTask: fix the thing\n\nIts final message:\nAll done, merged.\n\nThis is the callback you asked for at dispatch. Continue the work it was part of -- do not re-dispatch it.';
 const QUESTION = '> Ron: [dispatched agent asked a question] Posy (session 999aaa888bbb) is PAUSED waiting for an answer. It has NOT finished.';
+const LIMIT_WAIT = '> Ron: [dispatched agent is waiting for a usage limit] Wren (session 777bbb666ccc) ran out of its codex allowance. It has NOT finished.';
 const SCHED_CONT = '\n> [scheduled run]: [Scheduled run · 2026-10-06 09:00 EDT]\n\n[Backlog run] You are Dave, running the backlog on a timer.\n';
 const SCHED_FIRST = '> [scheduled run]: [Backlog run] You are Dave, first fire.';
 const SCHED_TRANSCRIPT = '\n> Ron: [Scheduled run · 2026-10-06 14:30 EDT]\n\n[Weekly review] look at the week.\n';
@@ -69,8 +70,8 @@ const TYPED_MENTION = '> Ron: why did you print [dispatched agent finished] in t
 const TYPED_SCHEDULE_WORD = '> Ron: schedule a run for tomorrow at 9';
 const REPLY = 'Looking at the failing test now.';
 
-const TRIG_LINES = [FINISHED, QUESTION, SCHED_CONT, SCHED_FIRST, SCHED_TRANSCRIPT, NOTIF, HANDOFF];
-const BUFFER = [TYPED, REPLY, FINISHED, 'Agent reply after the callback.', QUESTION, SCHED_CONT, SCHED_FIRST,
+const TRIG_LINES = [FINISHED, QUESTION, LIMIT_WAIT, SCHED_CONT, SCHED_FIRST, SCHED_TRANSCRIPT, NOTIF, HANDOFF];
+const BUFFER = [TYPED, REPLY, FINISHED, 'Agent reply after the callback.', QUESTION, LIMIT_WAIT, SCHED_CONT, SCHED_FIRST,
   SCHED_TRANSCRIPT, NOTIF, HANDOFF, TYPED_MENTION, TYPED_SCHEDULE_WORD, 'Final agent line.'];
 const TS = BUFFER.map((_, i) => new Date(2026, 9, 6, 10, 42 + i).toISOString());
 
@@ -157,6 +158,7 @@ async function run(browser, label, viewport, sid) {
   check(rows.every((r) => !r.overflowX), 'no row overflows horizontally', 'a row overflows horizontally');
   const want = [
     ['dispatch', 'Tobin finished: completed'], ['question', 'Posy asked a question'],
+    ['dispatch', 'Wren is waiting for a usage limit'],
     ['schedule', 'Scheduled: Backlog run'], ['schedule', 'Scheduled: Backlog run'],
     ['schedule', 'Scheduled: Weekly review'], ['notification', 'Background task completed'],
     ['handoff', 'Handoff: continued from codex'],
@@ -164,7 +166,7 @@ async function run(browser, label, viewport, sid) {
   want.forEach(([kind, text], i) => check(rows[i] && rows[i].kind === kind && rows[i].text.includes(text),
     `row ${i + 1}: ${kind} — "${rows[i] && rows[i].text}"`, `row ${i + 1}: wanted ${kind} containing "${text}", got ${JSON.stringify(rows[i])}`));
   check(/10:4\d/.test(rows[0].text), `dispatch row carries its line time (${rows[0].text})`, `no HH:MM on the dispatch row: ${rows[0].text}`);
-  check(rows[2].text.includes('09:00'), 'continued-schedule row takes its time from the [Scheduled run · …] header', `schedule time wrong: ${rows[2].text}`);
+  check(rows[3].text.includes('09:00'), 'continued-schedule row takes its time from the [Scheduled run · …] header', `schedule time wrong: ${rows[3].text}`);
 
   // 2. typed messages and agent replies are untouched
   const typed = await page.evaluate((sel) => [...document.querySelectorAll(sel + ' .agent-line-prompt')]
@@ -205,7 +207,7 @@ async function run(browser, label, viewport, sid) {
   await page.waitForSelector(outSel, { timeout: 5000 });
   const after = await page.evaluate((sel) => [...document.querySelectorAll(sel + ' .trig-row')].map((r) => r.getAttribute('aria-expanded')), outSel);
   check(after.length === TRIG_LINES.length && after[0] === 'true' && after.slice(1).every((x) => x === 'false'),
-    'after refreshModal: row 1 still open, the other six collapsed', `after rebuild: ${JSON.stringify(after)}`);
+    'after refreshModal: row 1 still open, the others collapsed', `after rebuild: ${JSON.stringify(after)}`);
 
   // 5. live path
   await page.evaluate(({ sid, fin, typed }) => { appendAgentLine(sid, fin); appendAgentLine(sid, typed); }, { sid, fin: FINISHED.replace('Tobin', 'Vector'), typed: '> Ron: live typed message' });
