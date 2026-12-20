@@ -110,7 +110,7 @@ def test_scheduled_run_now_reports_the_refusal_and_does_not_dispatch(routes, pro
     schedules = [{'id': 'sch1', 'project_id': 'testproj', 'task': 'tick', 'continue_session': True}]
     saved = []
     monkeypatch.setattr(sr, '_load_schedules', lambda: schedules)
-    monkeypatch.setattr(sr._role_writes, 'save_runtime_schedules', lambda s: saved.append(list(s)))
+    monkeypatch.setattr(sr._role_writes, 'save_runtime_schedules', lambda s, *a: saved.append(list(s)))
     monkeypatch.setattr(sr, '_latest_session_id_for_schedule', lambda *a: sid)
     monkeypatch.setattr(sr, 'load_project', lambda pid: project)
     dispatched = []

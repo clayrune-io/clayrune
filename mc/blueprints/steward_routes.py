@@ -157,7 +157,12 @@ def _do_enable(project_id, objective, cadence) -> tuple[dict[str, Any], int]:
     if p2 is None:
         return {'error': 'not found'}, 404
     task = _core.build_cycle_task(p2, charter)
-    schedules = _sched._load_schedules()
+    try:
+        # Saved back below, so a failed read must not count as "no schedules".
+        schedules = _role_writes._schedules()
+    except OSError as exc:
+        _log(f"[steward] {project_id}: schedules not read, none saved: {exc}", flush=True)
+        return {'error': 'schedules store unavailable, try again'}, 500
     existing = _find_steward_schedule(project_id, schedules)
     if existing:
         existing.update({'enabled': True, 'task': task,

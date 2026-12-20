@@ -48,7 +48,7 @@ def scheduled(revive_env, monkeypatch, tmp_path):
     monkeypatch.setattr(sr, '_latest_session_id_for_schedule', lambda *a: sid)
     monkeypatch.setattr(sr, '_latest_claude_sid_for_schedule', lambda *a: CSID)
     monkeypatch.setattr(sr, '_role_writes', type('Writes', (), {
-        'save_runtime_schedules': staticmethod(lambda rows: saved.append(rows))})())
+        'save_runtime_schedules': staticmethod(lambda rows, *a: saved.append(rows))})())
     monkeypatch.setattr(sr, '_dispatch_agent_internal',
                         lambda *a, **kw: dispatches.append((a, kw)) or sid)
     monkeypatch.setattr(sr, '_log_agent_activity', lambda *a: None)

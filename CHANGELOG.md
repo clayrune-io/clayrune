@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - One failed read can no longer delete every schedule
+
+- Fixed: if another program held the schedules file at the moment you turned on a Steward or imported a project, your other schedules were deleted. Both now wait for the file, up to about a second. If it still cannot be read, nothing is saved: the Steward reports an error, and the import lists a warning and leaves your schedules as they were.
+- The timer waits in the same way, so a short lock no longer looks like "no schedules".
+- Fixed: a schedule you added, edited, switched off or deleted while another run was starting is no longer put back to how it was before.
+- An import now writes the schedules file in one step, so the running server never reads half of it.
+- Needs a server restart.
+
 ## [2026-12-20] - Remote access: one connector per server, and it ends with the server
 
 - Fixed: checks and scripts that only loaded Clayrune's code could start a second remote-access connector and leave it running. Only the server starts one now, while it boots, and only on the port that remote access reaches (5199). A test copy on another port no longer ends the real server's connection.

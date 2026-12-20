@@ -13,6 +13,7 @@ from flask import jsonify, request
 
 from mc import caller_attribution as ca, characters, state
 from mc import steward_role_model as model
+from mc import schedule_merge
 from mc.atomic_json import read_text_with_retry
 from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.core import _log, now_iso
@@ -58,13 +59,15 @@ def _schedules():
 
 
 @serialized_write
-def save_runtime_schedules(rows):
-    """An old timer/Run Now snapshot must never undo a human binding save."""
+def save_runtime_schedules(rows, loaded=None, used_up=()):
+    """Record what a timer tick or Run Now changed in `rows` since it `loaded`
+    them. The snapshot is old by now and must never undo anybody's save, least
+    of all a human binding. Without `loaded` nothing counts as changed."""
     from mc.blueprints import scheduler_routes as sr
     current = _schedules()
     protected = {r.get('id') for r in [*rows, *current] if model.is_role(r)}
-    sr._save_schedules([r for r in rows if r.get('id') not in protected]
-                       + [r for r in current if r.get('id') in protected])
+    sr._save_schedules(schedule_merge.merge_run(
+        current, rows if loaded is None else loaded, rows, used_up, protected))
 
 
 def _own_suspension(row, data):

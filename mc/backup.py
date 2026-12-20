@@ -74,7 +74,7 @@ from mc import backup_restore_point_guard as _rp_guard
 from mc import off_record_repair as _off_record_repair  # the registry is merged on restore, never copied over
 from mc import secrets_store as _secrets_store
 from mc import state as _state
-from mc.atomic_json import write_json_atomic
+from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.core import _log
 from mc.secrets_store import clayrune_home
 
@@ -1318,35 +1318,54 @@ def _project_or_raise(projects: list[dict], project_id: str) -> dict:
     return p
 
 
-def _load_schedules(paths: dict) -> list[dict]:
-    p = paths['schedules_json']
-    if not p.is_file():
-        return []
+def _load_schedules(paths: dict, *, strict: bool = False) -> list[dict]:
+    """This machine's schedules. One that cannot be read counts as empty unless
+    ``strict``, which raises: for a caller that saves the list back."""
     try:
-        data = json.loads(p.read_text(encoding='utf-8'))
-        return data if isinstance(data, list) else []
+        data = json.loads(read_text_with_retry(paths['schedules_json']))
+        if not isinstance(data, list):
+            raise ValueError('not a list')
+        return data
+    except FileNotFoundError:
+        return []
     except Exception as e:
+        if strict:
+            raise
         _log(f"[backup] schedules.json unreadable, treating as empty: {e}")
         return []
 
 
 def _save_schedules(paths: dict, schedules: list[dict]) -> None:
-    """Same CRLF-preservation as ``_read_and_maybe_reserialize`` (module
-    docstring's newline-flip bug) — this writes forward into a live file
-    other code reads, not into a zip, so the same care applies directly."""
+    """Written the way the scheduler writes it, whole or not at all: the
+    running server reads this file on every timer tick."""
     p = paths['schedules_json']
     p.parent.mkdir(parents=True, exist_ok=True)
-    newline = '\n'
-    if p.is_file():
-        try:
-            if b'\r\n' in p.read_bytes():
-                newline = '\r\n'
-        except OSError:
-            pass
-    text = json.dumps(schedules, indent=2, ensure_ascii=False)
-    if newline != '\n':
-        text = text.replace('\n', newline)
-    p.write_bytes(text.encode('utf-8'))
+    write_json_atomic(p, schedules, indent=2, ensure_ascii=False)
+
+
+def _merge_schedules(paths: dict, incoming: list[dict], final_id: str,
+                     resolution: str, report: dict) -> None:
+    """Merge an archive's schedules into the shared file — never a whole-file
+    overwrite. The merged list replaces the file, so a read that failed ends
+    here with a warning: taken for "no schedules" it would delete them all."""
+    if not incoming:
+        return
+    try:
+        by_id = {s.get('id'): s for s in _load_schedules(paths, strict=True)}
+    except (OSError, ValueError) as exc:
+        report['warnings'].append(
+            f"this machine's schedules.json could not be read ({exc}); it was left as it is "
+            f"and {len(incoming)} schedule(s) from the archive were not imported")
+        return
+    for sched in incoming:
+        sid = sched.get('id')
+        if sid in by_id and resolution == 'skip':
+            report['schedules_skipped'] += 1
+            continue
+        # imported schedules never arrive live (spec §4.4)
+        by_id[sid] = {**sched, 'project_id': final_id, 'enabled': False}
+        report['schedules_imported'] += 1
+    _save_schedules(paths, list(by_id.values()))
 
 
 # ── Per-project enumeration (mirrors the full-install enumerators, but
@@ -1850,23 +1869,7 @@ def import_project(archive_path: Path, *,
             except OSError as exc:
                 report['warnings'].append(f'{dest}: {exc}')
 
-        # Schedules merge into the shared file — never a whole-file overwrite.
-        locals_ = _load_schedules(paths)
-        by_id = {s.get('id'): s for s in locals_}
-        for sched in manifest.get('schedules', []):
-            sid = sched.get('id')
-            sched = dict(sched)
-            sched['project_id'] = final_id
-            sched['enabled'] = False  # imported schedules never arrive live (spec §4.4)
-            if sid in by_id:
-                if schedule_resolution == 'skip':
-                    report['schedules_skipped'] += 1
-                    continue
-                by_id[sid] = sched
-            else:
-                by_id[sid] = sched
-            report['schedules_imported'] += 1
-        _save_schedules(paths, list(by_id.values()))
+        _merge_schedules(paths, manifest.get('schedules', []), final_id, schedule_resolution, report)
 
         # Vault — decrypt under the caller's passphrase, write through
         # secrets_store so entries land under THIS machine's own master key.
