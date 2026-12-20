@@ -641,7 +641,7 @@ function _waitingOnYouHTML() {
         <div class="woy-project">${esc(it.project)}</div>
         <div class="woy-msg">${esc(it.msg)}</div>
       </div>
-      <button class="woy-act ${filled ? 'woy-primary' : 'woy-ghost'}">${esc(it.action || 'Open')}</button>
+      ${it.action === '' ? '' : `<button class="woy-act ${filled ? 'woy-primary' : 'woy-ghost'}">${esc(it.action || 'Open')}</button>`}
     </div>`;
   }).join('');
   return `<div class="woy-section">
@@ -656,6 +656,7 @@ function _wireWaitingOnYou(col) {
       const pid = row.dataset.projectId, sid = row.dataset.sessionId;
       if (pid === '__addons__' && window.openAddonsSettings) { window.openAddonsSettings(); return; }
       if (pid === '__browser_signin__' && window.openSecretsVault) { window.openSecretsVault(); return; }
+      if (pid === '__login_expiry__') { if (window.loginExpiryRenew) window.loginExpiryRenew(); return; }  // no-op off the host (the row has no button there)
       if (sid && typeof openProjectAtSession === 'function') openProjectAtSession(pid, sid);
       else if (typeof openProjectModal === 'function') openProjectModal(pid);
     });

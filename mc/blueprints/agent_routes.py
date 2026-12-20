@@ -147,6 +147,7 @@ from mc import memory_state_trigger as _state_trigger  # MC-964 T5: note frontma
 from mc import attend_once_replay as _attend_once_replay  # MC-1055: one tool call, one spend
 from mc import attend_once_pass as _attend_once_pass  # pass record: mode, expiry, spend
 from mc import cli_update as _cli_update
+from mc import login_expiry as _login_expiry  # Claude sign-in end date: notice + one email per date
 from mc import qwen_cli_install as _qwen_cli_install
 from mc import engine_fallback as _engine_fallback  # MC-961 opt-in vendor swap
 from mc import engine_tier_fallback as _tier_fallback
@@ -333,6 +334,7 @@ def _wire_unlocked(*, data_dir, uploads_dir, app_dir, port, shared_rules_path,
     PORT = port
     SHARED_RULES_PATH = shared_rules_path
     PROVIDER_ENV_PATH = provider_env_path
+    _login_expiry.STATE_PATH = Path(provider_env_path).parent / 'claude_login_expiry.json'
     CLAUDE_HOME = claude_home
     _POPEN_FLAGS = popen_flags
     _STARTUPINFO = startupinfo
@@ -2645,6 +2647,25 @@ def _hydrate_provider_env_into_os() -> None:
 # app.run() / any spawn, so child-env inheritance timing is equivalent).
 
 
+def _read_claude_login_expiry():
+    """Run `claude auth status` (local, no model call), record `loginExpiresAt`.
+
+    Returns the newest known expiry (normalised ISO, UTC) or None. Any failure
+    (CLI missing, timeout, old CLI without the field, bad JSON) is "unknown":
+    nothing is cleared and nothing raises.
+    """
+    try:
+        bin_str = _agent_runtime.get_runtime('claude').resolve_binary_str()
+        r = subprocess.run([bin_str, 'auth', 'status'], capture_output=True,
+                           text=True, encoding='utf-8', errors='replace',
+                           timeout=10, creationflags=_POPEN_FLAGS or 0)
+        if r.returncode == 0:
+            _login_expiry.record(_login_expiry.parse_auth_status_json(r.stdout))
+    except Exception as e:
+        _log(f'[login-expiry] claude auth status failed: {e}', flush=True)
+    return _login_expiry.record(None)
+
+
 @bp.route('/api/agent/provider/<name>/auth')
 def agent_provider_auth_status(name):
     """Re-probe one provider's install + auth state. Cheaper than the full
@@ -2660,6 +2681,7 @@ def agent_provider_auth_status(name):
         h = rt.health_check()
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+    login_expires_at = _read_claude_login_expiry() if name == 'claude' else None
     return jsonify({
         'name': name,
         'installed': h.installed,
@@ -2671,6 +2693,8 @@ def agent_provider_auth_status(name):
         'install_hint': h.install_hint,
         'update_hint': h.update_hint,
         'update_reason': h.update_reason,
+        # Claude only (None for other engines / CLI < 2.1.318 / unreadable).
+        'login_expires_at': login_expires_at,
     })
 
 
@@ -3972,6 +3996,9 @@ def agent_auth_status(provider):
         return jsonify({'error': f'unknown provider: {provider}'}), 404
     if provider == 'claude':
         _reconcile_claude_cli_not_found()
+        # Additive key: the sign-in end-date notice (None outside the window or
+        # when the CLI predates 2.1.318). Drives the Needs-you row.
+        return jsonify({**rt.auth_status(), 'login_expiry': _login_expiry.notice()})
     return jsonify(rt.auth_status())
 
 
@@ -4353,7 +4380,8 @@ def claude_auth_status():
     """Backward-compat shim → /api/agent/claude/auth-status."""
     _reconcile_claude_cli_not_found()
     with _claude_auth_lock:
-        return jsonify(dict(_claude_auth_state))
+        state_copy = dict(_claude_auth_state)
+    return jsonify({**state_copy, 'login_expiry': _login_expiry.notice()})
 
 
 @bp.route('/api/claude/login-launch', methods=['POST'])
@@ -6469,6 +6497,7 @@ def _read_agent_stream(proc, session):
                     _auto_snapshot_notes_on_turn(session)
                     _emit_coverage_advisory(session)
                     _scan_result_event_for_auth(msg)
+                    _login_expiry.note_result_event(session, msg)
                     _delegation_settlement.note_claude_turn(session, msg, _delivery_store, _midturn.note_turn_complete)
                 # Web push hook: intercept PushNotification tool_use + turn results.
                 _handle_push_signal(
@@ -6609,6 +6638,7 @@ def _read_agent_stream_b(proc, session):
         _auto_snapshot_notes_on_turn(session)
         _emit_coverage_advisory(session)
         _scan_result_event_for_auth(msg)
+        _login_expiry.note_result_event(session, msg)
         # Turn boundary — process stays alive
         # MC-946: for a dispatched child this IS "done" — Mode B
         # never exits on its own, so the exit-time hook would fire

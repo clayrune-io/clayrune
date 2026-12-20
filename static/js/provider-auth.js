@@ -73,6 +73,37 @@ function _normalizeProviderAuth(provider, data) {
   };
 }
 
+// Claude sign-in end date (server: mc/login_expiry.py). The server decides the
+// window and the wording; this only shows it as a "Needs you" row. Cleared
+// whenever the server returns none (outside the window, or a newer date).
+let _loginExpiryNotice = null;
+function _setLoginExpiryNotice(n) {
+  const next = (n && n.text) ? n : null;
+  if ((next && next.text) === (_loginExpiryNotice && _loginExpiryNotice.text)) return;
+  _loginExpiryNotice = next;
+  try { if (typeof renderFeed === 'function') renderFeed(); } catch (_) {}
+  try { if (typeof renderWaitingOnYou === 'function') renderWaitingOnYou(); } catch (_) {}
+}
+// `claude auth login` opens a terminal on the machine running Clayrune, so the
+// Renew action is only honest when this page is served from that machine. From
+// any other device the row is text only (action '' = no button, no click).
+function _loginExpiryHostLocal() {
+  return ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+}
+function loginExpiryAttentionItems() {
+  if (!_loginExpiryNotice) return [];
+  return [{
+    projectId: '__login_expiry__', project: 'Claude sign-in', domain: '',
+    msg: _loginExpiryNotice.text, icon: '\u{1F511}', kind: 'login_expiry',
+    action: _loginExpiryHostLocal() ? 'Renew' : '', sessionId: null,
+  }];
+}
+function loginExpiryRenew() {
+  if (_loginExpiryHostLocal()) claudeAuthenticate();
+}
+window.loginExpiryAttentionItems = loginExpiryAttentionItems;
+window.loginExpiryRenew = loginExpiryRenew;
+
 async function refreshAuthStatus() {
   try {
     const selected = await _selectedProvider();
@@ -81,6 +112,7 @@ async function refreshAuthStatus() {
     if (!res.ok) return;
     const raw = await res.json();
     const state = _normalizeProviderAuth(provider, raw);
+    _setLoginExpiryNotice(provider === 'claude' ? raw.login_expiry : null);
     // First-run gate: the server seeds _claude_auth_state optimistically
     // (ok:true, never probed). If we've never verified (no last_probe_at) and
     // aren't already known-bad, actively probe ONCE so a not-signed-in install

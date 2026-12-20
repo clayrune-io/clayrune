@@ -59,6 +59,7 @@ function _buildAttentionList() {
   // Add-on approval requests (MC-1022) are blocking events that belong to no project.
   if (typeof window.addonAttentionItems === 'function') items.push(...window.addonAttentionItems());
   if (typeof window.browserSigninAttentionItems === 'function') items.push(...window.browserSigninAttentionItems());
+  if (typeof window.loginExpiryAttentionItems === 'function') items.push(...window.loginExpiryAttentionItems());
   return items;
 }
 
@@ -358,6 +359,7 @@ function renderFeed() {
       // project modal as before.
       if (el.dataset.projectId === '__addons__') { window.openAddonsSettings(); return; }
       if (el.dataset.projectId === '__browser_signin__') { window.openSecretsVault(); return; }
+      if (el.dataset.projectId === '__login_expiry__') { if (window.loginExpiryRenew) window.loginExpiryRenew(); return; }  // opens the host terminal only when served from the host
       const sid = el.dataset.sessionId;
       if (sid) openProjectAtSession(el.dataset.projectId, sid);
       else openProjectModal(el.dataset.projectId);

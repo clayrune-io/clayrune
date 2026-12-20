@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - Warn before a Claude sign-in ends
+
+- Claude Code 2.1.318+ reports the date a sign-in ends. Clayrune now records the newest one (from `claude auth status` on the provider **Refresh**, and from each run's result) and, from 10 days before it, shows a **Needs you** row naming the date in UTC and the fix: run `claude auth login` in a terminal. After the date the row says the sign-in has ended; it clears once a newer date is recorded.
+- When no one is watching the run, the same notice is emailed once per expiry date through the existing offline mail channel (persisted, so restarts and repeated runs do not resend; a new date re-arms it). The `~/.clayrune/mail_paused` switch and the question channel's `off` setting are respected.
+- An older CLI that omits the date, or a value that does not parse, means unknown: nothing is cleared and no notice appears. Claude only; other engines are untouched. `/api/agent/provider/claude/auth` gains `login_expires_at`; the Claude auth-status routes gain `login_expiry`. Branch candidate only; no merge, push or restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
