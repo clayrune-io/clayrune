@@ -6627,6 +6627,24 @@ def _read_agent_stream_b(proc, session):
             if successful:
                 _stdin_ack_owner.note_turn_complete(session)
             _delegation_settlement.note_claude_turn(session, msg, _delivery_store, _midturn.note_turn_complete)
+            if (msg.get('is_error') is True and not proc_turns.get('num_turns')
+                    and session.get('status') != 'stopped'
+                    and not session.get('_limit_resume_exhaustion')):
+                # The first result of this process is an error and no turn ran:
+                # it died on arrival (a `-r` of a session whose transcript is
+                # gone: one result event, is_error, num_turns 0, then exit 1).
+                # That is not a turn boundary. 'idle' here made finish() read the
+                # exit code 1 as post-turn teardown and record 'completed', so the
+                # failed-resume recovery never ran. is_error alone is NOT the
+                # signal: an error after a turn is a real boundary and stays idle.
+                errs = msg.get('errors')
+                why = ('; '.join(str(e) for e in errs) if isinstance(errs, list) and errs
+                       else str(msg.get('result') or msg.get('subtype') or 'error'))
+                session['log_lines'].append(
+                    f'[Process failed before producing a turn: {why[:300]}]')
+                session['status'] = 'error'
+                session['last_status_change_time'] = _time.time()
+                return
             if session.get('status') != 'stopped':
                 session['status'] = 'idle'
                 session['last_status_change_time'] = _time.time()
