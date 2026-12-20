@@ -795,6 +795,20 @@ function _settleHistoryReplay(sessionId) {
   _repaintAgentOutput(sessionId);
 }
 
+// Claude's safeguard declined an answer and the CLI took its first part back
+// (mc/model_refusal.py). The server blanked those lines; do the same here. By
+// text, last copy first: a prepended prompt or a loaded earlier part shifts our
+// positions against the server's.
+function blankTakenBackLines(sessionId, texts) {
+  const buf = agentOutputBuffers[sessionId] || [];
+  let hit = false;
+  for (const text of (texts || [])) {
+    const i = text ? buf.lastIndexOf(text) : -1;
+    if (i >= 0) { buf[i] = ''; hit = true; }
+  }
+  if (hit) _repaintAgentOutput(sessionId);
+}
+
 // Repaint a session's agent-output element from its full buffer. Fixes a render
 // gap: when lines are recovered into the buffer wholesale (a /agent/status sync)
 // while refreshModal has PRESERVED the existing agent-output node for scroll/perf,
@@ -1072,6 +1086,9 @@ function connectAgentStream(projectId, sessionId) {
           agentOutputTimestamps[sessionId] = [];
           _repaintAgentOutput(sessionId);
         }
+      } else if (msg.type === 'taken_back') {
+        blankTakenBackLines(sessionId, msg.texts);
+        if (_isGenerating(sessionId)) showTypingIndicator(sessionId);
       } else if (msg.type === 'turn_start') {
         // Phase 2 (2026-04-27): server tells us a new turn started so we can
         // flip the status UI without optimistic cache writes in sendFollowup.

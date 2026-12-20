@@ -70,6 +70,7 @@ from mc import claude_signin_advisory
 from mc import cli_health_version
 from mc import desk_peer_fence as _desk_peer_fence
 from mc import empty_turn as _empty_turn
+from mc import model_refusal as _model_refusal  # safeguard moved the chat to another model
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
 from mc import mcp_launch_config as _mcp_launch_files
@@ -3025,7 +3026,8 @@ class ClaudeRuntime(AgentRuntime):
                 for raw_line in fh:
                     ev = self.parse_event(_redact_secrets(raw_line))
                     if ev is None:
-                        _mark_stop_hook_from_record(raw_line, messages)
+                        if not _model_refusal.history_notice(raw_line, messages):
+                            _mark_stop_hook_from_record(raw_line, messages)
                         continue
                     ts = (ev.raw or {}).get('timestamp', '')
                     if ev.type == EventType.USER_MESSAGE:
@@ -3058,6 +3060,8 @@ class ClaudeRuntime(AgentRuntime):
                                              'timestamp': ts})
                     elif ev.type in (EventType.ASSISTANT_TEXT, EventType.TOOL_USE,
                                      EventType.THINKING):
+                        if _model_refusal.history_cli_copy(ev.raw, messages):
+                            continue
                         for block in ev.payload.get('blocks', []):
                             btype = block.get('type', '')
                             if btype == 'text':

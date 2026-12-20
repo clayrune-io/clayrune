@@ -541,7 +541,10 @@ function toggleChatModelMenu(event, projectId, sid) {
   const pillEl = event && event.currentTarget;
   const p = (typeof allProjects !== 'undefined' ? allProjects : []).find(x => x.id === projectId) || {};
   const s = agentStatusCache[sid] || {};
-  const pinned = s.pinnedModel || '';
+  // While the safeguard has another model answering, no choice in this list is in
+  // effect, so none is marked: the first model reads as something to choose.
+  const moved = s.modelFallback && !s.modelFallback.rechosen ? s.modelFallback : null;
+  const pinned = moved ? null : (s.pinnedModel || '');
   const choices = (window.MC_MODEL_CHOICES || []).filter(([v]) => v !== '');
   // What "Follow default" resolves to right now (mirrors the +New picker).
   const defLabel = (() => {
@@ -550,7 +553,7 @@ function toggleChatModelMenu(event, projectId, sid) {
     return (p.agent_model && m) ? m[1] : 'Project / global default';
   })();
   const items = [
-    `<button class="cms-item${!pinned ? ' active' : ''}" onclick="switchChatModel('${window.jsAttr(projectId)}','${esc(sid)}','')">Follow default<span class="cms-sub">${esc(defLabel)}</span></button>`,
+    `<button class="cms-item${pinned === '' ? ' active' : ''}" onclick="switchChatModel('${window.jsAttr(projectId)}','${esc(sid)}','')">Follow default<span class="cms-sub">${esc(defLabel)}</span></button>`,
     ...choices.map(([v, l]) =>
       `<button class="cms-item${pinned === v ? ' active' : ''}" onclick="switchChatModel('${window.jsAttr(projectId)}','${esc(sid)}','${esc(v)}')">${esc(l)}</button>`)
   ].join('');
@@ -585,13 +588,16 @@ async function switchChatModel(projectId, sid, model) {
   _closeChatModelMenu();
   const s = agentStatusCache[sid];
   const prevPin = s ? s.pinnedModel : undefined;
+  const prevMove = s ? s.modelFallback : undefined;
   if (s) s.pinnedModel = model;
+  if (prevMove) s.modelFallback = { ...prevMove, rechosen: true };
   refreshModalById(projectId);
   // The pin above is optimistic. A refused request (404 session not found for a
   // detached or transcript-keyed tab, 400 invalid model id) or a network error
   // puts the old pin back, so the pill never shows a model the server did not take.
   const refused = (why) => {
     if (s) s.pinnedModel = prevPin;
+    if (prevMove) s.modelFallback = prevMove;
     refreshModalById(projectId);
     if (typeof showToast === 'function') showToast('Could not change model' + (why ? ': ' + why : ''), 3500);
   };
@@ -1889,7 +1895,11 @@ function agentPanelHTML(p) {
     // The badge becomes a dropdown: pick a model to PIN this conversation (auto-
     // router off for it until changed) or "Follow default" to un-pin. The pin is
     // applied on the next turn via a `-r` respawn that re-injects memory/rules.
-    const _pinnedModel = (activeSession && activeSession.pinnedModel) || '';
+    // Claude's safeguard can move a chat to another model (mc/model_refusal.py):
+    // until the user chooses again, show the model that answers, not the pin.
+    const _move = activeSession && activeSession.modelFallback;
+    const _moved = _move && !_move.rechosen ? _move : null;
+    const _pinnedModel = (!_moved && activeSession && activeSession.pinnedModel) || '';
     const _mShort = (id) => (typeof window._modelShortLabel === 'function' ? window._modelShortLabel(id) : id);
     let _provBadge;
     if (_provName !== 'claude') {
@@ -1897,14 +1907,14 @@ function agentPanelHTML(p) {
     } else {
       // The current model to show on the control: pinned wins, else the routed/
       // configured model, else "Default". Friendly label (Opus 5, not the id).
-      const _curLabel = _pinnedModel
+      const _curLabel = _moved ? _moved.to_label : _pinnedModel
         ? _mShort(_pinnedModel)
         : (_provModel ? _mShort(_provModel) : 'Default');
       const _pinMark = _pinnedModel
         ? ` <span class="cms-pin" title="Pinned to this chat">&#128204;</span>`
         : '';
-      const _suffix = _pinnedModel ? '' : _routerSuffixHTML;
-      const _swTitle = `Model for THIS conversation${_pinnedModel ? ' (pinned)' : ''} — click to switch. ${_provTitle}`;
+      const _suffix = (_pinnedModel || _moved) ? '' : _routerSuffixHTML;
+      const _swTitle = `Model for THIS conversation${_pinnedModel ? ' (pinned)' : ''} — click to switch. ${_moved ? `Claude's safeguard moved this chat from ${_moved.from_label} to ${_moved.to_label}` : _provTitle}`;
       // The menu itself is built + positioned in document.body on click (escapes
       // the chat-output overflow that was clipping an in-flow dropdown).
       _provBadge = `<button type="button" class="provider-badge model-switch prov-claude${_pinnedModel ? ' pinned' : ''}" title="${esc(_swTitle)}" onclick="toggleChatModelMenu(event,'${window.jsAttr(p.id)}','${esc(activeSessionId)}')"><span class="cms-key">Model</span><span class="cms-val">${esc(_curLabel)}</span>${_suffix}${_pinMark} <span class="cms-caret" aria-hidden="true">&#9662;</span></button>`;
@@ -6164,7 +6174,7 @@ async function fetchAgentStatus(projectId) {
       // nag. The server still computes `s.long_session_advisory`; nothing
       // consumes it now. To bring the nudge back, render it somewhere
       // non-intrusive (e.g. an inline session-panel hint) rather than a toast.
-      agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
+      agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', modelFallback: s.model_fallback || null, character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
       window.paintBgWait?.(sid, s.bg_wait || '');   // MC-946 (bg-wait-status.js)
       window.paintChildrenRunning?.(sid, s.children_running || []);   // children-running.js
       // MC-937 Phase 4 (frontend): patch this session's nested subagent

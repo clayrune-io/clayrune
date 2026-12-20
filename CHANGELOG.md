@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - A chat says when Claude's safeguard moved it to another model
+
+- Claude Code can decline a message and let a second model answer, and keep that model for the rest of the chat. The chat now has one line with both model names and the category, also when it is opened again from history.
+- The model button shows the model that answers. Choosing the first model again restarts the chat on it with its history; before, that choice did nothing.
+- The part of the answer that Claude Code takes back leaves the chat, also in an open window. Tool lines stay, because the tool may have run.
+- When no second model takes over, the chat says so once and suggests what to do. Claude Code's own longer message about it, which repeats on every try, is left out. An agent that waits for this chat gets the same one line as the reply.
+- Needs a server restart.
+
 ## [2026-12-20] - Answer a waiting agent without opening its chat
 
 - "Waiting on you" (desktop and phone) and the Floor now show the agent's question with its options, or its plan. Your answer goes to the agent exactly as if you had sent it in the chat.

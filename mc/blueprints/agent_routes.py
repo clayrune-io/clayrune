@@ -178,6 +178,7 @@ from mc import handoff_turns as _handoff_turns
 import mc.long_job_guidance as _long_job_guidance  # MC-1149: long jobs -> /job route, every engine
 import mc.resume_target as _resume_target  # unresumable `-r` ids: heal, don't loop
 from mc import habit_report as _habit_report  # MC-964 Step E report mode (human messages at send time)
+from mc import model_refusal as _model_refusal  # safeguard moved the chat to another model
 from mc import log_lines_trim as _log_lines_trim  # log_lines cap that keeps user lines
 import mc.background_tasks as _bg_tasks  # MC-958 background-job wake tracking (Mode B)
 import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child reports shown on the parent
@@ -6323,6 +6324,8 @@ def _read_agent_stream(proc, session):
                 # Live stop-hook boundary: stream-json never carries the hook's
                 # feedback turn, so confirm a resend against the transcript.
                 _track_stop_hook_boundary(session, msg)
+                if _model_refusal.observe(session, msg):
+                    continue
                 if msg_type == 'system' and msg.get('subtype') == 'api_retry':
                     _note_api_retry(session, line)
                     continue
@@ -6354,14 +6357,16 @@ def _read_agent_stream(proc, session):
                             # turn boundary (Claude has no native AskUserQuestion when
                             # run headless — see _agent_capability_lines).
                             session.setdefault('_mc_turn_buf', []).append(block['text'])
+                            _shown = []
                             # The CHAT gets it with the fence removed. Without this the
                             # user watches raw ```mc:question``` JSON scroll past and
                             # THEN gets the rendered form — confirmed against a live
                             # agent. The fence is a tool call, not prose.
                             _visible = _harness_text.strip_system_reminders(
                                 _agent_runtime.strip_mc_tool_blocks(block['text']))
-                            if _visible.strip():
+                            if _visible.strip() and not _model_refusal.hides(session, msg):
                                 session['log_lines'].append(_visible)
+                                _shown.append(_visible)
                                 # Media gallery: index diagrams/images off the
                                 # VISIBLE text — the same string the chat
                                 # renders. Feeding it the raw transcript instead
@@ -6376,6 +6381,7 @@ def _read_agent_stream(proc, session):
                                     session.get('task', '') or '',
                                     agent_name=(session.get('character') or {}).get('agent_name') or '',
                                 )
+                            _model_refusal.remember(session, msg, _shown, [block['text']])
                             session['last_output_time'] = _time.time()
                         elif block.get('type') == 'tool_use':
                             tool_name = block.get('name', '')
@@ -6784,6 +6790,8 @@ def _read_agent_stream_b(proc, session):
                 # Live stop-hook boundary: stream-json never carries the hook's
                 # feedback turn, so confirm a resend against the transcript.
                 _track_stop_hook_boundary(session, msg)
+                if _model_refusal.observe(session, msg):
+                    continue
                 if msg_type == 'system':
                     _note_background_system_event(session, msg)
                     if msg.get('subtype') == 'api_retry':
@@ -6819,14 +6827,16 @@ def _read_agent_stream_b(proc, session):
                             # turn boundary (Claude has no native AskUserQuestion when
                             # run headless — see _agent_capability_lines).
                             session.setdefault('_mc_turn_buf', []).append(block['text'])
+                            _shown = []
                             # The CHAT gets it with the fence removed. Without this the
                             # user watches raw ```mc:question``` JSON scroll past and
                             # THEN gets the rendered form — confirmed against a live
                             # agent. The fence is a tool call, not prose.
                             _visible = _harness_text.strip_system_reminders(
                                 _agent_runtime.strip_mc_tool_blocks(block['text']))
-                            if _visible.strip():
+                            if _visible.strip() and not _model_refusal.hides(session, msg):
                                 session['log_lines'].append(_visible)
+                                _shown.append(_visible)
                                 # Media gallery: index diagrams/images off the
                                 # VISIBLE text — the same string the chat
                                 # renders. Feeding it the raw transcript instead
@@ -6841,6 +6851,7 @@ def _read_agent_stream_b(proc, session):
                                     session.get('task', '') or '',
                                     agent_name=(session.get('character') or {}).get('agent_name') or '',
                                 )
+                            _model_refusal.remember(session, msg, _shown, [block['text']])
                             session['last_output_time'] = _time.time()
                         elif block.get('type') == 'tool_use':
                             tool_name = block.get('name', '')
@@ -7984,7 +7995,7 @@ def _transcript_buffer_lines_and_ts(project_path, claude_sid, user_label, max_me
                 if not txt or _agent_runtime.is_nonuser_message(txt):
                     continue
                 line = _triggered_turns.user_turn_line(user_label, txt)
-            elif role == 'assistant':
+            elif role in ('assistant', 'notice'):
                 line = text.strip()
                 if not line:
                     continue
@@ -9499,6 +9510,8 @@ def _last_reply_text(session):
     matcher take down both the primary scan AND its own backstop
     (test_a_raise_before_the_wake_still_wakes_the_workflow pins this).
     """
+    if _model_refusal.stopped_reply(session):
+        return _model_refusal.stopped_reply(session)
     collected = []
     lines = session.get('log_lines') or []
     # Reconstructed or older buffers can still contain plain rendered prompts.
@@ -10792,6 +10805,7 @@ def _log_agent_completion_body(session):
     # in the summary instead of whatever partial text preceded the failure
     # (MC-1147).
     summary = (_codex_run_error.summary_override(session)
+               or _model_refusal.stopped_reply(session)
                or _agent_runtime._collect_trailing_reply_text(lines))
     if not summary:
         # No real assistant text survived the turn. Say so explicitly rather
@@ -14415,7 +14429,10 @@ def agent_set_model(project_id, session_id):
                 return jsonify({'error': 'could not save model choice'}), 503
         session['pinned_model'] = model
         session['model_auto_requested'] = not bool(model)
-        current = session.get('model') or ''
+        _model_refusal.note_choice(session)
+        # After a safeguard fallback the model that answers is not the one the
+        # process was launched with, so compare the choice with the former.
+        current = _model_refusal.answering_model(session) or session.get('model') or ''
         # Empty pin + auto off ⇒ next turn uses the project/global default; we
         # can't know that target here without the prompt, so just report current.
         pending = bool(model) and model != current
@@ -14938,6 +14955,7 @@ def agent_stream(project_id):
 
         is_mode_b = session.get('mode') == 'B'
         sent = int(since) if since.isdigit() else 0
+        taken_seen = _model_refusal.taken_back_count(session)
         tick = 0
         idle_sent = False  # track whether we've sent turn_complete for current idle
         last_guardian_state = None
@@ -14955,6 +14973,7 @@ def agent_stream(project_id):
             if current is not None and current is not session and current['project_id'] == project_id:
                 session = current
                 is_mode_b = session.get('mode') == 'B'
+                taken_seen = _model_refusal.taken_back_count(session)
             session['_last_sse_poll_time'] = _time.time()
             lines = _lead_checkin.visible_lines(session)
             # MC-954: `lines` is a TimestampedLines (mc/core.py) — every
@@ -14981,6 +15000,12 @@ def agent_stream(project_id):
             if sent > len(lines):
                 yield f"data: {json.dumps({'type': 'reset'})}\n\n"
                 sent = 0
+            _taken_now = _model_refusal.taken_back_count(session)
+            if _taken_now != taken_seen:
+                _gone = _model_refusal.taken_back_since(session, taken_seen, sent)
+                taken_seen = _taken_now
+                if _gone and lines is session['log_lines']:
+                    yield f"data: {json.dumps({'type': 'taken_back', 'texts': _gone})}\n\n"
             if sent < len(lines):
                 # Identify every output by its authoritative one-based
                 # position.  /agent/status reconciliation can render a line
@@ -15723,19 +15748,23 @@ def agent_followup(project_id):
                     # the auto-router is bypassed. Respawn only when the running
                     # model differs from the pin (post-lock, mirroring the auto
                     # path). The 'pinned' key signals the fixed target.
+                    _route_current, _route_pin = _model_refusal.route(
+                        existing, existing.get('model') or 'sonnet',
+                        existing.get('pinned_model') or existing.get('model'))
                     _model_route_state = {
-                        'current_model': existing.get('model') or 'sonnet',
+                        'current_model': _route_current,
                         'claude_sid': existing.get('claude_session_id'),
                         'proc': existing['proc'],
                         'existing': existing,
-                        'pinned': existing.get('pinned_model') or existing.get('model'),
+                        'pinned': _route_pin,
                     }
                     # Fall through to post-lock routing section
                 elif existing.get('model_auto_requested') and message:
                     # Defer stdin write — classify model post-lock to avoid
                     # blocking mgr.lock for the ~0.5s Haiku classifier call.
                     _model_route_state = {
-                        'current_model': existing.get('model') or 'sonnet',
+                        'current_model': _model_refusal.route(
+                            existing, existing.get('model') or 'sonnet', None)[0],
                         'claude_sid': existing.get('claude_session_id'),
                         'proc': existing['proc'],
                         'existing': existing,
@@ -17271,6 +17300,8 @@ def agent_status(project_id):
                 # Per-chat model pin (empty = follow default/auto). Drives the
                 # header pill's "pinned" state + the in-chat model switcher.
                 'pinned_model': s.get('pinned_model', ''),
+                # Set while Claude's safeguard has another model answering.
+                'model_fallback': _model_refusal.view(s),
                 'requested_effort': _continuation_effort(s),
                 'observed_model': s.get('observed_model') or '',
                 'effort_support': s.get('effort_support', 'supported' if (s.get('provider') or 'claude') == 'claude' else 'unsupported'),
