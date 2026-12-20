@@ -4286,8 +4286,10 @@ class GeminiRuntime(AgentRuntime):
         except Exception:
             pass
         return ('not_logged_in', None,
-                'Not signed in. Set GEMINI_API_KEY in Provider Settings, or '
-                'click "Launch terminal login" to sign in with Google.')
+                'Not signed in. Set GEMINI_API_KEY in Provider Settings. It '
+                'needs a paid key from Google AI Studio, billed by Google. '
+                'A Google sign-in only works with a Gemini Code Assist '
+                'Standard or Enterprise license.')
 
     def health_check(self) -> HealthStatus:
         bin_path = self.resolve_binary()
@@ -4807,7 +4809,7 @@ class GeminiRuntime(AgentRuntime):
                     'error_text': real_line or 'Google rejected this Gemini OAuth login.',
                     'last_checked': _now_iso(),
                 })
-            return ("Google rejected this Gemini sign-in — personal-account "
+            return ("Google rejected this Gemini sign-in: personal-account "
                     "OAuth for Gemini Code Assist has been retired. Set "
                     "GEMINI_API_KEY in Settings → Agent Providers instead.")
         if 'command line is too long' in s:
@@ -4820,9 +4822,11 @@ class GeminiRuntime(AgentRuntime):
                 'invalid api key', 'api_key_invalid', 'gemini_api_key',
                 'please log in', 'please sign in', 'login required',
                 'oauth')):
-            return ("Gemini isn't logged in. Either set GEMINI_API_KEY in "
-                    "Settings → Agent Providers, or click \"Launch terminal "
-                    "login\" there to complete Google OAuth.")
+            return ("Gemini isn't signed in. Set GEMINI_API_KEY in "
+                    "Settings → Agent Providers. It needs a paid key from "
+                    "Google AI Studio, billed by Google. A Google sign-in "
+                    "only works with a Gemini Code Assist Standard or "
+                    "Enterprise license.")
         if any(p in s for p in (
                 'enoent', "is not recognized as", 'no such file',
                 'cannot find the path', 'command not found')):

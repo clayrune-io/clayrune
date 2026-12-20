@@ -307,8 +307,9 @@ async function settingsClaudeAuthCheck() {
 }
 
 // ── Provider Auth helpers (Gemini, Codex, Aider, ...) ─────────────────────
-// One env var per provider. For OAuth providers (gemini), users can also
-// click "Launch terminal login" to complete the browser flow.
+// One env var per provider. Gemini needs a paid GEMINI_API_KEY (Google AI
+// Studio, billed by Google); a Google sign-in only works with a Gemini Code
+// Assist Standard or Enterprise license.
 const PROVIDER_AUTH_KEYS = {
   gemini:   'GEMINI_API_KEY',
   // codex exec ignores a bare OPENAI_API_KEY (live-verified, see
