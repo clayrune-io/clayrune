@@ -226,6 +226,30 @@ def test_only_the_dispatching_parent_wakes_a_row_of_another_project(tmp_path, mo
     assert asked == ['child:turn:1']  # the log is read once, not on every tick
 
 
+def test_a_no_from_the_look_up_is_asked_again_after_a_minute(tmp_path, monkeypatch):
+    """`_load_agent_log` answers [] when a read fails, so a no can be a misread."""
+    rig = Rig(tmp_path, monkeypatch)
+    rig.store.finish_inbox('child:turn:1', rig.row['fence_token'],
+                           dwk.parent_status_block_message('error'), state='blocked')
+    clock, answers, asked = [1000.0], [False, True], []
+    monkeypatch.setattr(rig.store, 'clock', lambda: clock[0])
+    waker = dwk.ParentWaker()
+
+    def look_up(row):
+        asked.append(clock[0])
+        return answers.pop(0)
+
+    def state_at(t):
+        clock[0] = t
+        waker.tick(rig.store, ar.agent_sessions, look_up)
+        return rig.store.status('inbox', 'child:turn:1', CHILD_PROJECT)['state']
+
+    assert [state_at(t) for t in (1000.0, 1001.0, 1059.0)] == ['blocked'] * 3
+    assert asked == [1000.0]                 # not on every tick
+    assert state_at(1060.0) == 'pending'     # the second answer frees the report
+    assert asked == [1000.0, 1060.0]
+
+
 def test_settlement_holds_the_lock_of_the_parents_own_project(tmp_path, monkeypatch):
     rig = Rig(tmp_path, monkeypatch)
     held = []

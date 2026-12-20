@@ -137,12 +137,16 @@ def delivery_message(message: Any, accepted_at: Any, now: Optional[float] = None
     return f'{head}\n{note}{nl}{rest}' if nl else f'{text}\n{note}'
 
 
+FOREIGN_RECHECK_S = 60.0   # how long a "not the dispatcher" answer is believed
+
+
 class ParentWaker:
     """Per-loop memory of each queued row's parent state. Not thread-shared."""
 
     def __init__(self) -> None:
         self._stamp: dict[str, tuple[float, bool]] = {}
-        self._foreign: dict[str, bool] = {}   # event_id -> its parent in another project dispatched the child
+        # event_id -> when the dispatcher look-up last said no; None = it said yes
+        self._foreign: dict[str, float | None] = {}
         self._last_error = ''
 
     def tick(self, store, sessions: Mapping[str, Any], dispatched_by_parent=None) -> int:
@@ -179,7 +183,7 @@ class ParentWaker:
             s = sessions.get(r['parent_session_id'])
             if (not isinstance(s, dict) or s.get('incognito')
                     or (s.get('project_id') != r['project_id']
-                        and not self._foreign_ok(r, dispatched_by_parent))):
+                        and not self._foreign_ok(r, dispatched_by_parent, now))):
                 self._stamp.pop(event_id, None)
                 continue
             stamp = float(s.get('last_status_change_time') or 0.0)
@@ -206,12 +210,20 @@ class ParentWaker:
                 changed += self._rearm_or_park(store, r, now)
         return changed
 
-    def _foreign_ok(self, row, dispatched_by_parent) -> bool:
-        # Asked once per row: who dispatched a child never changes.
+    def _foreign_ok(self, row, dispatched_by_parent, now: float) -> bool:
+        # A yes is final: who dispatched a child never changes. A no may only
+        # mean that the agent log could not be read just then, so it is asked
+        # again, but not on every tick.
         event_id = row['event_id']
-        if event_id not in self._foreign:
-            self._foreign[event_id] = bool(dispatched_by_parent and dispatched_by_parent(row))
-        return self._foreign[event_id]
+        if event_id in self._foreign:
+            said_no = self._foreign[event_id]
+            if said_no is None:
+                return True
+            if abs(now - said_no) < FOREIGN_RECHECK_S:
+                return False
+        yes = bool(dispatched_by_parent and dispatched_by_parent(row))
+        self._foreign[event_id] = None if yes else now
+        return yes
 
     @staticmethod
     def _not_replayable(store, r, now: float) -> str:

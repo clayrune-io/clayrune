@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-20] - A parent chat hears correctly how its agents ended
+
+- A resume that dies at once counts as an error, not as completed.
+- While Clayrune restarts such a run by itself, the parent gets no early error. It hears the result of the run that did the work.
+- When a server restart cuts off an agent, the chat that sent it is told.
+- Old reports are no longer delivered a second time. A late report says since when it was waiting.
+- A report reaches a parent chat in another project.
+- A report that waits for a busy parent is listed as waiting, not as failed.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.

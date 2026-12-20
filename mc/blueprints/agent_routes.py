@@ -6532,7 +6532,7 @@ def _read_agent_stream(proc, session):
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
                 if _failed_resume_due(session, proc_turns):
-                    session[_RESUME_HANDOFF_KEY] = id(my_proc)   # see _maybe_notify_spawner
+                    session[_RESUME_HANDOFF_KEY] = my_proc   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
@@ -6551,6 +6551,8 @@ def _read_agent_stream(proc, session):
         # Auto-recover failed resume (Mode A)
         if recovery_owner is not None and _resume_handoff_held(session):
             _hand_off_failed_resume(session, recovery_owner)
+        elif session.get(_RESUME_HANDOFF_KEY) is my_proc:
+            session.pop(_RESUME_HANDOFF_KEY, None)  # a queued follow-up took over instead
 
 
 def _read_agent_stream_b(proc, session):
@@ -6708,7 +6710,7 @@ def _read_agent_stream_b(proc, session):
                 elif session['status'] == 'stopped':
                     pass  # User stopped — don't change status regardless of rc
                 if _failed_resume_due(session, proc_turns):
-                    session[_RESUME_HANDOFF_KEY] = id(my_proc)   # see _maybe_notify_spawner
+                    session[_RESUME_HANDOFF_KEY] = my_proc   # see _maybe_notify_spawner
                 _log_agent_completion(session)
                 _run_runtime_callbacks(session)
 
@@ -6716,6 +6718,8 @@ def _read_agent_stream_b(proc, session):
         # it died quickly without producing meaningful output, restart fresh.
         if recovery_owner is not None and _resume_handoff_held(session):
             _hand_off_failed_resume(session, recovery_owner)
+        elif session.get(_RESUME_HANDOFF_KEY) is my_proc:
+            session.pop(_RESUME_HANDOFF_KEY, None)  # a queued follow-up took over instead
 
     try:
         for raw_line in proc.stdout:
@@ -6943,10 +6947,12 @@ def _read_agent_stream_b(proc, session):
 
 # A resume that dies before producing a turn is restarted fresh in the SAME
 # session dict (`_auto_recover_failed_resume`): same session id, same
-# `_notify_session`, same durable turn. The key below holds the identity of the
-# process that is being replaced, so its exit does not send the spawner a final
-# callback while the replacement is still working. It is bound to that process:
-# as soon as the session has another one, the hold no longer applies.
+# `_notify_session`, same durable turn. The key below holds the process that is
+# being replaced, so its exit does not send the spawner a final callback while
+# the replacement is still working. It is bound to that process: as soon as the
+# session has another one, the hold no longer applies. The process itself is
+# kept, not its id(): Python hands a freed id to a later process, and that one's
+# healthy turn would then be held back.
 _RESUME_HANDOFF_KEY = '_resume_handoff_pending'
 
 
@@ -6962,7 +6968,7 @@ def _failed_resume_due(session, proc_turns):
 
 def _resume_handoff_held(session):
     held = session.get(_RESUME_HANDOFF_KEY)
-    return held is not None and held == id(session.get('proc'))
+    return held is not None and held is session.get('proc')
 
 
 def _hand_off_failed_resume(session, owner):

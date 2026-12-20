@@ -225,3 +225,34 @@ def test_failure_of_a_plain_dispatch_without_resume_sends_one_error(ar, monkeypa
     h.run_first(s)
     assert h.readers == []
     assert len(h.sent) == 1 and h.sent[0][1] == 'error'
+
+
+# ── a queued follow-up takes the place of the fresh restart (Mode A) ─────────
+
+def test_queued_follow_up_replaces_the_hand_off_and_reports_once(ar, monkeypatch):
+    """The follow-up starts inside the dying resume's own exit block. The hold
+    must end there: it used to keep the dead process's id(), which Python gives
+    to a later process, and that one's good report was then held back."""
+    h = _Handoff(ar, monkeypatch, 'A')
+    follow_up = _Proc([_assistant('answered'), _result('answered')], 0)
+
+    def dispatch(session, _msg):
+        session.update(proc=follow_up, status='running', _resume_id=None)
+    monkeypatch.setattr(ar, '_auto_dispatch_followup', dispatch)
+    s = h.session(pending_followups=['and the tests too'])
+    h.run_first(s)
+    assert h.readers == [] and h.sent == []
+    assert ar._RESUME_HANDOFF_KEY not in s
+    h._real_reader(follow_up, s)
+    assert len(h.sent) == 1
+    assert 'answered' in h.sent[0][0] and h.sent[0][1] == 'completed'
+
+
+def test_the_hold_is_bound_to_the_process_not_to_its_id(ar, monkeypatch):
+    """A later process that got the freed id of the dead one is not held."""
+    dead, later = _Proc(), _Proc()
+    monkeypatch.setattr(ar, 'id', lambda _o: 4711, raising=False)
+    s = {'proc': dead, ar._RESUME_HANDOFF_KEY: dead}
+    assert ar._resume_handoff_held(s)
+    s['proc'] = later
+    assert not ar._resume_handoff_held(s)
