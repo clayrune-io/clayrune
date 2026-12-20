@@ -10005,7 +10005,7 @@ class CodexRuntime(AgentRuntime):
         if any(p in s for p in ('not authenticated', 'invalid api key',
                                 'unauthorized', 'auth_error',
                                 'login required', 'chatgpt')):
-            return ("Codex isn't authenticated. Set CODEX_API_KEY or OPENAI_API_KEY "
+            return ("Codex isn't authenticated. Set CODEX_API_KEY "
                     "in Settings → Agent Providers, or run: codex login")
         if any(p in s for p in ('enoent', 'command not found', 'no such file',
                                 'cannot find the path', "is not recognized")):
