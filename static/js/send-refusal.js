@@ -65,15 +65,32 @@ function reArmQuestion(projectId, sessionId, note) {
 
 // Everything a refused send needs, in one call. `delivered` is true when the
 // reconcile found the prompt in the server's log anyway: nothing to undo then.
-function settleRefusedSend({ projectId, sessionId, echo, message, note, delivered, error }) {
+function settleRefusedSend({ projectId, sessionId, echo, message, note, delivered, error, filesBack }) {
   if (delivered) return;
   markEchoFailed(echo, message);
   // A machine-built answer directive is not something the user typed; the
   // re-armed card is how they retry that one.
   const inp = document.getElementById(`agent-followup-${sessionId}`);
-  if (!note && inp && !inp.value) restoreComposer(inp, message);
+  const back = !note && inp && !inp.value;
+  if (back) restoreComposer(inp, message);
+  if (back || note) filesBack?.();   // never next to other words
   reArmQuestion(projectId, sessionId, note);
   window.showToast(`Send failed: ${error || 'the server refused the message'}`, 4500);
 }
 
-window.mcSendRefusal = { restoreComposer, noteQuestionAnswer, takeQuestionAnswer, settleRefusedSend, reArmQuestion };
+// A file did not reach the server, so the message never left the page: take the
+// bubble back and put everything in the box again, before any words typed since.
+function settleFailedUpload({ projectId, sessionId, echo, message, note, filesBack, failed }) {
+  echo?.remove();
+  const id = `agent-followup-${sessionId}`;
+  if (!note) {
+    const inp = document.getElementById(id);
+    const text = [message, inp ? inp.value : textareaValues[id]].filter(Boolean).join('\n\n');
+    if (inp) restoreComposer(inp, text); else textareaValues[id] = text;
+  }
+  filesBack();
+  reArmQuestion(projectId, sessionId, note);
+  window.mcUploads.notify(failed, !!note);
+}
+
+window.mcSendRefusal = { settleFailedUpload, restoreComposer, noteQuestionAnswer, takeQuestionAnswer, settleRefusedSend, reArmQuestion };

@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A message never goes out without its file
+
+- Fixed: when an attached file did not reach the server, the message was sent without it, and the box was empty afterwards. Now nothing is sent. The words and all files are back in the box, and the page says which file failed and why: larger than the limit, with the limit, or no connection. A file that did get through is not uploaded again on the next try. Same for a new chat, which also keeps its persona and its Incognito switch.
+- The size is checked when the file is picked, so a file above the limit (50 MB) is named at once.
+- An answer card opens again with its picks when a file sent along with it fails.
+- When the server refuses the message itself, the files come back with the words. Until now only the words did.
+- Needs a server restart and a page reload.
+
 ## [2026-12-21] - A half-filled answer card keeps its picks
 
 - Fixed: closing a chat, or reloading the page, emptied a half-filled answer card. The picked options and the words typed under "Other" are now kept with the question and put back when the card is drawn again. The card in the chat and the one on the overview share them.

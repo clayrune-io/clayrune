@@ -416,10 +416,15 @@ async function dispatchAgent(projectId) {
   refreshModal(projectId, pendingInputId);
   renderAgentConsole();
 
-  // Upload any pasted images and build final task
-  const imagePaths = await uploadAgentImages(projectId);
-  const fullTask = buildTaskWithImages(displayTask, imagePaths);
-  clearAgentImages(projectId);
+  // All attached files go with the message, or nothing is sent.
+  const files = window.mcUploads.take(projectId);
+  const { paths, failed } = await window.mcUploads.upload(files);
+  if (failed) {
+    restoreDispatchDraft();
+    window.mcUploads.notify(failed);
+    return;
+  }
+  const fullTask = buildTaskWithImages(displayTask, paths);
 
   const body = { task: fullTask, source: 'ui', typed };  // dispatched from the app UI (vs agent/API)
   if (resumeId) body.resume_conversation_id = resumeId;
@@ -463,7 +468,17 @@ async function dispatchAgent(projectId) {
       } else {
         window.mcSendRefusal.restoreComposer(input, task);
       }
+    } else {
+      // Another chat was opened meanwhile: keep it, and leave the words in the
+      // new-chat box, before any that stand there.
+      const box = document.getElementById(inputId);
+      const text = [task, box ? box.value : textareaValues[inputId]].filter(Boolean).join('\n\n');
+      if (incognitoFlag) incognitoToggle[projectId] = true;
+      if (box) window.mcSendRefusal.restoreComposer(box, text); else if (text) textareaValues[inputId] = text;
+      if (!pendingResumeId[projectId]) restoreResumeSelection();
     }
+    if (_chosenCharacter && !getPendingCharacter(projectId)) window.restorePendingCharacter(projectId, _chosenCharacter);
+    window.mcUploads.putBack(projectId, files);
     refreshModal(projectId, keepComposer ? inputId : undefined);
     if (mobile) delete textareaValues[pendingInputId];
   }
@@ -488,6 +503,7 @@ async function dispatchAgent(projectId) {
         alert(data.error || 'Dispatch failed');
         return;
       }
+      window.mcUploads.release(files);
       const sessionId = data.session_id;
       const nextInputId = `agent-followup-${sessionId}`;
       const keepComposer = () => mobile && document.activeElement?.id === pendingInputId;

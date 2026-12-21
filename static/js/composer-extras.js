@@ -475,14 +475,15 @@ function handleAgentAttachPick(e, key) {
 function renderAgentImagePreviews(key) {
   const list = agentPendingImages[key] || [];
   if (list.length === 0) return '';
+  const problems = list.map(img => window.mcUploads.problem(img)).filter(Boolean);
   return `<div class="agent-image-previews">${list.map((img, i) => `
-    <div class="agent-image-preview">
+    <div class="agent-image-preview${window.mcUploads.problem(img) ? ' upload-failed' : ''}">
       ${img.pick && window.bpPickChipHTML ? window.bpPickChipHTML(img)
         : img.isDocument
         ? `<div class="agent-file-preview" title="${esc(img.fileName || 'file')}">&#128196; ${esc((img.fileName || 'file').length > 18 ? (img.fileName || 'file').slice(0,15) + '...' : (img.fileName || 'file'))}</div>`
         : `<img src="${img.objectUrl}" alt="paste">`}
       <button class="create-preview-remove" onclick="removeAgentImage('${esc(key)}',${i})">&#10005;</button>
-    </div>`).join('')}</div>`;
+    </div>`).join('')}${problems.map(t => `<div class="agent-upload-problem" role="alert">${esc(t)}</div>`).join('')}</div>`;
 }
 
 function removeAgentImage(key, index) {
@@ -491,25 +492,6 @@ function removeAgentImage(key, index) {
   list.splice(index, 1);
   if (list.length === 0) delete agentPendingImages[key];
   refreshModal();
-}
-
-async function uploadAgentImages(key) {
-  const list = agentPendingImages[key] || [];
-  const paths = [];
-  for (const img of list) {
-    if (img.serverPath) { paths.push(img.serverPath); continue; }
-    const fd = new FormData();
-    const fname = img.fileName || img.file.name || 'screenshot.png';
-    fd.append('file', img.file, fname);
-    try {
-      const data = await _xhrUploadForm(API_BASE + '/api/agent/upload-image', fd);
-      if (data && data.ok) { img.serverPath = data.path; paths.push(data.path); }
-      else { showToast('Image upload failed' + (data && data.error ? ': ' + data.error : ''), 5000); }
-    } catch(e) {
-      showToast('Image upload failed — ' + (e.message || 'network error'), 5000);
-    }
-  }
-  return paths;
 }
 
 function buildTaskWithImages(task, imagePaths) {
@@ -521,12 +503,6 @@ function buildTaskWithImages(task, imagePaths) {
     return `[${label}: ${p}]`;
   }).join('\n');
   return `${task}\n\n${refs}`;
-}
-
-function clearAgentImages(key) {
-  const list = agentPendingImages[key] || [];
-  for (const img of list) URL.revokeObjectURL(img.objectUrl);
-  delete agentPendingImages[key];
 }
 
 // ── Rules Panel ─────────────────────────────────────────────────────────────
@@ -868,9 +844,7 @@ window.syncComposerAction = syncComposerAction;
 window.syncAllComposerActions = syncAllComposerActions;
 window.handleAgentAttachPick = handleAgentAttachPick;
 window.renderAgentImagePreviews = renderAgentImagePreviews;
-window.uploadAgentImages = uploadAgentImages;
 window.buildTaskWithImages = buildTaskWithImages;
-window.clearAgentImages = clearAgentImages;
 window.flashSaved = flashSaved;
 window.openRulesModal = openRulesModal;
 window.removeAgentImage = removeAgentImage;

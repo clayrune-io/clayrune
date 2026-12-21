@@ -353,6 +353,8 @@ window.addEventListener('clayrune:characters-changed', () => {
 });
 window.clearCharacterIfSelected = clearCharacterIfSelected;
 window.getPendingCharacter = getPendingCharacter;
+// A new chat that could not be sent keeps its persona for the next try.
+window.restorePendingCharacter = (projectId, character) => { pendingDispatchCharacter[projectId] = character; };
 window.clearPendingCharacter = clearPendingCharacter;
 window.resolveCharacterMeta = resolveCharacterMeta;
 window._engShortLabel = _engShortLabel;
@@ -5746,6 +5748,26 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   // turn_start/status event confirms it sidesteps both.
   if (agentStatusCache[sessionId]) updateAgentStatusUI(sessionId, 'running');
 
+  // All attached files go with the message, or nothing is sent.
+  const imageKey = 'fu_' + sessionId;
+  let fullMessage = retryRequest?.body.message;
+  const files = retryRequest ? retryRequest.files || [] : window.mcUploads.take(imageKey);
+  const filesBack = () => window.mcUploads.putBack(imageKey, files);
+  if (!retryRequest) {
+    if (files.length) input.closest('.agent-chat-input')?.querySelector('.agent-image-previews')?.remove();
+    const { paths, failed } = await window.mcUploads.upload(files);
+    if (failed) {
+      const was = agentStatusCache[sessionId]?.status;
+      if (was !== 'running') hideTypingIndicator(sessionId);   // a turn may be going on
+      if (was) updateAgentStatusUI(sessionId, was);
+      window.mcSendRefusal.settleFailedUpload({
+        projectId, sessionId, echo: sendEcho, message, note: answeringQuestion, filesBack, failed,
+      });
+      return;
+    }
+    fullMessage = buildTaskWithImages(message, paths);
+  }
+
   // Zero-gap picker update: reflect the newest user message in conversationsCache
   // so when this session later becomes non-running (stops / ends), the picker
   // already shows the real last line without waiting for a reload.
@@ -5760,16 +5782,6 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
       character: cachedForConvo.character || null,
       identity: cachedForConvo.identity || null,
     });
-  }
-
-  // Upload any pasted images and build final message
-  const imageKey = 'fu_' + sessionId;
-  let fullMessage = retryRequest?.body.message;
-  if (!retryRequest) {
-    const imagePaths = await uploadAgentImages(imageKey);
-    fullMessage = buildTaskWithImages(message, imagePaths);
-    clearAgentImages(imageKey);
-    input.closest('.agent-chat-input')?.querySelector('.agent-image-previews')?.remove();
   }
 
   // Phase 2 of 2026-04-27 race consolidation: frontend never reads cached
@@ -5884,12 +5896,12 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
         overrides => {
           sendEcho?.remove();
           return sendFollowup(projectId, sessionId, sendMode, {
-            message, answeringQuestion, body: { ...sendBody, ...overrides },
+            message, answeringQuestion, files, body: { ...sendBody, ...overrides },
           });
         },
         () => window.mcSendRefusal.settleRefusedSend({
           projectId, sessionId, echo: sendEcho, message, delivered,
-          note: answeringQuestion, error: data.error,
+          note: answeringQuestion, error: data.error, filesBack,
         }),
       )) return;
       // MC-961 item 4: no fallback configured (or every entry exhausted) —
@@ -5915,7 +5927,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
           el.appendChild(card);
         }
         const inp = document.getElementById(`agent-followup-${sessionId}`);
-        if (inp && !inp.value && !delivered) window.mcSendRefusal.restoreComposer(inp, message);
+        if (inp && !inp.value && !delivered) { window.mcSendRefusal.restoreComposer(inp, message); filesBack(); }
         // The refused send answered a question card: the agent is still waiting,
         // so draw the form again (the 409/502/500 branch below does the same via
         // settleRefusedSend, which would also overwrite this branch's own
@@ -5931,11 +5943,12 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
       if (!delivered) {
         window.mcSendRefusal.settleRefusedSend({
           projectId, sessionId, echo: sendEcho, message, delivered,
-          note: answeringQuestion, error: data.error,
+          note: answeringQuestion, error: data.error, filesBack,
         });
         return;
       }
     }
+    window.mcUploads.release(files);
     // A successful send makes this session server-live again (followup /
     // revive / dispatch alike) — drop the read-only marker so the freshness
     // reconciler resumes healing this sid (it skips _readOnlyRevived, which
@@ -6059,7 +6072,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     // (turn_start never arrived). If turn_start DID arrive, the agent received
     // the message and is/was running — restoring would show stale text that the
     // user already sent, which is the "text jumps back" bug.
-    if (inp && !inp.value && !_turnStartAcked[sessionId] && !delivered) window.mcSendRefusal.restoreComposer(inp, message);
+    if (inp && !inp.value && !_turnStartAcked[sessionId] && !delivered) { window.mcSendRefusal.restoreComposer(inp, message); filesBack(); }
     // Same guard as the composer: once turn_start arrived the agent has the
     // answer and is no longer waiting, so re-arming would invite a double answer.
     if (!_turnStartAcked[sessionId] && !delivered) window.mcSendRefusal.reArmQuestion(projectId, sessionId, answeringQuestion);

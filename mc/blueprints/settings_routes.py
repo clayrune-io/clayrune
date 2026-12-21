@@ -51,7 +51,7 @@ import json
 
 from mc.ui_field_validation import validate_colors
 
-from flask import Blueprint, abort, jsonify, request
+from flask import Blueprint, abort, current_app, jsonify, request
 
 from mc import provider_preferences
 from mc import state
@@ -382,6 +382,17 @@ _RESPAWN_TRIGGER_KEYS = {
     'agent_emojis_enabled',
 }
 
+def _upload_limit_bytes():
+    """Largest file a chat can attach, or 0 for no limit. Flask's own cap counts
+    the whole request, so leave room for the form around the file."""
+    try:
+        per_file = max(0, int(state.CONFIG.get('upload_max_file_bytes') or 0))
+    except (TypeError, ValueError):
+        per_file = 0
+    request_cap = current_app.config.get('MAX_CONTENT_LENGTH') or 0
+    limits = [n for n in (per_file, request_cap - 2048) if n > 0]
+    return min(limits, default=0)
+
 @bp.route('/api/config')
 def get_config():
     """Return editable config plus read-only retry capability metadata."""
@@ -390,6 +401,7 @@ def get_config():
                     engine_tier_fallback.CONFIG_KEY: engine_tier_fallback.get_mode(state.CONFIG),
                     retry_budgets.CONFIG_KEY: retry_budgets.durations(state.CONFIG),
                     quick_replies.CONFIG_KEY: quick_replies.global_list(state.CONFIG),
+                    'upload_limit_bytes': _upload_limit_bytes(),
                     'unattended_retry_capabilities': retry_capabilities.settings_rows()})
 
 @bp.route('/api/config', methods=['PUT'])

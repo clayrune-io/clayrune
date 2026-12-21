@@ -640,7 +640,7 @@ function _xhrUploadForm(url, formData, timeoutMs = 60000) {
     xhr.timeout = timeoutMs;
     xhr.onload = () => {
       try { resolve(JSON.parse(xhr.responseText || '{}')); }
-      catch (e) { reject(new Error('bad upload response')); }
+      catch (e) { reject(Object.assign(new Error('bad upload response'), { status: xhr.status })); }
     };
     xhr.onerror = () => reject(new Error('network error'));
     xhr.ontimeout = () => reject(new Error('timed out'));

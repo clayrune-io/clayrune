@@ -58,7 +58,7 @@ function _bpPickAddChip(pid, d) {
   list.push({
     file: null, objectUrl: null,
     // serverPath set => the composer skips its upload and sends this path
-    // (uploadAgentImages). The file is already in data/uploads.
+    // (attachment-upload.js). The file is already in data/uploads.
     serverPath: d.context_path,
     isDocument: true,
     fileName: 'Picked ' + (d.label || d.tag || 'element'),
