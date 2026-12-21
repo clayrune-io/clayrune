@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A half-filled answer card keeps its picks
+
+- Fixed: closing a chat, or reloading the page, emptied a half-filled answer card. The picked options and the words typed under "Other" are now kept with the question and put back when the card is drawn again. The card in the chat and the one on the overview share them.
+- Forgotten once the question is answered, here or elsewhere. When an answer is refused, the card comes back filled.
+- An Incognito chat keeps them only while the page is open, never in the browser's storage. At most 30 cards, 14 days.
+- Needs a page reload.
+
 ## [2026-12-21] - Popped-out chats no longer block every request
 
 - Fixed: over plain HTTP a browser opens six connections to one server, all windows together. The page took four for live chats, and each popped-out chat, terminal and the browser pane took one more. With six open, no request left the browser: Send, Stop and the grid all hung. Now all windows and all kinds of live connection share four, so two stay free. The chat last looked at comes first, a popped-out one included; what gets no connection is kept current by its poll and gets one when it is opened or clicked. A window that closes or crashes gives its place back.

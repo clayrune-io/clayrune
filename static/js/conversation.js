@@ -5364,6 +5364,7 @@ function postAgentFollowup(projectId, sessionId, message, extra) {
 // this chat re-rendering the question from cache and grey out an open form.
 function markQuestionAnswered(sessionId, questionId) {
   if (!questionId) return;
+  window.mcAnswerDrafts?.take(questionId);
   (_answeredQuestionIds[sessionId] || (_answeredQuestionIds[sessionId] = new Set())).add(questionId);
   document.querySelectorAll(`#agent-output-${sessionId} .agent-question[data-qid="${questionId}"]`).forEach(c => {
     c.classList.add('answered');
@@ -5527,6 +5528,7 @@ function renderAgentQuestion(sessionId, projectId, questions, questionId) {
       }
     });
   });
+  window.mcAnswerDrafts?.attach(container, sessionId, questionId);
 }
 
 function submitQuestionAnswer(projectId, sessionId, formId, questionCount) {
@@ -5605,6 +5607,7 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
   if (container.dataset.qid) {
     (_answeredQuestionIds[sessionId] || (_answeredQuestionIds[sessionId] = new Set())).add(container.dataset.qid);
   }
+  const _pickDraft = window.mcAnswerDrafts?.take(container.dataset.qid);
   // Deliberately NO dir="auto" here (unlike round 1) — it must follow the
   // CARD's direction (container.dir, set once in renderAgentQuestion), not
   // detect its own: the answer text below is wrapped in a <bdi>, and a
@@ -5644,7 +5647,7 @@ function _dispatchQuestionAnswer(projectId, sessionId, container, answers) {
   const input = document.getElementById(`agent-followup-${sessionId}`);
   if (input) {
     input.value = message;
-    window.mcSendRefusal.noteQuestionAnswer(sessionId, container, _answeredPq);
+    window.mcSendRefusal.noteQuestionAnswer(sessionId, container, _answeredPq, _pickDraft);
     sendFollowup(projectId, sessionId);
   } else {
     postAgentFollowup(projectId, sessionId, message).catch(() => {});
@@ -6212,7 +6215,7 @@ async function fetchAgentStatus(projectId) {
           try { renderAgentQuestion(sid, projectId, pq.questions || [], pq.question_id || ''); }
           catch (_) {}
         }
-      }
+      } else if (s.waiting_for_question === false) window.mcAnswerDrafts?.dropChat(sid);
       if (s.log_lines && s.log_lines.length > 0) {
         const _prevBufLen = (agentOutputBuffers[sid] || []).length;
         // Defensive: older / runtime-dispatched sessions may not have seeded

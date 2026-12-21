@@ -29,10 +29,10 @@ function markEchoFailed(echo, message) {
 // _dispatchQuestionAnswer marks the card answered and clears the pending
 // question BEFORE it calls sendFollowup, so on a refusal nothing could bring
 // the form back. It notes what it consumed; sendFollowup takes the note once.
-const answering = {};  // sessionId -> { container, qid, pq }
+const answering = {};  // sessionId -> { container, qid, pq, draft: what was picked and typed }
 
-function noteQuestionAnswer(sessionId, container, pq) {
-  answering[sessionId] = { container, qid: (container && container.dataset.qid) || '', pq: pq || null };
+function noteQuestionAnswer(sessionId, container, pq, draft) {
+  answering[sessionId] = { container, qid: (container && container.dataset.qid) || '', pq: pq || null, draft: draft || null };
 }
 
 function takeQuestionAnswer(sessionId) {
@@ -59,6 +59,7 @@ function reArmQuestion(projectId, sessionId, note) {
   }
   const hist = agentHistory.find(h => h.sessionId === sessionId);
   if (hist) hist.waitingForQuestion = true;
+  window.mcAnswerDrafts?.putBack(note.qid, note.draft);
   if (note.pq) window.renderAgentQuestion(sessionId, projectId, note.pq.questions || [], note.pq.question_id || '');
 }
 

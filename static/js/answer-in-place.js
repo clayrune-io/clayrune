@@ -219,6 +219,7 @@ function _build(entry, key) {
       _sendOther(root);
     }
   });
+  if (entry.kind === 'question') window.mcAnswerDrafts?.attach(root, entry.session_id, entry.question_id, true);
   return root;
 }
 

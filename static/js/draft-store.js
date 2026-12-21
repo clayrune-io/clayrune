@@ -188,4 +188,7 @@ window.addEventListener('blur', flush);
 document.addEventListener('visibilitychange', () => { if (document.hidden) flush(); });
 
 // `prefill`: text the app puts in a box. It is not kept until the person edits it.
-window.mcDrafts = { settle, prefill: (id, text) => { raw[id] = text; } };
+window.mcDrafts = {
+  settle, prefill: (id, text) => { raw[id] = text; },
+  chatPrivacy: sid => privacy(FOLLOWUP + sid),
+};

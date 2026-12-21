@@ -1109,6 +1109,7 @@ function connectAgentStream(projectId, sessionId) {
           agentStatusCache[sessionId].pendingQuestions = [];
         }
         delete _answeredQuestionIds[sessionId];  // new turn → answered-set is moot
+        window.mcAnswerDrafts?.dropChat(sessionId);
         updateHistoryStatus(sessionId, 'running');
         updateAgentStatusUI(sessionId, 'running');
         window.updateRailRowStatus?.(sessionId);  // MC-940: rail row too, in place
