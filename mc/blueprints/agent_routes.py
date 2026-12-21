@@ -2010,7 +2010,7 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     agent's command was written for -- a POSIX `sleep 90; echo done` failed
     in 0.03s with "'sleep' is not recognized".
 
-    The same command in the same folder while this session's first one still
+    The same command, folder and time limit while this session's first one still
     runs answers with that job (`already_running`), it does not start a second:
     a rolled chat once ran a whole suite twice. `"allow_duplicate": true` does.
     """
@@ -2104,7 +2104,7 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
 
     raw_shell = data.get('shell')
     if job_data is None and data.get('allow_duplicate') is not True:
-        same = _open_job_note.find_same(project_id, session_id, command, cwd, raw_shell)
+        same = _open_job_note.find_same(project_id, session_id, command, cwd, raw_shell, timeout_minutes)
         if same is not None:
             return jsonify({'job_id': same['job_id'], 'pid': same['pid'],
                             'shell': same['shell'], 'shell_note': same['shell_note'],

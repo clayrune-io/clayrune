@@ -4,7 +4,7 @@
 
 - Fixed: when a chat moved to a fresh context, the note it got did not name the jobs it had started through the job route. They were still running, and the chat started them again. The note now names each one: id, command, how long it has been running, that it must not be started again and that it reports by itself. Same for the handoff between two turns.
 - New: `GET /api/project/<project>/agent/<session>/job` lists the jobs of that session. It answered 405.
-- Changed: the same command in the same folder, while the first one still runs, answers with the running job and starts nothing. Send `"allow_duplicate": true` to start a second one.
+- Changed: the same command in the same folder with the same time limit, while the first one still runs, answers with the running job and starts nothing. Send `"allow_duplicate": true` to start a second one.
 - Needs a server restart.
 
 ## [2026-12-21] - A message never goes out without its file

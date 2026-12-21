@@ -378,7 +378,7 @@ TOOLS: List[Tool] = [
     Tool('clayrune_start_job',
          'Run a command as a Clayrune-owned background job on YOUR session; its completion is '
          "delivered back into your session. Existing timeout cap, incognito and sandbox refusals apply. "
-         'The same command in the same folder while your first one still runs answers with that job.',
+         'The same command, folder and time limit while your first one still runs answers with that job.',
          {'command': {'type': 'string', 'maxLength': 10000},
           'cwd': {'type': 'string', 'maxLength': 1000},
           'timeout_minutes': {'type': 'number', 'minimum': 0.1, 'maximum': 100000},

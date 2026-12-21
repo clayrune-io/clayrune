@@ -150,8 +150,9 @@ def test_the_same_command_twice_answers_with_the_running_job(client):  # noqa: F
 def test_a_second_one_starts_when_asked_for_or_when_it_differs(client, tmp_path):  # noqa: F811
     ids = [client.post(URL, json=body).get_json()['job_id'] for body in (
         {'command': SLEEP}, {'command': SLEEP, 'allow_duplicate': True},
-        {'command': SLEEP, 'cwd': str(tmp_path)}, {'command': SLEEP + ' #x'})]
-    assert len(set(ids)) == 4
+        {'command': SLEEP, 'cwd': str(tmp_path)}, {'command': SLEEP + ' #x'},
+        {'command': SLEEP, 'timeout_minutes': 5})]
+    assert len(set(ids)) == 5
 
 
 def test_a_finished_job_does_not_hold_back_the_next_one(client):  # noqa: F811

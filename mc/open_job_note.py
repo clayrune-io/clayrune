@@ -68,12 +68,14 @@ def job_rows(project_id: str, session_id: str, now: Optional[float] = None) -> D
 
 
 def find_same(project_id: str, session_id: str, command: str, cwd: str,
-              shell: Any = None) -> Optional[Dict[str, Any]]:
-    """This session's running job with the same command, folder and shell."""
+              shell: Any, timeout_minutes: float) -> Optional[Dict[str, Any]]:
+    """This session's running job with the same command, folder, shell and limit.
+    Another time limit is another request: the first job would be cut at its own."""
     for j in own_jobs(project_id, session_id):
         if (j.get('status') == 'running' and j.get('command') == command
                 and j.get('cwd') == cwd and j.get('reports_to_chat')
-                and j.get('requested_shell') == (shell or None)):
+                and j.get('requested_shell') == (shell or None)
+                and j.get('timeout_minutes') == timeout_minutes):
             return j
     return None
 
