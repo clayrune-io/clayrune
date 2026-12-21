@@ -1,6 +1,7 @@
 // A file that does not reach the server stops the message (static/js/attachment-upload.js):
 // nothing is sent, the words and all files are back in the box, and the page says
-// which file and why. Open chat and new chat, both page sizes. Real SPA files, faked API.
+// which file and why. A reload while a file is on its way brings the words back.
+// Open chat and new chat, both page sizes. Real SPA files, faked API.
 //
 // RUN: node tools/smoke/failed-upload-sends-nothing.mjs [root of another checkout]
 import { readFileSync } from 'node:fs';
@@ -54,13 +55,14 @@ async function start(viewport, st) {
     if (/\/agent\/(send|dispatch|followup)$/.test(path)) {
       const b = JSON.parse(req.postData() || '{}');
       st.sent.push({ text: b.message ?? b.task, incognito: !!b.incognito, character: b.character || '' });
+      if (st.hang) return;
       return st.refuse ? route.fulfill({ status: 500, json: { ok: false, error: 'refused' } }) : route.fulfill({ json: { ok: true, session_id: SID } });
     }
     if (path === '/api/system/heartbeat') return route.fulfill({ json: { ok: true, started_at: 'A', pid: 1 } });
     if (path === '/api/projects') return route.fulfill({ json: [project] });
     if (path === '/api/config') return route.fulfill({ json: { walkthrough_done: true, setup_completed: true, upload_limit_bytes: st.limit || 0 } });
     if (path.endsWith('/agent/status')) return route.fulfill({ json: { sessions: [{
-      session_id: SID, status: 'idle', task: 'a task', started_at: '2026-12-21T09:00:00Z', claude_session_id: CSID, provider: 'claude',
+      session_id: SID, status: 'idle', task: 'a task', started_at: '2026-12-21T09:00:00Z', claude_session_id: CSID, provider: 'claude', incognito: !!st.incognito,
       waiting_for_question: !!st.question, pending_questions: st.question ? [{ question_id: QID, questions: QUESTIONS }] : [],
       log_lines: ['> hello', 'assistant line'], log_total: 2 }] } });
     if (path === '/api/characters' || path.endsWith('/conversations') || path.endsWith('/agent/log')) return route.fulfill({ json: [] });
@@ -77,17 +79,17 @@ async function start(viewport, st) {
 }
 const CHAT = { key: 'fu_' + SID, box: `#agent-followup-${SID}` };
 const NEW = { key: PID, box: `#agent-task-${PID}` };
-const openChat = async (page, question) => {
-  await page.evaluate(({ pid, sid, csid, pq }) => {
+const openChat = async (page, question, incognito = false) => {
+  await page.evaluate(({ pid, sid, csid, pq, incognito }) => {
     const now = new Date().toISOString();
     if (!agentHistory.some(h => h.sessionId === sid)) agentHistory.unshift({ projectId: pid, sessionId: sid, projectName: pid, task: 'a task', status: 'idle', startedAt: now });
-    agentStatusCache[sid] = { status: 'idle', task: 'a task', projectId: pid, startedAt: now, claudeSessionId: csid, provider: 'claude', incognito: false, waitingForQuestion: !!pq, pendingQuestions: pq ? [pq] : [] };
+    agentStatusCache[sid] = { status: 'idle', task: 'a task', projectId: pid, startedAt: now, claudeSessionId: csid, provider: 'claude', incognito, waitingForQuestion: !!pq, pendingQuestions: pq ? [pq] : [] };
     agentOutputBuffers[sid] = ['> hello', 'assistant line'];
     conversationsCache[pid] = [{ claude_session_id: csid, mc_session_id: sid, mtime: 1000, ts_relative: 'just now', status: 'idle', turns: 1, label: 'a task', first_user: 'a task', last_user: 'a task' }];
     openProjectModal(pid);
     openConversation(pid, csid, sid, false);
     if (pq) window._rerenderPendingQuestions(pid, sid);
-  }, { pid: PID, sid: SID, csid: CSID, pq: question ? { question_id: QID, questions: QUESTIONS } : null });
+  }, { pid: PID, sid: SID, csid: CSID, pq: question ? { question_id: QID, questions: QUESTIONS } : null, incognito });
   await page.waitForSelector(CHAT.box);
 };
 const openNew = async page => {
@@ -210,6 +212,74 @@ const later = () => { let go; const p = new Promise(r => { go = r; }); return { 
     ok(n + ' leaves words, file and persona in the new-chat box', s.words === TEXT && s.files.length === 1 && !s.temp
       && await page.evaluate(p => getPendingCharacter(p), PID) === 'global:tess', s);
     ok(n + ' sends nothing', !st.sent.length, st.sent);
+  });
+}
+
+// A reload, as a phone does it to a page that was in the background.
+const reload = async page => { await page.reload({ waitUntil: 'domcontentloaded' }); await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row'); };
+const onDisk = (page, text = TEXT) => page.evaluate(t => Object.values({ ...localStorage }).some(v => String(v).includes(t)), text);
+for (const size of [DESKTOP, PHONE]) {
+  for (const [kind, where] of [['chat', CHAT], ['new chat', NEW]]) {
+    const open = page => where === CHAT ? openChat(page) : openNew(page);
+    const start = async (page) => { await open(page); await pick(page, where, [file()]); await page.locator(where.box).fill(TEXT); await send(page, where); };
+    it(`${kind}, a reload during the upload`, size, { upload: later().upload }, async (page, n, st) => {
+      await start(page); await page.waitForTimeout(500);
+      const before = await page.evaluate(b => document.querySelector(b)?.value || '', where.box);
+      await reload(page); await open(page); const s = await look(page, where);
+      ok(n + ' brings the words back', !before && s.words === TEXT && !st.sent.length, [before, s, st.sent]);
+    });
+    const slow = later();
+    it(`${kind}, a reload once the message is posted`, size, { hang: true, upload: slow.upload }, async (page, n, st) => {
+      await start(page); await page.waitForTimeout(400); const held = await onDisk(page);
+      slow.go('ok'); await page.waitForTimeout(500);
+      ok(n + ': nothing is kept', held && st.sent.length === 1 && !(await onDisk(page)), [held, st.sent.length]);
+      await reload(page); await open(page); const s = await look(page, where);
+      ok(n + ' does not bring them back', !s.words && !s.kept, s);
+    });
+    it(`${kind}, Incognito`, size, { incognito: true, upload: later().upload }, async (page, n) => {
+      if (where === CHAT) await openChat(page, false, true); else { await openNew(page); await page.evaluate(p => window.toggleIncognito(p), PID); }
+      await pick(page, where, [file()]); await page.locator(where.box).fill(TEXT); await send(page, where); await page.waitForTimeout(500);
+      ok(n + ' stores nothing during the upload', !(await onDisk(page)));
+    });
+  }
+  it('new chat that resumes an Incognito one', size, { upload: later().upload }, async (page, n) => {
+    await openNew(page); await pick(page, NEW, [file()]);
+    await page.evaluate(p => { conversationsCache[p] = [{ claude_session_id: 'c9', incognito: true, label: 'x' }]; pendingResumeId[p] = 'c9'; }, PID);
+    await page.evaluate(([b, t]) => { const el = document.querySelector(b); el.value = t; el.dispatchEvent(new Event('input', { bubbles: true })); }, [NEW.box, TEXT]);
+    await send(page, NEW); await page.waitForTimeout(500);
+    ok(n + ' stores nothing during the upload', !(await onDisk(page)));
+  });
+  it('an answer card, a reload during the upload', size, { question: true, upload: later().upload }, async (page, n, st) => {
+    const card = `#agent-output-${SID} .agent-question`;
+    await openChat(page, true); await page.waitForSelector(card, { state: 'attached' }); await pick(page, CHAT, [file()]);
+    await page.evaluate(c => { const el = document.querySelector(c); el.querySelector('input[value="Blue"]').click(); el.querySelector('.agent-question-actions button').click(); }, card);
+    await page.waitForTimeout(400); await reload(page); await openChat(page, true); await page.waitForSelector(card, { state: 'attached' });
+    const picks = await page.evaluate(c => [...document.querySelectorAll(c + ' input:checked')].map(i => i.value).join(), card);
+    const s = await look(page, CHAT);
+    ok(n + ' keeps its pick, and the box holds no machine text', picks === 'Blue' && !s.words && !st.sent.length, [picks, s]);
+  });
+}
+{
+  const slow = later();
+  it('a second message typed during the upload', DESKTOP, { upload: slow.upload }, async (page, n, st) => {
+    await openChat(page); await pick(page, CHAT, [file()]); await page.locator(CHAT.box).fill(TEXT); await send(page, CHAT);
+    await page.locator(CHAT.box).fill('a second one'); await page.waitForTimeout(450);
+    ok(n + ': both are kept', await onDisk(page) && await onDisk(page, 'a second one'));
+    slow.go('ok'); await page.waitForTimeout(500);
+    ok(n + ': only the first is posted and forgotten', st.sent.length === 1 && !(await onDisk(page)) && await onDisk(page, 'a second one'), st.sent);
+  });
+}
+{
+  const slow = later();
+  it('a second window during the upload', DESKTOP, { upload: slow.upload }, async (page, n) => {
+    await openChat(page); await page.locator(CHAT.box).fill(TEXT); await page.waitForTimeout(450);
+    const other = await page.context().newPage(); await other.goto('http://mc.smoke.test/', { waitUntil: 'domcontentloaded' });
+    await other.waitForSelector('#projects-col .card, #projects-col .mc-chat-row'); await openChat(other);
+    const first = (await look(other, CHAT)).words;
+    await pick(page, CHAT, [file()]); await send(page, CHAT); await page.waitForTimeout(500);
+    ok(n + ' does not offer the words again', first === TEXT && !(await look(other, CHAT)).words, first);
+    slow.go('ok'); await page.waitForTimeout(400);
+    ok(n + ', and nothing is left there afterwards', !(await look(other, CHAT)).kept && !(await onDisk(other)));
   });
 }
 

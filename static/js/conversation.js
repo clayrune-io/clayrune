@@ -5680,6 +5680,11 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   }
 
   const typed = retryRequest ? undefined : window.mcTyped?.take(input);  // before the field is cleared
+  // With files, the words stay on disk until those are through: a reload in between
+  // must not lose them. For an answer card that is what was picked and typed there.
+  const filesFirst = !retryRequest && !!agentPendingImages['fu_' + sessionId]?.length;
+  const letGo = (filesFirst && !answeringQuestion && window.mcDrafts?.hold(input.id, message)) || (() => {});
+  if (filesFirst && answeringQuestion) window.mcAnswerDrafts?.putBack(answeringQuestion.qid, answeringQuestion.draft);
   // Clear the field before any await so a second tap can't re-send the message.
   if (!retryRequest) {
     input.value = '';
@@ -5756,6 +5761,8 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
   if (!retryRequest) {
     if (files.length) input.closest('.agent-chat-input')?.querySelector('.agent-image-previews')?.remove();
     const { paths, failed } = await window.mcUploads.upload(files);
+    letGo();
+    if (filesFirst && answeringQuestion) window.mcAnswerDrafts?.take(answeringQuestion.qid);
     if (failed) {
       const was = agentStatusCache[sessionId]?.status;
       if (was !== 'running') hideTypingIndicator(sessionId);   // a turn may be going on

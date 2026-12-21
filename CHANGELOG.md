@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A reload during an upload keeps the words
+
+- Fixed: a page that was reloaded while an attached file was still on its way lost the message: nothing was sent and the box was empty. A phone does that when another app was in front. The words now stay in the browser's storage until the files are through, and come back in the box. The files cannot be kept. The picks on an answer card sent with a file come back too.
+- Once the message has been posted, nothing is kept. An Incognito chat stores nothing.
+- Needs a page reload.
+
 ## [2026-12-21] - A chat knows its running jobs after a rollover
 
 - Fixed: when a chat moved to a fresh context, the note it got did not name the jobs it had started through the job route. They were still running, and the chat started them again. The note now names each one: id, command, how long it has been running, that it must not be started again and that it reports by itself. Same for the handoff between two turns.

@@ -316,6 +316,10 @@ async function dispatchAgent(projectId) {
   const resumeId = pendingResumeId[projectId] || null;
   const resumeProvider = resumeId ? (pendingResumeProvider[projectId] || 'claude') : '';
   const resumeMcSessionId = resumeId ? (pendingResumeMcSessionId[projectId] || '') : '';
+  // With files, the words stay on disk until those are through: a reload in between
+  // must not lose them. Taken here, while it is still known which chat this resumes
+  // and whether it is an Incognito one.
+  const letGo = (agentPendingImages[projectId]?.length && window.mcDrafts?.hold(input.id, task)) || (() => {});
   // Keep the key present while dispatch is pending. A desktop log refresh
   // can otherwise arm a previous chat before a failed dispatch restores the draft.
   pendingResumeId[projectId] = null;
@@ -354,6 +358,7 @@ async function dispatchAgent(projectId) {
   if (typeof window.providerAuthKnownBad === 'function' &&
       window.providerAuthKnownBad(_chosenProvider || 'claude')) {
     restoreResumeSelection();
+    letGo();
     window.mcSendRefusal.restoreComposer(input, task);  // restore the prompt we cleared above (FE14: also re-seeds textareaValues)
     if (typeof window.refreshAuthStatus === 'function') window.refreshAuthStatus();
     const banner = document.getElementById('auth-banner');
@@ -419,6 +424,7 @@ async function dispatchAgent(projectId) {
   // All attached files go with the message, or nothing is sent.
   const files = window.mcUploads.take(projectId);
   const { paths, failed } = await window.mcUploads.upload(files);
+  letGo();
   if (failed) {
     restoreDispatchDraft();
     window.mcUploads.notify(failed);

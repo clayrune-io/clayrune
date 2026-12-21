@@ -20,6 +20,7 @@ const MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 const raw = textareaValues;
 const entries = new Map();   // box id -> {t: text, at: ms, c: the engine's own chat id}; mirrors localStorage
 const timers = new Map();
+const sending = new Map();   // box id -> [{text}]: messages whose files are still on their way
 
 const isChatBox = id => typeof id === 'string'
   && (id.startsWith(TASK) || (id.startsWith(FOLLOWUP) && !id.startsWith(FOLLOWUP + '_pending_')));
@@ -66,16 +67,21 @@ function drop(id) {
   try { localStorage.removeItem(PREFIX + id); } catch { /* storage is optional */ }
 }
 
+// An entry that is already there was allowed once, and a chat keeps its kind.
+function mayKeep(id) {
+  const state = privacy(id);
+  return state === 'public' || (state === 'unknown' && entries.has(id));
+}
+
 function save(id) {
   clearTimeout(timers.get(id));
   timers.delete(id);
-  const text = raw[id];
-  if (!text || !text.trim() || text.length > MAX_CHARS) return drop(id);
-  const state = privacy(id);
-  // An entry that is already there was allowed once, and a chat keeps its kind.
-  if (state === 'private' || (state === 'unknown' && !entries.has(id))) return drop(id);
+  const held = (sending.get(id) || []).map(m => m.text);
+  const text = [...held, mayKeep(id) ? raw[id] : ''].filter(t => t && t.trim()).join('\n\n');
+  if (!text || text.length > MAX_CHARS) return drop(id);
   const sid = id.startsWith(FOLLOWUP) ? id.slice(FOLLOWUP.length) : '';
   const entry = { t: text, at: Date.now(), c: (sid && chatIds(sid)[1]) || '' };
+  if (held.length) entry.s = 1;   // another window must not offer these for sending
   try {
     localStorage.setItem(PREFIX + id, JSON.stringify(entry));
     entries.set(id, entry);
@@ -92,13 +98,28 @@ function save(id) {
   }
 }
 
+// The box is empty, but the message is not out yet: its files are being uploaded.
+// Its words stay on disk until the returned function is called, so a reload in
+// between brings them back. Call it right before the message is posted.
+function hold(id, text) {
+  if (!isChatBox(id) || !text || !mayKeep(id)) return () => {};
+  const mine = { text };
+  sending.set(id, [...(sending.get(id) || []), mine]);
+  save(id);
+  return () => {
+    const left = (sending.get(id) || []).filter(m => m !== mine);
+    if (left.length) sending.set(id, left); else sending.delete(id);
+    save(id);
+  };
+}
+
 function flush() { for (const id of [...timers.keys()]) save(id); }
 
 function parse(json) {
   try {
     const e = JSON.parse(json);
     return e && typeof e.t === 'string' && e.t.length <= MAX_CHARS
-      && Date.now() - e.at < MAX_AGE_MS ? { t: e.t, at: e.at, c: e.c || '' } : null;
+      && Date.now() - e.at < MAX_AGE_MS ? { t: e.t, at: e.at, c: e.c || '', s: e.s } : null;
   } catch { return null; }
 }
 
@@ -116,7 +137,7 @@ function settle(root) {
   root.querySelectorAll(`textarea[id^="${FOLLOWUP}"], textarea[id^="${TASK}"]`).forEach(el => {
     const id = el.id;
     if (!isChatBox(id)) return;
-    if (entries.has(id) && privacy(id) === 'private') drop(id);
+    if (entries.has(id) && privacy(id) === 'private') save(id);   // keeps only what is being sent
     if (raw[id] === undefined && id.startsWith(FOLLOWUP)) adoptByChat(id);
     if (!el.value && raw[id]) el.value = raw[id];
   });
@@ -162,7 +183,7 @@ textareaValues = new Proxy(raw, {
   },
   deleteProperty(target, id) {
     delete target[id];
-    if (isChatBox(id)) drop(id);
+    if (sending.has(id)) save(id); else if (isChatBox(id)) drop(id);
     return true;
   },
 });
@@ -180,7 +201,7 @@ window.addEventListener('storage', ev => {
   if (mine && mine !== known && mine !== parse(ev.oldValue)?.t) return;
   clearTimeout(timers.get(id));
   timers.delete(id);
-  setBox(id, next ? next.t : '');
+  setBox(id, next && !next.s ? next.t : '');
 });
 
 window.addEventListener('pagehide', flush);
@@ -189,6 +210,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) flush
 
 // `prefill`: text the app puts in a box. It is not kept until the person edits it.
 window.mcDrafts = {
-  settle, prefill: (id, text) => { raw[id] = text; },
+  settle, hold, prefill: (id, text) => { raw[id] = text; },
   chatPrivacy: sid => privacy(FOLLOWUP + sid),
 };
