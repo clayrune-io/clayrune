@@ -36,13 +36,31 @@ async function run(browser, width, tone) {
   const dialog = page.locator('dialog[data-calendar-sheet="delete-scope"]');
   const one = dialog.locator('[data-delete-scope="one"]');
   const all = dialog.locator('[data-delete-scope="all"]');
+  // Every answer from the server draws the cards again, and takes an open menu with
+  // them. A step is over when no call is open: the page draws in the same turn as it
+  // takes the answer, so the count is only seen at 0 after that drawing.
+  await page.evaluate(() => {
+    const store = window.DeskV1Store;
+    const api = store.api;
+    window.__openCalls = 0;
+    store.api = (...args) => {
+      window.__openCalls += 1;
+      return api(...args).finally(() => { window.__openCalls -= 1; });
+    };
+  });
+  const settled = () => page.waitForFunction(() => window.__openCalls === 0);
   const del = async (card) => {
-    await card.scrollIntoViewIfNeeded();
+    await settled();
     await press(card.locator('[data-post-actions]'));
     await press(page.locator('.desk-v1-post-actions-menu [data-menu-delete-piece]'));
   };
   const states = (id) => d.piece(id).versions.map((v) => v.state);
-  const undo = () => press(page.locator('#desk-v1-undo'));
+  // Settled first: a change can be undone once the page has its answer.
+  const undo = async () => {
+    await settled();
+    await press(page.locator('#desk-v1-undo'));
+    await settled();
+  };
   const trashes = () => d.writes.filter((w) => w.path.endsWith('/trash')).length;
   const gone = (card) => card.waitFor({ state: 'detached' });
 
@@ -114,7 +132,6 @@ async function run(browser, width, tone) {
   await d.until(() => states('history').join() === 'verified_published,needs_review,drafting', 'unsent entries did not return');
 
   // A refused removal puts the others back, and the screen says what the server holds.
-  await page.waitForTimeout(300); // the last Undo's answers repaint the cards
   d.refused.add('partial-blog');
   await del(dayCard('partial', '10'));
   await press(all);

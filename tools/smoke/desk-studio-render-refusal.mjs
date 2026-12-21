@@ -28,8 +28,13 @@ const ENGINES = [
 // The real refusal: every scene but the board's first carries a picture, and the
 // server numbers scenes within the SELECTION it was asked to price.
 function estimate(srv, body) {
-  const board = Object.values(srv.boards)[0].scenes.map((s) => s.id);
+  // The page can ask before its first save has arrived. The real route then prices an
+  // empty board (mc/desk_render_scenes.selected_board, desk_engines._plan_render).
+  const board = (Object.values(srv.boards)[0]?.scenes || []).map((s) => s.id);
   const ids = body.scene_ids || board;
+  const unknown = ids.filter((id) => !board.includes(id));
+  if (unknown.length) return [{ error: 'A selected scene was removed. Select scenes again.', code: 'scene_not_found', scene_ids: unknown }, 409];
+  if (!ids.length) return [{ error: 'this storyboard has no scenes to render: add one first', code: 'no_scenes' }, 409];
   const problems = body.engine_id === 'google' ? [] : ids
     .map((id, i) => (board.indexOf(id) > 0 ? `scene ${i + 1} (untitled) cannot use this picture: ${WHY}` : null))
     .filter(Boolean);
