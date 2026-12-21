@@ -2019,7 +2019,7 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     """
     caller = (_caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
               if job_data is None else None)
-    if caller and caller.status == _caller_attribution.ATTRIBUTED and caller.session_id != session_id:
+    if caller and caller.status in _caller_attribution.AGENT_STATUSES and caller.session_id != session_id:
         return jsonify({'error': 'a managed caller can only start jobs for its own session'}), 403
     p = load_project(project_id)
     if not p:
@@ -14373,7 +14373,7 @@ def agent_dispatch(project_id):
         request, trigger_type, source, agent_sessions, tracked_processes)
     # MC-1082: lineage is the OS-attributed caller, not whatever the body named
     # as notify_session (mc/dispatch_lineage.py). None -> notify_session, as before.
-    attributed_caller = _dispatch_lineage.attributed_caller_session(
+    attributed_caller = _dispatch_lineage.lineage_caller_session(
         request, agent_sessions, tracked_processes)
     spawned_by = _dispatch_lineage.spawner_of_record(attributed_caller, notify_session)
     # MC-1155: omit notify_session and the attributed caller is woken anyway.
@@ -14806,7 +14806,7 @@ def agent_send(project_id):
                 'carry_notify': bool(_explicit_notify_session),
                 'notify_session': _explicit_notify_session,
                 'caller_session_id': ('' if _explicit_notify_session else
-                                      _dispatch_lineage.attributed_caller_session(
+                                      _dispatch_lineage.lineage_caller_session(
                                           request, agent_sessions, tracked_processes)),
             }
             try:

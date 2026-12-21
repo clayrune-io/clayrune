@@ -36,9 +36,12 @@ def chat_cli_caller(att: caller_attribution.Attribution) -> bool:
 
 def refuse_dashboard(action: str):
     status = attribution().status
-    if status == caller_attribution.ATTRIBUTED:
-        return jsonify({'error': 'human_only',
-                        'message': f'Only a person at the Clayrune dashboard can {action}.'}), 403
+    if status in caller_attribution.AGENT_STATUSES:
+        message = f'Only a person at the Clayrune dashboard can {action}.'
+        if status == caller_attribution.CLAIMED:
+            message += (' This command was not started directly by the chat, for example behind '
+                        '`timeout`, so it does not have the chat\'s own rights.')
+        return jsonify({'error': 'human_only', 'message': message}), 403
     if status == caller_attribution.UNAVAILABLE and browser_operate.enabled():
         return _unknown_dashboard()
     return None

@@ -70,11 +70,9 @@ def is_human_reader() -> bool:
     """
     from flask import request
     from mc import caller_attribution, state
-    env = request.environ
-    attribution = caller_attribution.attribute_caller(
-        request.remote_addr or '', env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-        caller_attribution.managed_roots(state.agent_sessions, state.tracked_processes))
-    if attribution.status == caller_attribution.ATTRIBUTED:
+    attribution = caller_attribution.request_attribution(
+        request, state.agent_sessions, state.tracked_processes)
+    if attribution.status in caller_attribution.AGENT_STATUSES:
         return False
     headers = request.headers
     if headers.get('Origin'):

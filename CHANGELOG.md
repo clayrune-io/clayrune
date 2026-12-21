@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A chat's own command is not taken for a person
+
+- Fixed: a command that a chat ran behind `timeout`, `env`, `nohup`, `nice` or `stdbuf` under Git Bash was not recognised as the chat's command, and the server could treat it like a person at the dashboard. It is now treated as an agent: an agent it starts runs as dispatched, names the chat as its parent and wakes it when it finishes, and what only a person may do is refused.
+- Such a command does not get the chat's own rights either, for example to stop the chat's browser tab. Start the command directly for that.
+- Nothing changes for a person in a browser.
+- Needs a server restart. Jobs started before that restart are not covered.
+
 ## [2026-12-21] - The first page opens on a busy computer
 
 - Fixed: on a busy computer a browser that has just started can refuse its first page. The browser pane then stayed empty until somebody reloaded it, and a Desk capture said the app could not be opened while the app was running. The page is now asked for again, up to three times. Same for a tab an agent opens and for a page read in the background.

@@ -19,10 +19,28 @@ attended. Body/Origin stay as hints for callers that are NOT attributed
 Never raises. A lookup that cannot run reports `unavailable`; the caller
 decides what that means (see `resolve_dispatch`).
 
-Known residual (documented, not closed): an agent that launches a fully
-detached process -- parent chain broken before it reaches the session
-process -- is not attributed and can still pose as the UI. Outside the
-fence's threat model (mistakes / injected text, not a deliberate two-step
+A broken parent chain is not always deliberate. Under Git Bash a program
+started behind `timeout`, `env`, `nohup`, `nice` or `stdbuf` has a parent that
+has already ended, so the walk meets neither the chat nor the server. For that
+case `request_attribution` reads the session id Clayrune put into the calling
+process's environment (mc/agent_spawn.py; mc/agent_jobs.py for a job). When it
+names a session with a live process the answer is CLAIMED: its own status, with
+the session id and no pid. A command can write that variable itself, so a
+claim may only take away. Whatever refuses or downgrades an agent does the same
+for AGENT_STATUSES; whatever GIVES something asks for ATTRIBUTED alone.
+`attribute_caller` never answers CLAIMED, it only reports the claim it saw.
+
+A browser that a chat's shell opened inherits the variable while a person
+clicks in it, so a request with `Sec-Fetch-Site` is never CLAIMED. Every
+current browser sends that header on its own and page script cannot set it;
+command-line clients do not send it. A list of browser names would lock a
+person out for each name it misses.
+
+Known residual (documented, not closed): a broken chain stays UNATTRIBUTED when
+the environment names no live session or cannot be read, when the request
+carries `Sec-Fetch-Site`, and where the system-wide socket table is not
+readable (macOS without root), because the calling process is then unknown.
+Outside the fence's threat model (mistakes / injected text, not a deliberate
 adversary). Long-term close is passkeys (backlog e1bd5f1c).
 
 psutil is the only dependency, imported lazily: without it every lookup is
@@ -39,8 +57,16 @@ from typing import Any, Dict, Optional, Tuple
 from mc.core import _log
 
 ATTRIBUTED = 'attributed'
+CLAIMED = 'claimed'             # broken chain, but the environment names a live session
 UNATTRIBUTED = 'unattributed'
 UNAVAILABLE = 'unavailable'
+
+# For a gate that REFUSES or downgrades an agent. Never for one that gives.
+AGENT_STATUSES = (ATTRIBUTED, CLAIMED)
+
+# A job gets a variable of its own: CLAYRUNE_SESSION_ID also routes agent mail.
+JOB_SESSION_ENV = 'CLAYRUNE_JOB_SESSION_ID'
+_SESSION_ENVS = (JOB_SESSION_ENV, 'CLAYRUNE_SESSION_ID')
 
 # Chain walks are bounded: a real tool chain is a handful of hops
 # (claude -> shell -> curl); a runaway loop on a corrupt process table must
@@ -50,10 +76,11 @@ _MAX_CHAIN = 64
 
 @dataclass(frozen=True)
 class Attribution:
-    status: str                 # ATTRIBUTED | UNATTRIBUTED | UNAVAILABLE
-    session_id: str = ''        # the managed session the caller descends from
+    status: str                 # ATTRIBUTED | CLAIMED | UNATTRIBUTED | UNAVAILABLE
+    session_id: str = ''        # the managed session the caller descends from (or claims)
     pid: Optional[int] = None   # the managed process that matched
     detail: str = ''            # why, for the log
+    claim: str = ''             # UNATTRIBUTED only: live session the caller's environment names
 
 
 def _load_psutil():
@@ -202,10 +229,28 @@ def attribute_caller(peer_addr: str, peer_port: Any, server_port: Any,
 
 
 def request_attribution(request, agent_sessions, tracked_processes) -> Attribution:
+    """`attribute_caller` for an HTTP request, and the only place that answers
+    CLAIMED (module docstring)."""
     env = getattr(request, 'environ', None) or {}
-    return attribute_caller(
+    att = attribute_caller(
         getattr(request, 'remote_addr', '') or '', env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
         managed_roots(agent_sessions, tracked_processes))
+    if (att.status == UNATTRIBUTED and att.claim
+            and not (getattr(request, 'headers', None) or {}).get('Sec-Fetch-Site')):
+        return Attribution(CLAIMED, att.claim,
+                           detail=f'{att.detail}; its environment names session {att.claim[:12]}')
+    return att
+
+
+def _claimed_session(proc, roots: Dict[int, str]) -> str:
+    """The session named in this process's environment, or '' when it names
+    none that has a live process (its CLI or one of its jobs) or cannot be read."""
+    try:
+        env = proc.environ()
+        named = next((env[k].strip() for k in _SESSION_ENVS if (env.get(k) or '').strip()), '')
+    except Exception:
+        return ''
+    return named if named in roots.values() else ''
 
 
 def _attribute(peer_addr, peer_port, server_port, roots, own_pid, psutil_mod):
@@ -259,7 +304,8 @@ def _attribute(peer_addr, peer_port, server_port, roots, own_pid, psutil_mod):
             # started from an agent's shell, that must not turn the UI into a
             # dispatched caller.
             return Attribution(UNATTRIBUTED, detail=f'caller pid {owner} descends from the server')
-    return Attribution(UNATTRIBUTED, detail=f'caller pid {owner} has no managed ancestor')
+    return Attribution(UNATTRIBUTED, detail=f'caller pid {owner} has no managed ancestor',
+                       claim=_claimed_session(proc, roots))
 
 
 def resolve_dispatch(request, trigger_type: str, source: str,
@@ -271,21 +317,19 @@ def resolve_dispatch(request, trigger_type: str, source: str,
     headers (hints). Rules:
       attributed   -> ('dispatch', 'agent'): the caller is a managed session;
                       no body field or Origin can upgrade it.
+      claimed      -> the same: its environment names a live session.
       unattributed -> the hints stand (the real UI, a human's own curl).
       unavailable  -> no Origin: ('dispatch', 'agent'), fail closed; with an
                       Origin: the hints stand, as before this change.
     Logs whenever it overrides a hint or cannot attribute. Never raises."""
-    env = getattr(request, 'environ', None) or {}
     try:
-        att = attribute_caller(getattr(request, 'remote_addr', '') or '',
-                               env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-                               managed_roots(agent_sessions, tracked_processes))
+        att = request_attribution(request, agent_sessions, tracked_processes)
     except Exception as e:
         att = Attribution(UNAVAILABLE, detail=f'attribution failed: {e!r}')
     has_origin = bool(request.headers.get('Origin'))
-    if att.status == ATTRIBUTED:
+    if att.status in AGENT_STATUSES:
         if trigger_type != 'dispatch' or source != 'agent':
-            _log(f"[dispatch] caller attributed to session {att.session_id[:12]} "
+            _log(f"[dispatch] caller {att.status}: session {att.session_id[:12]} "
                  f"({att.detail}); body/Origin hints source={source!r} "
                  f"origin={has_origin} ignored -> trigger_type 'dispatch'")
         return 'dispatch', 'agent'

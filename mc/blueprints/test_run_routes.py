@@ -73,10 +73,8 @@ def _private(response):
 
 
 def _attribution():
-    return caller_attribution.attribute_caller(
-        request.remote_addr or '', request.environ.get('REMOTE_PORT'),
-        request.environ.get('SERVER_PORT'),
-        caller_attribution.managed_roots(state.agent_sessions, state.tracked_processes))
+    return caller_attribution.request_attribution(
+        request, state.agent_sessions, state.tracked_processes)
 
 
 def resolve_owner(project_id: str, caller: Any) -> OwnerBinding | None:
@@ -171,7 +169,7 @@ def _scope(project_id: str, *, writing: bool = False) -> tuple[Any, str | None]:
         if not session_id or len(session_id) > 512:
             raise ValueError('Invalid session')
         _session(project_id, session_id)
-    if writing or caller.status == caller_attribution.ATTRIBUTED:
+    if writing or caller.status in caller_attribution.AGENT_STATUSES:
         owner = resolve_owner(project_id, caller)
         if owner is None or owner.incognito or owner.sandboxed:
             raise IngestRefused('Owner unavailable or restricted')

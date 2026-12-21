@@ -24,6 +24,14 @@ def _caller_sid() -> str:
         request, state.agent_sessions, state.tracked_processes)
 
 
+def _is_claimed() -> bool:
+    """An agent's command with a broken parent chain: neither the session
+    itself nor the dashboard."""
+    from mc import caller_attribution, state
+    return caller_attribution.request_attribution(
+        request, state.agent_sessions, state.tracked_processes).status == caller_attribution.CLAIMED
+
+
 def _refuse(what: str):
     return jsonify({'error': f'{what}: a session may write only its own plan record, '
                              'and the server decides which session is calling'}), 403
@@ -36,7 +44,7 @@ def get_plan(project_id, session_id):
     if caller:
         if caller != session_id:
             return _refuse("another session's plan is not readable by an agent")
-    elif not request.headers.get('Origin'):
+    elif not request.headers.get('Origin') or _is_claimed():
         return _refuse('an unattributed caller cannot show the plan is its own')
     try:
         plan = plan_record.read(session_id)

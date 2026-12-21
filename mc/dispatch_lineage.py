@@ -28,16 +28,23 @@ def attributed_caller_session(request, agent_sessions, tracked_processes) -> str
     """The managed session the dispatching request descends from, or '' when
     the caller is not attributed to one (human, UI, unattributed, lookup
     unavailable). Never raises."""
+    return _session_of(request, agent_sessions, tracked_processes, (caller_attribution.ATTRIBUTED,))
+
+
+def lineage_caller_session(request, agent_sessions, tracked_processes) -> str:
+    """As above, and also a CLAIMED caller (broken parent chain, environment
+    names a live session). For the recorded parent and the wake-up only: a
+    command can write its own claim, so no right may rest on this answer."""
+    return _session_of(request, agent_sessions, tracked_processes, caller_attribution.AGENT_STATUSES)
+
+
+def _session_of(request, agent_sessions, tracked_processes, accepted) -> str:
     try:
-        env = getattr(request, 'environ', None) or {}
-        att = caller_attribution.attribute_caller(
-            getattr(request, 'remote_addr', '') or '',
-            env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-            caller_attribution.managed_roots(agent_sessions, tracked_processes))
+        att = caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
     except Exception as e:
         _log(f'[dispatch-lineage] caller lookup failed: {e!r}')
         return ''
-    if att.status == caller_attribution.ATTRIBUTED:
+    if att.status in accepted:
         return (att.session_id or '').strip()
     return ''
 

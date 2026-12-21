@@ -275,7 +275,8 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
                      stderr=subprocess.DEVNULL if direct_argv is not None else subprocess.STDOUT,
                      creationflags=popen_flags, startupinfo=startupinfo,
                      # Agent-typed commands only; an argv runner keeps its own env.
-                     **({} if direct_argv is not None else {'env': with_utf8_stdio()}))
+                     **({} if direct_argv is not None else {'env': {
+                         **with_utf8_stdio(), caller_attribution.JOB_SESSION_ENV: str(session_id)}}))
     except Exception:
         log_file.close()
         raise

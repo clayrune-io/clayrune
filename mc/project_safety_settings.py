@@ -38,11 +38,9 @@ def is_agent_caller() -> bool:
     """Reuse the browser Origin check and OS attribution for every safety gate."""
     if _is_agent_caller():
         return True
-    env = request.environ
-    attribution = caller_attribution.attribute_caller(
-        request.remote_addr or '', env.get('REMOTE_PORT'), env.get('SERVER_PORT'),
-        caller_attribution.managed_roots(state.agent_sessions, state.tracked_processes))
-    return attribution.status == caller_attribution.ATTRIBUTED
+    attribution = caller_attribution.request_attribution(
+        request, state.agent_sessions, state.tracked_processes)
+    return attribution.status in caller_attribution.AGENT_STATUSES
 
 
 def refuse_agent_safety_write(data: Iterable[str]) -> tuple[Response, int] | None:

@@ -14,7 +14,7 @@ from mc.core import now_iso
 
 def creator_of_request(request: Any) -> str:
     """Reuse dispatch's OS attribution. Body/Origin fields are never consulted."""
-    return dispatch_lineage.attributed_caller_session(
+    return dispatch_lineage.lineage_caller_session(
         request, state.agent_sessions, state.tracked_processes)
 
 
