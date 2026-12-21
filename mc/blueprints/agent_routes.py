@@ -6391,6 +6391,9 @@ def _read_agent_stream(proc, session):
                 if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
                     _note_hook_progress(session, line)
                     continue
+                if msg_type == 'tool_progress':
+                    _agent_runtime.note_tool_progress(session, msg)
+                    continue
                 if _cli_notice.observe(session, msg):
                     continue
                 if msg_type == 'stream_event':
@@ -6545,6 +6548,7 @@ def _read_agent_stream(proc, session):
                         for _block in msg['message'].get('content', []) or []:
                             if not isinstance(_block, dict) or _block.get('type') != 'tool_result':
                                 continue
+                            session['last_output_time'] = _time.time()
                             _tuid = _block.get('tool_use_id')
                             _tname = (session.get('_tool_id_name') or {}).get(_tuid, '')
                             _tresult_text = _extract_tool_result_text(_block)
@@ -6868,6 +6872,9 @@ def _read_agent_stream_b(proc, session):
                 if msg_type == 'tool_progress' and _agent_runtime.is_hook_progress(msg):
                     _note_hook_progress(session, line)
                     continue
+                if msg_type == 'tool_progress':
+                    _agent_runtime.note_tool_progress(session, msg)
+                    continue
                 if msg_type == 'stream_event':
                     _note_activity_state(session, msg)
                     continue
@@ -7012,6 +7019,7 @@ def _read_agent_stream_b(proc, session):
                         for _block in msg['message'].get('content', []) or []:
                             if not isinstance(_block, dict) or _block.get('type') != 'tool_result':
                                 continue
+                            session['last_output_time'] = _time.time()
                             _tuid = _block.get('tool_use_id')
                             _tname = (session.get('_tool_id_name') or {}).get(_tuid, '')
                             _tresult_text = _extract_tool_result_text(_block)

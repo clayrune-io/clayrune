@@ -1,8 +1,13 @@
-"""A turn that waits on a hook is alive.
+"""A turn that waits on a hook, or on its own running tool, is alive.
 
 Claude Code sends `tool_progress` (tool_use_id 'hook-...') every 30 s while a
 turn waits on a hook. Every Claude stream reader must stamp last_output_time on
 it, or the Guardian ends the chat as hung once it is silent and CPU-idle.
+
+The same line comes for a running tool ('toolu_...'), and it counts too, as does
+the tool's result. It did not at first: 6f47f204 was only about hooks and left
+real tools as they were. On 2026-12-21 the Guardian then ended a chat that was
+waiting for its own shell commands, 1234 s after the last line it counted.
 """
 import importlib
 import io
@@ -22,13 +27,23 @@ TOOL_LINE = json.dumps({
     'elapsed_time_seconds': 30})
 
 
+def _tool_line(elapsed):
+    return json.dumps({**json.loads(TOOL_LINE), 'heartbeat': True, 'elapsed_time_seconds': elapsed})
+
+
+RESULT_LINE = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [
+    {'type': 'tool_result', 'tool_use_id': 'toolu_01', 'content': 'done'}]}})
+PROMPT_LINE = json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [
+    {'type': 'text', 'text': 'hello'}]}})
+
+
 def test_parse_event_recognises_hook_progress_only():
     rt = art.ClaudeRuntime()
     ev = rt.parse_event(HOOK_LINE, 'mc1')
     assert ev is not None and ev.type == art.EventType.HOOK_PROGRESS
     assert ev.payload['hook_event'] == 'Stop'
     assert ev.payload['text'] == '[Waiting on hook: Stop]'
-    assert rt.parse_event(TOOL_LINE, 'mc1') is None  # real-tool progress unchanged
+    assert rt.parse_event(TOOL_LINE, 'mc1') is None  # note_tool_progress stamps it, no chat line
 
 
 def test_note_hook_progress_stamps_and_dedupes():
@@ -80,14 +95,33 @@ def test_routes_readers_stamp_on_hook_progress(tmp_data_dir, reader):
 
 
 @pytest.mark.parametrize('reader', ['_read_agent_stream', '_read_agent_stream_b'])
-def test_routes_readers_do_not_stamp_for_real_tool_progress(tmp_data_dir, reader):
+@pytest.mark.parametrize('line, counts', [
+    (TOOL_LINE, True), (RESULT_LINE, True),
+    (_tool_line(1800), True), (_tool_line(1830), False),
+    (_tool_line(None), False), (_tool_line('30'), False),
+    (PROMPT_LINE, False),
+], ids=['heartbeat', 'result', 'at-the-limit', 'past-the-limit', 'no-time', 'odd-time', 'plain-user-line'])
+def test_routes_readers_stamp_while_a_tool_runs(tmp_data_dir, reader, line, counts):
     server = importlib.import_module('server')
     importlib.reload(server)
     session = _session()
-    proc = _FakeProc([TOOL_LINE])
+    proc = _FakeProc([line])
     session['proc'] = proc
     getattr(server, reader)(proc, session)
-    assert session['last_output_time'] == 0.0
+    assert (session['last_output_time'] > 0.0) is counts
+    assert not any('{' in ln for ln in session['log_lines'])
+
+
+@pytest.mark.parametrize('line, counts', [(TOOL_LINE, True), (_tool_line(1830), False)])
+def test_generic_mode_a_reader_stamps_while_a_tool_runs(line, counts):
+    proc = _FakeProc([line])
+    session = {'log_lines': [], 'proc': proc, 'last_output_time': 0.0}
+    handle = SessionHandle(
+        mc_session_id='sid-1', provider='claude', mode='A', project_path='/p',
+        project_id='proj1', session_dict=session, meta={'callbacks': {}})
+    art._mode_a_reader(proc, handle, art.ClaudeRuntime())
+    assert (session['last_output_time'] > 0.0) is counts
+    assert not any('{' in str(ln) for ln in session['log_lines'])
 
 
 def test_generic_mode_a_reader_stamps_on_hook_progress():

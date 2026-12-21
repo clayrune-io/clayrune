@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A chat that waits for its own command is not ended
+
+- Fixed: the watchdog ended a chat as hung while it was waiting for its own shell commands. It counted the text a chat wrote and the tools it called, but not a tool's result, nor the sign of life that Claude Code sends every 30 seconds while a tool runs. Both count now.
+- One tool call can keep a chat alive like this for 30 minutes. After that the silence counts again, so a tool that never ends still does not hold a chat for ever. A chat that is silent with no tool running is ended as before.
+- Needs a server restart.
+
 ## [2026-12-21] - A slow upload is not cut while it is moving
 
 - Fixed: an upload was cut 60 seconds after it began, also while the file was still moving, so a 13 MB recording on a phone line of 1.6 Mbit/s could not be sent at all. It is now given up after 60 seconds in which nothing moves. Same for files attached to a backlog item.

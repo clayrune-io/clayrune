@@ -6183,6 +6183,29 @@ def note_hook_progress(session, ev, now=None):
             payload.get('text') or f"[Waiting on hook: {name or 'unknown'}]")
 
 
+# Longest a single tool call may keep a chat alive by its heartbeat alone. The CLI
+# ends a foreground shell command after 10 minutes and a silent MCP call after 5
+# (network) or 30 (stdio), and then sends the result. This is for a tool that has
+# no limit of its own: past it the silence counts again, so such a chat is ended
+# at 30 minutes plus the Guardian's own limit.
+TOOL_HEARTBEAT_MAX_S = 1800
+
+
+def note_tool_progress(session, msg, now=None):
+    """Handle one Claude `tool_progress` line of a running tool (every Claude reader).
+
+    The CLI sends one every 30 s while a tool runs. The chat is waiting for its
+    own command, so last_output_time is stamped, up to TOOL_HEARTBEAT_MAX_S into
+    the call. A line without a usable elapsed time has no end and does not count.
+    """
+    if not isinstance(msg, dict) or msg.get('type') != 'tool_progress':
+        return
+    elapsed = msg.get('elapsed_time_seconds')
+    if (isinstance(elapsed, (int, float)) and not isinstance(elapsed, bool)
+            and 0 <= elapsed <= TOOL_HEARTBEAT_MAX_S):
+        session['last_output_time'] = _time.time() if now is None else now
+
+
 def note_cli_init(proc_cost, msg, find_transcript=None):
     """Record what a Claude `system/init` (raw msg, or the parsed INIT payload
     plus `session_id`) tells accumulate_result_cost about THIS process.
@@ -6636,6 +6659,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                         other_output = True
                         session['log_lines'].append(line)
                         session['last_output_time'] = _time.time()
+                    elif runtime.name == 'claude':
+                        note_tool_progress(session, json.loads(line))
                 elif ev.type == EventType.ASSISTANT_TEXT:
                     _txt = ev.payload.get('text', line)
                     fence_window = mc_fence_tail + _txt
