@@ -251,21 +251,43 @@ def test_the_job_starts_when_its_record_cannot_be_written(env, monkeypatch):
     assert _records(logs) == []
 
 
-def test_the_real_reaper_ends_the_job_and_the_notice_says_cut_off(env, monkeypatch, tmp_path):
-    """No stand-in for the reaper: a live process, in the ledger of a server that is gone."""
-    start, restart, store, _ = env
+def _ledger_of_a_dead_server(monkeypatch, tmp_path, job):
     dead = subprocess.Popen([sys.executable, '-c', ''])
     dead.wait(20)
-    job = start()
     image, created = process_ledger._proc_identity(job['pid'])
     ledger = Path(tmp_path / 'mc_child_pids.json')
     ledger.write_text(json.dumps({'mc_pid': dead.pid, 'children': [
         {'pid': job['pid'], 'type': 'agent_job', 'os_image': image, 'create_time': created}]}))
     monkeypatch.setattr(process_ledger, '_PID_LEDGER_PATH', ledger)
+
+
+def test_the_real_reaper_ends_the_job_and_the_notice_says_cut_off(env, monkeypatch, tmp_path):
+    """No stand-in for the reaper: a live process, in the ledger of a server that is gone."""
+    start, restart, store, _ = env
+    job = start()
+    _ledger_of_a_dead_server(monkeypatch, tmp_path, job)
     assert restart(reap=process_ledger._reap_prior_instance_strays) == 1
     assert job['proc'].wait(20) is not None
     assert process_ledger.last_reap['ended'] == {job['pid']}
     assert 'this job was cut off' in _message(_outbox(store)[0])
+
+
+@pytest.mark.parametrize('dies', [True, False])
+def test_a_kill_that_reports_an_error_is_judged_by_the_process(env, monkeypatch, tmp_path, dies):
+    """taskkill /T fails when a child of the tree ended a moment earlier, job dead or not."""
+    start, restart, store, _ = env
+    job = start()
+    _ledger_of_a_dead_server(monkeypatch, tmp_path, job)
+
+    def kill(pid, tree=False):
+        if dies:
+            job['proc'].kill()
+        return False
+    monkeypatch.setattr(process_ledger, '_kill_pid', kill)
+    assert restart(reap=process_ledger._reap_prior_instance_strays) == 1
+    reap, text = process_ledger.last_reap, _message(_outbox(store)[0])
+    assert (reap['ended'], reap['left']) == (({job['pid']}, set()) if dies else (set(), {job['pid']}))
+    assert ('this job was cut off' in text) is dies and (PERHAPS in text) is not dies
 
 
 def test_boot_tells_after_the_reaper_and_the_delivery_store():

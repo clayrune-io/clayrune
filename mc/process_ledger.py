@@ -34,6 +34,7 @@ from typing import Any, Callable
 import json
 import os
 import sys
+import time
 
 from mc.core import _atomic_write_text, _log, now_iso
 from mc.state import process_tracker_lock, tracked_processes
@@ -165,6 +166,18 @@ def pid_matches_identity(pid, os_image, create_time):
 last_reap: dict[str, Any] = {'ended': set(), 'left': set(), 'owner_alive': False}
 
 
+def _is_gone(pid, seconds=2.0):
+    """Whether `pid` ends within `seconds`. Asked when a kill reported an error:
+    taskkill /T does that too when a child of the tree had just ended by itself,
+    with the process it was asked for dead."""
+    deadline = time.monotonic() + seconds
+    while _pid_is_alive(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.05)
+    return True
+
+
 def _reap_prior_instance_strays(protected=()):
     """Startup: kill child process trees orphaned by a prior MC instance that
     exited (restart/crash) without tearing them down. Reads the prior instance's
@@ -217,7 +230,7 @@ def _reap_prior_instance_strays(protected=()):
         live_image, live_ct = _proc_identity(pid)
         if not _should_reap_entry(entry, live_image, live_ct):
             continue
-        ended = _kill_pid(pid, tree=True)
+        ended = _kill_pid(pid, tree=True) or _is_gone(pid)
         last_reap['ended' if ended else 'left'].add(pid)
         if ended:
             reaped += 1
