@@ -76,6 +76,7 @@ from mc import completion_scribe as _completion_scribe  # R38: Scribe model call
 from mc import triggered_turns as _triggered_turns  # seed-line label for non-human turns
 from mc import reply_line_kind as _reply_line_kind
 from mc import engine_selection
+from mc import effort_origin as _effort_origin  # was the effort picked for this engine?
 from mc import claude_cli_min_version as _claude_cli_min_version  # Claude model -> minimum CLI guard
 from mc import agent_mail_continuation as _mail_continuation
 from mc import agent_mail_rollover as _mail_rollover
@@ -9321,6 +9322,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
         'agent_model': _requested_model_snapshot(session),
         'pinned_model': session.get('pinned_model') or '',
         'requested_effort': _continuation_effort(session),
+        'requested_effort_for': session.get('requested_effort_for') or '',
         'observed_model': session.get('observed_model') or '',
         'effort_support': session.get('effort_support', 'supported' if (session.get('provider') or 'claude') == 'claude' else 'unsupported'),
         'model_auto_requested': bool(session.get('model_auto_requested')),
@@ -10975,6 +10977,7 @@ def _log_agent_completion_body(session):
         'agent_model': _requested_model_snapshot(session),
         'pinned_model': session.get('pinned_model') or '',
         'requested_effort': _continuation_effort(session),
+        'requested_effort_for': session.get('requested_effort_for') or '',
         'observed_model': session.get('observed_model') or _telemetry.get('model', ''),
         'effort_support': session.get('effort_support', 'supported' if (session.get('provider') or 'claude') == 'claude' else 'unsupported'),
         'model_auto_requested': bool(session.get('model_auto_requested')),
@@ -11773,7 +11776,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                           trigger_id='', reuse_session_id='',
                           display_task=None, character_meta=None,
                           character_body='', model_override='', effort_override=None,
-                          resume_id='', source='',
+                          effort_for='', resume_id='', source='',
                           borrowed_worktree=False,
                           notify_session='', notify_workflow=None,
                           spawned_by=None,
@@ -11975,6 +11978,11 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         }
         if turn_owner is not None:
             session['_turn_owner'] = turn_owner
+        session['requested_effort_for'] = _effort_origin.picked_for(
+            provider_name, state.CONFIG, p, requested=session['requested_effort'],
+            character=character_meta, override=effort_override, asked=effort_for,
+            prior=(_prior_conversation_settings(project_id, resume_id, provider_name)
+                   if resume_id else None))
         if session['requested_effort'] and session['effort_support'] != 'supported':
             # Only say it when it is true. Claiming an effort is "preserved"
             # while nothing consumes it reads as a working knob; for codex it
@@ -13159,7 +13167,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                              reuse_session_id='', provider_override='',
                              display_task=None, character='', source='',
                              model_override='', strict_character=False, effort_override=None,
-                             notify_session='', notify_workflow=None, spawned_by=None,
+                             effort_for='', notify_session='', notify_workflow=None, spawned_by=None,
                              preserve_model=False, project_generation=None,
                              system_prompt_suffix='', housekeeping=False,
                              cross_provider_handoff=False,
@@ -13554,6 +13562,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                            character_body=character_body,
                                            model_override=model_override,
                                            effort_override=effort_override,
+                                           effort_for=effort_for,
                                            resume_id=resume_id,
                                            source=source,
                                            notify_session=notify_session,
@@ -14353,6 +14362,7 @@ def agent_dispatch(project_id):
             display_task=display_task, character=selected_character, source=source,
             trigger_type=trigger_type, trigger_id=desk_launch,
             model_override=model_override, effort_override=effort_override,
+            effort_for=provider_override or _effort_origin.engine_of_model(model_override),
             # Refuse an unresolvable fresh persona pick here (MC-925).
             # Scheduler and hivemind replay a saved persona best-effort.
             strict_character=True, notify_session=notify_session, spawned_by=spawned_by,

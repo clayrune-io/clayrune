@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - Codex effort levels above high
+
+- New: Codex runs at `xhigh` and `max` when its model lists them. Settings and the agent editor offer the levels the chosen model takes, read from the Codex CLI's own model list. Until now both levels quietly ran as `high`. A model without a list keeps low, medium and high.
+- A level the model does not have becomes the highest one it has, and the chat says so.
+- Nothing gets dearer by itself: a level that was not picked for Codex, such as an agent set to `max` for Claude that lands on Codex, still runs at `high`, and the chat says so. No default and no saved setting is changed.
+- Needs a server restart and a page reload.
+
 ## [2026-12-21] - Unsent words in a chat survive a reload
 
 - Fixed: a half-written message was lost on every page reload, including the one that now follows a server restart. The words in a chat box, an open chat or a new one, are kept in the browser's storage 300 ms after the last key and put back when the chat is opened again, on a computer and on a phone.

@@ -1261,6 +1261,10 @@ function _claydoOpenSavePanel(artifact, suggestedName) {
       : '<option value="">Project default — choose a provider to pin a model</option>';
     panel.querySelector('#claydo-save-effort').innerHTML = _peEffortOptions('', providerSel.value);
   };
+  modelSel.onchange = () => {
+    const effort = panel.querySelector('#claydo-save-effort');
+    effort.innerHTML = _peEffortOptions(effort.value, providerSel.value, modelSel.value);
+  };
   // Floor can open this before the lazy provider catalog has loaded.
   if (typeof _ensureAgentProviders === 'function') {
     Promise.resolve(_ensureAgentProviders()).then(() => {
@@ -1566,10 +1570,10 @@ function _peProviderOptions(cur) {
   return _peOpts(choices, cur);
 }
 
-function _peEffortOptions(cur, provider) {
+function _peEffortOptions(cur, provider, model = '') {
   const resolved = _peEffectiveProvider(provider);
   const rec = (window._agentProvidersList?.() || []).find(p => p.name === resolved);
-  const choices = [['', 'Use project/provider preferences'], ...(rec?.efforts || []).map(value => [value, value])];
+  const choices = [['', 'Use project/provider preferences'], ...(window.EnginePreferences?.effortsFor(rec, model) || rec?.efforts || []).map(value => [value, value])];
   if (cur && !choices.some(([value]) => value === cur)) choices.push([cur, cur + ' (saved pin)']);
   return _peOpts(choices, cur);
 }
@@ -1662,7 +1666,7 @@ async function openPersonaEditor(projectId, scope, name, onDone) {
       <div class="persona-engine-row">
         <select id="pe-provider">${_peProviderOptions((rec.engine || {}).provider)}</select>
         <select id="pe-model">${_peModelOptions((rec.engine || {}).model, (rec.engine || {}).provider)}</select>
-        <select id="pe-effort">${_peEffortOptions((rec.engine || {}).effort, (rec.engine || {}).provider)}</select>
+        <select id="pe-effort">${_peEffortOptions((rec.engine || {}).effort, (rec.engine || {}).provider, (rec.engine || {}).model)}</select>
       </div>
       <label>Belongs to <span class="claydo-save-hint">(a global persona works in every project; a project one only works in its own)</span></label>
       <div class="persona-move-row">
@@ -1727,11 +1731,19 @@ async function openPersonaEditor(projectId, scope, name, onDone) {
     const nextModel = stillValid ? curModel : '';
     modelSel.innerHTML = _peModelOptions(nextModel, newProvider);
     const effort = panel.querySelector('#pe-effort');
-    effort.innerHTML = _peEffortOptions(effort.value, newProvider);
+    // A level only some models take is chosen for its engine: never carry it over.
+    const target = (window._agentProvidersList?.() || []).find(p => p.name === _peEffectiveProvider(newProvider));
+    const carry = !Object.keys(target?.model_efforts || {}).length || target.efforts.includes(effort.value);
+    effort.innerHTML = _peEffortOptions(carry ? effort.value : '', newProvider, nextModel);
     if (!stillValid) {
       const provLabel = providerSel.options[providerSel.selectedIndex]?.textContent || newProvider;
       showErr(`Model reset to Default — "${curModel}" isn't offered by ${provLabel}.`);
     }
+  });
+
+  modelSel.addEventListener('change', () => {
+    const effort = panel.querySelector('#pe-effort');
+    effort.innerHTML = _peEffortOptions(effort.value, providerSel.value, modelSel.value);
   });
 
   // Typing an emoji on a desktop keyboard is the entire reason a field like

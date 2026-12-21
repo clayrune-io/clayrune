@@ -8280,20 +8280,35 @@ class QwenRuntime(AgentRuntime):
         return None, {'NO_BROWSER': '1'}
 
 
-# Clayrune's effort vocabulary is claude's (`mc/characters.py` VALID_EFFORT:
-# low/medium/high/xhigh/max). Codex's own knob is the documented config.toml
-# field `model_reasoning_effort`, whose accepted set is minimal/low/medium/high
-# — so the two levels above `high` are CLAMPED rather than passed through: an
-# unrecognized value would be a config-parse death at launch (the same class of
-# failure the `-c hooks=<path>` regression was, 2026-09-18), and clamping is
-# the one behaviour that cannot make a dispatch worse than not asking at all.
-_CODEX_REASONING_EFFORT = {'low': 'low', 'medium': 'medium', 'high': 'high',
-                           'xhigh': 'high', 'max': 'high'}
+# Clayrune's effort vocabulary, lowest first (`mc/characters.py` VALID_EFFORT).
+# Codex takes the same five names in `model_reasoning_effort`, but which ones
+# depends on the MODEL: its server answers 400 to a level the model does not
+# list (measured on codex 0.179.0, 2026-12-21). `ultra` and `persistent`, which
+# some models also list, are not offered.
+_EFFORT_ORDER = ('low', 'medium', 'high', 'xhigh', 'max')
+# What every Codex model takes: used when the CLI's catalog has no list, and the
+# ceiling for a level nobody picked for Codex (see codex_reasoning_effort).
+_CODEX_BASE_EFFORTS = ('low', 'medium', 'high')
 
 
-def codex_reasoning_effort(effort: str) -> str:
-    """The `model_reasoning_effort` value for a Clayrune effort, '' if none."""
-    return _CODEX_REASONING_EFFORT.get((effort or '').strip().lower(), '')
+def codex_reasoning_effort(effort: str, levels: Tuple[str, ...] = _CODEX_BASE_EFFORTS,
+                           *, picked: bool = False) -> str:
+    """The `model_reasoning_effort` value for a Clayrune effort, '' if none.
+
+    `levels` is what the model lists. `picked` says the level was chosen for
+    Codex. Without it nothing above `high` is sent: an agent set to `max` for
+    Claude can land on Codex, and must not get dearer there unasked. A level the
+    model lacks becomes the highest one below it.
+    """
+    effort = (effort or '').strip().lower()
+    if effort not in _EFFORT_ORDER:
+        return ''
+    if not picked and effort not in _CODEX_BASE_EFFORTS:
+        effort = 'high'
+    offered = [e for e in _EFFORT_ORDER if e in levels] or list(_CODEX_BASE_EFFORTS)
+    wanted = _EFFORT_ORDER.index(effort)
+    below = [e for e in offered if _EFFORT_ORDER.index(e) <= wanted]
+    return below[-1] if below else offered[0]
 
 
 # Codex emits some NOTICES on the SAME envelopes it uses for real failures,
@@ -8434,8 +8449,8 @@ class CodexRuntime(AgentRuntime):
     Session files: ~/.codex/sessions/<thread_id>/ (created on first run with auth).
     """
 
-    # Only levels this adapter actually passes through, without clamping.
-    EFFORT_LEVELS = ('low', 'medium', 'high')
+    # What every model takes. The higher ones depend on the model: effort_levels().
+    EFFORT_LEVELS = _CODEX_BASE_EFFORTS
     name = 'codex'
     # Same rationale as GeminiRuntime — blanket 'lean', no model in this
     # catalog is known exempt.
@@ -8562,6 +8577,40 @@ class CodexRuntime(AgentRuntime):
             return None
         self._model_cache[key] = (identity, entries)
         return entries
+
+    def model_efforts(self) -> Dict[str, List[str]]:
+        """{model: the levels of ours it lists}, from the CLI's own catalog.
+        A model without a usable list is absent, and takes EFFORT_LEVELS."""
+        out: Dict[str, List[str]] = {}
+        for m in self._read_model_cache() or []:
+            listed = m.get('supported_reasoning_levels') if isinstance(m, dict) else None
+            if not isinstance(listed, list) or not m.get('slug'):
+                continue
+            names = {x.get('effort') for x in listed
+                     if isinstance(x, dict) and isinstance(x.get('effort'), str)}
+            ours = [e for e in _EFFORT_ORDER if e in names]
+            if ours:
+                out[str(m['slug'])] = ours
+        return out
+
+    def effort_levels(self, model: str) -> Tuple[str, ...]:
+        """The levels `model` takes; low/medium/high for one we know nothing of."""
+        return tuple(self.model_efforts().get(model or '') or self.EFFORT_LEVELS)
+
+    def _note_effort(self, session: Dict[str, Any], effort: str, model: str) -> None:
+        """Say so in the chat, once per outcome, when a turn runs at another
+        level than the one asked for."""
+        effort = (effort or '').strip().lower()
+        picked = session.get('requested_effort_for') == self.name
+        value = codex_reasoning_effort(effort, self.effort_levels(model), picked=picked)
+        said = [effort, model, value]
+        if not value or value == effort or session.get('_codex_effort_said') == said:
+            return
+        session['_codex_effort_said'] = said
+        why = (f"{model or 'the Codex default model'} is not listed as taking it"
+               if picked else 'it was not picked for Codex')
+        session.setdefault('log_lines', TimestampedLines()).append(
+            f"[codex] Effort '{effort}' runs as '{value}' here: {why}.")
 
     def model_choices(self) -> List[Tuple[str, str]]:
         """Return the CLI's live catalog, falling back to the static list."""
@@ -8704,7 +8753,7 @@ class CodexRuntime(AgentRuntime):
     def build_command(self, *, model: str = '', max_turns: int = 0,
                       streaming: bool = False, perm_mode: str = '',
                       channels: str = '', remote_control: bool = False,
-                      resume_id: str = '', effort: str = '',
+                      resume_id: str = '', effort: str = '', effort_for: str = '',
                       unattended_sandbox: bool = False,
                       fence_armed: bool = False) -> List[str]:
         """Return the codex exec command for non-interactive use.
@@ -8802,8 +8851,9 @@ class CodexRuntime(AgentRuntime):
         # is a documented config.toml field, so the old session log line
         # ("Requested effort is preserved, but effort control is not supported
         # by this codex dispatch path") described a knob that simply was not
-        # wired. See codex_reasoning_effort() for why xhigh/max clamp to high.
-        _eff = codex_reasoning_effort(effort)
+        # wired. See codex_reasoning_effort() for which level a model gets.
+        _eff = codex_reasoning_effort(effort, self.effort_levels(model),
+                                      picked=effort_for == self.name)
         if _eff:
             cmd.extend(['-c', f'model_reasoning_effort="{_eff}"'])
         # Per-launch guardrail injection (W2 redesign,
@@ -9735,9 +9785,11 @@ class CodexRuntime(AgentRuntime):
                 f"retrying this turn once with Codex's native default model. "
                 f"Update the Codex CLI from Settings > Providers to use '{refused}'.")
             session['_codex_native_model'] = True
+            self._note_effort(session, session.get('_codex_effort', '') or '', '')
             cmd = self.build_command(
                 model='', resume_id=session.get('_codex_last_resume') or '',
                 effort=session.get('_codex_effort', '') or '',
+                effort_for=session.get('requested_effort_for') or '',
                 unattended_sandbox=session.get('_codex_unattended_sandbox', True),
                 fence_armed=session.get('_codex_fence_armed', True))
             self._spawn_turn(handle, cmd, prompt, session.get('_codex_last_resume') or '')
@@ -9871,8 +9923,10 @@ class CodexRuntime(AgentRuntime):
                 f'[codex warn] {_unlisted_warn}')
             # Later turns re-state -m from `agent_model`; keep them native too.
             session_dict['_codex_native_model'] = True
-        cmd = self.build_command(model=model, resume_id=resume_id or '',
-                                 effort=effort, unattended_sandbox=use_sandbox,
+        self._note_effort(session_dict, effort, model)
+        cmd = self.build_command(model=model, resume_id=resume_id or '', effort=effort,
+                                 effort_for=session_dict.get('requested_effort_for') or '',
+                                 unattended_sandbox=use_sandbox,
                                  fence_armed=fence_armed)
         if session_dict is not None:
             # Same reason the sandbox posture is stashed rather than
@@ -10003,9 +10057,11 @@ class CodexRuntime(AgentRuntime):
             session['_codex_native_model'] = True
             session.setdefault('log_lines', TimestampedLines()).append(
                 f'[codex warn] {_unlisted_warn}')
+        self._note_effort(session, session.get('_codex_effort', '') or '', _model)
         cmd = self.build_command(
             model=_model, resume_id=resume_id,
             effort=session.get('_codex_effort', '') or '',
+            effort_for=session.get('requested_effort_for') or '',
             unattended_sandbox=session.get('_codex_unattended_sandbox', True),
             # Read back like the sandbox posture; missing key fails safe to armed.
             fence_armed=session.get('_codex_fence_armed', True))

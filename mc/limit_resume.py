@@ -38,7 +38,7 @@ _SNAPSHOT_KEYS = (
     'session_id project_id started_at task provider mode source trigger_type trigger_id '
     'billing billing_reason billing_preference billing_oauth '
     'claude_session_id provider_session_id agent_model model model_source pinned_model '
-    'requested_effort effort_support character character_body character_name character_skills '
+    'requested_effort requested_effort_for effort_support character character_body character_name character_skills '
     'project_generation _delivery_generation _delegation_turn _notify_session _spawned_by '
     '_notify_workflow _turn_owner _agent_cwd _launch_project_path _worktree_isolated '
     '_worktree_path _worktree_branch _worktree_base_branch _resume_id _resume_confirmed '

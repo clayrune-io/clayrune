@@ -65,11 +65,35 @@ def effort_choices(provider: str) -> tuple[str, ...]:
     return tuple(getattr(runtime, 'EFFORT_LEVELS', ()))
 
 
+def settable_efforts(provider: str) -> tuple[str, ...]:
+    """What a saved preference may hold: also a level only some models take."""
+    listed = getattr(agent_runtime.get_runtime(provider), 'model_efforts', None)
+    extra = [e for levels in listed().values() for e in levels] if callable(listed) else []
+    return tuple(dict.fromkeys([*effort_choices(provider), *extra]))
+
+
+def effort_picked(config: Mapping[str, Any], project: Mapping[str, Any] | None,
+                  provider: str) -> bool:
+    """True when the effective effort was saved FOR this provider. A level that
+    came over from the old all-provider `agent_effort` has no such mark."""
+    for record, key in ((project or {}, 'provider_overrides'), (config, 'provider_defaults')):
+        entries = record.get(key)
+        if isinstance(entries, dict):
+            entry = entries.get(provider) or {}
+            if 'effort' in entry:
+                return bool(entry['effort']) and entry.get('effort_picked') == entry['effort']
+        elif record.get('agent_effort'):
+            return False
+    return False
+
+
 def runtime_metadata(runtime) -> dict:
     """Adapter-owned picker capabilities, without installation/auth probes."""
     latest = getattr(runtime, 'latest_for', None)
     tiers = {tier: latest(tier) for tier in ('best', 'balanced', 'fast')} if callable(latest) else {}
+    listed = getattr(runtime, 'model_efforts', None)
     return {'efforts': list(getattr(runtime, 'EFFORT_LEVELS', ())),
+            'model_efforts': listed() if callable(listed) else {},
             'model_selection': bool(getattr(runtime, 'MODEL_SELECTION', True)),
             'tiers': {tier: model for tier, model in tiers.items() if model}}
 
@@ -159,6 +183,8 @@ def patch_preferences(record: Mapping[str, Any], patch: Any,
         for field, value in changes.items():
             if field not in FIELDS or (project and field not in ('model', 'effort')):
                 raise ValueError(f'{provider}: unknown preference {field!r}')
+            if field == 'effort':
+                entry.pop('effort_picked', None)
             if value is None:
                 entry.pop(field, None)
                 continue
@@ -166,8 +192,11 @@ def patch_preferences(record: Mapping[str, Any], patch: Any,
                 raise ValueError(f'{provider} {field}: expected a string or null')
             value = value.strip()
             if field == 'effort':
-                if value and value not in effort_choices(provider):
+                if value and value not in settable_efforts(provider):
                     raise ValueError(f'{provider}: effort {value!r} is not supported')
+                if value and value not in effort_choices(provider):
+                    # Only levels above the base need the mark (see effort_picked).
+                    entry['effort_picked'] = value
             elif value:
                 if not getattr(agent_runtime.get_runtime(provider), 'MODEL_SELECTION', True):
                     raise ValueError(f'{provider}: model selection is managed by the provider')

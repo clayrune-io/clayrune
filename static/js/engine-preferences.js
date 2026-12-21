@@ -81,13 +81,25 @@ function modelLabel(provider, value) {
   return label && label !== value ? label + ' (' + value + ')' : value;
 }
 
+// The levels this model takes. Codex lists them per model; a model it does not
+// list (and "Provider-managed default", which could be any) gets the base three.
+function effortsFor(provider, model) {
+  const id = (model || '').startsWith('tier:') ? provider?.tiers?.[model.slice(5)] : model;
+  return provider?.model_efforts?.[id] || provider?.efforts || [];
+}
+
+function chosenModel(provider, projectId) {
+  if (!projectId) return provider.defaults.model;
+  return Object.hasOwn(provider.overrides, 'model') ? provider.overrides.model : provider.effective.model;
+}
+
 function field(provider, projectId, key, label, compact = false) {
   const entry = projectId ? provider.overrides : provider.defaults;
   const canInherit = projectId || (key !== 'model' && key !== 'effort');
   const inherited = canInherit && !Object.prototype.hasOwnProperty.call(entry, key);
   const value = entry[key] ?? '';
   const choices = key === 'effort'
-    ? [['', 'Provider-managed default'], ...provider.efforts.map(v => [v, v.charAt(0).toUpperCase() + v.slice(1)])]
+    ? [['', 'Provider-managed default'], ...effortsFor(provider, chosenModel(provider, projectId)).map(v => [v, v.charAt(0).toUpperCase() + v.slice(1)])]
     : [['', 'Provider-managed default'], ...Object.keys(provider.tiers).map(t => ['tier:' + t, modelLabel(provider, 'tier:' + t)]),
        ...provider.models.map(m => [m.id, modelLabel(provider, m.id)])];
   if (projectId) choices.unshift(['__inherit__', 'Use global (' + (key === 'effort'
@@ -110,6 +122,19 @@ function field(provider, projectId, key, label, compact = false) {
   </div>`;
 }
 
+function effortHint(p, projectId, entry) {
+  if (!entry.effort || p.efforts.includes(entry.effort)) return '';
+  const hint = text => `<p class="settings-hint">${text}</p>`;
+  if (!Object.keys(p.model_efforts || {}).length) {
+    return hint('This saved effort is not applied by the adapter. Choose the provider-managed default to clear it.');
+  }
+  if (entry.effort_picked !== entry.effort && !(!projectId && VendorPreferenceDraft.modelDirty(p.name, 'effort'))) {
+    return hint('This level was not chosen for this provider, so it runs at high. To use it here, save another level first, then this one.');
+  }
+  return effortsFor(p, chosenModel(p, projectId)).includes(entry.effort) ? ''
+    : hint('This model is not listed as taking this level. It runs at the highest level the model takes.');
+}
+
 function providerControls(p, projectId = '', compact = false) {
   const entry = projectId ? p.overrides : p.defaults;
   const roleFields = ['scribe_model','condense_model','distiller_model', ...(p.name === 'claude' ? ['auto_model_classifier_model'] : [])];
@@ -118,7 +143,7 @@ function providerControls(p, projectId = '', compact = false) {
   return `<div class="engine-vendor-defaults">
     ${p.model_selection === false ? '<p class="settings-hint">Model selection is managed by this provider.</p>' : field(p, projectId, 'model', compact ? 'Default model' : 'Model', compact)}
     ${p.efforts.length || entry.effort ? field(p, projectId, 'effort', 'Effort', compact) : ''}
-    ${entry.effort && !p.efforts.includes(entry.effort) ? '<p class="settings-hint">This saved effort is not applied by the adapter. Choose the provider-managed default to clear it.</p>' : ''}
+    ${effortHint(p, projectId, entry)}
     <p class="settings-hint engine-effective">Model requested at launch: ${esc(modelLabel(p, p.effective.model))} · from ${esc(p.effective.model_source)}${p.effective.effort ? ' · effort ' + esc(p.effective.effort) : ''}</p>
     ${projectId || p.model_selection === false ? '' : `<details class="engine-provider-advanced" id="engine-advanced-${esc(p.name)}"><summary>Advanced${customTasks ? ' (custom task models)' : ''}</summary>
       <p class="settings-hint engine-tracking-help">Auto-update follows a tier's current model mapping when work starts. The model ID is shown in each option. Provider aliases such as opus or names ending in -latest can change versions; choose a versioned model ID to keep a specific version.</p>
@@ -264,4 +289,4 @@ async function openProject(projectId) {
 }
 
 function dismissProject() { projectRequest++; activeProject = ''; }
-window.EnginePreferences = {load, effective, peek, preview, invalidate, render, renderConnection, modelLabel, choose, saveField, resetTasks, repaint, saveProjectProvider, saveProjectMode, openProject, dismissProject};
+window.EnginePreferences = {effortsFor, load, effective, peek, preview, invalidate, render, renderConnection, modelLabel, choose, saveField, resetTasks, repaint, saveProjectProvider, saveProjectMode, openProject, dismissProject};
