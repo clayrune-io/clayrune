@@ -17,6 +17,13 @@ const TYPES = {
   '.css': 'text/css; charset=utf-8',
 };
 
+// For a stand-in page that loads browser-pane.js by itself: the pane asks
+// live-connections.js for its connection, and that one reads these globals of
+// index.html. Put it before the pane's own script tag; the page's route has to
+// serve live-connections.js.
+export const LIVE_CONNECTIONS = `<script>var openModals = new Map(), focusedModalId = null, agentEventSources = {}, activeAgentTab = {}, splitAgentTab = {}, _sendInFlight = {};</script>
+    <script type="module" src="/static/js/live-connections.js"></script>`;
+
 function walk(dir, urlPrefix, ext, out) {
   for (const ent of readdirSync(dir, { withFileTypes: true })) {
     if (ent.isDirectory()) walk(resolve(dir, ent.name), `${urlPrefix}/${ent.name}`, ext, out);

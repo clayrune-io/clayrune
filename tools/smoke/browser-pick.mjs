@@ -15,6 +15,7 @@
 // The CDP half (isolated world, envelope, caps) is covered against a real
 // Chromium by tests/test_browser_pick_live.py -- this file stubs the API.
 import { chromium } from 'playwright';
+import { LIVE_CONNECTIONS } from './_static.mjs';
 import { serveStaticFromDisk } from './_static-from-disk.mjs';
 
 const FW = 1264, FH = 649;
@@ -73,6 +74,7 @@ async function newPane(ctxOpts, state) {
     return route.fulfill({ contentType: 'text/html', body:
       `<head><meta name="viewport" content="width=device-width, initial-scale=1"></head>
        <body><div id="modal-layer"></div>
+       ${LIVE_CONNECTIONS}
        <script>
          window.nextModalZ = 100; window.__toasts = []; window.__refreshed = 0;
          window.showToast = m => window.__toasts.push(m);

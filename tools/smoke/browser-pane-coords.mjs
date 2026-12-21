@@ -15,6 +15,7 @@
 // the server reporting w/h, once WITHOUT (so the naturalWidth fallback that
 // keeps this working against an older server is covered too).
 import { chromium } from 'playwright';
+import { LIVE_CONNECTIONS } from './_static.mjs';
 import { readFileSync } from 'fs';
 
 // SMOKE_PANE_JS lets this be pointed at an older copy of the pane, which is how
@@ -46,8 +47,8 @@ async function run(sendWH) {
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (url.endsWith('/browser-pane-stream.js'))   // browser-pane.js imports it; this stub serves files by hand
-      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-pane-stream.js', import.meta.url), 'utf8') });
+    if (/\/(browser-pane-stream|live-connections)\.js$/.test(url))   // browser-pane.js needs both; this stub serves files by hand
+      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',
         body: JSON.stringify({ session_id: 'sid', url: 'about:blank', view: { w: 1280, h: 800 } }) });
@@ -66,6 +67,7 @@ async function run(sendWH) {
     return route.fulfill({ contentType: 'text/html', body:
       `<body><div id="modal-layer"></div><div id="toast-container"></div>
        <script>window.nextModalZ=100;window.showToast=m=>window.__toast=m;</script>
+       ${LIVE_CONNECTIONS}
        <script type="module" src="/static/js/browser-pane.js"></script></body>` });
   });
   await page.goto('http://localhost:9/');
@@ -120,8 +122,8 @@ async function runMismatchedPaneRatio() {
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (url.endsWith('/browser-pane-stream.js'))   // browser-pane.js imports it; this stub serves files by hand
-      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-pane-stream.js', import.meta.url), 'utf8') });
+    if (/\/(browser-pane-stream|live-connections)\.js$/.test(url))   // browser-pane.js needs both; this stub serves files by hand
+      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',
         body: JSON.stringify({ session_id: 'sid', url: 'about:blank', view: { w: 1280, h: 800 } }) });
@@ -138,6 +140,7 @@ async function runMismatchedPaneRatio() {
     return route.fulfill({ contentType: 'text/html', body:
       `<body><div id="modal-layer"></div><div id="toast-container"></div>
        <script>window.nextModalZ=100;window.showToast=m=>window.__toast=m;</script>
+       ${LIVE_CONNECTIONS}
        <script type="module" src="/static/js/browser-pane.js"></script></body>` });
   });
   await page.goto('http://localhost:9/');

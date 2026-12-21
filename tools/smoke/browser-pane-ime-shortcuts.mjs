@@ -7,6 +7,7 @@
 // static/js/browser-pane.js against a stubbed API and drives it with
 // Playwright — no real Chromium pane backend, no running MC.
 import { chromium } from 'playwright';
+import { LIVE_CONNECTIONS } from './_static.mjs';
 import { readFileSync } from 'fs';
 
 const JS = readFileSync(process.env.SMOKE_PANE_JS
@@ -26,8 +27,8 @@ async function newPage() {
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (url.endsWith('/browser-pane-stream.js'))   // browser-pane.js imports it; this stub serves files by hand
-      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-pane-stream.js', import.meta.url), 'utf8') });
+    if (/\/(browser-pane-stream|live-connections)\.js$/.test(url))   // browser-pane.js needs both; this stub serves files by hand
+      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',
         body: JSON.stringify({ session_id: 'sid-1', url: 'about:blank',
@@ -45,6 +46,7 @@ async function newPage() {
     return route.fulfill({ contentType: 'text/html', body:
       `<body><div id="modal-layer"></div><div id="minimized-tray"></div><div id="toast-container"></div>
        <script>window.nextModalZ=100;window.showToast=m=>window.__toast=m;</script>
+       ${LIVE_CONNECTIONS}
        <script type="module" src="/static/js/browser-pane.js"></script></body>` });
   });
   await page.goto('http://localhost:9/');

@@ -171,7 +171,11 @@ def _shell():
     return """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
     <body style="margin:0;background:#333">
     <div id="modal-layer"></div><div id="minimized-tray"></div>
-    <script>window.nextModalZ = 100;</script>
+    <script>window.nextModalZ = 100;
+      // What live-connections.js reads from index.html; the pane asks it for its stream.
+      var openModals = new Map(), focusedModalId = null, agentEventSources = {},
+        activeAgentTab = {}, splitAgentTab = {}, _sendInFlight = {};</script>
+    <script type="module" src="/static/js/live-connections.js"></script>
     <script type="module" src="/static/js/browser-pane.js"></script>
     <script type="module" src="/static/js/browser-pane-clipboard.js"></script></body>"""
 

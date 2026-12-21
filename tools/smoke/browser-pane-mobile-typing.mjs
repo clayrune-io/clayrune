@@ -38,6 +38,7 @@
 // SMOKE_PANE_JS to run it against another copy of the file (e.g. master's, to
 // prove it goes red without the fix).
 import { chromium } from 'playwright';
+import { LIVE_CONNECTIONS } from './_static.mjs';
 import { readFileSync, mkdtempSync, rmSync } from 'fs';
 import { spawn } from 'child_process';
 import { tmpdir } from 'os';
@@ -73,8 +74,8 @@ async function newPage({ android = true, firstPostDelayMs = 0, editDelayMs = 0, 
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (url.endsWith('/browser-pane-stream.js'))   // browser-pane.js imports it; this stub serves files by hand
-      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-pane-stream.js', import.meta.url), 'utf8') });
+    if (/\/(browser-pane-stream|live-connections)\.js$/.test(url))   // browser-pane.js needs both; this stub serves files by hand
+      return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.endsWith('/static/js/mobile.js'))
       return route.fulfill({ contentType: 'application/javascript', body: MOBILE_JS });
     if (url.includes('/api/browser/launch'))
@@ -114,6 +115,7 @@ async function newPage({ android = true, firstPostDelayMs = 0, editDelayMs = 0, 
          }
        </script>
        ${realMobileJs ? '<script type="module" src="/static/js/mobile.js"></script>' : ''}
+       ${LIVE_CONNECTIONS}
        <script type="module" src="/static/js/browser-pane.js"></script></body>` });
   });
   await page.goto('http://localhost:9/' + (timing ? '?bp_input_timing=1' : ''));
