@@ -101,6 +101,7 @@ from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, vis
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
+from mc import browser_first_load as _first_load
 from mc import browser_pane_clipboard as _clip
 from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
@@ -1923,8 +1924,13 @@ def _run_cdp(session):
 
         def release_first_paint(reason):
             for m_, p_ in _first_paint.release(session, _time.monotonic(), reason):
-                if command := dashboard_command(session, m_, p_):
-                    send(*command, session_id=_active_session_id(session))
+                send_first_load((m_, p_), _active_session_id(session))
+
+        def send_first_load(queued, sid, repeats=0):
+            # The last one released is where the pane should land; a refusal of it
+            # by the new browser is answered below (mc/browser_first_load.py).
+            if command := dashboard_command(session, *queued):
+                _first_load.watch(session, send(*command, session_id=sid), queued, sid, repeats)
 
         q = session['cmd_queue']
         errors = 0  # consecutive non-timeout recv errors before we give up
@@ -2001,6 +2007,12 @@ def _run_cdp(session):
                     release_first_paint('timeout')
                 except Exception as e:
                     session['error'] = f'send failed: {e}'
+            # After the queue: an address typed meanwhile has ended the watch by now.
+            if again := _first_load.due(session, _time.monotonic()):
+                try:
+                    send_first_load(again['queued'], again['sid'], again['repeats'] + 1)
+                except Exception as e:
+                    session['error'] = f'send failed: {e}'
             # Mobile frame narrower/wider than the page (see browser_frame_guard).
             heal = None if requests.capturing() else _frame_guard.due(session, _active_session_id(session), _time.monotonic())
             if heal:
@@ -2046,6 +2058,8 @@ def _run_cdp(session):
                 except Exception as e:
                     # The event may carry credentials; never print its payload.
                     print(f'[browser] auth observer failed: {type(e).__name__}', flush=True)
+            if _first_load.answered(session, msg, _time.monotonic()):
+                continue
             if msg.get('id') is not None and msg.get('id') == session.get('lm_id'):
                 session['lm_id'] = None
                 try:

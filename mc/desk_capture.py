@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
-from mc import browser_cdp_pipe, desk, desk_pieces
+from mc import browser_cdp_pipe, browser_first_load, desk, desk_pieces
 from mc.blueprints import browser_routes
 from mc.core import _log
 from mc.desk_capture_network import CaptureProxy, address, origin
@@ -136,7 +136,7 @@ def screenshot(url: str, allowed: set, *, project_id: str, page_id=None) -> byte
             call('Browser.setDownloadBehavior', {'behavior': 'deny'})
             call('Emulation.setDeviceMetricsOverride', {'width': 1440, 'height': 900, 'deviceScaleFactor': 1, 'mobile': False}, sid)
             call('Page.addScriptToEvaluateOnNewDocument', {'source': WEBRTC_OFF_JS}, sid)
-            nav = call('Page.navigate', {'url': url}, sid)
+            nav = browser_first_load.load(lambda: call('Page.navigate', {'url': url}, sid))
             if nav.get('errorText'):
                 raise Error('The app could not be opened. Check its address and that it is running.', 502)
             ready = False

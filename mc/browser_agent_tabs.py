@@ -12,6 +12,7 @@ import threading
 import uuid
 from typing import Any
 
+from mc import browser_first_load
 from mc.browser_operate import Grant
 from mc.browser_control_lease import ControlGrant, Lease
 from mc.core import _log
@@ -85,7 +86,8 @@ class AgentTab:
                 self.page.call(method, params)
             self.page.call('Emulation.setFocusEmulationEnabled', {'enabled': True})
             if url is not None:
-                self.page.call('Page.navigate', {'url': url})
+                page = self.page
+                browser_first_load.load(lambda: page.call('Page.navigate', {'url': url}))
                 self.url = url
         except Exception:
             try:

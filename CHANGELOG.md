@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - The first page opens on a busy computer
+
+- Fixed: on a busy computer a browser that has just started can refuse its first page. The browser pane then stayed empty until somebody reloaded it, and a Desk capture said the app could not be opened while the app was running. The page is now asked for again, up to three times. Same for a tab an agent opens and for a page read in the background.
+- A download is not repeated, and neither is a page that was replaced by another address.
+- Needs a server restart.
+
 ## [2026-12-21] - A job cut off by a server restart is reported to its chat
 
 - Fixed: when the server restarted while a background job was running, the chat that had started the job heard nothing and waited for good. It now gets one message: that the server restarted, how long the job had been running, its command, where its output so far is, and that it was not started again. When it is not known how the job ended, or the job may still be running, the message says that.

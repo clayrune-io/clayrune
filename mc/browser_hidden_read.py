@@ -34,6 +34,7 @@ import threading
 import time as _time
 import uuid
 
+from mc import browser_first_load
 from mc.blueprints import browser_routes as br
 from mc.core import _log
 
@@ -113,9 +114,9 @@ class HiddenTabReader(br.ProfilePageReader):
             self._browser = _Conn(br._cdp_browser_conn(pane, br._cdp_version(pane), timeout=5))
             self._target_id = self._browser.call(
                 'Target.createTarget', {'url': marker, 'background': True})['targetId']
-            self._page = _Conn(br._cdp_page_conn(pane, self._page_entry(pane), timeout=5))
-            self._page.call('Emulation.setFocusEmulationEnabled', {'enabled': True})
-            self._page.call('Page.navigate', {'url': url})
+            page = self._page = _Conn(br._cdp_page_conn(pane, self._page_entry(pane), timeout=5))
+            page.call('Emulation.setFocusEmulationEnabled', {'enabled': True})
+            browser_first_load.load(lambda: page.call('Page.navigate', {'url': url}))
         except Exception as e:
             self.close()
             return self._cannot(f'{type(e).__name__}')

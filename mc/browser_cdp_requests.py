@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any, Callable
 
-from mc import browser_operate, browser_session_grant
+from mc import browser_first_load, browser_operate, browser_session_grant
 from mc.browser_control_lease import Lease
 
 class TargetChanged(RuntimeError):
@@ -102,6 +102,7 @@ class ReaderRequests:
             if method.startswith('Input.') or method == 'Emulation.setPageScaleFactor':
                 self.session['viewport_input_revision'] = self.session.get('viewport_input_revision', 0) + 1
             ws.send(json.dumps(msg))
+            browser_first_load.sent(self.session, method, session_id)
             return msg['id']
         return send
 
