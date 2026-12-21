@@ -56,6 +56,7 @@ from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as 
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
 from mc import empty_turn as _empty_turn
+from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
 from mc import claude_paths as _claude_paths
@@ -19924,6 +19925,7 @@ def _guardian_check_session(sid, session, now):
                     session['log_lines'].append(
                         f'[Guardian: no output for {silent_secs:.0f}s — killing hung process]')
                 session['guardian_state'] = 'needs_attention'
+                _watchdog_end.note(session, proc, silent_secs)  # the spawner's callback says so
             # Snapshot pid; release lock before kill (process-tree walk can be slow on Windows)
             _kill_proc_background(proc)
             return

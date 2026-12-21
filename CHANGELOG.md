@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - The callback says when the watchdog ended a chat
+
+- Fixed: when the watchdog ended a dispatched chat, the chat that had asked for the work got "status=error" and a line from the middle of the work, named as its final message. It now reads that Clayrune's watchdog ended the chat, after how many seconds without output, and that the task is not finished. The last text is named as what it is.
+- Needs a server restart.
+
 ## [2026-12-21] - A chat that waits for its own command is not ended
 
 - Fixed: the watchdog ended a chat as hung while it was waiting for its own shell commands. It counted the text a chat wrote and the tools it called, but not a tool's result, nor the sign of life that Claude Code sends every 30 seconds while a tool runs. Both count now.
