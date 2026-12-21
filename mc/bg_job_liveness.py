@@ -167,13 +167,14 @@ def file_stats(path: Optional[str], now: Optional[float] = None) -> str:
 
 
 def render_jobs(jobs: List[Dict[str, Any]], *, job_url: str,
-                now: Optional[float] = None) -> str:
+                now: Optional[float] = None, still_running: str = '') -> str:
     """The "Background jobs" section body for the rollover state block.
-    `jobs` are mc.midturn_rollover's `_mt_bg_jobs` entries. Never raises."""
-    if not jobs:
+    `jobs` are mc.midturn_rollover's `_mt_bg_jobs` entries; `still_running` is
+    the text for the server's own jobs (mc/open_job_note.py). Never raises."""
+    if not jobs and not still_running:
         return '(none)'
     try:
-        lines: List[str] = []
+        lines: List[str] = [still_running] if still_running else []
         for j in jobs:
             head = f"- {j.get('tool') or '(tool)'}: {j.get('input') or ''}".rstrip()
             if j.get('task_id'):
@@ -201,8 +202,10 @@ def render_jobs(jobs: List[Dict[str, Any]], *, job_url: str,
                              "(size/age above) before relaunching; relaunch only via "
                              "the job route below.")
         lines.append(f"Job route (survives a rollover): POST {job_url} "
-                     '{"command":"...","timeout_minutes":optional,"shell":optional}')
+                     '{"command":"...","timeout_minutes":optional,"shell":optional}'
+                     '; GET the same address lists the jobs of this chat')
         return '\n'.join(lines)
     except Exception as e:
         _log(f"[bg-job-liveness] render failed: {e}")
-        return '\n'.join(f"- {j.get('tool')}: {j.get('input')}" for j in jobs)
+        return '\n'.join([*([still_running] if still_running else []),
+                          *(f"- {j.get('tool')}: {j.get('input')}" for j in jobs)])

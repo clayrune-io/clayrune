@@ -194,6 +194,7 @@ import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
 import mc.desk_connect.custom_package_manifest as _custom_package_manifest  # MC-1054: detect-only file drift of approved npm MCPs
+from mc import open_job_note as _open_job_note
 import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic background command jobs
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
 import mc.session_mcp_config as _session_mcp_config  # BUILTINS-7a: first-party `clayrune` MCP server
@@ -2008,6 +2009,10 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     `shell=True`, which on Windows was always cmd.exe regardless of what the
     agent's command was written for -- a POSIX `sleep 90; echo done` failed
     in 0.03s with "'sleep' is not recognized".
+
+    The same command in the same folder while this session's first one still
+    runs answers with that job (`already_running`), it does not start a second:
+    a rolled chat once ran a whole suite twice. `"allow_duplicate": true` does.
     """
     caller = (_caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
               if job_data is None else None)
@@ -2098,13 +2103,25 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
                         f'{timeout_minutes:g} applied (Settings: background_wait_max_minutes)')
 
     raw_shell = data.get('shell')
+    if job_data is None and data.get('allow_duplicate') is not True:
+        same = _open_job_note.find_same(project_id, session_id, command, cwd, raw_shell)
+        if same is not None:
+            return jsonify({'job_id': same['job_id'], 'pid': same['pid'],
+                            'shell': same['shell'], 'shell_note': same['shell_note'],
+                            'timeout_minutes': same['timeout_minutes'],
+                            'timeout_note': '', 'already_running': True,
+                            'started_at': same['started_at'],
+                            'note': 'This chat already runs this command in this folder. No second '
+                                    'one was started; the first reports into this chat when it '
+                                    'ends. Send "allow_duplicate": true to start another.'})
     try:
         job = _agent_jobs.start_job(
             project_id=project_id, session_id=session_id, command=command, cwd=cwd,
             timeout_minutes=timeout_minutes, log_dir=_job_log_dir(), shell=raw_shell,
             popen_flags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
             kill_fn=lambda proc: _kill_pid(proc.pid, tree=True),
-            on_complete=completion_hook or _job_on_complete)
+            on_complete=completion_hook or _job_on_complete,
+            reports_to_chat=completion_hook is None)
     except _agent_jobs.ShellResolutionError as e:
         return jsonify({'error': str(e)}), 400
     try:
@@ -2117,6 +2134,16 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     return jsonify({'job_id': job['job_id'], 'pid': job['pid'],
                     'shell': job['shell'], 'shell_note': job['shell_note'],
                     'timeout_minutes': timeout_minutes, 'timeout_note': timeout_note})
+
+
+@bp.route('/api/project/<project_id>/agent/<session_id>/job', methods=['GET'])
+def agent_job_list(project_id, session_id):
+    """This session's own jobs of this server run, the running ones first."""
+    rows = _open_job_note.job_rows(project_id, session_id)
+    session = agent_sessions.get(session_id) or {}
+    if not rows['total'] and session.get('project_id') != project_id:
+        return jsonify({'error': 'session not found'}), 404
+    return jsonify(rows)
 
 
 @bp.route('/api/project/<project_id>/agent/<session_id>/job/<job_id>', methods=['GET'])
@@ -12996,6 +13023,12 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
             f"\n\n=== Still waiting on {len(children)} dispatched session(s) "
             f"— do not re-dispatch these, they will notify back when done ===\n"
             f"{lines}")
+    # A mid-task roll names them in its state block (`quoted`), not twice.
+    if _open_job_note.STATE_HEAD not in quoted:
+        still_running = _open_job_note.handoff_section(
+            project_id, session_id, job_url=_midturn.job_route_url(project_id, session_id))
+        if still_running:
+            handoff_text += f"\n\n{still_running}"
     if reason == 'tokens':
         log_line = f'[Session context is {detail // 1000}k tokens — starting fresh]'
         activity_line = f"Auto-fresh: context {detail // 1000}k tokens"

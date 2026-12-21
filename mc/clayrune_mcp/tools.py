@@ -318,7 +318,7 @@ def _coord_publish(gw: Gateway, args: Dict[str, Any]) -> Dict[str, Any]:
 
 def _start_job(gw: Gateway, args: Dict[str, Any]) -> Dict[str, Any]:
     me = gw.caller()
-    body = {k: args[k] for k in ('command', 'cwd', 'timeout_minutes', 'shell') if args.get(k) not in (None, '')}
+    body = {k: args[k] for k in ('command', 'cwd', 'timeout_minutes', 'shell', 'allow_duplicate') if args.get(k) not in (None, '')}
     reply = gw.request('POST', gw.project_path(f'/agent/{urllib.parse.quote(me.session_id, safe="")}/job'),
                        body=body)
     return _as_result(reply)
@@ -377,11 +377,14 @@ TOOLS: List[Tool] = [
          [], _delivery_status),
     Tool('clayrune_start_job',
          'Run a command as a Clayrune-owned background job on YOUR session; its completion is '
-         "delivered back into your session. Existing timeout cap, incognito and sandbox refusals apply.",
+         "delivered back into your session. Existing timeout cap, incognito and sandbox refusals apply. "
+         'The same command in the same folder while your first one still runs answers with that job.',
          {'command': {'type': 'string', 'maxLength': 10000},
           'cwd': {'type': 'string', 'maxLength': 1000},
           'timeout_minutes': {'type': 'number', 'minimum': 0.1, 'maximum': 100000},
-          'shell': {'type': 'string', 'enum': ['bash', 'sh', 'powershell', 'cmd']}},
+          'shell': {'type': 'string', 'enum': ['bash', 'sh', 'powershell', 'cmd']},
+          'allow_duplicate': {'type': 'boolean',
+                              'description': 'Start a second one although the first still runs.'}},
          ['command'], _start_job),
     Tool('clayrune_job_status',
          'Status of a background job started by YOUR session with clayrune_start_job.',

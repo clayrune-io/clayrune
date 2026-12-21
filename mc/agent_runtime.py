@@ -509,7 +509,8 @@ _CODEX_DISPATCH_SEP_RE = re.compile(r'\r?\n\r?\n---\r?\n\r?\n')
 #    replay of the prior transcript's turns, header to footer. Greedy to the
 #    LAST footer: a rolled-over chat's handoff quotes the previous handoff
 #    (footer and all) inside its own body;
-#  • the "Still waiting on N dispatched session(s)" list, the mid-task
+#  • the "Still waiting on N dispatched session(s)" list, the "Still running:
+#    N background job(s)" list (mc/open_job_note.py), the mid-task
 #    rollover state block, and the fixed ROLL_MESSAGE sentence.
 # Measured 2026-09-24: none of these was stripped, so 9 of Dave's 15 Channel
 # rows were labelled "=== Prior conversation, sta..." and the rest showed
@@ -537,6 +538,7 @@ _LEADING_INJECTED_RE = re.compile(
     + re.escape(HANDOFF_FOOTER) +
     r'|\[Now \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\](?:\nSince your last reply:(?:\n- [^\n]*)*)?'  # mc/turn_clock.py header
     r'|=== Still waiting on \d+ dispatched session[^\n]*===(?:\n- [^\n]*)*'
+    r'|=== Still running: \d+ background job[^\n]*===(?:\n- [^\n]*)*'
     r'|\[Note: session [^\]\n]* this handoff is carried from [^\]\n]*\]'  # _auto_fresh_handoff
     r'|=== Mid-task rollover state ===[\s\S]*?=== End of mid-task rollover state ==='
     r'|Your context was rolled over mid-task because it reached the token limit\.[^\n]*'

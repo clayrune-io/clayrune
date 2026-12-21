@@ -36,6 +36,7 @@ from pathlib import Path
 
 from mc import state
 from mc import bg_job_liveness as _bg_live
+from mc import open_job_note as _open_jobs
 from mc.core import _log, TimestampedLines
 from mc.long_job_guidance import job_route_url as _job_url
 from mc.rollover_fresh_floor import clear_floor
@@ -490,16 +491,15 @@ def _git(cwd, *args):
     return '\n'.join(lines) or '(clean)'
 
 
-def _job_route_url(session):
-    """This session's server-owned job route, for the state block's relaunch
-    advice. Port resolution matches mc/desk_dispatch.py."""
+def job_route_url(project_id, session_id):
+    """This session's server-owned job route, for what a rollover tells the
+    fresh chat about jobs. Port resolution matches mc/desk_dispatch.py."""
     import os
     try:
         port = int(os.environ.get('MC_PORT') or state.CONFIG.get('port') or 5199)
     except (TypeError, ValueError):
         port = 5199
-    return _job_url(port, session.get('project_id', '') or '<project>',
-                    session.get('session_id', '') or '<session>')
+    return _job_url(port, project_id or '<project>', session_id or '<session>')
 
 
 def build_roll_state_block(session, cwd):
@@ -540,9 +540,12 @@ def build_state_block(session, cwd):
     # MC-1149: per job, the output file and whether its processes survived
     # the tree kill the roll just did -- "relaunch any that are still needed"
     # produced duplicates of survivors and lost the output of the dead.
+    # The server's own jobs are not in that list and are still running.
+    job_url = job_route_url(session.get('project_id', ''), session.get('session_id', ''))
     job_text = _bg_live.render_jobs(
-        session.get('_mt_bg_jobs') or [], now=time.time(),
-        job_url=_job_route_url(session))
+        session.get('_mt_bg_jobs') or [], now=time.time(), job_url=job_url,
+        still_running=_open_jobs.state_lines(
+            session.get('project_id', ''), session.get('session_id', ''), job_url=job_url))
     journal_paths = session.get('_mt_journal_paths') or []
     journal_text = ('\n'.join(f"- {jp}" for jp in journal_paths)
                      or '(none written under docs/_journal/ this session)')

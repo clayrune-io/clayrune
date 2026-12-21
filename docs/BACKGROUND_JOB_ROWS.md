@@ -12,6 +12,7 @@ no job controls.
 | Rows, shortened command, outcome words, which jobs a test flow covers | `mc/job_view.py` |
 | `[background-job:<32 hex>]` line posted to the owning chat at job start | `mc/job_anchor.py` |
 | `GET /api/background-jobs` (`jobs`, `covered`, `now`) | `mc/blueprints/job_view_routes.py` |
+| What a chat is told about its running jobs after a rollover; `GET .../agent/<session>/job` | `mc/open_job_note.py` |
 | One shared client cache of that answer | `static/js/background-jobs-data.js` |
 | The row element (`<background-job-row>`) | `static/js/background-job-row.js` + `css/background-job-row.css` |
 | The chat line in the thread | `static/js/background-job-thread.js` |

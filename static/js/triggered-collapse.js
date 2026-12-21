@@ -99,6 +99,9 @@ function triggeredInfo(line) {
   if (/^=== Still waiting on \d+ dispatched session/.test(body)) {
     return { kind: 'handoff', icon: '🔗', label: 'Waiting on dispatched sessions', time: '' };
   }
+  if (/^=== Still running: \d+ background job/.test(body)) {
+    return { kind: 'handoff', icon: '🔗', label: 'Background jobs still running', time: '' };
+  }
   return null;
 }
 

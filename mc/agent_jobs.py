@@ -219,6 +219,7 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
               popen: Callable[..., subprocess.Popen] = subprocess.Popen,
               direct_argv: Optional[List[str]] = None,
               capture: Optional[RunCapture] = None,
+              reports_to_chat: bool = False,
               ) -> Dict[str, Any]:
     """Start `command` as a subprocess, log its output, watch for exit.
 
@@ -236,6 +237,9 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     project_id, session_id, pid, command, cwd, shell, shell_note, exit_code,
     timed_out, duration_s, log_path, tail) so the callback never needs to
     reach back into this module's own state.
+
+    `reports_to_chat` records that `on_complete` wakes the owning chat, so
+    the rollover note may promise it (mc/open_job_note.py).
 
     `capture` is an internal opt-in for an already enrolled test run. Its
     worker observes the existing log; completion waits at most the capture
@@ -281,6 +285,7 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
         'log_path': str(log_path), 'status': 'running', 'started_at': started,
         'timeout_minutes': timeout_minutes, 'exit_code': None,
         'timed_out': False, 'finished_at': None,
+        'requested_shell': shell or None, 'reports_to_chat': reports_to_chat,
     }
     with _lock:
         _jobs[job_id] = job
