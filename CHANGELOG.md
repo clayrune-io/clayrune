@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - Every open page comes back after a restart
+
+- Fixed: after a server restart, only the page that pressed Restart came back. Every other open page, on a computer or a phone, ended on "Restart did not complete after 45s. Start the server manually." while the new server was answering. They now reload by themselves.
+- "Start the server manually" is shown only when nothing answers. If the old server is still the one answering, the message says so.
+- Needs a page reload.
+
 ## [2026-12-20] - Remote access, Steward and schedule follow-ups
 
 - Fixed: pressing Resume or finishing an enrollment on a server running on another port than the one remote access reaches could still start a remote-access connector. Resume now answers 409 `wrong_port` naming both ports and starts nothing. An enrollment is still saved, but its tunnel is not started, and the result says so.

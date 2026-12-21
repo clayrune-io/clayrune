@@ -36,7 +36,9 @@ function _handleServerRestart() {
   // Reuse the same overlay+reload flow the device that triggered the restart
   // uses. It already flushes the open-modals snapshot synchronously, so the
   // conversation layout is restored after the reload.
-  try { showRestartingOverlay(); }
+  // This page got here because the NEW server already answers, so the overlay
+  // cannot ask the server who the old one was: hand it what the page knew.
+  try { showRestartingOverlay(_serverStartedAt); }
   catch (e) {
     // If the overlay function isn't available for some reason, fall back to
     // a hard reload after a short delay so the page picks up the new server.
@@ -541,7 +543,10 @@ async function performRestart(force) {
   if (btn) { btn.disabled = false; btn.textContent = force ? 'Stop all and restart' : 'Restart'; }
 }
 
-function showRestartingOverlay() {
+// `knownOldStart`: the old server's started_at, for a page that noticed the
+// restart afterwards. Without it (the page that pressed Restart) the server is
+// asked, because it is still the old one.
+function showRestartingOverlay(knownOldStart = '') {
   // Make sure the open-modals snapshot is flushed before we lose the connection,
   // so the next page load can restore everything. _saveOpenModalsSnapshot is
   // already debounced via storage events, but we call it synchronously here.
@@ -555,12 +560,15 @@ function showRestartingOverlay() {
   // surviving original process. Fired in parallel with overlay rendering;
   // the poll loop waits for it before declaring success. See server.py
   // _perform_server_restart_async for the corresponding backend hardening.
-  let oldStartedAt = '';
+  let oldStartedAt = knownOldStart || '';
   let oldPid = null;
-  const oldIdReady = fetch(API_BASE + '/api/system/heartbeat', { cache: 'no-store' })
-    .then(r => r.ok ? r.json() : null)
-    .then(b => { if (b) { oldStartedAt = b.started_at || ''; oldPid = b.pid || null; } })
-    .catch(() => {});
+  const oldIdReady = knownOldStart ? Promise.resolve()
+    : fetch(API_BASE + '/api/system/heartbeat', { cache: 'no-store' })
+      .then(r => r.ok ? r.json() : null)
+      .then(b => { if (b) { oldStartedAt = b.started_at || ''; oldPid = b.pid || null; } })
+      .catch(() => {})
+      // The server was gone before it could say: compare with what this page knew.
+      .then(() => { if (!oldStartedAt && !oldPid) oldStartedAt = _serverStartedAt || ''; });
 
   const id = 'mc-restart-overlay';
   if (document.getElementById(id)) return;
@@ -581,6 +589,7 @@ function showRestartingOverlay() {
   document.body.appendChild(overlay);
 
   let attempts = 0;
+  let answering = '';   // who answered the last poll: '' nobody, 'old', or 'unknown'
   const statusEl = document.getElementById('mc-restart-overlay-status');
   const actionsEl = document.getElementById('mc-restart-overlay-actions');
   const poll = async () => {
@@ -590,8 +599,10 @@ function showRestartingOverlay() {
     // see a working old process, find no `oldStartedAt` to compare against,
     // and fail to detect the false-positive.
     try { await oldIdReady; } catch (_) {}
+    answering = '';
     try {
       const r = await fetch(API_BASE + '/api/system/heartbeat', { cache: 'no-store' });
+      answering = 'unknown';
       if (r.ok) {
         const b = await r.json().catch(() => ({}));
         const nowStartedAt = b.started_at || '';
@@ -607,6 +618,7 @@ function showRestartingOverlay() {
           return;
         }
         // Old process still answering — keep waiting.
+        if ((oldStartedAt && nowStartedAt) || (oldPid && nowPid)) answering = 'old';
         if (statusEl && attempts > 3) {
           statusEl.textContent = 'Server still finishing shutdown (' + attempts + 's)...';
         }
@@ -624,7 +636,13 @@ function showRestartingOverlay() {
       actionsEl.style.display = '';
     }
     if (attempts > 45) {
-      if (statusEl) statusEl.textContent = 'Restart did not complete after 45s. Start the server manually.';
+      // "Start the server manually" is only true when nothing answers.
+      if (statusEl) {
+        statusEl.textContent = answering === 'old'
+          ? 'The restart did not happen: the old server is still running. Reload to keep using it, or try the restart again.'
+          : answering ? 'The server is answering, but this page could not confirm the restart. Reload the page.'
+          : 'Restart did not complete after 45s. Start the server manually.';
+      }
       return;
     }
     setTimeout(poll, 1000);
