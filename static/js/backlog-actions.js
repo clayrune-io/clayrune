@@ -123,7 +123,7 @@ async function dispatchBacklogItem(e, projectId, itemId) {
 
   // Switch to agent tab, keep current session tab, pre-fill the text input
   // Also store in textareaValues for both input IDs so text survives switching to +New
-  textareaValues[`agent-task-${projectId}`] = item.text;
+  window.mcDrafts.prefill(`agent-task-${projectId}`, item.text);
   modalActiveTab[projectId] = 'agent';
   refreshModal();
   setTimeout(() => {

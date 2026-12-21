@@ -447,6 +447,9 @@ async function dispatchAgent(projectId) {
     if (activeAgentTab[projectId] === tempSessionId) {
       delete activeAgentTab[projectId];
       agentConvNew[projectId] = true;
+      // clearIncognito already ran: without this the words come back in an
+      // ordinary box, are kept on disk, and a retry goes out on the record.
+      if (incognitoFlag) incognitoToggle[projectId] = true;
       restoreResumeSelection();
       if (mobile) {
         const pending = document.getElementById(pendingInputId);

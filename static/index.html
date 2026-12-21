@@ -2423,6 +2423,7 @@ function refreshModalById(modalId, composerTargetId) {
     const el = document.getElementById(id);
     if (el) el.value = val;
   }
+  window.mcDrafts?.settle(content);   // words kept over a page reload (draft-store.js)
   // Also restore from global textarea cache (survives tab switches).
   // claydo-* inputs are excluded from caching (see modal-layer input
   // handler) — guard here too so a pre-existing cached value can't leak back.
@@ -4216,6 +4217,7 @@ window.addEventListener('beforeunload', () => {
 });
 
 </script>
+<script type="module" src="/static/js/draft-store.js"></script>
 <script type="module" src="/static/js/masked-input.js"></script>
 <script type="module" src="/static/js/human-proof-modal.js"></script>
 <script type="module" src="/static/js/feedback-modal.js"></script>

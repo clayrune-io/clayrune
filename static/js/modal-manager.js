@@ -255,6 +255,7 @@ function openProjectModal(projectId, restoreState) {
   const content = document.createElement('div');
   content.className = 'modal-content';
   content.innerHTML = modalContentHTML(p);
+  window.mcDrafts?.settle(content);
   win.appendChild(content);
 
   document.getElementById('modal-layer').appendChild(win);

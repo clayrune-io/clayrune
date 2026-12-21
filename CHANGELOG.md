@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - Unsent words in a chat survive a reload
+
+- Fixed: a half-written message was lost on every page reload, including the one that now follows a server restart. The words in a chat box, an open chat or a new one, are kept in the browser's storage 300 ms after the last key and put back when the chat is opened again, on a computer and on a phone.
+- Never kept: Incognito chats, any other text box (rules, memory), and text the app itself put in the box until somebody edits it. A Send removes the entry, also in a second window. At most 30 chats, 50,000 characters each, 14 days. Full or blocked storage never stops the typing.
+- Fixed: when a new Incognito chat was refused, the words came back in an ordinary box, so a second try went out on the record. The switch now stays on.
+- Needs a page reload.
+
 ## [2026-12-21] - Every open page comes back after a restart
 
 - Fixed: after a server restart, only the page that pressed Restart came back. Every other open page, on a computer or a phone, ended on "Restart did not complete after 45s. Start the server manually." while the new server was answering. They now reload by themselves.
