@@ -76,6 +76,7 @@ async function newPane(ctxOpts, state) {
        <body><div id="modal-layer"></div>
        ${LIVE_CONNECTIONS}
        <script>
+         var _globalConfig = {};   // attachment-upload.js reads this global of index.html
          window.nextModalZ = 100; window.__toasts = []; window.__refreshed = 0;
          window.showToast = m => window.__toasts.push(m);
          window.esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -84,6 +85,7 @@ async function newPane(ctxOpts, state) {
        </script>
        <script type="module" src="/static/js/browser-pane.js"></script>
        <script type="module" src="/static/js/browser-pick.js"></script>
+       <script type="module" src="/static/js/attachment-upload.js"></script>
        <script type="module" src="/static/js/composer-extras.js"></script></body>` });
   });
   await serveStaticFromDisk(page);
