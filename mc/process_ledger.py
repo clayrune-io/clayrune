@@ -159,6 +159,12 @@ def pid_matches_identity(pid, os_image, create_time):
                               live_image, live_ct)
 
 
+# What the startup reaper did with the previous server's children: pids it ended,
+# pids it could not end, and whether that server is still alive (then nothing was
+# touched). Read by mc/job_restart_notice.py.
+last_reap: dict[str, Any] = {'ended': set(), 'left': set(), 'owner_alive': False}
+
+
 def _reap_prior_instance_strays(protected=()):
     """Startup: kill child process trees orphaned by a prior MC instance that
     exited (restart/crash) without tearing them down. Reads the prior instance's
@@ -168,6 +174,7 @@ def _reap_prior_instance_strays(protected=()):
     `protected` (MC-1150 P4): pids of shim-run agents this boot has just claimed
     for adoption (mc/agent_shim_adopt.py). They are the one case where a ledgered
     child of a dead MC is NOT an orphan. Empty with the flag off."""
+    last_reap.update(ended=set(), left=set(), owner_alive=False)
     protected = {int(p) for p in (protected or ())}
     try:
         if not _PID_LEDGER_PATH.exists():
@@ -192,6 +199,7 @@ def _reap_prior_instance_strays(protected=()):
             if img and img.startswith('python'):
                 _log(f"[reaper] prior MC PID {prior_mc} is still alive — not reaping "
                      f"its children (split-brain guard)")
+                last_reap['owner_alive'] = True
                 return
     except Exception:
         pass
@@ -209,7 +217,9 @@ def _reap_prior_instance_strays(protected=()):
         live_image, live_ct = _proc_identity(pid)
         if not _should_reap_entry(entry, live_image, live_ct):
             continue
-        if _kill_pid(pid, tree=True):
+        ended = _kill_pid(pid, tree=True)
+        last_reap['ended' if ended else 'left'].add(pid)
+        if ended:
             reaped += 1
     try:
         if reaped:

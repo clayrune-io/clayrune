@@ -1394,6 +1394,7 @@ def _worktree_gc_background_run(snapshot):
 import copy
 from mc import agent_log_maintenance as _log_maintenance
 from mc import delegation_restart_notice as _restart_notice
+from mc import job_restart_notice as _job_restart_notice
 from mc import off_record as _off_record  # the reconciler never scribes an off-the-record row
 from mc import agent_log_file as _agent_log_file
 
@@ -3881,6 +3882,8 @@ def boot(check_port=True):
     # Tell each parent that the restart cut off an agent it dispatched. After the
     # replay: a child whose result survived on disk reports that instead.
     _boot_phase('restart interrupt notices', _restart_notice.deliver)
+    # The same for a chat whose own background job the restart cut off.
+    _boot_phase('job restart notices', _job_restart_notice.deliver)
     # Workflow run restart adoption (MC-871 spec §Q5, fail-closed): a run whose
     # current step was 'running' when the server went down is checked against
     # the agent_log just reconciled above; confirmed-complete children advance

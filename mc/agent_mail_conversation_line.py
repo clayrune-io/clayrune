@@ -44,6 +44,7 @@ _MACHINE_PREFIXES = (
     '[dispatched agent finished]',
     '[dispatched agent is waiting for a usage limit]',
     '[background job finished]',
+    '[background job interrupted by a restart]',
     'stop hook feedback:',
     'i answered your askuserquestion',
     '=== still waiting on',

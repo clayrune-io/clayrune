@@ -195,6 +195,7 @@ import mc.delegation_settlement as _delegation_settlement
 from mc.delegation_transcript_reconcile import TranscriptReconciler
 from mc.blueprints.delegation_report_routes import register_routes as _register_report_routes
 import mc.desk_connect.custom_package_manifest as _custom_package_manifest  # MC-1054: detect-only file drift of approved npm MCPs
+from mc import job_restart_notice as _job_restart_notice
 from mc import open_job_note as _open_job_note
 import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic background command jobs
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
@@ -1991,6 +1992,7 @@ def _job_on_complete(result):
             event_id, result['project_id'], result['session_id'], payload)
         _delivery_store.enqueue(
             event_id, result['project_id'], result['session_id'], payload)
+        _job_restart_notice.forget(result)
     except Exception as e:
         _log(f"[agent-jobs] enqueue failed for job {result['job_id'][:8]}: {e}")
 

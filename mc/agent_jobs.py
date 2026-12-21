@@ -29,7 +29,7 @@ from typing import Any, Callable, Dict, List, Optional
 from mc.core import _log
 from mc import caller_attribution, project_ledger
 from mc.test_run_capture import RunCapture, finish_capture, start_capture
-from mc import job_anchor, test_run_anchor
+from mc import job_anchor, job_restart_notice, test_run_anchor
 from mc.utf8_stdio import with_utf8_stdio
 
 # Matches background_tasks.DEFAULT_WAIT_MAX_MINUTES -- the existing cap for
@@ -239,7 +239,8 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     reach back into this module's own state.
 
     `reports_to_chat` records that `on_complete` wakes the owning chat, so
-    the rollover note may promise it (mc/open_job_note.py).
+    the rollover note may promise it (mc/open_job_note.py) and a server restart
+    that cuts the job off is reported there (mc/job_restart_notice.py).
 
     `capture` is an internal opt-in for an already enrolled test run. Its
     worker observes the existing log; completion waits at most the capture
@@ -289,6 +290,7 @@ def start_job(*, project_id: str, session_id: str, command: str, cwd: str,
     }
     with _lock:
         _jobs[job_id] = job
+    job_restart_notice.remember(job)  # before the watcher: a quick end removes it again
     project_ledger.record_job(job)
     # One chat line per piece of work: an enrolled test run leaves its own.
     if capture is None:

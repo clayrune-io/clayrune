@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A job cut off by a server restart is reported to its chat
+
+- Fixed: when the server restarted while a background job was running, the chat that had started the job heard nothing and waited for good. It now gets one message: that the server restarted, how long the job had been running, its command, where its output so far is, and that it was not started again. When it is not known how the job ended, or the job may still be running, the message says that.
+- While a job runs, a small file with its command is kept beside its log, and deleted when the job ends. Nothing is kept for an Incognito chat, and nothing for workflow and test-run jobs, which have their own reports.
+- Needs a server restart. Jobs started before that restart are not covered.
+
 ## [2026-12-21] - The callback says when the watchdog ended a chat
 
 - Fixed: when the watchdog ended a dispatched chat, the chat that had asked for the work got "status=error" and a line from the middle of the work, named as its final message. It now reads that Clayrune's watchdog ended the chat, after how many seconds without output, and that the task is not finished. The last text is named as what it is.

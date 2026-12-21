@@ -69,8 +69,10 @@ def _task(row: dict[str, Any]) -> str:
     text = strip_injected_preamble(str(row.get('task') or ''))
     if text.startswith('Origin: Desk '):
         text = text.partition('\n')[2]
-    if text.startswith('[background job finished]') or is_nonuser_message(text):
-        return 'Background job follow-up' if text.startswith('[background job finished]') else 'Automated follow-up'
+    if text.startswith(('[background job finished]', '[background job interrupted by a restart]')):
+        return 'Background job follow-up'
+    if is_nonuser_message(text):
+        return 'Automated follow-up'
     return task_title(text, 80) or 'Task title unavailable'
 
 
