@@ -633,17 +633,24 @@ async function attFileSelected(e, projectId, itemId) {
 // header-decorated by that same override (CF-Access-* added in XP.send), so
 // the multipart body — boundary and all — reaches the server intact. On
 // desktop, where no override is installed, this is a plain XHR upload.
-function _xhrUploadForm(url, formData, timeoutMs = 60000) {
+//
+// Given up after `silenceMs` without a byte moving, not after a total time: a
+// large file on a slow line takes minutes and still arrives.
+function _xhrUploadForm(url, formData, silenceMs = 60000) {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', url);
-    xhr.timeout = timeoutMs;
+    let timer;
+    const alive = () => { clearTimeout(timer); timer = setTimeout(() => xhr.abort(), silenceMs); };
+    xhr.upload.onprogress = alive;
+    xhr.onloadend = () => clearTimeout(timer);
     xhr.onload = () => {
       try { resolve(JSON.parse(xhr.responseText || '{}')); }
       catch (e) { reject(Object.assign(new Error('bad upload response'), { status: xhr.status })); }
     };
     xhr.onerror = () => reject(new Error('network error'));
-    xhr.ontimeout = () => reject(new Error('timed out'));
+    xhr.onabort = () => reject(new Error('timed out'));
+    alive();
     xhr.send(formData);
   });
 }

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A slow upload is not cut while it is moving
+
+- Fixed: an upload was cut 60 seconds after it began, also while the file was still moving, so a 13 MB recording on a phone line of 1.6 Mbit/s could not be sent at all. It is now given up after 60 seconds in which nothing moves. Same for files attached to a backlog item.
+- Needs a page reload.
+
 ## [2026-12-21] - A reload during an upload keeps the words
 
 - Fixed: a page that was reloaded while an attached file was still on its way lost the message: nothing was sent and the box was empty. A phone does that when another app was in front. The words now stay in the browser's storage until the files are through, and come back in the box. The files cannot be kept. The picks on an answer card sent with a file come back too.
