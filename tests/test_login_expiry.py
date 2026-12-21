@@ -283,7 +283,9 @@ def test_provider_auth_route_returns_login_expires_at(client, monkeypatch):
     monkeypatch.setattr(ar.subprocess, 'run', fake_run)
     body = client.get('/api/agent/provider/claude/auth').get_json()
     assert body['login_expires_at'] == EXP
-    assert calls and calls[0][1:] == ['auth', 'status']
+    # Among the calls, not first: subprocess.run is replaced for the whole process, so a
+    # `--version` probe from another thread can land in the list too.
+    assert ['auth', 'status'] in [argv[1:] for argv in calls]
 
 
 def test_provider_auth_route_old_cli_is_unknown(client, monkeypatch):
