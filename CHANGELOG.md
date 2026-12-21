@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - Popped-out chats no longer block every request
+
+- Fixed: over plain HTTP a browser opens six connections to one server, all windows together. The page took four for live chats, and each popped-out chat, terminal and the browser pane took one more. With six open, no request left the browser: Send, Stop and the grid all hung. Now all windows and all kinds of live connection share four, so two stay free. The chat last looked at comes first, a popped-out one included; what gets no connection is kept current by its poll and gets one when it is opened or clicked. A window that closes or crashes gives its place back.
+- Works on the LAN address too, where the browser's own locks between windows do not exist.
+- Fixed: Stop said "Stop sent" when the server had never heard it. Stop, closing a chat and stopping a browser session now say that it did not get through, why, and offer to try again.
+- Needs a page reload.
+
 ## [2026-12-21] - Codex effort levels above high
 
 - New: Codex runs at `xhigh` and `max` when its model lists them. Settings and the agent editor offer the levels the chosen model takes, read from the Codex CLI's own model list. Until now both levels quietly ran as `high`. A model without a list keeps low, medium and high.

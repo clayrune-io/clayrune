@@ -233,11 +233,23 @@ function connectTerminalStream(projectId, sessionId) {
     terminalEventSources[sessionId].close();
   }
 
-  const since = terminalOutputCount[sessionId] || 0;
-  const es = new EventSource(API_BASE + `/api/terminal/stream?session=${sessionId}&since=${since}`);
+  // The stream waits for one of the four live connections (live-connections.js).
+  // One that had to give its place up goes on where it was: `since` is read at
+  // every start, and the server replays the rest.
+  let live = null, release = null;
+  const es = { close() { live?.close(); live = null; release?.(); release = () => {}; } };
   terminalEventSources[sessionId] = es;
+  const start = () => {
+    const since = terminalOutputCount[sessionId] || 0;
+    live = new EventSource(API_BASE + `/api/terminal/stream?session=${sessionId}&since=${since}`);
+    live.onmessage = onmessage;
+    live.onerror = () => {
+      es.close();
+      if (terminalEventSources[sessionId] === es) delete terminalEventSources[sessionId];
+    };
+  };
 
-  es.onmessage = (event) => {
+  const onmessage = (event) => {
     try {
       const msg = JSON.parse(event.data);
       if (msg.type === 'output') {
@@ -283,10 +295,10 @@ function connectTerminalStream(projectId, sessionId) {
     } catch {}
   };
 
-  es.onerror = () => {
-    es.close();
-    delete terminalEventSources[sessionId];
-  };
+  release = window.mcLive.want(`__terminal_${sessionId}`, 'pane', {
+    open: start,
+    close: () => { live?.close(); live = null; },
+  });
 }
 
 async function sendTerminalInput(sessionId) {
@@ -304,19 +316,22 @@ async function sendTerminalInput(sessionId) {
     if (term) term.writeln(`\x1b[36m${text}\x1b[0m`);
   }
 
-  await fetch(API_BASE + `/api/terminal/stdin`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ session_id: sessionId, text: text + (pty ? '\r' : '\n') })
-  }).catch(() => {});
+  const sent = await window.askServer('/api/terminal/stdin', { body: { session_id: sessionId, text: text + (pty ? '\r' : '\n') } });
+  if (!sent.ok) {
+    if (!input.value) input.value = text;
+    showToast(`Not sent to the terminal: ${sent.error}.`, 6000);
+  }
 }
 
 async function stopTerminal(sessionId) {
-  await fetch(API_BASE + `/api/terminal/stop`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ session_id: sessionId })
-  }).catch(() => {});
+  const stop = await window.askServer('/api/terminal/stop', { body: { session_id: sessionId } });
+  // 'not running' and 'session not found' mean there is nothing left to stop.
+  if (!stop.ok && stop.data.error !== 'not running' && stop.status !== 404) {
+    window.sayNotThrough('terminal:' + sessionId,
+      `Stop did not get through: ${stop.error}. The command may still be running.`,
+      () => stopTerminal(sessionId));
+    return;
+  }
 
   if (terminalEventSources[sessionId]) {
     terminalEventSources[sessionId].close();

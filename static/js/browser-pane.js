@@ -1674,10 +1674,11 @@ function switchBrowserSession(sid, pid) {
 
 // Stop a specific backend session. If it is the one being viewed, close the view too.
 function stopBrowserSession(sid, pid) {
-  fetch((window.API_BASE || '') + '/api/browser/stop', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session_id: sid }),
-  }).catch(() => {});
+  window.askServer('/api/browser/stop', { body: { session_id: sid } }).then(stop => {
+    if (stop.ok || stop.status === 404) return;
+    window.sayNotThrough('browser:' + sid, `Stop did not get through: ${stop.error}. The browser session may still be running.`,
+      () => stopBrowserSession(sid, pid));
+  });
   if (sid === _bpSession) {
     if (_bpReturnViewOff) { _bpReturnViewOff(); _bpReturnViewOff = null; }
     if (_bpES) { try { _bpES.close(); } catch (e) {} _bpES = null; }

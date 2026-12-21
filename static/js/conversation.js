@@ -6101,31 +6101,16 @@ async function stopAgent(projectId, sessionId) {
     window.mcRecoverViewportOnStatusSettle();
   }
 
-  // Fire the stop request with a timeout — server kill can take seconds
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 8000);
-  try {
-    const res = await fetch(API_BASE + `/api/project/${projectId}/agent/stop`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({ session_id: sessionId }),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      console.warn('Stop response:', data.error || res.status);
-    }
-  } catch(e) {
-    clearTimeout(timeoutId);
-    if (e.name === 'AbortError') {
-      console.warn('Stop request timed out — process may still be terminating');
-      showToast('Stop sent — process is terminating...', 3000);
-    } else {
-      console.error('Stop request error:', e);
-    }
+  const stop = await window.askServer(`/api/project/${projectId}/agent/stop`, { body: { session_id: sessionId } });
+  if (!stop.ok) {
+    delete _recentlyStoppedSessions[sessionId];
+    window.sayNotThrough('stop:' + sessionId,
+      `Stop did not get through: ${stop.error}. The agent may still be running.`,
+      () => stopAgent(projectId, sessionId));
+    // Show it as it is again: the dots and the stream were taken away above.
+    fetchAgentStatus(projectId);
   }
-  refreshSilent();
+  refreshSilent().catch(() => {});
 }
 
 // Refresh a single project's backlog in-place (used when agent TodoWrite syncs mid-stream)

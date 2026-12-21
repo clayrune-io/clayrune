@@ -25,6 +25,7 @@ let beaconRefreshingAll = false;
 let beaconAvailable = true;
 let beaconPollTimer = null;
 let beaconES = null;
+let _beaconRelease = null;
 let _beaconEscHandler = null;
 
 const _api = () => (window.API_BASE || '');
@@ -61,7 +62,14 @@ function fetchBeacon() {
 }
 
 function _openStream() {
-  if (beaconES || !beaconAvailable || typeof EventSource === 'undefined') return;
+  if (_beaconRelease || !beaconAvailable || typeof EventSource === 'undefined') return;
+  // Without a free connection the 15 s poll keeps the report current.
+  _beaconRelease = window.mcLive.want('beacon', 'report', {
+    open: _connect,
+    close: () => { beaconES?.close(); beaconES = null; },
+  });
+}
+function _connect() {
   try {
     beaconES = new EventSource(_api() + '/api/beacon/stream');
     beaconES.onmessage = (e) => {
@@ -70,7 +78,10 @@ function _openStream() {
     beaconES.onerror = () => { _closeStream(); };
   } catch (e) { beaconES = null; }
 }
-function _closeStream() { if (beaconES) { try { beaconES.close(); } catch (_) {} beaconES = null; } }
+function _closeStream() {
+  if (beaconES) { try { beaconES.close(); } catch (_) {} beaconES = null; }
+  if (_beaconRelease) { _beaconRelease(); _beaconRelease = null; }
+}
 
 // ── grouping ──────────────────────────────────────────────────────────────────
 

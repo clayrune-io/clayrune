@@ -259,15 +259,17 @@ function closeAgentTab(projectId, sessionId) {
   });
 
   // Kill process + remove session from backend
-  fetch(API_BASE + `/api/project/${projectId}/agent/session`, {
-    method: 'DELETE',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({ session_id: sessionId })
-  }).then(() => {
+  const endSession = () => window.askServer(`/api/project/${projectId}/agent/session`,
+    { method: 'DELETE', body: { session_id: sessionId } }).then(ended => {
+    if (!ended.ok && ended.status !== 404) {
+      window.sayNotThrough('close:' + sessionId, `The chat was closed here, but not stopped: ${ended.error}. The agent may still be running.`, endSession);
+      return;
+    }
     // Reconcile the optimistic cache entry with the authoritative list (real
     // ts, real turn count, real status from the transcript).
     loadConversations(projectId);
-  }).catch(() => {});
+  });
+  endSession();
 
   // Remove from frontend state
   clearTierFallback(sessionId);
@@ -910,9 +912,9 @@ function connectAgentStream(projectId, sessionId) {
   // through would give each popped window N streams and starve the origin's
   // 6-connection cap (docs: memory arch_sse_slot_management).
   if (window.__mcPopout && sessionId !== window.__mcPopout.sid) return;
-  // FE5: at most MAX_LIVE_AGENT_STREAMS (agent-stream-cap.js) streams per tab; a
-  // refused chat is kept current by the 15s status poll until it is viewed.
-  if (window.admitAgentStream?.(sessionId) === false) return;
+  // At most four live connections for all windows (live-connections.js); a refused
+  // chat is kept current by the status polls.
+  if (window.admitAgentStream?.(sessionId, projectId) === false) return;
   if (agentEventSources[sessionId]) {
     agentEventSources[sessionId].close();
   }

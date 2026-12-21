@@ -33,10 +33,14 @@ export function openStream(sid, onMsg) {
   const q = '?session_id=' + sid;
   const stats = window._bpStats = { transport: '', frames: 0, bytes: 0, seq: 0 };
   const h = { onerror: null, onclose: null, close: null };
-  let closed = false, es = null, ctl = null;
+  // `run` counts the starts: the pane holds one of the four live connections
+  // (live-connections.js) and may have to give it up and get it back. A server
+  // that starts again sends the tabs and the newest frame first.
+  let closed = false, run = 0, es = null, ctl = null, release = null, sse = false;
 
   const useSse = () => {
     if (closed) return;
+    sse = true;
     stats.transport = 'sse';
     es = new EventSource(base + 'stream' + q);
     es.onmessage = ev => {
@@ -51,14 +55,12 @@ export function openStream(sid, onMsg) {
     closed = true;
     if (ctl) { try { ctl.abort(); } catch (e) {} }
     if (es) { try { es.close(); } catch (e) {} }
+    if (release) release();
     if (h.onclose) { try { h.onclose(); } catch (e) {} }
   };
 
-  if (_prefTransport() === 'sse' || typeof fetch !== 'function' || typeof ReadableStream === 'undefined' ||
-      typeof AbortController === 'undefined') {
-    useSse();
-    return h;
-  }
+  sse = _prefTransport() === 'sse' || typeof fetch !== 'function' || typeof ReadableStream === 'undefined' ||
+      typeof AbortController === 'undefined';
 
   // ── binary ──
   let buf = new Uint8Array(1 << 18), have = 0, off = 0, magic = false, ended = false;
@@ -106,8 +108,8 @@ export function openStream(sid, onMsg) {
     if (off) { buf.copyWithin(0, off, have); have -= off; off = 0; }
   };
 
-  const open = async (failures) => {
-    if (closed) return;
+  const open = async (failures, mine) => {
+    if (closed || mine !== run) return;
     ctl = new AbortController();
     let gotData = false, definitive = false;
     const dog = setTimeout(() => { if (!gotData) { definitive = true; ctl.abort(); } }, FIRST_BYTES_MS);
@@ -129,18 +131,26 @@ export function openStream(sid, onMsg) {
       }
     } catch (e) {
       clearTimeout(dog);
-      if (closed) return;
+      if (closed || mine !== run) return;
       if (definitive) { useSse(); return; }       // this path will not work here: stop trying it
       if (!gotData && failures >= 1) { useSse(); return; }
-      setTimeout(() => open(gotData ? 0 : failures + 1), 500);
+      setTimeout(() => open(gotData ? 0 : failures + 1, mine), 500);
       return;
     }
     clearTimeout(dog);
-    if (closed || ended) return;                  // session over: the server said so
+    if (closed || mine !== run) return;
+    if (ended) { if (release) release(); return; }  // session over: the server said so
     if (h.onerror) h.onerror();
-    setTimeout(() => open(0), 500);               // dropped without saying why: reopen
+    setTimeout(() => open(0, mine), 500);         // dropped without saying why: reopen
   };
-  open(0);
+  release = window.mcLive.want('__browser_pane', 'pane', {
+    open: () => { run++; if (sse) useSse(); else open(0, run); },
+    close: () => {
+      run++;
+      if (ctl) { try { ctl.abort(); } catch (e) {} }
+      if (es) { try { es.close(); } catch (e) {} es = null; }
+    },
+  });
   return h;
 }
 

@@ -2,8 +2,8 @@
 // FE5 (docs/_review/2026-11-16_04_frontend.md): every running session held an
 // EventSource whether or not anyone was looking, with no ceiling. Chromium
 // allows 6 connections per origin, so six running sessions left the tab unable
-// to make any other request. static/js/agent-stream-cap.js caps live streams at
-// MAX_LIVE_AGENT_STREAMS (4) and drops the least recently viewed chat's stream
+// to make any other request. static/js/live-connections.js caps live streams at
+// MAX_LIVE (4) and drops the least recently viewed chat's stream
 // when a chat on screen needs one.
 //
 // Six projects, each with one running session. EventSource is replaced by a

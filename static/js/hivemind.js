@@ -601,20 +601,22 @@ async function sendHivemindDirective(hivemindId) {
   const pendingQId = el.dataset.pendingQuestionId || '';
   // An answer goes to the workstream that asked (OS26 b); a plain directive to the orchestrator.
   const answerTo = (pendingQId && el.dataset.pendingWorkstream) || 'orchestrator';
-  el.value = '';
+  if (!await _sendDirective(hivemindId, el, msg, answerTo)) return;
   delete el.dataset.pendingQuestionId;
   delete el.dataset.pendingWorkstream;
-  try {
-    await fetch(API_BASE + `/api/hivemind/${hivemindId}/intervene`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: msg, target: answerTo }),
-    });
-    if (pendingQId) {
-      await fetch(API_BASE + `/api/hivemind/${hivemindId}/knowledge/questions/${pendingQId}/resolve`, { method: 'POST' });
-    }
-    refreshHivemindDashboard(hivemindId);
-  } catch(e) {}
+  if (pendingQId) await window.askServer(`/api/hivemind/${hivemindId}/knowledge/questions/${pendingQId}/resolve`);
+  refreshHivemindDashboard(hivemindId);
+}
+
+// The words leave the box at once and come back when the server did not take them.
+async function _sendDirective(hivemindId, el, message, target) {
+  el.value = '';
+  const sent = await window.askServer(`/api/hivemind/${hivemindId}/intervene`, { body: { message, target } });
+  if (sent.ok) return true;
+  const box = document.getElementById(el.id) || el;   // the dashboard may have been drawn again
+  if (!box.value) box.value = message;
+  showToast(`Not sent: ${sent.error}. Your words are back in the box.`, 8000);
+  return false;
 }
 
 function respondToQuestion(hivemindId, btn) {
@@ -637,15 +639,7 @@ async function sendWsDirective(hivemindId, wsId) {
   if (!el) return;
   const msg = el.value.trim();
   if (!msg) return;
-  el.value = '';
-  try {
-    await fetch(API_BASE + `/api/hivemind/${hivemindId}/intervene`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: msg, target: wsId }),
-    });
-    refreshHivemindDashboard(hivemindId);
-  } catch(e) {}
+  if (await _sendDirective(hivemindId, el, msg, wsId)) refreshHivemindDashboard(hivemindId);
 }
 
 async function viewSynthesis(hivemindId) {
@@ -711,14 +705,24 @@ async function triggerSynthesis(hivemindId) {
     // The synthesize route dispatches the orchestrator's synthesis task (OS26 d).
     const r = await fetch(API_BASE + `/api/hivemind/${hivemindId}/synthesize`, { method: 'POST' });
     showToast(r.ok ? 'Synthesis requested' : 'Synthesis not started: ' + ((await r.json().catch(() => ({}))).error || r.status));
-  } catch(e) {}
+  } catch(e) { showToast('Synthesis not started: no connection to the server'); }
 }
 
 function connectHivemindSSE(hivemindId) {
   if (hivemindSSE[hivemindId]) return;
-  const es = new EventSource(API_BASE + `/api/hivemind/${hivemindId}/bus/stream`);
+  let live = null, release = null, missed = false;
+  // Without one of the four live connections (live-connections.js) the dashboard
+  // is read again every 15 s, and once more when the stream is back.
+  const poll = setInterval(() => { if (!live) refreshHivemindDashboard(hivemindId); }, 15000);
+  const es = { close() { clearInterval(poll); live?.close(); live = null; release?.(); release = () => {}; } };
   hivemindSSE[hivemindId] = es;
-  es.onmessage = (evt) => {
+  const start = () => {
+    live = new EventSource(API_BASE + `/api/hivemind/${hivemindId}/bus/stream`);
+    live.onmessage = onmessage;
+    live.onerror = onerror;
+    if (missed) refreshHivemindDashboard(hivemindId);
+  };
+  const onmessage = (evt) => {
     try {
       const data = JSON.parse(evt.data);
       // Show toast for escalations immediately (no debounce)
@@ -746,9 +750,9 @@ function connectHivemindSSE(hivemindId) {
       }
     } catch(e) {}
   };
-  es.onerror = () => {
+  const onerror = () => {
     es.close();
-    delete hivemindSSE[hivemindId];
+    if (hivemindSSE[hivemindId] === es) delete hivemindSSE[hivemindId];
     // Reconnect after delay
     setTimeout(() => {
       if (openModals.has('__hivemind_' + hivemindId)) {
@@ -756,6 +760,10 @@ function connectHivemindSSE(hivemindId) {
       }
     }, 5000);
   };
+  release = window.mcLive.want('__hivemind_' + hivemindId, 'report', {
+    open: start,
+    close: () => { live?.close(); live = null; missed = true; },
+  });
 }
 
 
