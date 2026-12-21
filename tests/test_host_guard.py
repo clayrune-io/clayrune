@@ -433,7 +433,7 @@ def test_frontend_callers_of_the_unforced_routes_send_json():
     expect = [
         ('agent-log.js', "'/api/plans/delete', {", 2),
         ('provider-auth.js', "/env`, {", 1),
-        ('resume-preview.js', "/agent/session`, {", 1),
+        ('server-answer.js', "fetchFailFast(API_BASE + path, {", 1),  # askServer: closing a chat
         ('mobile.js', "fetch('/api/diag/viewport', {", 1),
         ('modal-manager.js', "async function _popoutSlot", 1),
         ('modal-manager.js', "new Blob([JSON.stringify({ session_id: sid })], { type: 'application/json' })", 1),

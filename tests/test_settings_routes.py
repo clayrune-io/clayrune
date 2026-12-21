@@ -159,8 +159,9 @@ def test_get_config_returns_editable_keys(ctx):
     resp = ctx.client.get('/api/config')
     assert resp.status_code == 200
     body = resp.get_json()
-    # Capability metadata is read-only; all other keys are editable.
-    assert set(body.keys()) == set(ctx.sr._CONFIG_EDITABLE_KEYS) | {'unattended_retry_capabilities'}
+    # Capability metadata and the upload limit are read-only; all other keys are editable.
+    assert set(body.keys()) == set(ctx.sr._CONFIG_EDITABLE_KEYS) | {
+        'unattended_retry_capabilities', 'upload_limit_bytes'}
     assert 'log_level' in body
 
 
