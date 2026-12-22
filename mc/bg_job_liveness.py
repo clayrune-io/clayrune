@@ -16,9 +16,15 @@ What the CLI gives us, measured 2026-11-04 against claude 2.1.x on Windows:
   * The job's own shell processes hold that output file open as their
     stdout (bash.exe, plus whatever it runs). The CLI process itself does not.
   * Those shells are descendants of the CLI process at the moment the
-    tool_result arrives. Scanning only the CLI's descendants for the file
-    costs ~1.4s for 17 children; scanning every process on the box costs
-    ~63s, which rules out a system-wide scan at roll time.
+    tool_result arrives.
+  * Windows names the processes that have a file open when the file itself
+    is asked (`_pids_using`): about a millisecond. Asking every descendant
+    for all its open files (psutil's open_files()) took ~1.4s for 17
+    children, and it must never run in this process on Windows: psutil
+    starts one helper thread per handle there and ends a late one by force
+    after 100 ms. A helper that dies while it holds the loader lock leaves
+    the server unable to start another thread. It then answers nobody until
+    it is killed (2026-12-21).
 
 So the job's processes are recorded when the tool_result arrives
 (`holder_pids`, pid + create_time, so a recycled pid cannot pass), and at
@@ -34,16 +40,18 @@ stream reader or the roll.
 """
 from __future__ import annotations
 
+import ctypes
 import os
 import re
+import sys
 import time
 from typing import Any, Dict, List, Optional
 
 from mc.core import _log
 
-# Seconds `holder_pids` may spend enumerating the CLI's descendants. One
-# slow/denied process (node.exe open_files was AccessDenied in the probe)
-# must not stall the stream reader; whatever was found by then is kept.
+# Seconds `holder_pids` may spend enumerating the CLI's descendants on Linux
+# and macOS. One slow process must not stall the stream reader; whatever was
+# found by then is kept.
 HOLDER_SCAN_BUDGET_S = 3.0
 _HOLDER_CAP = 8
 # Processes that never hold a job's output file but are expensive or denied
@@ -94,6 +102,40 @@ def _same_file(a: str, b: str) -> bool:
         return False
 
 
+def _pids_using(path: str) -> Optional[List[int]]:
+    """Windows: the processes that have `path` open, asked of the file itself
+    (FileProcessIdsUsingFileInformation). No other process is opened and no
+    thread is started. [] when there is no such file, None when Windows does
+    not say (a network drive, for example)."""
+    from ctypes import wintypes as w
+    k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    ntdll = ctypes.WinDLL('ntdll')
+    k32.CreateFileW.argtypes = [w.LPCWSTR, w.DWORD, w.DWORD, w.LPVOID, w.DWORD, w.DWORD, w.HANDLE]
+    k32.CreateFileW.restype = w.HANDLE
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    ntdll.NtQueryInformationFile.argtypes = [w.HANDLE, w.LPVOID, w.LPVOID, w.ULONG, ctypes.c_int]
+    ntdll.NtQueryInformationFile.restype = ctypes.c_long
+    # Read attributes only, share everything, the file must exist.
+    handle = k32.CreateFileW(path, 0x80, 7, None, 3, 0, None)
+    if handle in (None, w.HANDLE(-1).value):
+        return [] if ctypes.get_last_error() in (2, 3) else None
+    try:
+        room = 64
+        while room <= 65536:
+            buf = ctypes.create_string_buffer(8 + 8 * room)
+            iosb = (ctypes.c_void_p * 2)()
+            status = ntdll.NtQueryInformationFile(handle, iosb, buf, len(buf), 47) & 0xFFFFFFFF
+            if status == 0:
+                count = ctypes.c_ulong.from_buffer(buf).value
+                return list((ctypes.c_size_t * count).from_buffer(buf, ctypes.sizeof(ctypes.c_size_t)))
+            if status != 0xC0000004:  # anything but "the list is longer than that"
+                return None
+            room *= 8
+        return None
+    finally:
+        k32.CloseHandle(handle)
+
+
 def holder_pids(output_file: Optional[str], root_pid: Any,
                 budget_s: float = HOLDER_SCAN_BUDGET_S) -> Optional[List[Dict[str, Any]]]:
     """The descendants of `root_pid` (the CLI process) that hold `output_file`
@@ -112,6 +154,15 @@ def holder_pids(output_file: Optional[str], root_pid: Any,
         _log(f"[bg-job-liveness] descendants of pid {root_pid} unavailable: {e}")
         return None
     found: List[Dict[str, Any]] = []
+    using = None
+    if sys.platform == 'win32':
+        try:
+            using = _pids_using(output_file)
+        except Exception as e:
+            _log(f"[bg-job-liveness] who holds {output_file}: {e}")
+        if using is None:
+            return None
+        kids = [k for k in kids if k.pid in using]
     deadline = time.monotonic() + max(0.0, budget_s)
     for k in kids:
         if time.monotonic() > deadline:
@@ -122,7 +173,7 @@ def holder_pids(output_file: Optional[str], root_pid: Any,
             name = k.name()
             if name.lower() in _SKIP_NAMES:
                 continue
-            if any(_same_file(f.path, output_file) for f in k.open_files()):
+            if using is not None or any(_same_file(f.path, output_file) for f in k.open_files()):
                 found.append({'pid': k.pid, 'create_time': float(k.create_time()),
                               'name': name})
                 if len(found) >= _HOLDER_CAP:

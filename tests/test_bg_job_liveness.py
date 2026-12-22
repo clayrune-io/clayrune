@@ -8,6 +8,7 @@ of the test process that holds a temp file open the way the CLI's bash does
 with `<task>.output` (measured 2026-11-04, see mc/bg_job_liveness.py). The
 child is killed by the PID this test got back from Popen, nothing else.
 """
+import ctypes
 import os
 import subprocess
 import sys
@@ -110,6 +111,39 @@ def test_holder_scan_reports_what_it_could_not_determine(tmp_path):
     assert bl.holder_pids(str(tmp_path / 'x.output'), os.getpid()) == []
     assert bl.liveness(None) == 'unknown'
     assert bl.liveness([]) == 'unknown'
+
+
+# -- the scan must not list other processes' files on Windows (2026-12-21) ----
+
+windows_only = pytest.mark.skipif(sys.platform != 'win32', reason='asks Windows about the file')
+
+
+@windows_only
+def test_holder_scan_never_lists_the_files_of_another_process(held_file, monkeypatch):
+    """psutil's open_files() starts a helper thread per handle on Windows and
+    ends a late one by force. One that dies while it holds the loader lock
+    leaves the server unable to start a thread: it answers nobody any more."""
+    import psutil
+    monkeypatch.setattr(psutil.Process, 'open_files',
+                        lambda self: pytest.fail('open_files() called in the server'))
+    out, proc = held_file
+    assert [h['pid'] for h in bl.holder_pids(out, os.getpid()) or []] == [proc.pid]
+
+
+@windows_only
+def test_holder_scan_accepts_the_short_form_of_the_path(held_file):
+    out, proc = held_file
+    buf = ctypes.create_unicode_buffer(1024)
+    assert ctypes.windll.kernel32.GetShortPathNameW(out, buf, 1024)
+    assert [h['pid'] for h in bl.holder_pids(buf.value, os.getpid()) or []] == [proc.pid]
+
+
+@windows_only
+def test_holder_scan_tells_nobody_from_not_known(tmp_path):
+    free = tmp_path / 'free.output'
+    free.write_text('done')
+    assert bl.holder_pids(str(free), os.getpid()) == [], 'nobody holds it'
+    assert bl.holder_pids(str(tmp_path), os.getpid()) is None, 'a folder: Windows does not say'
 
 
 # ── render ───────────────────────────────────────────────────────────────────

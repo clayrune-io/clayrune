@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A background command can no longer stop the server
+
+- Fixed: on Windows, a chat that started a background command could leave the server answering nobody until it was ended. Clayrune asked every process of the chat for all its open files, and that question could block the whole server. It now asks Windows about the one file it needs.
+- Needs a server restart.
+
 ## [2026-12-21] - A chat's own command is not taken for a person
 
 - Fixed: a command that a chat ran behind `timeout`, `env`, `nohup`, `nice` or `stdbuf` under Git Bash was not recognised as the chat's command, and the server could treat it like a person at the dashboard. It is now treated as an agent: an agent it starts runs as dispatched, names the chat as its parent and wakes it when it finishes, and what only a person may do is refused.
