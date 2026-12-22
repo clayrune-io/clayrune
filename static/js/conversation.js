@@ -1,6 +1,7 @@
 // ── Agent Panel ─────────────────────────────────────────────────────────────
 
 import { openAttendUnlockDialog } from './attend-unlock-dialog.js';
+import { confirmRegularChat, regularChatControl, regularChatFields } from './regular-chat.js';
 import { historySpawner } from './conversation-lineage.js';
 import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
@@ -676,7 +677,7 @@ function _attendControlHTML(activeSession, sid) {
   if (pass && pass.open) {
     return `<span class="provider-badge attend-pill attended" title="A human clicked Allow once. The next eligible blocked action can pass, then the fence re-arms. HTTP transfer tools and complex shell commands cannot use this unlock. Expires after 10 minutes if unused.">&#x2713; Allowed once (10 min)</span>`;
   }
-  return `<button type="button" class="provider-badge attend-pill guarded" title="This chat was dispatched or scheduled. Allow once or Allow 10 min can permit eligible blocked actions. Browser-pane and other HTTP calls made with curl or similar tools, and complex shell commands, cannot use either unlock. Open a fresh chat yourself for those actions."
+  return `<button type="button" class="provider-badge attend-pill guarded" title="This chat was dispatched or scheduled. Allow once or Allow 10 min can permit eligible blocked actions. Use Make this a regular chat to switch modes."
     onclick="attendOnceSession(event,'${esc(sid)}')">&#x1F512; Guarded <span class="attend-cta">Unlock</span></button>`;
 }
 
@@ -688,6 +689,18 @@ function attendOnceSession(event, sid) {
   openAttendUnlockDialog(sid);
 }
 window.attendOnceSession = attendOnceSession;
+
+window.makeRegularChat = async function(event, sid) {
+  if (!event.isTrusted) return;
+  const session = agentStatusCache[sid];
+  if (!session?.canMakeRegular) return;
+  const fields = await confirmRegularChat(session.projectId, sid);
+  if (!fields) return;
+  const current = agentStatusCache[sid] || session;
+  agentStatusCache[sid] = { ...current, ...fields, triggerType: 'manual', triggerId: '',
+    status: 'completed', processAlive: false, attendOncePass: null, _readOnlyRevived: true };
+  refreshModalById(session.projectId);
+};
 
 function _attendOnceErrorText(out) {
   if (!out) return 'Request failed.';
@@ -1994,6 +2007,7 @@ function agentPanelHTML(p) {
         ${orchHmId ? `<button class="btn-hm-dash" onclick="openHivemindDashboard('${esc(orchHmId)}')">Dashboard &#8599;</button>` : ''}
       </div>
       <div class="agent-chat">
+        ${regularChatControl(activeSession, activeSessionId)}
         ${(typeof chatSearchBarHTML === 'function') ? chatSearchBarHTML(p.id, activeSessionId) : ''}
         ${_dispatchedByBannerHTML(activeSessionId)}
         ${_forkNoticeHTML(activeSessionId)}
@@ -3931,6 +3945,7 @@ async function openConversation(projectId, csid, mcSessionId, isLive) {
           status: 'completed', task: rd.task || '', projectId,
           startedAt: rd.started_at || '', claudeSessionId: rd.claude_session_id || csid || '',
           spawnedBySessionId: rd.spawned_by_session_id || '',
+          ...regularChatFields(rd),
           _readOnlyRevived: true,
         };
         agentOutputBuffers[mcSessionId] = rd.log_lines || [];
@@ -4395,6 +4410,7 @@ async function _resolveConversationSid(projectId, csid, mcSessionId, isLive) {
           status: 'completed', task: rd.task || '', projectId,
           startedAt: rd.started_at || '', claudeSessionId: rd.claude_session_id || csid || '',
           spawnedBySessionId: rd.spawned_by_session_id || '',
+          ...regularChatFields(rd),
           _readOnlyRevived: true,
         };
         agentOutputBuffers[mcSessionId] = rd.log_lines || [];
@@ -6185,6 +6201,7 @@ async function fetchAgentStatus(projectId) {
       // consumes it now. To bring the nudge back, render it somewhere
       // non-intrusive (e.g. an inline session-panel hint) rather than a toast.
       agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', modelFallback: s.model_fallback || null, character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
+      Object.assign(agentStatusCache[sid], regularChatFields(s));
       window.paintBgWait?.(sid, s.bg_wait || '');   // MC-946 (bg-wait-status.js)
       window.paintChildrenRunning?.(sid, s.children_running || []);   // children-running.js
       // MC-937 Phase 4 (frontend): patch this session's nested subagent

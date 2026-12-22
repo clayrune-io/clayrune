@@ -47,7 +47,7 @@ import uuid
 from mc import api_credits_session as _credits_session
 from flask import Blueprint, jsonify, request
 
-from mc import obs
+from mc import obs, regular_chat as _regular_chat
 from mc import state
 from mc.lead_checkin import tick as _lead_checkin_tick
 from mc.atomic_json import read_text_with_retry, write_json_atomic
@@ -1236,6 +1236,8 @@ def _latest_resume_for_schedule(project_id, schedule_id):
         return '', ''
     log = _load_agent_log(project_id)
     for e in log:
+        if e.get(_regular_chat.SCHEDULE_HISTORY) and _regular_chat.from_schedule(e, schedule_id):
+            break  # The operator took over this thread. Start the next run separately.
         if e.get('trigger_type') != 'schedule' or e.get('trigger_id') != schedule_id:
             continue
         provider = (e.get('provider') or 'claude').lower()
@@ -1296,6 +1298,8 @@ def _latest_session_id_for_schedule(project_id, schedule_id):
     # Otherwise the newest revivable logged run (csid present → -r resumable).
     log = _load_agent_log(project_id)
     for e in log:
+        if e.get(_regular_chat.SCHEDULE_HISTORY) and _regular_chat.from_schedule(e, schedule_id):
+            break
         if (e.get('trigger_type') == 'schedule'
                 and e.get('trigger_id') == schedule_id
                 and (e.get('claude_session_id') or e.get('provider_session_id'))
@@ -1316,6 +1320,8 @@ def _newest_run_session_id_for_schedule(project_id, schedule_id):
     if not project_id or not schedule_id:
         return ''
     for e in _load_agent_log(project_id):  # newest-first
+        if e.get(_regular_chat.SCHEDULE_HISTORY) and _regular_chat.from_schedule(e, schedule_id):
+            break
         if (e.get('trigger_type') == 'schedule'
                 and e.get('trigger_id') == schedule_id
                 and e.get('session_id')):
@@ -1387,6 +1393,8 @@ def _scheduled_continue(p, project_id, session_id, task):
     with mgr.lock:
         existing = agent_sessions.get(session_id)
         if existing and existing.get('project_id') == project_id:
+            if existing.get(_regular_chat.KEY):
+                return None
             status = existing.get('status')
             if status == 'running':
                 return 'busy'
@@ -1457,10 +1465,10 @@ def _scheduled_continue(p, project_id, session_id, task):
     if not pp or not Path(pp).is_dir():
         return None
     try:
-        if _revive_from_agent_log(project_id, session_id, task, p):
+        if _revive_from_agent_log(project_id, session_id, task, p, scheduled=True):
             _log_agent_activity(project_id, f"Scheduled run (revived): {task[:100]}")
             return 'revived'
-        if _revive_non_claude_from_agent_log(project_id, session_id, task, p):
+        if _revive_non_claude_from_agent_log(project_id, session_id, task, p, scheduled=True):
             _log_agent_activity(project_id, f"Scheduled run (revived): {task[:100]}")
             return 'revived'
     except _isolated_launch.RevivalRefused as e:
@@ -2068,8 +2076,8 @@ def schedule_runs(schedule_id):
         return jsonify({'runs': [], 'total': 0, 'offset': 0, 'limit': limit,
                         'skips': skips})
     log = _load_agent_log(pid)
-    runs = [e for e in log
-            if e.get('trigger_type') == 'schedule' and e.get('trigger_id') == schedule_id]
+    runs = [e for e in log if _regular_chat.from_schedule(e, schedule_id)
+            and (not e.get(_regular_chat.KEY) or e.get(_regular_chat.SCHEDULE_HISTORY))]
     total = len(runs)
     page = runs[offset:offset + limit]
     return jsonify({

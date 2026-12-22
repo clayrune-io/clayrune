@@ -19,7 +19,7 @@ import uuid
 from typing import Any, Callable, Iterator, Protocol, cast
 
 from mc import characters, engine_selection, isolated_launch as _isolated_launch, state
-from mc import steward_role_model as model, steward_role_task as composer
+from mc import regular_chat, steward_role_model as model, steward_role_task as composer
 from mc.steward_role_state import RoleStateStore
 from mc import steward_role_comms as comms
 from mc import steward_role_children as child_work
@@ -112,6 +112,8 @@ class Services(Protocol):
 
 
 def _closed(observation: dict | None) -> bool:
+    if observation and observation.get(regular_chat.KEY):
+        return True  # The guarded provider process was retired at conversion.
     # A question or waiting child-work state may coexist with an idle pill.
     return bool(observation and observation.get('status') in ('idle', 'done', 'completed')
                 and not any(observation.get(k) for k in (
@@ -161,7 +163,7 @@ def prepare_and_fire(schedule_id: str, services: Services, store: RoleStateStore
         unchanged = record['snapshot_hashes'].get('selection') == _hash(asdict(selection))
         if prior_id and not _closed(previous):
             raise RoleBusy('previous role session has no confirmed completed cycle')
-        same_thread = bool(prior_id and unchanged
+        same_thread = bool(prior_id and unchanged and not (previous or {}).get(regular_chat.KEY)
                            and row.get('continue_session', True))
         if same_thread and previous and (previous.get('trigger_type') != 'schedule'
                 or previous.get('trigger_id') != schedule_id):
@@ -424,6 +426,8 @@ class SchedulerServices:
             if previous:
                 sid = previous['session_id']
                 live = state.agent_sessions.get(sid)
+                if live and live.get(regular_chat.KEY):
+                    raise RoleBusy('role chat was converted during preparation')
                 if live and not _closed(live):
                     raise RoleBusy('role session became busy during preparation')
                 from mc import api_credits_session

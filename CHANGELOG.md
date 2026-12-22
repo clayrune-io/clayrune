@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Make a guarded chat regular
+
+- Use **Make this a regular chat** on desktop or phone and confirm with the dashboard passcode. The next message continues the conversation as a regular chat. The chat records who converted it and when, and its header shows the conversion.
+- Future scheduled runs use a separate guarded chat. Conversion survives a server restart and context rollover.
+- Needs a server restart.
+
 ## [2026-12-22] - Claude Opus 5.6 and Sonnet 5.6
 
 - Opus 5.6 and Sonnet 5.6 are in the model lists, with their prices and their own context-rollover point. "Opus" and "Sonnet" in automatic routing and in API-credit work now mean 5.6.

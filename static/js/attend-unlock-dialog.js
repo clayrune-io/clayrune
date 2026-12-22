@@ -29,7 +29,7 @@ export function openAttendUnlockDialog(sid) {
         An unlock cannot cover browser-pane or other HTTP calls made with curl
         or similar tools, shell commands with chaining or special shell symbols,
         or commands run through another shell or an interpreter.
-        Open a fresh chat yourself for those actions.
+        For regular chat mode, use <b>Make this a regular chat</b> above the conversation.
       </div>
       <div>
         <label style="display:block;font-size:11px;color:var(--text-faint);margin-bottom:4px">Dashboard passcode</label>

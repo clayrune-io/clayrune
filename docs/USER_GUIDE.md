@@ -421,10 +421,17 @@ or **Allow 10 min** (eligible actions until the displayed expiry). **Re-arm**
 closes a timed window early. The session keeps its original trigger type.
 Neither unlock covers browser-pane or other HTTP calls made with curl or similar
 tools, shell commands with chaining or special shell symbols, or commands run
-through another shell or an interpreter. Open a fresh chat yourself for those
-actions. Supply-chain and global-config edits also remain ineligible; existing
-human-only gates still apply. Ordinary quoted arguments alone do not exclude a
-plain single command from an unlock.
+through another shell or an interpreter. Supply-chain and global-config edits
+also remain ineligible. Ordinary quoted arguments alone do not exclude a plain
+single command from an unlock.
+
+**Make a guarded chat regular:** select **Make this a regular chat** above
+the conversation on desktop or phone. Enter your dashboard passcode in the
+confirmation dialog. If the chat is working, wait for the turn and its background
+work to finish. Your next message continues this conversation in regular mode,
+where Clayrune's ordinary human-only controls still apply. A small conversion
+marker stays with the chat through restarts and context rollover. The schedule
+continues separately in a guarded chat.
 
 **Weekly pace routing:** fresh character dispatches can use a named alternate
 when the original provider's weekly utilization is more than 5 points ahead of

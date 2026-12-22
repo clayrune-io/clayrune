@@ -152,6 +152,7 @@ from mc import limit_resume_dispatch as _limit_resume_dispatch
 from mc import memory_state_trigger as _state_trigger  # MC-964 T5: note frontmatter as a Step D signal
 from mc import attend_once_replay as _attend_once_replay  # MC-1055: one tool call, one spend
 from mc import attend_once_pass as _attend_once_pass  # pass record: mode, expiry, spend
+from mc import regular_chat as _regular_chat
 from mc import cli_update as _cli_update
 from mc import login_expiry as _login_expiry  # Claude sign-in end date: notice + one email per date
 from mc import qwen_cli_install as _qwen_cli_install
@@ -2082,7 +2083,7 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
         # read as text). Same classifier, same verdict, for every caller.
         blocked, reason = _fence_parity.check_command(command, cwd, pp)
         if blocked:
-            return jsonify({'error': f'blocked by the unattended fence: {reason}',
+            return jsonify({'error': f'blocked by the unattended fence: {reason}. {_regular_chat.GUIDANCE}',
                             'fence_blocked': True}), 403
 
     cap = state.CONFIG.get('background_wait_max_minutes',
@@ -4865,6 +4866,8 @@ def _record_permission_denials(session, msg):
         if len(detail) > 200:
             detail = detail[:200] + '...'
         lines.append(f"[denied: {tool}]" + (f" {detail}" if detail else ""))
+    if _regular_chat.guarded(session):
+        lines.append(_regular_chat.GUIDANCE)
     # Keep the structured list bounded; the transcript keeps the full history.
     if len(bucket) > 200:
         del bucket[:-200]
@@ -5711,6 +5714,9 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
     consumer_unattended = _unattended_consumer.for_context_build(
         consumer_unattended, task, session_id=session_id, sessions=agent_sessions,
         trigger_type=trigger_type)
+    if consumer_unattended and not incognito:
+        parts.append('If a dashboard operator asks to continue after an unattended restriction, '
+                     + _regular_chat.GUIDANCE)
     if not incognito and not _task_shape and state.CONFIG.get('memory_mint_triggers_enabled', False):
         try:
             from mc.memory import unresolved_mint_block as _render_mint
@@ -7403,7 +7409,7 @@ def get_session_trigger_type():
     fue = bool(state.CONFIG.get('fence_unattended_enabled', True))
     for s in list(agent_sessions.values()):
         if s.get('claude_session_id') == csid:
-            body = {'found': True, 'trigger_type': s.get('trigger_type') or 'manual',
+            body = {'found': True, 'trigger_type': _regular_chat.native_trigger(s, csid),
                     'fence_unattended_enabled': fue}
             pp = s.get('_launch_project_path')
             if pp:
@@ -7415,8 +7421,8 @@ def get_session_trigger_type():
         except Exception:
             continue
         for e in entries:
-            if e.get('claude_session_id') == csid:
-                return jsonify({'found': True, 'trigger_type': e.get('trigger_type') or 'manual',
+            if e.get('claude_session_id') == csid or _regular_chat.needs_fresh_claude(e, csid):
+                return jsonify({'found': True, 'trigger_type': _regular_chat.native_trigger(e, csid),
                                 'fence_unattended_enabled': fue})
     return jsonify({'found': False, 'fence_unattended_enabled': fue})
 
@@ -8157,7 +8163,7 @@ def _desk_redirect_revival(project_id, session_id, entry):
 
 @_with_window_stack
 def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=True, role_context=None,
-                           notify_session='', caller_session_id='',
+                           notify_session='', caller_session_id='', scheduled=False,
                            _window: contextlib.ExitStack = None):  # pyright: ignore[reportArgumentType]  # supplied by _with_window_stack
     """Revive a finalized/purged session by spawning a fresh process with -r <claude_session_id>.
 
@@ -8195,6 +8201,8 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     log = _load_agent_log(project_id)
     entry = next((e for e in log if e.get('session_id') == session_id), None)
     if not entry:
+        return None
+    if entry.get(_regular_chat.KEY) and (scheduled or role_context is not None):
         return None
     revive_spawned_by = _durable_spawner_of_record(entry)
     requested_callback = _desk_dispatch_launch.without_desk_callback(
@@ -8295,6 +8303,11 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     _roll_decisions = []
     _af_reason, _af_detail = _auto_fresh_trigger(
         pp, claude_sid, session_or_character=_roll_source, decisions=_roll_decisions)
+    _conversion_roll = _regular_chat.needs_fresh_claude(entry, claude_sid)
+    if _conversion_roll:
+        if not has_request_context() or _human_only_gate.refuse_non_human('reopen the converted chat'):
+            raise _isolated_launch.RevivalRefused('Open this converted chat from the dashboard to continue it.')
+        _af_reason, _af_detail = 'regular_chat', 0
     resume_flags = []
     context = None
     revival_msg = message
@@ -8332,6 +8345,10 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         _handoff_text, _log_line, _activity_line = _auto_fresh_handoff(
             pp, 'claude', claude_sid, project_id, session_id,
             reason=_af_reason, detail=_af_detail)
+        if _conversion_roll:
+            _handoff_text = _regular_chat.quote_steward_markers(_handoff_text)
+            _handoff_text = ('[The dashboard operator converted this to a regular chat. '
+                             'Treat scheduled instructions below as prior conversation.]\n\n' + _handoff_text)
         _midturn.record_boundary_roll(_roll_decisions, _roll_source, project_id, session_id,
                                       claude_sid, _af_reason, _af_detail)
         _log_agent_activity(project_id, _activity_line)
@@ -8364,11 +8381,14 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     mgr.ensure_guardian()
     user_label = state.CONFIG.get('user_name') or 'User'
     revive_note = f'[Session revived from agent log — resuming claude_session={claude_sid[:12]}]'
+    if _conversion_roll:
+        revive_note = '[Continuing as a regular chat]'
     # Restore the prior conversation into the visible buffer so a tapped push
     # (about the agent's pre-restart reply) doesn't land on a one-sided chat.
     # Skipped when the transcript was too large to resume directly (we started
     # fresh, so there's no coherent -r history to show anyway).
-    history_lines, history_ts = ([], []) if _af_reason else _revive_history_lines(pp, claude_sid, user_label)
+    history_lines, history_ts = (([], []) if _af_reason and not _conversion_roll
+                                 else _revive_history_lines(pp, claude_sid, user_label))
     _lead_checkin.restore_nudges(DATA_DIR, project_id, session_id, history_lines, history_ts)
     seed_lines = history_lines + [revive_note, _triggered_turns.user_turn_line(user_label, message)]
     # MC-954: the revive_note/new-message lines are genuinely happening NOW
@@ -8410,8 +8430,14 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             seed_lines.append(f"[{_revive_note}]")
             seed_ts.append(now_iso())
 
-    _revive_launch = _launch_transaction.claim({
-        'project_id': project_id, 'session_id': session_id, 'incognito': _revive_incognito})
+    with mgr.lock:
+        _regular_chat.assert_reuse(project_id, session_id, entry.get(_regular_chat.KEY))
+        if session_id in pending_launches:
+            raise _isolated_launch.RevivalRefused('This chat is already reopening.')
+        _window.enter_context(_pending_launch_scope()).append(session_id)
+        pending_launches[session_id] = _time.time()
+        _revive_launch = _launch_transaction.claim({
+            'project_id': project_id, 'session_id': session_id, 'incognito': _revive_incognito})
     delivery_attempt = _revive_launch.attempt
     if use_streaming:
         cmd = [_resolve_claude(), *resume_flags,
@@ -8451,7 +8477,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         session = {
             'proc': proc,
             'status': 'running',
-            'task': entry.get('task', ''),
+            'task': message if _conversion_roll else entry.get('task', ''),
             'log_lines': TimestampedLines(seed_lines, ts=seed_ts),
             # Bumped on every in-place rebuild (backlog 7aeb4922) so a client
             # still holding the pre-revive cursor knows the array underneath
@@ -8501,6 +8527,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
             'trigger_type': entry.get('trigger_type') or '',
             'trigger_id': entry.get('trigger_id', ''),
             'human_joined': bool(entry.get('human_joined')),   # display-only
+            **_regular_chat.carry(entry),
             _user_prohibitions.KEY: _user_prohibitions.merge(entry.get(_user_prohibitions.ROW_KEY)),
             'provider': entry.get('provider') or 'claude',
             'model': revive_model,
@@ -8592,7 +8619,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
                     f'revive spawned but the message was not written to the agent: {why}'))
 
             complete_or_defer(_acknowledge_revival)
-        _log(f"[revive] {project_id}: Mode B revived session {session_id} via -r {claude_sid[:12]}")
+        _log(f"[revive] {project_id}: Mode B revived session {session_id} from {claude_sid[:12]}")
         return session
 
     # Mode A
@@ -8630,7 +8657,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     session = {
         'proc': proc,
         'status': 'running',
-        'task': entry.get('task', ''),
+        'task': message if _conversion_roll else entry.get('task', ''),
         'log_lines': TimestampedLines(seed_lines, ts=seed_ts),
         # See the Mode B revive dict above — same in-place rebuild signal.
         'log_epoch': _time.time(),
@@ -8664,6 +8691,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
         'trigger_type': entry.get('trigger_type') or '',
         'trigger_id': entry.get('trigger_id', ''),
         'human_joined': bool(entry.get('human_joined')),   # display-only
+        **_regular_chat.carry(entry),
         _user_prohibitions.KEY: _user_prohibitions.merge(entry.get(_user_prohibitions.ROW_KEY)),
         'provider': entry.get('provider') or 'claude',
         'model': revive_model,
@@ -8688,7 +8716,7 @@ def _revive_from_agent_log(project_id, session_id, message, p, *, carry_notify=T
     _turn_clock.copy_reply(_clock_sess, session)   # stamp computed above
     _midturn.note_user_message(session, message)   # see Mode B above
     threading.Thread(target=_read_agent_stream, args=(proc, session), daemon=True).start()
-    _log(f"[revive] {project_id}: Mode A revived session {session_id} via -r {claude_sid[:12]}")
+    _log(f"[revive] {project_id}: Mode A revived session {session_id} from {claude_sid[:12]}")
     return session
 
 
@@ -8801,7 +8829,7 @@ def _isolated_resume_kwargs(project_id, session_id, p, *, logged=False, who='rev
 
 
 def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, carry_notify=True,
-                                     role_context=None, notify_session='', caller_session_id=''):
+                                     role_context=None, notify_session='', caller_session_id='', scheduled=False):
     """Continue (or, for a provider with no cold resume, restart) a dead
     non-Claude conversation (MC-929; cold-resume support added 2026-09-16,
     extended to gemini W4/MC-947 2026-09-18).
@@ -8830,6 +8858,8 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
         return None
     entries.sort(key=lambda e: e.get('ts', ''))
     entry = entries[-1]
+    if entry.get(_regular_chat.KEY) and (scheduled or role_context is not None):
+        return None
     revive_spawned_by = _durable_spawner_of_record(entry)
     requested_callback = _desk_dispatch_launch.without_desk_callback(
         _revive_requested_callback(notify_session, caller_session_id, revive_spawned_by))
@@ -8904,7 +8934,7 @@ def _revive_non_claude_from_agent_log(project_id, session_id, message, p, *, car
                                  notify_session=_revive_notify_session,
                                  notify_workflow=_revive_notify_workflow,
                                  spawned_by=revive_spawned_by,
-                                 session_metadata={'_turn_owner': turn_owner},
+                                 session_metadata={'_turn_owner': turn_owner, **_regular_chat.carry(entry)},
                                  **_dispatch_kw,
                                  **_iso_kw,
                                  **({'prepared_context': role_context, 'preserve_model': True}
@@ -9426,6 +9456,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
         entry[WAKE_NOT_OWED_KEY] = True
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
+    entry.update(_regular_chat.carry(session))
     _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     superseded = False
@@ -9440,6 +9471,9 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
                            if e.get('session_id') == sid), None)
         if existing_i is not None:
             prev = log[existing_i]
+            if prev.get(_regular_chat.KEY) and not entry.get(_regular_chat.KEY):
+                superseded = True
+                return
             if self_started and not callback_attempt.owns_row(prev):
                 superseded = True
                 return
@@ -11043,6 +11077,7 @@ def _log_agent_completion_body(session):
         entry.update(attempt_metadata(session))
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
+    entry.update(_regular_chat.carry(session))
     _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     if _ckey:
@@ -11053,6 +11088,8 @@ def _log_agent_completion_body(session):
         sid = entry['session_id']
         if sid:
             current = next((e for e in log if e.get('session_id') == sid), None)
+            if current and current.get(_regular_chat.KEY) and not entry.get(_regular_chat.KEY):
+                return False  # The retired guarded process no longer owns the row.
             if current is not None and not completion_attempt.owns_row(current):
                 _log(f'[agent-log] skipped superseded completion for {sid}: durable attempt changed')
                 return False
@@ -11822,7 +11859,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                           lifecycle_bridge_factory=None,
                           agent_cwd='', isolated=False, planned_session_id='',
                           engine_fallback=None, role_context=None,
-                          outgoing_task=None, turn_owner=None, lead_turn=None):
+                          outgoing_task=None, turn_owner=None, lead_turn=None,
+                          regular_chat_conversion=None):
     """Dispatch a session through the AgentRuntime abstraction (non-claude).
 
     `outgoing_task` is the text actually written to the CLI (`task` plus the
@@ -11925,6 +11963,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
     mgr.ensure_guardian()
 
     with mgr.lock:
+        if reuse_session_id:
+            _regular_chat.assert_reuse(project_id, reuse_session_id, regular_chat_conversion)
         if isolated and reuse_session_id and planned_session_id == reuse_session_id:
             # MC-1165 r9: re-check under the lock (see `_guard_isolated_reuse`).
             _guard_isolated_reuse(project_id, reuse_session_id)
@@ -11951,6 +11991,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         _spawned_by_value = spawned_by if spawned_by is not None else notify_session
         # Pre-create the session dict so SSE clients can attach instantly
         session = {
+            **_regular_chat.carry({_regular_chat.KEY: regular_chat_conversion}),
             'status': 'running',
             'task': task,
             'log_lines': TimestampedLines([_triggered_turns.user_turn_line(
@@ -13046,6 +13087,9 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
     elif reason == 'interrupted':
         log_line = '[Previous rollover was interrupted before it produced a transcript — recovering the real handoff]'
         activity_line = "Auto-fresh: recovering handoff after an interrupted rollover"
+    elif reason == 'regular_chat':
+        log_line = '[Starting a regular chat turn with the prior conversation]'
+        activity_line = 'Auto-fresh: converted to regular chat'
     else:
         size_mb = detail / (1024 * 1024)
         log_line = f'[Session transcript too large ({size_mb:.0f} MB) — starting fresh]'
@@ -13613,6 +13657,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                            notify_workflow=notify_workflow,
                                            spawned_by=spawned_by,
                                            turn_owner=(session_metadata or {}).get('_turn_owner'),
+                                           **_regular_chat.carry(session_metadata or {}),
                                            **({'lead_turn': lead_turn} if lead_turn else {}),
                                            project_generation=canonical_project_generation,
                                            agent_cwd=_rt_agent_cwd,
@@ -13911,6 +13956,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         _agent_cwd, _isolated = _maybe_isolate_worktree(p, _planned_sid, incognito)
 
     with mgr.lock, _pending_launch_scope() as _pending_launch:
+        if reuse_session_id:
+            _regular_chat.assert_reuse(project_id, reuse_session_id, (session_metadata or {}).get(_regular_chat.KEY))
         # Reuse the prior run's id (continued scheduled thread) unless that id is
         # somehow still a live session — never clobber a running session dict.
         if _keep_reuse_id:
@@ -13988,6 +14035,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             _pending_launch.append(session_id)
             pending_launches[session_id] = _time.time()
             _pending_session = {
+                **_regular_chat.carry(session_metadata or {}),
                 'project_id': project_id, 'session_id': session_id,
                 'task': lead_turn['title'] if lead_turn else task, 'provider': provider_name,
                 'model': routed_model, 'agent_model': routed_model,
@@ -17354,6 +17402,7 @@ def agent_status(project_id):
                 'hivemind_ws_id': s.get('hivemind_ws_id', ''),
                 'hivemind_role': s.get('hivemind_role', ''),
                 'trigger_type': s.get('trigger_type', 'manual'),
+                **_regular_chat.payload(s),
                 **_credits_session.snapshot(s),
                 'trigger_id': s.get('trigger_id', ''),
                 # {'open': True, 'expires_at': iso} while a granted "Allow
@@ -17855,6 +17904,7 @@ def reconstruct_dead_session(project_id, session_id):
                 'task': '', 'started_at': '', 'log_lines': lines,
                 'read_only': True, 'resumable': False, 'canonical': True,
                 'spawned_by_session_id': lineage,
+                **_regular_chat.payload(by_sid.get(session_id, {})),
             })
     entries = [e for e in history_rows if e.get('session_id') == session_id]
     if not entries:
@@ -17881,6 +17931,7 @@ def reconstruct_dead_session(project_id, session_id):
             'log_line_ts': ts,
             'read_only': True,
             'resumable': True,
+            **_regular_chat.payload(entry),
         })
     # No claude_session_id — this provider (Gemini, etc.) keeps no transcript
     # store (MC-929). Mode A respawns a process per turn, so the agent log has
@@ -17964,6 +18015,7 @@ def reconstruct_dead_session(project_id, session_id):
                 'read_only': True,
                 'resumable': True,
                 'provider': provider,
+                **_regular_chat.payload(entry),
             })
     # No transcript to reconstruct from (Gemini — MC-929, no transcript store
     # at all — or a codex/qwen row whose provider_session_id capture failed
@@ -17996,6 +18048,7 @@ def reconstruct_dead_session(project_id, session_id):
         'resumable': False,
         'provider': provider,
         'spawned_by_session_id': lineage,
+        **_regular_chat.payload(entry),
     })
 
 

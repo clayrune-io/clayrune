@@ -28,7 +28,7 @@ const browser = await chromium.launch();
 
 async function open(width, height) {
   const page = await browser.newPage({ viewport: { width, height } });
-  const errors = [], stops = [];
+  const errors = [], stops = [], conversions = [];
   page.on('pageerror', e => errors.push(e.message));
   await page.addInitScript(() => localStorage.setItem('walkthrough_done', '1'));
   await page.route('**/*', route => {
@@ -42,14 +42,19 @@ async function open(width, height) {
     }
     if (url.pathname === '/api/projects') return json(projects);
     if (url.pathname === '/api/config') return json({});
+    if (url.pathname === '/api/local-auth/status') return json({ configured: true });
     if (url.pathname === '/api/characters') return json([]);
     if (url.pathname.startsWith('/api/avatars/')) return route.fulfill({ contentType: 'image/svg+xml', body: AVATAR });
     if (url.pathname.endsWith('/agent/stop')) { stops.push(route.request().postDataJSON()); return json({ ok: true }); }
+    if (url.pathname.endsWith('/make-regular')) {
+      conversions.push(route.request().postDataJSON());
+      return json({ ok: true, can_make_regular: false, regular_chat_conversion: { trigger_type: 'schedule' } });
+    }
     return route.abort();
   });
   await page.goto(`${ORIGIN}/`, { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-  return { page, errors, stops };
+  return { page, errors, stops, conversions };
 }
 
 async function openChat(page, status = 'idle') {
@@ -255,6 +260,28 @@ try {
     });
     assert.deepEqual(errors.filter(m => !/cdn\.jsdelivr\.net/.test(m)), []);
     console.log('PASS 1440px no page errors');
+    await page.close();
+  }
+  for (const width of [390, 1440]) {
+    const { page, conversions } = await open(width, 900);
+    await openChat(page);
+    await check(width, 'guarded chat conversion asks for the dashboard passcode', async () => {
+      await page.evaluate(({ pid, sid }) => {
+        Object.assign(agentStatusCache[sid], { triggerType: 'schedule', canMakeRegular: true });
+        refreshModalById(pid);
+      }, { pid: PID, sid: SID });
+      const action = page.getByRole('button', { name: 'Make this a regular chat' });
+      await action.click();
+      const passcode = page.locator('input[id^="hp-passcode-"]');
+      await passcode.waitFor({ state: 'visible' });
+      assert.equal(conversions.length, 0);
+      await passcode.fill('fixture-passcode');
+      await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+      await page.getByText('Converted from scheduled run', { exact: true }).waitFor({ state: 'visible' });
+      assert.equal(await action.count(), 0);
+      assert.deepEqual(conversions, [{ passcode: 'fixture-passcode' }]);
+      assert.equal(await passcode.count(), 0);
+    });
     await page.close();
   }
   console.log('ALL PASS (mobile chat header, 390 and 1440)');
