@@ -142,6 +142,10 @@ class Reserved:
     def serve(self, app, *, log=print) -> None:
         """Serve `app` from the reserved sockets; blocks on the last one."""
         from werkzeug.serving import make_server
+
+        from mc import polling_access_log
+
+        polling_access_log.install()
         *rest, (host, sock) = self.listeners
         for h, s in rest:
             try:

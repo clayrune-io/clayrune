@@ -4,6 +4,12 @@
 
 - Named-profile navigation, element picking and Copy now require a resolved dashboard caller when a chat-granted tab is visible. A pending pinch zoom stays bound to its original tab and caller.
 - Approved development harness jobs now verify the caller before delivering results to a manual chat.
+- Reopening a saved browser profile at the address it was last sent to keeps the page you had reached, so a half-finished sign-in is not restarted.
+- Needs a server restart.
+
+## [2026-12-22] - Less polling noise in the server log (MC-1219)
+
+- The server skips successful GET access entries for browser status, agent status, test-run polling, background jobs, session trigger type, and the heartbeat. Other access entries and server diagnostics still appear.
 - Needs a server restart.
 
 ## [2026-12-22] - The regular chat button is easy to see
