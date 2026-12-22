@@ -30,6 +30,9 @@ Version = Tuple[int, int, int]
 # model ships with its own floor; ids not listed here are never gated.
 MODEL_MIN_CLI: Dict[str, Version] = {
     'claude-fable-5-2': (2, 1, 321),
+    # Claude Code changelog: both added in 2.1.354.
+    'claude-opus-5-6': (2, 1, 354),
+    'claude-sonnet-5-6': (2, 1, 354),
 }
 
 _VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)')

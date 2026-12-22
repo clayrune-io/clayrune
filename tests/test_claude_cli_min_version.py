@@ -53,6 +53,12 @@ def test_gate_model_at_the_floor(ver, gated):
         assert (model, warn) == (FABLE, '')
 
 
+@pytest.mark.parametrize('model', ['claude-opus-5-6', 'claude-sonnet-5-6'])
+def test_5_6_models_need_2_1_354(model):
+    assert m.gate_model(model, '2.1.353 (Claude Code)')[0] == ''
+    assert m.gate_model(model, '2.1.354 (Claude Code)') == (model, '')
+
+
 def test_unreadable_version_passes_the_model_through():
     assert m.gate_model(FABLE, None) == (FABLE, '')
     assert m.gate_model(FABLE, 'no digits here') == (FABLE, '')

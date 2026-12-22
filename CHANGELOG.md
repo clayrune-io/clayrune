@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Opus 5.6 and Sonnet 5.6 in the model pickers
+
+- Added `claude-opus-5-6` ($4/$20) and `claude-sonnet-5-6` ($2/$10), the same prices as 5.5, to the Claude pickers, the API-credit price table and the rollover table.
+- Both need Claude Code 2.1.354. On an older CLI the pin is dropped with a warning, as for Fable 5.2.
+- They are now the newest in their families, so the model upgrade gate moves 5.5 pins to them. The auto-router's tiers stay on 5.5.
+- Needs a server restart.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.
