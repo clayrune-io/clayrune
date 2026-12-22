@@ -34,7 +34,10 @@ A browser that a chat's shell opened inherits the variable while a person
 clicks in it, so a request with `Sec-Fetch-Site` is never CLAIMED. Every
 current browser sends that header on its own and page script cannot set it;
 command-line clients do not send it. A list of browser names would lock a
-person out for each name it misses.
+person out for each name it misses. Browsers send it to https, localhost and
+127.0.0.1 only: a page on a plain-http name of one's own that points at
+127.0.0.1 comes without it (Chromium, Firefox), and so does a WebSocket
+handshake (Chromium, WebKit); no page of ours opens a WebSocket to this server.
 
 Known residual (documented, not closed): a broken chain stays UNATTRIBUTED when
 the environment names no live session or cannot be read, when the request
@@ -243,14 +246,17 @@ def request_attribution(request, agent_sessions, tracked_processes) -> Attributi
 
 
 def _claimed_session(proc, roots: Dict[int, str]) -> str:
-    """The session named in this process's environment, or '' when it names
-    none that has a live process (its CLI or one of its jobs) or cannot be read."""
+    """The first session named in this process's environment that has a live
+    process (its CLI or one of its jobs), or '' when there is none or it cannot
+    be read. The first one SET is not enough: a server started from a job can
+    hand that job's variable on to its own chats."""
     try:
         env = proc.environ()
-        named = next((env[k].strip() for k in _SESSION_ENVS if (env.get(k) or '').strip()), '')
+        named = [(env.get(k) or '').strip() for k in _SESSION_ENVS]
     except Exception:
         return ''
-    return named if named in roots.values() else ''
+    live = set(roots.values())
+    return next((sid for sid in named if sid and sid in live), '')
 
 
 def _attribute(peer_addr, peer_port, server_port, roots, own_pid, psutil_mod):

@@ -73,6 +73,7 @@ from mc import agent_shim as _shim
 from mc import agent_shim_client as _client
 from mc import agent_uncertain_launch as _uncertain
 from mc import mcp_launch_config as _mcp_files
+from mc.caller_attribution import JOB_SESSION_ENV
 from mc.proc_kill import POPEN_NEW_SESSION
 from mc.spawn_refusal import PromptCaptureIncomplete, is_prechild_refusal
 from mc.utf8_stdio import with_utf8_stdio
@@ -97,7 +98,8 @@ def project_scope(project_id: str) -> Iterator[None]:
 def _identity_env(env: Optional[Mapping[str, str]], session_id: str) -> Optional[Mapping[str, str]]:
     """Tell the child which Clayrune session it is (tools/night-review/agent_mail_route.py
     reads these to route agent email through agent-mail). Set unconditionally: a
-    dispatched child must not inherit its spawner's ids. When the project cannot be
+    dispatched child must not inherit its spawner's ids, and a server started from a
+    job must not pass that job's chat on. When the project cannot be
     named the env is returned untouched, and the mailer falls back to SMTP."""
     from mc import state
     project_id = _SPAWN_PROJECT.get() or (state.agent_sessions.get(session_id) or {}).get('project_id') or ''
@@ -109,6 +111,7 @@ def _identity_env(env: Optional[Mapping[str, str]], session_id: str) -> Optional
         env = dict(env)
     env['CLAYRUNE_PROJECT_ID'] = str(project_id)
     env['CLAYRUNE_SESSION_ID'] = str(session_id)
+    env.pop(JOB_SESSION_ENV, None)
     port = os.environ.get('MC_PORT') or state.CONFIG.get('port')
     if port:
         env['CLAYRUNE_PORT'] = str(port)

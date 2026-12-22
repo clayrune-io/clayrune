@@ -123,6 +123,22 @@ def test_a_jobs_own_variable_wins_over_an_inherited_one(call, ctx):
         assert (_who().status, _who().session_id) == (ca.CLAIMED, 'sess-1')
 
 
+@pytest.mark.parametrize('stranger', ['gone', '', ' '])
+def test_a_job_variable_of_a_stranger_does_not_hide_the_own_chat(call, ctx, stranger):
+    call(env={ca.JOB_SESSION_ENV: stranger, 'CLAYRUNE_SESSION_ID': 'sess-1'})
+    with ctx():
+        assert (_who().status, _who().session_id) == (ca.CLAIMED, 'sess-1')
+
+
+@pytest.mark.parametrize('given', [None, {ca.JOB_SESSION_ENV: 'starter', 'PATH': 'x'}])
+def test_a_chat_does_not_inherit_the_servers_job_variable(call, monkeypatch, given):
+    from mc.agent_spawn import _identity_env
+    monkeypatch.setenv(ca.JOB_SESSION_ENV, 'starter')
+    env = _identity_env(given, 'sess-1')
+    assert ca.JOB_SESSION_ENV not in env and env['CLAYRUNE_SESSION_ID'] == 'sess-1'
+    assert os.environ[ca.JOB_SESSION_ENV] == 'starter'
+
+
 def test_a_job_command_gets_its_chats_id(tmp_path):
     from mc import agent_jobs
     seen = {}
