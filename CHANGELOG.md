@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Less polling noise in the server log (MC-1219)
+
+- The server skips successful GET access entries for browser status, agent status, test-run polling, background jobs, session trigger type, and the heartbeat. Other access entries and server diagnostics still appear.
+- Needs a server restart.
+
 ## [2026-12-22] - The regular chat button is easy to see
 
 - **Make this a regular chat** is now a filled button in a notice above the conversation, full width on a phone. It was a tiny badge that was easy to miss.
