@@ -12,7 +12,7 @@ import threading
 import uuid
 from typing import Any
 
-from mc import browser_first_load
+from mc import browser_first_load, browser_page_read
 from mc.browser_operate import Grant
 from mc.browser_control_lease import ControlGrant, Lease
 from mc.core import _log
@@ -274,15 +274,15 @@ def route(operation: str, data: dict):
             return jsonify(br._read_error('bad_request', 'selector must be a string', 400)[0]), 400
         expression = br._READ_JS_TEMPLATE.replace('__SEL__', json.dumps(selector)).replace(
             '__CAP__', json.dumps(br._JS_SAFETY_CHAR_CAP))
-        expression = '(() => {const value = (' + expression.strip().rstrip(';') + '); value.url = location.href; return value;})()'
-        ok, value = tab.evaluate(expression)
+        ok, value = browser_page_read.read(tab.evaluate, expression, lambda: tab.url)
         if not ok:
             body, status = br._read_error('cdp_error', str(value), 502)
-        elif isinstance(value, dict) and br._is_clayrune_own_origin(value.get('url') or tab.url):
+        elif value is None:
+            body, status = br._read_error(*browser_page_read.STILL_LOADING)
+        elif br._is_clayrune_own_origin(value['url']):
             body, status = br._read_error('own_origin_blocked', "the browser pane may not read Clayrune's own origin", 403)
         else:
-            final_url = (value.get('url') or tab.url) if isinstance(value, dict) else tab.url
-            body, status = br._build_read_envelope(final_url, value)
+            body, status = br._build_read_envelope(value['url'], value)
         _log(f'[browser-agent-tab] read handle={sid} project={tab.project_id} status={status}', flush=True)
         return jsonify(body), status
     except PermissionError as e:

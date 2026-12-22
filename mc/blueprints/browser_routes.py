@@ -107,6 +107,7 @@ from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
 from mc import browser_lease_cleanup, browser_lease_network
 from mc import browser_profile_sizes
+from mc import browser_page_read as _page_read
 from mc import browser_read_redact as _read_redact
 
 bp = Blueprint('browser_routes', __name__)
@@ -3835,6 +3836,8 @@ def _build_read_envelope(url, js_result):
             'text': text,
         },
     }
+    if js_result.get('ready') == 'loading':
+        body.update(still_loading=True, note=_page_read.PART_NOTE)
     return body, 200
 
 
@@ -3882,7 +3885,13 @@ def browser_read():
     expression = (_READ_JS_TEMPLATE
                   .replace('__SEL__', json.dumps(selector))
                   .replace('__CAP__', json.dumps(_JS_SAFETY_CHAR_CAP)))
-    ok, value = _cdp_evaluate(session, expression, timeout=8, recv_rounds=15)
+    ok, value = _page_read.read(
+        lambda js: _cdp_evaluate(session, js, timeout=8, recv_rounds=15), expression,
+        lambda: session.get('live_url') or session.get('url') or '')
+    if ok and value is None:
+        body, status = _read_error(*_page_read.STILL_LOADING)
+        print(f"[browser] read session={sid} url={url!r}: still loading", flush=True)
+        return jsonify(body), status
     if not ok:
         kind = 'cdp_timeout' if value == 'timeout' else 'cdp_error'
         status = 504 if value == 'timeout' else 502
@@ -3890,6 +3899,14 @@ def browser_read():
         print(f"[browser] read FAILED session={sid} url={url!r} reason={value}", flush=True)
         return jsonify(body), status
 
+    # The address the text came from, not the pane's note of it, which is a
+    # moment behind while the page changes.
+    url = value['url']
+    if _is_clayrune_own_origin(url):
+        body, status = _read_error(
+            'own_origin_blocked',
+            "the browser pane may not read Clayrune's own origin", 403)
+        return jsonify(body), status
     body, status = _build_read_envelope(url, value)
     print(f"[browser] read session={sid} project={session.get('project_id')} "
           f"url={url!r} selector={selector!r} status={status} "

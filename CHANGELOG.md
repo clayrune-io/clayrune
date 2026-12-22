@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - A page is read once it is there
+
+- Fixed: an agent that read a page just after the pane had opened was told "ok" with no text, and one that read while the page was still loading got half of it as if it were all. A read now waits up to eight seconds for the page. If it is still loading by then, the answer holds the text that is there and says so; without any text it is an error. Same for a tab an agent opened.
+- The address in the answer is now the address of the page the text came from.
+- Needs a server restart.
+
 ## [2026-12-21] - The test launcher waits for a slow answer
 
 - Fixed: the test launcher gave the server two seconds per message and one try. On a busy computer a run was then marked incomplete although everything had arrived, and part of its events could be lost. It now waits ten seconds, and sends a report or the final result once more when the answer is late or cut off.
