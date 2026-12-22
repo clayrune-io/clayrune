@@ -84,7 +84,8 @@ def long_job_note(port: int, project_id: str, session_id: str,
                 'selection. Use --manifest for explicit ordered suites, or --shell plus '
                 '--command for exact shell syntax; never guess npm script expansion. '
                 'Long tests still go through the job route with this launcher as its '
-                'command. Current units are scripts, not assertions; framework reporters '
+                'command. Start the launcher directly, not behind `timeout`; for a limit use '
+                '--timeout-seconds. Current units are scripts, not assertions; framework reporters '
                 'are unavailable. Capture gaps are printed; child exit codes are preserved. '
                 'Incognito/sandbox reporting is unsupported. No automatic rerun or '
                 'permission change. See the installation docs/TEST_RUN_LAUNCHER.md.')

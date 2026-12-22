@@ -188,7 +188,12 @@ events are buffered at up to 64 records per run/HTTP batch. Output only sets a
 coalesced heartbeat flag; raw stdout/stderr never enters the queue or run store.
 There is no output log/sidecar created by this phase. Loopback uses the explicit
 port and `127.0.0.1`, bypasses proxy environment settings, refuses redirects,
-limits responses to 1 MiB and uses a two-second socket timeout. URLs never carry
+limits responses to 1 MiB and uses a ten-second socket timeout (two seconds for
+the registration of the child). An event batch or a finalization whose answer is
+late or cut off is sent once more; an enrollment is not. When the enrollment is
+refused with 403, the launcher says so once in plain words and reports nothing
+further. That happens to a command that a chat did not start directly, for
+example behind `timeout`: use `--timeout-seconds` instead. URLs never carry
 tokens. Producer receipts refresh before expiry with a new producer generation;
 finalize uses the original separate launcher capability. Finished receipts are
 revoked; the service's existing expiry also remains in force.

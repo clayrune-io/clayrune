@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - The test launcher waits for a slow answer
+
+- Fixed: the test launcher gave the server two seconds per message and one try. On a busy computer a run was then marked incomplete although everything had arrived, and part of its events could be lost. It now waits ten seconds, and sends a report or the final result once more when the answer is late or cut off.
+- When the server refuses a run's first message, the launcher says why its progress is not shown and what to do: start it directly, not behind `timeout`, and use `--timeout-seconds` for a limit.
+- The launcher part works at once. The advice to agents needs a server restart.
+
 ## [2026-12-21] - The Windows shortcut can replace a server that does not answer
 
 - Fixed: when the server hung, the shortcut took it for a running one and opened an empty window, or did nothing that could be seen. It now asks the server for an answer. If none comes, a box asks: "Clayrune is running but does not answer. Restart it?" Nothing is ended without a Yes, and only the server of this folder is ever ended.

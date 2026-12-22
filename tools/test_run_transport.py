@@ -5,6 +5,7 @@ The one worker is a THREAD in the enrolling launcher, preserving peer identity.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import queue
 import threading
@@ -14,9 +15,15 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-HTTP_TIMEOUT = 2.0
+HTTP_TIMEOUT = 10.0       # the worker thread; no test waits for it, but the end of the command can
+REGISTER_TIMEOUT = 2.0    # runs before the child's output is read
 FINAL_DRAIN_SECONDS = 30.0
 QUEUE_SIZE = 256
+NOT_STARTED_BY_THE_CHAT = (
+    'http_403_progress_incomplete: progress of this run is not shown. The server did not recognise '
+    'the command as started directly by a chat, for example because it runs behind `timeout`. Start '
+    'it directly and use --timeout-seconds for a limit. Incognito and sandboxed chats have no '
+    'progress view.')
 
 
 class TransportError(RuntimeError):
@@ -36,14 +43,14 @@ class LocalClient:
             urllib.request.ProxyHandler({}), _NoRedirect())
 
     def request(self, method: str, path: str, body: dict | None = None,
-                token: str | None = None) -> dict[str, Any]:
+                token: str | None = None, timeout: float | None = None) -> dict[str, Any]:
         headers = {'Content-Type': 'application/json'}
         if token:
             headers['Authorization'] = 'Bearer ' + token
         data = None if body is None else json.dumps(body, allow_nan=False).encode('utf-8')
         request = urllib.request.Request(self.base + path, data=data, headers=headers, method=method)
         try:
-            with self.opener.open(request, timeout=HTTP_TIMEOUT) as response:
+            with self.opener.open(request, timeout=timeout or HTTP_TIMEOUT) as response:
                 raw = response.read(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise TransportError('response_too_large')
@@ -54,14 +61,24 @@ class LocalClient:
         except urllib.error.HTTPError as exc:
             exc.close()
             raise TransportError(f'http_{exc.code}') from None
-        except (OSError, ValueError, urllib.error.URLError):
+        except (OSError, ValueError, http.client.HTTPException):
             raise TransportError('transport_unavailable') from None
+
+    def repeat(self, method: str, path: str, body: dict, token: str) -> dict[str, Any]:
+        """`request`, sent once more when the answer is late or cut off. Only for
+        what the server takes twice without harm: the first may have arrived."""
+        try:
+            return self.request(method, path, body, token)
+        except TransportError as exc:
+            if str(exc) != 'transport_unavailable':
+                raise
+        return self.request(method, path, body, token)
 
     def register(self, pid: int, project: str) -> None:
         # Never send the command or environment, which may contain credentials.
         self.request('POST', '/api/processes/register', {
             'pid': pid, 'project_id': project, 'name': 'Reported test command',
-            'command': 'test-run child (arguments withheld)'})
+            'command': 'test-run child (arguments withheld)'}, timeout=REGISTER_TIMEOUT)
 
 
 class Telemetry:
@@ -110,8 +127,9 @@ class Telemetry:
         for event in events:
             record['seq'] += 1
             wire.append(dict(schema=1, producer_seq=record['seq'], **event))
-        self.client.request('POST', record['path'] + '/submit', {'events': wire},
-                            record['receipt']['token'])
+        # Same producer_seq and payload: the server drops what it already has.
+        self.client.repeat('POST', record['path'] + '/submit', {'events': wire},
+                           record['receipt']['token'])
 
     def _flush(self, record: dict) -> None:
         if record['buffer']:
@@ -155,8 +173,8 @@ class Telemetry:
                             'code': 'launcher_telemetry_incomplete', 'capture': 'partial'})])
                     except (TransportError, KeyError, TypeError):
                         self.warn('capture_diagnostic_unavailable')
-                self.client.request('POST', record['path'] + '/finalize', payload,
-                                    record['capability'])
+                self.client.repeat('POST', record['path'] + '/finalize', payload,
+                                   record['capability'])
                 self.client.request('POST', record['path'] + '/revoke', {},
                                     record['receipt']['token'])
                 del self.runs[key]
@@ -183,6 +201,11 @@ class Telemetry:
                         self._flush(record)
             except (TransportError, KeyError, TypeError, ValueError) as exc:
                 self.failed = True
+                if str(exc) == 'http_403' and action == 'enroll' and not self.runs:
+                    # Every further message would be refused for the same reason.
+                    self.warn(NOT_STARTED_BY_THE_CHAT)
+                    self.inactive.set()
+                    return
                 code = str(exc) if isinstance(exc, TransportError) else 'invalid_response'
                 self.warn(code + '_progress_incomplete')
         if self.runs:

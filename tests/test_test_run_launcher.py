@@ -500,6 +500,7 @@ def test_receipt_renewal_changes_generation_not_finalization_capability():
             if path.endswith('/producer'):
                 return {'receipt': {'token': 'new', 'expires_at': time.time() + 3600}}
             return {}
+        repeat = transport.LocalClient.repeat
     item = object.__new__(transport.Telemetry)
     item.client = Client()
     record = dict(path='/run', receipt={'token': 'old', 'expires_at': 0}, seq=200, capability='launcher-only')
