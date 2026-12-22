@@ -247,6 +247,7 @@ def test_stale_pin_true_for_outdated_concrete_id():
 
 
 def test_stale_pin_false_for_current_head():
+    assert es.is_stale_pin('claude', 'claude-opus-5-5') is True
     assert es.is_stale_pin('claude', 'claude-opus-5-6') is False
 
 
