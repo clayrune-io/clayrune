@@ -43,7 +43,7 @@ def _write(path, *rows):
 
 def _attach(path):
     proc = object()
-    session = {'character': 'global:dave', 'model': 'opus', 'provider': 'claude',
+    session = {'character': 'global:dave', 'model': 'claude-opus-5-5', 'provider': 'claude',
                'claude_session_id': NATIVE, 'proc': proc}
     return session, FloorProbe(proc), (lambda cwd, native: path)
 
@@ -62,7 +62,7 @@ def test_late_reader_takes_the_transcripts_first_call_not_its_own(tmp_path, late
     path = tmp_path / 'native.jsonl'
     _write(path, _prompt(), _row('first', 89_000), _row('mid', 150_000, parent='first'),
            _row('late', late, parent='mid'))
-    before = resolve({'character': 'global:dave', 'model': 'opus',
+    before = resolve({'character': 'global:dave', 'model': 'claude-opus-5-5',
                       '_mt_fresh_floor': 89_000}, PIN)
 
     session, probe, find = _attach(path)

@@ -43,7 +43,7 @@ def test_doc_states_the_two_decided_meanings():
     text = _doc_text()
     assert 'base fallback only' in text
     assert 'a target, not a cap' in text
-    dave = {'character': 'global:dave', 'model': 'opus', 'effective_effort': 'high',
+    dave = {'character': 'global:dave', 'model': 'claude-opus-5-5', 'effective_effort': 'high',
             '_mt_fresh_floor': 89_000}
     for base in (120_000, 200_000, 400_000):
         assert threshold_with_reason(dave, {'context_rollover_tokens': base}) == (

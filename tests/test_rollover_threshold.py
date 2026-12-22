@@ -45,7 +45,7 @@ def test_override_below_the_base_is_ignored_without_a_floor(value):
      (240_000, 'override:character')),
 ])
 def test_override_at_or_above_the_base_applies_without_a_floor(config, expected):
-    session = {'character': 'global:dave', 'model': 'opus'}
+    session = {'character': 'global:dave', 'model': 'claude-opus-5-5'}
     assert threshold_with_reason(session, config) == expected
 
 
@@ -183,7 +183,7 @@ def test_dave_opus_never_gets_the_100k_pin_with_or_without_a_floor(monkeypatch):
     messages = []
     monkeypatch.setattr(rt, '_log', messages.append)
     config = {'context_rollover_by_character': {'global:dave': 100_000}}
-    session = {'character': 'global:dave', 'model': 'opus'}
+    session = {'character': 'global:dave', 'model': 'claude-opus-5-5'}
     assert rt.resolve(session, config)[:2] == (200_000, 'base')
     assert rt.resolve(session, config)[:2] == (200_000, 'base')
     assert len(messages) == 1 and 'no verified fresh floor' in messages[0]
@@ -285,7 +285,7 @@ def test_override_specificity_and_stale_joint_fallthrough():
             {'character': 'global:builder', 'tokens': 185_000},
             {'model': 'sonnet', 'tokens': 205_000},
             {'model': 'sonnet', 'effort': 'high', 'tokens': 215_000},
-            {'model': 'claude-sonnet-5-5', 'character': 'global:builder', 'tokens': 225_000},
+            {'model': 'claude-sonnet-5-6', 'character': 'global:builder', 'tokens': 225_000},
             {'model': 'sonnet', 'character': 'global:builder', 'effort': 'high', 'tokens': 100_000},
         ],
     }
@@ -310,9 +310,9 @@ def test_growth_inheritance_and_base():
 def test_stale_legacy_pin_allows_below_base_computed_limit():
     config = {'context_rollover_tokens': 250_000,
               'context_rollover_by_character': {'global:dave': 100_000}}
-    assert threshold_with_reason(_session('opus', 89_000, effective_effort='high'), config) == (
+    assert threshold_with_reason(_session('claude-opus-5-5', 89_000, effective_effort='high'), config) == (
         200_000, 'computed:model_effort')
-    assert threshold_with_reason(_session('opus', 80_000, effective_effort='high'), config) == (
+    assert threshold_with_reason(_session('claude-opus-5-5', 80_000, effective_effort='high'), config) == (
         190_000, 'computed:model_effort')
 
 
