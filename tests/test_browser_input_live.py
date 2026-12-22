@@ -19,6 +19,7 @@ import urllib.request
 
 import pytest
 
+from mc import browser_first_load
 from mc.blueprints import browser_routes as br
 
 
@@ -143,6 +144,11 @@ SCALE_PAGE = """<!doctype html><html><body style="margin:0">
 </body></html>"""
 
 
+def load(call, url):
+    """A Chromium that has just started can refuse its first page (mc/browser_first_load.py)."""
+    browser_first_load.load(lambda: call('Page.navigate', {'url': url}).get('result'))
+
+
 @pytest.fixture
 def chromium():
     exe = br._find_chromium()
@@ -214,7 +220,7 @@ def chromium():
                     return msg.get('params') or {}
             return None
 
-        call('Page.navigate', {'url': url})  # as _run_cdp does
+        load(call, url)  # as _run_cdp does
         for _ in range(50):
             if (evaluate('location.pathname') == '/'
                     and evaluate('document.readyState') == 'complete'):
@@ -321,7 +327,7 @@ def _mobile_page(chromium, vw=412, vh=733):
                             {'enabled': True, 'maxTouchPoints': 5})):
         assert 'error' not in call(method, params)
     base = evaluate('location.origin')
-    call('Page.navigate', {'url': base + '/scale'})
+    load(call, base + '/scale')
     for _ in range(50):
         if (evaluate('location.pathname') == '/scale'
                 and evaluate('document.readyState') == 'complete'):
