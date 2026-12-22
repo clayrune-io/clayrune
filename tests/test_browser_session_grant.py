@@ -16,6 +16,7 @@ from mc import browser_route_access, browser_stream, caller_attribution, state
 from mc.blueprints import browser_act_routes, browser_routes as br, browser_session_grant_routes, local_auth
 from mc.blueprints import browser_screenshot_routes
 from mc.browser_control_lease import DocumentGuard
+from mc.browser_zoom import Zoom
 
 ENDPOINT = '/api/browser/profiles/main/session-grants'
 LIST_ENDPOINT = ENDPOINT + '/list'
@@ -588,3 +589,112 @@ def test_unresolved_dashboard_navigation_is_rechecked_after_first_paint(env, fra
     assert browser_route_access.dashboard_command(env.pane, *queued) is None
     [deferred] = browser_first_paint_hold.release(env.pane, 2, 'frame')
     assert browser_route_access.dashboard_command(env.pane, *deferred) is None
+
+
+@pytest.mark.parametrize('endpoint', ['launch', 'selection'])
+def test_visible_chat_grant_reuse_and_copy_require_resolved_dashboard(env, frames, monkeypatch, endpoint):
+    target = _visible_chat_grant(env, frames)
+    pane = env.pane
+    pane.update(active_target_id=target, url='https://original.example.test/')
+    dest = 'https://destination.example.test/'
+    selection = Mock(return_value={'result': {'value': 'fixture selection'}})
+    monkeypatch.setattr(br.PanePage, 'call', selection)
+    monkeypatch.setattr(br, '_find_chromium', lambda: 'fixture')
+    monkeypatch.setattr(br, '_import_ws', lambda: True)
+    payload = ({'profile': 'main', 'url': dest} if endpoint == 'launch'
+               else {'session_id': 'pane', 'target_id': target})
+    monkeypatch.setattr(caller_attribution, 'request_attribution', lambda *a:
+                        caller_attribution.Attribution(caller_attribution.UNAVAILABLE))
+
+    response = env.client.post(f'/api/browser/{endpoint}', json=payload, headers=HUMAN)
+    assert response.status_code == 403
+    assert response.json['error'] == 'caller_unknown'
+    assert pane['url'] == 'https://original.example.test/'
+    assert pane['cmd_queue'].empty()
+    selection.assert_not_called()
+
+    # A tunnel terminates on loopback. Resolve its connector outside the chat
+    # process tree through the normal request-attribution path.
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    monkeypatch.setattr(caller_attribution, '_owner_pid_system_wide', lambda _ps, peer, port:
+                        7000 if (peer, port) == (51234, 5199) else None)
+    monkeypatch.setattr(psutil, 'Process', lambda pid: SimpleNamespace(
+        pid=pid, parents=lambda: [], environ=lambda: {}))
+    response = env.client.post(f'/api/browser/{endpoint}', json=payload,
+                               headers={'Origin': 'https://phone.example.test', 'Sec-Fetch-Site': 'same-origin'},
+                               environ_overrides={'REMOTE_PORT': '51234', 'SERVER_PORT': '5199'})
+    assert response.status_code == 200
+    if endpoint == 'launch':
+        assert response.json['reused'] and response.json['url'] == dest
+        assert pane['cmd_queue'].get_nowait() == ('Page.navigate', {'url': dest})
+    else:
+        assert response.json == {'text': 'fixture selection'}
+        selection.assert_called_once()
+
+
+def test_unresolved_profile_reuse_rechecks_visibility_in_reader(env, frames, monkeypatch):
+    target = _visible_chat_grant(env, frames)
+    env.pane.update(active_target_id='human', url='https://original.example.test/')
+    monkeypatch.setattr(br, '_find_chromium', lambda: 'fixture')
+    monkeypatch.setattr(br, '_import_ws', lambda: True)
+    monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
+    with patch.dict(state.tracked_processes, clear=True):
+        response = env.client.post('/api/browser/launch', headers=HUMAN, json={
+            'profile': 'main', 'url': 'https://destination.example.test/',
+        })
+    assert response.status_code == 200
+    queued = env.pane['cmd_queue'].get_nowait()
+    assert browser_route_access.dashboard_command(env.pane, *queued)[0] == 'Page.navigate'
+    env.pane['active_target_id'] = target
+    assert browser_route_access.dashboard_command(env.pane, *queued) is None
+    assert env.pane['url'] == 'https://original.example.test/'
+
+
+@pytest.mark.parametrize('switch_tab, grant_appears', [(True, False), (False, True), (False, False)])
+def test_zoom_metrics_answer_stays_with_its_origin(env, frames, monkeypatch, switch_tab, grant_appears):
+    target = _visible_chat_grant(env, frames)
+    pane = env.pane
+    pane['active_target_id'] = 'human' if switch_tab or grant_appears else target
+    status = caller_attribution.UNAVAILABLE if switch_tab or grant_appears else caller_attribution.UNATTRIBUTED
+    monkeypatch.setattr(caller_attribution, 'request_attribution', lambda *a:
+                        caller_attribution.Attribution(status))
+    response = env.client.post('/api/browser/input', headers={'Origin': 'https://phone.example.test'},
+                               json={'session_id': 'pane', 'type': 'zoom', 'scale': 2, 'x': 100, 'y': 100})
+    assert response.status_code == 200
+    _, data = browser_route_access.dashboard_command(pane, *pane['cmd_queue'].get_nowait())
+    send = Mock(return_value=1)
+    zoom = Zoom(pane, (br.VIEW_W, br.VIEW_H))
+    starting_sid = 'human-cdp' if switch_tab or grant_appears else 'lease-cdp'
+    zoom.request(data, send, starting_sid)
+    send.assert_called_once()
+    assert send.call_args.args[0] == 'Page.getLayoutMetrics'
+
+    if switch_tab:
+        pane['active_target_id'] = target
+    if grant_appears:
+        pane['chat_grant_targets'].add('human')
+    send.reset_mock()
+    zoom.answer({'id': 1, 'result': {'cssVisualViewport': {'scale': 1}}}, send,
+                'lease-cdp' if switch_tab else starting_sid)
+    if switch_tab or grant_appears:
+        send.assert_not_called()
+    else:
+        assert [call.args[0] for call in send.call_args_list] == [
+            'Emulation.setPageScaleFactor', 'Input.dispatchMouseEvent']
+        assert all(call.kwargs['session_id'] == 'lease-cdp' for call in send.call_args_list)
+
+
+def test_queued_zoom_settle_probe_cannot_follow_a_tab_switch():
+    pane = {'active_target_id': 'human', 'cmd_queue': queue.Queue(), 'chat_grant_targets': {'leased'}}
+    zoom = Zoom(pane, (br.VIEW_W, br.VIEW_H))
+    send = Mock(return_value=1)
+    zoom.request({'scale': 2, 'x': 100, 'y': 100, 'target_id': 'human', 'unresolved': True}, send, 'human-cdp')
+    zoom.answer({'id': 1, 'result': {'cssVisualViewport': {'scale': 1}}}, send, 'human-cdp')
+    zoom.settle({'pageScaleFactor': 2}, 'human-cdp')
+    method, params = pane['cmd_queue'].get_nowait()
+    assert method == '_zoom_probe'
+
+    pane['active_target_id'] = 'leased'
+    send.reset_mock()
+    zoom.probe(params['prediction'], send, 'lease-cdp')
+    send.assert_not_called()

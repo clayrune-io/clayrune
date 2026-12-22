@@ -202,6 +202,7 @@ import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic backgro
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
 import mc.session_mcp_config as _session_mcp_config  # BUILTINS-7a: first-party `clayrune` MCP server
 import mc.caller_attribution as _caller_attribution  # backlog 40260b57: who is really calling dispatch
+from mc.agent_job_caller import refuse_foreign_caller, refuse_unresolved_manual
 import mc.desk_dispatch_launch as _desk_dispatch_launch
 import mc.dispatch_lineage as _dispatch_lineage  # MC-1082: attributed caller recorded as the spawner
 import mc.memory_push as _memory_push      # MC-944 mid-task memory push observer, report mode
@@ -1999,7 +2000,7 @@ def _job_on_complete(result):
 
 
 @bp.route('/api/project/<project_id>/agent/<session_id>/job', methods=['POST'])
-def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=None):
+def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=None, caller=None):
     """MC-958 follow-up (backlog b49cf71f): run a command as a real OS
     subprocess Clayrune owns, for engines with no background-job facility of
     their own (Codex/Gemini/Qwen -- see the context note in
@@ -2018,10 +2019,10 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
     runs answers with that job (`already_running`), it does not start a second:
     a rolled chat once ran a whole suite twice. `"allow_duplicate": true` does.
     """
-    caller = (_caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
-              if job_data is None else None)
-    if caller and caller.status in _caller_attribution.AGENT_STATUSES and caller.session_id != session_id:
-        return jsonify({'error': 'a managed caller can only start jobs for its own session'}), 403
+    if job_data is None:
+        caller = _caller_attribution.request_attribution(request, agent_sessions, tracked_processes)
+    if refusal := refuse_foreign_caller(caller, session_id):
+        return refusal
     p = load_project(project_id)
     if not p:
         return jsonify({'error': 'project not found'}), 404
@@ -2031,9 +2032,8 @@ def agent_job_start(project_id, session_id, *, job_data=None, completion_hook=No
         sess = agent_sessions.get(session_id)
         if not sess or sess.get('project_id') != project_id:
             return jsonify({'error': 'session not found'}), 404
-        if (caller and caller.status == _caller_attribution.UNAVAILABLE
-                and sess.get('trigger_type') == 'manual'):
-            return jsonify({'error': 'Could not verify the caller for this manual chat.'}), 403
+        if refusal := refuse_unresolved_manual(caller, sess):
+            return refusal
         if sess.get('incognito'):
             return jsonify({'error': 'incognito sessions cannot receive job '
                             'completion delivery'}), 400

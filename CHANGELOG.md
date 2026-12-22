@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Browser chat grants keep their caller and tab boundaries
+
+- Named-profile navigation, element picking and Copy now require a resolved dashboard caller when a chat-granted tab is visible. A pending pinch zoom stays bound to its original tab and caller.
+- Approved development harness jobs now verify the caller before delivering results to a manual chat.
+- Needs a server restart.
+
 ## [2026-12-22] - The regular chat button is easy to see
 
 - **Make this a regular chat** is now a filled button in a notice above the conversation, full width on a phone. It was a tiny badge that was easy to miss.

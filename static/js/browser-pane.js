@@ -695,8 +695,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
   // a plain textarea, which every phone lets you long-press -> Paste into.
   let touch = null, lastTouchAt = 0, lpTimer = null, lpHideTimer = null;
   // Pinch-to-zoom: the page's own scale (reported by each frame), and the
-  // gesture in flight. See _zoom_commands in browser_routes.py for why this is a
-  // real page zoom and not a scaled picture.
+  // gesture in flight. mc/browser_zoom.py applies pinch scale in Chromium.
   let pageScale = 1, pinch = null;
   const _pinchGeom = (e) => {
     const a = e.touches[0], b = e.touches[1];

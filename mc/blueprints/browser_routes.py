@@ -102,6 +102,7 @@ from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
 from mc import browser_first_paint_hold as _first_paint
 from mc import browser_first_load as _first_load
+from mc.browser_zoom import Zoom
 from mc import browser_pane_clipboard as _clip
 from mc.browser_profile_owner import profile_owner as _profile_owner
 from mc.browser_paths import browser_home
@@ -1729,6 +1730,7 @@ def _run_cdp(session):
     port = session['port']       # None for a pipe session (no TCP endpoint at all)
     _id = [100]
     requests = ReaderRequests(session, _active_session_id, _guard_set_ua)
+    zoom = Zoom(session, (VIEW_W, VIEW_H))
 
     def _next_id():
         _id[0] += 1
@@ -1970,11 +1972,9 @@ def _run_cdp(session):
                             session['requested_tabs'] = session.get('requested_tabs', 0) + 1
                             send('Target.createTarget', {'url': params.get('url') or 'about:blank'})
                         elif method == '_zoom':
-                            _zoom_request(session, params, send, _active_session_id(session))
+                            zoom.request(params, send, _active_session_id(session))
                         elif method == '_zoom_probe':
-                            if session.get('lm_id') is None:
-                                session['lm_id'] = send('Page.getLayoutMetrics', {},
-                                                        session_id=_active_session_id(session))
+                            zoom.probe(params['prediction'], send, _active_session_id(session))
                         elif method == '_dialog_response':
                             tabs = session.get('tabs') or {}
                             target = params.get('target_id')
@@ -2061,11 +2061,9 @@ def _run_cdp(session):
                     print(f'[browser] auth observer failed: {type(e).__name__}', flush=True)
             if _first_load.answered(session, msg, _time.monotonic()):
                 continue
-            if msg.get('id') is not None and msg.get('id') == session.get('lm_id'):
-                session['lm_id'] = None
+            if zoom.metrics_id is not None and msg.get('id') == zoom.metrics_id:
                 try:
-                    _zoom_answer(session, (msg.get('result') or {}).get('cssVisualViewport') or {},
-                                 send, _active_session_id(session))
+                    zoom.answer(msg, send, _active_session_id(session))
                 except Exception as e:
                     print(f'[browser] zoom reconcile failed: {e}', flush=True)
                 continue
@@ -2099,8 +2097,7 @@ def _run_cdp(session):
                     # through it (see _input_commands).
                     if md.get('pageScaleFactor'):
                         session['page_scale'] = md['pageScaleFactor']
-                        for cmd in _zoom_settle(session, md):
-                            session['cmd_queue'].put(cmd)
+                        zoom.settle(md, msg_sid)
                     _bump(session, 'frame_seq')
                     if _first_paint.holding(session):
                         try:
@@ -2861,13 +2858,18 @@ def browser_launch():
         return jsonify({'error': err}), (400 if 'profile name' in err else 501)
     reused = (bool(reuse_result['reused']) if 'reused' in reuse_result
               else bool(session.pop('reused', False)))
-    if reused and url and url != 'about:blank' and session.get('url') != url:
-        # Adopting a signed-in session should still honour where the caller
-        # asked to go, or `profile` would silently ignore the URL.
-        session['url'] = url
-        session['cmd_queue'].put(('Page.navigate', {'url': url}))
+    if reused and (refused := refuse_unresolved_dashboard(session)):
+        return refused
+    current_url = session.get('url') or 'about:blank'
+    if reused and url and url != 'about:blank':
+        if (session.get('live_url') or current_url) != url:
+            dashboard_input_put(session)(('Page.navigate', {'url': url}))
+            # A queued unresolved navigation may be discarded by the reader.
+            if not dashboard_unresolved():
+                session['url'] = url
+        current_url = url
     vw, vh = session.get('view') or (VIEW_W, VIEW_H)
-    return jsonify({'session_id': session['session_id'], 'url': session['url'],
+    return jsonify({'session_id': session['session_id'], 'url': current_url,
                     'profile': session.get('profile'), 'reused': reused,
                     'desktop_site': bool(session.get('desktop_site')),
                     'dpr': session.get('dpr', 1),
@@ -3009,128 +3011,6 @@ def _key_event_params(data):
     if len(key) == 1 and not (mods & 7):
         params['text'] = key
     return params
-
-
-_ZOOM_MIN, _ZOOM_MAX = 0.25, 5.0   # Chromium clamps to the page's own min/max anyway
-_ZOOM_PRED_TTL = 0.6                # a zoom's expected result is forgotten after this long
-
-
-def _zoom_commands(session, data, base):
-    """Pinch-to-zoom: a REAL page zoom, not a stretched picture.
-
-    `Emulation.setPageScaleFactor` is the browser's own pinch scale, so the
-    renderer re-rasterises at the new scale (text stays crisp), and taps stay
-    accurate with no new mapping: Input.dispatchMouseEvent takes layout-viewport
-    px and Chromium adds the visual viewport's page offset itself (measured:
-    zoomed to 2 with the viewport at page 513,276, a click at picture
-    (274,148) hit the textarea at layout 650,350). `Input.synthesizePinchGesture`
-    was measured to do nothing on this headless Chromium, and
-    `user-scalable=no` pages refuse a scale change exactly as they do in Chrome.
-
-    setPageScaleFactor zooms about the viewport's top-left, so a pinch about
-    (x, y) -- picture px -- needs the visual viewport panned to keep the page
-    point under the fingers still: o1 = o0 + p/s0 - p/s1, in page px. Panning
-    is a mouse wheel, the one input measured to move the visual viewport (a wheel
-    delta of d moves it d PAGE px at any scale). `base` = (scale, offsetX,
-    offsetY) is where the viewport is NOW: the previous step's prediction while a
-    pinch is in flight, else the real thing from Page.getLayoutMetrics (the
-    screencast metadata's scrollOffset is the LAYOUT scroll, not the visual
-    viewport's). The result is reconciled against reality once the first frame
-    at the new scale lands (`_zoom_answer`), because Chromium clamps the
-    offset to page bounds and we do not know them."""
-    s1 = max(_ZOOM_MIN, min(_ZOOM_MAX, float(data['scale'])))
-    fx, fy = float(data.get('x', 0)), float(data.get('y', 0))
-    s0, ox0, oy0 = base
-    ox1 = max(0.0, ox0 + fx / s0 - fx / s1)
-    oy1 = max(0.0, oy0 + fy / s0 - fy / s1)
-    session['zoom_pred'] = {'s': s1, 'ox': ox1, 'oy': oy1, 'at': _time.monotonic()}
-    cmds = [('Emulation.setPageScaleFactor', {'pageScaleFactor': s1})]
-    dx, dy = ox1 - ox0, oy1 - oy0
-    if abs(dx) >= 0.5 or abs(dy) >= 0.5:
-        cmds.append(_zoom_pan_cmd(session, dx, dy, s1))
-    return cmds
-
-
-def _zoom_pan_cmd(session, dx, dy, scale):
-    """A wheel at the middle of the viewport; the delta is in page px."""
-    cx = (session.get('frame_w') or VIEW_W) / 2 / scale
-    cy = (session.get('frame_h') or VIEW_H) / 2 / scale
-    return ('Input.dispatchMouseEvent', {'type': 'mouseWheel', 'x': cx, 'y': cy,
-                                         'deltaX': dx, 'deltaY': dy})
-
-
-def _zoom_live_pred(session):
-    pred = session.get('zoom_pred')
-    if pred and _time.monotonic() - pred['at'] <= _ZOOM_PRED_TTL:
-        return pred
-    return None
-
-
-def _zoom_request(session, data, send, sid):
-    """A pinch step reached the reader. Mid-pinch the previous step's prediction
-    is the base; at the start of one there is none, so ask the page where its
-    visual viewport really is and finish the step when the answer arrives
-    (`_zoom_answer`). Steps that arrive meanwhile replace the pending one: the
-    scale is absolute, so only the newest matters."""
-    pred = _zoom_live_pred(session)
-    if pred:
-        for method, params in _zoom_commands(session, data, (pred['s'], pred['ox'], pred['oy'])):
-            send(method, params, session_id=sid)
-        return
-    session['zoom_pending'] = data
-    if session.get('lm_id') is None:
-        session['lm_id'] = send('Page.getLayoutMetrics', {}, session_id=sid)
-
-
-def _zoom_settle(session, md):
-    """A screencast frame arrived: if it is the one a pending zoom predicted
-    (same scale), ask where the viewport really landed. A frame that never
-    matches (the page clamped the scale) retires the prediction after the TTL."""
-    pred = session.get('zoom_pred')
-    if not pred or pred.get('probed'):
-        return []
-    if abs((md.get('pageScaleFactor') or 0) - pred['s']) >= 0.02:
-        if _time.monotonic() - pred['at'] > _ZOOM_PRED_TTL:
-            session['zoom_pred'] = None
-        return []
-    pred['probed'] = True
-    session['zoom_probe_target'] = pred
-    return [('_zoom_probe', {})]
-
-
-def _zoom_answer(session, vv, send, sid):
-    """Page.getLayoutMetrics answered. Either a pinch step was waiting for its
-    base, or this is the settle check: pan once if the viewport landed away from
-    where the anchor math put it."""
-    real = (float(vv.get('scale') or 1.0), float(vv.get('pageX') or 0), float(vv.get('pageY') or 0))
-    pending = session.pop('zoom_pending', None)
-    if pending is not None:
-        for method, params in _zoom_commands(session, pending, real):
-            send(method, params, session_id=sid)
-        return
-    pred = session.get('zoom_probe_target')
-    if not pred or pred is not session.get('zoom_pred'):
-        return                      # a newer pinch step superseded the one probed
-    if abs(real[0] - pred['s']) >= 0.02:
-        session['zoom_pred'] = None
-        return
-    # The wheel pan is a smooth-scroll ANIMATION: a reading taken right after the
-    # frame lands is mid-flight (measured: 152 of an intended 216), and "correcting"
-    # that overshoots once the animation finishes. Wait until two readings agree.
-    last = pred.get('last')
-    pred['last'] = real
-    if last is None or abs(last[1] - real[1]) > 0.5 or abs(last[2] - real[2]) > 0.5:
-        pred['tries'] = pred.get('tries', 0) + 1
-        if pred['tries'] < 10:
-            t = threading.Timer(0.1, session['cmd_queue'].put, [('_zoom_probe', {})])
-            t.daemon = True
-            t.start()
-            return
-    session['zoom_pred'] = None
-    ex, ey = pred['ox'] - real[1], pred['oy'] - real[2]
-    if abs(ex) >= 1.5 or abs(ey) >= 1.5:
-        m, params = _zoom_pan_cmd(session, ex, ey, real[0])
-        send(m, params, session_id=sid)
 
 
 def _inverse_page_scale(page_scale):
@@ -3301,8 +3181,8 @@ def browser_input():
             else:
                 return jsonify({'error': f'unknown screencast action: {action!r}'}), 400
         elif kind == 'zoom':
-            # Pinch-to-zoom (a real page scale; see _zoom_commands).
-            put(('_zoom', {'scale': data['scale'], 'x': data.get('x', 0), 'y': data.get('y', 0)}))
+            put(('_zoom', {'scale': data['scale'], 'x': data.get('x', 0), 'y': data.get('y', 0),
+                           'target_id': session.get('active_target_id'), 'unresolved': dashboard_unresolved()}))
         elif kind == 'site':
             # The mobile menu's "Desktop site" switch (like Chrome's): persisted
             # on the session so it survives the pane closing and reopening, and
@@ -3544,6 +3424,8 @@ def browser_selection():
         return jsonify({'error': 'unknown or stopped session'}), 404
     try:
         target = visible_target(session, data.get('target_id'))
+        if refused := refuse_unresolved_dashboard(session, target_id=target):
+            return refused
         result = PanePage(session, target).call('Runtime.evaluate', {
             'expression': 'window.getSelection().toString()', 'returnByValue': True,
         })

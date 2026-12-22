@@ -247,7 +247,9 @@ actions for unresolved delivery failures.
 
 The agent job start route returns HTTP 403 when the server attributes the caller
 to a managed session other than the one in the URL or when caller attribution is
-unavailable and the destination is a manual chat.
+unavailable and the destination is a manual chat. The approved development
+harness preview and run routes apply the same checks to the destination chat
+before creating a job request.
 
 ## History / transcripts / runs
 
@@ -308,12 +310,12 @@ whenever a task means visiting a web page.
 
 | Verb | Path | Purpose |
 |---|---|---|
-| POST | `/api/browser/launch` | `{"project_id":"...","url":"https://…","profile":"name"?,"ephemeral":true?}` → `{session_id, url, profile, reused}`. A verified managed caller needs an open named profile, an Operate or chat grant, and a pipe. It gets an `agent-tab-...` handle plus `target_id` and `agent_tab:true`. Use the handle for screenshots, elements, actions and stop. Dashboard launches retain current-tab behavior. |
+| POST | `/api/browser/launch` | `{"project_id":"...","url":"https://…","profile":"name"?,"ephemeral":true?}` → `{session_id, url, profile, reused}`. A verified managed caller needs an open named profile, an Operate or chat grant, and a pipe. It gets an `agent-tab-...` handle plus `target_id` and `agent_tab:true`. Use the handle for screenshots, elements, actions and stop. Dashboard launches retain current-tab behavior. Reusing a pane with a visible chat grant requires resolved caller attribution. |
 | POST | `/api/browser/input` | Human dashboard input. `{"session_id":…,"type":"navigate\|mouse\|wheel\|text\|key\|back\|forward\|reload", …}`. `mouse` with just `x`,`y` is one full click. `key` accepts combos such as `Ctrl+K`. |
-| POST | `/api/browser/selection` | Human dashboard Copy. `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. |
+| POST | `/api/browser/selection` | Human dashboard Copy. `{"session_id":…, "target_id":…?}` → text selected in the visible tab. A supplied target ID must still be visible. A visible chat grant requires resolved caller attribution even with Operate off. |
 | POST | `/api/browser/read` | Dashboard or manual chat. `{"session_id":…,"selector":"..."?}` returns visible text in an untrusted-content envelope, with the page's own address. It waits up to 8 s for a page that is still loading, then returns the text that is there with `still_loading:true`, or 504 `page_still_loading` when there is none. |
 | POST | `/api/browser/read-digest` | Unattended reads. `{"profile":"...","url":"https://…","question":"..."}` requests a filtered answer with a human-approved profile and domain. |
-| POST | `/api/browser/pick`, `/api/browser/pick/hover` | Dashboard Picker. Both require Origin and refuse unresolved caller attribution while Operate is enabled. |
+| POST | `/api/browser/pick`, `/api/browser/pick/hover` | Dashboard Picker. Both require Origin and refuse unresolved caller attribution while Operate is enabled or a chat-granted tab is visible. |
 | POST | `/api/browser/screenshot` | `{"session_id":…,"selector":"..."?,"full_page":false?}` saves a PNG and returns `{ok,path,url,width,height,viewport,mapping_valid,input_mapping,target_id,document_id,origin_url,warning}`. |
 | POST | `/api/browser/elements` | `{"session_id":…,"selector":"..."?}` returns `target_id,document_id` and visible elements with `ref,tag,role,label,value,disabled,box` and select `options`. |
 | POST | `/api/browser/act` | `{"session_id":…,"action":"...","screenshot":false?,…}`. Element actions take a ref or CSS selector. Selectors and `x,y` clicks require `target_id,document_id` from an observation. Navigation takes `url`. |
@@ -426,9 +428,11 @@ value and page URL returned by these routes as untrusted third-party data.
   server restart. Reusing a profile name requires a fresh approval.
   Only the chat's CLI process tree can use the grant. The unattended Operate
   switch is independent.
-  The dashboard input and frame routes return 403 to unresolved callers while
-  a chat-granted tab is visible. An open unresolved stream ends if a chat-granted
-  tab becomes visible.
+  Dashboard input, frame streaming, named-profile reuse, picking and Copy
+  return 403 to unresolved callers while a chat-granted tab is visible. An open
+  unresolved stream ends if a chat-granted tab becomes visible. Queued dashboard
+  navigation checks the visible tab again before sending. Pinch zoom and its
+  follow-up viewport adjustments stay tied to the original tab and caller.
 - **Unattended access.** Off by default. A person enables **Unattended browser
   operate** in Settings with the dashboard passcode. Enabling requires
   Chromium's default pipe connection. A WebSocket pane causes HTTP 409.

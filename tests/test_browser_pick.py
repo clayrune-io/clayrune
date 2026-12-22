@@ -174,6 +174,25 @@ def test_gate_asks_attribution_with_the_managed_roots(client, monkeypatch):
     assert seen['addr'] == '127.0.0.1' and isinstance(seen['roots'], dict)
 
 
+@pytest.mark.parametrize('path', ['/api/browser/pick', '/api/browser/pick/hover'])
+def test_picker_keeps_visible_chat_grant_dashboard_only(client, monkeypatch, path):
+    browser_sessions['sid-1']['chat_grant_targets'] = {'tab-a'}
+    monkeypatch.setattr(browser_operate, 'enabled', lambda: False)
+    conn = _use(monkeypatch, FakeConn(_js()))
+    data = {'session_id': 'sid-1', 'x': 5, 'y': 5}
+    monkeypatch.setattr(ca, 'attribute_caller', lambda *a: ca.Attribution(ca.UNAVAILABLE))
+
+    response = client.post(path, json=data, headers=HUMAN)
+    assert response.status_code == 403
+    assert response.json['error'] == 'caller_unknown'
+    assert conn.calls == []
+
+    monkeypatch.setattr(ca, 'attribute_caller', lambda *a: ca.Attribution(ca.UNATTRIBUTED))
+    response = client.post(path, json=data, headers={'Origin': 'https://phone.example.test'})
+    assert response.status_code == 200
+    assert conn.calls
+
+
 def test_there_is_no_agent_facing_pick_route():
     """The only routes in the module are the two human-gated ones."""
     app = Flask(__name__)

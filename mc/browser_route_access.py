@@ -53,15 +53,21 @@ def _unknown_dashboard():
 
 
 def chat_grant_visible(pane: dict) -> bool:
-    return pane.get('active_target_id') in pane.get('chat_grant_targets', ())
+    return is_chat_grant_target(pane, pane.get('active_target_id'))
+
+
+def is_chat_grant_target(pane: dict, target_id: str | None) -> bool:
+    return target_id in pane.get('chat_grant_targets', ())
 
 
 def dashboard_unresolved() -> bool:
     return attribution().status == caller_attribution.UNAVAILABLE
 
 
-def refuse_unresolved_dashboard(pane: dict):
-    if dashboard_unresolved() and chat_grant_visible(pane):
+def refuse_unresolved_dashboard(pane: dict, *, target_id: str | None = None):
+    if target_id is None:
+        target_id = pane.get('active_target_id')
+    if dashboard_unresolved() and is_chat_grant_target(pane, target_id):
         return _unknown_dashboard()
     return None
 

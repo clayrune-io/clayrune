@@ -13,6 +13,7 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any
 
+from mc.agent_job_caller import refuse_foreign_caller, refuse_unresolved_manual
 from mc.atomic_json import write_json_atomic
 from mc.dev_harness_catalogue import digest
 from mc.dev_harness_diff import preview, safe_path
@@ -36,12 +37,12 @@ def _write_request(path: Path, value: dict[str, Any]) -> None:
 
 def dispatch(store: HarnessStore, project: dict[str, Any], data: dict[str, Any], *, kind: str):
     """Called from the leaf route; exact schema already checked, no shell input."""
-    from flask import jsonify, make_response
+    from flask import jsonify, make_response, request
     from mc.blueprints import agent_routes as jobs
-    from mc import state
-    from mc import project_sync
+    from mc import caller_attribution, project_sync, state
     repo = Path(project['project_path'])
-    refusal = _session_refusal(jobs, project['id'], data['session_id'])
+    caller = caller_attribution.request_attribution(request, jobs.agent_sessions, jobs.tracked_processes)
+    refusal = _session_refusal(jobs, project['id'], data['session_id'], caller)
     if refusal is not None:
         return refusal
     with landing(repo) if project_sync.is_git_repo(str(repo)) else nullcontext():
@@ -61,7 +62,7 @@ def dispatch(store: HarnessStore, project: dict[str, Any], data: dict[str, Any],
             raise ValueError('checkoutable_baseline_required')
         if not snapshot or snapshot['mode'] == 'off' or not snapshot.get('native_plan') or manifest_only:
             # Session ownership and refusal policy still apply to manifest-only observations.
-            refusal = _session_refusal(jobs, project['id'], data['session_id'])
+            refusal = _session_refusal(jobs, project['id'], data['session_id'], caller)
             if refusal is not None:
                 return refusal
             return jsonify({'project_id': project['id'], **pins, 'status': 'unsupported',
@@ -108,7 +109,7 @@ def dispatch(store: HarnessStore, project: dict[str, Any], data: dict[str, Any],
         response = make_response(jobs.agent_job_start(project['id'], data['session_id'], job_data={
             'command': command, 'shell': 'bash', 'cwd': str(app_root),
             'timeout_minutes': min(120, sum(v['timeout_seconds'] * 3 for v in snapshot['native_plan']['payload']['steps']) / 60 + 1)},
-            completion_hook=complete))
+            completion_hook=complete, caller=caller))
         body = response.get_json()
         if response.status_code != 200 or not isinstance(body, dict) or not body.get('job_id'):
             path.unlink(missing_ok=True)
@@ -131,13 +132,17 @@ def dispatch(store: HarnessStore, project: dict[str, Any], data: dict[str, Any],
         raise StoreError('Harness job dispatch failed') from None
 
 
-def _session_refusal(jobs, project_id: str, session_id: str):
+def _session_refusal(jobs, project_id: str, session_id: str, caller):
     """Mirror existing job guards for paths which deliberately create no job."""
     from flask import jsonify
+    if refusal := refuse_foreign_caller(caller, session_id):
+        return refusal
     with jobs.get_manager(project_id).lock:
         session = jobs.agent_sessions.get(session_id)
         if not session or session.get('project_id') != project_id:
             return jsonify({'error': 'session not found'}), 404
+        if refusal := refuse_unresolved_manual(caller, session):
+            return refusal
         if session.get('incognito'):
             return jsonify({'error': 'incognito sessions cannot receive job completion delivery'}), 400
         if session.get('_codex_unattended_sandbox'):

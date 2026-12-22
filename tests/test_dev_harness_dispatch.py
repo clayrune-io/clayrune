@@ -8,6 +8,7 @@ from flask import Flask, jsonify
 
 from mc import dev_harness_dispatch as owner
 from mc import dev_harness_runner as runner
+from mc import caller_attribution
 from mc.blueprints import agent_routes as jobs
 from test_dev_harness_diff import repo
 from test_dev_harness_native_plan import inputs, inspect, approve
@@ -72,6 +73,33 @@ def test_server_fixed_job_and_worker_queued_drift(executable, session, monkeypat
     result = owner.run_request(executable[0], 'one', run_id, register=lambda *a: None, unregister=lambda p: None)
     assert result['status'] == 'error'
     assert not owner._request_path(executable[0], 'one', run_id).exists()
+
+
+@pytest.mark.parametrize('status, expected', [
+    (caller_attribution.UNAVAILABLE, 403), (caller_attribution.UNATTRIBUTED, 202),
+])
+def test_preview_manual_chat_requires_resolved_dashboard(executable, session, monkeypatch, status, expected):
+    proposal = inspect(executable)
+    approve(executable, proposal)
+    store, project, *_ = executable
+    session['trigger_type'] = 'manual'
+    monkeypatch.setattr(caller_attribution, 'request_attribution', lambda *a:
+                        caller_attribution.Attribution(status))
+    started = []
+
+    def start(pid, sid, **kwargs):
+        started.append(sid)
+        return jsonify({'job_id': 'fixture-job'})
+
+    monkeypatch.setattr(jobs, 'agent_job_start', start)
+    with Flask(__name__).test_request_context(headers={'Origin': 'https://phone.example.test'}):
+        _, code = owner.dispatch(store, project, body(proposal), kind='preview')
+    assert code == expected
+    if expected == 403:
+        assert started == []
+        assert not list((store.project_dir('one') / 'run_requests').glob('*.json'))
+    else:
+        assert started == ['session']
 
 
 def test_dispatch_refusal_and_exception_leave_no_runnable_request(executable, session, monkeypatch):

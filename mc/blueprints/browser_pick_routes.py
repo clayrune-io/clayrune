@@ -29,7 +29,8 @@ behaviour (hover highlights, click picks).
 
 Both routes use the shared dashboard attribution gate before checking for a
 browser `Origin` header. The gate refuses attributed agents and also refuses
-unresolved callers while Operate is enabled.
+unresolved callers while Operate is enabled. Both routes additionally require
+resolved attribution for a chat-granted target.
 
 ## Untrusted content
 
@@ -50,7 +51,7 @@ from flask import Blueprint, jsonify, request
 
 from mc import browser_pick as bp_mod
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
-from mc.browser_route_access import refuse_dashboard
+from mc.browser_route_access import dashboard_unresolved, is_chat_grant_target, refuse_dashboard
 from mc.blueprints import browser_routes as br
 from mc.state import browser_sessions
 
@@ -99,9 +100,12 @@ class _PageConn(PanePage):
 
 def _page_for_pick(session, expected):
     try:
-        return _PageConn(session, visible_target(session, expected))
+        target_id = visible_target(session, expected)
     except TargetChanged as e:
         raise PickError('target_changed', str(e), 409) from e
+    if dashboard_unresolved() and is_chat_grant_target(session, target_id):
+        raise PickError('caller_unknown', 'The browser dashboard could not resolve the caller.', 403)
+    return _PageConn(session, target_id)
 
 
 def _page_url(conn):
