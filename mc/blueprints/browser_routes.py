@@ -2862,10 +2862,16 @@ def browser_launch():
         return refused
     current_url = session.get('url') or 'about:blank'
     if reused and url and url != 'about:blank':
-        if (session.get('live_url') or current_url) != url:
+        # Compare what was last ASKED for, not the live page: reopening the same
+        # sign-in link must not throw away the step the person has reached.
+        unconfirmed = session.pop('url_unconfirmed', False)
+        if unconfirmed or current_url != url:
             dashboard_input_put(session)(('Page.navigate', {'url': url}))
-            # A queued unresolved navigation may be discarded by the reader.
-            if not dashboard_unresolved():
+            # The reader may discard an unresolved caller's navigation, so do not
+            # record it as asked for; the next request navigates either way.
+            if dashboard_unresolved():
+                session['url_unconfirmed'] = True
+            else:
                 session['url'] = url
         current_url = url
     vw, vh = session.get('view') or (VIEW_W, VIEW_H)
