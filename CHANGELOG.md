@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - The list of test runs opens during a project's first run
+
+- Fixed: whoever opened the list of test runs at the moment a project's very first run was being stored could get "Test-run storage unavailable or corrupt", although nothing was wrong with the storage.
+- Needs a server restart.
+
 ## [2026-12-21] - A page is read once it is there
 
 - Fixed: an agent that read a page just after the pane had opened was told "ok" with no text, and one that read while the page was still loading got half of it as if it were all. A read now waits up to eight seconds for the page. If it is still loading by then, the answer holds the text that is there and says so; without any text it is an error. Same for a tab an agent opened.

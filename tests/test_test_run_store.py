@@ -1,6 +1,7 @@
 """Phase-1 telemetry tests: no processes, routes, server imports or live state."""
 from concurrent.futures import ThreadPoolExecutor
 import json
+import os
 
 import pytest
 
@@ -388,6 +389,52 @@ def test_project_symlink_cannot_escape_store(store, run, tmp_path):
     with pytest.raises(runs.StoreError, match='escapes'):
         store.get('project-a', 'f' * 32)
     assert target.is_file()
+
+
+@pytest.fixture
+def after_first_question(monkeypatch):
+    """Do something right after Windows was asked about a path for the first time."""
+    ntpath = pytest.importorskip('ntpath')
+    real = getattr(ntpath, '_getfinalpathname', None)
+    if os.name != 'nt' or real is None:
+        pytest.skip('Windows path resolution only')
+
+    def arm(act):
+        asked = []
+
+        def question(path):
+            asked.append(path)
+            try:
+                return real(path)
+            finally:
+                if len(asked) == 1:
+                    act()
+        monkeypatch.setattr(ntpath, '_getfinalpathname', question)
+        return asked
+    return arm
+
+
+def test_a_project_folder_that_appears_meanwhile_is_inside_the_store(store, after_first_question):
+    path = store._path('project-a', 'f' * 32)
+    store.root.mkdir(parents=True)
+    asked = after_first_question(path.parent.mkdir)
+    assert store._path('project-a', 'f' * 32) == path
+    assert asked and path.parent.is_dir()
+
+
+def test_a_folder_that_appears_as_a_link_out_is_still_refused(store, tmp_path, after_first_question):
+    import _winapi
+    path = store._path('project-a', 'f' * 32)
+    store.root.mkdir(parents=True)
+    outside = tmp_path / 'outside'
+    outside.mkdir()
+    after_first_question(lambda: _winapi.CreateJunction(str(outside), str(path.parent)))
+    try:
+        for _ in range(2):          # while it appears, and once it is there
+            with pytest.raises(runs.StoreError, match='escapes'):
+                store._path('project-a', 'f' * 32)
+    finally:
+        path.parent.rmdir()         # only the junction
 
 
 def test_ancestor_named_projects_is_not_confused_with_records_dir(tmp_path):

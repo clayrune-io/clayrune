@@ -26,6 +26,7 @@ from typing import Any, Iterable
 
 from mc import test_run_log as tail_log
 from mc.atomic_json import read_text_with_retry, write_json_atomic
+from mc.core import path_is_within
 from mc.test_run_ledger import ValidatedLedger
 from mc.test_run_listing import ListEntry, ListIndex
 from mc.test_run_open import OpenRegistry, OpenRun, RunLocks
@@ -418,7 +419,7 @@ class TestRunStore:
             raise ValueError('Invalid run ID')
         # Hash the project identity so arbitrary project IDs never become paths.
         path = self.root / hashlib.sha256(project_id.encode()).hexdigest() / (run_id + '.json')
-        if not path.resolve().is_relative_to(self.root.resolve()):
+        if not path_is_within(path, self.root):
             raise StoreError('Run path escapes telemetry root')
         return path
 
