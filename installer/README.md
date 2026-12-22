@@ -80,6 +80,7 @@ is handed an installation prompt.
 | `start.command` | Per-user launcher (macOS). Same role as `start.sh`. The installer writes `~/Applications/Clayrune.command` to run it from the installed checkout. |
 | `uninstall-macos.command` | Safe macOS uninstaller for source installs and the signed `.app`. Default preserves Clayrune data and all provider state; `--purge-data` is separately confirmed. Installed at `~/Applications/Uninstall Clayrune.command` by the script installer and bundled into the signed app. |
 | `start.bat` | Per-user launcher (Windows). Same role. Run directly for a visible dev console (live logs). The `.lnk` shortcut does **not** target it directly — see `start-hidden.vbs`. |
+| `server_check.py` | Asked by `start.bat` before it starts anything: does the server on the port answer? One that holds the port and does not answer is ended only after a person clicks Yes, and only if it is the `server.py` of this folder. |
 | `start-hidden.vbs` | Default Windows entry point. Runs `start.bat` with **no console window** (end users shouldn't see the server log console) and sets `CLAYRUNE_HIDDEN=1` so logs are written to `data\logs\clayrune.log` instead. The installer points the Desktop / Start Menu `.lnk` here (via `wscript.exe`). |
 
 ## Verify the macOS script launcher

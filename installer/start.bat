@@ -50,9 +50,15 @@ REM already answers on 5199 (the ClayruneAutostart task, another console, a Taur
 REM shell), do NOT start a second one: Windows lets two servers share the port,
 REM traffic then splits between them and each kills the other's agents
 REM (2026-08-29). Just open the app window against the running server and leave.
+REM
+REM A server that hangs still takes connections (and refuses them later, while it
+REM still holds the port and the log), so server_check.py asks for an answer over
+REM HTTP. If there is none it asks the person whether to restart. Its answers:
+REM 10 = a server is running, 12 = leave everything as it is, else = start one.
 set "MC_ALREADY_UP="
-powershell.exe -NoProfile -Command "$c=New-Object Net.Sockets.TcpClient; try { $c.Connect('127.0.0.1',5199); exit 0 } catch { exit 1 } finally { $c.Close() }" >nul 2>&1
-if not errorlevel 1 set "MC_ALREADY_UP=1"
+python "%CLAYRUNE_DIR%\installer\server_check.py" 5199
+if "%ERRORLEVEL%"=="12" exit /b 0
+if "%ERRORLEVEL%"=="10" set "MC_ALREADY_UP=1"
 if defined MC_ALREADY_UP echo [Clayrune] A server is already running on http://localhost:5199 - opening the window only.
 if not defined MC_ALREADY_UP echo [Clayrune] Starting server on http://localhost:5199
 
@@ -92,10 +98,15 @@ if defined MC_ALREADY_UP exit /b 0
 REM Always keep a log directory available for the windowless launch path.
 if not exist "%CLAYRUNE_DIR%\data\logs" mkdir "%CLAYRUNE_DIR%\data\logs"
 
+REM cmd cannot write to a log another process still has open, and then it does not
+REM run the command at all. Use a second file rather than start nothing.
+set "MC_LOG=%CLAYRUNE_DIR%\data\logs\clayrune.log"
+2>nul (>>"%MC_LOG%" (call )) || set "MC_LOG=%CLAYRUNE_DIR%\data\logs\clayrune-2.log"
+
 if defined CLAYRUNE_HIDDEN (
     REM Windowless launch (end users, via start-hidden.vbs): no console exists
     REM to show logs, so persist them to a file for support / debugging.
-    python server.py >> "%CLAYRUNE_DIR%\data\logs\clayrune.log" 2>&1
+    python server.py >> "%MC_LOG%" 2>&1
 ) else (
     REM Foreground / developer launch: stream logs to this console.
     REM Closing this window stops the server.

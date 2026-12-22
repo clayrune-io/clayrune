@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-21] - The Windows shortcut can replace a server that does not answer
+
+- Fixed: when the server hung, the shortcut took it for a running one and opened an empty window, or did nothing that could be seen. It now asks the server for an answer. If none comes, a box asks: "Clayrune is running but does not answer. Restart it?" Nothing is ended without a Yes, and only the server of this folder is ever ended.
+- Fixed: when another process still has the log file open, the server starts with a second one, `clayrune-2.log`, instead of not starting.
+- Works from the next click on the shortcut.
+
 ## [2026-12-21] - A background command can no longer stop the server
 
 - Fixed: on Windows, a chat that started a background command could leave the server answering nobody until it was ended. Clayrune asked every process of the chat for all its open files, and that question could block the whole server. It now asks Windows about the one file it needs.
