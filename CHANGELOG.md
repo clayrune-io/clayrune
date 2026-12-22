@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - The regular chat button is easy to see
+
+- **Make this a regular chat** is now a filled button in a notice above the conversation, full width on a phone. It was a tiny badge that was easy to miss.
+- Works after a page reload.
+
 ## [2026-12-22] - Make a guarded chat regular
 
 - Use **Make this a regular chat** on desktop or phone and confirm with the dashboard passcode. The next message continues the conversation as a regular chat. The chat records who converted it and when, and its header shows the conversion.

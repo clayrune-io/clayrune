@@ -271,6 +271,15 @@ try {
         refreshModalById(pid);
       }, { pid: PID, sid: SID });
       const action = page.getByRole('button', { name: 'Make this a regular chat' });
+      // A real button, not the 10px badge it first shipped as.
+      const look = await action.evaluate(el => {
+        const c = getComputedStyle(el), r = el.getBoundingClientRect();
+        return { font: parseFloat(c.fontSize), bg: c.backgroundColor, height: r.height, right: r.right };
+      });
+      assert.ok(look.font >= 14 && look.height >= (width < 960 ? 44 : 36), JSON.stringify(look));
+      assert.equal(look.bg, 'rgb(245, 158, 11)');
+      assert.ok(look.right <= width, JSON.stringify(look));
+      await page.screenshot({ path: resolve(shots, `regular-chat-${width}.png`) });
       await action.click();
       const passcode = page.locator('input[id^="hp-passcode-"]');
       await passcode.waitFor({ state: 'visible' });

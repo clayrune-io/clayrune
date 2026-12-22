@@ -1,0 +1,19 @@
+/* "Make this a regular chat" above a guarded conversation, and the small
+   origin badge that replaces it once converted. The action is a filled button:
+   as a 10px badge it was almost invisible. Fixed amber with dark text, so it
+   reads the same on every theme and accent. */
+.regular-chat-status { flex: 0 0 auto; padding: 4px 10px; }
+.regular-chat-notice {
+  flex: 0 0 auto; display: flex; flex-wrap: wrap; align-items: center;
+  justify-content: space-between; gap: 8px 12px; padding: 8px 12px;
+  border-bottom: 1px solid rgba(217,119,6,.4); background: rgba(217,119,6,.10);
+}
+.regular-chat-why { flex: 1 1 200px; min-width: 0; color: var(--text); font-size: 13px; line-height: 1.4; }
+.regular-chat-btn {
+  flex: 0 0 auto; min-height: 36px; padding: 8px 16px; border-radius: 8px;
+  border: 1px solid #b45309; background: #f59e0b; color: #1f1300;
+  font: inherit; font-size: 14px; font-weight: 700; cursor: pointer;
+}
+.regular-chat-btn:hover { background: #fbbf24; }
+.regular-chat-btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (max-width: 960px) { .regular-chat-btn { flex: 1 1 auto; min-height: 44px; } }

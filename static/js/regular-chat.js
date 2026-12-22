@@ -1,4 +1,4 @@
-const label = 'Make this a regular chat';
+const ACTION_LABEL = 'Make this a regular chat';
 
 export function regularChatFields(data) {
   return {
@@ -16,14 +16,14 @@ export function regularChatControl(session, sid) {
     return `<div class="regular-chat-status"><span class="provider-badge">${origin}</span></div>`;
   }
   if (!session.canMakeRegular) return '';
-  return `<div class="regular-chat-status"><button type="button" class="provider-badge attend-pill guarded" onclick="makeRegularChat(event, '${window.jsAttr(sid)}')">${label}</button></div>`;
+  return `<div class="regular-chat-notice"><span class="regular-chat-why">This chat is guarded, so some actions are blocked.</span><button type="button" class="regular-chat-btn" onclick="makeRegularChat(event, '${window.jsAttr(sid)}')">${ACTION_LABEL}</button></div>`;
 }
 
 export async function confirmRegularChat(projectId, sid) {
   const url = `${API_BASE}/api/project/${encodeURIComponent(projectId)}/agent/${encodeURIComponent(sid)}/make-regular`;
   try {
     const result = await window.humanProofFetch(url, { method: 'POST', body: {} }, {
-      title: label,
+      title: ACTION_LABEL,
       description: 'Your next message will reopen this conversation as a regular chat. Future scheduled runs will use a separate guarded chat.',
     });
     if (!result) return null;

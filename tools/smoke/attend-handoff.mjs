@@ -156,8 +156,8 @@ async function runOnce(viewport, label) {
     check(/unlock/i.test(await pill().first().innerText()) && !/allow once/i.test(await pill().first().innerText()),
       'pill CTA reads Unlock, not "Allow once"', `pill text: ${await pill().first().innerText()}`);
     const guardedTitle = await pill().first().getAttribute('title');
-    check(/browser-pane/i.test(guardedTitle) && /HTTP/.test(guardedTitle) && /shell/.test(guardedTitle) && /fresh chat/i.test(guardedTitle),
-      'guarded tooltip states unlock limits and the fresh-chat path', `guarded tooltip: ${guardedTitle}`);
+    check(/Allow once/.test(guardedTitle) && /Allow 10 min/.test(guardedTitle) && /eligible/.test(guardedTitle) && /Make this a regular chat/.test(guardedTitle),
+      'guarded tooltip names both unlocks and the regular-chat path', `guarded tooltip: ${guardedTitle}`);
 
     await pill().first().click();
     // Passcode gate (Fenn finding 1): the click opens a modal instead of
@@ -171,8 +171,8 @@ async function runOnce(viewport, label) {
       && limitsRect.x + limitsRect.width <= viewport.width && limitsRect.y + limitsRect.height <= viewport.height
       && /browser-pane/.test(limitsText) && /HTTP/.test(limitsText) && /curl/.test(limitsText)
       && /chaining/.test(limitsText) && /shell symbols/.test(limitsText) && /interpreter/.test(limitsText)
-      && /fresh chat yourself/.test(limitsText) && !limitsText.includes('\u2014'),
-      'unlock caveat is visible inside the viewport with actual limits and fresh-chat guidance', `caveat: ${limitsText}`);
+      && /Make this a regular chat/.test(limitsText) && !limitsText.includes('\u2014'),
+      'unlock caveat is visible inside the viewport with actual limits and regular-chat guidance', `caveat: ${limitsText}`);
     // Wrong passcode: the server refuses, the modal says so, nothing flips.
     await page.fill(`#ao-passcode-mcDispatch`, 'wrong-passcode');
     await page.click(`.modal-window[data-modal-id="${modalId}"] button.btn-add`);
