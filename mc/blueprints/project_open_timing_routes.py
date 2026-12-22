@@ -29,6 +29,9 @@ FIELDS = {
     'body_ms', 'chat_list_ms', 'first_chat_row_ms', 'window_ms',
     'resources', 'resources_omitted',
 }
+# Sent together by current pages (MC-1263). A tab loaded before them posts FIELDS.
+VIEW_FIELDS = {'chat_view_ms', 'list_mode'}
+LIST_MODES = (None, 'chats', 'topics', 'channel')
 
 
 def _matches(value: Any, pattern: re.Pattern[str]) -> bool:
@@ -52,17 +55,20 @@ def _resource(row: Any, window_ms: int) -> bool:
 
 
 def _valid(sample: Any) -> bool:
-    if not isinstance(sample, dict) or set(sample) != FIELDS:
+    if not isinstance(sample, dict) or set(sample) not in (FIELDS, FIELDS | VIEW_FIELDS):
         return False
     window_ms = sample['window_ms']
+    chat_view_ms = sample.get('chat_view_ms')
     return (
         _matches(sample['device_id'], DEVICE) and _matches(sample['project_id'], PROJECT)
         and _integer(sample['opened_at_ms'], 0, 2**53 - 1)
         and _integer(sample['viewport_width'], 0, 32_768)
+        and sample.get('list_mode') in LIST_MODES
         and (sample['apk_version'] is None or _matches(sample['apk_version'], VERSION))
         and _integer(window_ms, 0, 30_000)
         and all(sample[key] is None or _integer(sample[key], 0, window_ms)
                 for key in ('body_ms', 'chat_list_ms', 'first_chat_row_ms'))
+        and (chat_view_ms is None or _integer(chat_view_ms, 0, window_ms))
         and _integer(sample['resources_omitted'], 0, 2**53 - 1)
         and isinstance(sample['resources'], list) and len(sample['resources']) <= MAX_RESOURCES
         and all(_resource(row, window_ms) for row in sample['resources'])

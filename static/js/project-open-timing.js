@@ -52,6 +52,10 @@ function collect(projectId, start) {
   let bodyMs = null;
   let chatListMs = null;
   let firstChatRowMs = null;
+  // Why no row was timed: a chat on screen (`chatViewMs`), a list that has no
+  // conversation rows (`listMode` topics or channel), or neither (never came).
+  let chatViewMs = null;
+  let listMode = null;
   let frame;
   let timer;
   let domObserver;
@@ -103,6 +107,7 @@ function collect(projectId, start) {
         opened_at_ms: Math.round(performance.timeOrigin + start),
         viewport_width: viewportWidth, apk_version: apkVersion,
         body_ms: bodyMs, chat_list_ms: chatListMs, first_chat_row_ms: firstChatRowMs,
+        chat_view_ms: chatViewMs, list_mode: listMode,
         window_ms: elapsed, resources, resources_omitted: omitted,
       }),
     }).then(response => {
@@ -119,8 +124,11 @@ function collect(projectId, start) {
       const body = modal.querySelector('.modal-scroll-body');
       if (body?.getClientRects().length) bodyMs ??= elapsed;
       const list = body?.querySelector('.conv-list-scroll, .agent-rail-list');
+      if (body?.querySelector('.agent-chat')?.getClientRects().length) chatViewMs ??= elapsed;
       if (list?.getClientRects().length) {
         chatListMs ??= elapsed;
+        listMode = list.classList.contains('mconv-topics') ? 'topics'
+          : list.classList.contains('mconv-channel') ? 'channel' : 'chats';
         const row = list.querySelector('.conv-row:not(.conv-hidden):not(.channel-row)');
         if (row?.getClientRects().length) firstChatRowMs ??= elapsed;
       }

@@ -272,6 +272,14 @@
 
 - Updated the usage popup label and instructions to cover the 5-hour, weekly or Fable resets an account holds. Redemption remains manual in Claude Code; no reset behavior changed.
 
+## [2026-12-19] - The chat list answers quickly after a restart
+
+- A restart no longer re-reads every transcript. The list rows are kept in `~/.clayrune/session_row_cache.json`; only new or changed chats are read again. Measured on a private copy with the startup jobs running: agent log 35.4 s before, 0.7 s after; chat list 25.0 s before, 0.9 s after.
+- The first start after this update is still slow once, while the file is built. So is the first start after an update that changes how transcripts are read.
+- Off-the-record and forgotten chats are never written to that file; forgetting one removes it at once.
+- Fixed: with many projects, the startup backfill pushed rows out of memory, so they were read a second time.
+- The project-open timing report now says whether a chat or a list tab without chat rows was on screen when no chat row was timed.
+
 ## [2026-12-19] - Learn lesson: Run a workflow
 
 - New lesson in Learn after "Workflows", seven actions, practice only: add an agent step, add an approval gate, save, run, answer the approval, read a step result, put it on a schedule.

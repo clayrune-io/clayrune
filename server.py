@@ -3816,6 +3816,7 @@ def boot(check_port=True):
         git=_proj_sync.git_run, data_dir=DATA_DIR.parent))
     _bp_sched._start_scheduler()
     _desk_project_media.start()
+    _agent_runtime.start_session_row_store()  # MC-1263: list rows survive a restart
     _start_hivemind_orchestrator()
     _bp_coord.start_coordination_loop()  # cross-agent coordination daemon (9518ec62)
     _boot_phase('worktree gc snapshot', _worktree_gc_snapshot_on_startup)  # gc'd in background

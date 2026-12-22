@@ -17,6 +17,21 @@ _pending: dict[Path, dict[str, str]] = {}
 # (which rebuilds from rows and forget records, mc/off_record_repair.py).
 # Emptied only by `unmark`; a new process starts without it.
 _last_good: dict[Path, dict[str, str]] = {}
+# Called with the ids after a mark lands, outside `_lock`: a store holding
+# transcript text on disk drops them there (mc/session_row_store.py).
+_listeners: list = []
+
+
+def on_marked(listener) -> None:
+    _listeners.append(listener)
+
+
+def _tell(session_ids) -> None:
+    for listener in _listeners:
+        try:
+            listener(session_ids)
+        except Exception as e:
+            _log(f'[incognito] a mark listener failed: {e}')
 
 
 def load(path: Path) -> dict[str, str] | None:
@@ -60,9 +75,13 @@ def load(path: Path) -> dict[str, str] | None:
 
 def mark(path: Path, session_id: str) -> None:
     with _lock:
+        # A live incognito chat re-marks itself every turn: only a new mark is news.
+        known = session_id in _last_good.get(path, {})
         _pending.setdefault(path, {}).setdefault(session_id, now_iso())
         if load(path) is None:
             _log('[incognito] incognito registry is unreadable; leaving it in place')
+    if not known:
+        _tell([session_id])
 
 
 def unmark(path: Path, session_ids) -> list[str]:
@@ -120,7 +139,9 @@ def merge(path: Path, marks) -> list[str]:
             path.parent.mkdir(parents=True, exist_ok=True)
             _atomic_write_text(path, json.dumps(data, indent=2, ensure_ascii=False))
             _last_good[path] = dict(data)
-        return added
+    if added:
+        _tell(added)
+    return added
 
 
 @atexit.register

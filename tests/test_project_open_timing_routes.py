@@ -70,3 +70,26 @@ def test_disabled_and_invalid_submissions(client, monkeypatch):
     data = client.get(endpoint).json
     assert data['enabled'] is False
     assert len(data['records']) == 1
+
+
+@pytest.mark.parametrize('view', [
+    {'chat_view_ms': None, 'list_mode': 'chats'},     # the list never came
+    {'chat_view_ms': 700, 'list_mode': None},         # opened straight into a chat
+    {'chat_view_ms': None, 'list_mode': 'topics'},    # a list with no conversation rows
+])
+def test_both_probe_shapes_are_accepted(client, view):
+    record = dict(sample(), first_chat_row_ms=None, **view)
+    assert client.post(timing.ENDPOINT, json=record).status_code == 201
+    assert client.post(timing.ENDPOINT, json=sample()).status_code == 201  # an older tab
+    old, new = client.get(timing.ENDPOINT).json['records']
+    assert {k: new[k] for k in view} == view
+    assert not set(view) & set(old)
+
+
+@pytest.mark.parametrize('extra', [
+    {'chat_view_ms': 700},
+    {'chat_view_ms': 30_001, 'list_mode': None},
+    {'chat_view_ms': None, 'list_mode': 'private title'},
+])
+def test_a_malformed_view_is_refused(client, extra):
+    assert client.post(timing.ENDPOINT, json=dict(sample(), **extra)).status_code == 400

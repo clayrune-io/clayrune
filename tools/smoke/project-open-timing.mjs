@@ -96,6 +96,8 @@ async function verify(options, apkVersion, enabled) {
     assert.ok(Number.isInteger(record.body_ms));
     assert.ok(Number.isInteger(record.chat_list_ms) && record.chat_list_ms >= record.body_ms);
     assert.ok(record.first_chat_row_ms >= record.chat_list_ms && record.first_chat_row_ms >= 300);
+    assert.equal(record.list_mode, 'chats');
+    assert.ok(record.chat_view_ms === null || Number.isInteger(record.chat_view_ms));
     const timing = record.resources.find(row => row[0] === '/api/project/:project/conversations');
     assert.ok(timing, 'missing conversation Resource Timing');
     assert.ok(timing[3] - timing[1] >= 250, 'Resource Timing missed the injected latency');
