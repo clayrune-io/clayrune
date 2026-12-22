@@ -38,6 +38,11 @@ MODEL_TABLE: dict[str, ModelInputs] = {
         'cache_write_price': None, 'write_read_ratio': 12.5,
         'mean_growth_tokens': 3900, 'growth_source': 'family', 'price_step_tokens': None,
     },
+    'claude-opus-5-6': {
+        'window_tokens': 1_000_000, 'input_price': 4, 'cache_read_price': 0.20,
+        'cache_write_price': 5, 'write_read_ratio': 25,
+        'mean_growth_tokens': 1600, 'growth_source': 'family', 'price_step_tokens': None,
+    },
     'claude-opus-5-5': {
         'window_tokens': 1_000_000, 'input_price': 4, 'cache_read_price': 0.20,
         'cache_write_price': 5, 'write_read_ratio': 25,
@@ -47,6 +52,11 @@ MODEL_TABLE: dict[str, ModelInputs] = {
         'window_tokens': 1_000_000, 'input_price': None, 'cache_read_price': None,
         'cache_write_price': None, 'write_read_ratio': 12.5,
         'mean_growth_tokens': 1600, 'growth_source': 'family', 'price_step_tokens': None,
+    },
+    'claude-sonnet-5-6': {
+        'window_tokens': 1_000_000, 'input_price': 2, 'cache_read_price': 0.10,
+        'cache_write_price': 2.5, 'write_read_ratio': 25,
+        'mean_growth_tokens': 2600, 'growth_source': 'family', 'price_step_tokens': None,
     },
     'claude-sonnet-5-5': {
         'window_tokens': 1_000_000, 'input_price': 2, 'cache_read_price': 0.10,

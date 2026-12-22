@@ -33,8 +33,8 @@ _KEY_TTL_S = 60
 # background callers pass (memory.py / distiller.py `_CLAUDE_MODEL_ALIASES`).
 # It maps NAMES only: prices still come from the price table, so an alias whose
 # target is unpriced still falls back.
-MODEL_ALIASES = {'haiku': 'claude-haiku-5-5', 'sonnet': 'claude-sonnet-5-5',
-                 'opus': 'claude-opus-5-5'}
+MODEL_ALIASES = {'haiku': 'claude-haiku-5-5', 'sonnet': 'claude-sonnet-5-6',
+                 'opus': 'claude-opus-5-6'}
 
 _key_lock = threading.Lock()
 _key_cache: Dict[str, Tuple[float, str]] = {}

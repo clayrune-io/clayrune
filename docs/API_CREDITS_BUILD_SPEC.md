@@ -115,6 +115,8 @@ rule for all models). Phase 1 writes 5-minute caches only.
 | `claude-fable-5-2` | 8.00 | 40.00 | 0.20 | 10.00 | read 2026-11-10 from platform.claude.com/docs/en/about-claude/pricing (1h write $16) |
 | `claude-fable-5-1` | 10.00 | 50.00 | 0.25 | 12.50 | |
 | `claude-fable-5` | 10.00 | 50.00 | 1.00 | 12.50 | |
+| `claude-opus-5-6` | 4.00 | 20.00 | 0.20 | 5.00 | read 2026-12-22 from the same page (1h write $8) |
+| `claude-sonnet-5-6` | 2.00 | 10.00 | 0.10 | 2.50 | read 2026-12-22 from the same page (1h write $4) |
 | `claude-opus-5-5` | 4.00 | 20.00 | 0.20 | 5.00 | |
 | `claude-sonnet-5-5` | 2.00 | 10.00 | 0.20 | 2.50 | |
 | `claude-sonnet-5` | 2.00 | 10.00 | 0.20 | 2.50 | "same prices" as Sonnet 5.5 |

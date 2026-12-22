@@ -1,3 +1,4 @@
+import { splitAgentLines } from './code-block.js';
 import { mainAgentFieldMarkup, loadMainAgentOptions, mainAgentChoice } from './project-form-main-agent.js';
 
 // ── Project Path Editor ──────────────────────────────────────────────────────
@@ -356,7 +357,7 @@ function openPlanViewer(sessionId) {
   const taskTitle = cached ? (cached.task || '').substring(0, 80) : 'Agent Output';
 
   // Render lines with rich formatting (same logic as outputLines builder)
-  const flatLines = lines.flatMap(l => l.trimStart().startsWith('> ') ? [l] : l.split('\n'));
+  const flatLines = lines.flatMap(splitAgentLines);
   let bodyHTML = '';
   let tableLines = [];
   let mermaidLines = null;  // null when not in a mermaid block

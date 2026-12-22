@@ -533,6 +533,16 @@ def _isolated_codex_models_cache(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _isolated_claude_model_catalog(tmp_path, monkeypatch):
+    """Same reason for the list Claude Code downloads (mc/claude_model_catalog.py):
+    every test starts without one. The file is still read lazily, so the module is
+    imported here even when the test itself never does."""
+    from mc import claude_model_catalog
+    missing = tmp_path / 'no_claude_model_catalog'
+    monkeypatch.setattr(claude_model_catalog, 'catalog_dir', lambda: missing)
+
+
+@pytest.fixture(autouse=True)
 def _isolated_doc_write_cache_file(tmp_path):
     """list_written_markdown() warms from, and debounce-saves to,
     ~/.clayrune/doc_write_cache.json. A test must never read the operator's

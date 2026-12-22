@@ -1,6 +1,7 @@
 // ── Rich text formatting for agent output ────────────────────────────────────
 
 import { chatSelectionActive } from './chat-selection.js';
+import { codeBlockHTML, fencedCode } from './code-block.js';
 
 // RTL helpers (MC-1000). Hebrew + Arabic (+ presentation forms) ranges —
 // deliberately NOT a full Unicode bidi-class table, just enough to answer
@@ -133,10 +134,13 @@ function formatAgentText(raw) {
   // Rollover / starting-fresh notice → compact inline marker (MC-1101).
   const _roHTML = window.rolloverMarkerHTML && window.rolloverMarkerHTML(raw);
   if (_roHTML) return _roHTML;
+  // A whole fenced block (splitAgentLines keeps it as one item).
+  const _code = fencedCode(raw);
+  if (_code !== null) return codeBlockHTML(_code);
   // Already escaped by esc() before calling — we operate on safe HTML
   let t = esc(raw);
 
-  // Code fence blocks (``` ... ```)
+  // A lone fence line, or ``` ... ``` on one line
   if (t.match(/^```/)) {
     return `<span class="hl-codeblock">${t.replace(/^```\w*/, '').replace(/```$/, '')}</span>`;
   }
@@ -304,6 +308,7 @@ function formatAgentText(raw) {
 }
 
 function isTableLine(text) {
+  if (fencedCode(text) !== null) return false;   // box drawing inside a code block
   // Pipe-delimited table row: | col1 | col2 | or starts/ends with pipe
   if (/^\s*\|.*\|/.test(text)) return true;
   // Separator lines: +---+---+, +===+===+, |---|---|

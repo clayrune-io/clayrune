@@ -4762,6 +4762,22 @@
   .agent-output .agent-line .hl-codeblock {
     display: block; overflow-x: auto;
   }
+  /* A whole fenced block with its Copy button (static/js/code-block.js). The
+     button sits outside the part that scrolls sideways; the code keeps clear of it. */
+  .code-block { display: block; position: relative; max-width: 100%; }
+  .agent-output .code-block .hl-codeblock {
+    white-space: pre; padding-right: 76px; min-height: 40px; box-sizing: border-box;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+  }
+  .code-copy {
+    position: absolute; top: 5px; right: 5px; min-width: 58px; height: 28px; padding: 0 10px;
+    border: 1px solid var(--border2); border-radius: 6px; background: #1b2230; color: #c9d1d9;
+    font: 12px/1 inherit; font-family: inherit; cursor: pointer; touch-action: manipulation;
+    user-select: none; -webkit-user-select: none;
+  }
+  .code-copy::before { content: attr(data-label); }
+  .code-copy::after { content: ''; position: absolute; inset: -8px; }  /* a 44px tap target */
+  .code-copy:hover, .code-copy:focus-visible { background: #263043; }
 
   /* ── Speaker attribution (MC-937 Phase 2a — channel model spec §4) ──────
      One header per run of consecutive messages from the same persona: fig

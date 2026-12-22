@@ -53,6 +53,13 @@ PRICE_TABLE: Dict[str, List[Dict[str, Any]]] = {
                           'cache_read': 0.25, 'cache_write': 12.50}],
     'claude-fable-5': [{'up_to_prompt_tokens': None, 'input': 10.00, 'output': 50.00,
                         'cache_read': 1.00, 'cache_write': 12.50}],
+    # 5.6 rows: same pricing page, read 2026-12-22. Both models refuse a request
+    # that edits earlier turns; our transport only ever sends one fresh user
+    # message, no tools, no system edits (mc/api_credits_transport.py send()).
+    'claude-opus-5-6': [{'up_to_prompt_tokens': None, 'input': 4.00, 'output': 20.00,
+                         'cache_read': 0.20, 'cache_write': 5.00}],
+    'claude-sonnet-5-6': [{'up_to_prompt_tokens': None, 'input': 2.00, 'output': 10.00,
+                           'cache_read': 0.10, 'cache_write': 2.50}],
     'claude-opus-5-5': [{'up_to_prompt_tokens': None, 'input': 4.00, 'output': 20.00,
                          'cache_read': 0.20, 'cache_write': 5.00}],
     'claude-sonnet-5-5': [{'up_to_prompt_tokens': None, 'input': 2.00, 'output': 10.00,

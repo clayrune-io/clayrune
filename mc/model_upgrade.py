@@ -150,7 +150,8 @@ def evaluate_pin(provider: str, model: str) -> UpgradeDecision:
 
     reason values: not_a_pin, unknown_provider, no_family, no_head,
     already_head (none of these are real candidates — the caller should not
-    report them), unknown_price_old, unknown_price_new, more_expensive, ok.
+    report them), cli_too_old, unknown_price_old, unknown_price_new,
+    more_expensive, ok.
     """
     kind, value = _es.classify_value(model)
     if kind != 'pin':
@@ -174,6 +175,8 @@ def evaluate_pin(provider: str, model: str) -> UpgradeDecision:
     ids = [m for m, _ in runtime.model_choices()]
     if value not in ids or ids.index(value) < ids.index(head):
         return UpgradeDecision(provider, model, new_model=head, reason='not_older_than_head')
+    if not runtime.model_runnable(head):
+        return UpgradeDecision(provider, model, new_model=head, reason='cli_too_old')
     old_price = get_price(provider, value)
     new_price = get_price(provider, head)
     if not old_price:

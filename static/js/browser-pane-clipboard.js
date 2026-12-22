@@ -5,6 +5,7 @@
 // that on this device's clipboard. If the browser refuses (plain http, iOS, the
 // tap too long ago), a Copy button appears and the next tap finishes it.
 // The text is never logged and lives only in this closure.
+import { copyTextFromTap } from './copy-from-tap.js';
 
 // Gaps between looks, ms. Short requests, not one long poll: a browser allows
 // six connections per origin, and typing must not queue behind them.
@@ -21,22 +22,6 @@ function dropOffer() {
   clearTimeout(offer.timer);
   offer.el.remove();
   offer = null;
-}
-
-// The pre-clipboard-API way; the only one a plain-http page has.
-function copyBySelection(text) {
-  const box = document.createElement('textarea');
-  box.value = text;
-  box.readOnly = true;
-  box.style.cssText = 'position:fixed;left:-9999px;top:0;font-size:16px';
-  document.body.appendChild(box);
-  box.focus();
-  box.select();
-  box.setSelectionRange(0, text.length);
-  let ok = false;
-  try { ok = document.execCommand('copy'); } catch (e) {}
-  box.remove();
-  return ok;
 }
 
 function showOffer(text) {
@@ -56,9 +41,8 @@ function showOffer(text) {
   el.onclick = (e) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!navigator.clipboard) { copyBySelection(text) ? finished() : failed(); return; }
     // Called straight from the tap: iOS accepts no other moment.
-    navigator.clipboard.writeText(text).then(finished, () => { copyBySelection(text) ? finished() : failed(); });
+    copyTextFromTap(text).then(ok => { ok ? finished() : failed(); });
   };
   screen.parentElement.appendChild(el);
   offer = { el, timer: setTimeout(dropOffer, OFFER_MS) };

@@ -1,4 +1,5 @@
 import { loadProjectTabData } from './project-tab-data.js';
+import { splitAgentLines } from './code-block.js';
 
 let acExpanded = false;
 // ── Agent Console (persistent bottom panel) ─────────────────────────────────
@@ -46,7 +47,7 @@ function renderAgentConsole() {
     const isOpen = acOpenSessions.has(h.sessionId);
     const rawBuf = agentOutputBuffers[h.sessionId] || [];
     // Only split lines when panel is open (expensive for large buffers)
-    const allLines = isOpen ? rawBuf.flatMap(l => l.trimStart().startsWith('> ') ? [l] : l.split('\n')) : [];
+    const allLines = isOpen ? rawBuf.flatMap(splitAgentLines) : [];
     const lines = allLines.length > 200 ? allLines.slice(-200) : allLines;
     const outputHTML = (() => {
       if (!isOpen) return '';
@@ -118,8 +119,8 @@ function updateConsoleOutput(sessionId) {
   const lastEntry = lines[lines.length - 1];
   if (!lastEntry) return;
 
-  // Split multi-line text blocks into individual lines
-  const subLines = lastEntry.split('\n');
+  // Split multi-line text blocks into individual lines; a code block stays whole
+  const subLines = splitAgentLines(lastEntry);
   for (const lastLine of subLines) {
     // Group consecutive table lines into a single styled block
     if (isTableLine(lastLine)) {

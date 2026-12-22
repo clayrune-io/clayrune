@@ -1088,9 +1088,15 @@ class AgentRuntime(ABC):
         "guessed from a snapshot that may already be stale" — a runtime with
         no live discovery format returns None here, never a guess. Base
         default is None; override only where a runtime has a real live source
-        (CodexRuntime reads ~/.codex/models_cache.json).
+        (CodexRuntime reads ~/.codex/models_cache.json, ClaudeRuntime the list
+        Claude Code downloads).
         """
         return None
+
+    def model_runnable(self, model: str) -> bool:
+        """False when the installed CLI is known to be too old for `model`. The
+        upgrade gate asks before it moves a pin."""
+        return True
 
     def model_supported(self, model: str) -> bool:
         """True when `model` is one this provider is known to accept.
@@ -2088,21 +2094,56 @@ class ClaudeRuntime(AgentRuntime):
         ('claude-fable-5-2', 'Fable 5.2'),
         ('claude-fable-5-1', 'Fable 5.1'),
         ('claude-fable-5', 'Fable 5'),
+        ('claude-sonnet-5-6', 'Sonnet 5.6'),
         ('claude-sonnet-5-5', 'Sonnet 5.5'),
         ('claude-sonnet-5', 'Sonnet 5'),
+        ('claude-opus-5-6', 'Opus 5.6'),
         ('claude-opus-5-5', 'Opus 5.5'),
         ('claude-opus-5', 'Opus 5'),
         ('claude-haiku-5-5', 'Haiku 5.5'),
         ('claude-haiku-4-5-20251001', 'Haiku 4.5'),
     ]
 
-    # Verified LIVE 2026-09-22 against this box's claude CLI: spawned
+    @staticmethod
+    def _family_name(model: str) -> str:
+        m = re.match(r'claude-([a-z]+)-\d', model or '')
+        return m.group(1) if m else ''
+
+    def discover_models(self) -> Optional[List[Tuple[str, str]]]:
+        """The model list Claude Code itself downloaded for this account."""
+        from mc import claude_model_catalog
+        return claude_model_catalog.read()
+
+    def model_choices(self) -> List[Tuple[str, str]]:
+        """MODEL_CHOICES, plus any model the CLI's own list puts above the
+        newest one we know in its family. Older ids the CLI still lists are not
+        added: those were retired from the pickers on purpose."""
+        choices = list(self.MODEL_CHOICES)
+        known = {m for m, _ in choices}
+        passed: set = set()   # families whose newest known id has gone by
+        for model, label in self.discover_models() or []:
+            family = self._family_name(model)
+            if model in known:
+                passed.add(family)
+            elif family and family not in passed:
+                at = next((i for i, (m, _l) in enumerate(choices)
+                           if m in known and self._family_name(m) == family), None)
+                if at is not None:
+                    choices.insert(at, (model, label))
+        return choices
+
+    def model_runnable(self, model: str) -> bool:
+        from mc import claude_cli_min_version as _min_cli
+        return not _min_cli.gate_model_for_binary(model, self.resolve_binary())[1]
+
+    # Verified LIVE 2026-12-22 against claude CLI 2.1.354 (first done
+    # 2026-09-22): spawned
     # `--model <alias> -p "say hi" --output-format stream-json` for each of
     # the three and read the `system`/`init` event's own `model` field back
     # (not assumed) —
-    #   --model opus   -> claude-opus-5-5
-    #   --model sonnet -> claude-sonnet-5
-    #   --model haiku  -> claude-haiku-4-5-20251001
+    #   --model opus   -> claude-opus-5-6
+    #   --model sonnet -> claude-sonnet-5-6
+    #   --model haiku  -> claude-haiku-5-5
     # Storing the ALIAS here (not the concrete id) is the point: the CLI
     # re-resolves it to its own newest match on every spawn, so a future
     # Opus release is picked up automatically with no MC edit required.

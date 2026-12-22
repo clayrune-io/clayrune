@@ -5,6 +5,7 @@ import { historySpawner } from './conversation-lineage.js';
 import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
+import { splitAgentLines } from './code-block.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
 import './send-timeout.js';
 import './send-refusal.js';
@@ -1459,14 +1460,13 @@ function agentPanelHTML(p) {
       const _rolloverChain = _rolloverChainFor(p.id, activeSessionId);
       const _rolloverLoaded = rolloverLoadedCounts[activeSessionId] || 0;
       const _rolloverRemaining = Math.max(0, _rolloverChain.length - _rolloverLoaded);
-      const fullBuf = (agentOutputBuffers[activeSessionId] || []).flatMap(l => l.trimStart().startsWith('> ') ? [l] : l.split('\n'));
+      const fullBuf = (agentOutputBuffers[activeSessionId] || []).flatMap(splitAgentLines);
       // Parallel per-line ts (MC-954), same flatMap shape as fullBuf — a raw
       // buffer line split into several sub-lines shares its single source
       // timestamp across all of them.
       const _rawTs = agentOutputTimestamps[activeSessionId] || [];
       const fullBufTs = (agentOutputBuffers[activeSessionId] || []).flatMap((l, _j) => {
-        const segs = l.trimStart().startsWith('> ') ? [l] : l.split('\n');
-        return segs.map(() => _rawTs[_j] || null);
+        return splitAgentLines(l).map(() => _rawTs[_j] || null);
       });
       const forceAll = expandedOutputSessions.has(activeSessionId);
       const truncated = !forceAll && fullBuf.length > MAX_RENDER_LINES;
@@ -5047,9 +5047,11 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
   // same task, so the :empty rule stops matching before paint.
 
   // Split multi-line text blocks into individual lines
-  // But keep user prompts (> ) as a single block so styling covers all lines
-  if (text.includes('\n') && !text.trimStart().startsWith('> ')) {
-    for (const line of text.split('\n')) {
+  // But keep user prompts (> ) as a single block so styling covers all lines,
+  // and a closed code fence as one item so it gets one block and one Copy button
+  const pieces = text.includes('\n') ? splitAgentLines(text) : [text];
+  if (pieces.length > 1) {
+    for (const line of pieces) {
       appendAgentLine(sessionId, line, dateHint, promptTs);
     }
     return;

@@ -1,5 +1,19 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Claude Opus 5.6 and Sonnet 5.6
+
+- Opus 5.6 and Sonnet 5.6 are in the model lists, with their prices and their own context-rollover point. "Opus" and "Sonnet" in automatic routing and in API-credit work now mean 5.6.
+- Both need Claude Code 2.1.354. With an older one, a chat falls back as it does for Fable 5.2, and the daily upgrade check leaves an agent on its model until Claude Code is updated.
+- The daily upgrade check now sees Claude models: it reads the model list Claude Code downloads. A newer model in that list also appears in the pickers without a Clayrune update.
+- An agent without an effort of its own that moves from 5.5 to 5.6 starts at medium effort.
+- Needs a server restart.
+
+## [2026-12-22] - A Copy button on every code block
+
+- Each finished code block in a chat reply is drawn as one block with a Copy button. One tap copies the code alone, with its line breaks and indentation, on a phone and over plain http too.
+- Fixed: lines inside a code block were drawn as separate chat lines, and lines with table characters were pulled out as a table.
+- Works after a page reload.
+
 ## [2026-12-21] - The list of test runs opens during a project's first run
 
 - Fixed: whoever opened the list of test runs at the moment a project's very first run was being stored could get "Test-run storage unavailable or corrupt", although nothing was wrong with the storage.
