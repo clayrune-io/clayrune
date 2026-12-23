@@ -140,7 +140,8 @@ const mf = new Miniflare({ name: 'slice-e2e', modules, compatibilityDate: '2026-
     MAIL_SERVICE_MANIFEST: manifest },
   log: new Log(LogLevel.ERROR) });
 const db = await mf.getD1Database('MAIL_DB');
-const flat = (sql) => sql.replace(/--[^\n]*/g, '').replace(/[\r\n]/g, ' ');
+// Drop comments, not quoted text: a random base64url key can itself contain "--".
+const flat = (sql) => sql.replace(/'[^']*'|--[^\n]*/g, (m) => (m[0] === "'" ? m : '')).replace(/[\r\n]/g, ' ');
 const dir = 'migrations/';
 for (const sql of [readFileSync('schema.sql', 'utf8'),
   ...readdirSync(dir).filter((n) => /^\d+.*\.sql$/.test(n)).sort().map((n) => readFileSync(dir + n, 'utf8')),

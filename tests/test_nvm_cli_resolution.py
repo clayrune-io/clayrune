@@ -35,6 +35,10 @@ def _make_nvm(home: Path, versions=('v9.0.0', 'v20.20.2'), names=('claude', 'nod
 
 @pytest.fixture
 def fake_home(tmp_path, monkeypatch):
+    # Load it under the real home first. Modules it pulls in fix their home
+    # paths at import (mc.negation_interrupt._PLANS_DIR) and would keep the
+    # fake one for every later test in this process.
+    from mc.blueprints import agent_routes  # noqa: F401
     home = tmp_path / 'home'
     home.mkdir()
     monkeypatch.setenv('HOME', str(home))

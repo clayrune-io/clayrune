@@ -88,11 +88,16 @@ async function scenario(width) {
   };
   const startCreate = async (id, path) => {
     await page.evaluate(() => window.openNewProjectForm());
+    // The form moves focus to the name 100 ms after it opens. Typing before
+    // that can land the ID in the name field.
+    await page.waitForFunction(() => document.activeElement?.id === 'new-proj-name');
     await page.locator('#new-proj-name').fill(id);
     await page.locator('#new-proj-id').fill(id);
     await page.locator('#new-proj-path').fill(path);
     await page.locator('[data-modal-id="__new_project"] button[onclick="createProject()"]').click();
     await page.waitForFunction(() => !document.querySelector('[data-modal-id="__new_project"]'));
+    // Create ends by opening the new project, which would cover the next form.
+    await page.locator(`[data-modal-id="${id}"]`).waitFor();
     assert.equal(await page.locator('[data-modal-id^="__human-proof-"]').count(), 0, 'Create has no passcode prompt');
   };
 
