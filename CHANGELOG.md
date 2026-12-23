@@ -9,7 +9,7 @@
 ## [2026-12-23] - Restore deleted agents, hide text in notifications, see quiet agents
 
 - A deleted agent goes to a bin for 30 days. **Personas** lists the bin at the bottom, with a **Restore** button.
-- New switch in the notification settings: **Hide reply text in notifications**. Notifications then say "Reply ready". The text stays in the Clayrune inbox. Off by default.
+- New switch in the notification settings: **Hide reply text in notifications**. Notifications then say "Reply ready" or "Message waiting". The text stays in the Clayrune inbox. Off by default.
 - The list of working agents in a chat says "quiet since 09:05" when one has shown no activity for five minutes.
 - Reports that queued up while a chat was busy now arrive together in one message, not one per turn.
 - The model switcher inside a chat now lists newer models from Claude Code too.

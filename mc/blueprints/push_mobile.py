@@ -587,7 +587,7 @@ def _notify_push(title: str, body: str, *, url: str = '',
 
 def _queue_push(title: str, body: str, *, url: str = '', project_id: str = '',
                 session_id: str = '', kind: str = 'agent', project_name: str | None = None,
-                push_body: str | None = None) -> bool:
+                push_body: str | None = None, push_title: str | None = None) -> bool:
     """Hand one push to the delivery worker. The result of `_notify_push` is
     dropped, as it was when it was called inline (nothing read it).
 
@@ -596,22 +596,32 @@ def _queue_push(title: str, body: str, *, url: str = '', project_id: str = '',
     behind a stalled push service or vanish with a push the full queue drops.
     Only the network delivery is deferred. Returns whether the Inbox row was saved.
 
-    `push_body` replaces `body` on the device only; the Inbox row keeps `body`."""
+    `push_body` and `push_title` replace `body` and `title` on the device only;
+    the Inbox row keeps the originals."""
     saved = _append_notification(title=title, body=body, url=url, kind=kind,
                          project_id=project_id, session_id=session_id, project_name=project_name)
     sent_body = body if push_body is None else push_body
+    sent_title = title if push_title is None else push_title
     _push_queue.submit(lambda: _notify_push(
-        title, sent_body, url=url, project_id=project_id, session_id=session_id,
+        sent_title, sent_body, url=url, project_id=project_id, session_id=session_id,
         kind=kind, log_inbox=False))
     return saved
 
 
-# What the phone shows for both agent pushes while `push_hide_text_enabled` is on.
+# What the phone shows while `push_hide_text_enabled` is on: the first for a chat's
+# reply, the second for a message that is not a reply (hivemind, steward).
 PUSH_HIDDEN_BODY = 'Reply ready'
+PUSH_HIDDEN_MESSAGE = 'Message waiting'
 
 
-def _hidden_push_body() -> str | None:
-    return PUSH_HIDDEN_BODY if state.CONFIG.get('push_hide_text_enabled', False) else None
+def _hidden_push_body(phrase: str = PUSH_HIDDEN_BODY) -> str | None:
+    return phrase if state.CONFIG.get('push_hide_text_enabled', False) else None
+
+
+def steward_push(project_id: str, kind: str, title: str, body: str) -> bool:
+    """The steward's `notify_push_fn`. `title` is a fixed label; `body` is agent text."""
+    return _queue_push(title, body, project_id=project_id, kind='agent',
+                       push_body=_hidden_push_body(PUSH_HIDDEN_MESSAGE))
 
 
 def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:

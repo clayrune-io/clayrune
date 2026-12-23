@@ -26,7 +26,11 @@ def notify(api: Any, hivemind_id: str, manifest: dict, msg: dict) -> bool:
         who = msg.get('workstream_id') or msg.get('from') or 'a worker'
         title = ('Hivemind needs you: ' + (manifest.get('title') or hivemind_id))[:80]
         body = f"{who}: {msg.get('content') or '(no message)'}"[:240]
-        push_mobile._queue_push(title, body, url=f'/?project={pid}', project_id=pid, kind='agent')
+        # The run's title can be agent text too, so hiding covers both lines.
+        hidden = push_mobile._hidden_push_body(push_mobile.PUSH_HIDDEN_MESSAGE)
+        push_mobile._queue_push(title, body, url=f'/?project={pid}', project_id=pid, kind='agent',
+                                push_body=hidden,
+                                push_title=None if hidden is None else 'Hivemind needs you')
         return True
     except Exception as exc:
         _log(f'[hivemind] escalation push not raised for {hivemind_id}: {exc}', flush=True)

@@ -390,6 +390,48 @@ def test_hidden_text_leaves_the_device_a_fixed_phrase_on_both_paths(
     assert inbox == ['the secret reply'] * 2
 
 
+@pytest.mark.parametrize('hide,on_device', [
+    (False, ('Hivemind needs you: secret goal', 'ws_1: the secret reply')),
+    (True, ('Hivemind needs you', 'Message waiting'))])
+def test_hidden_text_covers_a_hivemind_escalation(stub, fresh_queue, monkeypatch, hide, on_device):
+    from mc import hivemind_escalation_push
+    fresh_queue()
+    inbox = []
+    monkeypatch.setattr(pm, 'PUSH_VAPID_PATH', Path('unused'))
+    monkeypatch.setattr(pm, '_append_notification',
+                        lambda **kw: inbox.append((kw['title'], kw['body'])))
+    monkeypatch.setitem(pm.state.CONFIG, 'push_hide_text_enabled', hide)
+    assert hivemind_escalation_push.notify(
+        pm, 'hm_1', {'project_id': 'p', 'title': 'secret goal'},
+        {'workstream_id': 'ws_1', 'content': 'the secret reply'})
+    assert _wait(lambda: len(stub.calls) == 1)
+    sent = json.loads(stub.calls[0]['data'])
+    assert (sent['title'], sent['body']) == on_device
+    assert inbox == [('Hivemind needs you: secret goal', 'ws_1: the secret reply')]
+
+
+@pytest.mark.parametrize('hide,on_device', [(False, 'the secret reply'), (True, 'Message waiting')])
+def test_hidden_text_covers_a_steward_message(stub, fresh_queue, monkeypatch, hide, on_device):
+    from steward import core
+    fresh_queue()
+    inbox = []
+    monkeypatch.setattr(pm, '_append_notification', lambda **kw: inbox.append(kw['body']))
+    monkeypatch.setitem(pm.state.CONFIG, 'push_hide_text_enabled', hide)
+    monkeypatch.setattr(core.CFG, 'configured', True)
+    monkeypatch.setattr(core.CFG, 'load_project', lambda pid: {'id': pid})
+    monkeypatch.setattr(core.CFG, 'append_note', None)
+    monkeypatch.setattr(core.CFG, 'notify_push', pm.steward_push)
+    monkeypatch.setattr(core, 'find_charter', lambda p: {'id': 'c'})
+    core.steward_notify('p', 'blocked', 'the secret reply')
+    assert _wait(lambda: len(stub.calls) == 1)
+    sent = json.loads(stub.calls[0]['data'])
+    assert (sent['title'], sent['body']) == ('Steward \u00b7 BLOCKED', on_device)
+    assert inbox == ['the secret reply']
+    # The server hands the steward this sender, not one that skips the switch.
+    server = (PROJECT_ROOT / 'server.py').read_text(encoding='utf-8')
+    assert 'notify_push_fn=_bp_push_mobile.steward_push' in server
+
+
 def test_hiding_text_is_off_by_default_and_can_be_saved():
     from mc.blueprints import settings_routes
     assert pm.state.CONFIG.get('push_hide_text_enabled', False) is False

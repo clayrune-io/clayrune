@@ -3160,9 +3160,7 @@ _bp_steward.wire(
     save_project_fn=_bp_projects.save_project,
     load_projects_fn=_bp_projects.load_projects,
     append_note_fn=_bp_projects._append_note_to_backlog_item,
-    notify_push_fn=(lambda pid, kind, title, body:
-                    _bp_push_mobile._notify_push(title, body, project_id=pid,
-                                                 kind='agent')),
+    notify_push_fn=_bp_push_mobile.steward_push,
     log_fn=lambda m: _log(m, flush=True),
 )
 app.register_blueprint(_bp_steward.bp)

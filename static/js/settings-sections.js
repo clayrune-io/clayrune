@@ -466,7 +466,7 @@ function _pushHideTextRow() {
       <div class="settings-row" id="push-hide-text-row">
         <div>
           <div class="settings-label">Hide reply text in notifications</div>
-          <div class="settings-hint">Notifications say "Reply ready" instead of what the agent wrote. The project name still shows, and the text stays in the Clayrune inbox. Applies to every device.</div>
+          <div class="settings-hint">Notifications say "Reply ready" or "Message waiting" instead of what the agent wrote. The project name still shows, and the text stays in the Clayrune inbox. Applies to every device.</div>
         </div>
         <div class="settings-toggle ${on ? 'on' : ''}" onclick="toggleSetting(this,'push_hide_text_enabled')"></div>
       </div>`;
