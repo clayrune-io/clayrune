@@ -8,11 +8,12 @@
 // practice project exactly as it was. Scoped to the run id like the roster.
 
 import { practiceCharacters } from './learn-practice-characters.js';
+import { RESEARCHER, RESEARCHER_REF, currentPracticeRef } from './learn-practice-researcher.js';
 
 const LS_MAIN = 'learn.practice.mainAgent';
 
 // Both are editable practice types with no name and no face yet: giving them
-// one is the lesson's second step.
+// one is the lesson's identity step.
 const TYPES = [
   { scope: 'project', name: 'helper', description: 'Answers questions about this project. A practice type.',
     body: 'You answer questions about this project. This is a practice type.' },
@@ -40,7 +41,11 @@ function _restoreSignInGate() {
 function _load() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_MAIN) || 'null');
-    if (s && s.runId === _runId && Array.isArray(s.sessions)) return s;
+    if (s && s.runId === _runId && Array.isArray(s.sessions)) {
+      s.defaultCharacter = currentPracticeRef(s.defaultCharacter);
+      for (const session of s.sessions) session.ref = currentPracticeRef(session.ref);
+      return s;
+    }
   } catch (e) { /* unreadable reads as not armed */ }
   return { runId: _runId, armed: false, defaultCharacter: '', description: null, sessions: [] };
 }
@@ -54,9 +59,9 @@ const _agent = (ref) => practiceCharacters.list(_runId).find((c) => c.scope + ':
 // The same shape mc/blueprints/agent_routes.py::_resolve_character puts on a
 // session record, read at answer time so a rename shows on an open chat.
 function _meta(ref, source) {
-  const c = _agent(ref);
+  const c = ref === RESEARCHER_REF ? RESEARCHER : _agent(ref);
   const [scope, name] = ref.split(':');
-  if (!c) return name ? { name, scope, display_name: name === 'guide' ? 'Guide' : name, source } : null;
+  if (!c) return name ? { name, scope, display_name: name, source } : null;
   const meta = { name: c.name, scope: c.scope, display_name: c.name, source };
   if (c.agent_name) meta.agent_name = c.agent_name;
   if (c.avatar) meta.avatar = c.avatar;

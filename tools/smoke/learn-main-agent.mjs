@@ -10,7 +10,7 @@
  * or signed in.
  *
  * Covered:
- *   - the hub lists the lesson; three steps, each earned only by stored state
+ *   - the hub lists the lesson; four steps, each earned only by stored state
  *   - the hand points at the real next control on every step
  *   - wrong choices (cancel, the fixed type, a name with no face, another agent
  *     in the composer) advance nothing
@@ -39,7 +39,7 @@ const REPO_ROOT = resolve(__dirname, '..', '..');
 const INDEX_HTML = readFileSync(resolve(REPO_ROOT, 'static', 'index.html'), 'utf8');
 const CLAYDO_IDLE = readFileSync(resolve(REPO_ROOT, 'assets', 'claydo-idle.webp'));
 const AVATAR_DIR = resolve(REPO_ROOT, 'assets', 'avatars');
-const FIGURES = readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5)).slice(0, 8);
+const FIGURES = readdirSync(AVATAR_DIR).filter((f) => f.endsWith('.webp')).map((f) => f.slice(0, -5));
 const ORIGIN = 'http://mc.smoke.test';
 const SHOT_DIR = process.env.MC_SMOKE_SHOT_DIR || '';
 if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
@@ -204,15 +204,31 @@ async function chooseDefault(page, mode, at, value = 'project:helper') {
   await page.waitForSelector('#profile-dialog-overlay.visible #pfd-character');
   await at('1-type', '#pfd-character', 'Default agent type');
   await choose(page, mode, '#pfd-character', value);
-  if (value === 'project:guide') return;
+  if (value === 'project:researcher') return;
   await at('1-save', SAVE_DEFAULT, 'Save');
   await press(SAVE_DEFAULT);
 }
 
-async function nameAgent(page, mode, at, { name = 'Robin', face = true } = {}) {
+async function openFloorStep(page, mode, at) {
+  await waitStep(page, 1);
+  // The desktop sidebar and the mobile drawer items are pointer controls.
+  const press = pressFor(page, mode === 'keyboard' ? 'click' : mode);
+  const phone = page.viewportSize().width <= 960;
+  if (phone) {
+    await at('2-menu', '#mc-hamburger-btn', 'the phone menu button');
+    await press('#mc-hamburger-btn');
+    await page.waitForSelector('#mobile-drawer.open');
+  }
+  const nav = phone ? '#mobile-drawer.open [data-nav="floor"]' : '.sidebar-item[data-nav="floor"]';
+  await at('2-floor', nav, 'the Floor navigation item');
+  await press(nav);
+  await waitStep(page, 2);
+}
+
+async function nameAgent(page, mode, at, { name = 'Robin', face = true, readyMade = false } = {}) {
   const press = pressFor(page, mode);
   await page.waitForSelector(PENCIL);
-  await at('2-pencil', PENCIL, 'the agent’s pencil');
+  await at('3-pencil', PENCIL, 'the agent’s pencil');
   // The Floor's 5 s poll rebuilds its body and can drop keyboard focus.
   for (let i = 0; i < 4; i++) {
     await press(PENCIL);
@@ -220,14 +236,20 @@ async function nameAgent(page, mode, at, { name = 'Robin', face = true } = {}) {
     catch (e) { if (i === 3) throw e; }
   }
   if (!(await page.$eval('#pe-agent-name', (e) => e.value))) {
-    await at('2-name', '#pe-agent-name', 'Goes by');
-    await type(page, mode, '#pe-agent-name', name);
+    await at('3-name', '#pe-name-pick', 'Let it choose for Goes by');
+    if (readyMade) {
+      await press('#pe-name-pick');
+      await page.waitForFunction(() => document.getElementById('pe-agent-name')?.value === 'Robin');
+    } else await type(page, mode, '#pe-agent-name', name);
   }
   if (face) {
     await page.waitForSelector('.persona-editor .pe-fig');
-    await at('2-face', '.persona-editor .pe-fig', 'a face');
-    await press('.persona-editor .pe-fig:nth-child(1)');
-    await at('2-save', '#pe-save', 'Save changes');
+    await at('3-face', '#pe-face-pick-ai', 'Let it choose for Face');
+    if (readyMade) {
+      await press('#pe-face-pick-ai');
+      await page.waitForFunction(() => document.getElementById('pe-avatar')?.value === 'fig:librarian');
+    } else await press('.persona-editor .pe-fig:nth-child(1)');
+    await at('3-save', '#pe-save', 'Save changes');
   }
   await press('#pe-save');
   await page.waitForSelector('.persona-editor', { state: 'detached' });
@@ -236,14 +258,14 @@ async function nameAgent(page, mode, at, { name = 'Robin', face = true } = {}) {
 async function startChat(page, mode, at) {
   const press = pressFor(page, mode);
   await page.waitForSelector(NEW_CHAT, { state: 'visible' });
-  await at('3-new', NEW_CHAT, 'New conversation');
+  await at('4-new', NEW_CHAT, 'New conversation');
   await press(NEW_CHAT.split(', ').length && await page.evaluate((s) => {
     const el = Array.from(document.querySelectorAll(s)).find((n) => n.getBoundingClientRect().width > 0);
     return el.classList.contains('agent-rail-new') ? s.split(', ')[0] : s.split(', ')[1];
   }, NEW_CHAT));
   await page.waitForSelector(COMPOSER, { state: 'visible' });
   await page.waitForFunction((s) => { const i = document.querySelector(s); return i && i.value; }, COMPOSER);
-  await at('3-send', SEND, 'Send');
+  await at('4-send', SEND, 'Send');
   if (mode === 'keyboard') { await page.focus(COMPOSER); await page.keyboard.press('Enter'); }
   else {
     const sel = await page.evaluate((s) => {
@@ -257,9 +279,9 @@ async function startChat(page, mode, at) {
 async function playLesson(page, mode, at) {
   await waitStep(page, 0);
   await chooseDefault(page, mode, at);
-  await waitStep(page, 1);
-  await nameAgent(page, mode, at);
-  await waitStep(page, 2);
+  await openFloorStep(page, mode, at);
+  await nameAgent(page, mode, at, { readyMade: mode === 'touch' });
+  await waitStep(page, 3);
   await startChat(page, mode, at);
   await waitDone(page);
 }
@@ -269,6 +291,9 @@ const checker = (page, tag) => async (name, sel, label) => {
   await cueOn(page, sel, label);
   await clearOfBubble(page, sel, label);
   if (tag === '390') await checkHandRests(page, check, sel, label);
+  if (SHOT_DIR && tag.startsWith('1440') && ['2-floor', '3-save'].includes(name)) {
+    await checkHandRests(page, (hit) => check(hit, 'desktop hand rests on ' + label), sel, label);
+  }
   if (SHOT_DIR) await page.screenshot({ path: resolve(SHOT_DIR, `learn-main-agent-${tag}-${name}.png`) });
 };
 const noCheck = async () => {};
@@ -296,6 +321,75 @@ let browser;
 const SECTIONS = [];
 const section = (id, title, run) => SECTIONS.push({ id, title, run });
 
+section('7', 'The Floor opens from desktop navigation', async () => {
+  const h = await newPage(browser);
+  const { page } = h;
+  await boot(h);
+  await start(page);
+  await chooseDefault(page, 'click', noCheck);
+  await waitStep(page, 1);
+  check(!await page.evaluate(() => openModals.has('__floor')), 'choosing a main agent does not open the Floor');
+  const floor = '.sidebar-item[data-nav="floor"]';
+  await cueOn(page, floor, 'the sidebar Floor item');
+  await page.click(floor);
+  await waitStep(page, 2);
+  await h.ctx.close();
+});
+
+section('8', 'Both planner identity picks save before the editor closes', async () => {
+  const h = await newPage(browser);
+  const { page } = h;
+  await boot(h);
+  await start(page);
+  await chooseDefault(page, 'click', noCheck, 'project:planner');
+  await waitStep(page, 1);
+  await page.click('.sidebar-item[data-nav="floor"]');
+  await waitStep(page, 2);
+  await page.click('#floor-body [data-fl-type="project:planner"] .fl-edit');
+  const at = checker(page, '1440-auto');
+  await at('3-name', '#pe-name-pick', 'Let it choose for Goes by');
+  await page.click('#pe-name-pick');
+  await page.waitForFunction(() => document.getElementById('pe-agent-name')?.value, null, { timeout: 4000 });
+  await at('3-face', '#pe-face-pick-ai', 'Let it choose for Face');
+  await page.click('#pe-face-pick-ai');
+  await page.waitForFunction(() => document.getElementById('pe-avatar')?.value, null, { timeout: 4000 });
+  check(/ready-made/i.test(await page.locator('#pe-picked-note').innerText()), 'the editor discloses the ready-made pick');
+  const agent = (await stored(page)).agent;
+  check(agent?.agent_name === 'Mira' && agent.avatar === 'fig:navigator', 'both planner picks persist in practice');
+  await page.waitForTimeout(900);
+  check(await stepNow(page) === 2, 'both picks leave the identity step active while the editor is open');
+  await at('3-save', '#pe-save', 'Save changes');
+  await page.click('#pe-cancel');
+  await waitStep(page, 3);
+  check(!serverWrites(h).length && !practiceOnWire(h).length, 'both picks stay in the browser');
+  await h.ctx.close();
+});
+
+for (const [previous, expected] of [[1, 1], [2, 3]]) {
+  section('9-' + previous, 'Resume a saved three-action run at step ' + previous, async () => {
+    const runId = 'old-main-agent-run';
+    const h = await newPage(browser, { storage: {
+      'learn.progress': JSON.stringify({ lessons: { [LESSON]: { version: 1, fixture: 1, runId,
+        status: 'paused', step: previous, verified: [{ step: 'choose', run: runId }] } } }),
+      'learn.practice.mainAgent': JSON.stringify({ runId, armed: true, defaultCharacter: 'project:helper', sessions: [] }),
+      'learn.practice.characters': JSON.stringify({ runId, characters: [{ scope: 'project', name: 'helper',
+        agent_name: previous === 2 ? 'Saved name' : '', avatar: previous === 2 ? 'fig:scribe' : '' }] }),
+    } });
+    const { page } = h;
+    await boot(h);
+    await start(page);
+    await waitStep(page, expected);
+    const saved = await page.evaluate(() => LearnEngine.progress('main-agent-v1'));
+    check(saved.runId === runId && saved.version === 2 && saved.verified.some((v) => v.step === 'choose'),
+      'resume preserves the run and upgrades its progress', JSON.stringify(saved));
+    const agent = await stored(page);
+    check(agent.def === 'project:helper' && (previous === 1 || agent.agent?.agent_name === 'Saved name'), 'saved identity and default survive');
+    if (previous === 1) await openFloorStep(page, 'click', noCheck);
+    check(!serverWrites(h).length && !practiceOnWire(h).length, 'resume stays in the browser');
+    await h.ctx.close();
+  });
+}
+
 section('1', 'Desktop 1440: full run, wrong choices advance nothing', async () => {
   const h = await newPage(browser);
   const { page } = h;
@@ -303,7 +397,7 @@ section('1', 'Desktop 1440: full run, wrong choices advance nothing', async () =
   await page.click('.sidebar-item[data-nav="learn"]');
   await page.waitForSelector('#lrn-hub-body .lrn-card');
   const card = await page.$$eval('#lrn-hub-body .lrn-card', (n) => n.map((c) => c.innerText).find((t) => t.includes('Your main agent')) || '');
-  check(/3 actions/.test(card), 'hub lists the lesson with 3 actions', card);
+  check(/4 actions/.test(card), 'hub lists the lesson with 4 actions', card);
   await start(page);
   await waitStep(page, 0);
   const at = checker(page, '1440');
@@ -318,22 +412,22 @@ section('1', 'Desktop 1440: full run, wrong choices advance nothing', async () =
   await cueOn(page, MENU, 'the menu again after Cancel');
 
   // The fixed type is explained, and saving it earns nothing.
-  await chooseDefault(page, 'click', noCheck, 'project:guide');
+  await chooseDefault(page, 'click', noCheck, 'project:researcher');
   await page.waitForFunction(() => /fixed practice type/.test(document.getElementById('lrn-bubble').innerText));
-  ok('choosing Guide is explained in the bubble');
+  ok('choosing Nora is explained in the bubble');
   await page.click(SAVE_DEFAULT);
   await page.waitForTimeout(700);
-  check(await stepNow(page) === 0 && (await stored(page)).def === 'project:guide', 'saving Guide stores it and does not advance');
+  check(await stepNow(page) === 0 && (await stored(page)).def === 'project:researcher', 'saving Nora stores it and does not advance');
 
   await chooseDefault(page, 'click', at);
-  await waitStep(page, 1);
+  await openFloorStep(page, 'click', at);
 
   // A name with no face is not enough.
   await nameAgent(page, 'click', at, { face: false });
   await page.waitForTimeout(700);
-  check(await stepNow(page) === 1, 'a name without a face does not advance step 2');
+  check(await stepNow(page) === 2, 'a name without a face does not advance identity');
   await nameAgent(page, 'click', at);
-  await waitStep(page, 2);
+  await waitStep(page, 3);
 
   // Another agent picked in the composer is not the main agent.
   await page.click('.agent-rail-new');
@@ -343,7 +437,7 @@ section('1', 'Desktop 1440: full run, wrong choices advance nothing', async () =
   await page.press(COMPOSER, 'Enter');
   await page.waitForFunction(() => /different agent/.test(document.getElementById('lrn-bubble').innerText));
   await page.waitForTimeout(700);
-  check(await stepNow(page) === 2, 'a chat opened as another agent does not advance step 3');
+  check(await stepNow(page) === 3, 'a chat opened as another agent does not finish the lesson');
   if (SHOT_DIR) await page.screenshot({ path: resolve(SHOT_DIR, 'learn-main-agent-1440-3-other-agent.png') });
 
   await startChat(page, 'click', at);
@@ -391,12 +485,12 @@ section('3', '390 touch', async () => {
   await start(h.page);
   await playLesson(h.page, 'touch', checker(h.page, '390'));
   if (SHOT_DIR) { await h.page.waitForTimeout(900); await h.page.screenshot({ path: resolve(SHOT_DIR, 'learn-main-agent-390-4-done.png') }); }
-  await checkPhoneFit(h.page, check, 3);
+  await checkPhoneFit(h.page, check, 4);
   await finishChecks(h, '390');
   await h.ctx.close();
 });
 
-section('4', 'Keyboard only', async () => {
+section('4', 'Keyboard through profile, editor and chat, with a sidebar click', async () => {
   const h = await newPage(browser);
   await boot(h);
   await start(h.page);
@@ -418,7 +512,13 @@ section('5', 'Reload, closed windows, a default that vanished', async () => {
   await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row', { timeout: 15000 });
   await start(page);
   await waitStep(page, 1);
-  check((await stored(page)).def === 'project:helper', 'reload keeps the chosen default and resumes at step 2');
+  check((await stored(page)).def === 'project:helper', 'reload keeps the chosen default and resumes at Open the Floor');
+  await page.evaluate((pid) => window.openProjectModal(pid), PID);
+  // A maximized window covers desktop navigation. Back reveals it without opening the Floor.
+  await page.locator(`.modal-window[data-modal-id="${PID}"] .modal-maximize`).click();
+  await page.click('#lrn-bubble [data-lrn="back-main-agent"]');
+  check(!await page.evaluate(() => openModals.has('__floor')), 'Back to navigation does not open the Floor');
+  await openFloorStep(page, 'click', checker(page, 'reload'));
   await cueOn(page, PENCIL, 'the pencil after reload');
 
   // Closing the editor half way is walked back to.
@@ -427,7 +527,7 @@ section('5', 'Reload, closed windows, a default that vanished', async () => {
   await page.click('#pe-cancel');
   await cueOn(page, PENCIL, 'the pencil after closing the editor');
   await nameAgent(page, 'click', noCheck);
-  await waitStep(page, 2);
+  await waitStep(page, 3);
 
   // The default is cleared underneath the lesson: pause, resume, go back to step 1.
   await page.click('#lrn-bubble [data-lrn="pause"]');
@@ -438,8 +538,12 @@ section('5', 'Reload, closed windows, a default that vanished', async () => {
   await waitStep(page, 0);
   check(/no longer saved/.test(await bubbleText(page)), 'a vanished default sends the lesson back and says so');
   await chooseDefault(page, 'click', noCheck);
-  // Already named: step 2 is proven by the saved agent without being redone.
-  await waitStep(page, 2);
+  // The previously opened Floor is available through navigation again.
+  await waitStep(page, 1);
+  check(await page.evaluate(() => openModals.get('__floor')?.minimized), 'an already open Floor is minimized for the navigation step');
+  await page.click('.sidebar-item[data-nav="floor"]');
+  // Saved identity is still complete.
+  await waitStep(page, 3);
   await startChat(page, 'click', noCheck);
   await waitDone(page);
   await finishChecks(h, 'after reload');

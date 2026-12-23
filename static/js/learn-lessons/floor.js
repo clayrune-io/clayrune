@@ -11,6 +11,7 @@ import {
   agentSteps, isAgentStep, resolveAgentStep, agentSurfaceFront, openAgentSurface,
   prepareAgentStep, verifyAgentStep, watchAgentStep, hireAgent, cleanupAgentSteps,
 } from './floor-new-agent.js';
+import { RESEARCHER, RESEARCHER_REF } from '../learn-practice-researcher.js';
 
 export const FLOOR_ID = 'floor-v1';
 
@@ -83,15 +84,15 @@ function resolveStep(ctx) {
     return { el: fig, cue: fig.querySelector('.fl-cta') || fig };
   }
   if (st.id === 'open-type') {
-    const main = dom.only(`#floor-body .fl-bench-card[data-fl-type="${P.GUIDE_REF}"] .fl-bench-main`);
+    const main = dom.only(`#floor-body .fl-bench-card[data-fl-type="${RESEARCHER_REF}"] .fl-bench-main`);
     if (!main) return { error: 'missing' };
     if (main.dup) return { error: 'duplicate' };
     return { el: main.closest('.fl-bench-card') || main, cue: main };
   }
-  return _resolveHire(ctx, P.GUIDE_REF);
+  return _resolveHire(ctx, RESEARCHER_REF);
 }
 
-// A Bench card to drag onto the practice project: Guide, or the agent just made.
+// A Bench card to drag onto the practice project: Nora, or the agent just made.
 function _resolveHire({ P, dom }, ref) {
   const card = dom.only(`#floor-body .fl-bench-card.fl-draggable[data-fl-type="${ref}"]`);
   if (!card) return { error: 'missing' };
@@ -161,17 +162,17 @@ function verify(ctx) {
   }
   if (st.id === 'open-type') {
     if (!acted('toggle-type')) return null;
-    const card = dom.q(`#floor-body .fl-bench-card[data-fl-type="${P.GUIDE_REF}"]`);
+    const card = dom.q(`#floor-body .fl-bench-card[data-fl-type="${RESEARCHER_REF}"]`);
     if (!card || !card.classList.contains('fl-bench-open')) return null;
     const row = card.querySelector('.fl-pick-row');
     if (!row || !dom.measurable(row)) return null;
-    return { ok: true, evidence: { type: P.GUIDE_REF } };
+    return { ok: true, evidence: { type: RESEARCHER_REF } };
   }
   if (st.id === 'hire') {
-    const hit = P.roster(S.runId).find((r) => r.character === P.GUIDE_REF && !r.removed_at
+    const hit = P.roster(S.runId).find((r) => r.character === RESEARCHER_REF && !r.removed_at
       && r.run_id === S.runId && Date.parse(r.hired_at) >= S.stepStartedMs - 1
       && (r.hired_by === 'drag' || r.hired_by === 'menu'));
-    return hit ? { ok: true, evidence: { type: P.GUIDE_REF, seq: hit.seq } } : null;
+    return hit ? { ok: true, evidence: { type: RESEARCHER_REF, seq: hit.seq } } : null;
   }
   return null;
 }
@@ -197,7 +198,7 @@ async function hire(ctx) {
   const { P, step: st } = ctx;
   window._floorLastHireError = ''; window._floorLastHireErrorAt = 0;
   if (isAgentStep(st.id)) return hireAgent(ctx);
-  if (typeof window.floorHireMenu === 'function') await window.floorHireMenu(P.PID, 'project', 'guide', 'Guide');
+  if (typeof window.floorHireMenu === 'function') await window.floorHireMenu(P.PID, RESEARCHER.scope, RESEARCHER.name, RESEARCHER.agent_name);
 }
 
 // Runs on every leave, whichever lesson was active.
@@ -213,12 +214,12 @@ function cleanup() {
 export const floorLesson = {
   id: FLOOR_ID, version: 2,
   title: 'The Floor',
-  subtitle: 'Open a chat, hire a type, make your own agent.',
+  subtitle: 'Open a chat, hire an agent, make your own.',
   meta: '8 actions · Practice only',
   chip: 'Start Floor practice',
   offer: 'Meet the Floor and make your first agent, all in practice. Want to try?',
   offerOn: 'floor-opened',
-  done: 'You opened a chat, hired a type, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.',
+  done: 'You opened a chat, hired Nora, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.',
   backLabel: 'Back to Floor', returnLabel: 'Return to Floor', surfaceKey: 'floor',
   leftMsg: 'You left the Floor. Your progress is saved.',
   steps: [
@@ -229,15 +230,15 @@ export const floorLesson = {
       nudge: true,
     },
     {
-      id: 'open-type', short: 'Open the Guide card',
-      copy: 'Back on the Floor, find Guide on the Bench. Open its card. Types are who you can hire.',
-      ack: 'Guide is a type. Now give it a project.',
+      id: 'open-type', short: 'Meet Nora',
+      copy: 'Find Nora, a researcher, on the Bench. Open her card.',
+      ack: 'Nora is on the Bench. Now bring her into the project.',
       emphasis: true, needsSurface: true,
     },
     {
-      id: 'hire', short: 'Hire Guide',
-      copy: 'Give Guide a place to work. Drag it onto Learn practice, or use Hire to practice. Hiring adds the type. It does not start a task.',
-      ack: 'Guide works in Learn practice now. Next, make your own.',
+      id: 'hire', short: 'Hire Nora',
+      copy: 'Drag Nora onto Learn practice, or use Hire to practice. Hiring assigns her to the project. It does not start a task.',
+      ack: 'Nora is assigned to Learn practice. Next, make your own.',
       nudge: true, hire: true, needsSurface: true,
     },
     ...agentSteps,

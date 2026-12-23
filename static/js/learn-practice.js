@@ -33,11 +33,11 @@ import { practiceNeedsYou } from './learn-practice-needs-you.js';
 import { practiceBacklog } from './learn-practice-backlog.js';
 import { practiceTimer } from './learn-practice-timer.js';
 import { practiceWorkflowRun } from './learn-practice-workflow-run.js';
+import { RESEARCHER, RESEARCHER_REF, currentPracticeRef } from './learn-practice-researcher.js';
 
 const PRACTICE_PID = 'learn_practice';
 const PRACTICE_SID = 'learn-pip';
 const PRACTICE_CSID = 'learn-pip-transcript';
-const GUIDE_REF = 'project:guide';
 const LS_ROSTER = 'learn.practice.roster';
 const LS_WORKFLOWS = 'learn.practice.workflows';
 const PRACTICE_TRANSCRIPT = 'This is a practice conversation. No agent is running.';
@@ -55,12 +55,18 @@ let _failSave = '';      // test seam: the next workflow save answers with this 
 function _loadRoster() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_ROSTER) || 'null');
-    if (s && Array.isArray(s.roster)) return s;
+    if (s && Array.isArray(s.roster)) {
+      const former = !s.researcherRefsCurrent && practiceCharacters.previousResearcherRef(s.runId);
+      for (const row of s.roster) {
+        row.character = former && row.character === RESEARCHER_REF ? former : currentPracticeRef(row.character);
+      }
+      return s;
+    }
   } catch (e) { /* fall through to an empty roster */ }
   return { runId: '', roster: [] };
 }
 function _saveRoster(state) {
-  try { localStorage.setItem(LS_ROSTER, JSON.stringify(state)); }
+  try { localStorage.setItem(LS_ROSTER, JSON.stringify({ ...state, researcherRefsCurrent: true })); }
   catch (e) { console.warn('[learn] could not save the practice roster:', e); }
 }
 
@@ -74,7 +80,14 @@ function _roster() {
 function _loadWorkflows() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_WORKFLOWS) || 'null');
-    if (s && Array.isArray(s.workflows)) return s;
+    if (s && Array.isArray(s.workflows)) {
+      for (const workflow of s.workflows) {
+        for (const node of workflow.nodes || []) {
+          if (node.type === 'agent') node.character = currentPracticeRef(node.character);
+        }
+      }
+      return s;
+    }
   } catch (e) { /* fall through to an empty list */ }
   return { runId: '', workflows: [] };
 }
@@ -97,20 +110,11 @@ function _pipFigure() {
   };
 }
 
-function _guideType() {
-  const hired = _roster().some((r) => r.character === GUIDE_REF && !r.removed_at);
-  return {
-    scope: 'project', project_id: PRACTICE_PID, project_name: 'Learn practice',
-    name: 'guide', display: 'Guide', avatar: '🧭',
-    description: 'A practice type. Hiring it adds it to Learn practice and starts nothing.',
-    provider: '', model: '', effort: '', rooms: hired ? ['Learn practice'] : [],
-    skills: [],
-  };
-}
-
 function floorPayload() {
   const hired = new Set(_roster().filter((r) => !r.removed_at).map((r) => r.character));
-  const bench = [_guideType(), ...practiceCharacters.bench(PRACTICE_PID, 'Learn practice', hired)];
+  const bench = [{ ...RESEARCHER, display: RESEARCHER.agent_name, project_id: PRACTICE_PID,
+    project_name: 'Learn practice', rooms: hired.has(RESEARCHER_REF) ? ['Learn practice'] : [], skills: [] },
+  ...practiceCharacters.bench(PRACTICE_PID, 'Learn practice', hired)];
   return {
     rooms: [{ id: PRACTICE_PID, name: 'Learn practice', emoji: '🎓', color: '',
               figures: [_pipFigure()] }],
@@ -181,7 +185,7 @@ function _hire(body) {
     return _json({ error: msg }, 500);
   }
   const ref = String(body.character || '');
-  if (ref !== GUIDE_REF && !practiceCharacters.has(ref)) {
+  if (ref !== RESEARCHER_REF && !practiceCharacters.has(ref)) {
     return _json({ error: 'Practice only: that type is not part of this lesson.' }, 400);
   }
   const state = _loadRoster();
@@ -330,8 +334,7 @@ function _route(method, url, init) {
 
 function _charactersFor() {
   // Pickers must not show the user's real types while practicing.
-  return [{ name: 'guide', display_name: 'Guide', agent_name: 'Guide', scope: 'project',
-            project_id: PRACTICE_PID, description: 'A practice type.',
+  return [{ ...RESEARCHER, display_name: RESEARCHER.name, project_id: PRACTICE_PID,
             engine: { provider: 'claude', model: '' } },
     ...practiceCharacters.rows(PRACTICE_PID, 'Learn practice')];
 }
@@ -390,7 +393,7 @@ if (_RealEventSource) {
 }
 
 window.LearnPractice = {
-  PID: PRACTICE_PID, SID: PRACTICE_SID, CSID: PRACTICE_CSID, GUIDE_REF,
+  PID: PRACTICE_PID, SID: PRACTICE_SID, CSID: PRACTICE_CSID,
   TRANSCRIPT: PRACTICE_TRANSCRIPT,
   get active() { return _active; },
   get runId() { return _runId; },

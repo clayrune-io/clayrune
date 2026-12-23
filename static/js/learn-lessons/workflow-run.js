@@ -363,7 +363,7 @@ export const workflowRunLesson = {
       id: 'add', short: 'Add an agent step',
       get copy() {
         return 'A workflow is a list of jobs that run in order. Press + New Workflow, then + on the Trigger, '
-          + 'and pick Guide. In the box that opens, write what it should do, then close it with ✕.';
+          + 'and pick Nora. In the box that opens, write what it should do, then close it with ✕.';
       },
       ack: 'That is one job. The project on the step is where its chat appears, and it uses your allowance.',
       nudge: true, needsSurface: true, fallback: { label: 'Add the step for me' },

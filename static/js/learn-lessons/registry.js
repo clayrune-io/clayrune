@@ -18,6 +18,7 @@
 //   stepReady?(ctx)               after prepare, before the step goes live (baselines)
 //   prereqRewind?(ctx) -> index | -1   earlier step to redo when its setup is gone
 //   watchTick?(ctx)               each tick, before the cue is drawn
+//   migrateProgress?(record)     map an older unfinished record, or null to require restart
 //   hire?(ctx), fallback?(ctx)    the explicit controls for steps flagged hire / fallback
 //   cleanup?(ctx)                 on every leave, whichever lesson ran (shared practice state)
 import { floorLesson } from './floor.js';

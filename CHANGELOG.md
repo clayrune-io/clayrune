@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Learn with Nora and open the Floor yourself (MC-1291)
+
+- The Floor lesson uses Nora, a researcher with a clay figurine. Hiring assigns her to the practice project without starting a task.
+- Your main agent now teaches where to open Floor on desktop and phone. Try **Let it choose** for a practice name and face, or choose them yourself. The lesson waits for the editor to close.
+- Saved practice progress carries forward. Reload the page to see the updated lessons.
+
 ## [2026-12-22] - The Claude usage bar stays, and stays current, when Claude is idle
 
 - The bar at the bottom disappeared 15 minutes after the last Claude reply, because Claude only reports its percentage while a chat runs (MC-1270). While a dashboard is open, Clayrune now asks Claude Code's own `/usage` command when no reading is younger than 10 minutes. It uses no tokens and Clayrune never handles the login. Refresh numbers asks right away.

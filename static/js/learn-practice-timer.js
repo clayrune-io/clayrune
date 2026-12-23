@@ -14,8 +14,9 @@
 //
 // Dormant until the lesson arms it for a run, and scoped to the run id.
 
+import { RESEARCHER, RESEARCHER_REF as LEAD_REF, currentPracticeRef } from './learn-practice-researcher.js';
+
 const LS_KEY = 'learn.practice.timer';
-const LEAD_REF = 'project:guide';
 const CHECKIN_KEYS = ['checkin_enabled', 'checkin_interval_minutes', 'checkin_start_hour',
   'checkin_end_hour', 'checkin_channel', 'checkin_email_limit'];
 const TYPES = ['once', 'daily', 'weekly', 'interval', 'cron'];
@@ -33,7 +34,11 @@ const _empty = () => ({ runId: _runId, armed: false, seq: 0, schedules: [], proj
 function _load() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
-    if (s && s.runId === _runId && Array.isArray(s.schedules)) return s;
+    if (s && s.runId === _runId && Array.isArray(s.schedules)) {
+      if (s.project?.default_character) s.project.default_character = currentPracticeRef(s.project.default_character);
+      for (const schedule of s.schedules) schedule.character = currentPracticeRef(schedule.character);
+      return s;
+    }
   } catch (e) { /* unreadable reads as not armed */ }
   return _empty();
 }
@@ -118,7 +123,7 @@ export function nextRun(s) {
 // shows the following one: a real install would have run it and moved on.
 function _row(s) {
   const out = { ..._copy(s), project_name: 'Learn practice', workflow_display: null,
-    character_display: { name: 'Guide', avatar: '🧭', inherited: !s.character } };
+    character_display: { name: RESEARCHER.agent_name, avatar: RESEARCHER.avatar, inherited: !s.character } };
   if (s.schedule_type === 'interval' && out.next_run) {
     const step = Number(s.interval_minutes) * 60000, at = Date.parse(out.next_run), now = Date.now();
     if (step > 0 && at <= now) out.next_run = new Date(at + step * Math.ceil((now - at + 1) / step)).toISOString();

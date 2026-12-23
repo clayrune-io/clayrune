@@ -860,8 +860,12 @@ async function startLesson(lessonId, source, opts) {
   }
   if (S) leave(true);
 
-  const rec = _rec(lessonId);
+  let rec = _rec(lessonId);
   const resumable = !opts.fresh && rec && (rec.status === 'active' || rec.status === 'paused') && !!rec.runId;
+  if (resumable && rec.fixture === FIXTURE_VERSION && rec.version !== L.version && L.migrateProgress) {
+    const migrated = L.migrateProgress(rec);
+    if (migrated) rec = _patch(lessonId, (r) => Object.assign(r, migrated)) || rec;
+  }
   _priorFocus = document.activeElement && document.activeElement !== document.body ? document.activeElement : null;
   const runId = resumable ? rec.runId : _newRunId();
   if (!resumable) {

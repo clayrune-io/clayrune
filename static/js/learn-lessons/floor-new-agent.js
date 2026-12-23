@@ -1,5 +1,5 @@
 // ── Learn lesson: the Floor, "make your own agent" block (floor v2) ──────────
-// docs/TUTORIALS_SPEC.md "Floor lesson v2". The five steps after Hire Guide:
+// docs/TUTORIALS_SPEC.md "Floor lesson v2". The five steps after Hire Nora:
 // open the agent form, choose a vendor, choose a model, save, hire. floor.js
 // composes them into its lesson; this file owns their copy, targets and proof.
 //

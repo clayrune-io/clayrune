@@ -21,8 +21,8 @@ added since the Floor lesson, most of it about agents.
 
 | # | Lesson | What the user does | State |
 | --- | --- | --- | --- |
-| 1 | The Floor | Find a figure, open its chat, hire a type; v2 adds: create an agent, pick its vendor and model, hire it | Live, v2 since 2026-12-18 (8 steps) |
-| 2 | Your project's main agent | Set the default agent type; name it and give it a face; see a new chat start as it | Live since 2026-12-18 (3 actions) |
+| 1 | The Floor | Find a figure, open its chat, hire Nora the researcher; then create an agent, pick its vendor and model, hire it | Live, v2 since 2026-12-18 (8 steps) |
+| 2 | Your project's main agent | Set the default agent type; open the Floor from the sidebar or phone menu; choose a name and face yourself or use Let it choose; start a chat as that agent | Updated 2026-12-22 (4 actions) |
 | 3 | More than one chat | Start a second chat with a different agent; switch between them; pop one out into its own window | Live since 2026-12-18 (3 actions) |
 | 4 | Agents working side by side | Compare sharing one folder with separate copies; turn isolation on; see where the work comes back | Live since 2026-12-18 (3 actions) |
 | 5 | Handing work over | Ask one agent to bring in another; open the child's chat; see the report return to the parent | Live since 2026-12-18 (3 actions) |

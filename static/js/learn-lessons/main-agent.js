@@ -12,10 +12,12 @@
 // agent the new chat resolved to. No step passes on a click.
 
 import { inPane } from './in-pane.js';
+import { RESEARCHER } from '../learn-practice-researcher.js';
 import { REPLY_MARK, firstShown as _shown, cachedStatus as _cached, deliverReply, clearPracticeChats } from './practice-chats.js';
 
 const EXAMPLE = 'What is in this project?';
-const FIXED_TYPE = 'Guide is a fixed practice type. Pick helper or planner, so you can name it next.';
+const FIXED_TYPE = RESEARCHER.agent_name + ' is a fixed practice type. Pick helper or planner, so you can name it next.';
+const FLOOR = '__floor';
 let _used = false;
 
 const _main = (P) => P.mainAgent;
@@ -41,16 +43,42 @@ function _openProject(P) {
   if (typeof window.openProjectModal === 'function') window.openProjectModal(P.PID);
 }
 
+function _floorNav(dom) {
+  if (!dom.isMobile()) return dom.q('.sidebar-item[data-nav="floor"]');
+  return dom.q('#mobile-drawer.open [data-nav="floor"]') || dom.q('#mc-hamburger-btn');
+}
+
+function _showFloorNavigation(dom) {
+  // Minimize a covering window just as its Back/Minimize control would. An
+  // existing Floor stays available to restore through the same nav item.
+  const floor = _modal(FLOOR);
+  if (floor && !floor.minimized) window.minimizeModal(FLOOR);
+  const nav = _floorNav(dom);
+  while (nav && !dom.unobscured(nav)) {
+    const front = dom.q('.modal-window.focused:not(.minimized)');
+    if (!front || !openModals.has(front.dataset.modalId)) break;
+    window.minimizeModal(front.dataset.modalId);
+  }
+}
+
 // ── Hooks ────────────────────────────────────────────────────────────────────
 function surfaceFront({ P, step: st, dom }) {
   if (st.id === 'choose') return !!_dialog() || dom.modalFront(P.PID);
-  if (st.id === 'identity') return !!_editor() || dom.modalFront('__floor');
+  if (st.id === 'open-floor') {
+    const nav = _floorNav(dom);
+    return dom.measurable(nav) && (dom.unobscured(nav) || !dom.q('.modal-window.focused:not(.minimized)'));
+  }
+  if (st.id === 'identity') return !!_editor() || dom.modalFront(FLOOR);
   return dom.modalFront(P.PID);
 }
 
-async function openSurface({ P, step: st }) {
+async function openSurface({ P, step: st, dom }) {
+  if (st.id === 'open-floor') {
+    _showFloorNavigation(dom);
+    return;
+  }
   if (st.id === 'identity') {
-    if (typeof window.openFloor === 'function') await window.openFloor();
+    if (!dom.modalFront(FLOOR) && typeof window.openFloor === 'function') await window.openFloor();
     return;
   }
   _openProject(P);
@@ -76,6 +104,8 @@ function resolveStep(ctx) {
     return at(_shown(win.element, dom, '.modal-menu-btn'), null);
   }
 
+  if (st.id === 'open-floor') return at(_floorNav(dom), null);
+
   const ref = _main(P).defaultCharacter();
   if (st.id === 'identity') {
     const panel = _editor();
@@ -83,9 +113,9 @@ function resolveStep(ctx) {
     const box = panel.querySelector('.persona-editor-inner');
     if (panel.querySelector('#pe-name').value !== ref.split(':')[1]) return at(panel.querySelector('#pe-cancel'), box);
     const name = panel.querySelector('#pe-agent-name');
-    if (!name.value.trim()) return at(name, box);
+    if (!name.value.trim()) return at(panel.querySelector('#pe-name-pick'), box);
     if (!panel.querySelector('#pe-avatar').value.trim()) {
-      return at(panel.querySelector('.pe-fig') || panel.querySelector('.pe-face-pick'), box);
+      return at(panel.querySelector('#pe-face-pick-ai'), box);
     }
     return at(panel.querySelector('#pe-save'), box);
   }
@@ -135,7 +165,7 @@ function prereqRewind({ P, step: st }) {
   if (st.id === 'choose') return -1;
   const ref = _main(P).defaultCharacter();
   if (!_isType(P, ref)) return 0;
-  if (st.id === 'chat' && !_named(P, ref)) return 1;
+  if (st.id === 'chat' && !_named(P, ref)) return 2;
   return -1;
 }
 
@@ -150,9 +180,12 @@ function verify(ctx) {
   const ref = _main(P).defaultCharacter();
   if (!_isType(P, ref)) return null;
   if (st.id === 'choose') return { ok: true, evidence: { default_character: ref, run: S.runId } };
+  if (st.id === 'open-floor') return dom.modalFront(FLOOR) ? { ok: true, evidence: { window: FLOOR } } : null;
   const agent = _named(P, ref);
   if (!agent) return null;
-  if (st.id === 'identity') return { ok: true, evidence: { type: ref, name: agent.agent_name, face: agent.avatar } };
+  if (st.id === 'identity') {
+    return _editor() ? null : { ok: true, evidence: { type: ref, name: agent.agent_name, face: agent.avatar } };
+  }
   const chat = _leadChat(P);
   if (!chat) return null;
   const out = document.getElementById('agent-output-' + chat.sid);
@@ -188,10 +221,14 @@ function cleanup() {
 }
 
 export const mainAgentLesson = {
-  id: 'main-agent-v1', version: 1,
+  id: 'main-agent-v1', version: 2,
+  // Old step 1 had yet to edit on the Floor. Old step 2 already did.
+  migrateProgress: (record) => record.version === 1
+    ? { ...record, version: 2, step: record.step === 2 ? 3 : record.step }
+    : null,
   title: 'Your main agent',
   subtitle: 'Choose who a project’s agent is, name it, and chat with it.',
-  meta: '3 actions · Practice only',
+  meta: '4 actions · Practice only',
   chip: 'Start main agent practice',
   offer: 'Choose your project’s main agent, all in practice. Want to try?',
   done: 'This project now has a main agent with a name and a face, and your chat opened as it. Your real projects are untouched.',
@@ -206,8 +243,14 @@ export const mainAgentLesson = {
       nudge: true, needsSurface: true,
     },
     {
+      id: 'open-floor', short: 'Open the Floor',
+      copy: 'Choose Floor in the sidebar. On a phone, open the menu first.',
+      ack: 'The Floor is open. Find your agent on the Bench.',
+      nudge: true, needsSurface: true, backLabel: 'Back to navigation',
+    },
+    {
       id: 'identity', short: 'Name it and give it a face',
-      copy: 'On the Floor, open your agent’s pencil. Type a name under Goes by, pick a face, then Save changes.',
+      copy: 'Open your agent’s pencil. Enter a name and pick a face, or use Let it choose for each. Practice gives ready-made examples. For real, the agent’s own model picks. Save changes when you’re done.',
       ack: 'Named. Now talk to it.',
       nudge: true, needsSurface: true, backLabel: 'Back to the Floor',
     },

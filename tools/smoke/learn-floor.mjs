@@ -125,6 +125,7 @@ async function newPage(browser, { width = 1400, height = 900, touch = false, red
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
     if (path === '/assets/claydo-idle.webp') return route.fulfill({ status: 200, contentType: 'image/webp', body: CLAYDO_IDLE });
+    if (path === '/api/avatars/scholar') return route.fulfill({ path: resolve(REPO_ROOT, 'assets/avatars/scholar.webp') });
     server.calls.push({ method: req.method(), path, body: req.postData() || '' });
     const json = (o, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
     if (path === '/api/projects') return json(REAL_PROJECTS);
@@ -230,7 +231,7 @@ async function playLesson(page, mode) {
   await press('#lrn-bubble [data-lrn="back-floor"]');
   await page.waitForFunction(() => { const m = document.querySelector('.modal-window[data-modal-id="__floor"]'); return m && m.classList.contains('focused'); });
   await retryKeyboard(page, mode, async () => {
-    const sel = '#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main';
+    const sel = '#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main';
     if (mode === 'keyboard') { await page.focus(sel); await page.keyboard.press('Space'); } else await press(sel);
   }, () => waitStep(page, 2, 'active', 2500));
   await page.waitForSelector('#lrn-bubble [data-lrn="hire"]', { timeout: 5000 });
@@ -244,6 +245,52 @@ async function playLesson(page, mode) {
 let browser, exitCode = 1;
 const SECTIONS = [];
 const section = (id, title, run) => SECTIONS.push({ id, title, run });
+
+section('14', 'Nora renders on the Bench and replaces a saved Guide hire', async () => {
+  const runId = 'old-guide-run';
+  const h = await newPage(browser, { storage: {
+    'learn.progress': JSON.stringify({ lessons: { 'floor-v1': { version: 2, fixture: 1, runId, status: 'paused', step: 3 } } }),
+    'learn.practice.roster': JSON.stringify({ runId, roster: [{ run_id: runId, character: 'project:guide', seq: 1, hired_by: 'menu' }] }),
+  } });
+  const { page } = h;
+  await boot(h);
+  await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await waitStep(page, 3);
+  const result = await page.evaluate(() => {
+    const roster = LearnPractice.roster();
+    const card = document.querySelector('.fl-bench-card[data-fl-type="project:researcher"]');
+    const face = card?.querySelector('.fl-face img');
+    return { roster, name: card?.querySelector('.fl-who')?.textContent, face: face?.getAttribute('src'),
+      type: card?.querySelector('.fl-type')?.textContent, hired: card?.querySelector('.fl-busy')?.textContent };
+  });
+  check(result.name === 'Nora' && result.type === 'researcher' && result.face?.endsWith('/scholar'), 'Nora uses the real Bench card and scholar image', JSON.stringify(result));
+  check(result.roster[0]?.character === 'project:researcher' && /Learn practice/.test(result.hired || ''), 'the saved Guide hire appears as Nora without redoing the hire', JSON.stringify(result));
+  check(!serverWrites(h).length && !practiceOnWire(h).length, 'saved-run migration stays in the browser');
+  await h.ctx.close();
+});
+
+section('15', 'A previously saved researcher can still be hired after Nora', async () => {
+  const runId = 'old-custom-researcher';
+  const h = await newPage(browser, { storage: {
+    'learn.progress': JSON.stringify({ lessons: { 'floor-v1': { version: 2, fixture: 1, runId, status: 'paused', step: 7 } } }),
+    'learn.practice.roster': JSON.stringify({ runId, roster: [{ run_id: runId, character: 'project:guide', seq: 1, hired_by: 'menu' }] }),
+    'learn.practice.characters': JSON.stringify({ runId, characters: [{ scope: 'project', name: 'researcher',
+      agent_name: 'Custom Researcher', provider: 'claude', model: 'sonnet', run_id: runId }] }),
+  } });
+  const { page } = h;
+  await boot(h);
+  await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await waitStep(page, 7);
+  check(await page.locator('.fl-bench-card[data-fl-type="project:researcher"]').count() === 1, 'Nora has a unique Bench card');
+  check(await page.locator('.fl-bench-card[data-fl-type="project:researcher-2"] .fl-who').textContent() === 'Custom Researcher',
+    'the old custom agent keeps its display name on a separate card');
+  await page.click('#lrn-bubble [data-lrn="hire"]');
+  await waitDone(page);
+  const refs = await page.evaluate(() => LearnPractice.roster().map((r) => r.character));
+  check(refs.join() === 'project:researcher,project:researcher-2', 'the two hires remain separate', JSON.stringify(refs));
+  check(!serverWrites(h).length && !practiceOnWire(h).length, 'the old custom agent and hire stay in the browser');
+  await h.ctx.close();
+});
 {
 
   // ══ 1. Entry points, offer, hub (fresh browser) ══
@@ -265,7 +312,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     }));
     check(hub.title.startsWith('Learn with Claydo'), 'hub titled "Learn with Claydo"');
     check(hub.ids[0] === 'floor-v1' && hub.ids.includes('workflows-v1'), 'hub lists the Floor lesson first and the Workflows lesson');
-    check(/The Floor/.test(hub.text) && /Open a chat, hire a type, make your own agent\./.test(hub.text) && /8 actions · Practice only/.test(hub.text),
+    check(/The Floor/.test(hub.text) && /Open a chat, hire an agent, make your own\./.test(hub.text) && /8 actions · Practice only/.test(hub.text),
       'card carries the specced title, subtitle and metadata');
     check(hub.btn === 'Start', 'new user sees the Start state');
     await shoot(page, 'hub');
@@ -367,7 +414,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       bannerShown: (() => { const b = document.getElementById('lrn-banner'); return !!b && getComputedStyle(b).display !== 'none' && b.getBoundingClientRect().height > 0; })(),
     }));
     check(ctxInfo.rooms === 1 && ctxInfo.figs === 1 && ctxInfo.bench === 1, 'practice Floor holds exactly one room, one figure, one Bench type');
-    check(/Learn practice/.test(ctxInfo.roomName) && /Pip/.test(ctxInfo.fig) && ctxInfo.benchName === 'Guide', 'fixture is Learn practice / Pip / Guide, drawn by the real renderers');
+    check(/Learn practice/.test(ctxInfo.roomName) && /Pip/.test(ctxInfo.fig) && ctxInfo.benchName === 'Nora', 'fixture is Learn practice / Pip / Nora, drawn by the real renderers');
     check(ctxInfo.tile && !ctxInfo.realTile, 'dashboard shows the practice tile and none of the real projects');
     check(ctxInfo.bannerShown && /Practice only/.test(ctxInfo.banner), 'a persistent "Practice only" banner is visible');
     check(!/Fenn|Real Home/.test(await page.evaluate(() => document.getElementById('floor-body').innerText)), 'no real figure or project leaks into the practice Floor');
@@ -400,7 +447,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     await shoot(page, 'step1-done');
     await waitStep(page, 1);
     check(await page.$('#agent-output-learn-pip') !== null, 'step 2 appears with the chat left open');
-    check((await bubbleText(page)).includes('Back on the Floor, find Guide on the Bench.'), 'step 2 shows its specced copy');
+    check((await bubbleText(page)).includes('Find Nora, a researcher, on the Bench.'), 'step 2 shows its specced copy');
 
     // Step 2: type selection is NOT a hire. Back to Floor is navigation only.
     await page.click('#lrn-bubble [data-lrn="back-floor"]');
@@ -412,12 +459,12 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       const c = document.querySelector('#floor-body .fl-bench-card').getBoundingClientRect();
       return { near: Math.abs(o.left - c.left) < 12 && Math.abs(o.top - c.top) < 12, tail: document.getElementById('lrn-bubble').dataset.tail || '' };
     });
-    check(outline.near, 'the soft outline sits on the Guide card');
+    check(outline.near, 'the soft outline sits on the Nora card');
     check(!!outline.tail, 'the bubble tail points at the target (' + outline.tail + ')');
     await shoot(page, 'step2');
-    await page.click('#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main');
+    await page.click('#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main');
     await waitStep(page, 1, 'acknowledged', 4000);
-    check((await bubbleText(page)).includes('Guide is a type. Now give it a project.'), 'step 2 acknowledgment shown once the picker is open');
+    check((await bubbleText(page)).includes('Nora is on the Bench. Now bring her into the project.'), 'step 2 acknowledgment shown once the picker is open');
     check(await page.evaluate(() => !!document.querySelector('.fl-bench-open .fl-pick-row')), 'the verdict state is real: card open with its pick row');
     check((await lessonRec(page)).verified.length === 2, 'two verified actions saved');
     check(h.server.calls.slice(callsBefore).filter((c) => c.method !== 'GET').length === 0, 'opening a type is not a hire: no write');
@@ -434,14 +481,14 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     await shoot(page, 'step3-error');
     await page.click('#lrn-bubble [data-lrn="hire"]');
     await waitStep(page, 2, 'acknowledged', 6000);
-    check((await progressText(page)) === '3/8', 'progress reads 3/8 after the Guide hire');
+    check((await progressText(page)) === '3/8', 'progress reads 3/8 after the Nora hire');
     const rosterNow = await page.evaluate(() => LearnPractice.roster());
-    check(rosterNow.length === 1 && rosterNow[0].character === 'project:guide' && rosterNow[0].hired_by === 'menu', 'the hire is committed to the practice roster (by the Hire control)');
+    check(rosterNow.length === 1 && rosterNow[0].character === 'project:researcher' && rosterNow[0].hired_by === 'menu', 'the hire is committed to the practice roster (by the Hire control)');
     await makeAgent(page, 'click');
     await waitDone(page);
     check((await progressText(page)) === '8/8', 'progress reads 8/8 on completion');
     const done = await bubbleText(page);
-    check(done.includes('You opened a chat, hired a type, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.'), 'completion copy matches the spec');
+    check(done.includes('You opened a chat, hired Nora, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.'), 'completion copy matches the spec');
     check(['Return to Floor', 'Replay', 'Learn'].every((c) => done.includes(c)), 'completion offers Return to Floor, Replay, Learn');
     check(await page.$('#lrn-bubble .lrn-seal') !== null, 'the finish seal is shown');
     await shoot(page, 'complete');
@@ -492,7 +539,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     check(rec2.runId !== oldRun, 'Replay starts a fresh run id');
     check((await page.evaluate(() => LearnPractice.roster().length)) === 0, 'Replay starts with an empty practice roster');
     check(rec2.completions === 1 && rec2.verified.some((v) => v.run === oldRun), 'completion history survives the replay');
-    check(await page.evaluate(() => !document.querySelector('.fl-bench-open') && !!document.querySelector('#floor-body .fl-bench-card')), 'replay Floor shows an un-hired, closed Guide card');
+    check(await page.evaluate(() => !document.querySelector('.fl-bench-open') && !!document.querySelector('#floor-body .fl-bench-card')), 'replay Floor shows an un-hired, closed Nora card');
     check(await page.evaluate(() => !document.getElementById('agent-output-learn-pip')), 'replay does not carry the old open chat');
     check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'still zero server writes and no practice ids after the replay');
     await page.evaluate(() => LearnEngine.leave());
@@ -636,7 +683,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     await waitStep(page, 1);
     await page.click('#lrn-bubble [data-lrn="back-floor"]');
     await page.waitForFunction(() => document.querySelector('.modal-window[data-modal-id="__floor"]').classList.contains('focused'));
-    await page.click('#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main');
+    await page.click('#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main');
     await waitStep(page, 2);
     await page.waitForTimeout(500);
 
@@ -652,7 +699,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     await shoot(page, 'step3-wide');
 
     // Cancelled drag: grab the card, release over empty space. Nothing hired.
-    const card = await page.$eval('#floor-body .fl-bench-card[data-fl-type="project:guide"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const card = await page.$eval('#floor-body .fl-bench-card[data-fl-type="project:researcher"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await page.mouse.move(card.x, card.y);
     await page.mouse.down();
     await page.mouse.move(card.x + 60, card.y + 20, { steps: 6 });
@@ -668,7 +715,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
     check(await page.evaluate(() => LearnPractice.roster().length) === 0, 'a cancelled drag hires nothing');
 
     // Real drop on the practice tile: hired_by drag, step verified by the roster.
-    const card2 = await page.$eval('#floor-body .fl-bench-card[data-fl-type="project:guide"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+    const card2 = await page.$eval('#floor-body .fl-bench-card[data-fl-type="project:researcher"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     const tile = await page.$eval('#projects-col .card[data-id="learn_practice"]', (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
     await page.mouse.move(card2.x, card2.y);
     await page.mouse.down();
@@ -926,7 +973,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
   {
     const ALL_PARTS = ['lrn-hand', 'lrn-hand-ghost', 'lrn-hand-ripple', 'lrn-hand-hold', 'lrn-hand-drop'];
     const FIG = '#floor-body .fl-fig[data-fl-session="learn-pip"]';
-    const GUIDE = '#floor-body .fl-bench-card[data-fl-type="project:guide"]';
+    const NORA = '#floor-body .fl-bench-card[data-fl-type="project:researcher"]';
     // Wait for the hand to be in one of `phases` and read the facts in the SAME
     // frame, so a 100 ms phase cannot slip between the wait and the read.
     const handAt = async (page, phases, targetSel, cueSel, destSel) => {
@@ -975,7 +1022,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       await waitStep(page, 1);
       await page.click('#lrn-bubble [data-lrn="back-floor"]');
       await page.waitForFunction(() => document.querySelector('.modal-window[data-modal-id="__floor"]').classList.contains('focused'));
-      await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main').click());
+      await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main').click());
       await waitStep(page, 2);
     };
 
@@ -1025,41 +1072,42 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       check(await handGone(page), 'desktop step 1: the hand is gone once the step verifies');
       await waitStep(page, 1);
 
-      // Step 2: a click on the Guide card.
+      // Step 2: a click on the Nora card.
       await page.click('#lrn-bubble [data-lrn="back-floor"]');
       await page.waitForFunction(() => document.querySelector('.modal-window[data-modal-id="__floor"]').classList.contains('focused'));
-      f = await handAt(page, ['rest'], GUIDE, GUIDE + ' .fl-bench-main');
-      check(f.kind === 'click' && f.overlaps && f.coversCue, 'desktop step 2: a click cue over the Guide card');
+      f = await handAt(page, ['rest'], NORA, NORA + ' .fl-bench-main');
+      await shoot(page, 'nora-bench-1440');
+      check(f.kind === 'click' && f.overlaps && f.coversCue, 'desktop step 2: a click cue over the Nora card');
       check(allNone(f) && !f.hitsHand, 'desktop step 2: pointer-events none, nothing hit-tests to the hand');
-      await page.click(GUIDE + ' .fl-bench-main');
+      await page.click(NORA + ' .fl-bench-main');
       await waitStep(page, 1, 'acknowledged', 4000);
       check(await handGone(page), 'desktop step 2: the hand is gone once the step verifies');
       await waitStep(page, 2);
 
-      // Step 3: a drag of the Guide card onto the practice tile.
+      // Step 3: a drag of the Nora card onto the practice tile.
       const wide = await tileVisible(page);
       check(wide, 'desktop 1440: the practice tile is visible, so step 3 can show a real drag');
       const DEST = '#projects-col .card[data-id="learn_practice"]';
-      f = await handAt(page, ['hold'], GUIDE, GUIDE, DEST);
-      check(f.kind === 'drag' && f.overlaps && f.coversCue, 'desktop step 3: the hand presses the Guide card');
+      f = await handAt(page, ['hold'], NORA, NORA, DEST);
+      check(f.kind === 'drag' && f.overlaps && f.coversCue, 'desktop step 3: the hand presses the Nora card');
       check(f.parts['lrn-hand-ghost'].hidden === false || f.phase === 'hold', 'desktop step 3: the ghost is lifted at the grab');
-      f = await handAt(page, ['carry'], GUIDE, GUIDE, DEST);
+      f = await handAt(page, ['carry'], NORA, NORA, DEST);
       await page.waitForTimeout(560);
-      f = await handAt(page, ['carry'], GUIDE, GUIDE, DEST);
+      f = await handAt(page, ['carry'], NORA, NORA, DEST);
       const g = f.parts['lrn-hand-ghost'];
       check(g && !g.hidden && g.op > 0.2 && g.op < 0.9, 'desktop step 3: a translucent ghost travels with the hand (opacity ' + (g && g.op.toFixed(2)) + ')');
-      check(f.ghostInert && /Guide/.test(f.ghostHasCard), 'desktop step 3: the ghost is a copy of the Guide card with no ids or handlers');
+      check(f.ghostInert && /Nora/.test(f.ghostHasCard), 'desktop step 3: the ghost is a copy of the Nora card with no ids or handlers');
       const gc = { x: g.rect.left + g.rect.width / 2, y: g.rect.top + g.rect.height / 2 };
       check(allNone(f) && !f.hitsHand, 'desktop step 3: ghost, ring and hand are all pointer-events none mid-drag');
       check(await page.evaluate(() => !!document.getElementById('lrn-arrow') && !document.getElementById('lrn-arrow').hidden), 'desktop step 3: the arrow toward the tile is still shown');
-      f = await handAt(page, ['release'], GUIDE, GUIDE, DEST);
+      f = await handAt(page, ['release'], NORA, NORA, DEST);
       check(f.tipHitsDest, 'desktop step 3: the hand releases on the practice tile');
       check(f.parts['lrn-hand-drop'] && !f.parts['lrn-hand-drop'].hidden, 'desktop step 3: a drop pulse shows on the destination');
       check(await page.evaluate(() => window.LearnPractice.roster().length === 0), 'the demonstration itself hires nothing');
       check(serverWrites(h).length === 0, 'the hand demonstration caused zero server writes');
 
       // Abandon: pressing the real card sends the hand away; letting go with no hire brings it back.
-      const card = await page.$eval(GUIDE, (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
+      const card = await page.$eval(NORA, (el) => { const r = el.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; });
       await page.mouse.move(card.x, card.y);
       await page.mouse.down();
       await page.waitForTimeout(80);
@@ -1070,7 +1118,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       check(await handGone(page), 'desktop step 3: the hand stays away during the real drag (hire-active)');
       await page.mouse.move(card.x + 60, card.y + 420, { steps: 6 });
       await page.mouse.up();
-      f = await handAt(page, ['hold', 'carry', 'glide', 'press'], GUIDE, GUIDE, DEST);
+      f = await handAt(page, ['hold', 'carry', 'glide', 'press'], NORA, NORA, DEST);
       check(true, 'desktop step 3: an abandoned drag brings the hand back on the same step');
       check((await state(page)).step === 2 && (await state(page)).phase === 'active', 'the abandoned drag left step 3 active');
 
@@ -1123,15 +1171,15 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
         return { shown: Math.min(t.right, w.left) - Math.max(t.left, 0), centreCovered: !mid || !mid.closest('.card[data-id="learn_practice"]') };
       });
       check(geo.centreCovered && geo.shown >= 40, 'desktop 1440 default layout: the tile centre is under the Floor but ' + Math.round(geo.shown) + 'px of it shows');
-      let f = await handAt(page, ['hold'], GUIDE, GUIDE, DEST);
-      check(f.kind === 'drag' && f.overlaps && f.coversCue, 'desktop 1440 step 3: data-kind=drag, the hand presses the Guide card');
-      f = await handAt(page, ['carry'], GUIDE, GUIDE, DEST);
+      let f = await handAt(page, ['hold'], NORA, NORA, DEST);
+      check(f.kind === 'drag' && f.overlaps && f.coversCue, 'desktop 1440 step 3: data-kind=drag, the hand presses the Nora card');
+      f = await handAt(page, ['carry'], NORA, NORA, DEST);
       await page.waitForTimeout(500);
-      f = await handAt(page, ['carry'], GUIDE, GUIDE, DEST);
-      check(!f.parts['lrn-hand-ghost'].hidden && f.ghostInert && /Guide/.test(f.ghostHasCard) && allNone(f) && !f.hitsHand, 'desktop 1440 step 3: the Guide ghost travels with the hand, all parts pointer-events none');
+      f = await handAt(page, ['carry'], NORA, NORA, DEST);
+      check(!f.parts['lrn-hand-ghost'].hidden && f.ghostInert && /Nora/.test(f.ghostHasCard) && allNone(f) && !f.hitsHand, 'desktop 1440 step 3: the Nora ghost travels with the hand, all parts pointer-events none');
       // The bubble and arrow keep clear of the path the card travels.
       const clear = await page.evaluate(() => {
-        const c = document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:guide"]').getBoundingClientRect(), g = document.getElementById('lrn-hand').getBoundingClientRect();
+        const c = document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:researcher"]').getBoundingClientRect(), g = document.getElementById('lrn-hand').getBoundingClientRect();
         const b = document.getElementById('lrn-bubble').getBoundingClientRect();
         const ax = c.left + c.width / 2, ay = c.top + c.height / 2, bx = g.left + 15.4, by = g.top + 5;
         for (let i = 0; i <= 20; i++) { const x = ax + (bx - ax) * i / 20, y = ay + (by - ay) * i / 20; if (x > b.left && x < b.right && y > b.top && y < b.bottom) return false; }
@@ -1139,7 +1187,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       });
       check(clear, 'desktop 1440 step 3: the bubble is not on the drag path');
       await shoot(page, 'hand-drag-1440');
-      f = await handAt(page, ['release'], GUIDE, GUIDE, DEST);
+      f = await handAt(page, ['release'], NORA, NORA, DEST);
       check(f.kind === 'drag' && f.tipHitsDest, 'desktop 1440 step 3: the drop point is inside the tile\'s visible part (the fingertip hit-tests to the tile)');
       check(!f.parts['lrn-hand-drop'].hidden, 'desktop 1440 step 3: the drop pulse shows on the exposed part of the tile');
       check(await page.evaluate(() => window.LearnPractice.roster().length === 0), 'desktop 1440: the demonstration hires nothing');
@@ -1157,7 +1205,13 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       await waitStep(page, 0);
       let f = await handAt(page, ['rest'], FIG, FIG + ' .fl-cta');
       check(f.kind === 'click' && f.overlaps && f.coversCue && allNone(f) && !f.hitsHand, 'phone step 1: a click cue on the figure, pointer-events none');
-      await toStep3(page);
+      await page.tap(FIG + ' .fl-cta');
+      await waitStep(page, 1);
+      await page.tap('#lrn-bubble [data-lrn="back-floor"]');
+      await handAt(page, ['rest'], NORA, NORA + ' .fl-bench-main');
+      await shoot(page, 'nora-bench-390');
+      await page.tap(NORA + ' .fl-bench-main');
+      await waitStep(page, 2);
       const dest = await tileVisible(page);
       check(!dest, 'phone 390: the practice row is behind the full-screen Floor, so the lesson cannot drag onto it');
       const HIRE = '#lrn-bubble [data-lrn="hire"]';
@@ -1171,6 +1225,10 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       // Driven directly on a paused lesson (nothing re-syncs the hand) because the lesson's own destination is covered here.
       await page.tap('#lrn-bubble [data-lrn="pause"]');
       await page.waitForFunction(() => window.LearnEngine.state.phase === 'paused');
+      // A manual cue on a paused lesson cannot reacquire nodes after the Floor
+      // poll replaces them. Start immediately after a poll, between rebuilds.
+      const beforePoll = await page.locator(NORA).elementHandle();
+      await page.waitForFunction((card) => !card.isConnected, beforePoll, { timeout: 8000 });
       const dr = await page.evaluate(() => {
         const a = document.querySelector('#floor-body .fl-bench-card'), z = document.querySelector('#floor-body .fl-fig');
         if (!a || !z) return false;
@@ -1228,7 +1286,7 @@ const section = (id, title, run) => SECTIONS.push({ id, title, run });
       check(await page.evaluate(() => ['lrn-hand-ripple', 'lrn-hand-hold', 'lrn-hand-ghost', 'lrn-hand-drop'].every((id) => document.getElementById(id).hidden)), 'reduced motion: no ripple, ring, ghost or pulse');
       await toStep3(page);
       await page.waitForTimeout(800);   // the static hand re-aims on the lesson tick, after the card settles
-      f = await handAt(page, ['static'], GUIDE, GUIDE);
+      f = await handAt(page, ['static'], NORA, NORA);
       check(f.kind === 'static' && f.coversCue && f.parts['lrn-hand-ghost'].hidden, 'reduced motion step 3: a static hand on the card, no drag animation');
       await page.click('[data-lrn="quiet"]').catch(() => {});
       await page.evaluate(() => LearnEngine.leave());
@@ -1260,7 +1318,7 @@ async function toStep4(page) {
   await page.evaluate(() => document.querySelector('#floor-body .fl-fig[data-fl-session="learn-pip"]').click());
   await waitStep(page, 1);
   await page.evaluate(() => window.openFloor());
-  await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:guide"] .fl-bench-main').click());
+  await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main').click());
   await waitStep(page, 2);
   await page.waitForSelector('#lrn-bubble [data-lrn="hire"]');
   await page.evaluate(() => document.querySelector('#lrn-bubble [data-lrn="hire"]').click());
@@ -1306,12 +1364,12 @@ for (const [id, width, height, touch] of [['12', 1440, 900, false], ['12-390', 3
     await boot(h);
     await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
     await toStep4(page);
-    check((await progressText(page)) === '3/8', `${width}: after hiring Guide the lesson goes on (3/8)`);
+    check((await progressText(page)) === '3/8', `${width}: after hiring Nora the lesson goes on (3/8)`);
     check((await bubbleText(page)).includes('No provider sign-in is needed for practice'), `${width}: the copy says no sign-in is needed`);
 
     await makeAgent(page, mode, { at: async (name) => {
       // With the practice tile showing, the last step is demonstrated as a drag
-      // of the new card (as step 3 is for Guide), not a press on the button.
+      // of the new card (as step 3 is for Nora), not a press on the button.
       if (name === 'hire-new' && !touch) {
         check(await page.waitForFunction(() => { const h = document.getElementById('lrn-hand'), g = document.getElementById('lrn-hand-ghost');
           return !!h && h.dataset.kind === 'drag' && !!g && !g.hidden && /scout/.test(g.textContent); }, null, { polling: 'raf', timeout: 9000 }).then(() => true, () => false),

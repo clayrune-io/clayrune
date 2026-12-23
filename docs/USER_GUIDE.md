@@ -122,6 +122,12 @@ and its matching history in the original workspace. The default cap is three
 emails per project per day, with one escalation per open item. Project Profile
 gives the reason when a channel or check-in is temporarily unavailable.
 
+### Practice in Learn
+
+Open **Learn** from the sidebar or phone menu. In **The Floor** lesson, find Nora the researcher on the Bench and assign her to Learn practice. Hiring assigns her to the project without starting a task.
+
+In **Your main agent**, set the default agent type, open **Floor** from the sidebar or phone menu, and use the agent's pencil to give it a name and face. Enter them yourself or press **Let it choose** for each. The practice buttons give ready-made examples. Outside practice, the agent's model chooses. Save any manual edits and close the editor, then start a chat with your main agent.
+
 ### Starter experts on the Floor
 
 A fresh install includes nine agent types. Hire Claydo from the Floor's Bench

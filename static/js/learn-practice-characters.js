@@ -7,8 +7,15 @@
 //
 // Scoped to the run id like the roster, so a Replay starts with no agents.
 
+import { RESEARCHER } from './learn-practice-researcher.js';
+
 const LS_CHARACTERS = 'learn.practice.characters';
 const NAME_RE = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const RESERVED_NAME = 'Practice already has a type called researcher. Pick another name.';
+const IDENTITY_EXAMPLES = {
+  helper: { agent_name: 'Robin', avatar: 'fig:librarian' },
+  planner: { agent_name: 'Mira', avatar: 'fig:navigator' },
+};
 
 // What the character workshop answers in practice. The real one asks a model;
 // practice has to work with no provider signed in, so the draft is fixed and
@@ -97,7 +104,9 @@ function _create(body) {
   const name = String(body.name || '').trim().toLowerCase();
   const scope = body.scope === 'project' ? 'project' : 'global';
   if (!NAME_RE.test(name)) return _json({ error: 'Name must be kebab-case: letters, digits, hyphens.' }, 400);
-  if (scope === 'project' && name === 'guide') return _json({ error: 'Practice already has a type called guide. Pick another name.' }, 400);
+  if (scope === RESEARCHER.scope && name === RESEARCHER.name) {
+    return _json({ error: RESERVED_NAME }, 400);
+  }
   // The lesson's own gate: the point of this step is an agent with an engine.
   if (!body.provider || !body.model) return _json({ error: 'For this practice, choose a vendor and a model before saving.' }, 400);
   const list = _list();
@@ -123,6 +132,19 @@ export const practiceCharacters = {
   enter(runId, fresh) {
     _runId = runId;
     if (fresh || _load().runId !== runId) _save([]);
+    else {
+      // Before Nora, the workshop allowed a practice agent with this type ID.
+      // Keep that user's agent under the first available ID in the same scope.
+      const list = _list();
+      const collision = list.find((c) => c.scope === RESEARCHER.scope && c.name === RESEARCHER.name);
+      if (collision) {
+        let suffix = 2;
+        while (list.some((c) => c.scope === collision.scope && c.name === RESEARCHER.name + '-' + suffix)) suffix++;
+        collision.name = RESEARCHER.name + '-' + suffix;
+        collision.previous_name = RESEARCHER.name;
+        _save(list);
+      }
+    }
     _useAllProviders();
   },
   leave() { _restoreProviders(); },
@@ -136,6 +158,10 @@ export const practiceCharacters = {
     _save(list);
   },
   has(ref) { return _list().some((c) => _ref(c) === ref); },
+  previousResearcherRef(runId) {
+    const renamed = _list(runId).find((c) => c.previous_name === RESEARCHER.name);
+    return renamed ? _ref(renamed) : '';
+  },
   // Rows for GET /api/characters.
   rows(pid, projectName) { return _list().map((c) => _record(c, pid, projectName)); },
   // Cards for the Floor payload's Bench.
@@ -154,19 +180,32 @@ export const practiceCharacters = {
     if (method === 'POST' && (path === '/api/characters/voice' || path === '/api/characters/identity')) {
       return _json({ error: 'Generating uses a real model, so it is off in practice. Type your own or leave it blank.' }, 400);
     }
-    const m = path.match(/^\/api\/characters\/(global|project)\/([^/]+)(\/move)?$/);
+    const m = path.match(/^\/api\/characters\/(global|project)\/([^/]+)(?:\/(move|name|avatar))?$/);
     if (!m) return null;
     const scope = m[1], name = decodeURIComponent(m[2]), list = _list();
     const at = list.findIndex((c) => c.scope === scope && c.name === name);
     if (at < 0) return null;   // not a practice agent: the store's own rules apply (writes refused)
+    const action = m[3];
+    if (action) {
+      if (method !== 'POST') return null;
+      if (action === 'move') {
+        const destination = body.to_scope === 'project' ? 'project' : 'global';
+        if (destination === RESEARCHER.scope && name === RESEARCHER.name) return _json({ error: RESERVED_NAME }, 400);
+        list[at].scope = destination;
+        _save(list);
+        return _json({ ok: true });
+      }
+      const example = scope === 'project' && Object.hasOwn(IDENTITY_EXAMPLES, name) && IDENTITY_EXAMPLES[name];
+      if (!example) return null;
+      const field = action === 'name' ? 'agent_name' : 'avatar';
+      list[at][field] = example[field];
+      _save(list);
+      const { body: _instructions, ...record } = _record(list[at], pid, projectName);
+      return _json({ ...record, picked_by: 'practice', fallback_reason: 'a ready-made example' });
+    }
     if (method === 'GET' || method === 'HEAD') return _json(_record(list[at], pid, projectName));
     if (method === 'PUT') { list[at] = { ...list[at], ..._fields(body, list[at]) }; _save(list); return _json({ ok: true }); }
     if (method === 'DELETE') { list.splice(at, 1); _save(list); return _json({ ok: true }); }
-    if (method === 'POST' && m[3]) {
-      list[at] = { ...list[at], scope: body.to_scope === 'project' ? 'project' : 'global' };
-      _save(list);
-      return _json({ ok: true });
-    }
     return null;
   },
 };
