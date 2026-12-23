@@ -54,7 +54,7 @@ def _automatic_hint(lower: str) -> str:
 def blocked_payload(refusal: str, *, provider: str, model: str, mode: str,
                     quota_blocked: Callable[[str, str], str]) -> dict[str, object]:
     """Build the final refusal after the caller's other fallback options."""
-    payload = engine_fallback.blocked_payload(refusal)
+    payload = {**engine_fallback.blocked_payload(refusal), 'blocked_provider': provider}
     if mode == 'ask' and (lower := next_lower(provider, model, quota_blocked=quota_blocked)):
         payload['error'] = f"{payload['error']}\n{_automatic_hint(lower)}"
     return payload

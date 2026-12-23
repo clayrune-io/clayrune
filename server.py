@@ -1987,6 +1987,8 @@ _bp_agent.wire(
 app.register_blueprint(_bp_agent.bp)
 from mc.blueprints import regular_chat_routes as _bp_regular_chat  # noqa: E402
 app.register_blueprint(_bp_regular_chat.bp)
+from mc.blueprints import chat_engine_routes as _bp_chat_engine  # noqa: E402
+app.register_blueprint(_bp_chat_engine.bp)
 from mc.blueprints import voice_routes as _bp_voice  # noqa: E402
 app.register_blueprint(_bp_voice.create_blueprint(DATA_DIR.parent))
 from mc import project_ledger as _project_ledger, project_ledger_git as _project_ledger_git

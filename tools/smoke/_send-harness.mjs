@@ -31,8 +31,9 @@ export async function launch() { return chromium.launch(); }
 //   networkError  abort the POST instead of answering
 //   dispatchReply / dispatchNetworkError  the same for the new-conversation /agent/dispatch POST
 //   question      { id, questions } -> the server mirrors it as a pending question
+//   viewport      open the page at this size (a later resize keeps the desktop's open rail)
 export async function scenario(browser, options, check) {
-  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const ctx = await browser.newContext({ viewport: options.viewport || { width: 1280, height: 900 } });
   try {
     const page = await ctx.newPage();
     page.setDefaultTimeout(20000);

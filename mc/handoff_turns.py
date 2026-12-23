@@ -57,11 +57,15 @@ def clean_turns(turns: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
     for role, text in turns:
         if role == 'user':
             text = _user_prohibitions.strip_section(text)
-            text = _cap(_agent_runtime.strip_injected_preamble(text)
-                        or _carried_by_state_block(text))
+            text = _cap(typed_text(text))
         if text:
             out.append((role, text))
     return out
+
+
+def typed_text(raw: str) -> str:
+    """What the person typed in a user turn that Clayrune put text in front of."""
+    return _agent_runtime.strip_injected_preamble(raw) or _carried_by_state_block(raw)
 
 
 def _carried_by_state_block(raw: str) -> str:
@@ -88,6 +92,21 @@ def user_turns(section: str) -> List[str]:
     """The user's turns inside a section `earlier_history` built."""
     body = _FRAME_LINE_RE.sub('', section).strip()
     return [t for t in _TURN_BREAK_RE.split(body) if t.startswith('User: ')]
+
+
+def carried(opening: str, native_id: str) -> List[Tuple[str, str]]:
+    """The turns session `native_id` itself contributed to the handoff in
+    `opening` (a transcript's first user turn), as `(role, text)`."""
+    lineage = _agent_runtime.handoff_lineage(opening)
+    if not lineage or lineage[1] != native_id:
+        return []
+    body = _user_prohibitions.strip_section(lineage[2]).rpartition(EARLIER_END)[2]
+    out: List[Tuple[str, str]] = []
+    for turn in _TURN_BREAK_RE.split(_FRAME_LINE_RE.sub('', body).strip()):
+        label, sep, text = turn.strip().partition(': ')
+        if sep and label in ('User', 'Assistant'):
+            out.append((label.lower(), text))
+    return out
 
 
 def earlier_history(turns: List[Tuple[str, str]], room: int) -> str:

@@ -153,6 +153,7 @@ from mc import memory_state_trigger as _state_trigger  # MC-964 T5: note frontma
 from mc import attend_once_replay as _attend_once_replay  # MC-1055: one tool call, one spend
 from mc import attend_once_pass as _attend_once_pass  # pass record: mode, expiry, spend
 from mc import regular_chat as _regular_chat
+from mc import chat_engine_switch as _chat_engine
 from mc import cli_update as _cli_update
 from mc import login_expiry as _login_expiry  # Claude sign-in end date: notice + one email per date
 from mc import qwen_cli_install as _qwen_cli_install
@@ -179,6 +180,7 @@ import mc.midturn_rollover as _midturn  # mid-turn context rollover bookkeeping
 import mc.rollover_decision as _rollover_decision
 import mc.rollover_fresh_floor as _rollover_floor
 import mc.rollover_request as _rollover_request
+from mc import handoff_opening as _handoff_opening
 from mc import handoff_turns as _handoff_turns
 import mc.long_job_guidance as _long_job_guidance  # MC-1149: long jobs -> /job route, every engine
 import mc.resume_target as _resume_target  # unresumable `-r` ids: heal, don't loop
@@ -9458,6 +9460,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
     entry.update(_regular_chat.carry(session))
+    entry.update(_chat_engine.carry(session))
     _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     superseded = False
@@ -9499,8 +9502,12 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
                 entry.update(_delivery_attempt.completion_fields(session))
             else:
                 entry.update(_delivery_attempt.pending_fields(session))
-            entry['claude_session_id'] = entry['claude_session_id'] or prev.get('claude_session_id', '')
-            entry['provider_session_id'] = entry['provider_session_id'] or prev.get('provider_session_id', '')
+            # After a vendor switch the old vendor's native id is not this
+            # row's any more: kept, a restart would revive the wrong vendor.
+            if _chat_engine.same_vendor(entry, prev):
+                entry['claude_session_id'] = entry['claude_session_id'] or prev.get('claude_session_id', '')
+                entry['provider_session_id'] = entry['provider_session_id'] or prev.get('provider_session_id', '')
+            _chat_engine.inherit(entry, prev)
             entry['started_at'] = prev.get('started_at', '') or entry['started_at']
             # The flag outlives the in-memory session: a scheduled cadence tick
             # reusing this session_id after a restart builds `entry` from a
@@ -11094,6 +11101,7 @@ def _log_agent_completion_body(session):
     if session.get('human_joined'):
         entry['human_joined'] = True   # display-only, see _mark_human_joined
     entry.update(_regular_chat.carry(session))
+    entry.update(_chat_engine.carry(session))
     _user_prohibitions.carry_to_row(entry, session)
     entry.update(_resume_cwd.isolation_log_fields(session))
     if _ckey:
@@ -11876,7 +11884,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
                           agent_cwd='', isolated=False, planned_session_id='',
                           engine_fallback=None, role_context=None,
                           outgoing_task=None, turn_owner=None, lead_turn=None,
-                          regular_chat_conversion=None):
+                          regular_chat_conversion=None, engine_switch=None):
     """Dispatch a session through the AgentRuntime abstraction (non-claude).
 
     `outgoing_task` is the text actually written to the CLI (`task` plus the
@@ -11983,7 +11991,7 @@ def _dispatch_via_runtime(p, task, *, provider_name,
             _regular_chat.assert_reuse(project_id, reuse_session_id, regular_chat_conversion)
         if isolated and reuse_session_id and planned_session_id == reuse_session_id:
             # MC-1165 r9: re-check under the lock (see `_guard_isolated_reuse`).
-            _guard_isolated_reuse(project_id, reuse_session_id)
+            _guard_isolated_reuse(project_id, reuse_session_id, engine_switch)
         if resume_id or reuse_session_id:
             _desk_dispatch_launch.redirect_resumed_conversation(
                 _delivery_store, project_id, reuse_session_id, resume_id, agent_sessions, _load_agent_log)
@@ -12094,6 +12102,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         if lead_turn:
             session[_lead_checkin.TURN] = lead_turn
             session['task'] = lead_turn['title']
+        if engine_switch is not None:
+            _chat_engine.adopt(session, engine_switch)
         _allocate_delegation_turn(session)
         pending_written = _log_agent_dispatch_pending(
             session, strict=bool((session.get('_notify_session') or '').strip()), record_usage=False)
@@ -12347,7 +12357,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         _start_failed(e)
         raise
 
-    _log_agent_activity(project_id, f"Agent dispatched (provider={provider_name}): {task[:100]}")
+    if engine_switch is None:  # a switch logs its own line; `task` opens on the handoff
+        _log_agent_activity(project_id, f"Agent dispatched (provider={provider_name}): {task[:100]}")
     return session_id
 
 
@@ -12643,6 +12654,7 @@ def _gemini_session_log_turns(project_id, native_id):
                 if s.get('project_id') == project_id
                 and (s.get('provider') or '').lower() == 'gemini'
                 and s.get('provider_session_id') == native_id), None)
+    live = live or _chat_engine.handing_over(project_id, native_id)
     if live and live.get('log_lines'):
         turns: List[Tuple[str, str]] = []
         current_role = None
@@ -12736,7 +12748,7 @@ def _build_handoff_context(project_path, owning_provider, native_id, project_id=
                 f"cannot hand off from '{owning_provider}': its adapter has "
                 f"no extract_chat_turns reader yet")
         turns = cast(List[Tuple[str, str]], extract(tpath))  # pyright: ignore[reportAttributeAccessIssue]
-    raw_turns = turns
+    raw_turns = _handoff_opening.with_opening(owning_provider, tpath, turns)
     turns = _handoff_turns.clean_turns(turns)
     if not turns:
         raise ValueError(
@@ -13106,6 +13118,9 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
     elif reason == 'regular_chat':
         log_line = '[Starting a regular chat turn with the prior conversation]'
         activity_line = 'Auto-fresh: converted to regular chat'
+    elif reason == 'engine_switch':
+        log_line = ''  # mc/chat_engine_switch.py writes the line the chat shows
+        activity_line = f'Chat moved from {provider} to {detail}'
     else:
         size_mb = detail / (1024 * 1024)
         log_line = f'[Session transcript too large ({size_mb:.0f} MB) — starting fresh]'
@@ -13633,8 +13648,12 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         # `uuid.uuid4()` mint) so a worktree created for THIS dispatch is
         # guaranteed to be keyed on the session id that function ends up using;
         # `planned_session_id` below is what forces that.
+        _switch_stub = _chat_engine.stub_of(session_dict_override)
         _rt_planned_sid = (reuse_session_id
-                           if (reuse_session_id and reuse_session_id not in agent_sessions)
+                           if (reuse_session_id and (
+                               reuse_session_id not in agent_sessions
+                               or (_switch_stub is not None
+                                   and agent_sessions.get(reuse_session_id) is _switch_stub)))
                            else uuid.uuid4().hex[:12])
         if getattr(prepared_context, 'steward_role', False) and reuse_session_id:
             _rt_planned_sid = reuse_session_id
@@ -13682,6 +13701,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
                                                                   or (_rt_resume_tree and _rt_isolated)),
                                            planned_session_id=_rt_planned_sid,
                                            engine_fallback=_engine_fallback_record,
+                                           **({'engine_switch': _switch_stub}
+                                              if _switch_stub is not None else {}),
                                            **({'role_context': prepared_context}
                                               if getattr(prepared_context, 'steward_role', False) else {}),
                                            lifecycle_bridge_factory=(
@@ -13792,6 +13813,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         _seed_log_lines.append(_triggered_turns.user_turn_line(
                 _triggered_turns.seed_label(user_label, trigger_type), _seed_task, framed=False))
         _seed_log_ts.append(now_iso())
+    _chat_engine.seed_lines(session_dict_override, _seed_log_lines, _seed_log_ts)
 
     # ── Auto-router + context build, OUTSIDE mgr.lock ───────────────────────
     # RC-2 constraint (ws_003): the classifier subprocess + context build are
@@ -14053,7 +14075,10 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             _pending_session = {
                 **_regular_chat.carry(session_metadata or {}),
                 'project_id': project_id, 'session_id': session_id,
-                'task': lead_turn['title'] if lead_turn else task, 'provider': provider_name,
+                'task': (lead_turn['title'] if lead_turn
+                         else _chat_engine.row_task(session_dict_override, task)),
+                **_chat_engine.carry(session_dict_override or {}),
+                'provider': provider_name,
                 'model': routed_model, 'agent_model': routed_model,
                 'pinned_model': model_override or routed_model,
                 'requested_effort': _char_effort,
@@ -14359,7 +14384,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # already running the task, inviting the caller to retry and spawn a
     # SECOND agent for the same work (doubled spend, 2026-09-18).
     try:
-        _log_agent_activity(project_id, f"Agent dispatched{resume_label}: {task[:100]}")
+        if _chat_engine.stub_of(session_dict_override) is None:  # a switch logs its own line
+            _log_agent_activity(project_id, f"Agent dispatched{resume_label}: {task[:100]}")
     except Exception as e:
         _log(f"[dispatch] activity-log write failed for session {session_id[:12]} "
              f"(child already spawned and running): {e}")
@@ -14367,6 +14393,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
 
 @bp.route('/api/project/<project_id>/agent/dispatch', methods=['POST'])
 @_user_prohibitions.track('task')
+@_chat_engine.offers
 def agent_dispatch(project_id):
     data = request.get_json()
     if not isinstance(data, dict) or any(
@@ -14611,6 +14638,7 @@ def agent_set_model(project_id, session_id):
 @delivery_response
 @_track_ledger_human_send
 @_user_prohibitions.track('message')
+@_chat_engine.on_send
 def agent_send(project_id):
     """Single user-intent endpoint. The server reads live session state
     under the per-project lock and routes to the correct internal handler:
@@ -17419,6 +17447,7 @@ def agent_status(project_id):
                 'hivemind_role': s.get('hivemind_role', ''),
                 'trigger_type': s.get('trigger_type', 'manual'),
                 **_regular_chat.payload(s),
+                **_chat_engine.payload(s),
                 **_credits_session.snapshot(s),
                 'trigger_id': s.get('trigger_id', ''),
                 # {'open': True, 'expires_at': iso} while a granted "Allow
@@ -17887,6 +17916,7 @@ def get_project_workflows(project_id):
 
 
 @bp.route('/api/project/<project_id>/session/<session_id>/reconstruct')
+@_chat_engine.on_reconstruct
 def reconstruct_dead_session(project_id, session_id):
     """Rebuild a finalized/purged MC session's chat buffer from its transcript.
 
@@ -18010,7 +18040,7 @@ def reconstruct_dead_session(project_id, session_id):
         if turns:
             lines = []
             ts = []
-            for role, text, turn_ts in _lead_checkin.display_turns(turns):
+            for role, text, turn_ts in _lead_checkin.display_turns(_handoff_opening.shown(turns)):
                 if role == 'user':
                     lines.append(_triggered_turns.user_turn_line(user_label, text))
                 else:
@@ -19240,6 +19270,7 @@ def get_project_conversations(project_id):
                 out.append(row)
                 seen.add(row.get('mc_session_id'))
     out.sort(key=lambda r: r['mtime'], reverse=True)
+    out = _chat_engine.fold_rows(out, [*_full_log, *agent_sessions.copy().values()])
     # The final union-wide cut (ws001/D6): up to 3 independently-limited
     # sources compete for `limit` slots here, so a row that's actually LIVE
     # right now (the transcript-level must_include above only covers the
