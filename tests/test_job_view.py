@@ -37,13 +37,18 @@ def session(monkeypatch):
     return record
 
 
-def _start(tmp_path, code, minutes=1.0):
+# Runs until the test writes `go` into the job's folder. A fixed run time made
+# the first look at a "running" job a race on a busy computer.
+UNTIL_GO = 'import os, time\nwhile not os.path.exists("go"): time.sleep(0.02)'
+
+
+def _start(tmp_path, code, minutes=1.0, kill_fn=lambda p: p.kill()):
     done = threading.Event()
     # argv, not a shell string: this machine's shells must not decide the exit code.
     job = aj.start_job(
         project_id=PID, session_id=SID, command=f'python -c "{code}"',
         direct_argv=[sys.executable, '-c', code], cwd=str(tmp_path), timeout_minutes=minutes,
-        log_dir=tmp_path / 'logs', kill_fn=lambda p: p.kill(),
+        log_dir=tmp_path / 'logs', kill_fn=kill_fn,
         on_complete=lambda _: done.set())
     return job, done
 
@@ -78,12 +83,13 @@ def _assert_quiet(session):
 
 
 def test_running_job_with_no_turn_reads_as_a_background_job_and_clears_on_exit(tmp_path, session):
-    job, done = _start(tmp_path, 'import time; time.sleep(1.5)')
+    job, done = _start(tmp_path, UNTIL_GO)
     _assert_working(session)
     [row] = job_view.view(state.agent_sessions)['jobs']
     assert row['state'] == 'running' and row['job_id'] == job['job_id']
     assert list(session['log_lines']) == [f'[background-job:{job["job_id"]}]']
 
+    (tmp_path / 'go').touch()
     assert done.wait(15)
     _assert_quiet(session)
     [row] = job_view.view(state.agent_sessions)['jobs']
@@ -99,8 +105,15 @@ def test_failed_job_says_its_exit_code(tmp_path, session):
 
 
 def test_timeout_is_its_own_outcome_and_clears(tmp_path, session):
-    _job, done = _start(tmp_path, 'import time; time.sleep(30)', minutes=0.02)
+    looked = threading.Event()      # the job counts as running until its kill returns
+
+    def kill(proc):
+        looked.wait(15)
+        proc.kill()
+
+    _job, done = _start(tmp_path, 'import time; time.sleep(60)', minutes=0.02, kill_fn=kill)
     _assert_working(session)
+    looked.set()
     assert done.wait(20)
     [row] = job_view.view(state.agent_sessions)['jobs']
     assert row['state'] == 'timeout'

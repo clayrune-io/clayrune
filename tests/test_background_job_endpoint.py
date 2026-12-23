@@ -19,6 +19,7 @@ touch are patched.
 """
 from __future__ import annotations
 
+import threading
 import time
 
 import pytest
@@ -35,6 +36,22 @@ def _wait_for(predicate, timeout=8.0, interval=0.05):
             return True
         time.sleep(interval)
     return predicate()
+
+
+def _end_job_threads():
+    """Wait for every job's watcher before this test's paths are taken away.
+
+    `status != 'running'` is set before the watcher writes the ledger and the
+    delivery row. A watcher still in SQLite when Python exits took the process
+    down (0xC0000409) after all tests had passed."""
+    for job in ar._agent_jobs.list_open_jobs():
+        proc = ar._agent_jobs.get_job(job['job_id'])['proc']
+        if proc.poll() is None:
+            proc.kill()
+    for thread in threading.enumerate():
+        if thread.name.startswith('agent-job-'):
+            thread.join(timeout=20)
+            assert not thread.is_alive(), f'{thread.name} did not end'
 
 
 @pytest.fixture()
@@ -68,6 +85,7 @@ def client(tmp_path, monkeypatch):
     try:
         yield app.test_client()
     finally:
+        _end_job_threads()
         ar.agent_sessions.pop('s1', None)
         ar.agent_sessions.pop('s-incog', None)
         ar.agent_sessions.pop('s-sandboxed', None)
@@ -257,20 +275,22 @@ def _capture_notify(monkeypatch):
     return sent
 
 
-def test_turn_end_holds_spawner_callback_while_job_runs(client, monkeypatch):
+def test_turn_end_holds_spawner_callback_while_job_runs(client, monkeypatch, tmp_path):
     sent = _capture_notify(monkeypatch)
     session = ar.agent_sessions['s1']
     session['_notify_session'] = 'spawner-sid'
     session['log_lines'] = []
 
     resp = client.post('/api/project/p1/agent/s1/job',
-                       json={'command': _py('import time; time.sleep(1.5)')})
+                       json={'command': _py("import os, time; [time.sleep(0.02) for _ in "
+                                           "iter(lambda: os.path.exists('go'), True)]")})
     job_id = resp.get_json()['job_id']
 
     ar._notify_spawner_unless_jobs_open(session, 'STARTED - turn 1')
     assert sent == []
     assert session.get(ar._JOB_DEFERRED_KEY)
     assert any('agent job(s) still running' in l for l in session['log_lines'])
+    (tmp_path / 'proj' / 'go').touch()
 
     assert _wait_for(lambda: ar._agent_jobs.get_job(job_id)['status'] != 'running',
                      timeout=10.0)

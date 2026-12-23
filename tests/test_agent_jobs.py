@@ -35,6 +35,12 @@ def _py(code: str) -> str:
     return f'"{sys.executable}" -c "{code}"'
 
 
+# One statement, so it fits `python -c` in any shell: ends once the test has
+# written `go` into the job's folder.
+UNTIL_GO = ("import os, time; "
+            "[time.sleep(0.02) for _ in iter(lambda: os.path.exists('go'), True)]")
+
+
 def test_job_runs_to_completion_and_records_result(tmp_path):
     done = threading.Event()
     captured = {}
@@ -44,12 +50,13 @@ def test_job_runs_to_completion_and_records_result(tmp_path):
         done.set()
 
     job = aj.start_job(
-        project_id='p1', session_id='s1', command=_py("print('hello-job')"),
+        project_id='p1', session_id='s1', command=_py(UNTIL_GO + "; print('hello-job')"),
         cwd=str(tmp_path), timeout_minutes=1, log_dir=tmp_path / 'logs',
         on_complete=_on_complete)
     assert job['status'] == 'running'
     assert job['pid'] == job['proc'].pid
 
+    (tmp_path / 'go').touch()
     assert _wait_for(done.is_set), 'on_complete never fired'
     assert captured['exit_code'] == 0
     assert captured['timed_out'] is False
