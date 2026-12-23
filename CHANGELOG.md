@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Higgsfield accepts scene pictures again
+
+- Higgsfield changed the format of its video requests, so Clayrune refused every scene that had a picture ("has not supplied a usable picture contract"). It now reads the new format.
+- Clayrune also misread Higgsfield's new answer format. A render could have been charged and then reported as failed. That is fixed too.
+- Needs a server restart.
+
 ## [2026-12-22] - The Floor lesson teaches agent names and faces (MC-1293)
 
 - Give your practice agent a name and a face before choosing its engine. Use the form yourself or try a ready-made suggestion with **Choose name & face**.

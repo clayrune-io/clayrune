@@ -41,8 +41,12 @@ def matches(value: Any, schema: dict, depth: int = 0) -> bool:
              'string': isinstance(value, str), 'boolean': isinstance(value, bool),
              'null': value is None, 'integer': type(value) is int,
              'number': finite_number(value)}
-    if typ is not None and (not isinstance(typ, str) or not kinds.get(typ, False)):
-        return False
+    if typ is not None:
+        # A list is JSON Schema's "any of these types", e.g. ["number", "null"].
+        names = typ if isinstance(typ, list) else [typ]
+        if not names or not all(isinstance(n, str) and n in kinds for n in names) \
+                or not any(kinds[n] for n in names):
+            return False
     if 'const' in schema and (value != schema['const'] or type(value) is not type(schema['const'])):
         return False
     if 'enum' in schema and not any(value == v and type(value) is type(v) for v in schema['enum']):
@@ -81,6 +85,18 @@ def matches(value: Any, schema: dict, depth: int = 0) -> bool:
         if not finite_number(value) or not schema.get('minimum', -math.inf) <= value <= schema.get('maximum', math.inf):
             return False
     return True
+
+
+def object_branches(node: Any, depth: int = 0) -> list[dict]:
+    """The object shapes a schema node allows, through nested anyOf wrappers.
+    Vendors move these: Higgsfield wrapped `params` in a second anyOf on
+    2026-12 to also accept a `{ref}` to an earlier quote."""
+    if depth > 8 or not isinstance(node, dict):
+        return []
+    variants = node.get('anyOf')
+    if isinstance(variants, list):
+        return [b for v in variants for b in object_branches(v, depth + 1)]
+    return [node] if node.get('type') == 'object' else []
 
 
 def tool(doc: dict, name: str) -> dict:

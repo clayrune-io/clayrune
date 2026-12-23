@@ -331,3 +331,23 @@ def test_mixed_private_dns_is_blocked(monkeypatch):
                                         ({'extra': 1}, {'type': 'object', 'additionalProperties': False})])
 def test_validator_fails_closed(value, schema):
     assert not matches(value, schema)
+
+
+def test_picture_contract_survives_nested_params_and_quote_ref(contract):
+    """Live shape since 2026-12: params = anyOf[anyOf[object, string], {ref}]."""
+    props = next(t for t in contract['tools'] if t['name'] == 'generate_video')['inputSchema']['properties']
+    old = props['params']['anyOf']
+    ref = {'type': 'object', 'properties': {'ref': {'type': 'string'}}, 'required': ['ref'], 'additionalProperties': {}}
+    props['params'] = {'anyOf': [{'anyOf': old}, ref]}
+    inputs = derive(contract, 'video', 'kling3_0')
+    assert inputs['picture_ready'] and inputs['first_frame']
+    # Two shapes that both declare pictures stay ambiguous, so pictures stay off.
+    props['params'] = {'anyOf': [{'anyOf': old}, {'anyOf': old}]}
+    assert not derive(contract, 'video', 'kling3_0').get('picture_ready')
+
+
+def test_validator_accepts_type_lists_and_still_fails_closed():
+    schema = {'type': ['number', 'null']}
+    assert matches(None, schema) and matches(3, schema)
+    assert not matches('3', schema) and not matches(True, schema)
+    assert not matches(None, {'type': []}) and not matches(None, {'type': ['null', 'made-up']})

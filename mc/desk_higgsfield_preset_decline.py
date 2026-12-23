@@ -5,7 +5,7 @@ import re
 from copy import deepcopy
 
 from mc.core import _log
-from mc.desk_mcp_schema_validation import finite_number, tool, validate
+from mc.desk_mcp_schema_validation import finite_number, tool, validate, object_branches
 
 NOTE = 'Higgsfield suggested a preset; your text is used as written'
 _ID = re.compile(r'[A-Za-z0-9][A-Za-z0-9_-]{0,127}')
@@ -48,10 +48,8 @@ def _declined_id(out: dict) -> str | None:
 def _declared(doc: dict, name: str) -> bool:
     try:
         params = tool(doc, name)['inputSchema']['properties']['params']
-        branches = params.get('anyOf', [params])
-        return any(isinstance(b, dict) and b.get('type') == 'object'
-                   and b.get('properties', {}).get('declined_preset_id', {}).get('type') == 'string'
-                   for b in branches)
+        return any(b.get('properties', {}).get('declined_preset_id', {}).get('type') == 'string'
+                   for b in object_branches(params))
     except (KeyError, TypeError, ValueError, AttributeError):
         return False
 

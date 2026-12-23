@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from mc.desk_connect.higgsfield_mcp_catalogue import cached
-from mc.desk_mcp_schema_validation import tool, matches
+from mc.desk_mcp_schema_validation import tool, matches, object_branches
 
 
 def inputs(doc: dict | None, kind: str, model_id: str) -> dict | None:
@@ -34,8 +34,9 @@ def inputs(doc: dict | None, kind: str, model_id: str) -> dict | None:
     try:
         root = tool(doc, name)['inputSchema']
         params = root['properties']['params']
-        branches = params.get('anyOf', [params])
-        objects = [b for b in branches if isinstance(b, dict) and b.get('type') == 'object']
+        # A `{ref}` to an earlier quote is also an object: only the shape that
+        # declares pictures counts, and two of those stay ambiguous.
+        objects = [b for b in object_branches(params) if 'medias' in b.get('properties', {})]
         if len(objects) != 1:
             return out
         schema = objects[0]['properties']['medias']
