@@ -118,6 +118,15 @@ def end_run(db: sqlite3.Connection, run_id: str, fields: dict) -> None:
                    [fields[c] for c in cols] + [run_id])
 
 
+def reveal_run(db: sqlite3.Connection, run_id: str, fields: dict) -> None:
+    """A chat row is written private; once its session is known NOT to be
+    incognito, its identity is filled in."""
+    cols = [c for c in ('project_id', 'session_id', 'cause', 'model', 'feature', 'housekeeping')
+            if fields.get(c) is not None]
+    db.execute(f"UPDATE engine_run SET incognito=0{''.join(f', {c}=?' for c in cols)} "
+               'WHERE run_id=?', [fields[c] for c in cols] + [run_id])
+
+
 def count_check(db: sqlite3.Connection, row: dict) -> None:
     """A version or login check that uses no model: one row per hour, feature
     and vendor, with a count. Health pages run these all day."""
