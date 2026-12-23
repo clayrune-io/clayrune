@@ -24,7 +24,7 @@ from mc.usage_breakdown_store import UsageBreakdownStore, db_path_for
 
 METERED = ('claude', 'codex')       # vendors whose weekly meter Clayrune can read
 RECENT_LIMIT = 60
-_CACHE_S = 60.0
+_CACHE_S = 300.0          # working it out reads every session: about 3 s on 2,000 of them
 
 _cache: dict[str, tuple[float, list[dict]]] = {}
 _cache_lock = threading.Lock()
@@ -69,7 +69,7 @@ def note_codex_probe(store: UsageBreakdownStore, detail: Optional[dict]) -> int:
         for window_kind, key in CODEX_WINDOWS:
             win = detail.get(key)
             util = win.get('utilization') if isinstance(win, dict) else None
-            if isinstance(util, (int, float)):
+            if isinstance(win, dict) and isinstance(util, (int, float)):
                 _rows.note_meter(db, provider='codex', window_kind=window_kind, utilization=float(util),
                                  resets_at=_normalize_resets_at(win.get('resets_at')),
                                  seen_at=detail['sampled_at'])

@@ -700,6 +700,7 @@
   #usage-background-surface details { margin: 8px 0; }
   #usage-background-surface summary { cursor: pointer; font-size: 11px; color: var(--text-dim); }
   #usage-background-surface .ubg-off { color: var(--text-faint); }
+  #usage-background-surface .ub-table td:first-child { white-space: normal; }
   @media (max-width: 960px) {
     .sys-status-popover .ub-table-wrap { display: none; }
     .sys-status-popover .ub-cards { display: block; }

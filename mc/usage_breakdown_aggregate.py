@@ -28,6 +28,7 @@ import random
 import threading
 from collections import OrderedDict
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 from typing import Callable, Optional
 
 from mc.usage_breakdown_sweep import TurnIndex, sessions_by_interval
@@ -72,6 +73,7 @@ _DIMENSION_FACT_KEY = {
 }
 
 
+@lru_cache(maxsize=65536)    # one report parses the same few thousand stamps millions of times
 def _parse_iso(ts: Optional[str]) -> Optional[datetime]:
     if not ts:
         return None
