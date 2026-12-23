@@ -58,6 +58,15 @@ def test_live_tagged_messages_are_shown_once(ar, reader):
                      '[Warning: Some settings did not load or were skipped.]']
 
 
+@READERS
+def test_live_hook_messages_stay_out_but_warnings_and_lookalikes_show(ar, reader):
+    says = 'UserPromptSubmit says: Load these tools now:\nUserPromptSubmit says: a,b'
+    assert _read(ar, reader, [_info(says), _info('PreToolUse:Bash says: hello')]) == []
+    assert _read(ar, reader, [_info('Stop says: it broke', 'warning'),
+                              _info('The model says: hello')]) == [
+        '[Warning: Stop says: it broke]', '[The model says: hello]']
+
+
 def test_the_line_is_a_status_line_not_reply_text():
     from mc import cli_notice, reply_line_kind
     line = cli_notice.plain_line(_info('see [docs](x)\n\nand [this'))

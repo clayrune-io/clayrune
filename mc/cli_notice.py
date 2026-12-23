@@ -9,15 +9,26 @@ The Agent SDK asks a host to show `content` as plain text at the given level.
 Levels `notice` and `warning` get one line each here; anything lower (`info`,
 `suggestion`, no level) stays out of the chat.
 
+A hook's `systemMessage` arrives the same way, at `notice`, each line starting
+"<event> says: " (measured on 2.1.357). Plugins use it to address the agent, on
+the first prompt of every session, so those stay out of the chat too. A
+`warning` is always shown.
+
 Some carry a `tag` (`hook_no_verdict`, `settings_not_in_effect`). Nothing on
 this branch handles them specially, so they get the same plain line. Code that
 does must run BEFORE `observe` in the live readers and finish the message there,
 or it would be shown twice.
 """
 import json
+import re
 import time
 
 LEVELS = ('notice', 'warning')
+# "UserPromptSubmit says: ", "PreToolUse:Bash says: "
+_HOOK_SAYS = re.compile(
+    r'(?:SessionStart|SessionEnd|UserPromptSubmit|PreToolUse|PostToolUse|PostToolUseFailure'
+    r'|PermissionRequest|Notification|SubagentStart|SubagentStop|Stop|PreCompact|PostCompact)'
+    r'(?::\S+)? says:')
 
 
 def is_informational(msg):
@@ -36,7 +47,7 @@ def plain_line(msg):
         return ''
     content = msg.get('content')
     text = ' '.join(content.split()) if isinstance(content, str) else ''
-    if not text:
+    if not text or (msg['level'] == 'notice' and _HOOK_SAYS.match(text)):
         return ''
     text = text.replace('[', '(').replace(']', ')')
     return f'[Warning: {text}]' if msg['level'] == 'warning' else f'[{text}]'
