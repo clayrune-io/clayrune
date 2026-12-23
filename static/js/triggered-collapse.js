@@ -59,6 +59,22 @@ function _scheduledTitle(task) {
   return _clip(m ? m[1] : first, 60) || 'timer';
 }
 
+// Reports that waited for a busy chat come in one message: the first opens it,
+// each further one follows its own marker line (mc/delegation_batch.py `join`).
+const _QUEUED_RE = /^=== Queued report \d+ of (\d+) ===\n/m;
+const _JOB_RE = /^\[background job finished\]/;
+
+function _queuedInfo(body) {
+  const m = _QUEUED_RE.exec(body);
+  if (!m || !(/^\[dispatched agent /.test(body) || _JOB_RE.test(body))) return null;
+  const names = body.split(/^=== Queued report \d+ of \d+ ===\n/m).map((part) => {
+    if (_JOB_RE.test(part)) return 'Background job finished';
+    const info = triggeredInfo(`> x: ${part}`);
+    return info ? info.label : 'Report';
+  });
+  return { kind: 'dispatch', icon: '↩', label: _clip(`${m[1]} reports: ${names.join(', ')}`, 160), time: '' };
+}
+
 // → null (not triggered) | { kind, icon, label, time } where `time` is a
 // "HH:MM" string taken from the message itself when it carries one.
 function triggeredInfo(line) {
@@ -72,6 +88,8 @@ function triggeredInfo(line) {
     const hm = sched && /\b(\d{1,2}:\d{2})\b/.exec(sched[1]);
     return { kind: 'schedule', icon: window.AUTO_TRIGGER_ICON, label: `Scheduled: ${_scheduledTitle(task)}`, time: hm ? hm[1] : '' };
   }
+  const queued = _queuedInfo(body);
+  if (queued) return queued;
   let m = _FINISHED_RE.exec(body);
   if (m) return { kind: 'dispatch', icon: '↩', label: `${_clip(m[1], 40)} finished: ${m[2]}`, time: '' };
   if (/^\[dispatched agent finished\]/.test(body)) {

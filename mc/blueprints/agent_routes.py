@@ -189,6 +189,7 @@ import mc.background_tasks as _bg_tasks  # MC-958 background-job wake tracking (
 import mc.delegation_waiting as _delegation_waiting  # MC-1063: queued child reports shown on the parent
 import mc.delegation_running as _delegation_running  # running children shown on the parent
 import mc.delegation_wake as _delegation_wake  # MC-1063: a parent's turn-end wakes its queued reports
+import mc.delegation_batch as _delegation_batch
 import mc.delegation_pull as _delegation_pull
 import mc.delegation_wake_rearm as _delegation_wake_rearm  # an inbox wake re-arms a spawner-owned chain's callback
 import mc.delegation_parent_project as _delegation_parent_project  # callback to a parent in another project
@@ -10288,8 +10289,7 @@ def _process_inbox_locked(row):
             return {'desk_campaign': True}
         # The child this callback comes from (backlog 95592335): a callback-
         # delivered turn must not report back to that same child.
-        from_child = (payload.get('child_session_id')
-                      or row['event_id'].rsplit(':turn:', 1)[0])
+        from_child = _delegation_parent_project.child_session_id(row, payload)
         needs_revival = False
         if parent is not None:
             if parent.get('project_id') != parent_project or parent.get('incognito'):
@@ -10327,14 +10327,29 @@ def _process_inbox_locked(row):
         if _delegation_app is None:
             raise DeliveryBlocked('delegation request context is unavailable; explicit recovery required')
         needs_write_ack = parent.get('mode') == 'B'
-        if _callback_echoes_to_sender(parent.get('_notify_session'), from_child):
+        echoes = _callback_echoes_to_sender(parent.get('_notify_session'), from_child)
+
+        def shares_this_turn(other, other_payload):
+            sender = _delegation_parent_project.child_session_id(other, other_payload)
+            return (_callback_echoes_to_sender(parent.get('_notify_session'), sender) == echoes
+                    and _delegation_parent_project.delivery_project(
+                        other, other_payload, agent_sessions, _child_spawner_of_record,
+                        _durable_parent_project) == parent_project)
+        # What else waited for this chat goes along in the same message.
+        _delegation_batch.claim_companions(store, row, shares_this_turn)
+        batch = _delegation_batch.rows_of(row)
+        if len(batch) > 1:
+            message = _delegation_batch.join([_delegation_batch.message_of(r) for r in batch])
+            _log(f"[delegation-delivery] {len(batch)} reports handed to "
+                 f"{row['parent_session_id']} in one turn", flush=True)
+        if echoes:
             # Live parent whose spawner is the sender: spend the spawner latch
             # for this turn so its end sends nothing back. The latch is not
             # cleared by a callback delivery (no `notify_session` in the
             # followup), so this only matters if it was re-armed and unspent.
             parent['_notify_session_sent'] = True
         handoff_at = store.clock()
-        store.record_handoff(row, parent)
+        store.record_handoff(row, parent, row['_companions'])
         with _delegation_app.test_request_context(
                 json={'message': message,
                       'session_id': row['parent_session_id'],
@@ -10360,7 +10375,8 @@ def _process_inbox_locked(row):
                 final_status = 200 if body['ok'] else 504
                 if pending_ack.get('error'):
                     body['error'] = pending_ack['error']
-            store.record_handoff_response(row, body, needs_ack=needs_write_ack)
+            for handed in batch:
+                store.record_handoff_response(handed, body, needs_ack=needs_write_ack)
             write_ack = body.get('stdin_write_ack')
             if needs_write_ack and write_ack == 'failed':
                 raise DeliveryDeferred(body.get('error', 'parent stdin write failed'))

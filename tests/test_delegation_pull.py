@@ -1,4 +1,4 @@
-"""Server turn boundaries pull the oldest safe report for that parent."""
+"""Server turn boundaries pull every safe report for that parent, oldest first."""
 import threading
 
 import pytest
@@ -25,7 +25,7 @@ def _park(store, event, state, error, *, check_status='no_boundary', boundary=''
                    'WHERE event_id=?', (state, error, check_status, boundary, event))
 
 
-def test_mode_b_result_pulls_oldest_blocked_report_through_real_handoff(tmp_path, monkeypatch):
+def test_mode_b_result_pulls_all_waiting_reports_through_one_real_handoff(tmp_path, monkeypatch):
     import server  # noqa: F401  (wires agent_routes)
 
     stdin = SlowStdin()
@@ -62,13 +62,14 @@ def test_mode_b_result_pulls_oldest_blocked_report_through_real_handoff(tmp_path
             return ended.claim(store, ar.agent_sessions)
 
         assert drain_once(store, send_outbox=lambda _: None, process_inbox=ar._process_inbox,
-                          claim_inbox=claim) == 1
+                          claim_inbox=claim) == 2
         assert store.status('inbox', 'oldest:turn:1', 'p')['state'] == 'submitted'
         assert store.status('inbox', 'ambiguous:turn:1', 'p')['state'] == 'uncertain'
-        assert store.status('inbox', 'newer:turn:1', 'p')['state'] == 'pending'
+        assert store.status('inbox', 'newer:turn:1', 'p')['state'] == 'submitted'
         assert store.status('inbox', 'elsewhere:turn:1', 'p')['state'] == 'pending'
         assert store.status('inbox', 'otherproject:turn:1', 'other-project')['state'] == 'pending'
-        assert len(stdin.writes) == 1 and 'oldest:turn:1' in stdin.writes[0]
+        assert len(stdin.writes) == 1
+        assert 0 < stdin.writes[0].index('oldest:turn:1') < stdin.writes[0].index('newer:turn:1')
         checked.append(True)
 
     proc = _LiveModeBProc([_result_line()], after_result)

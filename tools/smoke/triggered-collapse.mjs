@@ -65,14 +65,18 @@ const SCHED_FIRST = '> [scheduled run]: [Backlog run] You are Dave, first fire.'
 const SCHED_TRANSCRIPT = '\n> Ron: [Scheduled run · 2026-10-06 14:30 EDT]\n\n[Weekly review] look at the week.\n';
 const NOTIF = '> Ron: <task-notification><task-id>t1</task-id><status>completed</status><summary>Background build finished</summary></task-notification>';
 const HANDOFF = '> Ron: === Prior conversation, started on codex (session s1), handed off here ===\nuser: hi\n=== End of prior conversation. Continue from here, using the above as real context. ===';
+// Three reports that waited for a busy chat, as mc/delegation_batch.py joins them.
+const QUEUED = FINISHED
+  + '\n\n=== Queued report 2 of 3 ===\n[background job finished] build, exit 0'
+  + '\n\n=== Queued report 3 of 3 ===\n[dispatched agent finished] Quill (session 5b3e16fd4715) ended with status=error.';
 const TYPED = '> Ron: please look at the failing test';
 const TYPED_MENTION = '> Ron: why did you print [dispatched agent finished] in the last reply?';
 const TYPED_SCHEDULE_WORD = '> Ron: schedule a run for tomorrow at 9';
 const REPLY = 'Looking at the failing test now.';
 
-const TRIG_LINES = [FINISHED, QUESTION, LIMIT_WAIT, SCHED_CONT, SCHED_FIRST, SCHED_TRANSCRIPT, NOTIF, HANDOFF];
+const TRIG_LINES = [FINISHED, QUESTION, LIMIT_WAIT, SCHED_CONT, SCHED_FIRST, SCHED_TRANSCRIPT, NOTIF, HANDOFF, QUEUED];
 const BUFFER = [TYPED, REPLY, FINISHED, 'Agent reply after the callback.', QUESTION, LIMIT_WAIT, SCHED_CONT, SCHED_FIRST,
-  SCHED_TRANSCRIPT, NOTIF, HANDOFF, TYPED_MENTION, TYPED_SCHEDULE_WORD, 'Final agent line.'];
+  SCHED_TRANSCRIPT, NOTIF, HANDOFF, QUEUED, TYPED_MENTION, TYPED_SCHEDULE_WORD, 'Final agent line.'];
 const TS = BUFFER.map((_, i) => new Date(2026, 9, 6, 10, 42 + i).toISOString());
 
 async function newPage(browser, viewport, extraRoute) {
@@ -162,6 +166,7 @@ async function run(browser, label, viewport, sid) {
     ['schedule', 'Scheduled: Backlog run'], ['schedule', 'Scheduled: Backlog run'],
     ['schedule', 'Scheduled: Weekly review'], ['notification', 'Background task completed'],
     ['handoff', 'Handoff: continued from codex'],
+    ['dispatch', '3 reports: Tobin finished: completed, Background job finished, Quill finished: error'],
   ];
   want.forEach(([kind, text], i) => check(rows[i] && rows[i].kind === kind && rows[i].text.includes(text),
     `row ${i + 1}: ${kind} — "${rows[i] && rows[i].text}"`, `row ${i + 1}: wanted ${kind} containing "${text}", got ${JSON.stringify(rows[i])}`));

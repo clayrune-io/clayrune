@@ -406,11 +406,12 @@ class DeliveryStore(SettlementStore):
             db.execute('COMMIT')
             return cur.rowcount == 1
 
-    def _claim(self, table: str, *, select_for_live_parent=None) -> Optional[dict[str, Any]]:
+    def _claim(self, table: str, *, select_for_live_parent=None, select=None) -> Optional[dict[str, Any]]:
         now = self.clock()
         with self._db() as db:
             db.execute('BEGIN IMMEDIATE')
-            row = (select_for_live_parent(db, now) if select_for_live_parent is not None
+            choose = select_for_live_parent or select
+            row = (choose(db, now) if choose is not None
                    else db.execute(
                        f"SELECT * FROM {table} WHERE state='pending' AND next_attempt<=? "
                        "AND lease_until<=? ORDER BY created_at LIMIT 1", (now, now)).fetchone())
@@ -439,8 +440,10 @@ class DeliveryStore(SettlementStore):
     def claim_outbox(self) -> Optional[dict[str, Any]]:
         return self._claim('outbox')
 
-    def claim_inbox(self, *, select_for_live_parent=None) -> Optional[dict[str, Any]]:
-        return self._claim('inbox', select_for_live_parent=select_for_live_parent)
+    def claim_inbox(self, *, select_for_live_parent=None, select=None) -> Optional[dict[str, Any]]:
+        """`select_for_live_parent` also ties the row to a parent that is in
+        memory; `select` only picks which row to claim."""
+        return self._claim('inbox', select_for_live_parent=select_for_live_parent, select=select)
 
     def revalidate_claim(self, table: str, event_id: str, token: str) -> bool:
         """Fence an attempt immediately before action, extending its lease."""
@@ -907,7 +910,11 @@ def callback_payload(child: dict[str, Any], summary: str, event_id: str) -> dict
 def drain_once(store: DeliveryStore, *, send_outbox: Callable[[dict[str, Any]], None],
                process_inbox: Callable[[dict[str, Any]], Any],
                claim_inbox: Optional[Callable[[], Optional[dict[str, Any]]]] = None) -> int:
-    """Drain at most one item of each kind; safe to call concurrently."""
+    """Drain at most one item of each kind; safe to call concurrently.
+
+    An inbox item may take the chat's other waiting reports along in
+    `row['_companions']` (mc/delegation_batch.py). They went in one message, so
+    they share its outcome, each written under the row's own token."""
     # Restart may occur after a fresh claim was persisted but before the next
     # loop tick. Reconcile every drain, not only once at boot.
     store.reconcile()
@@ -927,9 +934,14 @@ def drain_once(store: DeliveryStore, *, send_outbox: Callable[[dict[str, Any]], 
             evidence = process_inbox(row) or {'event_id': row['event_id']}
             store.submit_inbox(row['event_id'], row['fence_token'], evidence)
             done += 1
+            for other in row.get('_companions', ()):
+                store.submit_inbox(other['event_id'], other['fence_token'],
+                                   {**evidence, 'handed_over_with': row['event_id']})
+                done += 1
         except Exception as exc:
             from mc.delegation_retry import classify_inbox_failure  # imports this module
-            state = classify_inbox_failure(row, exc)
-            store.finish_inbox(row['event_id'], row['fence_token'], str(exc), state=state,
-                               wait_reason=(WAIT_PARENT_BUSY if isinstance(exc, DeliveryDeferred) else ''))
+            for failed in (row, *row.get('_companions', ())):
+                state = classify_inbox_failure(failed, exc)
+                store.finish_inbox(failed['event_id'], failed['fence_token'], str(exc), state=state,
+                                   wait_reason=(WAIT_PARENT_BUSY if isinstance(exc, DeliveryDeferred) else ''))
     return done

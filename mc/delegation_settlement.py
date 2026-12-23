@@ -291,14 +291,21 @@ class SettlementStore:
     def _db(self) -> Any:
         raise NotImplementedError
 
-    def record_handoff(self, row: dict, parent: dict) -> None:
+    def record_handoff(self, row: dict, parent: dict, companions=()) -> None:
+        """`companions` go to the parent in the same message; each row gets its
+        own boundary."""
         parent.pop('_report_attempt', None)
-        message = _decode(row['payload']).get('payload', {}).get('message', '')
-        if not isinstance(message, str) or not message.startswith('[dispatched agent finished] '):
-            return  # background-job/other notifications retain their original contract
+
+        def is_report(row):
+            message = _decode(row['payload']).get('payload', {}).get('message', '')
+            return isinstance(message, str) and message.startswith('[dispatched agent finished] ')
+        # background-job/other notifications retain their original contract
+        rows = [r for r in (row, *companions) if is_report(r)]
+        if not rows:
+            return
         path, error = _locate(parent)
         snapshot, error = read_snapshot(path) if path else (None, error)
-        boundary = {'token': row['fence_token'], 'at': self.clock(),
+        boundary = {'at': self.clock(),
                     'provider': parent.get('provider', 'claude'), 'native': _native_id(parent),
                     'cwd': _cwd(parent), 'path': path,
                     'snapshot': snapshot.identity() if snapshot else {}, 'error': error}
@@ -307,12 +314,18 @@ class SettlementStore:
         if snapshot and not _valid_records(snapshot, boundary['provider']):
             boundary['error'] = 'partial'
         with self._db() as db:
-            changed = db.execute("UPDATE inbox SET handoff_boundary=?,turn_completion='',check_status='confirming' "
-                                 "WHERE event_id=? AND project_id=? AND state='dispatch_intent' AND fence_token=? AND lease_until>?",
-                                 (_encode(boundary), row['event_id'], row['project_id'], row['fence_token'], self.clock())).rowcount
-        if changed != 1:
-            raise RuntimeError('handoff boundary lost its claim')
-        parent['_report_attempt'] = (row['event_id'], row['project_id'], row['fence_token'])
+            db.execute('BEGIN IMMEDIATE')
+            for row in rows:
+                changed = db.execute("UPDATE inbox SET handoff_boundary=?,turn_completion='',check_status='confirming' "
+                                     "WHERE event_id=? AND project_id=? AND state='dispatch_intent' AND fence_token=? AND lease_until>?",
+                                     (_encode({**boundary, 'token': row['fence_token']}), row['event_id'],
+                                      row['project_id'], row['fence_token'], self.clock())).rowcount
+                if changed != 1:
+                    db.execute('ROLLBACK')
+                    raise RuntimeError('handoff boundary lost its claim')
+            db.execute('COMMIT')
+        parent['_report_attempt'] = tuple(
+            (row['event_id'], row['project_id'], row['fence_token']) for row in rows)
 
     def record_handoff_response(self, row: dict, body: dict, *, needs_ack: bool) -> None:
         """Persist no-late-writer evidence, including across server restart.
@@ -334,18 +347,19 @@ class SettlementStore:
             db.execute('COMMIT')
 
     def record_turn_completion(self, session: dict) -> None:
-        attempt = session.get('_report_attempt')
-        if not attempt or waiting_for_human(session):
+        attempts = session.get('_report_attempt')
+        if not attempts or waiting_for_human(session):
             return
-        completion = {'token': attempt[2], 'at': self.clock(), 'native': _native_id(session),
+        completion = {'at': self.clock(), 'native': _native_id(session),
                       'provider': session.get('provider', 'claude'),
                       'error': 'writer_pending' if session.get('_stdin_write_uncertain') else ''}
         with self._db() as db:
-            db.execute("UPDATE inbox SET turn_completion=?,check_status=CASE WHEN check_status=? "
-                       "THEN check_status ELSE 'confirming' END "
-                       "WHERE event_id=? AND project_id=? AND fence_token=? AND handoff_boundary!='' "
-                       "AND turn_completion='' AND state IN ('dispatch_intent','submitted','uncertain','blocked','recovery_required')",
-                       (_encode(completion), REVIEW_NEEDED, *attempt))
+            for attempt in attempts:
+                db.execute("UPDATE inbox SET turn_completion=?,check_status=CASE WHEN check_status=? "
+                           "THEN check_status ELSE 'confirming' END "
+                           "WHERE event_id=? AND project_id=? AND fence_token=? AND handoff_boundary!='' "
+                           "AND turn_completion='' AND state IN ('dispatch_intent','submitted','uncertain','blocked','recovery_required')",
+                           (_encode({**completion, 'token': attempt[2]}), REVIEW_NEEDED, *attempt))
 
     def request_report_check(self, event_id: str, project_id: str) -> bool:
         with self._db() as db:

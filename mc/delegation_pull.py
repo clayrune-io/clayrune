@@ -10,10 +10,9 @@ from dataclasses import dataclass
 from queue import Empty, SimpleQueue
 from typing import Any, Mapping
 
+from mc.delegation_batch import PULLABLE_SQL, pullable_args
 from mc.delegation_delivery import DeliveryStore
-from mc.delegation_settlement import REFUSED_BEFORE_HANDOFF
-from mc.delegation_wake import (DELIVERABLE_STATUSES, PARENT_STATUS_BLOCK_PREFIX,
-                                parent_wait_reason)
+from mc.delegation_wake import DELIVERABLE_STATUSES, parent_wait_reason
 
 
 def _ready(session: Mapping[str, Any]) -> bool:
@@ -37,15 +36,12 @@ class EndedTurn:
             return None
 
         def oldest(db, now):
-            # Legacy parent-status refusals predate the explicit check status.
-            # A boundary or uncertain state always disqualifies the row.
+            # The first of the batch; the handoff claims the rest under the
+            # parent's lock (mc/delegation_batch.py).
             return db.execute(
-                "SELECT * FROM inbox WHERE project_id=? AND parent_session_id=? "
-                "AND lease_until<=? AND handoff_boundary='' AND (state='pending' OR "
-                "(state='blocked' AND (check_status=? OR last_error LIKE ?))) "
+                f"SELECT * FROM inbox WHERE project_id=? AND parent_session_id=? AND {PULLABLE_SQL} "
                 "ORDER BY created_at, event_id LIMIT 1",
-                (self.project_id, self.session_id, now, REFUSED_BEFORE_HANDOFF,
-                 PARENT_STATUS_BLOCK_PREFIX + '%')).fetchone()
+                (self.project_id, self.session_id, *pullable_args(now))).fetchone()
 
         row = store.claim_inbox(select_for_live_parent=oldest)
         if row is not None:
