@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Move a chat to another vendor and keep going
+
+- The model menu in a chat now lists every signed-in vendor, not only Claude. Pick a Codex, Gemini or Qwen model and your next message runs there, in the same chat, project and folder. The conversation so far goes with it, in either direction.
+- The chat marks the spot, for example "Now on Codex. The conversation so far was carried over." In a long chat the line also says how many of the oldest messages were left out.
+- When a vendor's allowance is used up and it has no cheaper model free, the limit card offers another vendor, for example **Continue on Codex**. One click moves the chat and sends the refused message there.
+- Clayrune never moves a chat by itself. Scheduled and dispatched chats cannot be moved until you make them a regular chat.
+- If the other vendor is signed out or out of allowance too, the chat stays where it is and your message is kept.
+- Needs a server restart and a page reload.
+
 ## [2026-12-23] - Filter All Backlog Items by project
 
 - **All Backlog Items** has a project filter. It works together with the search, status, priority and ticket number sort. Reload the page to get it.
