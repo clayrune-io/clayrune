@@ -203,17 +203,19 @@ def test_browser_blanks_the_last_copy_only():
 @pytest.mark.parametrize('rechosen, shown, pinned', [(False, 'Opus 4.8', False),
                                                      (True, 'Opus 5.5', True)])
 def test_pill_shows_the_model_that_answers(rechosen, shown, pinned):
-    """Runs the page's own pill block, cut out of agentPanelHTML."""
-    src = (ROOT / 'static/js/conversation.js').read_text(encoding='utf-8')
-    start = src.index('// The badge becomes a dropdown')
-    block = src[start:src.index('// Persona pill (Prompt Builder Phase 2)', start)]
+    """Runs the page's own model control, cut out of its module."""
+    src = (ROOT / 'static/js/chat-engine-menu.js').read_text(encoding='utf-8')
+    found = [re.search(pattern, src, re.S | re.M) for pattern in (
+        r'^const shortModel = .*?;$', r'^const vendorName = .*?;$',
+        r'^export function chatModelControl\(.*?^}')]
+    assert all(found), 'the model control moved out of chat-engine-menu.js'
     session = {'pinnedModel': FROM, 'modelFallback': {
         'to': TO, 'from_label': 'Opus 5.5', 'to_label': 'Opus 4.8', 'rechosen': rechosen}}
     js = ("const esc=String;const window={jsAttr:String,_modelShortLabel:"
-          "i=>({'claude-opus-5-5':'Opus 5.5'}[i]||i)};"
-          f"const activeSession={json.dumps(session)},activeSessionId='s',p={{id:'p'}},"
-          f"_provName='claude',_provModel='{FROM}',_provTitle='T',_provText='',_routerSuffixHTML='';"
-          "{\n" + block + "\nconsole.log(_provBadge)}")
+          "i=>({'claude-opus-5-5':'Opus 5.5'}[i]||i)};const providersKnown=()=>[];"
+          + '\n'.join(m.group(0) for m in found if m).replace('export function', 'function')
+          + f"\nconsole.log(chatModelControl({json.dumps(session)},'s','p',"
+          f"{{provider:'claude',model:'{FROM}',title:'T',suffix:''}}))")
     out = subprocess.run(['node', '-e', js], capture_output=True, text=True,
                          encoding='utf-8', timeout=30)
     assert out.returncode == 0, out.stderr
