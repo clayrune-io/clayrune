@@ -231,12 +231,12 @@ class Run:
         return self.row['run_id']
 
     def done(self, *, status: str = '', exit_code: Optional[int] = None, model: str = '',
-             usage: Any = None, error_type: str = '') -> None:
+             usage: Any = None, error_type: str = '', tokens: tuple = (None, None)) -> None:
         """Facts for the end of the row. An exit code decides ok/failed when no
         status is given."""
         if not status and exit_code is not None:
             status = 'ok' if exit_code == 0 else 'failed'
-        tokens_in, tokens_out = tokens_of(usage)
+        tokens_in, tokens_out = tokens_of(usage) if usage is not None else tokens
         for key, value in (('status', status), ('exit_code', exit_code), ('model', model),
                            ('error_type', error_type), ('tokens_in', tokens_in),
                            ('tokens_out', tokens_out)):
@@ -266,7 +266,8 @@ def tokens_of(usage: Any) -> tuple[Optional[int], Optional[int]]:
 
 def start(*, provider: str, kind: str = 'text', feature: str = '', model: str = '',
           project_id: Optional[str] = None, session_id: Optional[str] = None, cause: str = '',
-          private: bool = False, housekeeping: bool = False, uses_model: bool = True) -> Run:
+          private: bool = False, housekeeping: bool = False, uses_model: bool = True,
+          at: str = '') -> Run:
     why = {**_request_cause(), **{k: v for k, v in _why.get().items() if v}}
     row = _rows.clean({
         'run_id': uuid.uuid4().hex, 'kind': kind, 'provider': provider or 'unknown',
@@ -274,10 +275,26 @@ def start(*, provider: str, kind: str = 'text', feature: str = '', model: str = 
         'project_id': project_id or why.get('project_id'), 'session_id': session_id,
         'cause': cause or why.get('cause'), 'incognito': private or why.get('private'),
         'housekeeping': housekeeping or why.get('housekeeping'), 'uses_model': uses_model,
-        'started_at': now(), 'status': 'running', 'owner_pid': os.getpid(),
+        'started_at': at or now(), 'status': 'running', 'owner_pid': os.getpid(),
     })
     _write('insert', row)
     return Run(row)
+
+
+def reveal(run: Run, identity: dict) -> None:
+    """Name a row that was written private (chats: mc/run_ledger_chat.py)."""
+    run.row.update(incognito=0)
+    _write('reveal', run.run_id, identity)
+
+
+@contextlib.contextmanager
+def inside(run: Run) -> Iterator[None]:
+    """A CLI started in this block belongs to `run`."""
+    token = _current.set(run)
+    try:
+        yield
+    finally:
+        _current.reset(token)
 
 
 def note_seen(provider: str, *, uses_model: bool) -> None:
