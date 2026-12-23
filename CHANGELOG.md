@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Filter All Backlog Items by project
+
+- **All Backlog Items** has a project filter. It works together with the search, status, priority and ticket number sort. Reload the page to get it.
+- A plugin's instructions to the agent no longer show as a banner at the start of a chat. Warnings still show. Needs a server restart.
+
 ## [2026-12-23] - Skill imports catch a hidden loader
 
 - The import scan now blocks a skill that decodes hidden content and runs it as code, the shape of this week's malicious skills on skills.sh. It also reports long encoded or compressed data, a package folder kept inside a skill, and instructions to run a bundled script before the work.

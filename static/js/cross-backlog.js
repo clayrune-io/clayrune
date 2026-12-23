@@ -1,6 +1,6 @@
 // ── Cross-project Backlog View ──────────────────────────────────────────────
 // sort persists per-browser (not per-project — this view spans all projects).
-let _allBacklogFilter = { status: 'open', search: '', priority: 'all', sort: _ablLoadSort() };
+let _allBacklogFilter = { status: 'open', search: '', priority: 'all', project: 'all', sort: _ablLoadSort() };
 
 function _ablLoadSort() {
   try { return localStorage.getItem('mc_all_backlog_sort') || 'default'; } catch (_) { return 'default'; }
@@ -60,6 +60,8 @@ async function openAllBacklog() {
         <input type="text" id="abl-search" placeholder="Search # or text..." value="${esc(_allBacklogFilter.search)}"
           style="flex:1;min-width:180px;padding:6px 10px;font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)"
           oninput="_allBacklogFilter.search=this.value;renderAllBacklog()">
+        <select id="abl-project" aria-label="Project" style="max-width:200px;padding:6px 8px;font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)"
+          onchange="_allBacklogFilter.project=this.value;renderAllBacklog()"></select>
         <select id="abl-status" style="padding:6px 8px;font-size:12px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;color:var(--text)"
           onchange="_allBacklogFilter.status=this.value;renderAllBacklog()">
           <option value="open"${_allBacklogFilter.status==='open'?' selected':''}>Open</option>
@@ -96,13 +98,32 @@ async function openAllBacklog() {
   _hydrateAllBacklogs();
 }
 
+// Projects that have backlog items, by name. The 30 s poll re-renders this view,
+// so the options are only rewritten when they changed: a rewrite would close a
+// dropdown the user has open.
+function _ablFillProjects() {
+  const sel = document.getElementById('abl-project');
+  if (!sel) return;
+  const f = _allBacklogFilter;
+  const list = allProjects
+    .filter(p => (p.backlog_total_count || 0) > 0 || (p.backlog || []).length)
+    .sort((a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id)));
+  if (f.project !== 'all' && !list.some(p => p.id === f.project)) f.project = 'all';
+  const html = '<option value="all">All projects</option>'
+    + list.map(p => `<option value="${esc(p.id)}">${esc(p.name || p.id)}</option>`).join('');
+  if (sel._optionsHTML !== html) { sel.innerHTML = html; sel._optionsHTML = html; }
+  if (sel.value !== f.project) sel.value = f.project;
+}
+
 function renderAllBacklog() {
   const container = document.getElementById('abl-list');
   const countEl = document.getElementById('abl-count');
   if (!container) return;
+  _ablFillProjects();
   const f = _allBacklogFilter;
   const rows = [];
   for (const p of allProjects) {
+    if (f.project !== 'all' && p.id !== f.project) continue;
     const items = p.backlog || [];
     for (const item of items) {
       const closed = BACKLOG_CLOSED.includes(item.status);
