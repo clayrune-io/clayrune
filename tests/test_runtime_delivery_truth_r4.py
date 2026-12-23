@@ -110,9 +110,9 @@ def test_schedule_revival_failure_is_a_failed_run_without_replay(scheduled, fail
 def test_schedule_codex_delivery_error_never_falls_back(scheduled, monkeypatch, path):
     env = scheduled
     calls = []
-    monkeypatch.setattr(env['sr'], '_revive_from_agent_log', lambda *a: None)
+    monkeypatch.setattr(env['sr'], '_revive_from_agent_log', lambda *a, **k: None)
 
-    def reject(*a):
+    def reject(*a, **k):
         calls.append(a)
         attempt = DeliveryAttempt.capture({'project_id': 'p1', 'session_id': env['sid']})
         raise attempt.bind(art.PromptDeliveryError('codex delivery failed'))
@@ -129,7 +129,7 @@ def test_schedule_codex_delivery_error_never_falls_back(scheduled, monkeypatch, 
 
 
 def test_unknown_revival_error_is_not_a_clean_miss(scheduled, monkeypatch):
-    def fail(*a):
+    def fail(*a, **k):
         raise OSError('unclassified revival failure')
     monkeypatch.setattr(scheduled['sr'], '_revive_from_agent_log', fail)
     with pytest.raises(OSError, match='unclassified'):

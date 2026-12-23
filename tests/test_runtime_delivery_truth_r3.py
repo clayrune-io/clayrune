@@ -355,6 +355,8 @@ def test_human_codex_followup_ack_is_outside_project_lock(app_env, codex, monkey
 @pytest.mark.parametrize('fail', [False, True])
 @pytest.mark.parametrize('replace', [False, True])
 def test_live_mode_b_parent_also_awaits_after_outer_lock(revive_env, monkeypatch, fail, replace):
+    import sqlite3
+    from contextlib import closing
     from types import SimpleNamespace
     from mc import desk_dispatch
     from mc.delegation_delivery import DeliveryUncertain
@@ -371,12 +373,19 @@ def test_live_mode_b_parent_also_awaits_after_outer_lock(revive_env, monkeypatch
     monkeypatch.setattr(ar._memory_turn, 'refresh_for_turn', lambda *a: {'block': ''})
     monkeypatch.setitem(ar.state.CONFIG, 'auto_model_enabled', False)
     responses = []
-    def handoff(row, parent):
+    def handoff(row, parent, companions):
+        assert not companions
         assert mgr.lock._is_owned(), 'submission admission must remain guarded'
     def response(row, body, **kw):
         assert not mgr.lock._is_owned(), 'receipt evidence precedes lock release'
         responses.append(dict(body))
-    monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(
+    def empty_inbox():      # nothing else waits for this chat
+        db = sqlite3.connect(':memory:')
+        db.row_factory = sqlite3.Row
+        db.execute('CREATE TABLE inbox (event_id, parent_session_id, state, lease_until, '
+                   'handoff_boundary, created_at)')
+        return closing(db)
+    monkeypatch.setattr(ar, '_delivery_store', SimpleNamespace(_db=empty_inbox,
         revalidate_claim=lambda *a: True, record_handoff=handoff,
         record_handoff_response=response, clock=lambda: 1000.0))
     in_write, release = threading.Event(), threading.Event()
@@ -393,7 +402,7 @@ def test_live_mode_b_parent_also_awaits_after_outer_lock(revive_env, monkeypatch
         provider='claude', mode='B', status='idle', proc=proc, process_alive=True,
         stdin_lock=threading.Lock(), claude_session_id='native', agent_model='')
     row = {'project_id': 'p1', 'parent_session_id': sid, 'event_id': 'child:turn:1',
-           'fence_token': 'fence', 'payload': json.dumps({'payload': {'message': 'answer'}})}
+           'fence_token': 'fence', 'created_at': 1.0, 'payload': json.dumps({'payload': {'message': 'answer'}})}
     thread, done, outcome = _start_call(lambda: ar._process_inbox(row))
     try:
         assert in_write.wait(3), outcome
