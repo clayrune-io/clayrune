@@ -123,6 +123,26 @@ def test_habit_source_statements_reads_only_user_log_lines(env):
     assert out == ['I topped up the codex allowance today']
 
 
+def test_habit_source_statements_reads_follow_ups_as_they_are_stored(env):
+    """BX2. Only the opening task is stored bare; every follow-up goes through
+    `user_turn_line`, which frames it as '\\n> {label}: {message}\\n'. Testing
+    the raw line for a leading '> ' dropped all of them, so the classifier
+    only ever saw the first thing the user said."""
+    mem, _ = env
+    from mc.triggered_turns import user_turn_line
+    follow_up = user_turn_line('Ron', 'I always buy more credits before a trip')
+    assert follow_up.startswith('\n> ')          # the stored shape, not a guess
+    session = _session(log_lines=[
+        '> Ron: fix the bug',
+        'assistant output\n',
+        follow_up,
+        user_turn_line('Dave', 'I always dispatch a builder for this'),
+        '   not a quote line\n',
+    ])
+    assert mem._habit_source_statements(session) == [
+        'fix the bug', 'I always buy more credits before a trip']
+
+
 def test_habit_source_statements_empty_when_no_log_lines(env):
     mem, _ = env
     assert mem._habit_source_statements(_session(log_lines=None)) == []

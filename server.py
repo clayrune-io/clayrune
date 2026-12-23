@@ -312,6 +312,13 @@ def _load_config():
         # How many times a topic file's own name is folded into its token
         # stream — a cheap title-field boost. Higher favours title matches.
         'bm25_title_boost': 3,
+        # Ranker levers of 2026-12-23 (72a517c5). Auto-written mint_* notes are
+        # length-normalised among themselves (memory.py _mem_len_class): ON,
+        # False is the rollback. Function words left out of a query before
+        # scoring (mc/memory_query.py): OFF until someone decides the trade
+        # written up in that file.
+        'bm25_mint_length_class': True,
+        'memory_query_stopwords': False,
         # Cap on how many read-floor slots archive lines may take. The archive
         # outnumbers topic files ~30:1, so it can crowd out whole notes. 0 = off.
         'read_floor_archive_quota': 0,
