@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from mc import characters as _chars
+from mc.atomic_json import write_json_atomic
 from mc.core import _log
 
 KEEP_DAYS = 30
@@ -102,13 +103,13 @@ def discard(scope: str, name: str, project_path: str | None = None,
     folder.mkdir(parents=True)
     in_project = scope == 'project'
     try:
-        (folder / 'entry.json').write_text(json.dumps({
+        write_json_atomic(folder / 'entry.json', {
             'name': name, 'scope': scope,
             'project_id': project_id if in_project else None,
             'project_path': str(project_path) if in_project else None,
             'rel_path': path.relative_to(_chars._scope_dir(scope, project_path)).as_posix(),
             'deleted_at': now.isoformat(),
-        }, ensure_ascii=False, indent=2), encoding='utf-8')
+        }, ensure_ascii=False, indent=2)
         shutil.move(str(path), str(folder / 'agent.md'))
     except OSError:
         # The original is only gone if the move finished; keep the entry then.
