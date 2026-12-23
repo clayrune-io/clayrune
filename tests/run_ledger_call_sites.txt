@@ -1,5 +1,5 @@
-# Every place in mc/, server.py and steward/ that starts a program or opens a network
-# connection, reviewed for the run ledger (dac7c0e5). tests/test_run_ledger_bypass.py fails
+# Every place in mc/, steward/, beacon/, server.py and app.py that starts a program or opens a
+# network connection, reviewed for the run ledger (dac7c0e5). tests/test_run_ledger_bypass.py fails
 # when the source and this list differ.
 #
 #   recorded  the call is inside run_ledger.record(), a traced engine method or a chat start
@@ -75,6 +75,8 @@ watched   mc/pty_backend.py::_PosixPty.spawn  # any command typed in a terminal 
 watched   mc/pty_backend.py::_WinPty.spawn  # any command typed in a terminal pane (note_terminal)
 watched   mc/secrets_exec_stream.py::start  # any command an agent runs with a secret
 
+other     app.py::_run_silent  # launcher, before the server starts: claude --version, npm and winget installs
+other     app.py::_wait_for_port
 other     mc/addons/installer.py::_open_url
 other     mc/agent_mail_manifest_fetch.py::HttpsGetTransport.__init__
 other     mc/agent_mail_service_client.py::HttpsTransport.__init__

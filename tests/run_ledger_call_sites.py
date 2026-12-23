@@ -37,8 +37,8 @@ class Site(NamedTuple):
 
 
 def sources() -> list[Path]:
-    return [*sorted((ROOT / 'mc').rglob('*.py')), ROOT / 'server.py',
-            *sorted((ROOT / 'steward').rglob('*.py'))]
+    return [*(p for folder in ('mc', 'steward', 'beacon') for p in sorted((ROOT / folder).rglob('*.py'))),
+            ROOT / 'server.py', ROOT / 'app.py']
 
 
 def _kind(call: ast.Call) -> str:
