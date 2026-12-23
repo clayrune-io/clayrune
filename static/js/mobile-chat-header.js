@@ -36,7 +36,8 @@ const sessionOf = out => out.id.slice('agent-output-'.length);
 
 function shortModel(row) {
   const el = row.querySelector('.model-switch .cms-val') || row.querySelector('.provider-badge[class*="prov-"]');
-  const text = (el?.firstChild?.textContent || '').split('·').pop().trim();
+  // "Codex · Default" must not shrink to a bare "Default": the vendor is the news.
+  const text = (el?.firstChild?.textContent || '').replace(/ · Default$/, '').split('·').pop().trim();
   return text.match(/opus|sonnet|haiku|fable/i)?.[0].toLowerCase() || text;
 }
 

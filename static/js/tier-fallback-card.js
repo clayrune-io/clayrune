@@ -12,6 +12,15 @@ export function restoreTierFallback(sessionId, container) {
   if (card && card.parentElement !== container) container.append(card);
 }
 
+// The card goes on the first click, so the second click of a double click lands
+// on the chat under it and selects a word, and a chat with selected text is not
+// redrawn (chat-selection.js): the header would keep naming the old model.
+function swallowSecondClick() {
+  document.addEventListener('mousedown', event => {
+    if (event.detail > 1) event.preventDefault();
+  }, { once: true, capture: true });
+}
+
 /** One card per chat: a prompt and buttons. Each button removes the card before
  *  it acts, unless `keep` (the action may still be called off). */
 export function showOfferCard(container, text, buttons) {
@@ -29,6 +38,7 @@ export function showOfferCard(container, text, buttons) {
     button.className = 'btn-fresh';
     button.textContent = label;
     button.addEventListener('click', async () => {
+      swallowSecondClick();
       const all = [...card.querySelectorAll('button')];
       all.forEach(item => { item.disabled = true; });
       try {
