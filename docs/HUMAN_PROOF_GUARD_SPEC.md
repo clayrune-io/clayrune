@@ -43,6 +43,7 @@ question).
 | `PUT /api/characters/<scope>/<name>` | character_routes.py:680 | edit a character | agent rewrites an existing character's persona/engine, including its own |
 | `POST .../name`, `.../avatar`, `.../move` | character_routes.py:808,938,1011 | rename/re-face/rescope a character | lower severity but same class — agent alters what Ron sees on the Floor |
 | `DELETE /api/characters/<scope>/<name>` | character_routes.py:1073 | delete a character | agent removes a character type |
+| `POST /api/characters/deleted/<entry_id>/restore` | character_routes.py | put a deleted character back from the bin | agent brings back a character the human removed |
 | `POST /api/project/<id>/brainstorm/transfer` | guide_routes.py:1066 | promote a brainstorm exploration into a durable doc + backlog item | agent creates backlog work from its own idea, bypassing the human review the handoff form exists for |
 | `POST /api/system/update` (stash=true branch only) | system_routes.py:1965 area | discard uncommitted local changes before a git pull | agent silently shelves (and can lose) uncommitted work — its own or someone else's |
 | `POST /api/project/<id>/agent/<sid>/attend` | agent_routes.py:6080 | re-stamp a session `trigger_type` to `manual`, lifting the unattended fence | **currently dead**: the route hard-refuses every caller (`if True: return … 410`, disabled 2026-09-28 per Fenn's review). The forgeable `_is_agent_caller()` check still sits unreachable below it — a landmine if anyone ever deletes the `if True` guard without replacing the check underneath. |

@@ -459,6 +459,19 @@ function _b64urlToUint8(b64url) {
   return out;
 }
 
+// One switch for every device: the server decides what text leaves it.
+function _pushHideTextRow() {
+  const on = !!(typeof _globalConfig !== 'undefined' && _globalConfig && _globalConfig.push_hide_text_enabled);
+  return `
+      <div class="settings-row" id="push-hide-text-row">
+        <div>
+          <div class="settings-label">Hide reply text in notifications</div>
+          <div class="settings-hint">Notifications say "Reply ready" instead of what the agent wrote. The project name still shows, and the text stays in the Clayrune inbox. Applies to every device.</div>
+        </div>
+        <div class="settings-toggle ${on ? 'on' : ''}" onclick="toggleSetting(this,'push_hide_text_enabled')"></div>
+      </div>`;
+}
+
 function pushNotificationsSettingsHTML() {
   const supported = _pushSupported();
   const st = window._pushState;
@@ -476,6 +489,7 @@ function pushNotificationsSettingsHTML() {
           <div class="settings-hint">This browser doesn't support Web Push (Service Worker + PushManager). Try Chrome, Edge, or Firefox.</div>
         </div>
       </div>
+      ${_pushHideTextRow()}
     </div>`;
   }
   const perm = (typeof Notification !== 'undefined') ? Notification.permission : 'default';
@@ -574,6 +588,7 @@ function pushNotificationsSettingsHTML() {
         </div>
         <div style="display:flex;flex-direction:column;gap:6px;margin-left:12px">${enableBtn}</div>
       </div>
+      ${_pushHideTextRow()}
       ${installRow}
       <div id="push-subscriptions-list" style="border-top:1px dashed var(--border-soft,rgba(0,0,0,.08));padding-top:10px;margin-top:8px">
         <div class="settings-hint" style="font-size:11px;opacity:.6;padding:4px 0">Loading subscribed devices…</div>

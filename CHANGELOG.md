@@ -1,5 +1,20 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Skill imports catch a hidden loader
+
+- The import scan now blocks a skill that decodes hidden content and runs it as code, the shape of this week's malicious skills on skills.sh. It also reports long encoded or compressed data, a package folder kept inside a skill, and instructions to run a bundled script before the work.
+- Skills from trusted sources still import when there are only cautions, and the import screen now shows them.
+- Needs a server restart and a page reload.
+
+## [2026-12-23] - Restore deleted agents, hide text in notifications, see quiet agents
+
+- A deleted agent goes to a bin for 30 days. **Personas** lists the bin at the bottom, with a **Restore** button.
+- New switch in the notification settings: **Hide reply text in notifications**. Notifications then say "Reply ready". The text stays in the Clayrune inbox. Off by default.
+- The list of working agents in a chat says "quiet since 09:05" when one has shown no activity for five minutes.
+- Reports that queued up while a chat was busy now arrive together in one message, not one per turn.
+- The model switcher inside a chat now lists newer models from Claude Code too.
+- Needs a server restart and a page reload.
+
 ## [2026-12-23] - Close a video on the phone and stay in the chat
 
 - A video or sound linked in a chat now plays over the chat on a phone, with a **✕** and a **Download** link. It used to load in place of Clayrune, so there was no way to close it and Back reloaded the app on its main screen.

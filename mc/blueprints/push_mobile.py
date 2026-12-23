@@ -586,20 +586,32 @@ def _notify_push(title: str, body: str, *, url: str = '',
 
 
 def _queue_push(title: str, body: str, *, url: str = '', project_id: str = '',
-                session_id: str = '', kind: str = 'agent', project_name: str | None = None) -> bool:
+                session_id: str = '', kind: str = 'agent', project_name: str | None = None,
+                push_body: str | None = None) -> bool:
     """Hand one push to the delivery worker. The result of `_notify_push` is
     dropped, as it was when it was called inline (nothing read it).
 
     The Inbox row is written HERE, on the caller's thread, as it was before the
     queue existed: the Inbox is the history of what pushed, so it must not wait
     behind a stalled push service or vanish with a push the full queue drops.
-    Only the network delivery is deferred. Returns whether the Inbox row was saved."""
+    Only the network delivery is deferred. Returns whether the Inbox row was saved.
+
+    `push_body` replaces `body` on the device only; the Inbox row keeps `body`."""
     saved = _append_notification(title=title, body=body, url=url, kind=kind,
                          project_id=project_id, session_id=session_id, project_name=project_name)
+    sent_body = body if push_body is None else push_body
     _push_queue.submit(lambda: _notify_push(
-        title, body, url=url, project_id=project_id, session_id=session_id,
+        title, sent_body, url=url, project_id=project_id, session_id=session_id,
         kind=kind, log_inbox=False))
     return saved
+
+
+# What the phone shows for both agent pushes while `push_hide_text_enabled` is on.
+PUSH_HIDDEN_BODY = 'Reply ready'
+
+
+def _hidden_push_body() -> str | None:
+    return PUSH_HIDDEN_BODY if state.CONFIG.get('push_hide_text_enabled', False) else None
 
 
 def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:
@@ -620,6 +632,9 @@ def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:
 
     Both flags default to True when the key is absent, and ANY falsy value
     opts out (False, None, 0, ''), not only the literal False.
+
+    With the `push_hide_text_enabled` setting on, the device gets a fixed phrase
+    instead of the agent's words, for both kinds; the Inbox keeps the text.
 
     Delivery itself (`_notify_push`) runs on the one background worker in
     `_push_queue`, never on the caller's thread; whether to push at all is
@@ -652,7 +667,8 @@ def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:
                     target = f'/?project={project_id}&session={session_id}'
                     _queue_push(title, text, url=target,
                                 project_id=project_id, session_id=session_id,
-                                kind='agent', project_name=p.get('name') or project_id or 'Clayrune')
+                                kind='agent', project_name=p.get('name') or project_id or 'Clayrune',
+                                push_body=_hidden_push_body())
         elif msg_type == 'result':
             p = load_project(project_id) or {}
             if not p.get('notify_push_enabled', True):
@@ -677,7 +693,8 @@ def _handle_push_signal(project_id: str, session_id: str, msg: dict) -> None:
                 body = 'Waiting for you'
             _queue_push(title, body, url=target,
                         project_id=project_id, session_id=session_id,
-                        kind='turn_complete', project_name=p.get('name') or project_id or 'Clayrune')
+                        kind='turn_complete', project_name=p.get('name') or project_id or 'Clayrune',
+                        push_body=_hidden_push_body())
     except Exception as e:
         _log(f"[push] _handle_push_signal error: {e}", flush=True)
 

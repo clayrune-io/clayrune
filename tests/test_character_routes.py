@@ -841,3 +841,74 @@ class TestEmojis:
                         '?project_id=tchar', json={'to_scope': 'global'})
         assert r.status_code == 200, r.get_json()
         assert r.get_json()['character']['emojis'] == 'on'
+
+
+class TestDeletedBin:
+    """DELETE moves the file to a dated bin; restore puts it back (mc/character_bin.py)."""
+
+    def _delete(self, client, scope='project'):
+        client.post('/api/characters', json=_payload(scope=scope))
+        r = client.delete(f'/api/characters/{scope}/code-reviewer?project_id=tchar')
+        assert r.status_code == 200
+        return r.get_json()['bin_id']
+
+    @pytest.mark.parametrize('scope', ['project', 'global'])
+    def test_restore_brings_back_the_same_bytes(self, client, scope):
+        client.post('/api/characters', json=_payload(scope=scope))
+        home = client.proj_agents if scope == 'project' else client.global_dir
+        before = (home / 'code-reviewer.md').read_bytes()
+        entry = self._delete_only(client, scope)
+        assert not (home / 'code-reviewer.md').exists()
+        listed = client.get('/api/characters/deleted').get_json()
+        assert [i['id'] for i in listed['items']] == [entry] and listed['keep_days'] == 30
+        assert listed['items'][0]['scope'] == scope and 'body' not in listed['items'][0]
+        r = client.post(f'/api/characters/deleted/{entry}/restore')
+        assert r.status_code == 200
+        assert (home / 'code-reviewer.md').read_bytes() == before
+        assert client.get('/api/characters/deleted').get_json()['items'] == []
+
+    def _delete_only(self, client, scope):
+        return client.delete(
+            f'/api/characters/{scope}/code-reviewer?project_id=tchar').get_json()['bin_id']
+
+    def test_the_bin_is_outside_the_folder_the_engine_loads(self, client):
+        self._delete(client, 'global')
+        assert list(client.global_dir.rglob('*.md')) == []
+        assert client.get('/api/characters').get_json() == []
+
+    def test_a_nested_file_returns_to_its_own_folder(self, client):
+        nested = client.global_dir / 'community' / 'aud.md'
+        nested.parent.mkdir(parents=True)
+        nested.write_text('---\nname: aud\ndescription: d\n---\nbody\n', encoding='utf-8')
+        entry = client.delete('/api/characters/global/aud').get_json()['bin_id']
+        assert client.post(f'/api/characters/deleted/{entry}/restore').status_code == 200
+        assert nested.is_file()
+
+    def test_a_taken_name_is_refused_and_the_entry_stays(self, client):
+        entry = self._delete(client)
+        client.post('/api/characters', json=_payload(description='the new one'))
+        r = client.post(f'/api/characters/deleted/{entry}/restore')
+        assert r.status_code == 409
+        assert len(client.get('/api/characters/deleted').get_json()['items']) == 1
+        r = client.get('/api/characters/project/code-reviewer?project_id=tchar')
+        assert r.get_json()['description'] == 'the new one'
+
+    def test_entries_older_than_thirty_days_are_emptied(self, client, monkeypatch):
+        from datetime import timedelta
+        from mc import character_bin as cb
+        entry = self._delete(client)
+        now = cb._now()
+        monkeypatch.setattr(cb, '_now', lambda: now + timedelta(days=29))
+        assert len(client.get('/api/characters/deleted').get_json()['items']) == 1
+        monkeypatch.setattr(cb, '_now', lambda: now + timedelta(days=31))
+        assert client.get('/api/characters/deleted').get_json()['items'] == []
+        assert not (cb.bin_dir() / entry).exists()
+
+    @pytest.mark.parametrize('bad', ['nope', '..', '20261223T000000Z-gone-abcdef'])
+    def test_an_unknown_entry_is_a_404(self, client, bad):
+        assert client.post(f'/api/characters/deleted/{bad}/restore').status_code == 404
+
+    def test_an_agent_cannot_restore(self, client):
+        entry = self._delete(client)
+        r = client.post(f'/api/characters/deleted/{entry}/restore', environ_overrides={'HTTP_ORIGIN': ''})
+        assert r.status_code == 403

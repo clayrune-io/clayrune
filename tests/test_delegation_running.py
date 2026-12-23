@@ -148,3 +148,15 @@ def test_step_count_does_not_fall_when_the_chat_is_trimmed():
     once.extend(['[tool: Bash] y'] * 600)
     twice = log_lines_trim.trim(once)
     assert dr.step_count({'log_lines': twice}) == 3100
+
+
+def test_a_working_child_silent_for_five_minutes_says_since_when(monkeypatch):
+    monkeypatch.setattr(dr.time, 'time', lambda: 10_000.0)
+    sessions = {
+        'silent': sess('mc', _spawned_by='p', last_output_time=9_700.0),
+        'busy': sess('mc', _spawned_by='p', last_output_time=9_701.0),
+        'asking': sess('mc', _spawned_by='p', last_output_time=9_000.0, waiting_for_question=True),
+        'unknown': sess('mc', _spawned_by='p'),
+    }
+    got = {r['session_id']: r.get('quiet_since') for r in run(sessions, ['p'])['p']}
+    assert got == {'silent': 9_700.0, 'busy': None, 'asking': None, 'unknown': None}

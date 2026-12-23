@@ -216,6 +216,8 @@ _CONFIG_EDITABLE_KEYS = {
     'delegation_payload_warning_bytes',
     'mobile_brief_replies_enabled', 'brief_replies_always_enabled',
     'agent_emojis_enabled',
+    # Phone notification privacy (push_mobile._hidden_push_body). Read live.
+    'push_hide_text_enabled',
     'auto_model_enabled', 'auto_model_classifier_model',
     'auto_model_classifier_timeout_secs',
     # Per-model context-profile overrides (mc/context_profile.py). Read live

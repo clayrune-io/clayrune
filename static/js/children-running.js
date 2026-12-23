@@ -22,10 +22,18 @@ function _childAge(startedAt) {
   return mins < 60 ? `${mins}m` : `${Math.floor(mins / 60)}h ${mins % 60}m`;
 }
 
+// Sent only once a working child has been silent for five minutes.
+function _childQuiet(c) {
+  if (!c.quiet_since) return '';
+  const at = new Date(c.quiet_since * 1000);
+  const two = n => String(n).padStart(2, '0');
+  return `quiet since ${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+
 function _childLine(c) {
   const steps = Number(c.steps) || 0;
   return [`${c.name} ${_CHILD_VERB[c.state] || _CHILD_VERB.working} ${c.project_name}`,
-    _childAge(c.started_at), `${steps} step${steps === 1 ? '' : 's'}`].filter(Boolean).join(', ');
+    _childAge(c.started_at), `${steps} step${steps === 1 ? '' : 's'}`, _childQuiet(c)].filter(Boolean).join(', ');
 }
 
 function _childrenSummary(children) {

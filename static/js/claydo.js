@@ -2089,7 +2089,7 @@ async function openPersonaEditor(projectId, scope, name, onDone) {
   };
 
   panel.querySelector('#pe-delete').onclick = async () => {
-    if (!confirm(`Delete the persona "${name}"? Chats already running with it keep it — a persona is resolved once, at spawn.`)) return;
+    if (!confirm(`Delete the persona "${name}"? You can restore it from the Personas panel for 30 days. Chats already running with it keep it — a persona is resolved once, at spawn.`)) return;
     const btn = panel.querySelector('#pe-delete');
     btn.disabled = true;
     try {

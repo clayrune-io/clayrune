@@ -506,6 +506,9 @@ def _load_config():
         # choice). One short permission line in the character/voice section of
         # the agent's context; a character's own `emojis` (on/off) overrides it.
         'agent_emojis_enabled': False,
+        # Phone notifications show a fixed phrase instead of the agent's words
+        # (default OFF). The in-app Inbox keeps the text.
+        'push_hide_text_enabled': False,
         # Auto model router (experimental, default OFF). When on, every dispatch
         # runs a cheap Haiku classifier on the prompt and picks Haiku/Sonnet/Opus
         # based on task complexity. When off, the user-selected model is used

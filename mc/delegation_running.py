@@ -21,6 +21,7 @@ make the spawner show up as the child's child (the 2026-09-24 banner bug).
 """
 from __future__ import annotations
 
+import time
 from typing import Any, Callable, Optional
 
 from mc import background_tasks as _bg_tasks
@@ -28,6 +29,7 @@ from mc import log_lines_trim as _log_lines_trim
 from mc.core import _log
 
 _ANCESTOR_LIMIT = 32
+QUIET_AFTER_S = 300
 
 
 def _spawner(session: dict) -> str:
@@ -78,6 +80,18 @@ def step_count(session: dict) -> int:
     return _log_lines_trim.count_steps(session.get('log_lines'))
 
 
+def quiet_since(session: dict, state: str, now: float) -> float:
+    """When a working child last gave any sign of life, if that is five minutes
+    ago or more; else 0.
+
+    Reads `last_output_time`, the clock the Guardian uses. A running tool's
+    heartbeat stamps it too, so a long test run is not called quiet. A child
+    that waits on a question or a background job already says why it is silent.
+    """
+    last = session.get('last_output_time') or 0
+    return last if state == 'working' and last and now - last >= QUIET_AFTER_S else 0
+
+
 def _floor_name(session: dict, labels: dict) -> str:
     """The name the Floor draws, so the two surfaces cannot disagree."""
     from mc.blueprints.floor_routes import _figure_name
@@ -117,6 +131,7 @@ def running_by_parent(
         if not matches:
             return {}
         labels = (labels_fn or _floor_labels)()
+        now = time.time()
         names: dict[str, str] = {}
         out: dict[str, list[dict[str, Any]]] = {}
         for sid, s, state, wanted in sorted(
@@ -134,6 +149,9 @@ def running_by_parent(
                 'started_at': s.get('started_at') or '',
                 'steps': step_count(s),
             }
+            quiet = quiet_since(s, state, now)
+            if quiet:
+                row['quiet_since'] = quiet
             for parent in wanted:
                 out.setdefault(parent, []).append(row)
         return out

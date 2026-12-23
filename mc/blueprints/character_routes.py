@@ -16,6 +16,7 @@ from typing import Any, Callable
 from flask import Blueprint, jsonify, request
 
 import mc.agent_runtime as _agent_runtime
+from mc import character_bin as _bin
 from mc import characters as _chars
 from mc import engine_selection
 from mc import state
@@ -1206,9 +1207,28 @@ def delete_character_route(scope, name):
     if err:
         return err
     try:
-        ok = _chars.delete_character(scope, name, project_path=project_path)
+        entry_id = _bin.discard(scope, name, project_path, project_id)
     except OSError as e:
         return jsonify({'error': f'delete failed: {e}'}), 500
-    if not ok:
+    if entry_id is None:
         return jsonify({'error': 'character not found'}), 404
-    return jsonify({'ok': True})
+    return jsonify({'ok': True, 'bin_id': entry_id, 'keep_days': _bin.KEEP_DAYS})
+
+
+@bp.route('/api/characters/deleted')
+def list_deleted_characters_route():
+    """The bin: agents deleted in the last KEEP_DAYS days, newest first."""
+    return jsonify({'keep_days': _bin.KEEP_DAYS, 'items': _bin.list_deleted()})
+
+
+@bp.route('/api/characters/deleted/<entry_id>/restore', methods=['POST'])
+def restore_character_route(entry_id):
+    refusal = _refuse_if_agent_caller()
+    if refusal:
+        return refusal
+    try:
+        return jsonify({'ok': True, 'character': _bin.restore(entry_id)})
+    except _bin.RestoreError as e:
+        return jsonify({'error': str(e)}), e.status
+    except OSError as e:
+        return jsonify({'error': f'restore failed: {e}'}), 500

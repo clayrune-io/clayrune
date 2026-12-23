@@ -126,6 +126,7 @@ function _allPersonasBodyHTML() {
         </div>
       </div>
       <div id="ap-list"></div>
+      <div id="ap-deleted"></div>
     </div>`;
 }
 
@@ -140,12 +141,77 @@ function _personasCreateNew() {
   }
 }
 
+// The bin (mc/character_bin.py): deleted agents wait 30 days for a Restore.
+let _deletedPersonas = { items: [], keep_days: 30 };
+async function _loadDeletedPersonas() {
+  try {
+    const res = await fetch(API_BASE + '/api/characters/deleted');
+    const data = res.ok ? await res.json() : null;
+    if (data && Array.isArray(data.items)) _deletedPersonas = data;
+  } catch (e) { /* keep the last list */ }
+}
+
+function _renderDeletedPersonas() {
+  const host = document.getElementById('ap-deleted');
+  if (!host) return;
+  const f = _allPersonasFilter;
+  const q = (f.search || '').trim().toLowerCase();
+  const items = _deletedPersonas.items.filter(c =>
+    (f.scope === 'all' || c.scope === f.scope)
+    && (f.project === 'all' || c.scope !== 'project' || c.project_id === f.project)
+    && (!q || `${c.name} ${c.agent_name} ${c.description}`.toLowerCase().includes(q)));
+  if (!items.length) { host.innerHTML = ''; return; }
+  const wasOpen = !!host.querySelector('details')?.open;
+  host.innerHTML = `<details class="persona-bin"${wasOpen ? ' open' : ''} style="margin-top:16px">
+    <summary style="cursor:pointer;font-size:12px;color:var(--text-dim)">Deleted (${items.length}), kept for ${Number(_deletedPersonas.keep_days) || 30} days</summary>
+    ${items.map(c => {
+      const where = c.scope === 'project'
+        ? ((allProjects || []).find(p => p.id === c.project_id)?.name || c.project_id || 'project') : 'Global';
+      const day = t => new Date(t).toLocaleDateString();
+      return `<div class="persona-row">
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:600;font-size:13px;color:var(--text)">${esc(c.agent_name || c.name)}</div>
+          <div style="font-size:12px;color:var(--text-dim);margin-top:3px;overflow-wrap:anywhere">${esc(where)}. Deleted ${esc(day(c.deleted_at))}, gone after ${esc(day(c.expires_at))}.</div>
+        </div>
+        <button class="btn-secondary" data-bin-id="${esc(c.id)}" onclick="_personaRestore(this)">Restore</button>
+      </div>`;
+    }).join('')}
+  </details>`;
+}
+
+async function _personaRestore(btn) {
+  const item = _deletedPersonas.items.find(c => c.id === btn.dataset.binId);
+  if (!item) return;
+  const label = item.agent_name || item.name;
+  btn.disabled = true;
+  try {
+    const result = await humanProofFetch(
+      API_BASE + `/api/characters/deleted/${encodeURIComponent(item.id)}/restore`, { method: 'POST' },
+      { title: 'Restore agent', description: `Re-enter your dashboard passcode to restore "${label}".` });
+    if (result === null) return;
+    if (!result.ok) {
+      showToast(result.body.error || `Restore failed (${result.status})`, 5000);
+      return;
+    }
+    showToast(`Restored ${label}`);
+    window.dispatchEvent(new CustomEvent('clayrune:characters-changed',
+      { detail: { scope: item.scope, name: item.name, action: 'restore' } }));
+    _allPersonasCache.loaded = false;
+    loadAllPersonas();
+  } catch (e) {
+    showToast('Network error: ' + (e.message || e), 5000);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 let _allPersonasReloadWanted = false;   // same rule as _allSkillsReloadWanted (SK6)
 async function loadAllPersonas() {
   if (_allPersonasCache.loading) { _allPersonasReloadWanted = true; return; }
   _allPersonasCache.loading = true;
   try {
     const pid = _allPersonasFilter.project !== 'all' ? _allPersonasFilter.project : '';
+    await _loadDeletedPersonas();
     const url = API_BASE + '/api/characters' + (pid ? '?project_id=' + encodeURIComponent(pid) : '');
     const res = await fetch(url);
     const items = await res.json();
@@ -178,6 +244,7 @@ async function loadAllPersonas() {
 let _personaRows = [];
 
 function renderAllPersonas() {
+  _renderDeletedPersonas();
   const container = document.getElementById('ap-list');
   const countEl = document.getElementById('ap-count');
   const projectSel = document.getElementById('ap-project');
@@ -1780,6 +1847,7 @@ window._sibInstallHere = _sibInstallHere;                   // interop: browse-r
 window.openAllPersonas = openAllPersonas;
 window.openAllPersonasForProject = openAllPersonasForProject;
 window.loadAllPersonas = loadAllPersonas;
+window._personaRestore = _personaRestore;
 window.renderAllPersonas = renderAllPersonas;
 window._personaEditRow = _personaEditRow;
 window._personasCreateNew = _personasCreateNew;

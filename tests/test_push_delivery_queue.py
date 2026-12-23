@@ -370,3 +370,27 @@ def test_the_inbox_row_is_written_at_once_even_when_delivery_is_stalled_or_dropp
     assert _wait(lambda: len(stub.calls) == 2)
     time.sleep(0.05)
     assert len(rows) == 3, 'the delivery job wrote a second Inbox row'
+
+
+@pytest.mark.parametrize('hide,on_device', [(False, 'the secret reply'), (True, 'Reply ready')])
+def test_hidden_text_leaves_the_device_a_fixed_phrase_on_both_paths(
+        stub, fresh_queue, monkeypatch, hide, on_device):
+    import json
+    fresh_queue()
+    inbox = []
+    monkeypatch.setattr(pm, '_append_notification', lambda **kw: inbox.append(kw['body']))
+    monkeypatch.setitem(pm.state.CONFIG, 'push_hide_text_enabled', hide)
+    tool = {'type': 'assistant', 'message': {'content': [
+        {'type': 'tool_use', 'name': 'PushNotification', 'input': {'message': 'the secret reply'}}]}}
+    pm._handle_push_signal('p', 's', _result('the secret reply'))
+    pm._handle_push_signal('p', 's', tool)
+    assert _wait(lambda: len(stub.calls) == 2)
+    assert [json.loads(c['data'])['body'] for c in stub.calls] == [on_device] * 2
+    # The in-app inbox is the history: it always keeps the words.
+    assert inbox == ['the secret reply'] * 2
+
+
+def test_hiding_text_is_off_by_default_and_can_be_saved():
+    from mc.blueprints import settings_routes
+    assert pm.state.CONFIG.get('push_hide_text_enabled', False) is False
+    assert 'push_hide_text_enabled' in settings_routes._CONFIG_EDITABLE_KEYS
