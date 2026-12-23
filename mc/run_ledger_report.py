@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from mc import run_ledger as _ledger
 from mc import run_ledger_chat as _chat
+from mc import run_ledger_features as _features
 from mc import run_ledger_store as _rows
 from mc import run_ledger_unexplained as _unexplained
 from mc.core import _log
@@ -169,7 +170,7 @@ def _is_background(run: dict) -> bool:
 def _groups(runs: list[dict]) -> list[dict]:
     groups: dict[tuple, dict] = {}
     for run in runs:                      # newest first
-        what = 'incognito run' if run['incognito'] else run['feature']
+        what = 'Incognito run' if run['incognito'] else _features.label(run['feature'])
         g = groups.setdefault((what, run['provider'], bool(run['uses_model'])), {
             'feature': what, 'provider': run['provider'], 'kind': run['kind'],
             'uses_model': bool(run['uses_model']), 'calls': 0, 'failed': 0, 'tokens_in': None,
@@ -202,6 +203,8 @@ def report(store: UsageBreakdownStore, *, days: int = 7, include_incognito: bool
              and (include_incognito or not r['incognito'])]
     return {
         'days': days, 'recorded_since': first, 'groups': _groups(shown),
-        'recent': [{c: r[c] for c in _RECENT_COLUMNS} for r in shown if r['uses_model']][:RECENT_LIMIT],
+        'recent': [{**{c: r[c] for c in _RECENT_COLUMNS},
+                    'feature': 'Incognito run' if r['incognito'] else _features.label(r['feature'])}
+                   for r in shown if r['uses_model']][:RECENT_LIMIT],
         'unexplained': [r for r in _cached_unexplained(store) if r['ended_at'] >= since],
     }

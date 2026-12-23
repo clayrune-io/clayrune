@@ -30,6 +30,7 @@ _LAUNCHERS = {'cmd', 'node', 'python', 'python3', 'pythonw', 'py', 'bash', 'sh',
 _NO_MODEL = {'--version', '-v', '-V', 'version', '--help', 'help', 'login', 'logout', 'auth', 'mcp',
              'app-server', 'update', 'upgrade', 'doctor', 'models', 'config', 'whoami', 'configure',
              'extensions', 'plugin', 'info'}
+_NO_MODEL_PAIRS = {('recipe', 'validate'), ('agent', 'validate'), ('debug', 'config')}
 _SHELLS = {'cmd', 'bash', 'sh', 'zsh', 'powershell', 'pwsh'}
 _SHELL_RUNS = re.compile(r'\s(?:-l?i?c|/[ck]|-command)\s+(.*)', re.I | re.S)
 # A word where a shell expects a program: at the start, or after ; & | ( newline
@@ -38,6 +39,8 @@ _COMMAND_POSITION = re.compile(
     r'(?:^|[;&|(\n])[\s"\\]*(?:start\s+""\s+)?(?:cmd(?:\.exe)?\s+/[ck][\s"]+)?(?:\w+=\S*\s+)*'
     r'([^\s"\\;&|()]*(?:[\\/][^\s"\\;&|()/]+)*)"*(?:\s+([^\s"\\;&|()]+))?')
 _WORD = re.compile(r'"([^"]*)"|(\S+)')
+
+_MAX_WORDS = 10       # `cmd /c node <cli.js> --profile x mcp list` still shows its subcommand
 
 _installed = False
 _install_lock = threading.Lock()
@@ -62,10 +65,10 @@ def _words(executable: Any, args: Any) -> list[str]:
     if isinstance(args, (str, bytes)):
         text = args.decode('utf-8', 'replace') if isinstance(args, bytes) else args
         found = [m.group(1) if m.group(1) is not None else m.group(2)
-                 for m, _ in zip(_WORD.finditer(text[:4000]), range(6))]
+                 for m, _ in zip(_WORD.finditer(text[:4000]), range(_MAX_WORDS))]
     else:
         try:
-            found = [str(a) for a in list(args)[:6]]
+            found = [str(a) for a in list(args)[:_MAX_WORDS]]
         except TypeError:
             found = []
     return found or ([str(executable)] if executable else [])
@@ -87,8 +90,10 @@ def identify(executable: Any, args: Any) -> Optional[tuple[str, bool]]:
         if vendor is None and '/' in path:
             vendor = next((v for part, v in _PACKAGES if f'/{part}/' in path), None)
         if vendor:
-            rest = words[i + 1:i + 2]
-            return vendor, not (rest and rest[0] in _NO_MODEL)
+            rest = words[i + 1:]
+            while rest and rest[0] == '--profile':       # `codex --profile x mcp list`
+                rest = rest[2:]
+            return vendor, not (rest and (rest[0] in _NO_MODEL or tuple(rest[:2]) in _NO_MODEL_PAIRS))
         if i == 0 and name not in _LAUNCHERS:
             return None if name not in _SHELLS else _inside_shell(args)
     return _inside_shell(args) if words and _program(words[0])[1] in _SHELLS else None

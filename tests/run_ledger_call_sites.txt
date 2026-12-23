@@ -1,0 +1,164 @@
+# Every place in mc/, server.py and steward/ that starts a program or opens a network
+# connection, reviewed for the run ledger (dac7c0e5). tests/test_run_ledger_bypass.py fails
+# when the source and this list differ.
+#
+#   recorded  the call is inside run_ledger.record(), a traced engine method or a chat start
+#             (the test checks this in the source)
+#   via       recorded one layer up; the note says where
+#   watched   may start a vendor CLI that uses no model, or a command somebody typed; the
+#             spawn watch (mc/run_ledger_spawn_watch.py) writes the row
+#   other     not an AI vendor
+#
+# New AI call? Wrap it in run_ledger.record(...) and list it as `recorded`.
+
+recorded  mc/agent_runtime.py::AiderRuntime.oneshot
+recorded  mc/agent_runtime.py::ClaudeRuntime.stream_text
+recorded  mc/agent_runtime.py::CodexRuntime.oneshot
+recorded  mc/agent_runtime.py::GeminiRuntime._probe_gemini_cli_call
+recorded  mc/agent_runtime.py::GeminiRuntime._probe_live_quota
+recorded  mc/agent_runtime.py::GeminiRuntime.describe_image
+recorded  mc/agent_runtime.py::GeminiRuntime.oneshot
+recorded  mc/agent_runtime.py::GooseRuntime.oneshot
+recorded  mc/agent_runtime.py::KiroRuntime.oneshot
+recorded  mc/agent_runtime.py::OpenCodeRuntime.oneshot
+recorded  mc/agent_runtime.py::QwenRuntime.describe_image
+recorded  mc/agent_runtime.py::QwenRuntime.oneshot
+recorded  mc/blueprints/agent_routes.py::_run_claude_auth_probe
+recorded  mc/blueprints/system_routes.py::system_status_refresh
+recorded  mc/claude_live_usage.py::_run_usage_command
+recorded  mc/desk_research.py::run
+recorded  mc/memory.py::_dispatch_condense._run
+recorded  mc/voice_gemini.py::mint_session
+recorded  server.py::_claude_followup_hook
+
+via       mc/agent_shim.py::Shim._spawn_cli  # spawn_engine_proc started this shim process (run_ledger_chat.boundary)
+via       mc/agent_shim_tramp.py::_spawn_posix  # spawn_engine_proc started this process
+via       mc/agent_shim_tramp.py::_spawn_windows  # spawn_engine_proc started this process
+via       mc/agent_spawn.py::_popen  # spawn_engine_proc (run_ledger_chat.boundary)
+via       mc/desk_connect/remote_mcp_transport.py::_Connection.connect  # Higgsfield MCP jobs go through desk_engines submit
+via       mc/desk_engines.py::<module>  # opener of every media engine; submit records the paid call, status polls are free
+via       mc/desk_higgsfield_media_upload.py::put  # uploads an input file for a recorded media job
+via       mc/desk_higgsfield_media_upload.py::put.connect  # uploads an input file for a recorded media job
+via       mc/transform_http_deadline.py::post  # mc/api_credits_transport.py records every Messages API call
+via       mc/transform_process_deadline.py::run  # ClaudeRuntime.oneshot and describe_image (traced engine methods)
+
+watched   mc/addons/installer.py::probe_version  # --version of an add-on
+watched   mc/agent_runtime.py::AiderRuntime.health_check  # --version
+watched   mc/agent_runtime.py::CodexRuntime._codex_auth_state  # codex login status
+watched   mc/agent_runtime.py::CodexRuntime._installed_cli_version  # codex --version
+watched   mc/agent_runtime.py::GooseRuntime.health_check  # --version
+watched   mc/agent_runtime.py::KiroRuntime.health_check  # --version
+watched   mc/agent_runtime.py::OpenCodeRuntime.health_check  # --version
+watched   mc/aider_guard.py::Guard.install.run  # commands of a recorded aider chat
+watched   mc/aider_launch.py::prepare  # aider guard self-test, no model
+watched   mc/allowance_probe.py::codex_rate_limits_snapshot  # codex app-server, reads the meter only
+watched   mc/api_credits_plan.py::_read_auth_status  # claude auth status
+watched   mc/blueprints/agent_routes.py::_launch_terminal_for_binary  # a person signs in, in their own terminal
+watched   mc/blueprints/agent_routes.py::_read_claude_login_expiry  # claude auth status
+watched   mc/blueprints/agent_routes.py::agent_auth_login_remote  # claude auth login
+watched   mc/blueprints/secrets_routes.py::api_secrets_exec  # any command an agent runs with a secret
+watched   mc/blueprints/terminal_routes.py::launch_pipe_session  # any command typed in a terminal pane
+watched   mc/cli_health_version.py::read_version.probe  # --version
+watched   mc/cli_update.py::_run  # version, npm and update commands
+watched   mc/desk_research.py::_claude_guard_supported  # --version
+watched   mc/dev_harness_runner.py::_execute.spawn  # developer check steps
+watched   mc/fence_fail_closed.py::claude_cli_version  # --version
+watched   mc/hivemind_integration.py::_run_smoke  # test command after a merge
+watched   mc/landing_gate.py::run_command  # test commands before a merge
+watched   mc/mcp_bridge_codex.py::launch_args  # codex mcp list
+watched   mc/mcp_bridge_goose.py::launch_args  # goose recipe validate
+watched   mc/mcp_bridge_kiro.py::launch_args  # kiro agent validate
+watched   mc/mcp_bridge_opencode.py::launch_env  # opencode debug config
+watched   mc/mcp_installer.py::_run  # package manager
+watched   mc/mcp_installer.py::stream_install  # package manager
+watched   mc/pty_backend.py::_PosixPty.spawn  # any command typed in a terminal pane (note_terminal)
+watched   mc/pty_backend.py::_WinPty.spawn  # any command typed in a terminal pane (note_terminal)
+watched   mc/secrets_exec_stream.py::start  # any command an agent runs with a secret
+
+other     mc/addons/installer.py::_open_url
+other     mc/agent_mail_manifest_fetch.py::HttpsGetTransport.__init__
+other     mc/agent_mail_service_client.py::HttpsTransport.__init__
+other     mc/agent_runtime.py::_npm_global_bin_dirs
+other     mc/agent_shim_client.py::ShimClient.connect
+other     mc/agent_worktree.py::_command_lines
+other     mc/agent_worktree.py::_link_dir
+other     mc/agent_worktree.py::unlink_runtime
+other     mc/backup.py::_git_info._run
+other     mc/blueprints/agent_routes.py::_deliver_outbox
+other     mc/blueprints/agent_routes.py::_kill_pid
+other     mc/blueprints/agent_routes.py::_npm_major_version
+other     mc/blueprints/browser_routes.py::_browser_ws_url
+other     mc/blueprints/browser_routes.py::_cdp_browser_close
+other     mc/blueprints/browser_routes.py::_cdp_browser_conn
+other     mc/blueprints/browser_routes.py::_cdp_page_conn
+other     mc/blueprints/browser_routes.py::_cdp_targets
+other     mc/blueprints/browser_routes.py::_cdp_version
+other     mc/blueprints/browser_routes.py::_launch_browser
+other     mc/blueprints/browser_routes.py::_scan_chromium_processes
+other     mc/blueprints/coordination_routes.py::_deliver_interrupt
+other     mc/blueprints/mcp_routes.py::mcp_url_preview
+other     mc/blueprints/push_mobile.py::_mobile_pair_verify
+other     mc/blueprints/remote_routes.py::_cf_jwks_key
+other     mc/blueprints/remote_routes.py::_launch_browser_for_user
+other     mc/blueprints/remote_routes.py::_send_enrollment_lost_alert
+other     mc/blueprints/remote_routes.py::_warmup_control_plane
+other     mc/blueprints/system_routes.py::_fetch_latest_macos_release_info
+other     mc/browser_agent_read_requests.py::get_request
+other     mc/browser_agent_read_requests.py::settle
+other     mc/browser_cdp_pipe.py::_spawn_posix
+other     mc/browser_cdp_pipe.py::_spawn_windows
+other     mc/browser_default_ua.py::_macos_platform_version
+other     mc/browser_default_ua.py::_version_flag
+other     mc/claude_usage_source.py::_read_runner
+other     mc/cli_update.py::_http_json
+other     mc/desk_connect/custom_npm_gate.py::main
+other     mc/desk_connect/custom_npm_node_paths.py::run_probe
+other     mc/desk_connect/custom_npm_scripts.py::spawn
+other     mc/desk_connect/github_activation.py::_launch
+other     mc/desk_connect/github_start_check.py::handshake
+other     mc/desk_connect/guard_proxy.py::GuardProxy.__init__
+other     mc/desk_connect/mcp_package_store.py::_fetch
+other     mc/desk_connect/parameter_sources.py::_PinnedHTTPS.connect
+other     mc/desk_connect/registry_lookup.py::_http_get
+other     mc/desk_dispatch.py::_post_dispatch
+other     mc/desk_dispatch_mcp.py::call
+other     mc/desk_engagement.py::_urllib_transport
+other     mc/desk_impact_github_transport.py::GitHubTransport.__init__
+other     mc/desk_post_delete.py::_delete_x
+other     mc/desk_publish.py::_get_tweet
+other     mc/desk_publish.py::_get_username
+other     mc/desk_publish.py::_post_linkedin
+other     mc/desk_publish.py::_post_tweet
+other     mc/desk_publish_media_linkedin.py::_call
+other     mc/desk_publish_media_x.py::_call
+other     mc/desk_read_guard.py::_check_ignored
+other     mc/desk_research.py::_register
+other     mc/desk_stitch.py::codecs_match
+other     mc/desk_stitch.py::run_ffmpeg
+other     mc/desk_story_media.py::_run
+other     mc/desk_website.py::confirm
+other     mc/desk_website_jobs.py::start.spawn
+other     mc/dev_harness_dispatch.py::register_external_child
+other     mc/github_sync.py::gh_run
+other     mc/guardrail_hooks.py::run_fence_self_test
+other     mc/mac_update.py::_download
+other     mc/mac_update.py::_run
+other     mc/mcp_installer.py::fetch_github_signals
+other     mc/process_sweep.py::_run
+other     mc/project_sync.py::git_run
+other     mc/question_channel.py::_answer
+other     mc/question_channel.py::_send_email
+other     mc/qwen_github_fallback.py::install
+other     mc/secrets_exec_stream_client.py::_end_session
+other     mc/secrets_exec_stream_client.py::_forward_stdin
+other     mc/secrets_exec_stream_client.py::run
+other     mc/secrets_store.py::_lookup_caller_unattended
+other     mc/secrets_store.py::_notify_vault_locked
+other     mc/skills.py::git_clone_to_staging
+other     mc/vault_restart_handover.py::spawn_replacement
+other     mc/wake_lock.py::_engage_subprocess
+other     mc/workflows.py::_http_json
+other     mc/workflows.py::_send_operator_notification
+other     server.py::_check_port_conflict._is_clayrune
+other     steward/fence.py::_consume_attend_once_pass
+other     steward/fence.py::_lookup_trigger_type

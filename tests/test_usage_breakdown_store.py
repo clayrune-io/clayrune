@@ -448,7 +448,9 @@ def test_schema_v3_migration_seeds_one_lifetime_per_ok_row(tmp_path):
     db_path = tmp_path / 'usage_breakdown.sqlite'
     UsageBreakdownStore(db_path).upsert_code_delta('s1', _ok('b1', 3, 1))
     with sqlite3.connect(db_path) as raw:
-        raw.execute('DROP TABLE code_delta_lifetime')
+        # The run ledger tables arrived in v8.
+        for table in ('code_delta_lifetime', 'engine_run', 'meter_reading'):
+            raw.execute(f'DROP TABLE {table}')
         raw.execute('PRAGMA user_version=3')
         raw.commit()
 

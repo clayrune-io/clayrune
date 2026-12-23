@@ -95,6 +95,7 @@ def clean(row: dict) -> dict:
     if out['incognito']:
         for c in _PRIVATE_COLUMNS:
             out[c] = None
+        out['feature'] = 'incognito run'
     return out
 
 
