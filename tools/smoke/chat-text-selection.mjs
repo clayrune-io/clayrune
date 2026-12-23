@@ -116,7 +116,20 @@ for (const [engine, type] of [['chromium', chromium], ['webkit', webkit]]) {
         throw Error(`Missing text ${word}`);
       }, { selector, word, end });
     }
+    // A person can only drag over text they can see: once rows are appended the
+    // chat follows its end, and an early line can sit above the visible part.
+    async function reveal(selector, word) {
+      await page.evaluate(({ selector, word }) => {
+        const box = document.querySelector(selector);
+        const line = [...box.children].find(child => child.textContent.includes(word));
+        if (!line) throw Error(`Missing line ${word}`);
+        const outer = box.getBoundingClientRect(), inner = line.getBoundingClientRect();
+        if (inner.top < outer.top || inner.bottom > outer.bottom) line.scrollIntoView({ block: 'center' });
+      }, { selector, word });
+      await settle();
+    }
     async function drag(selector, from, to, during = async () => {}) {
+      await reveal(selector, from);
       const a = await point(selector, from), b = await point(selector, to, true);
       await page.mouse.move(a.x, a.y); await page.mouse.down();
       await during();
