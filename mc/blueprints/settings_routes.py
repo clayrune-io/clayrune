@@ -137,6 +137,8 @@ _CONFIG_EDITABLE_KEYS = {
     # silently ignores every PUT. tests/test_ranker_constants.py pins both.
     'bm25_b',
     'bm25_title_boost',
+    'bm25_mint_length_class',
+    'memory_query_stopwords',
     'read_floor_archive_quota',
     # Cold session search (MC-918) — mc/memory_fts.py. Rollback lever +
     # default cold-hit count for the /memory/search cold tier.

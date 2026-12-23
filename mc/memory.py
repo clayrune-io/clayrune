@@ -49,6 +49,7 @@ import mc.skills as _skills                # frontmatter parse for position note
 import mc.distiller as _distiller          # Phase 4 learning observer (best-effort)
 import mc.allowance_state as _allowance_state  # live vendor exhaustion state (MC-964 Step D.1)
 import mc.memory_overlap_df as _overlap_df  # M4 corpus document-frequency stoplist (MC-964 fix A2)
+import mc.memory_query as _memory_query  # which query words the ranker scores (72a517c5)
 import mc.memory_gate_tap as _gate_tap  # G1 report-mode observer for mints (MC-964 step 10)
 import mc.memory_entry_line as _entry_line  # ML15: a managed entry is one physical line
 import mc.memory_index_guard as _index_guard  # MC-1266: the one guarded index append
@@ -761,6 +762,31 @@ def _archive_quota():
         return max(0, int(state.CONFIG.get('read_floor_archive_quota', 0) or 0))
     except (TypeError, ValueError):
         return 0
+
+def _mint_length_class_enabled():
+    """Auto-written `mint_*` notes are length-normalised among themselves.
+
+    On by default; False restores one shared class for every topic note. See
+    `_mem_len_class` for the measurement.
+    """
+    try:
+        return bool(state.CONFIG.get('bm25_mint_length_class', True))
+    except Exception:
+        return True
+
+
+def _query_stopwords_enabled():
+    """Function words are left out of a query before it is scored.
+
+    OFF by default: it raised recall on both question sets and cost reach on
+    the real-task suite, so it is a lever awaiting a decision, not a shipped
+    behaviour. The numbers are in `mc/memory_query.py`.
+    """
+    try:
+        return bool(state.CONFIG.get('memory_query_stopwords', False))
+    except Exception:
+        return False
+
 
 # Link-expansion decay: a neighbour reached by traversing one `[[wikilink]]` hop
 # from a BM25 hit inherits a fraction of that hit's score. Out-links (the note
@@ -2577,6 +2603,10 @@ def _mem_tokenize_unit(label, text, cls):
             'subject_terms': subject_terms,
             'trigger_explicit': trigger_explicit,
             'links': _mem_link_targets(text) if cls == 'topic' else []}
+    if cls == 'topic' and _is_mint_stem(label.rsplit('.', 1)[0]):
+        # Decided once here so it rides the per-file cache; `_mem_len_class`
+        # reads it on every search.
+        unit['len_cls'] = _MINT_LEN_CLASS
     if cls == 'topic':
         # MC-944 step 6 (Condition 17/20): parsed once here, at tokenize
         # time, so it rides the same per-file cache (Condition 53) as
@@ -2724,7 +2754,8 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
     **length is normalized per unit class** — a topic file competes on length
     against other topic files — while IDF stays global, since term rarity is a
     property of the whole corpus. `_mem_class_avgdl` is separated out so this
-    stays testable.
+    stays testable. Auto-written `mint_*` notes are a length class of their own
+    for the same reason (`_mem_len_class`).
 
     A topic file's NAME is indexed as part of its text (see `_mem_corpus`),
     which is what lets a note match on its title alone.
@@ -2741,6 +2772,11 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
     terms = _mem_tokens(query)
     if not terms:
         return []
+    if _query_stopwords_enabled():
+        # Function words out before scoring (72a517c5, off by default): on a
+        # corpus that is mostly one-liners they read as rarer than the subject
+        # word. The reason, the list and the cost are in mc/memory_query.py.
+        terms = _memory_query.content_terms(terms)
     try:
         mem_path = _get_memory_path(project)
         mem_dir = mem_path.parent
@@ -2771,7 +2807,7 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
     for u in units:
         tfu = u['tf']
         dl = u['len']
-        norm = avgdl.get(u['cls']) or dl or 1.0
+        norm = avgdl.get(_mem_len_class(u)) or dl or 1.0
         _b = _bm25_b()
         denom_len = _BM25_K1 * (1.0 - _b + _b * (dl / norm))
         score = 0.0
@@ -4060,11 +4096,50 @@ def _mem_expand_links(units, hits, terms, n_expand, *, consumer_unattended=False
     return out
 
 
+# Length class of an auto-written topic note. Not a unit `cls`: a mint note is
+# still a 'topic' for every other rule (links, supersession, origin policy).
+_MINT_LEN_CLASS = 'mint'
+
+
+def _mem_len_class(unit):
+    """The group a unit's LENGTH is compared against. Its `cls`, except that an
+    auto-written `mint_*` note is compared with other mint notes.
+
+    WHY (72a517c5, measured 2026-12-23). Length is normalised per class so a
+    whole note competes with whole notes, not with one-line archive entries.
+    Mint notes were filed in the 'topic' class with the hand-written ones, and
+    they are a different population: 816 of them averaging 117 tokens against
+    137 hand-written notes averaging 391. Their number set the class mean at
+    157, so an ordinary hand-written note was scored as 2.5 times too long and
+    lost to a 70-token mint note that mentioned the query word once. It is the
+    distortion the per-class rule was written to prevent, come back through a
+    kind of note that did not exist when the rule was written, and it worsens
+    with every note minted.
+
+    Only the length comparison is split. Term rarity stays global, and a mint
+    note keeps `cls == 'topic'` everywhere else.
+
+    WHAT IT COSTS, same day, same store. Hand-written notes and positions were
+    found for 5 more of 154 questions (30 -> 32 of 44 pinned, 96 -> 99 of 110
+    held-out); mint notes for 1 fewer of 28 (27 -> 26). Over the 180-task
+    suite, mint notes reached by some task fell from 52 to 4 of 816, which
+    moves eval.py's M1 count from 824 to 872; hand-written stayed at 5. The
+    slots a mint note held, it held on the length discount. Splitting the
+    class further (one per generator, or doc-pointer stubs alone) measured
+    worse on every set, so there is one mint class. `bm25_mint_length_class`
+    False is the rollback.
+    """
+    if _mint_length_class_enabled():
+        return unit.get('len_cls') or unit['cls']
+    return unit['cls']
+
+
 def _mem_class_avgdl(units):
-    """Mean document length per unit class (see _memory_search's adaptation)."""
+    """Mean document length per length class (see _memory_search's adaptation
+    and `_mem_len_class`)."""
     tot, cnt = {}, {}
     for u in units:
-        c = u['cls']
+        c = _mem_len_class(u)
         tot[c] = tot.get(c, 0) + u['len']
         cnt[c] = cnt.get(c, 0) + 1
     return {c: (tot[c] / cnt[c]) if cnt[c] else 1.0 for c in tot}
@@ -6209,7 +6284,14 @@ def _habit_source_statements(session):
     label_prefix = (state.CONFIG.get('user_name') or 'User') + ': '
     out = []
     for line in session.get('log_lines') or []:
-        if not isinstance(line, str) or not line.startswith('> '):
+        if not isinstance(line, str):
+            continue
+        # Strip BEFORE the prefix test: only the opening task is stored bare.
+        # Every follow-up is framed as '\n> {label}: {message}\n' (see
+        # `triggered_turns.user_turn_line`), so testing the raw line dropped
+        # everything the user said after their first message.
+        line = line.strip()
+        if not line.startswith('> '):
             continue
         s = line[2:].strip()
         if not s.startswith(label_prefix):
