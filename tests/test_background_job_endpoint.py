@@ -46,7 +46,7 @@ def _end_job_threads():
     down (0xC0000409) after all tests had passed."""
     for job in ar._agent_jobs.list_open_jobs():
         proc = ar._agent_jobs.get_job(job['job_id'])['proc']
-        if proc.poll() is None:
+        if proc is not None and proc.poll() is None:
             proc.kill()
     for thread in threading.enumerate():
         if thread.name.startswith('agent-job-'):
