@@ -12652,6 +12652,7 @@ def _gemini_session_log_turns(project_id, native_id):
                 if s.get('project_id') == project_id
                 and (s.get('provider') or '').lower() == 'gemini'
                 and s.get('provider_session_id') == native_id), None)
+    live = live or _chat_engine.handing_over(project_id, native_id)
     if live and live.get('log_lines'):
         turns: List[Tuple[str, str]] = []
         current_role = None

@@ -15,7 +15,7 @@ It carries `_native_context_pending`, which every message route already refuses
 on, so a second click or a second tab cannot start a second turn. The old dict
 stays intact for the way back.
 
-`engine_lineage` ([{provider, native_id, line, at}], oldest first) names the
+`engine_lineage` ([{provider, native_id, line, at, said}], oldest first) names the
 vendors a chat already left. It is what lets a restart show the earlier turns
 and lets a chat whose new vendor never wrote a transcript still hand over the
 last one that did.
@@ -37,17 +37,18 @@ from typing import Any, Callable, Mapping
 from flask import jsonify, make_response, request
 
 from mc import allowance_state, engine_fallback, engine_selection, regular_chat, state
-from mc import agent_runtime, triggered_turns
+from mc import agent_runtime, handoff_turns, triggered_turns
 from mc.core import TimestampedLines, _log, now_iso
 
 CHOICE = 'engine_choice'
 LINEAGE = 'engine_lineage'
 _STUB_LINES = '_engine_switch_lines'
 _STUB_TASK = '_engine_switch_task'
+_STUB_SOURCE = '_engine_switch_source'
 _OMITTED_RE = re.compile(r'\[(\d+) earlier turn\(s\) omitted for length\]')
 _MODEL_RE = re.compile(r'[A-Za-z0-9._:/\[\]-]{1,80}')
 _READ_ONLY_PREFIX = '[— read-only history'
-_NO_HANDOFF = 'Real handoff unavailable'
+_NO_HANDOFF = '[Continuing from'  # what `_auto_fresh_handoff` returns without a transcript
 
 HEALTH_TTL_SECONDS = 30.0
 _health: dict[str, tuple[float, bool, bool]] = {}
@@ -98,6 +99,14 @@ def native_id_of(row: Mapping[str, Any]) -> str:
 
 def stub_of(session: Any) -> dict[str, Any] | None:
     return session if isinstance(session, dict) and _STUB_LINES in session else None
+
+
+def handing_over(project_id: str, native_id: str) -> dict[str, Any] | None:
+    """For a vendor with no transcript file (Gemini): the chat's own shown lines
+    while it is between vendors. The live dict they came from is already out of
+    `agent_sessions`, and the agent log only has the opening turn."""
+    return next((s for s in list(state.agent_sessions.values())
+                 if s.get('project_id') == project_id and s.get(_STUB_SOURCE) == native_id), None)
 
 
 def row_task(session: Any, task: str) -> str:
@@ -357,7 +366,26 @@ def _source(ar: Any, pp: str, project_id: str, session_id: str,
                         f'nothing to carry over. The chat stays on {label_of(current)}.')
 
 
-def chat_line(provider: str, omitted: int) -> str:
+def _omitted(handoff: str) -> int:
+    """The count under the handoff's own header, never one quoted in the chat."""
+    header = agent_runtime.HANDOFF_HEADER_RE.search(handoff)
+    found = _OMITTED_RE.match(handoff[header.end():].lstrip()) if header else None
+    return int(found.group(1)) if found else 0
+
+
+def _said_here(lines: list[str], lineage: list[dict[str, Any]]) -> int:
+    """How many of the shown user turns were said on the vendor being left."""
+    start = 0
+    if lineage and (last := lineage[-1].get('line')) in lines:
+        start = len(lines) - lines[::-1].index(last)
+    return sum(1 for line in lines[start:]
+               if agent_runtime._SEED_LINE_RE.match((line or '').strip()))
+
+
+def chat_line(provider: str, omitted: int, only_ends_of: str = '') -> str:
+    if only_ends_of:
+        return (f'[Now on {label_of(provider)}. {label_of(only_ends_of)} keeps no saved history, so only '
+                'the first message and the last answer were carried over.]')
     line = f'Now on {label_of(provider)}. The conversation so far was carried over.'
     if omitted:
         line += (f' The oldest {omitted} messages were left out because the chat is long.'
@@ -522,6 +550,7 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
         **regular_chat.carry(record), **ar._credits_session.snapshot(dict(record)),
         _STUB_LINES: lines, _STUB_TASK: record.get('task') or message,
         LINEAGE: list(record.get(LINEAGE) or []),
+        **({_STUB_SOURCE: source[1]} if source[0] == 'gemini' else {}),
     }
     proc, was_running = _claim(ar, project_id, session_id, stub, old)
     try:
@@ -534,14 +563,16 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
         handoff, _, activity = ar._auto_fresh_handoff(
             pp, source[0], source[1], project_id, session_id,
             reason='engine_switch', detail=label_of(target), quoted=mid_turn)
-        if _NO_HANDOFF in handoff:
+        if handoff.startswith(_NO_HANDOFF):
             raise SwitchRefused(f'Clayrune could not read what was said on {label_of(origin)}.')
-        omitted = _OMITTED_RE.search(handoff)
-        line = chat_line(target, int(omitted.group(1)) if omitted else 0)
+        # A vendor without transcripts has only what the live chat still showed.
+        ends_only = source[0] if old is None and source[0] == origin == 'gemini' else ''
+        line = chat_line(target, _omitted(handoff), ends_only)
+        said = _said_here(list(lines), stub[LINEAGE])
         lines.append(line)
         if native := native_id_of(record):
             stub[LINEAGE].append({'provider': origin, 'native_id': native,
-                                  'line': line, 'at': now_iso()})
+                                  'line': line, 'at': now_iso(), 'said': said})
         queued = list(((old or {}).get('_engine_switch_undo') or {}).get('pending_followups') or [])
         words = '\n\n'.join([*map(str, queued), ar._apply_mobile_brief(message, dict(body))])
         spawned_by = record.get('_spawned_by') if old is not None else ar._durable_spawner_of_record(old_row)
@@ -565,7 +596,7 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
         _give_back(ar, project_id, session_id, stub, old, old_row, reason)
         raise SwitchRefused(reason) from e
     current = state.agent_sessions.get(session_id) or {}
-    for key in (_STUB_LINES, _STUB_TASK, CHOICE):
+    for key in (_STUB_LINES, _STUB_TASK, _STUB_SOURCE, CHOICE):
         current.pop(key, None)
     if not incognito:
         ar._log_agent_activity(project_id, activity)
@@ -722,6 +753,30 @@ def with_offer(result: Any) -> Any:
 
 # ── Reading a switched chat back ────────────────────────────────────────────
 
+def _carried_turns(ar: Any, project_path: str, step: Mapping[str, Any],
+                   successor: tuple[str, str]) -> list[tuple[str, str]]:
+    """The turns said on a vendor that kept no transcript, read back from the
+    handoff that opens the next vendor's."""
+    runtime = agent_runtime.get_runtime(successor[0])
+    path = runtime.transcript_path(project_path, successor[1]) if successor[1] else None
+    if not path:
+        return []
+    if successor[0] == 'claude':
+        raw = [(m.get('role'), m.get('text') or '')
+               for m in runtime.parse_transcript_file(path, user_text_cap=None)]  # pyright: ignore[reportAttributeAccessIssue]
+    else:
+        raw = runtime.extract_chat_turns(path)  # pyright: ignore[reportAttributeAccessIssue]
+    opening = next((text for role, text in raw if role == 'user'), '')
+    turns = handoff_turns.carried(opening, step.get('native_id') or '')
+    # Its shown lines also held the vendors before it; those are read from
+    # their own transcripts.
+    said = [i for i, (role, _) in enumerate(turns) if role == 'user']
+    count = step.get('said')
+    if isinstance(count, int) and 0 <= count < len(said):
+        turns = turns[said[-count]:] if count else []
+    return turns
+
+
 def earlier_lines(project_path: str, row: Mapping[str, Any]) -> tuple[list[str], list[Any]]:
     """The turns said on the vendors this chat left, each closed by the line the
     chat showed at the switch. Best effort per vendor: one unreadable transcript
@@ -730,7 +785,10 @@ def earlier_lines(project_path: str, row: Mapping[str, Any]) -> tuple[list[str],
     user = state.CONFIG.get('user_name') or 'User'
     lines: list[str] = []
     ts: list[Any] = []
-    for step in row.get(LINEAGE) or []:
+    steps = list(row.get(LINEAGE) or [])
+    after = [(s.get('provider') or '', s.get('native_id') or '') for s in steps[1:]]
+    after.append((vendor_of(row), native_id_of(row)))
+    for step, successor in zip(steps, after):
         provider, native = step.get('provider') or '', step.get('native_id') or ''
         try:
             if provider == 'claude':
@@ -740,7 +798,9 @@ def earlier_lines(project_path: str, row: Mapping[str, Any]) -> tuple[list[str],
             else:
                 runtime = agent_runtime.get_runtime(provider)
                 path = runtime.transcript_path(project_path, native)
-                turns = runtime.extract_chat_turns_with_ts(path) if path else []  # pyright: ignore[reportAttributeAccessIssue]
+                turns = (runtime.extract_chat_turns_with_ts(path) if path else  # pyright: ignore[reportAttributeAccessIssue]
+                         [(role, text, None) for role, text in
+                          _carried_turns(ar, project_path, step, successor)])
                 for role, text, at in turns:
                     lines.append(triggered_turns.user_turn_line(user, text) if role == 'user' else text)
                     ts.append(at)

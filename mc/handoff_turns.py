@@ -90,6 +90,21 @@ def user_turns(section: str) -> List[str]:
     return [t for t in _TURN_BREAK_RE.split(body) if t.startswith('User: ')]
 
 
+def carried(opening: str, native_id: str) -> List[Tuple[str, str]]:
+    """The turns session `native_id` itself contributed to the handoff in
+    `opening` (a transcript's first user turn), as `(role, text)`."""
+    lineage = _agent_runtime.handoff_lineage(opening)
+    if not lineage or lineage[1] != native_id:
+        return []
+    body = _user_prohibitions.strip_section(lineage[2]).rpartition(EARLIER_END)[2]
+    out: List[Tuple[str, str]] = []
+    for turn in _TURN_BREAK_RE.split(_FRAME_LINE_RE.sub('', body).strip()):
+        label, sep, text = turn.strip().partition(': ')
+        if sep and label in ('User', 'Assistant'):
+            out.append((label.lower(), text))
+    return out
+
+
 def earlier_history(turns: List[Tuple[str, str]], room: int) -> str:
     """Turns of the handoff this session itself started from, as one labelled
     section of at most `room` chars, or '' when there is no such handoff or no
