@@ -691,6 +691,16 @@
   .sys-status-popover .ssp-row.ub-subrow .ssp-k { color: var(--text-faint); }
   .sys-status-popover .ub-card-subrow { padding-left: 10px; color: var(--text-faint); }
   .sys-status-popover .ub-rowsplit { color: var(--text-faint); font-size: 10px; }
+  /* Background calls and unexplained use (usage-background.js). */
+  #usage-background-surface { margin-top: 14px; }
+  #usage-background-surface .ubg-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  #usage-background-surface .ubg-gap { padding: 6px 0; border-bottom: 1px dashed var(--border); font-size: 11px; }
+  #usage-background-surface .ubg-gap b { color: var(--text); }
+  #usage-background-surface .ubg-when { color: var(--text-faint); }
+  #usage-background-surface details { margin: 8px 0; }
+  #usage-background-surface summary { cursor: pointer; font-size: 11px; color: var(--text-dim); }
+  #usage-background-surface .ubg-off { color: var(--text-faint); }
+  #usage-background-surface .ub-table td:first-child { white-space: normal; }
   @media (max-width: 960px) {
     .sys-status-popover .ub-table-wrap { display: none; }
     .sys-status-popover .ub-cards { display: block; }

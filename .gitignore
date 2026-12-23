@@ -221,6 +221,8 @@ data/mc.db-shm
 data/usage_breakdown.sqlite
 data/usage_breakdown.sqlite-wal
 data/usage_breakdown.sqlite-shm
+# Run ledger rows written by other processes, read in by the server (dac7c0e5).
+data/run_ledger_spool/
 data/agent_mail.sqlite3
 data/agent_mail.sqlite3-wal
 data/agent_mail.sqlite3-shm

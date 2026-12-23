@@ -1192,6 +1192,7 @@ function openUsageReport() {
   // minimized modal is exactly the bug that finding fixed.
   fetchUsageBreakdown();
   fetchUsageWindows();
+  window.UsageBackground?.load();   // background calls + unexplained use (usage-background.js)
 
   if (openModals.has(modalId)) {
     const entry = openModals.get(modalId);
@@ -1219,6 +1220,7 @@ function openUsageReport() {
     </div>
     <div style="padding:4px 24px 20px 28px;overflow-y:auto">
       <div class="sys-status-popover ssp-inline" id="usage-report-surface"></div>
+      <div class="sys-status-popover ssp-inline" id="usage-background-surface"></div>
     </div>`;
   win.appendChild(content);
   document.getElementById('modal-layer').appendChild(win);

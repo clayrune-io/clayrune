@@ -32,7 +32,7 @@ from mc import claude_live_usage as _claude_live_usage
 from mc import codex_live_usage as _codex_live_usage
 from mc import provider_allowance as _provider_allowance
 from mc import usage_last_reading as _usage_last_reading
-from mc import agent_jobs, cli_update, mac_update, obs, process_ledger, process_sweep, state
+from mc import agent_jobs, cli_update, mac_update, obs, process_ledger, process_sweep, run_ledger, run_ledger_report, state
 from mc.blueprints.terminal_routes import launch_pty_session
 from mc.blueprints.workflow_routes import _is_agent_caller
 from mc.blueprints.secrets_routes import _require_human_passcode
@@ -1247,6 +1247,7 @@ def usage_breakdown_sample_once() -> dict:
         _usage_breakdown_tick_running_sessions(provider='codex', observed_at=codex_observed_at)
     except Exception as e:
         _log(f"[usage-breakdown] codex allowance sample failed: {e}", flush=True)
+    run_ledger_report.sample(store, _codex_detail_cache.get('data'))
     try:
         closed = _sampler.reconcile_dead_sessions(
             store, live_session_ids=_usage_breakdown_live_session_ids,
@@ -1661,13 +1662,15 @@ def system_status_refresh():
             'type': 'user',
             'message': {'role': 'user', 'content': 'ok'},
         }) + '\n'
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True,
-            input=stdin_msg,
-            timeout=30, encoding='utf-8', errors='replace',
-            env=claude_child_env(),
-            creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
-        )
+        with run_ledger.record(provider='claude', kind='check', feature='system status refresh') as run:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True,
+                input=stdin_msg,
+                timeout=30, encoding='utf-8', errors='replace',
+                env=claude_child_env(),
+                creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
+            )
+            run.done(exit_code=proc.returncode)
         for line in (proc.stdout or '').splitlines():
             line = line.strip()
             if not line:

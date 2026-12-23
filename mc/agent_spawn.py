@@ -73,6 +73,7 @@ from mc import agent_shim as _shim
 from mc import agent_shim_client as _client
 from mc import agent_uncertain_launch as _uncertain
 from mc import mcp_launch_config as _mcp_files
+from mc import run_ledger_chat as _run_ledger_chat
 from mc.caller_attribution import JOB_SESSION_ENV
 from mc.proc_kill import POPEN_NEW_SESSION
 from mc.spawn_refusal import PromptCaptureIncomplete, is_prechild_refusal
@@ -364,6 +365,7 @@ def _capture_prompt(deliver: Callable[[Any], None], session_id: str, engine: str
 from mc.agent_mail_continuation import spawn_boundary as mail_spawn_boundary
 
 
+@_run_ledger_chat.boundary
 @_launch_transaction.spawn_boundary
 @mail_spawn_boundary
 def spawn_engine_proc(cmd: Sequence[Any], *, session_id: Optional[str], engine: str,

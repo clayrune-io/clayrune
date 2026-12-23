@@ -79,8 +79,8 @@ def _read_key(name: str) -> Tuple[Optional[str], str]:
 
 def _caller_label() -> str:
     """Module name of whoever called oneshot(): the first frame outside the
-    runtime and the credits modules."""
-    skip = ('mc.agent_runtime', 'mc.api_credits_offload')
+    runtime, the credits modules and the run ledger's wrapper."""
+    skip = ('mc.agent_runtime', 'mc.api_credits_offload', 'mc.run_ledger')
     try:
         f = sys._getframe(1)
         while f is not None:

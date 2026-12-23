@@ -77,6 +77,7 @@ from mc import model_refusal as _model_refusal  # safeguard moved the chat to an
 from mc import oneshot_exit_check as _oneshot_exit_check  # exit-code check for oneshot (G1, Q1)
 from mc import reply_line_kind as _reply_line_kind  # which log lines are MC status, not reply (A1)
 from mc import mcp_launch_config as _mcp_launch_files
+from mc import run_ledger as _run_ledger
 from mc import turn_clock as _turn_clock  # elapsed-since-last-reply stamp (mc/turn_clock.py)
 from mc import transform_sandbox as _transform_sandbox
 from mc import transform_deadline as _transform_deadline
@@ -1004,6 +1005,10 @@ def _collect_trailing_reply_text(lines: Optional[List[str]]) -> str:
 class AgentRuntime(ABC):
     name: str = ''
     display_name: str = ''
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        _run_ledger.trace_engine(cls)     # every engine's text calls leave a run record
 
     def __init__(self) -> None:
         self._transform_state = threading.local()
@@ -4557,7 +4562,9 @@ class GeminiRuntime(AgentRuntime):
             url, data=body, method='POST',
             headers={'Content-Type': 'application/json', 'x-goog-api-key': api_key})
         try:
-            with urllib.request.urlopen(req, timeout=timeout) as r:
+            with _run_ledger.record(provider='gemini_api', kind='check', model=model,
+                                    feature='Gemini key check'), \
+                    urllib.request.urlopen(req, timeout=timeout) as r:
                 r.read()  # discard body — only the status/shape of the response matters
             return {'reachable': True, 'ok': True, 'quota_status': 'ok', 'tier': 'unknown',
                     'quota_id': None, 'quota_value': None, 'invalid_key': False,
@@ -4629,10 +4636,13 @@ class GeminiRuntime(AgentRuntime):
                '--model', self._PROBE_MODEL, '-p',
                'Reply with the single word OK. Do not use any tools.']
         try:
-            with tempfile.TemporaryDirectory(prefix='clayrune-gemini-probe-') as td:
+            with tempfile.TemporaryDirectory(prefix='clayrune-gemini-probe-') as td, \
+                    _run_ledger.record(provider='gemini', kind='check', model=self._PROBE_MODEL,
+                                       feature='Gemini sign-in check') as run:
                 r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace',
                                    timeout=timeout, cwd=td,
                                    creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO)
+                run.done(exit_code=r.returncode)
         except subprocess.TimeoutExpired:
             return {'ok': False,
                     'error_text': 'gemini CLI did not respond within the probe timeout'}

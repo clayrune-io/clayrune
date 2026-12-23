@@ -3,6 +3,7 @@
 # (python server.py) and is also imported by app.py's Flask thread; either path
 # rejects a too-old interpreter before the 3.10+ import chain loads.
 from mc import preflight  # noqa: F401
+from mc import run_ledger_chat as _run_ledger_chat  # dac7c0e5: a row per chat turn
 from mc import launch_marker as _launch_marker  # per-launch unattended marker (MC-1040)
 from mc.proc_kill import POPEN_NEW_SESSION
 
@@ -3269,6 +3270,10 @@ _cli_update_loop = _bp_system._cli_update_loop
 # (docs/USAGE_BREAKDOWN_SPEC.md "Sampling and durable facts").
 _usage_breakdown_sample_loop = _bp_system._usage_breakdown_sample_loop
 _usage_breakdown_prune_loop = _bp_system._usage_breakdown_prune_loop
+# dac7c0e5: background calls and unexplained vendor use (mc/run_ledger_report.py).
+from mc import run_ledger_report as _run_ledger_report  # noqa: E402
+from mc.blueprints import run_ledger_routes as _bp_run_ledger  # noqa: E402
+app.register_blueprint(_bp_run_ledger.create_blueprint(_DATA_ROOT))
 
 # ── Per-vendor allowance state (VENDOR_AGNOSTIC_PROGRAM.md §4) ──────────────
 # Same sibling-file placement as SYSTEM_STATUS_PATH above: a file next to
@@ -3572,14 +3577,14 @@ def _claude_followup_hook(handle, message, attachments=None):
     cmd = [_resolve_claude(), *resume_flags, '-p', message, *_build_claude_flags(p)]
     try:
         cmd = _launch_marker.launch_cmd(cmd, existing.get('trigger_type'), pp, session=existing)
-        proc = subprocess.Popen(
+        proc = _run_ledger_chat.starting(handle.mc_session_id, 'claude', lambda: subprocess.Popen(
             cmd,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, cwd=pp,
             text=True, encoding='utf-8', errors='replace',
             env=_launch_marker.launch_env(existing.get('trigger_type')),
             creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO, **POPEN_NEW_SESSION,
-        )
+        ))
         existing['proc'] = proc
         existing['status'] = 'running'
         existing['last_status_change_time'] = _time.time()
@@ -3973,6 +3978,7 @@ def boot(check_port=True):
     # separate daily 90-day-retention prune. No off switch -- both loops are
     # cheap (shared 60s vendor caches, local sqlite) and the whole feature is
     # additive/read-only from the rest of the app's point of view.
+    _run_ledger_report.start(_DATA_ROOT)     # before the first sample: this process owns the ledger
     threading.Thread(target=_usage_breakdown_sample_loop, daemon=True, name='usage-breakdown-sample').start()
     threading.Thread(target=_usage_breakdown_prune_loop, daemon=True, name='usage-breakdown-prune').start()
     # Secrets vault idle-lock sweeper (MC-949 follow-up): clears the unwrapped

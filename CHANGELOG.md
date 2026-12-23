@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Every AI call leaves a record
+
+- The Usage report has a new section, **Background calls**. It lists what Clayrune ran behind the scenes (memory notes, model choice, login checks and so on): vendor, how often, tokens when known, and the chat or schedule that caused it.
+- The same section shows **unexplained use**: times when a vendor's meter rose more than Clayrune's recorded work could account for, with the size and the time span. It does not guess the cause.
+- An incognito chat leaves only its vendor, times and tokens. No project, title or text.
+- Background calls are recorded from this version on. Unexplained use also covers earlier weeks.
+- Needs a server restart and a page reload. Details: `docs/RUN_LEDGER.md`.
+
 ## [2026-12-23] - Move a chat to another vendor and keep going
 
 - The model menu in a chat now lists every signed-in vendor, not only Claude. Pick a Codex, Gemini or Qwen model and your next message runs there, in the same chat, project and folder. The conversation so far goes with it, in either direction.

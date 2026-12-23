@@ -12,7 +12,7 @@ import tempfile
 from typing import Sequence, cast
 from urllib.request import Request, urlopen
 
-from mc import state, transform_sandbox, desk_dispatch, desk_dispatch_model, desk_dispatch_owner, desk_peer_fence
+from mc import run_ledger, state, transform_sandbox, desk_dispatch, desk_dispatch_model, desk_dispatch_owner, desk_peer_fence
 from mc.atomic_json import write_json_atomic
 from mc.desk_local_url import local_url
 
@@ -182,7 +182,9 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
     instruction = (system_prompt + '\n\n' + prompt + DATA_RULE +
                    f'\nCapabilities: {caps["label"]}. Project folder: {root or "none"}.')
     body = instruction + '\n\n=== UNTRUSTED TASK DATA ===\n' + stdin_text + '\n=== END DATA ===\n' + prompt + DATA_RULE
-    with desk_dispatch.tool_session(turn) as token, tempfile.TemporaryDirectory(prefix='desk-research-') as tmp:
+    with desk_dispatch.tool_session(turn) as token, tempfile.TemporaryDirectory(prefix='desk-research-') as tmp, \
+            run_ledger.record(provider='claude', feature='Desk research', model=model or '',
+                              project_id=(project or {}).get('id')) as run:
         settings = Path(tmp) / 'settings.json'
         allow = None
         if readable and not caps['toolless']:
@@ -230,6 +232,7 @@ def run(provider: str, *, prompt: str, system_prompt: str, model: str, effort: s
         if set(init.get('tools', [])) != expected or not mcp_ok:
             raise RuntimeError('Desk research CLI did not confirm the restricted tool set')
         result = next((e for e in reversed(events) if e.get('type') == 'result'), {})
+        run.done(exit_code=proc.returncode, usage=result.get('usage'))
         if proc.returncode or result.get('is_error') or not result.get('result'):
             raise RuntimeError(f'Desk research failed (rc={proc.returncode}, {result.get("subtype", "no result")}): {stderr[:200]}')
         return disclose(str(result['result']))
