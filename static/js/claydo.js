@@ -1213,7 +1213,7 @@ function _claydoOpenSavePanel(artifact, suggestedName) {
       <label>3. Face <span class="claydo-save-hint">(a figure, or any emoji — chosen from the role, edit freely)</span></label>
       <div id="claydo-save-figs" class="persona-fig-row"></div>
       <input id="claydo-save-avatar" type="text" maxlength="40" spellcheck="false" placeholder="choosing…">
-      <div class="claydo-save-voice-status" id="claydo-save-identity-status">Not chosen yet &mdash; click Choose, or type your own above.</div>
+      <div class="claydo-save-voice-status" id="claydo-save-identity-status">Choose a suggestion, or fill in both fields above.</div>
       <div class="claydo-save-voice-actions">
         <button type="button" class="claydo-ready-btn" id="claydo-save-identity-gen">Choose name &amp; face</button>
       </div>

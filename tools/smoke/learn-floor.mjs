@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * docs/TUTORIALS_SPEC.md pilot: the Learn hub + the three-step Floor lesson
+ * docs/TUTORIALS_SPEC.md: the Learn hub + the nine-action Floor lesson
  * (static/js/learn.js, static/js/learn-practice.js), end to end.
  *
  * Real headless boot (real index.html + real static/js/*.js, no network), same
@@ -26,7 +26,8 @@
  *   cd tools/smoke && node learn-floor.mjs              every section, 3 at a time
  *   cd tools/smoke && node learn-floor.mjs 2 11a        only those sections
  *   MC_SMOKE_CONCURRENCY=1 node learn-floor.mjs         one at a time
- * Screenshots go to MC_SMOKE_SHOT_DIR if set, else are skipped.
+ * Optional screenshots: MC_SMOKE_SHOT_DIR for general captures and
+ * MC_SMOKE_WORKSHOP_SHOTS for identity and hire at 1440 and 390 px.
  * Exit 0 = all cases behave; 1 = a case regressed / harness error.
  */
 import { readFileSync, readdirSync, mkdirSync } from 'node:fs';
@@ -46,6 +47,8 @@ const CLAYDO_IDLE = readFileSync(resolve(REPO_ROOT, 'assets', 'claydo-idle.webp'
 const ORIGIN = 'http://mc.smoke.test';
 const SHOT_DIR = process.env.MC_SMOKE_SHOT_DIR || '';
 if (SHOT_DIR) mkdirSync(SHOT_DIR, { recursive: true });
+const WORKSHOP_SHOT_DIR = process.env.MC_SMOKE_WORKSHOP_SHOTS || '';
+if (WORKSHOP_SHOT_DIR) mkdirSync(WORKSHOP_SHOT_DIR, { recursive: true });
 
 const STATIC = {};
 Object.assign(STATIC, loadStaticJsCss(REPO_ROOT));
@@ -125,9 +128,12 @@ async function newPage(browser, { width = 1400, height = 900, touch = false, red
     const hit = STATIC[path];
     if (hit) return route.fulfill({ status: 200, contentType: hit[0], body: hit[1] });
     if (path === '/assets/claydo-idle.webp') return route.fulfill({ status: 200, contentType: 'image/webp', body: CLAYDO_IDLE });
-    if (path === '/api/avatars/scholar') return route.fulfill({ path: resolve(REPO_ROOT, 'assets/avatars/scholar.webp') });
+    if (path === '/api/avatars/scholar' || path === '/api/avatars/prospector') {
+      return route.fulfill({ path: resolve(REPO_ROOT, 'assets/avatars', path.split('/').at(-1) + '.webp') });
+    }
     server.calls.push({ method: req.method(), path, body: req.postData() || '' });
     const json = (o, s = 200) => route.fulfill({ status: s, contentType: 'application/json', body: JSON.stringify(o) });
+    if (path === '/api/avatars') return json({ figures: ['scholar', 'prospector'] });
     if (path === '/api/projects') return json(REAL_PROJECTS);
     if (path === '/api/config') return json({});
     if (path === '/api/agent/providers') return json({ providers: PROVIDERS });
@@ -185,9 +191,9 @@ async function choose(page, mode, sel, value) {
   throw new Error(`keyboard could not reach ${value} in ${sel}`);
 }
 
-// Steps 4 to 8 (make your own agent), the way a user would. Starts with
+// Steps 4 to 9 (make your own agent), the way a user would. Starts with
 // "new-agent" live. `at(name)` runs before the action of each step.
-async function makeAgent(page, mode, { vendor = 'codex', model = 'gpt-6-codex', at = async () => {}, hire = true } = {}) {
+async function openAgentForm(page, mode, at = async () => {}) {
   const press = pressFor(page, mode);
   await waitStep(page, 3);
   await at('new-agent');
@@ -199,16 +205,33 @@ async function makeAgent(page, mode, { vendor = 'codex', model = 'gpt-6-codex', 
   await page.waitForSelector('[data-claydo-act="save-character"]');
   await at('save-character');
   await press('[data-claydo-act="save-character"]');
+}
+
+async function makeAgent(page, mode, { vendor = 'codex', model = 'gpt-6-codex', at = async () => {}, hire = true, manual = false } = {}) {
+  const press = pressFor(page, mode);
+  await openAgentForm(page, mode, at);
   await waitStep(page, 4);
+  await at('identity');
+  if (manual) {
+    await page.fill('#claydo-save-agent-name', 'Arden');
+    await page.waitForTimeout(350);
+    check((await state(page)).step === 4, 'a name alone does not pass identity');
+    await press('#claydo-save-figs [data-face="fig:prospector"]');
+  } else {
+    await press('#claydo-save-identity-gen');
+  }
+  await waitStep(page, 4, 'acknowledged');
+  await at('identity-chosen');
+  await waitStep(page, 5);
   await at('vendor');
   await choose(page, mode, '#claydo-save-provider', vendor);
-  await waitStep(page, 5);
+  await waitStep(page, 6);
   await at('model');
   await choose(page, mode, '#claydo-save-model', model);
-  await waitStep(page, 6);
+  await waitStep(page, 7);
   await at('save');
   await press('#claydo-save-go');
-  await waitStep(page, 7);
+  await waitStep(page, 8);
   await at('hire-new');
   if (hire) {
     await page.waitForSelector('#lrn-bubble [data-lrn="hire"]', { timeout: 5000 });
@@ -304,7 +327,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
   const { page } = h;
   await boot(h);
   await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
-  await waitStep(page, 7);
+  await waitStep(page, 8);
   check(await page.locator('.fl-bench-card[data-fl-type="project:researcher"]').count() === 1, 'Nora has a unique Bench card');
   check(await page.locator('.fl-bench-card[data-fl-type="project:researcher-2"] .fl-who').textContent() === 'Custom Researcher',
     'the old custom agent keeps its display name on a separate card');
@@ -336,7 +359,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     }));
     check(hub.title.startsWith('Learn with Claydo'), 'hub titled "Learn with Claydo"');
     check(hub.ids[0] === 'floor-v1' && hub.ids.includes('workflows-v1'), 'hub lists the Floor lesson first and the Workflows lesson');
-    check(/The Floor/.test(hub.text) && /Open a chat, hire an agent, make your own\./.test(hub.text) && /8 actions · Practice only/.test(hub.text),
+    check(/The Floor/.test(hub.text) && /Open a chat, hire an agent, make your own\./.test(hub.text) && /9 actions · Practice only/.test(hub.text),
       'card carries the specced title, subtitle and metadata');
     check(hub.btn === 'Start', 'new user sees the Start state');
     await shoot(page, 'hub');
@@ -442,7 +465,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     check(ctxInfo.tile && !ctxInfo.realTile, 'dashboard shows the practice tile and none of the real projects');
     check(ctxInfo.bannerShown && /Practice only/.test(ctxInfo.banner), 'a persistent "Practice only" banner is visible');
     check(!/Fenn|Real Home/.test(await page.evaluate(() => document.getElementById('floor-body').innerText)), 'no real figure or project leaks into the practice Floor');
-    check((await progressText(page)) === '0/8', 'progress reads 0/8');
+    check((await progressText(page)) === '0/9', 'progress reads 0/9');
     check(!(await bubbleText(page)).match(/\bNext\b/), 'the bubble has no Next control');
     const ctrl = await page.evaluate(() => Array.from(document.querySelectorAll('#lrn-bubble [data-lrn]')).map((b) => b.textContent.trim()));
     check(['Pause', 'Hint', 'Leave practice'].every((c) => ctrl.includes(c)), 'bubble offers Pause, Hint and Leave practice');
@@ -453,19 +476,19 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     await page.click('#floor-body .fl-room-head', { trial: false }).catch(() => {});
     await page.click('#lrn-bubble [data-lrn="hint"]');
     check((await bubbleText(page)).includes('Hint:'), 'Hint repeats the cue');
-    check((await state(page)).step === 0 && (await progressText(page)) === '0/8', 'time, clicks elsewhere and Hint advance nothing');
+    check((await state(page)).step === 0 && (await progressText(page)) === '0/9', 'time, clicks elsewhere and Hint advance nothing');
 
     // An action report with no rendered transcript behind it is not evidence.
     await page.evaluate(() => LearnEngine.notify('open-figure', {}));
     await page.waitForTimeout(700);
-    check((await state(page)).step === 0 && (await progressText(page)) === '0/8', 'an open-chat report without the rendered transcript advances nothing');
+    check((await state(page)).step === 0 && (await progressText(page)) === '0/9', 'an open-chat report without the rendered transcript advances nothing');
 
     // Step 1: open the chat. The verdict is the rendered practice transcript.
     await page.click('#floor-body .fl-fig[data-fl-session="learn-pip"]');
     await page.waitForSelector('#agent-output-learn-pip', { timeout: 5000 });
     await waitStep(page, 0, 'acknowledged', 4000);
     check((await bubbleText(page)).includes('That’s Pip’s session. A figure opens a conversation.'), 'step 1 acknowledgment shown after the transcript renders');
-    check((await progressText(page)) === '1/8', 'progress reads 1/8 after step 1');
+    check((await progressText(page)) === '1/9', 'progress reads 1/9 after step 1');
     const transcript = await page.evaluate(() => document.getElementById('agent-output-learn-pip').innerText);
     check(transcript.includes('This is a practice conversation. No agent is running.'), 'Pip\'s chat reads the specced canned transcript');
     await shoot(page, 'step1-done');
@@ -500,19 +523,19 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     await page.click('#lrn-bubble [data-lrn="hire"]');
     await page.waitForSelector('#lrn-bubble .lrn-err', { timeout: 4000 });
     check((await bubbleText(page)).includes('Practice hire failed on purpose.'), 'a failed hire shows the actual error');
-    check((await state(page)).step === 2 && (await progressText(page)) === '2/8', 'a failed hire keeps step 3 (2/8)');
+    check((await state(page)).step === 2 && (await progressText(page)) === '2/9', 'a failed hire keeps step 3 (2/9)');
     check(await page.$('#lrn-bubble [data-lrn="hire"]') !== null, 'Retry hire is offered');
     await shoot(page, 'step3-error');
     await page.click('#lrn-bubble [data-lrn="hire"]');
     await waitStep(page, 2, 'acknowledged', 6000);
-    check((await progressText(page)) === '3/8', 'progress reads 3/8 after the Nora hire');
+    check((await progressText(page)) === '3/9', 'progress reads 3/9 after the Nora hire');
     const rosterNow = await page.evaluate(() => LearnPractice.roster());
     check(rosterNow.length === 1 && rosterNow[0].character === 'project:researcher' && rosterNow[0].hired_by === 'menu', 'the hire is committed to the practice roster (by the Hire control)');
     await makeAgent(page, 'click');
     await waitDone(page);
-    check((await progressText(page)) === '8/8', 'progress reads 8/8 on completion');
+    check((await progressText(page)) === '9/9', 'progress reads 9/9 on completion');
     const done = await bubbleText(page);
-    check(done.includes('You opened a chat, hired Nora, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.'), 'completion copy matches the spec');
+    check(done.includes('You opened a chat, hired Nora, then made and hired an agent with its own identity and engine. Your real projects are untouched.'), 'completion copy matches the spec');
     check(['Return to Floor', 'Replay', 'Learn'].every((c) => done.includes(c)), 'completion offers Return to Floor, Replay, Learn');
     check(await page.$('#lrn-bubble .lrn-seal') !== null, 'the finish seal is shown');
     await shoot(page, 'complete');
@@ -591,7 +614,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     check((await lessonRec(page)).status === 'paused', 'paused is saved, not completed');
     await page.click('#lrn-bubble [data-lrn="resume"]');
     await waitStep(page, 1);
-    check((await progressText(page)) === '1/8', 'Resume returns to step 2 with 1/8 kept');
+    check((await progressText(page)) === '1/9', 'Resume returns to step 2 with 1/9 kept');
     await page.click('#lrn-bubble [data-lrn="pause"]');
     await page.waitForFunction(() => window.LearnEngine.state.phase === 'paused');
 
@@ -606,7 +629,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     await waitStep(page, 1);
     const rec = await lessonRec(page);
     check(rec.runId === run, 'resume reuses the same run');
-    check((await progressText(page)) === '1/8', 'resume shows 1/8');
+    check((await progressText(page)) === '1/9', 'resume shows 1/9');
     check(!(await bubbleText(page)).includes('Open this chat to see'), 'resume lands on step 2, not step 1');
     await page.evaluate(() => LearnEngine.leave());
     check((await lessonRec(page)).status === 'paused', 'Leave practice keeps the progress (status paused, step kept)');
@@ -650,7 +673,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     });
     check(follow.shown && follow.near, 'after a poll replaces the nodes, the outline reacquires the new figure');
     check((await state(page)).phase === 'active', 'a poll does not pause or reset the step');
-    check((await progressText(page)) === '0/8', 'a poll does not change progress');
+    check((await progressText(page)) === '0/9', 'a poll does not change progress');
 
     // Hidden target: a persistent style survives the rebuilds.
     await page.addStyleTag({ content: '#floor-body .fl-fig { display: none !important; }' });
@@ -688,7 +711,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     });
     await page.click('#lrn-bubble [data-lrn="retry-target"]');
     await page.waitForFunction(() => window.LearnEngine.state.phase === 'unavailable', null, { timeout: 9000 });
-    check((await progressText(page)) === '0/8', 'a missing target pauses and leaves progress at 0/8');
+    check((await progressText(page)) === '0/9', 'a missing target pauses and leaves progress at 0/9');
     await page.evaluate(() => window.__missObs.disconnect());
     await page.evaluate(() => LearnEngine.leave());
     check(serverWrites(h).length === 0, 'target guards caused zero server writes');
@@ -778,7 +801,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     await boot(h);
     await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
     await playLesson(page, 'keyboard');
-    check(true, 'all eight steps completed with keyboard only, no drag');
+    check(true, 'all nine steps completed with keyboard only, no drag');
     const roster = await page.evaluate(() => LearnPractice.roster());
     check(roster.length === 2 && roster.every((r) => r.hired_by === 'menu'), 'both keyboard hires went through the Hire control');
     await page.evaluate(() => LearnEngine.leave());
@@ -819,11 +842,11 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
     check(coll.collapsed && coll.task && coll.prog, 'collapsing keeps the task and progress visible');
     await page.tap('#lrn-bubble [data-lrn="collapse"]');
     await playLesson(page, 'touch');
-    check(true, 'touch-only completion of all eight steps, no drag');
+    check(true, 'touch-only completion of all nine steps, no drag');
     const mdest = await page.evaluate(() => !!document.querySelector('#projects-col .mc-chat-row[data-id="learn_practice"]'));
     check(mdest, 'the mobile practice destination is a real .mc-chat-row');
     await shoot(page, 'mobile-complete');
-    await checkPhoneFit(page, check, 8);
+    await checkPhoneFit(page, check, 9);
     await page.evaluate(() => LearnEngine.leave());
     check(serverWrites(h).length === 0 && practiceOnWire(h).length === 0, 'mobile run: zero server writes, no practice id on the wire');
     check(realErrors(h).length === 0, 'no uncaught page errors in section 7' + (realErrors(h).length ? ': ' + realErrors(h).join(' | ') : ''));
@@ -1335,7 +1358,7 @@ section('15', 'A previously saved researcher can still be hired after Nora', asy
 
 }
 
-// ══ 12. Floor v2: make your own agent ══
+// ══ 12. Make your own agent ══
 // Steps 1 to 3 as quickly as the UI allows, leaving step 4 ("new-agent") live.
 async function toStep4(page) {
   await waitStep(page, 0);
@@ -1372,6 +1395,7 @@ const CONTROL = {
   'new-agent': '#floor-body [data-fl-action="new-agent"]',
   send: '#claydo-send',
   'save-character': '[data-claydo-act="save-character"]',
+  identity: '#claydo-save-identity-gen',
   vendor: '#claydo-save-provider',
   model: '#claydo-save-model',
   save: '#claydo-save-go',
@@ -1381,55 +1405,76 @@ const USER_CHAT = JSON.stringify({ history: [{ role: 'user', text: 'my own quest
 const characterWrites = (h) => h.server.calls.filter((c) => c.method !== 'GET' && /\/api\/(characters|guide)/.test(c.path));
 
 for (const [id, width, height, touch] of [['12', 1440, 900, false], ['12-390', 390, 844, true]]) {
-  section(id, `12. Floor v2 new agent, ${width} px`, async () => {
+  section(id, `12. Floor workshop, ${width} px`, async () => {
     const h = await newPage(browser, { width, height, touch, storage: { mc_claydo_session: USER_CHAT } });
     const { page } = h;
     const mode = touch ? 'touch' : 'click';
     await boot(h);
     await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
     await toStep4(page);
-    check((await progressText(page)) === '3/8', `${width}: after hiring Nora the lesson goes on (3/8)`);
-    check((await bubbleText(page)).includes('No provider sign-in is needed for practice'), `${width}: the copy says no sign-in is needed`);
+    check((await progressText(page)) === '3/9', `${width}: after hiring Nora the lesson goes on (3/9)`);
+    check((await bubbleText(page)).includes('Make an agent for a job your project needs'), `${width}: the workshop explains what the new agent is for`);
 
-    await makeAgent(page, mode, { at: async (name) => {
+    await makeAgent(page, mode, { manual: touch, at: async (name) => {
+      const display = touch ? 'Arden' : 'Ellis';
+      if (name === 'send') {
+        check((await page.inputValue('#claydo-input')).startsWith('A scout'), `${width}: the example still describes a scout`);
+      }
+      if (name === 'identity-chosen') {
+        const chosen = '#claydo-save-figs .sel[data-face="fig:prospector"]';
+        check((await page.inputValue('#claydo-save-agent-name')) === display, `${width}: the form has the chosen name`);
+        check(await reachable(page, chosen), `${width}: the chosen face is visible before proceeding`);
+        if (WORKSHOP_SHOT_DIR) {
+          await page.screenshot({ path: resolve(WORKSHOP_SHOT_DIR, `identity-${width}.png`) });
+        }
+        return;
+      }
       // With the practice tile showing, the last step is demonstrated as a drag
       // of the new card (as step 3 is for Nora), not a press on the button.
       if (name === 'hire-new' && !touch) {
         check(await page.waitForFunction(() => { const h = document.getElementById('lrn-hand'), g = document.getElementById('lrn-hand-ghost');
-          return !!h && h.dataset.kind === 'drag' && !!g && !g.hidden && /scout/.test(g.textContent); }, null, { polling: 'raf', timeout: 9000 }).then(() => true, () => false),
+          return !!h && h.dataset.kind === 'drag' && !!g && !g.hidden && /Ellis/.test(g.textContent); }, null, { polling: 'raf', timeout: 9000 }).then(() => true, () => false),
           `${width} ${name}: the hand drags a copy of the new agent's card`);
       } else check(await handOn(page, CONTROL[name]), `${width} ${name}: the hand points at the real control`);
       check(await reachable(page, CONTROL[name]), `${width} ${name}: the control is on screen and nothing covers it`);
-      await shoot(page, `v2-${width}-${name}`);
+      await shoot(page, `v3-${width}-${name}`);
       if (name === 'vendor') {
+        check((await bubbleText(page)).includes('Practice needs no vendor sign-in.'), `${width}: the vendor step says practice needs no sign-in`);
         check((await page.$eval('#claydo-save-provider', (e) => e.value)) === '' , `${width}: no vendor is chosen for the user`);
         // Save without an engine: the practice store refuses, nothing advances.
         await page.evaluate(() => document.querySelector('#claydo-save-go').click());
         await page.waitForSelector('#claydo-save-err', { state: 'visible', timeout: 4000 });
         check(/choose a vendor and a model/.test(await page.textContent('#claydo-save-err')), `${width}: saving with no vendor is refused with the reason`);
-        check((await state(page)).step === 4 && (await page.evaluate(() => LearnPractice.agents().length)) === 0, `${width}: a refused save stores nothing and advances nothing`);
+        check((await state(page)).step === 5 && (await page.evaluate(() => LearnPractice.agents().length)) === 0, `${width}: a refused save stores nothing and advances nothing`);
         // A vendor with no models does not pass the step.
         await page.selectOption('#claydo-save-provider', 'bare');
         await page.waitForFunction(() => /lists no models/.test(document.getElementById('lrn-bubble').innerText), null, { timeout: 4000 });
-        check((await state(page)).step === 4, `${width}: a vendor that lists no models does not pass the vendor step`);
+        check((await state(page)).step === 5, `${width}: a vendor that lists no models does not pass the vendor step`);
       }
       if (name === 'model') {
         await page.waitForTimeout(700);
-        check((await state(page)).step === 5 && (await progressText(page)) === '5/8', `${width}: waiting on the model step advances nothing`);
+        check((await state(page)).step === 6 && (await progressText(page)) === '6/9', `${width}: waiting on the model step advances nothing`);
       }
       if (name === 'hire-new') {
         const saved = await page.evaluate(() => LearnPractice.agents());
         check(saved.length === 1 && saved[0].name === 'scout' && saved[0].provider === 'codex' && saved[0].model === 'gpt-6-codex',
           `${width}: the practice character is saved with the chosen provider and model`);
         check((await page.evaluate(() => LearnPractice.roster().length)) === 1, `${width}: saving is not hiring`);
-        check(await page.evaluate(() => !!document.querySelector('#floor-body .fl-bench-card.fl-draggable[data-fl-type$=":scout"]')), `${width}: the new agent is on the practice Bench`);
+        const card = page.locator('#floor-body .fl-bench-card.fl-draggable[data-fl-type$=":scout"]');
+        check(await card.locator('.fl-who').textContent() === display
+          && (await card.locator('.fl-face img').getAttribute('src')).endsWith('/prospector'),
+          `${width}: the hire step shows the chosen name and face on the Bench`);
+        check((await bubbleText(page)).includes('your project can run more jobs at once'), `${width}: the hire step explains the benefit of more agents`);
+        if (WORKSHOP_SHOT_DIR) {
+          await page.screenshot({ path: resolve(WORKSHOP_SHOT_DIR, `hire-${width}.png`) });
+        }
       }
     } });
     await waitDone(page);
     const roster = await page.evaluate(() => LearnPractice.roster());
     check(roster.length === 2 && REF_SCOUT.test(roster[1].character), `${width}: the new agent is in the practice roster`);
-    check((await progressText(page)) === '8/8', `${width}: the lesson completes at 8/8`);
-    await shoot(page, `v2-${width}-complete`);
+    check((await progressText(page)) === '9/9', `${width}: the lesson completes at 9/9`);
+    await shoot(page, `v3-${width}-complete`);
 
     // Edit and delete of the practice agent stay in the tab; a real one is refused.
     const crud = await page.evaluate(async () => {
@@ -1462,7 +1507,7 @@ for (const [id, width, height, touch] of [['12', 1440, 900, false], ['12-390', 3
   });
 }
 
-section('13', '13. Floor v2: version change, resume mid-form, wandering off, reduced motion', async () => {
+section('13', '13. Floor: version change, resume mid-form, wandering off, reduced motion', async () => {
   const h = await newPage(browser, { width: 1440, height: 900 });
   const { page } = h;
   await boot(h);
@@ -1494,7 +1539,7 @@ section('13', '13. Floor v2: version change, resume mid-form, wandering off, red
     if (name === 'model') {
       await page.evaluate(() => closeModalById('__claydo'));
       await page.waitForFunction(() => !document.querySelector('.modal-window[data-modal-id="__claydo"]'));
-      check((await state(page)).step === 5 && (await state(page)).phase === 'active', 'closing the form keeps the step live');
+      check((await state(page)).step === 6 && (await state(page)).phase === 'active', 'closing the form keeps the step live');
       await page.waitForSelector('#floor-body [data-fl-action="new-agent"]');
       check(await handOn(page, CONTROL['new-agent']), 'closing the form points the hand back at Hire someone new');
       await page.click(CONTROL['new-agent']);
@@ -1507,8 +1552,8 @@ section('13', '13. Floor v2: version change, resume mid-form, wandering off, red
       await page.reload({ waitUntil: 'domcontentloaded' });
       await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
       await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
-      await waitStep(page, 5);
-      check((await progressText(page)) === '5/8', 'reload on the model step resumes there with 5/8 kept');
+      await waitStep(page, 6);
+      check((await progressText(page)) === '6/9', 'reload on the model step resumes there with 6/9 kept');
       await page.click(CONTROL['new-agent']);
       await page.waitForFunction(() => { const i = document.getElementById('claydo-input'); return i && i.value; });
       await page.click('#claydo-send');
@@ -1531,6 +1576,10 @@ section('13', '13. Floor v2: version change, resume mid-form, wandering off, red
   await r.page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
   await toStep4(r.page);
   await makeAgent(r.page, 'keyboard', { vendor: 'claude', model: await firstClaudeModel(r.page), at: async (name) => {
+    if (name === 'identity-chosen') {
+      check(await r.page.locator('#lrn-hand').isHidden(), 'reduced motion: the hand is hidden during the identity acknowledgment');
+      return;
+    }
     // With the practice tile showing, the last step's hand rests on the new card.
     const target = name === 'hire-new' ? '#floor-body .fl-bench-card[data-fl-type$=":scout"]' : CONTROL[name];
     check(await handOn(r.page, target) && (await r.page.$eval('#lrn-hand', (e) => e.dataset.kind)) === 'static', `reduced motion ${name}: a static hand on the control`);
@@ -1538,6 +1587,58 @@ section('13', '13. Floor v2: version change, resume mid-form, wandering off, red
   await waitDone(r.page);
   check(realErrors(r).length === 0, 'no uncaught page errors in section 13 reduced motion' + (realErrors(r).length ? ': ' + realErrors(r).join(' | ') : ''));
   await r.ctx.close();
+});
+
+section('17', 'V2 workshop progress and an early save survive the added identity step', async () => {
+  const runId = 'old-workshop';
+  const v2Progress = (step, verified) => JSON.stringify({ lessons: { 'floor-v1': {
+    version: 2, fixture: 1, runId, status: 'paused', step,
+    verified: verified.map((id) => ({ id: runId + ':' + id, step: id, run: runId })),
+  } } });
+  const formSteps = ['open-chat', 'open-type', 'hire', 'new-agent', 'vendor', 'model'];
+  const h = await newPage(browser, { storage: { 'learn.progress': v2Progress(6, formSteps) } });
+  const { page } = h;
+  await boot(h);
+  await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await waitStep(page, 4);
+  check((await lessonRec(page)).runId === runId && (await progressText(page)) === '6/9',
+    'a v2 unsaved form picks up at identity with existing credit');
+  await h.ctx.close();
+
+  const saved = await newPage(browser, { storage: {
+    'learn.progress': v2Progress(7, [...formSteps, 'save']),
+    'learn.practice.characters': JSON.stringify({ runId, characters: [{
+      name: 'scout', scope: 'global', run_id: runId, provider: 'codex', model: 'gpt-6-codex',
+      agent_name: 'Casey', avatar: 'fig:prospector',
+    }] }),
+  } });
+  await boot(saved);
+  await saved.page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await waitStep(saved.page, 8);
+  check((await lessonRec(saved.page)).runId === runId && (await progressText(saved.page)) === '8/9',
+    'a v2 saved scout resumes at Hire with the form credited');
+  check(await saved.page.locator('#floor-body .fl-bench-card[data-fl-type="global:scout"] .fl-who').textContent() === 'Casey',
+    'the migrated scout keeps its chosen name on the Bench');
+  await saved.page.click('#lrn-bubble [data-lrn="hire"]');
+  await waitDone(saved.page);
+  check((await progressText(saved.page)) === '9/9', 'hiring the migrated scout completes the lesson');
+  await saved.ctx.close();
+
+  const fresh = await newPage(browser);
+  await boot(fresh);
+  await fresh.page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+  await toStep4(fresh.page);
+  await openAgentForm(fresh.page, 'click');
+  await fresh.page.selectOption('#claydo-save-provider', 'codex');
+  await fresh.page.selectOption('#claydo-save-model', 'gpt-6-codex');
+  await fresh.page.click('#claydo-save-go');
+  await waitStep(fresh.page, 8, 'active', 12000);
+  check((await progressText(fresh.page)) === '8/9', 'saving before identity proves every form step');
+  await fresh.page.click('#lrn-bubble [data-lrn="hire"]');
+  await waitDone(fresh.page);
+  check((await progressText(fresh.page)) === '9/9', 'hiring the early save completes the lesson');
+  check(characterWrites(fresh).length === 0, 'early save sent no character requests to the fixture server');
+  await fresh.ctx.close();
 });
 // The first model the real picker offers for Claude.
 const firstClaudeModel = (page) => page.evaluate(() => {

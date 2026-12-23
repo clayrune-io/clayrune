@@ -1,10 +1,9 @@
-// ── Learn lesson: the Floor (floor-v1, lesson version 2) ─────────────────────
+// ── Learn lesson: the Floor (floor-v1, lesson version 3) ─────────────────────
 // One lesson, one file: its copy, the elements each step points at, the
 // evidence each step is verified against, and how its window is opened. The
 // engine (static/js/learn.js) owns progress, cues and navigation and calls the
 // hooks below; the contract is documented in learn-lessons/registry.js.
-// Copy is verbatim from docs/TUTORIALS_SPEC.md; no em-dashes in any of it.
-// The five "make your own agent" steps live in floor-new-agent.js and are
+// The six "make your own agent" steps live in floor-new-agent.js and are
 // composed in here; this file routes each hook to whichever block owns the step.
 
 import {
@@ -213,14 +212,24 @@ function cleanup() {
 // explicit control for a gesture that needs a pointer (the Floor's hire has its
 // own, `hire`): it makes the same real call the gesture ends in.
 export const floorLesson = {
-  id: FLOOR_ID, version: 2,
+  id: FLOOR_ID, version: 3,
+  migrateProgress(record) {
+    if (record.version !== 2) return null;
+    // Form fields don't survive reload. Guide unfinished forms through
+    // identity, keeping credit for verified actions. A saved agent already
+    // proves the form, so its run goes directly to Hire your agent.
+    if (record.step < 7) return { version: 3, step: Math.min(record.step, 4) };
+    return { version: 3, step: 8, verified: [...(record.verified || []), {
+      id: record.runId + ':identity', run: record.runId, step: 'identity', at: Date.now(),
+    }] };
+  },
   title: 'The Floor',
   subtitle: 'Open a chat, hire an agent, make your own.',
-  meta: '8 actions · Practice only',
+  meta: '9 actions · Practice only',
   chip: 'Start Floor practice',
   offer: 'Meet the Floor and make your first agent, all in practice. Want to try?',
   offerOn: 'floor-opened',
-  done: 'You opened a chat, hired Nora, then made your own agent with its own vendor and model and hired it. Your real projects are untouched.',
+  done: 'You opened a chat, hired Nora, then made and hired an agent with its own identity and engine. Your real projects are untouched.',
   backLabel: 'Back to Floor', returnLabel: 'Return to Floor', surfaceKey: 'floor',
   leftMsg: 'You left the Floor. Your progress is saved.',
   steps: [

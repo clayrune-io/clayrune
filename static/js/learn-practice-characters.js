@@ -16,6 +16,7 @@ const IDENTITY_EXAMPLES = {
   helper: { agent_name: 'Robin', avatar: 'fig:librarian' },
   planner: { agent_name: 'Mira', avatar: 'fig:navigator' },
 };
+const WORKSHOP_IDENTITY = { agent_name: 'Ellis', avatar: 'fig:prospector' };
 
 // What the character workshop answers in practice. The real one asks a model;
 // practice has to work with no provider signed in, so the draft is fixed and
@@ -177,7 +178,8 @@ export const practiceCharacters = {
   route(method, path, body, pid, projectName) {
     if (method === 'POST' && path === '/api/guide/stream' && body.mode === 'character') return _sse(DRAFT);
     if (path === '/api/characters') return method === 'POST' ? _create(body) : null;
-    if (method === 'POST' && (path === '/api/characters/voice' || path === '/api/characters/identity')) {
+    if (method === 'POST' && path === '/api/characters/identity') return _json(WORKSHOP_IDENTITY);
+    if (method === 'POST' && path === '/api/characters/voice') {
       return _json({ error: 'Generating uses a real model, so it is off in practice. Type your own or leave it blank.' }, 400);
     }
     const m = path.match(/^\/api\/characters\/(global|project)\/([^/]+)(?:\/(move|name|avatar))?$/);

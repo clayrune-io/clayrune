@@ -124,7 +124,9 @@ gives the reason when a channel or check-in is temporarily unavailable.
 
 ### Practice in Learn
 
-Open **Learn** from the sidebar or phone menu. In **The Floor** lesson, find Nora the researcher on the Bench and assign her to Learn practice. Hiring assigns her to the project without starting a task.
+Open **Learn** from the sidebar or phone menu. In **The Floor**, find Nora the researcher on the Bench and assign her to Learn practice.
+
+Then make your own scout. Fill **Goes by** and **Face** yourself or use **Choose name & face** for a ready-made practice example. Choose a vendor and model, save the scout and hire it from the Bench. Practice needs no vendor sign-in. Hiring assigns the scout to the project. Once you give them tasks, several agents in a project can work on different jobs at the same time.
 
 In **Your main agent**, set the default agent type, open **Floor** from the sidebar or phone menu, and use the agent's pencil to give it a name and face. Enter them yourself or press **Let it choose** for each. The practice buttons give ready-made examples. Outside practice, the agent's model chooses. Save any manual edits and close the editor, then start a chat with your main agent.
 

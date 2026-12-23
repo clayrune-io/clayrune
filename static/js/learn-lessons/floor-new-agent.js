@@ -1,6 +1,6 @@
-// ── Learn lesson: the Floor, "make your own agent" block (floor v2) ──────────
-// docs/TUTORIALS_SPEC.md "Floor lesson v2". The five steps after Hire Nora:
-// open the agent form, choose a vendor, choose a model, save, hire. floor.js
+// ── Learn lesson: the Floor, "make your own agent" block (floor v3) ──────────
+// docs/TUTORIALS_SPEC.md "Floor lesson v3". The six steps after Hire Nora:
+// open the form, choose a name and face, choose a vendor and model, save, hire. floor.js
 // composes them into its lesson; this file owns their copy, targets and proof.
 //
 // The path is today's real one: Floor "+ Hire someone new" -> Claydo's character
@@ -16,7 +16,7 @@ import { inPane } from './in-pane.js';
 const CLAYDO = '__claydo';
 const EXAMPLE = 'A scout that looks around a project and reports what it finds.';
 const NO_MODELS = 'That vendor lists no models here. Choose another one.';
-const FORM_STEPS = ['new-agent', 'vendor', 'model', 'save'];
+const FORM_STEPS = ['new-agent', 'identity', 'vendor', 'model', 'save'];
 let _usedClaydo = false;
 
 export const isAgentStep = (id) => FORM_STEPS.includes(id) || id === 'hire-new';
@@ -44,6 +44,7 @@ function _next(ctx) {
   const win = _claydo().element;
   const panel = _panel();
   if (panel) {
+    if (st.id === 'identity') return at(panel.querySelector('#claydo-save-identity-gen'), win);
     const f = _form(panel);
     if (st.id === 'vendor' || !f.provider.value) return at(f.provider, win);
     if (st.id === 'model' || !f.model.value) return at(f.model, win);
@@ -121,6 +122,15 @@ export function verifyAgentStep(ctx) {
   const panel = _panel();
   if (!panel || st.id === 'save') return null;
   if (st.id === 'new-agent') return ok({ form: true });
+  if (st.id === 'identity') {
+    const name = panel.querySelector('#claydo-save-agent-name').value.trim();
+    const input = panel.querySelector('#claydo-save-avatar');
+    const face = input.value.trim();
+    if (!name || !face || panel.querySelector('#claydo-save-identity-gen').disabled) return null;
+    const chosen = panel.querySelector('.pe-fig.sel');
+    (chosen?.dataset.face === face ? chosen : input).scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    return ok({ name, face });
+  }
   const f = _form(panel);
   if (!f.provider.value || !_hasModels(f.model)) return null;
   if (st.id === 'vendor') return ok({ provider: f.provider.value });
@@ -158,31 +168,37 @@ export function cleanupAgentSteps() {
 export const agentSteps = [
   {
     id: 'new-agent', short: 'Start a new agent',
-    copy: 'Now make your own agent. Choose Hire someone new, describe it, press Send, then choose Save character. No provider sign-in is needed for practice, and no model runs.',
-    ack: 'That’s the agent form. Next, its engine.',
+    copy: 'Make an agent for a job your project needs. Choose Hire someone new, describe the job, press Send, then choose Save character.',
+    ack: 'The form is ready. Give the agent an identity.',
     emphasis: true, needsSurface: true,
   },
   {
+    id: 'identity', short: 'Give it a name and face',
+    copy: 'Make your agent easy to spot. Set Goes by and Face yourself, or press Choose name & face. Practice uses a ready-made example. Outside practice, a model suggests both.',
+    ack: 'This is how your agent will look on the Bench.',
+    nudge: true, needsSurface: true, backLabel: 'Back to the agent form',
+  },
+  {
     id: 'vendor', short: 'Choose its vendor',
-    copy: 'Under Provider, choose the vendor your agent runs on. You do not have to be signed in to it for practice.',
-    ack: 'Vendor chosen. Now which of its models.',
+    copy: 'Each agent can run on a different vendor. Pick this agent’s vendor under Provider. Practice needs no vendor sign-in.',
+    ack: 'Now pick one of that vendor’s models.',
     nudge: true, needsSurface: true, backLabel: 'Back to the agent form',
   },
   {
     id: 'model', short: 'Choose its model',
-    copy: 'Under Model / version, choose the model this agent will use.',
-    ack: 'Model chosen. Now keep it.',
+    copy: 'Pick the engine for this job under Model / version.',
+    ack: 'The agent has its own engine.',
     nudge: true, needsSurface: true, backLabel: 'Back to the agent form',
   },
   {
     id: 'save', short: 'Save the agent',
-    copy: 'Press Save character. It is saved in practice only, so no real agent is created.',
+    copy: 'Put your agent on the practice Bench. Press Save character.',
     ack: 'Saved. Your agent is on the Bench.',
     nudge: true, needsSurface: true, backLabel: 'Back to the agent form',
   },
   {
     id: 'hire-new', short: 'Hire your agent',
-    copy: 'Give your new agent a place to work. Drag it onto Learn practice, or use Hire to practice. Hiring does not start a task.',
+    copy: 'With more agents, your project can run more jobs at once. Drag your agent onto Learn practice, or press Hire to practice.',
     ack: '',
     nudge: true, hire: true, needsSurface: true,
   },

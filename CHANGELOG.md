@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - The Floor lesson teaches agent names and faces (MC-1293)
+
+- Give your practice agent a name and a face before choosing its engine. Use the form yourself or try a ready-made suggestion with **Choose name & face**.
+- Hire your new agent from the Bench and learn how several agents in one project can work on different jobs at the same time.
+
 ## [2026-12-22] - Learn: going ahead of the lesson no longer gets it stuck
 
 - Floor lesson: hiring Nora before the lesson asks for it now counts. The step used to wait for a second hire, which is refused because she is already in the project.

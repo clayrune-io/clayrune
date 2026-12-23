@@ -132,6 +132,14 @@ Steps 4 to 8: **Start a new agent** (Bench "+ Hire someone new", Claydo's charac
 - **Evidence.** Step 4 passes on the real save form being open, steps 5 and 6 on the form's own values, step 7 on the saved practice character, step 8 on the practice roster entry.
 - **Claydo conversation.** Practice never writes `mc_claydo_session`; leaving restores the user's own conversation (minimized unless the page was reloaded).
 
+## Floor lesson v3 (MC-1293)
+
+The nine actions include **Give it a name and face** after the workshop opens its save form and before **Choose its vendor**. The example describes a scout that looks around a project and reports what it finds. **Choose name & face** fills the real fields with a ready-made name and figurine in practice. Users can also fill **Goes by** and **Face** themselves. Both fields must be present for the identity step, and the selected face stays in view during acknowledgment. The saved name and face appear on the Bench in the hire step.
+
+The hire step explains that agents in one project can work on different jobs at the same time. Hiring puts the scout on the project, ready to take a task.
+
+A saved practice agent also proves the form steps when the user saves early. Version 2 runs with an unsaved form resume at identity with their earlier credit intact. A version 2 run with a saved agent resumes at **Hire your agent**. The oldest unfinished version still offers an explained restart.
+
 ## LATER
 
 - Backlog: create, prioritize and complete a practice item.
