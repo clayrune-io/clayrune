@@ -74,6 +74,13 @@ def identity(session: dict) -> dict:
     }
 
 
+def because_of(session: dict) -> Any:
+    """`run_ledger.because` for a side call made on behalf of a chat (choosing
+    its model, describing its image). Private when the chat is incognito."""
+    return _ledger.because(f"session:{session.get('session_id') or ''}",
+                           project_id=session.get('project_id'), private=bool(session.get('incognito')))
+
+
 def _identify(turn: _Turn, session: Optional[dict]) -> None:
     if turn.known or not session:
         return

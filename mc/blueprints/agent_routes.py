@@ -88,7 +88,7 @@ from mc.hivemind_worker import RosterRecoveryHeld, revive_roster_worker
 from mc import provider_preferences as _provider_preferences
 from mc import api_credits_session as _credits_session
 from mc import provider_env_scope as _provider_env_scope  # saved keys stay with their provider
-from mc import run_ledger  # dac7c0e5: every vendor call leaves a run record
+from mc import run_ledger, run_ledger_chat  # dac7c0e5: every vendor call leaves a run record
 from mc import launch_marker as _launch_marker  # per-launch unattended marker (fence fail-open, MC-1040)
 from mc import proc_kill as _proc_kill
 from mc.agent_spawn import spawn_engine_proc  # MC-1150 P2: Mode A spawn factory (flag OFF = plain Popen)
@@ -1059,7 +1059,7 @@ def _dispatch_with_routing_parallel(project, prompt, context_builder, streaming=
         return model, source, flags, context, ''
 
     fallback, _source = engine_selection.resolve_model('claude', state.CONFIG, project)
-    fut = _classifier_pool.submit(_route_dispatch_model, prompt, fallback)
+    fut = _classifier_pool.submit(run_ledger.carry(_route_dispatch_model), prompt, fallback)
     context = context_builder() if context_builder else ''
     model, source, _fallback_reason = _await_routed_model(fut, fallback)
     flags = _build_claude_flags(project, streaming=streaming, model_override=model,
@@ -12942,9 +12942,10 @@ def _bridge_images_for_blind_model(text, session, *, provider, model, project_pa
         roots = [str(UPLOADS_DIR)] if UPLOADS_DIR else []
         if project_path:
             roots.append(str(project_path))
-        return _vision_bridge.bridge_prompt(
-            text, provider=provider, model=model or '',
-            log=session['log_lines'].append, allowed_roots=roots)
+        with run_ledger_chat.because_of(session):
+            return _vision_bridge.bridge_prompt(
+                text, provider=provider, model=model or '',
+                log=session['log_lines'].append, allowed_roots=roots)
     except Exception as e:
         _log(f'[vision-bridge] failed: {e}', flush=True)
         try:
@@ -13928,7 +13929,9 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         # context today; fixing that would mean serializing context build
         # after routing, undoing the optimization this function exists for.
         routed_model, routed_source, base_flags, context, _router_fallback_reason = (
-            _dispatch_with_routing_parallel(
+            run_ledger.caused_by(lambda *_a, **_k: {
+                'cause': f'session:{_planned_sid}', 'project_id': project_id,
+                'private': bool(incognito)})(_dispatch_with_routing_parallel)(
                 p, task,
                 context_builder=lambda: _build_agent_context(
                     p, incognito=incognito, task=task,
@@ -16034,7 +16037,8 @@ def agent_followup(project_id):
             # Manual per-chat pin: the target IS the pin, no classifier call.
             new_model, new_source = _pinned, 'manual'
         else:
-            new_model, new_source = _resolve_dispatch_model(p, message)
+            with run_ledger_chat.because_of(existing):
+                new_model, new_source = _resolve_dispatch_model(p, message)
         current_model = mrs['current_model']
         _router_stat(project_id,
                      requested_model=current_model,

@@ -174,6 +174,37 @@ def because(cause: str = '', *, project_id: Optional[str] = None, feature: str =
         _why.reset(token)
 
 
+def caused_by(describe: Callable[..., dict]) -> Callable:
+    """Decorator form of `because`: `describe` gets the call's own arguments
+    and returns the `because` fields."""
+    def wrap(fn: Callable) -> Callable:
+        @functools.wraps(fn)
+        def call(*args: Any, **kwargs: Any) -> Any:
+            try:
+                why = describe(*args, **kwargs)
+            except Exception as e:
+                _log(f'[run-ledger] cause of {fn.__name__} unreadable: {e}', flush=True)
+                why = {}
+            with because(**why):
+                return fn(*args, **kwargs)
+        return call
+    return wrap
+
+
+def carry(fn: Callable) -> Callable:
+    """`fn` for another thread, keeping the reason known here."""
+    why = {**_request_cause(), **_why.get()}
+
+    @functools.wraps(fn)
+    def call(*args: Any, **kwargs: Any) -> Any:
+        token = _why.set(why)
+        try:
+            return fn(*args, **kwargs)
+        finally:
+            _why.reset(token)
+    return call
+
+
 def _request_cause() -> dict:
     flask = sys.modules.get('flask')
     try:
@@ -196,8 +227,9 @@ def caller(skip: tuple = ()) -> str:
     try:
         while frame is not None:
             module = str(frame.f_globals.get('__name__') or '')
-            if not (module.startswith(_NOT_A_CALLER) or module in skip):
-                name = f'{module}.{frame.f_code.co_name}'
+            name = f'{module}.{frame.f_code.co_name}'
+            if not (module.startswith(_NOT_A_CALLER) or module in skip or name in _PASS_THROUGH
+                    or frame.f_code.co_name.startswith('<')):
                 if module == 'mc' or module.startswith(('mc.', 'mc_', 'server', '__main__', 'tools')):
                     return name
                 if fallback == 'unknown':
@@ -211,6 +243,9 @@ def caller(skip: tuple = ()) -> str:
 _NOT_A_CALLER = (
     'mc.run_ledger', 'mc.agent_runtime', 'mc.transform_', 'mc.api_credits_', 'mc.launch_transaction',
     'mc.agent_mail_continuation', 'subprocess', 'contextlib', 'functools', 'threading', 'concurrent.')
+# Shared helpers every memory call goes through: the feature is who called them.
+_PASS_THROUGH = {'mc.memory._scribe_call', 'mc.memory._model_call', 'mc.memory._provider_transform',
+                 'mc.distiller._model_call'}
 
 
 # ── the row ──────────────────────────────────────────────────────────────────

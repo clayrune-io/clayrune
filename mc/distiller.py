@@ -44,6 +44,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Callable, cast
 
+from mc import run_ledger  # dac7c0e5: what each background call was for (stdlib-only leaf)
 from mc import skill_stats_file as _stats_file  # ML8: unreadable is never "empty" (stdlib-only leaf)
 from mc import distiller_readback_scan as _readback_scan  # ML25: the read-floor's scoped, stat-cached lister (stdlib-only leaf)
 from mc import authority_paraphrase as _authority_paraphrase  # ML3: the authority guard's second, structural check (stdlib-only leaf)
@@ -946,6 +947,8 @@ _distilling_projects: set[str] = set()
 _distilling_guard = threading.Lock()
 
 
+@run_ledger.caused_by(
+    lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
 def _distill_extract_and_aggregate(project_id: str, sid: str,
                                    jsonl_path: str | None,
                                    unattended: bool = False) -> None:

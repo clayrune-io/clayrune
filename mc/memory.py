@@ -39,7 +39,7 @@ import uuid
 from contextvars import ContextVar
 
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
-from mc import run_ledger_chat
+from mc import run_ledger, run_ledger_chat  # dac7c0e5: what each background call was for
 from mc import off_record as _off_record   # which conversations memory may never ingest
 from mc import project_ledger as _ledger
 from mc import claude_paths as _claude_paths
@@ -2163,6 +2163,8 @@ _SCRIBE_CONTINUITY = (
 )
 
 
+@run_ledger.caused_by(lambda project, *_a, session_id='', **_k: {
+    'cause': f'session:{session_id}' if session_id else '', 'project_id': project.get('id')})
 def _extract_continuity(project, delta, model, owner=None, *, provider=None,
                         cwd=None, session_id=''):
     """One cheap call: fold a transcript slice into the record. Never raises.
@@ -5500,6 +5502,7 @@ def _maybe_checkpoint(session, force=False):
         return False
 
 
+@run_ledger.caused_by(lambda snap: {'cause': f"session:{snap['sid']}", 'project_id': snap['pid']})
 def _checkpoint_worker(snap):
     """Render the delta since the last watermark, fold it into the running
     summary, append a self-contained `_(live)_` entry + upsert the wm marker
@@ -6399,6 +6402,8 @@ def _scribe_classify_habits(project, session, statements):
         _log(f'[scribe] habit classification failed: {e}')
 
 
+@run_ledger.caused_by(lambda project, session: {
+    'cause': f"session:{session.get('session_id') or ''}", 'project_id': project.get('id')})
 def _scribe_extract(project, session):
     """Leg A scribe. Returns (entry_text, outcome_reason).
 
@@ -6808,6 +6813,7 @@ def _validate_condense_payload(payload, valid_ids, valid_headings):
     return True, ''
 
 
+@run_ledger.caused_by(lambda project: {'cause': 'memory size', 'project_id': project.get('id')})
 def _condense_plan(project):
     """Assemble bounded read-only input, make ONE non-agentic model call, parse
     + validate. Returns (payload|None, reason, model_ms). Never raises."""
