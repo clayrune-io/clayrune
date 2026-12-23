@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - Learn: going ahead of the lesson no longer gets it stuck
+
+- Floor lesson: hiring Nora before the lesson asks for it now counts. The step used to wait for a second hire, which is refused because she is already in the project.
+- Workflows lesson: a step placed or connected early now counts too.
+- Reload the page to get it. A lesson that is stuck there moves on by itself.
+
 ## [2026-12-22] - See which project you are messaging at a glance (MC-1292)
 
 - Project headers show the project color and icon on desktop and phone. Message boxes and Send buttons match, and split panes and popped-out chats carry their own project cues.

@@ -269,6 +269,30 @@ section('14', 'Nora renders on the Bench and replaces a saved Guide hire', async
   await h.ctx.close();
 });
 
+section('16', 'Nora hired before the lesson asks for it', async () => {
+  // Ron, 2026-12-22: dragging Nora early left the hire step waiting for a second hire that is refused.
+  for (const early of [0, 1]) {
+    const h = await newPage(browser);
+    const { page } = h;
+    await boot(h);
+    await page.evaluate(() => LearnEngine.start('floor-v1', 'test'));
+    await waitStep(page, 0);
+    const hireNow = () => page.evaluate(() => window.floorHireMenu('learn_practice', 'project', 'researcher', 'Nora'));
+    if (early === 0) await hireNow();
+    await page.evaluate(() => document.querySelector('#floor-body .fl-fig[data-fl-session="learn-pip"]').click());
+    await waitStep(page, 1);
+    if (early === 1) await hireNow();
+    await page.evaluate(() => window.openFloor());
+    await page.evaluate(() => document.querySelector('#floor-body .fl-bench-card[data-fl-type="project:researcher"] .fl-bench-main').click());
+    const passed = await waitStep(page, 3).then(() => true, () => false);
+    check(passed, `a hire made during step ${early + 1} completes the hire step`);
+    const refs = await page.evaluate(() => LearnPractice.roster().map((r) => r.character));
+    check(refs.join() === 'project:researcher', `Nora is hired once (early at step ${early + 1})`, JSON.stringify(refs));
+    check(!serverWrites(h).length, 'the early hire stays in the browser');
+    await h.ctx.close();
+  }
+});
+
 section('15', 'A previously saved researcher can still be hired after Nora', async () => {
   const runId = 'old-custom-researcher';
   const h = await newPage(browser, { storage: {

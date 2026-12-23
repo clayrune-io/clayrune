@@ -169,8 +169,9 @@ function verify(ctx) {
     return { ok: true, evidence: { type: RESEARCHER_REF } };
   }
   if (st.id === 'hire') {
-    const hit = P.roster(S.runId).find((r) => r.character === RESEARCHER_REF && !r.removed_at
-      && r.run_id === S.runId && Date.parse(r.hired_at) >= S.stepStartedMs - 1
+    // Any hire from this run counts: Nora can be hired only once, so one made
+    // before this step was reached could never be repeated.
+    const hit = P.roster(S.runId).find((r) => r.character === RESEARCHER_REF && !r.removed_at && r.run_id === S.runId
       && (r.hired_by === 'drag' || r.hired_by === 'menu'));
     return hit ? { ok: true, evidence: { type: RESEARCHER_REF, seq: hit.seq } } : null;
   }

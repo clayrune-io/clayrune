@@ -131,11 +131,6 @@ async function prepare(ctx) {
 
 // What the canvas held when the step began, so "placed" and "connected" mean
 // "more than before". Runs once the step is prepared and still valid.
-function stepReady({ S, P }) {
-  const def = wfDef(P);
-  S.baseNodes = def ? (def.nodes || []).length : 0;
-  S.baseEntry = def ? _wfEntryNames(def).length : 0;
-}
 
 // Which earlier step a step needs finished, when the canvas it depends on is
 // gone (a reload empties it). -1 = nothing to redo.
@@ -164,14 +159,14 @@ function verify({ S, P, step: st, dom }) {
     return def && vp && dom.measurable(vp) ? { ok: true, evidence: { project: P.PID } } : null;
   }
   if (st.id === 'place-node') {
-    return def && (def.nodes || []).length > S.baseNodes
+    return def && (def.nodes || []).length
       ? { ok: true, evidence: { nodes: def.nodes.length } } : null;
   }
   if (st.id === 'connect') {
     if (!def) return null;
     const names = (def.nodes || []).map((n) => n.name), edges = def.edges || [];
     const wired = _wfEntryNames(def).filter((n) => names.includes(n) && !edges.some((e) => e.to === n));
-    return wired.length > S.baseEntry ? { ok: true, evidence: { entry: wired } } : null;
+    return wired.length ? { ok: true, evidence: { entry: wired } } : null;
   }
   const hit = P.workflows(S.runId).find((w) => w.run_id === S.runId && Date.parse(w.saved_at) >= S.stepStartedMs - 1
     && (w.nodes || []).length > 0 && ((w.trigger && w.trigger.entry) || []).some((n) => (w.nodes || []).some((x) => x.name === n)));
@@ -241,5 +236,5 @@ export const workflowsLesson = {
       nudge: true, needsSurface: true,
     },
   ],
-  surfaceFront, openSurface, resolveStep, prepare, stepReady, prereqRewind, verify, fallback, cleanup,
+  surfaceFront, openSurface, resolveStep, prepare, prereqRewind, verify, fallback, cleanup,
 };
