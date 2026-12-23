@@ -116,7 +116,8 @@ function _ensureCharacters(projectId) {
 function _engShortLabel(engine) {
   if (!engine) return '';
   if (engine.model) {
-    const c = (window.MC_MODEL_CHOICES || []).find(x => x[0] === engine.model);
+    const c = _providerModelChoices(engine.provider || 'claude').find(x => x[0] === engine.model)
+      || (window.MC_MODEL_CHOICES || []).find(x => x[0] === engine.model);
     return c ? c[1] : engine.model;
   }
   return engine.provider || '';
@@ -550,7 +551,7 @@ function toggleChatModelMenu(event, projectId, sid) {
   // effect, so none is marked: the first model reads as something to choose.
   const moved = s.modelFallback && !s.modelFallback.rechosen ? s.modelFallback : null;
   const pinned = moved ? null : (s.pinnedModel || '');
-  const choices = (window.MC_MODEL_CHOICES || []).filter(([v]) => v !== '');
+  const choices = _providerModelChoices('claude');
   // What "Follow default" resolves to right now (mirrors the +New picker).
   const defLabel = (() => {
     if (typeof _globalConfig !== 'undefined' && _globalConfig.auto_model_enabled && !p.agent_model) return 'Auto-router';

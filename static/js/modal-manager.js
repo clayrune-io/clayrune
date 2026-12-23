@@ -908,6 +908,12 @@ const MC_LEGACY_MODEL_LABELS = {
 function _modelShortLabel(id) {
   const m = MC_MODEL_CHOICES.find(c => c[0] === id);
   if (m) return m[1];
+  // The server's list also holds models Claude Code learned about after this
+  // page was written.
+  for (const rec of window._agentProvidersList?.() || []) {
+    const hit = (rec.models || []).find(x => x.id === id);
+    if (hit) return hit.label || id;
+  }
   return MC_LEGACY_MODEL_LABELS[id] || id;
 }
 // Cross-module: the composer's Model picker (conversation.js) reuses this list —
