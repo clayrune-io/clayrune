@@ -21,7 +21,7 @@ const group = (provider, label, models, extra) => ({ provider, label, current: f
 const claude = group('claude', 'Claude', [{ id: 'opus', label: 'Opus' }, { id: 'sonnet', label: 'Sonnet' }]);
 const codex = group('codex', 'Codex', [{ id: 'gpt-6', label: 'GPT-6' }]);
 const gemini = group('gemini', 'Gemini', [{ id: 'gemini-3-pro', label: 'Gemini 3 Pro' }],
-  { blocked: 'Gemini is out of allowance too (resets at 6 PM).' });
+  { blocked: 'Gemini is out of allowance (resets at 6 PM).' });
 const SIZES = [['desktop', { width: 1280, height: 900 }], ['phone', { width: 390, height: 844 }]];
 
 const browser = await launch();
@@ -68,7 +68,7 @@ try {
         assert.deepEqual(await menu.locator('.cms-group').evaluateAll(all => all.map(g => g.dataset.provider)),
           ['claude', 'codex', 'gemini']);
         assert.match(await menu.locator('[data-provider="claude"] .cms-vendor').textContent(), /This chat is here/);
-        assert.match(await menu.locator('[data-provider="gemini"]').textContent(), /out of allowance too/);
+        assert.match(await menu.locator('[data-provider="gemini"]').textContent(), /out of allowance/);
         assert.equal(await menu.locator('[data-provider="gemini"] button:not([disabled])').count(), 0);
         await insideViewport(page, await menu.boundingBox(), 'the menu');
         await shot(page, `menu-${size}`);

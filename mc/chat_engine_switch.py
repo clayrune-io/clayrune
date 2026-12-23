@@ -207,7 +207,7 @@ def target_refusal(provider: str, model: str = '') -> str:
         allowance_state.heal(provider, runtime.probe_allowance)
     entry = allowance_state.get(key)
     if entry is not None:
-        return f'{label} is out of allowance too ({allowance_state.resets_clause(entry)}).'
+        return f'{label} is out of allowance ({allowance_state.resets_clause(entry)}).'
     return ''
 
 

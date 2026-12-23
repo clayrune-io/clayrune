@@ -256,7 +256,7 @@ def test_a_second_tab_during_the_move_is_refused(rig):
 @pytest.mark.parametrize('break_it, words', [
     (lambda r: r.health.update(codex=_health(installed=False)), 'Codex is not installed on this computer.'),
     (lambda r: r.health.update(codex=_health(status='not_logged_in')), 'Codex is not signed in on this computer.'),
-    (lambda r: _exhaust('codex'), 'Codex is out of allowance too'),
+    (lambda r: _exhaust('codex'), 'Codex is out of allowance'),
 ])
 def test_vendor_that_cannot_run_keeps_the_old_engine_and_the_message(rig, break_it, words):
     rig.chat()
