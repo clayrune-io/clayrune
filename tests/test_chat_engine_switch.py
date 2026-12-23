@@ -39,11 +39,6 @@ class Rig:
             monkeypatch.setattr(runtime, 'dispatch', self._dispatch(runtime.name), raising=False)
             if runtime.name != 'gemini':
                 monkeypatch.setattr(runtime, 'transcript_path', self._path, raising=False)
-        codex = art.get_runtime('codex')
-        monkeypatch.setattr(codex, 'extract_chat_turns', lambda p: [
-            tuple(t) for t in json.loads(p.read_text('utf-8'))])
-        monkeypatch.setattr(codex, 'extract_chat_turns_with_ts', lambda p, **k: [
-            (*t, None) for t in json.loads(p.read_text('utf-8'))])
 
     def _path(self, _project, native):
         path = self.tmp / f'{native}.jsonl'
@@ -68,7 +63,17 @@ class Rig:
         (self.tmp / f'{native}.jsonl').write_text('\n'.join(map(json.dumps, rows)), 'utf-8')
 
     def codex_transcript(self, turns, native=CODEX_ID):
-        (self.tmp / f'{native}.jsonl').write_text(json.dumps(turns), 'utf-8')
+        """As Codex 0.17x writes it: its own rules record first, then Clayrune's
+        context and the first message as one CRLF record."""
+        rows = [('user', '# AGENTS.md instructions for C:\\x\n\n<INSTRUCTIONS>\nBe brief.\n</INSTRUCTIONS>')]
+        for i, (role, text) in enumerate(turns):
+            if not i:
+                text = f'--- SYSTEM ---\nYou are managed by Clayrune.\n\n---\n\n{text}'
+            rows.append((role, text.replace('\n', '\r\n') if role == 'user' else text))
+        (self.tmp / f'{native}.jsonl').write_text('\n'.join(json.dumps({
+            'type': 'response_item', 'timestamp': f'2026-12-23T11:00:{i:02d}.000Z',
+            'payload': {'type': 'message', 'role': role, 'content': [{'type': 'input_text', 'text': text}]}})
+            for i, (role, text) in enumerate(rows)), 'utf-8')
 
     def chat(self, *, live=True, **fields):
         row = {'session_id': SID, 'project_id': PROJECT, 'provider': 'claude',
@@ -181,7 +186,9 @@ def test_there_and_back_again(rig):
     assert response.status_code == 200, response.json
     vendor, text, argv = rig.started[1]
     assert vendor == 'claude' and '-r' not in argv
-    assert 'mango' in text and 'The word was mango.' in text
+    assert text.count('User: Remember the word mango') == 1 and 'The word was mango.' in text
+    assert text.count('What was the word?') == 1
+    assert 'AGENTS.md' not in text and 'managed by Clayrune' not in text
     row = rig.row()
     assert [s['provider'] for s in row[ces.LINEAGE]] == ['claude', 'codex']
     assert row['provider'] == 'claude' and row.get('claude_session_id', '') != CLAUDE_ID
@@ -445,7 +452,32 @@ def test_real_refusal_then_continue_sends_the_message_once(rig):
 
 
 def test_unattended_refusal_gets_no_offer(rig):
-    rig.chat(live=False, trigger_type='schedule', trigger_id='nightly')
+    rig.chat(trigger_type='schedule', trigger_id='nightly')
     _exhaust('claude')
     refused = rig.send()
     assert refused.status_code >= 400 and 'engine_offer' not in refused.json
+
+
+def test_cold_chat_still_revives_when_no_other_vendor_can_take_it(rig):
+    rig.chat(live=False)
+    for vendor in ('claude', 'codex', 'gemini'):
+        _exhaust(vendor)
+    assert rig.send().status_code == 200
+    assert [v for v, *_ in rig.started] == ['claude']
+
+
+# ── the opening turn of a Codex rollout ─────────────────────────────────────
+
+def test_codex_opening_is_read_raw_and_shown_as_typed(rig):
+    from mc import handoff_opening
+    body = ('=== Prior conversation, started on claude (session abc-1), handed off here ===\n\n'
+            'User: Remember mango\n\nAssistant: Noted.\n\n' + art.HANDOFF_FOOTER)
+    rig.codex_transcript([('user', f'[Now 2026-12-23 11:00 PST]\n\n{body}\n\nWhat was it?'), ('assistant', 'Mango.')])
+    path = rig.tmp / f'{CODEX_ID}.jsonl'
+    opening = handoff_opening.raw_opening('codex', path)
+    assert opening.startswith('=== Prior conversation') and '\r' not in opening
+    turns = art.get_runtime('codex').extract_chat_turns_with_ts(path)
+    assert [(r, t) for r, t, _ in handoff_opening.shown(turns)] == [('user', 'What was it?'), ('assistant', 'Mango.')]
+    rig.codex_transcript([('user', 'No handoff here'), ('assistant', 'Right.')])
+    assert handoff_opening.raw_opening('codex', path) == ''
+    assert handoff_opening.raw_opening('codex', rig.tmp / 'missing.jsonl') == ''

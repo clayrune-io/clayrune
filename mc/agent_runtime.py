@@ -472,8 +472,11 @@ _INJECTED_PREAMBLE_RE = re.compile(
 # rollout: response_item #6, role=user, body "Here is a list of plugins that
 # are available but not installed…"). It only appears in Codex's own transcript,
 # never Claude's, so listing it here is safe for both callers of this function.
+# `# AGENTS.md instructions` + `<INSTRUCTIONS>` is the same harness's rules-file
+# record, the first user record of nearly every rollout.
 _NONUSER_LABEL_RE = re.compile(
-    r'^\s*(?:<task-notification|<system-reminder|<recommended_plugins\b)',
+    r'^\s*(?:<task-notification|<system-reminder|<recommended_plugins\b'
+    r'|# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>)',
     re.IGNORECASE,
 )
 

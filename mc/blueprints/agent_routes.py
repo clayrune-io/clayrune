@@ -180,6 +180,7 @@ import mc.midturn_rollover as _midturn  # mid-turn context rollover bookkeeping
 import mc.rollover_decision as _rollover_decision
 import mc.rollover_fresh_floor as _rollover_floor
 import mc.rollover_request as _rollover_request
+from mc import handoff_opening as _handoff_opening
 from mc import handoff_turns as _handoff_turns
 import mc.long_job_guidance as _long_job_guidance  # MC-1149: long jobs -> /job route, every engine
 import mc.resume_target as _resume_target  # unresumable `-r` ids: heal, don't loop
@@ -12356,7 +12357,8 @@ def _dispatch_via_runtime(p, task, *, provider_name,
         _start_failed(e)
         raise
 
-    _log_agent_activity(project_id, f"Agent dispatched (provider={provider_name}): {task[:100]}")
+    if engine_switch is None:  # a switch logs its own line; `task` opens on the handoff
+        _log_agent_activity(project_id, f"Agent dispatched (provider={provider_name}): {task[:100]}")
     return session_id
 
 
@@ -12746,7 +12748,7 @@ def _build_handoff_context(project_path, owning_provider, native_id, project_id=
                 f"cannot hand off from '{owning_provider}': its adapter has "
                 f"no extract_chat_turns reader yet")
         turns = cast(List[Tuple[str, str]], extract(tpath))  # pyright: ignore[reportAttributeAccessIssue]
-    raw_turns = turns
+    raw_turns = _handoff_opening.with_opening(owning_provider, tpath, turns)
     turns = _handoff_turns.clean_turns(turns)
     if not turns:
         raise ValueError(
@@ -14382,7 +14384,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     # already running the task, inviting the caller to retry and spawn a
     # SECOND agent for the same work (doubled spend, 2026-09-18).
     try:
-        _log_agent_activity(project_id, f"Agent dispatched{resume_label}: {task[:100]}")
+        if _chat_engine.stub_of(session_dict_override) is None:  # a switch logs its own line
+            _log_agent_activity(project_id, f"Agent dispatched{resume_label}: {task[:100]}")
     except Exception as e:
         _log(f"[dispatch] activity-log write failed for session {session_id[:12]} "
              f"(child already spawned and running): {e}")
@@ -18037,7 +18040,7 @@ def reconstruct_dead_session(project_id, session_id):
         if turns:
             lines = []
             ts = []
-            for role, text, turn_ts in _lead_checkin.display_turns(turns):
+            for role, text, turn_ts in _lead_checkin.display_turns(_handoff_opening.shown(turns)):
                 if role == 'user':
                     lines.append(_triggered_turns.user_turn_line(user_label, text))
                 else:

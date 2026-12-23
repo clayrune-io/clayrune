@@ -37,7 +37,7 @@ from typing import Any, Callable, Mapping
 from flask import jsonify, make_response, request
 
 from mc import allowance_state, engine_fallback, engine_selection, regular_chat, state
-from mc import agent_runtime, handoff_turns, triggered_turns
+from mc import agent_runtime, handoff_opening, handoff_turns, triggered_turns
 from mc.core import TimestampedLines, _log, now_iso
 
 CHOICE = 'engine_choice'
@@ -235,9 +235,11 @@ def menu(current: str) -> list[dict[str, Any]]:
 
 def offer(blocked: str) -> dict[str, str] | None:
     """The first other vendor that can run now: the person's fallback order,
-    then any signed-in vendor with allowance left."""
+    then any signed-in vendor with allowance left. Gemini comes last there: it
+    keeps no saved history to carry back."""
     order = [(e['provider'], e['model']) for e in engine_fallback.get_order(state.CONFIG)]
-    order += [(r.name, '') for r in agent_runtime.available_runtimes()]
+    order += [(name, '') for name in sorted(
+        (r.name for r in agent_runtime.available_runtimes()), key=lambda name: name == 'gemini')]
     for provider, model in order:
         if provider != blocked and not target_refusal(provider, model):
             return {'provider': provider, 'model': model, 'label': label_of(provider),
@@ -694,8 +696,34 @@ def on_send(view: Callable) -> Callable:
                         or stub_of(live) is not None):
                     return _apply(project_id, session_id, choice, message, body)
                 set_choice(project_id, session_id, None)
+            if refused := _cold_refusal(project_id, session_id):
+                return with_offer(refused)
         return with_offer(view(project_id, *args, **kwargs))
     return run
+
+
+def _cold_refusal(project_id: str, session_id: str) -> Any:
+    """The follow-up route's allowance refusal, for a chat that is not running.
+
+    Reviving one never asked about allowance: its CLI started, failed on the
+    limit, and only the next message got the card. Refuses only when another
+    vendor can take the chat; otherwise the revive goes ahead as before."""
+    if session_id in state.agent_sessions:
+        return None
+    row = _row(project_id, session_id)
+    vendor = vendor_of(row) if row else ''
+    if not vendor or allowance_state.get(vendor) is None or not _is_person() or chat_refusal(row):
+        return None
+    if offer(vendor) is None:
+        return None
+    from mc.blueprints import agent_routes as ar
+    refusal = ar._allowance_refusal(vendor, user_initiated=True)
+    if not refusal or (vendor == 'claude' and ar._credits_session.would_bill_credits(
+            row.get('trigger_type'), row.get('spawned_by_session_id'), None,
+            row.get('pinned_model') or row.get('agent_model') or '', billing=row.get('billing') or '',
+            billing_preference=row.get('billing_preference') or 'auto')):
+        return None
+    return jsonify(error=refusal, allowance_exhausted=True, vendor=vendor), 409
 
 
 def offers(view: Callable) -> Callable:
@@ -753,7 +781,7 @@ def with_offer(result: Any) -> Any:
 
 # ── Reading a switched chat back ────────────────────────────────────────────
 
-def _carried_turns(ar: Any, project_path: str, step: Mapping[str, Any],
+def _carried_turns(project_path: str, step: Mapping[str, Any],
                    successor: tuple[str, str]) -> list[tuple[str, str]]:
     """The turns said on a vendor that kept no transcript, read back from the
     handoff that opens the next vendor's."""
@@ -762,11 +790,10 @@ def _carried_turns(ar: Any, project_path: str, step: Mapping[str, Any],
     if not path:
         return []
     if successor[0] == 'claude':
-        raw = [(m.get('role'), m.get('text') or '')
-               for m in runtime.parse_transcript_file(path, user_text_cap=None)]  # pyright: ignore[reportAttributeAccessIssue]
+        parsed = runtime.parse_transcript_file(path, user_text_cap=None)  # pyright: ignore[reportAttributeAccessIssue]
+        opening = next((m.get('text') or '' for m in parsed if m.get('role') == 'user'), '')
     else:
-        raw = runtime.extract_chat_turns(path)  # pyright: ignore[reportAttributeAccessIssue]
-    opening = next((text for role, text in raw if role == 'user'), '')
+        opening = handoff_opening.raw_opening(successor[0], path)
     turns = handoff_turns.carried(opening, step.get('native_id') or '')
     # Its shown lines also held the vendors before it; those are read from
     # their own transcripts.
@@ -800,8 +827,8 @@ def earlier_lines(project_path: str, row: Mapping[str, Any]) -> tuple[list[str],
                 path = runtime.transcript_path(project_path, native)
                 turns = (runtime.extract_chat_turns_with_ts(path) if path else  # pyright: ignore[reportAttributeAccessIssue]
                          [(role, text, None) for role, text in
-                          _carried_turns(ar, project_path, step, successor)])
-                for role, text, at in turns:
+                          _carried_turns(project_path, step, successor)])
+                for role, text, at in handoff_opening.shown(turns):
                     lines.append(triggered_turns.user_turn_line(user, text) if role == 'user' else text)
                     ts.append(at)
         except Exception as e:

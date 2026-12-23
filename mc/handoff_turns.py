@@ -57,11 +57,15 @@ def clean_turns(turns: List[Tuple[str, str]]) -> List[Tuple[str, str]]:
     for role, text in turns:
         if role == 'user':
             text = _user_prohibitions.strip_section(text)
-            text = _cap(_agent_runtime.strip_injected_preamble(text)
-                        or _carried_by_state_block(text))
+            text = _cap(typed_text(text))
         if text:
             out.append((role, text))
     return out
+
+
+def typed_text(raw: str) -> str:
+    """What the person typed in a user turn that Clayrune put text in front of."""
+    return _agent_runtime.strip_injected_preamble(raw) or _carried_by_state_block(raw)
 
 
 def _carried_by_state_block(raw: str) -> str:
