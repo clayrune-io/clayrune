@@ -278,14 +278,16 @@ async function checkProjectChat(page, fixtures) {
     await setZoom(page, project, zoom);
     const name = `project-chat-${zoom}`;
     const rows = await measure(page, project);
-    if (capturing) fixtures[name] = sizes(rows);
+    // MC-1292 put the project's icon in the header and eight more colors in
+    // the project and domain pickers. The rest is still pinned to master, so
+    // capture and comparison both leave those rows out.
+    const pinned = rows.filter(row => !row.projectIcon && !row.addedSwatch);
+    if (capturing) fixtures[name] = sizes(pinned);
     else {
-      // MC-1292 put the project's icon in the header and eight more colors in
-      // the project and domain pickers. The rest is still pinned to master.
       assert.deepEqual(sizes(rows.filter(row => row.projectIcon)),
         [['span.project-chat-icon.project-chat-initial', 20]], `${name}: project icon`);
       assert.equal(rows.filter(row => row.addedSwatch).length, 2 * 8 * 2, `${name}: added color swatches`);
-      compareDefault(rows.filter(row => !row.projectIcon && !row.addedSwatch), fixtures[name], name);
+      compareDefault(pinned, fixtures[name], name);
     }
   }
   await page.evaluate(id => window.closeModalById(id), workspaceProject);
