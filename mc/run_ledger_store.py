@@ -162,7 +162,9 @@ def note_meter(db: sqlite3.Connection, *, provider: str, window_kind: str, utili
 def list_runs(db: sqlite3.Connection, *, since: Optional[str] = None) -> list[dict]:
     q, params = 'SELECT * FROM engine_run', []  # type: ignore[var-annotated]
     if since:
-        q += ' WHERE started_at>=? OR ended_at IS NULL OR ended_at>=?'
+        # Only a run still going reaches in from before `since`: 'seen' and
+        # 'end_unknown' rows never get an end, and would count in every range.
+        q += " WHERE started_at>=? OR status='running' OR ended_at>=?"
         params = [since, since]
     return [dict(r) for r in db.execute(q + ' ORDER BY started_at DESC', params)]
 

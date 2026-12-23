@@ -69,6 +69,18 @@ def test_crash_leaves_a_row_the_next_server_closes_as_end_unknown(ledger):
     assert (one(ledger)['status'], one(ledger)['ended_at']) == ('end_unknown', None)
 
 
+def test_a_range_leaves_out_old_rows_whose_end_was_never_seen(ledger):
+    old, new = '2026-01-01T00:00:00+00:00', '2026-02-01T00:00:00+00:00'
+    for run_id, status, at in (('seen', 'seen', old), ('lost', 'end_unknown', old),
+                               ('going', 'running', old), ('recent', 'seen', new)):
+        run_ledger._write('insert', run_ledger_store.clean({
+            'run_id': run_id, 'kind': 'other', 'feature': 'x', 'provider': 'codex',
+            'started_at': at, 'status': status}))
+    with UsageBreakdownStore(ledger.db)._connection(write=False) as db:
+        rows = run_ledger_store.list_runs(db, since='2026-01-31T00:00:00+00:00')
+    assert {r['run_id'] for r in rows} == {'going', 'recent'}
+
+
 def test_same_vendor_nested_is_one_row_other_vendor_is_its_own(ledger):
     with run_ledger.record(provider='claude', feature='outer'):
         with run_ledger.record(provider='claude', feature='inner'):
