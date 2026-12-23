@@ -36,6 +36,16 @@ const FULL = {
     from_points: 36, to_points: 80, rise_points: 44, recorded_minutes: 6.4, interval_minutes: 874.6,
     unexplained_points: 41.6, label: 'Not started by Clayrune, or not recorded', runs_without_end: 0 }],
 };
+const vday = (day, vendor, clayrune, state, o) => ({ day, vendor, clayrune, state, chats: clayrune, other: 0,
+  without_tokens: 0, difference: vendor == null ? null : vendor - clayrune, provisional: false, ...o });
+const VENDOR_DAYS = { provider: 'codex', label: 'Not started by Clayrune, or not recorded',
+  read_at: '2026-12-23T20:00:00+00:00', error: null, days: [
+    vday('2026-12-23', 1006800000, 64000000, 'gap', { provisional: true, without_tokens: 2 }),
+    vday('2026-12-22', 160700000, 158200000, 'match'),
+    vday('2026-12-21', null, 0, 'no_figure'),
+    vday('2026-12-20', 221000000, 775600000, 'more_recorded'),
+  ] };
+FULL.vendor_days = VENDOR_DAYS;
 const EMPTY = { days: 7, recorded_since: null, groups: [], recent: [], unexplained: [] };
 
 const browser = await chromium.launch();
@@ -69,6 +79,16 @@ try {
     assert.match(text, /Meter 36% to 80%\. Clayrune recorded 6 minutes of work in 14\.6 hours/);
     assert.match(text, /1\.23M \+ 2 unknown/);
     assert.match(text, /\(start only\)/);
+    const day = (n) => surface.locator('.uvd-day').nth(n).innerText().then(t => t.replace(/\s+/g, ' '));
+    assert.match(await day(0), /1006\.8M 64\.0M \+942\.8M Not started by Clayrune, or not recorded\. 2 Clayrune run\(s\) have no token figure\. Today, still counting/);
+    assert.doesNotMatch(await day(1), /Not started/, 'a small difference is not flagged');
+    assert.match(await day(2), /no figure 0/);
+    assert.match(await day(3), /-554\.6M Clayrune recorded more than OpenAI counted/);
+    assert.equal(await surface.locator('.uvd-table').isVisible(), true);
+    assert.equal(await page.evaluate(() => {
+      const box = document.querySelector('#usage-background-surface').getBoundingClientRect();
+      return [...document.querySelectorAll('.uvd-table td')].every(c => c.getBoundingClientRect().right <= box.right + 1);
+    }), true, 'every day column is visible');
     assert.equal(await page.evaluate(() => window.__xss), undefined, 'names are escaped');
     const phone = name === 'phone';
     assert.equal(await surface.locator('.ub-cards').isVisible(), phone);
@@ -92,6 +112,23 @@ try {
     assert.deepEqual(calls, ['?days=7', '?days=7', '?days=30']);
     assert.deepEqual(errors, []);
     console.log(`ok ${name}: populated`);
+  }
+  for (const [name, vendor_days, expected] of [
+    ['codex missing', { ...VENDOR_DAYS, read_at: null, error: 'Codex is not installed.', days: [] },
+      /could not be read\. Codex is not installed\./],
+    ['never read', { ...VENDOR_DAYS, read_at: null, days: [] }, /have not been read yet/],
+  ]) {
+    const { surface } = await open({ width: 390, height: 844 }, () => json({ ...EMPTY, vendor_days }));
+    assert.match(await surface.innerText(), expected);
+    assert.equal(await surface.locator('.uvd-table').count(), 0, 'no table of zeros');
+    console.log(`ok ${name}`);
+  }
+  {
+    const vendor_days = { ...VENDOR_DAYS, error: 'Codex did not answer.' };
+    const { surface } = await open({ width: 390, height: 844 }, () => json({ ...EMPTY, vendor_days }));
+    assert.match(await surface.innerText(), /The last read failed\. Codex did not answer\. These figures are from/);
+    assert.equal(await surface.locator('.uvd-day').count(), 4);
+    console.log('ok stale');
   }
   {
     const { surface } = await open({ width: 1440, height: 900 }, () => json(EMPTY));

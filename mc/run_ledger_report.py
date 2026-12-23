@@ -19,6 +19,7 @@ from mc import run_ledger_chat as _chat
 from mc import run_ledger_features as _features
 from mc import run_ledger_store as _rows
 from mc import run_ledger_unexplained as _unexplained
+from mc import vendor_usage_days as _vendor_days
 from mc.core import _log
 from mc.usage_breakdown_store import UsageBreakdownStore, db_path_for
 
@@ -51,8 +52,9 @@ def start(data_root: Path) -> None:
 
 
 def sample(store: UsageBreakdownStore, codex_detail: Optional[dict]) -> None:
-    """After each allowance poll: rows of other processes, and the live Codex
-    meter value, which `sample_codex` leaves out."""
+    """After each allowance poll: rows of other processes, the live Codex meter
+    value, which `sample_codex` leaves out, and OpenAI's daily totals."""
+    _vendor_days.refresh(store)           # hourly at most; never raises
     try:
         _ledger.ingest_spool()
         note_codex_probe(store, codex_detail)
@@ -207,4 +209,5 @@ def report(store: UsageBreakdownStore, *, days: int = 7, include_incognito: bool
                     'feature': 'Incognito run' if r['incognito'] else _features.label(r['feature'])}
                    for r in shown if r['uses_model']][:RECENT_LIMIT],
         'unexplained': [r for r in _cached_unexplained(store) if r['ended_at'] >= since],
+        'vendor_days': _vendor_days.comparison(store, include_incognito=include_incognito),
     }

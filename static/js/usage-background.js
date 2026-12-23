@@ -70,6 +70,7 @@ function render() {
   const body = !d
     ? `<div class="ssp-empty">${_failed ? 'Background calls failed to load. Try again.' : 'Loading background calls…'}</div>`
     : `${_failed ? '<div class="ssp-hint-line">Last refresh failed. This is the previous result.</div>' : ''}
+      ${window.UsageVendorDays?.html(d.vendor_days) || ''}
       <div class="ssp-section-head">Unexplained use</div>
       ${d.unexplained.length ? d.unexplained.map(gapHTML).join('') : '<div class="ssp-empty">No unexplained rise of the Claude or Codex weekly limit in this time.</div>'}
       <div class="ssp-hint-line">The weekly limit covers your whole account: other apps, devices and cloud tasks use it too. Rises under 3 points are not listed.</div>

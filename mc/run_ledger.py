@@ -244,7 +244,8 @@ _NOT_A_CALLER = (
     'mc.run_ledger', 'mc.agent_runtime', 'mc.transform_', 'mc.api_credits_', 'mc.launch_transaction',
     'mc.agent_mail_continuation', 'subprocess', 'contextlib', 'functools', 'threading', 'concurrent.')
 # Shared helpers every memory call goes through: the feature is who called them.
-_PASS_THROUGH = {'mc.memory._scribe_call', 'mc.memory._model_call', 'mc.memory._provider_transform',
+_PASS_THROUGH = {'mc.allowance_probe.codex_app_server_call',
+                 'mc.memory._scribe_call', 'mc.memory._model_call', 'mc.memory._provider_transform',
                  'mc.distiller._model_call'}
 
 

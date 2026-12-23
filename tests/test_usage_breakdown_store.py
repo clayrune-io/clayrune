@@ -410,7 +410,7 @@ def test_schema_v2_migration_preserves_rows_and_unfreezes_later_turns(tmp_path):
         # v2 -> v3 -> v4 -> v5 -> v6 -> v7 in one open (v4 adds code_delta_lifetime,
         # round 3 P2-5; v5 adds the turn_start dedup index, MC-998 turn-start
         # fix; v6 adds the sample_tick dedup index, backlog 4668eafc follow-up).
-        assert raw.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 8
+        assert raw.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 9
 
 
 # ── round 3 (docs/_journal/4668eafc-mc998-fenn-review.md "Round 3") ─────
@@ -448,8 +448,9 @@ def test_schema_v3_migration_seeds_one_lifetime_per_ok_row(tmp_path):
     db_path = tmp_path / 'usage_breakdown.sqlite'
     UsageBreakdownStore(db_path).upsert_code_delta('s1', _ok('b1', 3, 1))
     with sqlite3.connect(db_path) as raw:
-        # The run ledger tables arrived in v8.
-        for table in ('code_delta_lifetime', 'engine_run', 'meter_reading'):
+        # The run ledger tables arrived in v8, the vendor daily totals in v9.
+        for table in ('code_delta_lifetime', 'engine_run', 'meter_reading',
+                      'vendor_usage_day', 'vendor_usage_read'):
             raw.execute(f'DROP TABLE {table}')
         raw.execute('PRAGMA user_version=3')
         raw.commit()
@@ -463,7 +464,7 @@ def test_schema_v3_migration_seeds_one_lifetime_per_ok_row(tmp_path):
         # v3 -> v4 -> v5 -> v6 in one open (v5 adds the turn_start dedup
         # index, MC-998 turn-start fix; v6 adds the sample_tick dedup index,
         # backlog 4668eafc follow-up).
-        assert raw.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 8
+        assert raw.execute('PRAGMA user_version').fetchone()[0] == SCHEMA_VERSION == 9
 
 
 def test_prune_removes_code_delta_lifetime_rows_with_their_session(store):

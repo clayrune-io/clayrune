@@ -4,7 +4,7 @@ Backlog dac7c0e5. Goal: apart from the content of incognito chats, nothing Clayr
 
 ## Where the records are
 
-`data/usage_breakdown.sqlite`, schema v8, two added tables (`mc/run_ledger_store.py`):
+`data/usage_breakdown.sqlite`, schema v9. Two tables came with v8 (`mc/run_ledger_store.py`):
 
 - `engine_run`: one row per call or chat turn. Vendor, model, start, end, status, exit code, tokens (NULL = unknown,
   never 0), project, feature and what caused it. The row is written BEFORE the call starts, so a crash leaves a row
@@ -13,8 +13,10 @@ Backlog dac7c0e5. Goal: apart from the content of incognito chats, nothing Clayr
 
 `session_fact` stays what it was: one row per chat, used for calibration.
 
-The older code cannot open a v8 database. After a rollback to a version before this change, the usage breakdown shows
-an error until the newer version runs again. Nothing else reads this file.
+v9 adds `vendor_usage_day` and `vendor_usage_read` (`mc/vendor_usage_store.py`): see "OpenAI's daily totals".
+
+Older code cannot open a newer database. After a rollback to a version before the schema step, the usage breakdown
+shows an error until the newer version runs again. Nothing else reads this file.
 
 ## Modules
 
@@ -27,6 +29,8 @@ an error until the newer version runs again. Nothing else reads this file.
 | `mc/run_ledger_unexplained.py` | compares meter rises with recorded activity |
 | `mc/run_ledger_report.py`, `mc/blueprints/run_ledger_routes.py` | `GET /api/system/usage/background?days=7` |
 | `static/js/usage-background.js` | the section in the Usage report |
+| `mc/vendor_usage_days.py`, `mc/vendor_usage_store.py` | OpenAI's daily Codex totals beside ours |
+| `static/js/usage-vendor-days.js` | that table |
 
 ## Adding an AI call
 
@@ -53,6 +57,23 @@ rows to a person at the dashboard, not to agents.
 The label is always "Not started by Clayrune, or not recorded". It is not a cause. A finding is a rise of 3 points or
 more beyond what the recorded minutes could have used at the fastest pace ever recorded for that vendor. The meter is
 one number for the whole account, so another computer, the phone or a vendor cloud task moves it too.
+
+## OpenAI's daily totals
+
+`codex app-server` answers `account/usage/read` with one token total per UTC day for the whole account. No model call.
+Clayrune reads it after an allowance poll, at most once an hour (failures count), and keeps the newest value per day.
+
+Clayrune's side of a day is the sum of two sources that cannot overlap:
+
+- **Chats:** `session_checkpoint` and `session_fact`. A chat's counter is a running total, so a day gets the rise from
+  one saved counter to the next. A counter that falls (a new Codex thread) counts from zero.
+- **Other calls:** `engine_run` rows with `uses_model`, except chat rows whose session is in the history above.
+
+Tokens are everything read (cached included) plus everything written. A difference is flagged only above 10% **and** 5M:
+on days with only Clayrune use the totals were 1.6% to 6% apart. The label is "Not started by Clayrune, or not
+recorded", never a cause. A day OpenAI gave no total for shows "no figure". Today's total is still growing.
+
+Not counted: a call with no token figure (the row says how many), and incognito runs when the caller may not see them.
 
 ## Known gaps
 

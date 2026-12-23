@@ -142,7 +142,7 @@ def test_fix3_codex_fact_leaves_ttl_null():
 
 
 def test_fix3_store_v7_roundtrip_and_v6_migration(tmp_path):
-    assert SCHEMA_VERSION == 8
+    assert SCHEMA_VERSION == 9
     store = UsageBreakdownStore(tmp_path / 'ub.sqlite')
     mu = {'m': {'input_fresh': 1, 'input_cache_write': 2, 'input_cache_read': 3, 'output_tokens': 4}}
     store.upsert_session_fact('s1', {'provider': 'claude', 'status': 'completed', 'token_coverage': 'complete',
@@ -167,7 +167,8 @@ def test_fix3_store_v7_roundtrip_and_v6_migration(tmp_path):
         for t in ('session_fact', 'session_checkpoint'):
             for c in ('cache_write_5m', 'cache_write_1h', 'model_usage'):
                 db.execute(f'ALTER TABLE {t} DROP COLUMN {c}')
-        for t in ('engine_run', 'meter_reading'):       # the run ledger tables arrived in v8
+        for t in ('engine_run', 'meter_reading',        # the run ledger tables arrived in v8
+                  'vendor_usage_day', 'vendor_usage_read'):  # v9
             db.execute(f'DROP TABLE {t}')
         db.execute('PRAGMA user_version=6')
     migrated = UsageBreakdownStore(path).get_session_fact('old')

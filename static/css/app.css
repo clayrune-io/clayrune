@@ -701,6 +701,19 @@
   #usage-background-surface summary { cursor: pointer; font-size: 11px; color: var(--text-dim); }
   #usage-background-surface .ubg-off { color: var(--text-faint); }
   #usage-background-surface .ub-table td:first-child { white-space: normal; }
+  /* OpenAI's daily Codex count beside Clayrune's (usage-vendor-days.js). Four
+     narrow columns, so one table serves desktop and phone. */
+  #usage-background-surface .uvd-table { width: 100%; border-collapse: collapse; font-size: 11px; }
+  #usage-background-surface .uvd-table th,
+  #usage-background-surface .uvd-table td { text-align: right; padding: 3px 4px; }
+  #usage-background-surface .uvd-table th { color: var(--text-faint); font-weight: 400; }
+  #usage-background-surface .uvd-table th:first-child,
+  #usage-background-surface .uvd-table td:first-child { text-align: left; }
+  #usage-background-surface .uvd-day { border-top: 1px dashed var(--border); }
+  #usage-background-surface .uvd-note td { text-align: left; color: var(--text-faint); padding-top: 0; }
+  #usage-background-surface .uvd-day[data-state="gap"] .uvd-note td,
+  #usage-background-surface .uvd-day[data-state="gap"] td:last-child { color: var(--text); font-weight: 600; }
+  #usage-background-surface .uvd-none { color: var(--text-faint); }
   @media (max-width: 960px) {
     .sys-status-popover .ub-table-wrap { display: none; }
     .sys-status-popover .ub-cards { display: block; }

@@ -709,6 +709,7 @@ default is on. The GET route remains available for existing samples.
 | GET | `/api/system/heartbeat` | Liveness ping. |
 | GET | `/api/system/status` | Status snapshot (uptime, restart info). |
 | GET | `/api/system/usage` | Resource usage (mem, CPU), token history, and `provider_weekly_usage` (`claude`/`codex` weekly `utilization` + `resets_at`, plus `exhausted` when a run hit the limit, and `stale: true` when Claude has no reading from the last 15 minutes and this is the last stored one, taken at `sampled_at`). The per-provider `allowance` on `/api/engine/preferences` is the same data without stale readings. |
+| GET | `/api/system/usage/background?days=7&include_incognito=0` | Run ledger report: `recorded_since`, `groups`, `recent`, `unexplained` and `vendor_days`. Incognito rows go to a dashboard caller only. `vendor_days` = `{provider: 'codex', label, read_at, error, days}`: the last 14 UTC days, newest first, each `{day, vendor, clayrune, chats, other, without_tokens, difference, state, provisional}`. `vendor` is OpenAI's own total for the account, `null` when it gave none (never 0). `state` is `gap`, `match`, `more_recorded` or `no_figure`. `days` is empty until a read has succeeded; `error` says why the last one failed. |
 | POST | `/api/system/status/refresh` | Force a status refresh. |
 | GET | `/api/system/update/status` | Installed vs latest commit + dates. |
 | GET | `/api/system/update/cached` | Cached update status (no fetch). |

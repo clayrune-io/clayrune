@@ -149,9 +149,19 @@ def codex_rate_limits_snapshot(cmd_prefix: List[str],
                                ) -> Optional[dict]:
     """Ask the Codex app-server for `account/rateLimits/read` and return the
     parsed snapshot (see `parse_rate_limits_result`), or None if it did not
-    answer within `timeout_s`. Never raises. The single JSON-RPC handshake
-    behind every token-free Codex read (allowance verdict, usage bar).
+    answer within `timeout_s`. Never raises.
     """
+    reply = codex_app_server_call(cmd_prefix, 'account/rateLimits/read', timeout_s, popen_kwargs)
+    return None if reply is None else parse_rate_limits_result(reply.get('result'))
+
+
+def codex_app_server_call(cmd_prefix: List[str], method: str,
+                          timeout_s: float = _PROBE_TIMEOUT_S,
+                          popen_kwargs: Optional[dict] = None) -> Optional[dict]:
+    """The single JSON-RPC handshake behind every token-free Codex read
+    (allowance verdict, usage bar, daily totals). Returns the reply message
+    (`result` or `error`), None when none came within `timeout_s`. Never
+    raises. `method` must be a read: none of these may start a turn."""
     proc = None
     try:
         proc = subprocess.Popen(
@@ -198,10 +208,10 @@ def codex_rate_limits_snapshot(cmd_prefix: List[str],
                 continue
             if msg.get('id') == 1 and not sent_read:
                 _send({'method': 'initialized'})
-                _send({'id': 2, 'method': 'account/rateLimits/read'})
+                _send({'id': 2, 'method': method})
                 sent_read = True
             elif msg.get('id') == 2:
-                return parse_rate_limits_result(msg.get('result'))
+                return msg
     except Exception as e:
         _log(f"[allowance] codex probe failed: {e}", flush=True)
         return None
