@@ -244,6 +244,24 @@ try {
     await ctx.close();
   }
 
+  // ── 6b. An idle Claude keeps its bar, dimmed and stamped with its time; the
+  // fresh provider next to it is unchanged ─────────────────────────────────
+  {
+    const at = new Date(Date.now() - 3 * 60e3);
+    const { ctx, page } = await newPage(browser, { width: 1440, height: 900 }, { available: true, provider_weekly_usage: {
+      claude: { utilization: 21, resets_at: new Date(Date.now() + 2 * 864e5).toISOString(), sampled_at: at.toISOString(), stale: true },
+      codex: { utilization: 24, resets_at: new Date(Date.now() + 6 * 864e5).toISOString(), sampled_at: at.toISOString() },
+    } });
+    await page.waitForSelector('#usage-bar-strip .usage-bar-item');
+    const bars = await page.$$eval('#usage-bar-strip .usage-bar-item', (els) => els.map(e => ({
+      stale: e.classList.contains('stale'), pct: e.querySelector('.usage-bar-pct').textContent.trim() })));
+    bars.length === 2 && bars[0].stale && /^21% at .*\d:\d\d/.test(bars[0].pct) && !bars[1].stale && bars[1].pct === '24%'
+      ? ok(`idle Claude keeps its bar with the reading time ("${bars[0].pct}")`)
+      : fail('stale Claude bar wrong: ' + JSON.stringify(bars));
+    if (process.env.SHOT) await page.locator('.bottom-status-row').screenshot({ path: process.env.SHOT });
+    await ctx.close();
+  }
+
   // ── 7. MC-989: Usage-tab popup shows Codex + Gemini sections and reset
   // actions, and clicking a reset button NEVER auto-submits the redemption
   // command — it only opens a terminal pop-out + shows the instruction text

@@ -708,7 +708,7 @@ default is on. The GET route remains available for existing samples.
 |---|---|---|
 | GET | `/api/system/heartbeat` | Liveness ping. |
 | GET | `/api/system/status` | Status snapshot (uptime, restart info). |
-| GET | `/api/system/usage` | Resource usage (mem, CPU), token history, and `provider_weekly_usage` (`claude`/`codex` weekly `utilization` + `resets_at`, plus `exhausted` when a run hit the limit). The per-provider `allowance` on `/api/engine/preferences` is the same data. |
+| GET | `/api/system/usage` | Resource usage (mem, CPU), token history, and `provider_weekly_usage` (`claude`/`codex` weekly `utilization` + `resets_at`, plus `exhausted` when a run hit the limit, and `stale: true` when Claude has no reading from the last 15 minutes and this is the last stored one, taken at `sampled_at`). The per-provider `allowance` on `/api/engine/preferences` is the same data without stale readings. |
 | POST | `/api/system/status/refresh` | Force a status refresh. |
 | GET | `/api/system/update/status` | Installed vs latest commit + dates. |
 | GET | `/api/system/update/cached` | Cached update status (no fetch). |

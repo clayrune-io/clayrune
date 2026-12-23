@@ -1269,6 +1269,16 @@ function _ubColorClass(pct) {
   return 'green';
 }
 
+// The server marks a Claude reading `stale` once it is over 15 minutes old: the
+// CLI only reports a percentage while a Claude chat runs.
+function _ubLastRead(win) {
+  if (!win.stale || !win.sampled_at) return '';
+  const at = new Date(win.sampled_at);
+  const time = at.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return at.toDateString() === new Date().toDateString() ? time
+    : at.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + time;
+}
+
 function _ubProviderLabel(name) {
   const p = (_agentProviders || []).find(x => (x.name || '').toLowerCase() === name);
   return (p && p.display_name) || (name.charAt(0).toUpperCase() + name.slice(1));
@@ -1332,7 +1342,8 @@ function _ubRenderBarPopup(provider) {
   const exhausted = !!usage.exhausted;
   const pct = exhausted ? 100 : Math.max(0, Math.min(100, Number(usage.utilization) || 0));
   const until = _ssUntil(usage.resets_at);
-  const header = `<div class="ssp-row"><span class="ssp-k">${esc(_ubProviderLabel(provider))} &middot; weekly</span><span class="ssp-v">${exhausted ? esc(usage.exhausted_display || 'exhausted') : pct.toFixed(0) + '%'}${until ? ' &middot; ' + esc(until) : ''}</span></div>`;
+  const header = `<div class="ssp-row"><span class="ssp-k">${esc(_ubProviderLabel(provider))} &middot; weekly</span><span class="ssp-v">${exhausted ? esc(usage.exhausted_display || 'exhausted') : pct.toFixed(0) + '%'}${until ? ' &middot; ' + esc(until) : ''}</span></div>`
+    + (_ubLastRead(usage) ? `<div class="ssp-hint-line">Last reading ${esc(_ubLastRead(usage))}. It updates the next time a Claude chat runs.</div>` : '');
 
   const entry = _ubPopupData[provider];
   if (entry && entry.error) {
@@ -1471,17 +1482,18 @@ function _renderUsageBarStrip() {
     const pct = full ? 100 : Math.max(0, Math.min(100, Number(win.utilization) || 0));
     const cls = exhausted ? 'red' : _ubColorClass(pct);
     const until = _ssUntil(win.resets_at);
+    const lastRead = _ubLastRead(win);
     const title = exhausted
       ? `${_ubProviderLabel(name)} — ${win.exhausted_display || 'exhausted'}`
-      : `${_ubProviderLabel(name)} — ${pct.toFixed(0)}% of weekly quota${until ? ' · ' + until : ''}`;
+      : `${_ubProviderLabel(name)} — ${pct.toFixed(0)}% of weekly quota${until ? ' · ' + until : ''}${lastRead ? ' · last reading ' + lastRead : ''}`;
     return `
-      <div class="usage-bar-item" tabindex="0" aria-label="${esc(title)}"
+      <div class="usage-bar-item${lastRead ? ' stale' : ''}" tabindex="0" aria-label="${esc(title)}"
         onmouseenter="_ubBarMouseEnter('${name}', event)" onmouseleave="_ubBarMouseLeave()"
         onfocus="_ubBarFocus('${name}', event)" onblur="_ubBarBlur()"
         onclick="_ubBarClick('${name}', event)">
         <span class="usage-bar-label">${esc(_ubProviderLabel(name))}</span>
         <div class="usage-bar-track"><div class="usage-bar-fill ${cls}" style="width:${pct}%"></div></div>
-        <span class="usage-bar-pct">${full ? 'full' : pct.toFixed(0) + '%'}</span>
+        <span class="usage-bar-pct">${full ? 'full' : pct.toFixed(0) + '%'}${lastRead ? ' at ' + esc(lastRead) : ''}</span>
       </div>`;
   }).join('');
 }

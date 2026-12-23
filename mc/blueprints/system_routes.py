@@ -30,6 +30,7 @@ from mc.human_only_gate import human_only
 from mc import allowance_state as _allowance_state
 from mc import codex_live_usage as _codex_live_usage
 from mc import provider_allowance as _provider_allowance
+from mc import usage_last_reading as _usage_last_reading
 from mc import agent_jobs, cli_update, mac_update, obs, process_ledger, process_sweep, state
 from mc.blueprints.terminal_routes import launch_pty_session
 from mc.blueprints.workflow_routes import _is_agent_caller
@@ -1343,6 +1344,8 @@ def system_usage_get(*, refresh_claude: bool = False):
     # fresh-dict-per-read rules this block used to carry inline.
     provider_weekly_usage = _provider_allowance.build_weekly_usage(
         usage_limits, _fetch_codex_weekly_usage())
+    # Display only: agents choosing an engine still see fresh readings alone.
+    _usage_last_reading.fill_missing_claude(provider_weekly_usage, _usage_breakdown_store())
 
     # MC-989 Part A: Codex detail for the Usage tab (weekly + 5h + plan_type +
     # credits + sampled_at) — the bottom strip only ever wanted the one

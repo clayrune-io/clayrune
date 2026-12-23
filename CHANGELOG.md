@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - The Claude usage bar stays when Claude is idle
+
+- The bar at the bottom disappeared 15 minutes after the last Claude reply, because Claude only reports its percentage while a chat runs (MC-1270). It now keeps the last reading, dimmed and with its time, until the next Claude chat or the weekly reset. Choosing an engine still uses fresh readings only.
+- Needs a server restart and a page reload.
+
 ## [2026-12-22] - Browser chat grants keep their caller and tab boundaries
 
 - Named-profile navigation, element picking and Copy now require a resolved dashboard caller when a chat-granted tab is visible. A pending pinch zoom stays bound to its original tab and caller.

@@ -447,7 +447,9 @@ Routing stops automatically once usage is back on pace or its window resets.
 
 Clayrune shows the allowance percentages reported by Claude
 Code during normal use. A percentage is unknown if the CLI omitted it, its
-window reset, or the observation is more than 15 minutes old. Refresh numbers
+window reset, or the observation is more than 15 minutes old. The bar at the
+bottom keeps the last Claude reading, dimmed and with its time, until the next
+Claude chat updates it or the weekly window resets. Refresh numbers
 re-reads the available data. You can dispatch Claude with unknown usage.
 A schedule configured to spend leftover allowance waits for a fresh reading.
 
