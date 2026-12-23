@@ -10,7 +10,9 @@ import { splitAgentLines } from './code-block.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
 import './send-timeout.js';
 import './send-refusal.js';
-import { clearTierFallback, showTierFallback } from './tier-fallback-card.js';
+import { clearTierFallback } from './tier-fallback-card.js';
+import { engineSendOverride, showLimitOffer } from './engine-offer-card.js';
+import { chatEngineFields, chatModelControl, noteEngineSwitch } from './chat-engine-menu.js';
 import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
@@ -522,124 +524,6 @@ function setComposerModel(projectId, model) {
   }
   refreshModalById(projectId);
 }
-
-// ── In-chat model switcher (header pill → body popover) ─────────────────────
-// The menu is rendered into document.body (NOT nested in the chat header) so
-// the chat-output's overflow can't clip it, and so refreshModalById's periodic
-// rebuild of the header can't blow it away. Only one is ever open.
-let _chatModelMenuSid = null;
-const _CMS_POP_ID = 'chat-model-menu-pop';
-
-function _closeChatModelMenu() {
-  _chatModelMenuSid = null;
-  const pop = document.getElementById(_CMS_POP_ID);
-  if (pop) pop.remove();
-}
-
-function toggleChatModelMenu(event, projectId, sid) {
-  if (event) { event.stopPropagation(); event.preventDefault(); }
-  if (_chatModelMenuSid === sid && document.getElementById(_CMS_POP_ID)) {
-    _closeChatModelMenu();
-    return;
-  }
-  _closeChatModelMenu();
-  _chatModelMenuSid = sid;
-  const pillEl = event && event.currentTarget;
-  const p = (typeof allProjects !== 'undefined' ? allProjects : []).find(x => x.id === projectId) || {};
-  const s = agentStatusCache[sid] || {};
-  // While the safeguard has another model answering, no choice in this list is in
-  // effect, so none is marked: the first model reads as something to choose.
-  const moved = s.modelFallback && !s.modelFallback.rechosen ? s.modelFallback : null;
-  const pinned = moved ? null : (s.pinnedModel || '');
-  const choices = _providerModelChoices('claude');
-  // What "Follow default" resolves to right now (mirrors the +New picker).
-  const defLabel = (() => {
-    if (typeof _globalConfig !== 'undefined' && _globalConfig.auto_model_enabled && !p.agent_model) return 'Auto-router';
-    const m = choices.find(c => c[0] === (p.agent_model || ''));
-    return (p.agent_model && m) ? m[1] : 'Project / global default';
-  })();
-  const items = [
-    `<button class="cms-item${pinned === '' ? ' active' : ''}" onclick="switchChatModel('${window.jsAttr(projectId)}','${esc(sid)}','')">Follow default<span class="cms-sub">${esc(defLabel)}</span></button>`,
-    ...choices.map(([v, l]) =>
-      `<button class="cms-item${pinned === v ? ' active' : ''}" onclick="switchChatModel('${window.jsAttr(projectId)}','${esc(sid)}','${esc(v)}')">${esc(l)}</button>`)
-  ].join('');
-  const pop = document.createElement('div');
-  pop.className = 'chat-model-menu open';
-  pop.id = _CMS_POP_ID;
-  pop.addEventListener('click', (e) => e.stopPropagation());
-  pop.innerHTML = `<div class="cms-head">Model &middot; this chat</div>${items}`;
-  document.body.appendChild(pop);
-  _positionChatModelMenu(pillEl);
-}
-
-// Anchor the fixed popover just under the pill, clamped into the viewport.
-function _positionChatModelMenu(pillEl) {
-  const pop = document.getElementById(_CMS_POP_ID);
-  if (!pop || !pillEl) return;
-  const r = pillEl.getBoundingClientRect();
-  const w = pop.offsetWidth || 200;
-  let left = Math.round(r.left);
-  if (left + w > window.innerWidth - 8) left = window.innerWidth - w - 8;
-  pop.style.top = Math.round(r.bottom + 6) + 'px';
-  pop.style.left = Math.max(8, left) + 'px';
-}
-
-// Pin (model set) or un-pin (model === '') the model for THIS conversation.
-// Optimistic: stamp pinnedModel locally so the pill updates instantly; the
-// server persists it and applies the switch on the next turn (a `-r` respawn
-// that re-injects memory/rules). We deliberately do NOT touch the running
-// `model` field — it catches up when the next turn actually respawns, so the
-// pill can't flip-flop against the status poll.
-async function switchChatModel(projectId, sid, model) {
-  _closeChatModelMenu();
-  const s = agentStatusCache[sid];
-  const prevPin = s ? s.pinnedModel : undefined;
-  const prevMove = s ? s.modelFallback : undefined;
-  if (s) s.pinnedModel = model;
-  if (prevMove) s.modelFallback = { ...prevMove, rechosen: true };
-  refreshModalById(projectId);
-  // The pin above is optimistic. A refused request (404 session not found for a
-  // detached or transcript-keyed tab, 400 invalid model id) or a network error
-  // puts the old pin back, so the pill never shows a model the server did not take.
-  const refused = (why) => {
-    if (s) s.pinnedModel = prevPin;
-    if (prevMove) s.modelFallback = prevMove;
-    refreshModalById(projectId);
-    if (typeof showToast === 'function') showToast('Could not change model' + (why ? ': ' + why : ''), 3500);
-  };
-  try {
-    const res = await fetch(`${API_BASE}/api/project/${projectId}/agent/${sid}/model`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model }),
-    });
-    if (!res.ok) {
-      let why = '';
-      try { why = ((await res.json()) || {}).error || ''; } catch (e) {}
-      refused(why);
-      return;
-    }
-    if (typeof showToast === 'function') {
-      showToast(model ? `Model pinned — applies on your next message` : `Following the default model again`, 2600);
-    }
-  } catch (e) {
-    refused('');
-  }
-}
-
-// Close on any outside click, and keep it anchored on resize/scroll (bound once).
-if (typeof window !== 'undefined' && !window._chatModelMenuCloserBound) {
-  window._chatModelMenuCloserBound = true;
-  document.addEventListener('click', (e) => {
-    if (_chatModelMenuSid == null) return;
-    if (e.target.closest && (e.target.closest('.provider-badge.model-switch') || e.target.closest('#' + _CMS_POP_ID))) return;
-    _closeChatModelMenu();
-  });
-  window.addEventListener('resize', _closeChatModelMenu);
-}
-
-window.toggleChatModelMenu = toggleChatModelMenu;
-window.switchChatModel = switchChatModel;
 
 // ── Attended-handoff control (MC-994, backlog fb822042) ──────────────────────
 // A dispatched/scheduled chat is fenced by steward/fence.py even when a human
@@ -1901,7 +1785,6 @@ function agentPanelHTML(p) {
     const _modelSource = (activeSession && activeSession.modelSource) || 'manual';
     const _routedModel = (activeSession && activeSession.model) || '';
     const _provModel = _routedModel || (activeSession && activeSession.agentModel) || '';
-    const _provText = _provModel ? `${_provName} · ${_provModel}` : _provName;
     const _routerSuffixHTML = (_modelSource === 'auto')
       ? ` <span style="opacity:.7;font-size:10px;font-weight:600;letter-spacing:.4px;margin-left:4px">AUTO</span>`
       : (_modelSource === 'fallback')
@@ -1910,34 +1793,9 @@ function agentPanelHTML(p) {
     const _provTitle = _provModel
       ? `Provider: ${_provLabel} • Model: ${_provModel}${_modelSource === 'auto' ? ' (auto-picked by router)' : (_modelSource === 'fallback' ? ' (classifier failed, fallback)' : '')}`
       : `Provider: ${_provLabel} (default model)`;
-    // In-chat model switcher (claude only — other runtimes ignore --model).
-    // The badge becomes a dropdown: pick a model to PIN this conversation (auto-
-    // router off for it until changed) or "Follow default" to un-pin. The pin is
-    // applied on the next turn via a `-r` respawn that re-injects memory/rules.
-    // Claude's safeguard can move a chat to another model (mc/model_refusal.py):
-    // until the user chooses again, show the model that answers, not the pin.
-    const _move = activeSession && activeSession.modelFallback;
-    const _moved = _move && !_move.rechosen ? _move : null;
-    const _pinnedModel = (!_moved && activeSession && activeSession.pinnedModel) || '';
-    const _mShort = (id) => (typeof window._modelShortLabel === 'function' ? window._modelShortLabel(id) : id);
-    let _provBadge;
-    if (_provName !== 'claude') {
-      _provBadge = `<span class="provider-badge prov-${esc(_provName.replace(/[^a-z]/g,''))}" title="${esc(_provTitle)}">${esc(_provText)}${_routerSuffixHTML}</span>`;
-    } else {
-      // The current model to show on the control: pinned wins, else the routed/
-      // configured model, else "Default". Friendly label (Opus 5, not the id).
-      const _curLabel = _moved ? _moved.to_label : _pinnedModel
-        ? _mShort(_pinnedModel)
-        : (_provModel ? _mShort(_provModel) : 'Default');
-      const _pinMark = _pinnedModel
-        ? ` <span class="cms-pin" title="Pinned to this chat">&#128204;</span>`
-        : '';
-      const _suffix = (_pinnedModel || _moved) ? '' : _routerSuffixHTML;
-      const _swTitle = `Model for THIS conversation${_pinnedModel ? ' (pinned)' : ''} — click to switch. ${_moved ? `Claude's safeguard moved this chat from ${_moved.from_label} to ${_moved.to_label}` : _provTitle}`;
-      // The menu itself is built + positioned in document.body on click (escapes
-      // the chat-output overflow that was clipping an in-flow dropdown).
-      _provBadge = `<button type="button" class="provider-badge model-switch prov-claude${_pinnedModel ? ' pinned' : ''}" title="${esc(_swTitle)}" onclick="toggleChatModelMenu(event,'${window.jsAttr(p.id)}','${esc(activeSessionId)}')"><span class="cms-key">Model</span><span class="cms-val">${esc(_curLabel)}</span>${_suffix}${_pinMark} <span class="cms-caret" aria-hidden="true">&#9662;</span></button>`;
-    }
+    // The badge is a dropdown: pin a model, or move the chat to another vendor.
+    const _provBadge = chatModelControl(activeSession, activeSessionId, p.id, {
+      provider: _provName, model: _provModel, title: _provTitle, suffix: _routerSuffixHTML });
     // Persona pill (Prompt Builder Phase 2) — visible for the whole chat
     // when a character was chosen at spawn; immutable for this chat's life.
     const _char = activeSession && activeSession.character;
@@ -3950,7 +3808,7 @@ async function openConversation(projectId, csid, mcSessionId, isLive) {
           status: 'completed', task: rd.task || '', projectId,
           startedAt: rd.started_at || '', claudeSessionId: rd.claude_session_id || csid || '',
           spawnedBySessionId: rd.spawned_by_session_id || '',
-          ...regularChatFields(rd),
+          ...regularChatFields(rd), ...chatEngineFields(rd),
           _readOnlyRevived: true,
         };
         agentOutputBuffers[mcSessionId] = rd.log_lines || [];
@@ -4416,7 +4274,7 @@ async function _resolveConversationSid(projectId, csid, mcSessionId, isLive) {
           status: 'completed', task: rd.task || '', projectId,
           startedAt: rd.started_at || '', claudeSessionId: rd.claude_session_id || csid || '',
           spawnedBySessionId: rd.spawned_by_session_id || '',
-          ...regularChatFields(rd),
+          ...regularChatFields(rd), ...chatEngineFields(rd),
           _readOnlyRevived: true,
         };
         agentOutputBuffers[mcSessionId] = rd.log_lines || [];
@@ -5922,19 +5780,21 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
       delete _sendInFlight[sessionId];
       delete _preSendStatus[sessionId];
       const delivered = await recoverSend();
-      if (!delivered && showTierFallback(
-        document.getElementById(`agent-output-${sessionId}`), data.tier_fallback,
-        overrides => {
-          sendEcho?.remove();
-          return sendFollowup(projectId, sessionId, sendMode, {
-            message, answeringQuestion, files, body: { ...sendBody, ...overrides },
-          });
-        },
-        () => window.mcSendRefusal.settleRefusedSend({
+      noteEngineSwitch(projectId, sessionId, data);
+      const resend = overrides => {
+        sendEcho?.remove();
+        return sendFollowup(projectId, sessionId, sendMode, {
+          message, answeringQuestion, files, body: { ...sendBody, ...overrides },
+        });
+      };
+      if (!delivered && showLimitOffer(document.getElementById(`agent-output-${sessionId}`), data, {
+        retryTier: resend,
+        retryEngine: offer => resend(engineSendOverride(offer)),
+        wait: () => window.mcSendRefusal.settleRefusedSend({
           projectId, sessionId, echo: sendEcho, message, delivered,
           note: answeringQuestion, error: data.error, filesBack,
         }),
-      )) return;
+      })) return;
       // MC-961 item 4: no fallback configured (or every entry exhausted) —
       // the dispatch never started, so there's no session/turn to hang this
       // off. Render the same actionable card a scheduled/workflow run's
@@ -5980,6 +5840,7 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
       }
     }
     window.mcUploads.release(files);
+    noteEngineSwitch(projectId, sessionId, data);
     // A successful send makes this session server-live again (followup /
     // revive / dispatch alike) — drop the read-only marker so the freshness
     // reconciler resumes healing this sid (it skips _readOnlyRevived, which
@@ -6206,7 +6067,7 @@ async function fetchAgentStatus(projectId) {
       // nag. The server still computes `s.long_session_advisory`; nothing
       // consumes it now. To bring the nudge back, render it somewhere
       // non-intrusive (e.g. an inline session-panel hint) rather than a toast.
-      agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', modelFallback: s.model_fallback || null, character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
+      agentStatusCache[sid] = { status: s.status, task: s.task, projectId, startedAt: s.started_at, planFile: s.plan_file || '', usage: s.usage || {}, cost_usd: s.cost_usd || 0, num_turns: s.num_turns || 0, contextTokens: (typeof s.context_tokens === 'number' ? s.context_tokens : null), contextWindow: (typeof s.context_window === 'number' ? s.context_window : null), hivemindId: s.hivemind_id || '', hivemindWsId: s.hivemind_ws_id || '', hivemindRole: s.hivemind_role || '', triggerType: s.trigger_type || 'manual', triggerId: s.trigger_id || '', waitingForPlanApproval: s.waiting_for_plan_approval || false, waitingForQuestion: s.waiting_for_question || false, guardianState: s.guardian_state || null, circuitBreakerTripped: s.circuit_breaker_tripped || false, claudeSessionId: s.claude_session_id || '', providerSessionId: s.provider_session_id || '', incognito: !!s.incognito, provider: s.provider || 'claude', agentModel: s.agent_model || '', model: s.model || '', billing: s.billing || 'subscription', modelSource: s.model_source || 'manual', pinnedModel: s.pinned_model || '', ...chatEngineFields(s), modelFallback: s.model_fallback || null, character: s.character || null, identity: s.identity || null, pinned: !!s.pinned, activeSubagents: s.active_subagents || [], liveCopies: s.live_copies || [], cwdMovedFrom: s.cwd_moved_from || '', processAlive: !!s.process_alive, spawnedBySessionId: s.spawned_by_session_id || '', attendOncePass: s.attend_once_pass || null };
       Object.assign(agentStatusCache[sid], regularChatFields(s));
       window.paintBgWait?.(sid, s.bg_wait || '');   // MC-946 (bg-wait-status.js)
       window.paintChildrenRunning?.(sid, s.children_running || []);   // children-running.js

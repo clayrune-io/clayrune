@@ -7432,7 +7432,8 @@
   .provider-badge.attend-pill .attend-rearm:hover { background: rgba(16,185,129,.2); }
   .chat-model-menu {
     position: fixed; top: 0; left: 0; display: none;
-    min-width: 200px; z-index: 9200; padding: 4px;
+    min-width: 200px; max-width: min(300px, calc(100vw - 16px)); overflow-y: auto;
+    overscroll-behavior: contain; box-sizing: border-box; z-index: 9200; padding: 4px;
     background: var(--surface); border: 1px solid var(--border);
     border-radius: 8px; box-shadow: 0 12px 32px rgba(0,0,0,0.45);
     text-transform: none; letter-spacing: normal;
@@ -7454,6 +7455,17 @@
   .chat-model-menu .cms-sub {
     font-size: 10px; font-weight: 600; color: var(--text-faint);
     text-transform: none; letter-spacing: 0.2px;
+  }
+  .chat-model-menu .cms-group + .cms-group { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 4px; }
+  .chat-model-menu .cms-vendor {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    font-size: 11px; font-weight: 700; color: var(--text-dim); padding: 4px 8px 2px;
+  }
+  .chat-model-menu .cms-note { font-size: 11px; line-height: 1.4; color: var(--text-dim); padding: 4px 8px 6px; }
+  .chat-model-menu .cms-item:disabled { opacity: 0.45; cursor: default; background: transparent; }
+  .provider-badge .cms-next { font-size: 10px; font-weight: 600; color: var(--text-dim); }
+  @media (max-width: 960px) {
+    .chat-model-menu .cms-item { min-height: 40px; font-size: 14px; }
   }
 
   .shared-rules-editor {

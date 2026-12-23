@@ -16,7 +16,7 @@ try {
   // on the default model.
   await t.step('CV6 a refused model pin is rolled back and says why', async () => {
     await scenario(browser, {}, async ({ page, errors }) => {
-      await page.route('**/agent/*/model', route =>
+      await page.route('**/agent/*/engine', route =>
         route.fulfill({ status: 404, json: { error: 'session not found' } }));
       const after = await page.evaluate(async ({ pid, sid }) => {
         agentStatusCache[sid].pinnedModel = 'claude-old-pin';
@@ -34,7 +34,7 @@ try {
 
   await t.step('CV6 an accepted model pin still toasts success and keeps the pin', async () => {
     await scenario(browser, {}, async ({ page }) => {
-      await page.route('**/agent/*/model', route => route.fulfill({ json: { ok: true } }));
+      await page.route('**/agent/*/engine', route => route.fulfill({ json: { ok: true } }));
       const after = await page.evaluate(async ({ pid, sid }) => {
         await window.switchChatModel(pid, sid, 'claude-new-pin');
         return agentStatusCache[sid].pinnedModel;

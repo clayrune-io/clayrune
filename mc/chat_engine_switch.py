@@ -161,7 +161,7 @@ def _ready(provider: str) -> tuple[bool, bool]:
         _log(f'[engine-switch] readiness check for {provider} failed: {e}', flush=True)
         found = False, False
     with _health_lock:
-        _health[provider] = (time.monotonic(), *found)
+        _health[provider] = (time.monotonic(), found[0], found[1])
     return found
 
 
@@ -374,13 +374,14 @@ def _character_ref(record: Mapping[str, Any]) -> str:
 
 def _model_for(choice: Mapping[str, str], project: Mapping[str, Any],
                record: Mapping[str, Any]) -> str:
-    """The new vendor's own model. Named outright when the chat's character pins
-    one: that pin belongs to the old vendor and dispatch would refuse the pair."""
-    if choice['model']:
+    """The new vendor's own model; '' lets dispatch resolve its default. Named
+    outright only when the chat's character pins one: that pin belongs to the old
+    vendor and dispatch would refuse the pair."""
+    if choice['model'] or not (record.get('character') or {}).get('model'):
         return choice['model']
     provider = choice['provider']
     model = engine_selection.resolve_model(provider, state.CONFIG, project)[0]
-    if not model and (record.get('character') or {}).get('model'):
+    if not model:
         models = _models(provider)
         model = models[0]['id'] if models else ''
     return model
@@ -530,7 +531,7 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
                 raise SwitchRefused(f'{label_of(origin)} is still closing. Send the message again shortly.')
         cwd = tree.get('agent_cwd_override') or pp
         mid_turn = ar._midturn.build_roll_state_block(old, cwd) if was_running and old else ''
-        handoff, _line, activity = ar._auto_fresh_handoff(
+        handoff, _, activity = ar._auto_fresh_handoff(
             pp, source[0], source[1], project_id, session_id,
             reason='engine_switch', detail=label_of(target), quoted=mid_turn)
         if _NO_HANDOFF in handoff:
@@ -542,7 +543,7 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
             stub[LINEAGE].append({'provider': origin, 'native_id': native,
                                   'line': line, 'at': now_iso()})
         queued = list(((old or {}).get('_engine_switch_undo') or {}).get('pending_followups') or [])
-        words = '\n\n'.join([*map(str, queued), ar._apply_mobile_brief(message, body)])
+        words = '\n\n'.join([*map(str, queued), ar._apply_mobile_brief(message, dict(body))])
         spawned_by = record.get('_spawned_by') if old is not None else ar._durable_spawner_of_record(old_row)
         landed = ar._dispatch_agent_internal(
             project_id, '\n\n'.join(part for part in (handoff, mid_turn, words) if part),
@@ -563,13 +564,13 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
         _log(f'[engine-switch] {project_id}/{session_id[:12]} {origin} -> {target} failed: {e}', flush=True)
         _give_back(ar, project_id, session_id, stub, old, old_row, reason)
         raise SwitchRefused(reason) from e
-    current = state.agent_sessions.get(session_id)
-    if current is not None:
-        for key in (_STUB_LINES, _STUB_TASK, CHOICE):
-            current.pop(key, None)
+    current = state.agent_sessions.get(session_id) or {}
+    for key in (_STUB_LINES, _STUB_TASK, CHOICE):
+        current.pop(key, None)
     if not incognito:
         ar._log_agent_activity(project_id, activity)
-    return {'ok': True, 'session_id': session_id, 'route': 'engine-switch', 'model': model,
+    return {'ok': True, 'session_id': session_id, 'route': 'engine-switch',
+            'model': current.get('agent_model') or model, 'pinned_model': current.get('pinned_model') or '',
             'provider': target, 'engine_switched': {'from': origin, 'to': target, 'line': line}}
 
 
@@ -761,7 +762,7 @@ def on_reconstruct(view: Callable) -> Callable:
         response = make_response(result)
         body = response.get_json(silent=True) or {}
         if not row.get(LINEAGE):
-            return jsonify({**body, **payload(row)}), response.status_code
+            return jsonify({'provider': vendor_of(row), **body, **payload(row)}), response.status_code
         # 404: moved, then killed before the new vendor wrote anything.
         if response.status_code not in (200, 404) or body.get('canonical'):
             return result
@@ -778,7 +779,8 @@ def on_reconstruct(view: Callable) -> Callable:
             body = {'session_id': session_id, 'claude_session_id': '', 'task': row.get('task', ''),
                     'started_at': row.get('started_at', ''), 'read_only': True, 'resumable': True,
                     'provider': vendor_of(row), **regular_chat.payload(row), **payload(row)}
-        body.update(log_lines=lines + shown, log_line_ts=ts + shown_ts, **payload(row))
+        body.update(provider=vendor_of(row), log_lines=lines + shown,
+                    log_line_ts=ts + shown_ts, **payload(row))
         return jsonify(body)
     return run
 

@@ -1,5 +1,6 @@
 import { deferChatRefresh } from './chat-selection.js';
-import { clearTierFallback, restoreTierFallback, showTierFallback } from './tier-fallback-card.js';
+import { clearTierFallback, restoreTierFallback } from './tier-fallback-card.js';
+import { engineDispatchOverride, showLimitOffer } from './engine-offer-card.js';
 
 let sseRetryCount = {};       // session_id → number of consecutive reconnect attempts
 // ── Resume-conversation inline preview ───────────────────────────────────────
@@ -498,10 +499,11 @@ async function dispatchAgent(projectId) {
       });
       const data = await res.json();
       if (!data.ok) {
-        if (data.tier_fallback && showTierFallback(
-          document.getElementById(`agent-output-${tempSessionId}`), data.tier_fallback,
-          overrides => submit({ ...body, ...overrides }), restoreDispatchDraft,
-        )) {
+        if (showLimitOffer(document.getElementById(`agent-output-${tempSessionId}`), data, {
+          retryTier: overrides => submit({ ...body, ...overrides }),
+          retryEngine: offer => submit({ ...body, ...engineDispatchOverride(offer, body) }),
+          wait: restoreDispatchDraft,
+        })) {
           hideTypingIndicator(tempSessionId);
           return;
         }
