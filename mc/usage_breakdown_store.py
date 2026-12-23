@@ -91,12 +91,15 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
 
-SCHEMA_VERSION = 7
+from mc import run_ledger_store as _runs
+
+SCHEMA_VERSION = 8
 APPLICATION_ID = 0x4D435542  # 'MCUB'
 DB_FILENAME = 'usage_breakdown.sqlite'
 
 _TABLES = {'allowance_sample', 'session_fact', 'session_checkpoint', 'code_delta',
            'code_delta_lifetime'}
+_V8_TABLES = _TABLES | _runs.TABLES  # v8: the run ledger (mc/run_ledger_store.py)
 _V3_TABLES = {'allowance_sample', 'session_fact', 'session_checkpoint', 'code_delta'}
 _V1_TABLES = {'allowance_sample', 'session_fact', 'code_delta'}
 
@@ -321,6 +324,7 @@ class UsageBreakdownStore:
             for stmt in _SESSION_CHECKPOINT_INDEX_SQL:
                 db.execute(stmt)
             db.execute(_CODE_DELTA_LIFETIME_TABLE_SQL)
+            _runs.create_tables(db)
             db.execute(f'PRAGMA application_id={APPLICATION_ID}')
             db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             return
@@ -406,10 +410,17 @@ class UsageBreakdownStore:
                 for col, typ in _V7_COLUMNS:
                     if col not in have:
                         db.execute(f'ALTER TABLE {table} ADD COLUMN {col} {typ}')
+            version = 7
+            db.execute('PRAGMA user_version=7')
+        if version == 7 and app == APPLICATION_ID and (
+                {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                - {'sqlite_sequence'}) == _TABLES:
+            # v7->v8 (dac7c0e5): the run ledger's own tables. Additive only.
+            _runs.create_tables(db)
             db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             return
         if (app != APPLICATION_ID or version != SCHEMA_VERSION
-              or (tables - {'sqlite_sequence'}) != _TABLES):
+              or (tables - {'sqlite_sequence'}) != _V8_TABLES):
             raise SchemaError(
                 f'Unsupported usage_breakdown schema: version={version}, '
                 f'application={app}, tables={sorted(tables)}')
@@ -905,6 +916,7 @@ class UsageBreakdownStore:
                 removed['session_checkpoint'] += len(ids)
                 if len(ids) < batch_size:
                     break
+            removed.update(_runs.prune(db, cutoff))
         return removed
 
     def coverage_begins(self) -> Optional[str]:
