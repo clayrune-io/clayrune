@@ -1,0 +1,140 @@
+/* Project palette. Legacy presets still resolve through their existing tokens.
+   These values are used on tiles, Floor rooms and scheduled runs too. */
+:root {
+  --project-orange: #fa9859;
+  --project-teal: #48c6af;
+  --project-magenta: #f48bce;
+  --project-olive: #b9bb73;
+  --project-cyan: #60cce9;
+  --project-indigo: #a3a4ff;
+  --project-copper: #d69c78;
+  --project-plum: #ce9fce;
+  --project-lime: #a9d856;
+}
+
+body:is(.tone-warm, .tone-editorial) {
+  --project-orange: #bf5017;
+  --project-teal: #007a70;
+  --project-magenta: #a62978;
+  --project-olive: #62621c;
+  --project-cyan: #087791;
+  --project-indigo: #5653b1;
+  --project-copper: #875039;
+  --project-plum: #773e72;
+  --project-lime: #537c13;
+}
+
+body {
+  --project-orange-dim: color-mix(in srgb, var(--project-orange) 24%, var(--surface2));
+  --project-teal-dim: color-mix(in srgb, var(--project-teal) 24%, var(--surface2));
+  --project-magenta-dim: color-mix(in srgb, var(--project-magenta) 24%, var(--surface2));
+  --project-olive-dim: color-mix(in srgb, var(--project-olive) 24%, var(--surface2));
+  --project-cyan-dim: color-mix(in srgb, var(--project-cyan) 24%, var(--surface2));
+  --project-indigo-dim: color-mix(in srgb, var(--project-indigo) 24%, var(--surface2));
+  --project-copper-dim: color-mix(in srgb, var(--project-copper) 24%, var(--surface2));
+  --project-plum-dim: color-mix(in srgb, var(--project-plum) 24%, var(--surface2));
+  --project-lime-dim: color-mix(in srgb, var(--project-lime) 24%, var(--surface2));
+}
+
+[data-project-identity] {
+  --project-edge: var(--project-accent, var(--accent));
+  --project-tint: color-mix(in srgb, var(--project-edge) 24%, var(--surface2));
+  /* Keep white labels legible even when an older pick is very light. */
+  --project-button: color-mix(in srgb, var(--project-edge) 45%, black);
+}
+
+@supports (color: oklch(from red min(l, .50) c h)) {
+  [data-project-identity] {
+    --project-button: oklch(from var(--project-edge) min(l, .50) c h / 1);
+  }
+}
+
+.modal-header[data-project-identity],
+.mch-bar[data-project-identity] {
+  background: var(--project-tint);
+  border-bottom: 2px solid var(--project-edge);
+}
+
+.modal-header[data-project-identity]::before {
+  width: 8px;
+  background: var(--project-edge);
+}
+
+.project-chat-icon {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  min-width: 1.2em;
+  line-height: 1;
+}
+
+.modal-header[data-project-identity] .project-chat-icon { font-size: 20px; }
+
+.project-chat-initial {
+  width: 1.35em;
+  height: 1.35em;
+  border-radius: 5px;
+  font-weight: 700;
+  background: var(--project-button);
+  color: #fff;
+}
+
+.project-chat-cue {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.project-chat-cue > span:last-child {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.agent-split-head .project-chat-cue {
+  flex: 0 1 auto;
+  padding-right: 6px;
+  border-right: 2px solid var(--project-edge);
+}
+
+.project-popout-cue {
+  flex: 0 0 100%;
+  padding: 5px 8px;
+  border-left: 6px solid var(--project-edge);
+  border-bottom: 2px solid var(--project-edge);
+  background: var(--project-tint);
+}
+
+:is(.agent-chat-input-row, .agent-input-row, .agent-split-pane):where([data-project-identity])
+  :is(.btn-dispatch, .btn-send-arrow):not(:disabled) {
+  background: var(--project-button);
+  border-color: var(--project-button);
+  color: #fff;
+}
+
+:is(.agent-chat-input-row, .agent-input-row, .agent-split-pane):where([data-project-identity])
+  :is(.btn-dispatch, .btn-send-arrow):not(:disabled):is(:hover, :active) {
+  filter: brightness(.9);
+}
+
+@media (min-width: 961px) {
+  .modal-window :is(.agent-chat-input-row, .agent-input-row)[data-project-identity]:not(.drag-over),
+  .modal-window .agent-split-pane[data-project-identity] .agent-chat-input-row:not(.drag-over) {
+    border: 2px solid var(--project-edge);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--project-edge) 16%, transparent);
+  }
+}
+
+@media (max-width: 960px) {
+  .mch-bar[data-project-identity] { border-left: 8px solid var(--project-edge); }
+  .mch-icon { flex-shrink: 0; }
+  .mch-bar[data-project-identity] :is(.mch-chevron, .mch-glyph, .mch-model, .mch-bg) { color: var(--text); }
+  .modal-header[data-project-identity] .card-title-row .name-edit { min-width: 0; }
+
+  :is(.agent-chat-input-row, .agent-input-row)[data-project-identity]:not(.drag-over) .composer-field {
+    border: 2px solid var(--project-edge);
+  }
+}

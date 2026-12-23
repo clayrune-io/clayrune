@@ -4,6 +4,7 @@ import { characterPickerOptions } from './character-picker-options.js';
 import { PROJECT_EMOJI_GROUPS } from './emoji-sets.js';
 import { beginChatList } from './project-chat-cache.js';
 import { loadProjectTabData } from './project-tab-data.js';
+import { applyProjectColor } from './project-chat-identity.js';
 
 
 // ── Persistent modal prefs (per-project size+zoom) and open-list snapshot ───
@@ -588,6 +589,7 @@ async function setProjectColor(projectId, color, bg) {
       body: JSON.stringify({ modal_color: { color, bg } })
     });
     if (await _projectWriteRefused(r, 'Failed to set colour')) return;
+    applyProjectColor(projectId, color, bg);
     await refreshSilent();
     // A project's accent is its identity across the whole app, not just its
     // tile — the Floor room, its runs on the calendar and its rows in the

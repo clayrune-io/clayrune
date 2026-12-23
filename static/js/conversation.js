@@ -15,6 +15,7 @@ import { noteLeadChatOpened } from './lead-checkin-settings.js';
 import { chatListSnapshot } from './project-chat-cache.js';
 import { pinNewestLeadChat, railCharacterFromRef } from './rail-project-lead.js';
 import { voiceChatHTML } from './voice-chat.js';
+import { projectChatCueHTML, projectIdentityAttrs } from './project-chat-identity.js';
 
 // Tag agent-bound POST bodies with client="mobile" when the viewport is
 // phone-sized. The backend then decides — based on mobile_brief_replies_enabled
@@ -1406,6 +1407,7 @@ function agentPanelHTML(p) {
   const _mobileResumeSection = '';
   const _trailSearchPaneBelow = '';  // desktop 3-pane: no inline resume/search pane
   const _composerBlock = `<div class="agent-input-row agent-drop-zone"
+          ${projectIdentityAttrs(p)}
     ondragover="handleAgentDragOver(event,this)"
     ondragenter="handleAgentDragOver(event,this)"
     ondragleave="handleAgentDragLeave(event,this)"
@@ -1823,6 +1825,7 @@ function agentPanelHTML(p) {
       ? `${guardianBanner}<div class="agent-chat-input">
           ${followupPreviews}
           <div class="agent-chat-input-row agent-drop-zone"
+            ${projectIdentityAttrs(p)}
               ondragover="handleAgentDragOver(event,this)"
               ondragenter="handleAgentDragOver(event,this)"
               ondragleave="handleAgentDragLeave(event,this)"
@@ -1984,6 +1987,7 @@ function agentPanelHTML(p) {
     const _attendBadge = _attendControlHTML(activeSession, activeSessionId);
     tabContent = `
       <div class="agent-chat-statusrow" style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap;flex-shrink:0">
+        ${document.documentElement.classList.contains('mc-popout') ? `<div class="project-popout-cue" ${projectIdentityAttrs(p)}>${projectChatCueHTML(p)}</div>` : ''}
         <span class="agent-status-dot ${st}"></span>
         <span class="agent-status-label ${st}">${esc(consoleStatusLabelText)}</span>
         ${_provBadge}${window.ApiCreditsSession.badge(activeSession?.billing)}
@@ -4367,8 +4371,9 @@ function splitPaneHTML(p, sid, isPrimary, hostPid) {
         ${mcSendIntent.interruptButtonHTML(p.id, sid, isRunning ? 'running' : st, false)}
         <button class="btn-dispatch" onclick="sendFollowup('${window.jsAttr(p.id)}','${esc(sid)}')">Send</button>
       </div></div>` : '';
-  return `<div class="agent-split-pane${isPrimary ? ' primary' : ''}" data-sid="${esc(sid)}">
+  return `<div class="agent-split-pane${isPrimary ? ' primary' : ''}" data-sid="${esc(sid)}" ${projectIdentityAttrs(p)}>
     <div class="agent-split-head">
+      ${projectChatCueHTML(p)}
       ${dot}<span class="agent-split-label" title="${esc(s.task || '')}">${esc(label)}</span>
       ${statusLbl}${stopBtnSlot}${closeBtn}
     </div>

@@ -67,7 +67,7 @@ from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
 from mc import lead_checkin_settings
-from mc import project_main_agent_default
+from mc import project_colors, project_main_agent_default
 from mc import memory_index_guard as _index_guard
 from mc.project_publish_gate import require_human_publish
 from mc.core import _atomic_write_text, _log, file_type, now_iso, path_is_within, record_backlog_status_change, time_ago
@@ -454,7 +454,8 @@ def save_project(project_id, data):
         # processes during the restart overlap. A truncated one makes the whole
         # project vanish from the dashboard — load_projects skips what it cannot
         # parse — so it must never be observable half-written.
-        write_json_atomic(filepath, data, indent=2, ensure_ascii=False)
+        with project_colors.on_create(project_id, data, is_new=not filepath.exists(), load_projects=load_projects):
+            write_json_atomic(filepath, data, indent=2, ensure_ascii=False)
         if isinstance(data, dict):
             _ledger.observe_backlog(project_id, data, (base or {}).get('ledger_backlog_heads', {}))
         _project_write_seq[project_id] = _project_write_seq.get(project_id, 0) + 1

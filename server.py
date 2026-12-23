@@ -3758,6 +3758,8 @@ def boot(check_port=True):
     # takes a file over; a no-op when they are not files in that directory.
     from mc import server_log_rotation as _server_log_rotation
     _server_log_rotation.install_std_logs(DATA_DIR.parent / 'logs')
+    from mc import project_colors
+    _boot_phase('project color backfill', lambda: project_colors.backfill(load_projects))
     _boot_phase('project ledger restart', lambda: _project_ledger_git.observe_restart(load_projects()))
     # MC-979/MC-981: mint the per-boot /api/secrets/exec token NOW, not lazily
     # on first request — a locked-vault CLI's with-secret.py fallback reads

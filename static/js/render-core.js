@@ -5,6 +5,7 @@
 // because three copies of this drift — the chat header once showed a generic
 // mask while the Floor showed the persona's own face, for exactly that reason.
 import { backlogItemDetails } from './backlog-data.js';
+import { COLOR_PRESETS, projectIconHTML, projectIdentityAttrs } from './project-chat-identity.js';
 
 const AVATAR_FIG_PREFIX = 'fig:';
 
@@ -684,11 +685,8 @@ function modalContentHTML(p) {
     ? `<button class="toggle-done" onclick="toggleShowDone(event,'${window.jsAttr(p.id)}')">${showDone ? `Hide ${doneItems.length} done` : `Show ${doneItems.length} done`}</button>`
     : '';
 
-  const modalAccent = p.modal_color ? p.modal_color.color : '';
-  const accentStyle = modalAccent ? `style="--modal-accent:${esc(modalAccent)}"` : '';
-
   return `
-    <div class="modal-header" ${accentStyle}>
+    <div class="modal-header" ${projectIdentityAttrs(p)}>
       <button class="modal-dashboard-btn" onclick="closeModalById('${window.jsAttr(p.id)}')" title="Back to the dashboard">
         <span class="mdb-arrow" aria-hidden="true">&#8592;</span> Dashboard
       </button>
@@ -897,6 +895,7 @@ function modalContentHTML(p) {
         </div>
       </div>
       <div class="card-title-row">
+        ${projectIconHTML(p)}
         <input class="name-edit" type="text" value="${esc(p.name||p.id)}"
           onblur="saveProjectName('${window.jsAttr(p.id)}',this)"
           onkeydown="if(event.key==='Enter'){this.blur()}"

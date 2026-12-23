@@ -287,6 +287,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
 <link rel="stylesheet" href="/static/css/regular-chat.css">
 <link rel="stylesheet" href="/static/css/children-running.css">
 <link rel="stylesheet" href="/static/css/mobile-chat-header.css">
+<link rel="stylesheet" href="/static/css/project-chat-identity.css">
 <link rel="stylesheet" href="/static/css/conversation-forget.css">
 <link rel="stylesheet" href="/static/css/chat-list-keys.css">
 <link rel="stylesheet" href="/static/css/chat-back-target.css">
@@ -1073,14 +1074,6 @@ let textareaHeights = {}; // textarea id → height string (persists user resize
 let textareaValues = {};  // textarea id → value string (persists content across tab switches)
 let lastDragEnd = 0;
 let domainsList = [];
-const COLOR_PRESETS = [
-  { label: 'Blue',   color: 'var(--accent)',      bg: 'var(--accent-dim)' },
-  { label: 'Purple', color: 'var(--purple-text)', bg: 'var(--purple-dim)' },
-  { label: 'Green',  color: 'var(--green-text)',  bg: 'var(--green-dim)' },
-  { label: 'Amber',  color: 'var(--amber-text)',  bg: 'var(--amber-dim)' },
-  { label: 'Red',    color: 'var(--red-text)',    bg: 'var(--red-dim)' },
-  { label: 'Gray',   color: 'var(--text-dim)',    bg: 'var(--surface3)' },
-];
 let _mcModalHistoryActive  = false;  // L1 sentinel present
 let _mcConvHistoryActive   = false;  // L2 sentinel present
 let _mcResumeHistoryActive = false;  // resume-preview sub-level (deeper than conv)

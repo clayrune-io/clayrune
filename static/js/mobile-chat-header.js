@@ -10,6 +10,8 @@
 // the app keeps patching in place, and its buttons click the real ones. So
 // Stop, Back and Close behave exactly as in the full layout.
 
+import { paintProjectAccent } from './project-chat-identity.js';
+
 const PHONE = window.matchMedia('(max-width: 960px)');
 const KEY = 'mc_chat_header';
 
@@ -54,7 +56,8 @@ function read(win, out) {
   return {
     sid,
     title: header?.querySelector('.name-edit')?.value || '',
-    accent: header?.style.getPropertyValue('--modal-accent') || '',
+    accent: header?.style.getPropertyValue('--project-accent') || '',
+    icon: header?.querySelector('.project-chat-icon')?.outerHTML || '',
     tone: asking ? 'needs-attention' : bgWait ? 'running' : status,
     glyph: asking ? '?' : bgWait ? '…' : GLYPH[status] || '•',
     label: row?.querySelector('.agent-status-label')?.textContent || status,
@@ -81,10 +84,11 @@ function button(cls, label, text) {
 function build(win) {
   const bar = document.createElement('div');
   bar.className = 'mch-bar';
+  bar.dataset.projectIdentity = win.querySelector('.modal-header')?.dataset.projectIdentity || '';
   const open = button('mch-expand', 'Show the full header', '');
   open.setAttribute('aria-expanded', 'false');
   open.innerHTML =
-    '<span class="mch-title"></span><span class="mch-chevron" aria-hidden="true">▾</span>' +
+    '<span class="mch-icon"></span><span class="mch-title"></span><span class="mch-chevron" aria-hidden="true">▾</span>' +
     '<span class="mch-status"><span class="mch-dot" aria-hidden="true"></span><span class="mch-glyph"></span></span>' +
     '<span class="mch-avatar"></span><span class="mch-model"></span>' +
     '<span class="mch-bg"></span><span class="mch-unlocked">\u{1F513}</span>';
@@ -108,8 +112,10 @@ function paint(bar, s) {
   if (bar._signature === signature) return;
   bar._signature = signature;
   const part = name => bar.querySelector(`.mch-${name}`);
-  bar.style.setProperty('--modal-accent', s.accent || 'var(--accent)');
+  paintProjectAccent(bar, s.accent);
+  part('icon').innerHTML = s.icon;
   part('title').textContent = s.title;
+  part('title').title = s.title;
   part('status').dataset.tone = s.tone;
   part('status').setAttribute('aria-label', s.label);
   part('glyph').textContent = s.glyph;

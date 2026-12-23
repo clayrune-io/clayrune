@@ -3831,7 +3831,7 @@
     .agent-input-row .composer-action .btn-mic, .agent-chat-input-row .composer-action .btn-mic,
     .composer-action .btn-send-arrow {
       width: 48px; height: 48px; border-radius: 50%; border: none !important;
-      background: var(--accent) !important; color: #fff; font-size: 20px; line-height: 1;
+      background: var(--project-button, var(--accent)) !important; color: #fff; font-size: 20px; line-height: 1;
     }
     .agent-input-row .composer-action .btn-mic.recording, .agent-chat-input-row .composer-action .btn-mic.recording {
       background: #e85a4a !important;

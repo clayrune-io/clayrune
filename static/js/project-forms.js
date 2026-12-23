@@ -1,4 +1,5 @@
 import { splitAgentLines } from './code-block.js';
+import { COLOR_PRESETS } from './project-chat-identity.js';
 import { mainAgentFieldMarkup, loadMainAgentOptions, mainAgentChoice } from './project-form-main-agent.js';
 
 // ── Project Path Editor ──────────────────────────────────────────────────────

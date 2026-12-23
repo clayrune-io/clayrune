@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-22] - See which project you are messaging at a glance (MC-1292)
+
+- Project headers show the project color and icon on desktop and phone. Message boxes and Send buttons match, and split panes and popped-out chats carry their own project cues.
+- New and existing projects without a color get a saved pick from the expanded palette. Existing picks carry forward. Change a project's color under **Appearance** in its three-dot menu.
+
 ## [2026-12-22] - Learn with Nora and open the Floor yourself (MC-1291)
 
 - The Floor lesson uses Nora, a researcher with a clay figurine. Hiring assigns her to the practice project without starting a task.

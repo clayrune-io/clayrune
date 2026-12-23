@@ -319,6 +319,14 @@ The **3-dot menu** (top-right of the modal) holds:
   color, domain (Frontend / Backend / DevOps / etc. — the organizing tag
   used for grouping and filtering on the dashboard), the domain's color,
   and a box to add a new domain.
+
+  The project accent colors the window header, the compact phone header and
+  the message box. Look for the project's emoji beside its name. Projects
+  without an emoji show their first initial. In split view, each pane shows
+  its own project name, icon and composer color. Popped-out chats carry the
+  same project cue. Uncolored projects receive a saved accent automatically.
+  Choose a swatch under **Accent color** to change it. Open chats repaint
+  when the change is saved.
 - ✎ **Edit Profile…** — one dialog for the project's emoji (shown on its
   tile and in lists), its description, and ✨ **Auto-generate**, which
   asks the selected provider to read the workspace and write the one-paragraph summary
