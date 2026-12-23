@@ -277,6 +277,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
 <link rel="stylesheet" href="/static/css/vendor-preference-draft.css">
 <link rel="stylesheet" href="/static/css/image-viewer.css">
 <link rel="stylesheet" href="/static/css/file-viewer.css">
+<link rel="stylesheet" href="/static/css/media-viewer.css">
 <link rel="stylesheet" href="/static/css/masked-input.css">
 <link rel="stylesheet" href="/static/css/triggered-collapse.css">
 <link rel="stylesheet" href="/static/css/auto-trigger-mark.css">
@@ -1552,6 +1553,8 @@ let _mcSuppressConvPush = false;    // suppress the conv-list history level once
 let _mcSurfaceOpen = false;         // a global surface modal (skills/mcp/backlog/scheduler/…) opened from the drawer
 window.addEventListener('popstate', () => {
   if (_mcSuppressPop) { _mcSuppressPop = false; return; }  // our own nav
+  // Something shown over the whole app (js/phone-back-overlay.js) goes first.
+  if (window.PhoneBackOverlay?.popped()) return;
   // §1b inbox / §1 global search are top-most mobile surfaces — BUT only when no
   // project modal is open on top of them. Drilling from the inbox into a chat
   // opens a modal ABOVE the still-open inbox; that back must resolve the
@@ -4301,6 +4304,8 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/rich-text.js"></script>
 <script type="module" src="/static/js/markdown-document.js"></script>
 <script type="module" src="/static/js/file-viewer.js"></script>
+<script type="module" src="/static/js/phone-back-overlay.js"></script>
+<script type="module" src="/static/js/media-viewer.js"></script>
 <script type="module" src="/static/js/chat-search.js"></script>
 <script type="module" src="/static/js/bg-wait-status.js"></script>
 <script type="module" src="/static/js/report-waiting.js"></script>

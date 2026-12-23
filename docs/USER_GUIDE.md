@@ -589,7 +589,8 @@ the asset cache. No Windows registry change or provider re-login is needed.
   read it in the File viewer. Markdown shows formatted text and tables; other
   text preserves its contents. The full absolute path stays visible in the
   header, with a **Download** action. Images, PDFs, audio and video open in a
-  browser tab; other file types download. Files over 2 MiB or unreadable text
+  browser tab; on a phone, audio and video play over the chat instead, and
+  **✕** or the phone's Back returns to the chat. Other file types download. Files over 2 MiB or unreadable text
   offer Download instead. Small files without an extension can also be read.
   Labeled links show just their chip; hover to see the full path. On touch,
   select the path in the viewer header to copy it.

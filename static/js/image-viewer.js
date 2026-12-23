@@ -300,9 +300,9 @@ export function openImageViewer(src, options = {}) {
   $('minimize').disabled = !tray;
   $('minimize').onclick = () => {
     if (!tray) return;
-    overlay.hidden = true; untrack();
+    overlay.hidden = true; untrack(); releaseBack();
     chip = document.createElement('button'); chip.className = 'minimized-chip'; chip.textContent = currentName;
-    chip.onclick = () => { overlay.hidden = false; chip.remove(); chip = null; raise(); $('close').focus(); };
+    chip.onclick = () => { overlay.hidden = false; chip.remove(); chip = null; raise(); takeBack(); $('close').focus(); };
     tray.append(chip);
   };
   // Pointer capture keeps dragging inside this window; no persistent document
@@ -328,9 +328,13 @@ export function openImageViewer(src, options = {}) {
     closed = true; request?.abort(); listRequest.abort(); gestures.destroy(); untrack(); chip?.remove();
     document.removeEventListener('keydown', onKey, true);
     if (document.fullscreenElement === viewer) document.exitFullscreen().catch(error => console.warn('[image-viewer] Exit fullscreen failed:', error.message));
-    overlay.remove();
+    overlay.remove(); releaseBack();
     if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   };
+  // On a phone, Back puts the picture away and stays on the chat under it.
+  let releaseBack = () => {};
+  const takeBack = () => { if (window.isMobileChatList?.()) releaseBack = window.PhoneBackOverlay?.push(close) || releaseBack; };
+  takeBack();
   const onKey = e => {
     if (e.defaultPrevented || !top()) return;
     // Escape always closes; arrows/sliders/typing keep their native behavior.

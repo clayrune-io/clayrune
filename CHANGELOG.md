@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Close a video on the phone and stay in the chat
+
+- A video or sound linked in a chat now plays over the chat on a phone, with a **✕** and a **Download** link. It used to load in place of Clayrune, so there was no way to close it and Back reloaded the app on its main screen.
+- The phone's Back button closes the player, or an open picture, and leaves you in the same chat.
+- Reload the page to get it. No app update needed.
+
 ## [2026-12-22] - Higgsfield accepts scene pictures again
 
 - Higgsfield changed the format of its video requests, so Clayrune refused every scene that had a picture ("has not supplied a usable picture contract"). It now reads the new format.
