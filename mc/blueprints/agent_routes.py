@@ -14389,6 +14389,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
 
 @bp.route('/api/project/<project_id>/agent/dispatch', methods=['POST'])
 @_user_prohibitions.track('task')
+@_chat_engine.offers
 def agent_dispatch(project_id):
     data = request.get_json()
     if not isinstance(data, dict) or any(
@@ -17442,6 +17443,7 @@ def agent_status(project_id):
                 'hivemind_role': s.get('hivemind_role', ''),
                 'trigger_type': s.get('trigger_type', 'manual'),
                 **_regular_chat.payload(s),
+                **_chat_engine.payload(s),
                 **_credits_session.snapshot(s),
                 'trigger_id': s.get('trigger_id', ''),
                 # {'open': True, 'expires_at': iso} while a granted "Allow
@@ -17910,6 +17912,7 @@ def get_project_workflows(project_id):
 
 
 @bp.route('/api/project/<project_id>/session/<session_id>/reconstruct')
+@_chat_engine.on_reconstruct
 def reconstruct_dead_session(project_id, session_id):
     """Rebuild a finalized/purged MC session's chat buffer from its transcript.
 
@@ -19263,6 +19266,7 @@ def get_project_conversations(project_id):
                 out.append(row)
                 seen.add(row.get('mc_session_id'))
     out.sort(key=lambda r: r['mtime'], reverse=True)
+    out = _chat_engine.fold_rows(out, [*_full_log, *agent_sessions.copy().values()])
     # The final union-wide cut (ws001/D6): up to 3 independently-limited
     # sources compete for `limit` slots here, so a row that's actually LIVE
     # right now (the transcript-level must_include above only covers the

@@ -170,6 +170,12 @@ def _available(provider: str) -> bool:
     return installed and signed_in
 
 
+def model_refusal(provider: str, model: str) -> str:
+    if model and engine_selection.model_provider_mismatch(provider, model):
+        return f"The model '{model}' is not a {label_of(provider)} model."
+    return ''
+
+
 def target_refusal(provider: str, model: str = '') -> str:
     """Why `provider` cannot take the chat now, or ''. Never claims the one
     trial run an unverified allowance record allows: dispatch does that."""
@@ -185,8 +191,8 @@ def target_refusal(provider: str, model: str = '') -> str:
         return f'{label} is not signed in on this computer.'
     if not callable(getattr(runtime, 'extract_chat_turns', None)) and provider not in ('claude', 'gemini'):
         return f'Clayrune cannot carry a conversation to or from {label} yet.'
-    if model and engine_selection.model_provider_mismatch(provider, model):
-        return f"The model '{model}' is not a {label} model."
+    if refusal := model_refusal(provider, model):
+        return refusal
     key = allowance_state.blocking_key(provider, model)
     if allowance_state.get(key) is not None and key == provider:
         allowance_state.heal(provider, runtime.probe_allowance)
@@ -244,6 +250,14 @@ def parse_choice(raw: Any) -> dict[str, str]:
     return {'provider': provider.strip().lower(), 'model': model}
 
 
+def _project(project_id: str) -> dict[str, Any] | None:
+    from mc.blueprints import agent_routes as ar
+    project = ar.load_project(project_id)
+    if not project and project_id == ar.INCOGNITO_PROJECT_ID:
+        project = ar._ensure_incognito_project()
+    return project
+
+
 def _row(project_id: str, session_id: str) -> dict[str, Any]:
     from mc.blueprints import agent_routes as ar
     return next((e for e in ar._load_agent_log(project_id)
@@ -294,16 +308,20 @@ def pick(project_id: str, session_id: str, choice: dict[str, str]) -> dict[str, 
 
 
 def pin_model(project_id: str, session_id: str, model: str) -> None:
-    """Same vendor, not Claude: the next turn's CLI reads the pinned model."""
+    """Same vendor: the next turn's CLI reads the pinned model. '' follows the
+    vendor's default. (A live Claude chat goes through `agent_set_model`.)"""
     from mc.blueprints import agent_routes as ar
+
+    record = state.agent_sessions.get(session_id) or _row(project_id, session_id)
+    runs = model or engine_selection.resolve_model(
+        vendor_of(record), state.CONFIG, _project(project_id) or {})[0]
+    fields = {'pinned_model': model, 'model_auto_requested': not model, 'agent_model': runs}
 
     def save(rows):
         row = next((r for r in rows if r.get('session_id') == session_id), None)
         if row is not None:
             row.pop(CHOICE, None)
-            row.update(pinned_model=model, model_auto_requested=not model)
-            if model:
-                row['agent_model'] = model
+            row.update(fields)
 
     with ar.get_manager(project_id).lock:
         session = state.agent_sessions.get(session_id)
@@ -311,9 +329,7 @@ def pin_model(project_id: str, session_id: str, model: str) -> None:
             ar._update_agent_log(project_id, save)
         if session is not None:
             session.pop(CHOICE, None)
-            session.update(pinned_model=model, model_auto_requested=not model)
-            if model:
-                session['agent_model'] = model
+            session.update(fields)
 
 
 # ── Applying it on the next message ─────────────────────────────────────────
@@ -475,9 +491,7 @@ def switch(project_id: str, session_id: str, choice: dict[str, str], message: st
     unchanged and the message not run."""
     from mc.blueprints import agent_routes as ar
 
-    project = ar.load_project(project_id)
-    if not project and project_id == ar.INCOGNITO_PROJECT_ID:
-        project = ar._ensure_incognito_project()
+    project = _project(project_id)
     if not project:
         raise SwitchRefused('project not found')
     pp = project.get('project_path', '')
@@ -652,6 +666,30 @@ def on_send(view: Callable) -> Callable:
     return run
 
 
+def offers(view: Callable) -> Callable:
+    """`/agent/dispatch`: a new chat refused for allowance gets the offer too."""
+    @wraps(view)
+    def run(project_id, *args, **kwargs):
+        return with_offer(view(project_id, *args, **kwargs))
+    return run
+
+
+def _offer_context(body: Mapping[str, Any]) -> tuple[str, dict[str, Any]]:
+    """(blocked vendor, what the chat is) for the request that was refused."""
+    from mc.blueprints import agent_routes as ar
+    project_id = (request.view_args or {}).get('project_id', '')
+    sent = request.get_json(silent=True) or {}
+    record: dict[str, Any] = {}
+    if sid := str(sent.get('session_id') or ''):
+        record = dict(state.agent_sessions.get(sid) or _row(project_id, sid))
+    elif sent.get('character'):
+        project = ar.load_project(project_id) or {}
+        character, _ = ar._resolve_character(project.get('project_path', ''), sent['character'], project)
+        record = {'character': character}
+    blocked = body.get('blocked_provider') or body.get('vendor') or (vendor_of(record) if sid else '')
+    return str(blocked), record
+
+
 def with_offer(result: Any) -> Any:
     """Add "Continue on <vendor>" to a refusal that a whole vendor's allowance
     caused. A lower tier of the same vendor keeps its own card."""
@@ -659,22 +697,24 @@ def with_offer(result: Any) -> Any:
     if response.status_code < 400:
         return result
     body = response.get_json(silent=True)
-    if not (isinstance(body, dict) and body.get('allowance_blocked')
+    if not (isinstance(body, dict) and (body.get('allowance_blocked') or body.get('allowance_exhausted'))
             and not body.get('tier_fallback') and _is_person()):
         return result
-    blocked = str(body.get('blocked_provider') or '')
-    if not blocked:
-        sent = request.get_json(silent=True) or {}
-        sid = str(sent.get('session_id') or '')
-        project_id = (request.view_args or {}).get('project_id', '')
-        record = state.agent_sessions.get(sid) or _row(project_id, sid) if sid else {}
-        blocked = vendor_of(record) if record else ''
-    found = offer(blocked) if blocked else None
-    if not found:
+    try:
+        blocked, record = _offer_context(body)
+        found = offer(blocked) if blocked and not chat_refusal(record) else None
+        if not found:
+            return result
+        project = _project((request.view_args or {}).get('project_id', '')) or {}
+        found['model'] = _model_for(found, project, record)
+    except Exception as e:
+        # The refusal itself must still reach the person.
+        _log(f'[engine-switch] could not build the offer: {e}', flush=True)
         return result
     entry = allowance_state.get(blocked)
-    reset = f' ({allowance_state.resets_clause(entry)})' if entry else ''
-    found['prompt'] = f"{found['from_label']} is out of allowance{reset}. Continue on {found['label']}?"
+    why = (f"{found['from_label']} is out of allowance ({allowance_state.resets_clause(entry)})."
+           if entry else f"{found['from_label']} has no allowance left for this model.")
+    found['prompt'] = f"{why} Continue on {found['label']}?"
     body['engine_offer'] = found
     return jsonify(body), response.status_code
 
@@ -716,10 +756,12 @@ def on_reconstruct(view: Callable) -> Callable:
     def run(project_id, session_id, *args, **kwargs):
         result = view(project_id, session_id, *args, **kwargs)
         row = _row(project_id, session_id)
-        if not row.get(LINEAGE):
+        if not (row.get(LINEAGE) or row.get(CHOICE)):
             return result
         response = make_response(result)
         body = response.get_json(silent=True) or {}
+        if not row.get(LINEAGE):
+            return jsonify({**body, **payload(row)}), response.status_code
         # 404: moved, then killed before the new vendor wrote anything.
         if response.status_code not in (200, 404) or body.get('canonical'):
             return result
@@ -736,7 +778,7 @@ def on_reconstruct(view: Callable) -> Callable:
             body = {'session_id': session_id, 'claude_session_id': '', 'task': row.get('task', ''),
                     'started_at': row.get('started_at', ''), 'read_only': True, 'resumable': True,
                     'provider': vendor_of(row), **regular_chat.payload(row), **payload(row)}
-        body.update(log_lines=lines + shown, log_line_ts=ts + shown_ts)
+        body.update(log_lines=lines + shown, log_line_ts=ts + shown_ts, **payload(row))
         return jsonify(body)
     return run
 
@@ -769,4 +811,12 @@ def fold_rows(rows: list[dict[str, Any]], records: list[Mapping[str, Any]]) -> l
         if sid and (sid not in head or (row.get('mc_session_id') == sid
                                         and rows[head[sid]].get('mc_session_id') != sid)):
             head[sid] = i
-    return [row for i, row in enumerate(rows) if not (sid := chat_of(row)) or head[sid] == i]
+    kept = {i: dict(rows[i]) for i in head.values()}
+    for i, row in enumerate(rows):
+        sid = chat_of(row)
+        if sid and head[sid] != i and row.get('rolled_from'):
+            # Older parts of a vendor's own rollover chain stay reachable.
+            top = kept[head[sid]]
+            top['rolled_from'] = [*row['rolled_from'], *(top.get('rolled_from') or [])]
+    return [kept.get(i, row) for i, row in enumerate(rows)
+            if not (sid := chat_of(row)) or head[sid] == i]
