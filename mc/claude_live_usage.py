@@ -47,11 +47,15 @@ def _run_usage_command() -> dict | None:
     binary = agent_runtime.ClaudeRuntime().resolve_binary()
     if not binary:
         return None
-    result = subprocess.run(
-        [str(binary), '-p', '/usage', '--output-format', 'json', '--no-session-persistence',
-         '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--max-budget-usd', '0.01'],
-        stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', timeout=_TIMEOUT_S,
-        cwd=tempfile.gettempdir(), creationflags=agent_runtime._POPEN_FLAGS)
+    from mc import run_ledger
+    with run_ledger.record(provider='claude', kind='check', feature='usage meter read',
+                           uses_model=False) as run:
+        result = subprocess.run(
+            [str(binary), '-p', '/usage', '--output-format', 'json', '--no-session-persistence',
+             '--strict-mcp-config', '--setting-sources', '', '--tools', '', '--max-budget-usd', '0.01'],
+            stdin=subprocess.DEVNULL, capture_output=True, encoding='utf-8', timeout=_TIMEOUT_S,
+            cwd=tempfile.gettempdir(), creationflags=agent_runtime._POPEN_FLAGS)
+        run.done(exit_code=result.returncode)
     return json.loads(result.stdout)
 
 

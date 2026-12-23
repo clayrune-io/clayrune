@@ -146,6 +146,11 @@ def boundary(fn: Callable) -> Callable:
     return spawn
 
 
+def starting(session_id: str, engine: str, launch: Callable[[], Any]) -> Any:
+    """For the two chat starts that do not go through `spawn_engine_proc`."""
+    return boundary(lambda _cmd, **_: launch())((), session_id=session_id, engine=engine)
+
+
 def _watch_spawns() -> None:
     from mc import run_ledger_spawn_watch
     run_ledger_spawn_watch.install()

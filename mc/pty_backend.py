@@ -251,5 +251,7 @@ def spawn(command: Union[str, List[str]], cwd=None, env=None, cols: int = 120,
                 "pywinpty is not installed — run 'pip install pywinpty' to "
                 "enable real-PTY terminal sessions on Windows."
             )
+        from mc import run_ledger_spawn_watch
+        run_ledger_spawn_watch.note_terminal(command)
         return _WinPty.spawn(command, cwd=cwd, env=env, cols=cols, rows=rows)
     return _PosixPty.spawn(command, cwd=cwd, env=env, cols=cols, rows=rows)

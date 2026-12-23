@@ -88,6 +88,7 @@ from mc.hivemind_worker import RosterRecoveryHeld, revive_roster_worker
 from mc import provider_preferences as _provider_preferences
 from mc import api_credits_session as _credits_session
 from mc import provider_env_scope as _provider_env_scope  # saved keys stay with their provider
+from mc import run_ledger  # dac7c0e5: every vendor call leaves a run record
 from mc import launch_marker as _launch_marker  # per-launch unattended marker (fence fail-open, MC-1040)
 from mc import proc_kill as _proc_kill
 from mc.agent_spawn import spawn_engine_proc  # MC-1150 P2: Mode A spawn factory (flag OFF = plain Popen)
@@ -3633,17 +3634,19 @@ def _run_claude_auth_probe() -> dict:
         # Auth state is global (~/.claude), so the probe has no reason to run in
         # a project directory at all. Point it at a dedicated throwaway dir and
         # its transcripts land under an encoded path that is nobody's project.
-        result = subprocess.run(
-            cmd,
-            capture_output=True, text=True, timeout=20,
-            # utf-8 explicitly: text=True alone decodes the child pipe with
-            # the Windows ANSI codepage, so the CLI's own UTF-8 error text
-            # ('Not logged in · Please run /login') reached the Providers
-            # panel as mojibake (seen on the clean VM, 2026-09-22).
-            encoding='utf-8', errors='replace',
-            cwd=_auth_probe_cwd(), env=_provider_env_scope.claude_child_env(),
-            creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
-        )
+        with run_ledger.record(provider='claude', kind='check', feature='Claude sign-in check') as run:
+            result = subprocess.run(
+                cmd,
+                capture_output=True, text=True, timeout=20,
+                # utf-8 explicitly: text=True alone decodes the child pipe with
+                # the Windows ANSI codepage, so the CLI's own UTF-8 error text
+                # ('Not logged in · Please run /login') reached the Providers
+                # panel as mojibake (seen on the clean VM, 2026-09-22).
+                encoding='utf-8', errors='replace',
+                cwd=_auth_probe_cwd(), env=_provider_env_scope.claude_child_env(),
+                creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO,
+            )
+            run.done(exit_code=result.returncode)
         combined = (result.stdout or '') + (result.stderr or '')
         reason = _scan_for_auth_error(combined)
         if reason:

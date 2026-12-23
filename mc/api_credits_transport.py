@@ -18,6 +18,8 @@ from typing import Any, Callable, Dict, Optional
 
 import requests
 
+from mc import run_ledger
+
 API_URL = 'https://api.anthropic.com/v1/messages'
 API_VERSION = '2023-06-01'
 # max_tokens is a hard cap on thinking PLUS reply text, and thinking counts even
@@ -100,6 +102,17 @@ def _classify_http(status: int, message: str) -> str:
     return BAD_REQUEST
 
 
+def _ledger_facts(resp: Any) -> Dict[str, Any]:
+    """What the run ledger keeps of a reply: outcome and token counts."""
+    status = int(getattr(resp, 'status_code', 0) or 0)
+    try:
+        usage = resp.json().get('usage') if status == 200 else None
+    except Exception:
+        usage = None
+    return {'status': 'ok' if status == 200 else 'failed', 'usage': usage,
+            'error_type': '' if status == 200 else f'http_{status}'}
+
+
 def send(*, api_key: str, model: str, user_text: str, system_text: str = '',
          max_tokens: int = DEFAULT_MAX_TOKENS, timeout: float = 180,
          post: Optional[Callable[..., Any]] = None,
@@ -119,7 +132,9 @@ def send(*, api_key: str, model: str, user_text: str, system_text: str = '',
     headers = {'x-api-key': api_key, 'anthropic-version': API_VERSION,
                'content-type': 'application/json'}
     try:
-        resp = post(API_URL, headers=headers, json=body, timeout=max(1, float(timeout)))
+        with run_ledger.record(provider='anthropic_api', model=model) as run:
+            resp = post(API_URL, headers=headers, json=body, timeout=max(1, float(timeout)))
+            run.done(**_ledger_facts(resp))
     except (requests.Timeout, TimeoutError):
         return TransportResult(False, error_kind=TIMEOUT,
                                error_message=f'timeout after {timeout}s')

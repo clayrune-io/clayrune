@@ -74,7 +74,7 @@ from mc import desk_post_ledger as _post_ledger
 from mc import desk_stitch as _stitch
 from mc import desk_vault_lock as _vault_lock
 from mc.addons import hold as _addons_hold
-from mc import secrets_store
+from mc import run_ledger, secrets_store
 from mc import desk_engine_connections as _desk_connections
 from mc.core import _atomic_write_text, _log, now_iso
 from mc.desk_store_guard import is_present
@@ -1709,7 +1709,9 @@ def submit(d: dict, *, unattended: bool = False, _skip_limit: bool = False, _pre
             return dict(j)
 
     try:
-        res = adapter.submit(model, req, creds, prepared=_prepared) if _prepared else adapter.submit(model, req, creds)
+        with run_ledger.record(provider=req.engine_id, kind='media', model=req.model_id, project_id=project_id,
+                               cause=f'desk job:{job_id}', feature=f'Desk {model.kind} generation'):
+            res = adapter.submit(model, req, creds, prepared=_prepared) if _prepared else adapter.submit(model, req, creds)
     except EngineError as e:
         if e.definitive or e.not_sent:      # not_sent: the request never left this machine
             release()

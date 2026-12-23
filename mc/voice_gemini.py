@@ -5,7 +5,7 @@ import re
 
 import requests
 
-from mc import secrets_store
+from mc import run_ledger, secrets_store
 
 
 MODEL = 'models/gemini-live-1'
@@ -46,12 +46,16 @@ def mint_session(project_id: str) -> dict:
         raise VoiceEngineError('Unlock the vault and check the Gemini API key for this project.') from exc
     now = datetime.now(timezone.utc)
     try:
-        response = requests.post(TOKEN_URL, headers={'x-goog-api-key': key}, json={
-            'uses': 1,
-            'expireTime': (now + timedelta(minutes=15)).isoformat(),
-            'newSessionExpireTime': (now + timedelta(minutes=1)).isoformat(),
-            'bidiGenerateContentSetup': SETUP,
-        }, timeout=10, allow_redirects=False)
+        # The browser talks to Google with this token; Clayrune sees only its start.
+        with run_ledger.record(provider='gemini_api', kind='media', feature='voice session started',
+                               project_id=project_id, model=SETUP.get('model', '')) as run:
+            response = requests.post(TOKEN_URL, headers={'x-goog-api-key': key}, json={
+                'uses': 1,
+                'expireTime': (now + timedelta(minutes=15)).isoformat(),
+                'newSessionExpireTime': (now + timedelta(minutes=1)).isoformat(),
+                'bidiGenerateContentSetup': SETUP,
+            }, timeout=10, allow_redirects=False)
+            run.done(status='ok' if 200 <= response.status_code < 300 else 'failed')
         if not 200 <= response.status_code < 300:
             raise VoiceEngineError(f'Google refused the Live token (HTTP {response.status_code}).')
         token = response.json().get('name')

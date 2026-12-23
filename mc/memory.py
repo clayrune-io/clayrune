@@ -39,6 +39,7 @@ import uuid
 from contextvars import ContextVar
 
 import mc.agent_runtime as _agent_runtime  # multi-provider runtime (transcript + oneshot)
+from mc import run_ledger_chat
 from mc import off_record as _off_record   # which conversations memory may never ingest
 from mc import project_ledger as _ledger
 from mc import claude_paths as _claude_paths
@@ -7185,7 +7186,7 @@ def _dispatch_condense(project):
             pre_mem = None
         pre_wm = _mem_split_full(pre_mem)[2] if pre_mem else []
         try:
-            proc = subprocess.Popen(
+            proc = run_ledger_chat.starting(session_id, 'claude', lambda: subprocess.Popen(
                 cmd,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -7197,7 +7198,7 @@ def _dispatch_condense(project):
                 env=claude_child_env(),
                 creationflags=_POPEN_FLAGS,
                 startupinfo=_STARTUPINFO,
-            )
+            ))
             threading.Thread(target=_hide_windows_delayed, args=(proc.pid,), daemon=True).start()
             _register_process(proc, 'Housekeeping (condense)', 'housekeeping',
                               session_id, pid, 'Memory condensation')

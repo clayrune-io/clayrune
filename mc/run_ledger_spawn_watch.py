@@ -30,6 +30,13 @@ _LAUNCHERS = {'cmd', 'node', 'python', 'python3', 'pythonw', 'py', 'bash', 'sh',
 _NO_MODEL = {'--version', '-v', '-V', 'version', '--help', 'help', 'login', 'logout', 'auth', 'mcp',
              'app-server', 'update', 'upgrade', 'doctor', 'models', 'config', 'whoami', 'configure',
              'extensions', 'plugin', 'info'}
+_SHELLS = {'cmd', 'bash', 'sh', 'zsh', 'powershell', 'pwsh'}
+_SHELL_RUNS = re.compile(r'\s(?:-l?i?c|/[ck]|-command)\s+(.*)', re.I | re.S)
+# A word where a shell expects a program: at the start, or after ; & | ( newline
+# or `start ""`, with any VAR=value in front.
+_COMMAND_POSITION = re.compile(
+    r'(?:^|[;&|(\n])[\s"\\]*(?:start\s+""\s+)?(?:cmd(?:\.exe)?\s+/[ck][\s"]+)?(?:\w+=\S*\s+)*'
+    r'([^\s"\\;&|()]*(?:[\\/][^\s"\\;&|()/]+)*)"*(?:\s+([^\s"\\;&|()]+))?')
 _WORD = re.compile(r'"([^"]*)"|(\S+)')
 
 _installed = False
@@ -83,8 +90,46 @@ def identify(executable: Any, args: Any) -> Optional[tuple[str, bool]]:
             rest = words[i + 1:i + 2]
             return vendor, not (rest and rest[0] in _NO_MODEL)
         if i == 0 and name not in _LAUNCHERS:
-            return None
-    return None
+            return None if name not in _SHELLS else _inside_shell(args)
+    return _inside_shell(args) if words and _program(words[0])[1] in _SHELLS else None
+
+
+def _inside_shell(args: Any) -> Optional[tuple[str, bool]]:
+    """A vendor CLI named inside `bash -c "..."` (jobs, terminals). A script
+    file that starts one is not visible here."""
+    try:
+        text = args if isinstance(args, str) else ' '.join(str(a) for a in args)
+    except TypeError:
+        return None
+    script = _SHELL_RUNS.search(text[:4000])
+    found = _vendor_in(script.group(1)) if script else None
+    return found
+
+
+def _vendor_in(script: str) -> Optional[tuple[str, bool]]:
+    checks = None
+    for m in _COMMAND_POSITION.finditer(script):
+        vendor = VENDOR_CLIS.get(_program(m.group(1))[1]) if m.group(1) else None
+        if vendor and m.group(2) not in _NO_MODEL:
+            return vendor, True
+        if vendor:
+            checks = checks or (vendor, False)
+    return checks
+
+
+def note_terminal(command: Any) -> None:
+    """A program started on a pseudo terminal: on Windows that is not a
+    `subprocess.Popen`, so no audit event reports it."""
+    try:
+        if not run_ledger.enabled():
+            return
+        found = identify(None, command)
+        if found is None and isinstance(command, str):
+            found = _vendor_in(command)
+        if found:
+            run_ledger.note_seen(found[0], uses_model=found[1])
+    except Exception as e:
+        _log(f'[run-ledger] terminal start not checked: {type(e).__name__}: {e}', flush=True)
 
 
 def _hook(event: str, args: tuple) -> None:
