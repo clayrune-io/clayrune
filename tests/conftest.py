@@ -819,6 +819,21 @@ def _codex_live_usage_never_spawns(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _claude_live_usage_never_spawns(monkeypatch):
+    """The usage route starts the operator's `claude` when it has no recent
+    reading (mc/claude_live_usage.py). Tests of that path set their own answer."""
+    try:
+        from mc import claude_live_usage
+    except Exception:
+        yield
+        return
+    claude_live_usage.reset_for_tests()
+    monkeypatch.setattr(claude_live_usage, "_run_usage_command", lambda: None)
+    yield
+    claude_live_usage.reset_for_tests()
+
+
+@pytest.fixture(autouse=True)
 def _browser_operate_starts_disabled(monkeypatch):
     from mc import browser_operate, browser_operate_auth
     monkeypatch.setattr(browser_operate, '_enabled', False)

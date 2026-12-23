@@ -1,4 +1,5 @@
-"""Claude allowance observations from the CLI stream or its pod status line."""
+"""Claude allowance observations from the CLI: its stream, its `/usage` command
+or its pod status line."""
 
 import json
 import logging
@@ -70,6 +71,14 @@ def observe_stream(info: dict) -> None:
                 _STREAM_WINDOWS.pop(kind, None)
             else:
                 _STREAM_WINDOWS[kind] = observed
+
+
+def observe_usage_command(percent: float, reset: float) -> None:
+    """Capture the weekly percentage Claude Code's `/usage` command printed."""
+    observed = _window(percent, reset, time.time(), 'claude_usage_command')
+    if observed is not None:
+        with _STREAM_LOCK:
+            _STREAM_WINDOWS['seven_day'] = observed
 
 
 def _parse_runner_document(doc: object) -> dict:

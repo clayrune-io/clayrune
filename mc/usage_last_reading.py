@@ -1,8 +1,8 @@
 """Last stored Claude weekly reading, for display only.
 
-Claude's percentage arrives only while a Claude chat runs and counts as fresh
-for 15 minutes, so the bottom bar vanished whenever Claude sat idle or the
-server restarted. The sampler already stores every reading; this hands the
+A reading counts as fresh for 15 minutes. `claude_live_usage` normally renews
+it, but after a restart or a failed read the bottom bar had none and vanished.
+The sampler already stores every reading; this hands the
 newest one back marked `stale`. Dispatch and pacing keep reading fresh values
 only (`provider_allowance`, `engine_pace_dispatch`) and never see this one.
 """

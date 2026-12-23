@@ -28,6 +28,7 @@ from flask import Blueprint, jsonify, request
 import mc.agent_runtime as _agent_runtime
 from mc.human_only_gate import human_only
 from mc import allowance_state as _allowance_state
+from mc import claude_live_usage as _claude_live_usage
 from mc import codex_live_usage as _codex_live_usage
 from mc import provider_allowance as _provider_allowance
 from mc import usage_last_reading as _usage_last_reading
@@ -1330,6 +1331,11 @@ def system_usage_get(*, refresh_claude: bool = False):
 
     last_data_date = mc.get('last_data_date', '') or cc_data.get('lastComputedDate', '')
 
+    # An idle Claude reports nothing by itself. A due read runs in the background
+    # and shows on the next poll; only the manual refresh waits for it.
+    reading = _claude_live_usage.refresh_if_stale(force=refresh_claude)
+    if refresh_claude and reading:
+        reading.join(timeout=20)
     usage_limits = (_read_claude_usage_limits(refresh=True) if refresh_claude
                     else _read_claude_usage_limits())
 

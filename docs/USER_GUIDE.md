@@ -446,11 +446,12 @@ full task text explain each swap; the Floor's short task text may clip it.
 Routing stops automatically once usage is back on pace or its window resets.
 
 Clayrune shows the allowance percentages reported by Claude
-Code during normal use. A percentage is unknown if the CLI omitted it, its
+Code during normal use. When no Claude chat has reported one for 10 minutes and
+a dashboard is open, Clayrune runs Claude Code's own `/usage` command, which
+uses no allowance. A percentage is unknown if the CLI omitted it, its
 window reset, or the observation is more than 15 minutes old. The bar at the
-bottom keeps the last Claude reading, dimmed and with its time, until the next
-Claude chat updates it or the weekly window resets. Refresh numbers
-re-reads the available data. You can dispatch Claude with unknown usage.
+bottom then keeps the last Claude reading, dimmed and with its time, until a new
+one arrives or the weekly window resets. Refresh numbers asks Claude Code again. You can dispatch Claude with unknown usage.
 A schedule configured to spend leftover allowance waits for a fresh reading.
 
 In the **Agent** tab, type a task and click **Dispatch**. The agent runs

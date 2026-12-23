@@ -1269,8 +1269,8 @@ function _ubColorClass(pct) {
   return 'green';
 }
 
-// The server marks a Claude reading `stale` once it is over 15 minutes old: the
-// CLI only reports a percentage while a Claude chat runs.
+// The server marks a Claude reading `stale` when it has none from the last 15
+// minutes and falls back to the last stored one.
 function _ubLastRead(win) {
   if (!win.stale || !win.sampled_at) return '';
   const at = new Date(win.sampled_at);
@@ -1343,7 +1343,7 @@ function _ubRenderBarPopup(provider) {
   const pct = exhausted ? 100 : Math.max(0, Math.min(100, Number(usage.utilization) || 0));
   const until = _ssUntil(usage.resets_at);
   const header = `<div class="ssp-row"><span class="ssp-k">${esc(_ubProviderLabel(provider))} &middot; weekly</span><span class="ssp-v">${exhausted ? esc(usage.exhausted_display || 'exhausted') : pct.toFixed(0) + '%'}${until ? ' &middot; ' + esc(until) : ''}</span></div>`
-    + (_ubLastRead(usage) ? `<div class="ssp-hint-line">Last reading ${esc(_ubLastRead(usage))}. It updates the next time a Claude chat runs.</div>` : '');
+    + (_ubLastRead(usage) ? `<div class="ssp-hint-line">Last reading ${esc(_ubLastRead(usage))}. Clayrune is asking Claude Code for a newer one.</div>` : '');
 
   const entry = _ubPopupData[provider];
   if (entry && entry.error) {

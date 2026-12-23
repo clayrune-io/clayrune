@@ -1,8 +1,9 @@
 # Clayrune — Changelog
 
-## [2026-12-22] - The Claude usage bar stays when Claude is idle
+## [2026-12-22] - The Claude usage bar stays, and stays current, when Claude is idle
 
-- The bar at the bottom disappeared 15 minutes after the last Claude reply, because Claude only reports its percentage while a chat runs (MC-1270). It now keeps the last reading, dimmed and with its time, until the next Claude chat or the weekly reset. Choosing an engine still uses fresh readings only.
+- The bar at the bottom disappeared 15 minutes after the last Claude reply, because Claude only reports its percentage while a chat runs (MC-1270). While a dashboard is open, Clayrune now asks Claude Code's own `/usage` command when no reading is younger than 10 minutes. It uses no tokens and Clayrune never handles the login. Refresh numbers asks right away.
+- If that read fails, the bar keeps the last reading, dimmed and with its time. Choosing an engine still uses fresh readings only.
 - Needs a server restart and a page reload.
 
 ## [2026-12-22] - Browser chat grants keep their caller and tab boundaries
