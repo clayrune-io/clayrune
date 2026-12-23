@@ -1042,15 +1042,18 @@ function _severityColor(sev) {
   return 'var(--text-faint)';
 }
 
-function _quarantineBannerHTML(verdict, retryOnclick) {
-  const findings = verdict.findings || [];
-  const rows = findings.map(f => `
+function _scanFindingRows(findings) {
+  return (findings || []).map(f => `
     <div style="padding:6px 8px;border-left:3px solid ${_severityColor(f.severity)};margin-bottom:4px;background:var(--surface2)">
       <div style="font-size:11px;font-weight:600;color:var(--text)">${esc(f.category)}
-        <span style="font-weight:400;color:var(--text-faint)">(${esc(f.severity)}) — ${esc(f.file)}:${f.line}</span></div>
+        <span style="font-weight:400;color:var(--text-faint)">(${esc(f.severity)}) — ${esc(f.file)}${f.line ? ':' + f.line : ''}</span></div>
       <div style="font-size:11px;color:var(--text-mute);margin-top:2px">${esc(f.detail)}</div>
-      ${f.snippet ? `<div style="font-family:var(--mono);font-size:11px;color:var(--text-faint);margin-top:2px;white-space:pre-wrap">${esc(f.snippet)}</div>` : ''}
+      ${f.snippet ? `<div style="font-family:var(--mono);font-size:11px;color:var(--text-faint);margin-top:2px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(f.snippet)}</div>` : ''}
     </div>`).join('');
+}
+
+function _quarantineBannerHTML(verdict, retryOnclick) {
+  const rows = _scanFindingRows(verdict.findings);
   const crashNote = verdict.scan_crashed
     ? `<div style="font-size:11px;color:var(--red);margin-top:6px">Scanner crashed during this scan — quarantined regardless of trust tier. This cannot be forced past; the scan itself failed, not just a finding.</div>`
     : '';
@@ -1071,6 +1074,26 @@ function _siShowQuarantine(modalId, verdict, retryOnclick) {
   if (old) old.remove();
   const wrapper = win.querySelector(`#si-status-${modalId}`)?.closest('div[style*="flex-direction:column"]');
   if (wrapper) wrapper.insertAdjacentHTML('afterbegin', _quarantineBannerHTML(verdict, retryOnclick));
+}
+
+// The end of a successful import. A trusted source may install with cautions
+// (skill_import_guard.evaluate); then the window stays open and shows them.
+// A forced install has already shown its findings in the banner it replaces.
+function _siImported(modalId, rec, message, forced) {
+  const win = openModals.get(modalId)?.element;
+  const cautions = forced ? [] : ((rec && rec.scan_findings) || []);
+  if (!cautions.length || !win) {
+    _siStatus(modalId, message, 'var(--green)');
+    setTimeout(() => closeModalById(modalId), 600);
+    return;
+  }
+  win.querySelector('#si-quarantine-banner')?.remove();
+  _siStatus(modalId, message + ', with cautions. Read them above.', 'var(--amber)');
+  const wrapper = win.querySelector(`#si-status-${modalId}`)?.closest('div[style*="flex-direction:column"]');
+  if (wrapper) wrapper.insertAdjacentHTML('afterbegin', `<div id="si-quarantine-banner" style="padding:10px 12px;border:1px solid var(--amber);background:var(--surface2);border-radius:6px;margin-bottom:10px">
+    <div style="font-size:12px;font-weight:600;color:var(--text)">Imported from a trusted source, with cautions</div>
+    <div style="margin-top:8px">${_scanFindingRows(cautions)}</div>
+  </div>`);
 }
 
 async function _doSkillImportFullPlugin(modalId, force) {
@@ -1432,10 +1455,9 @@ async function _doSkillImportGit(modalId) {
       return;
     }
     if (data.installed) {
-      _siStatus(modalId, 'Imported ' + (data.installed.name || ''), 'var(--green)');
       _allSkillsCache.loaded = false;
       loadAllSkills();
-      setTimeout(() => closeModalById(modalId), 600);
+      _siImported(modalId, data.installed, 'Imported ' + (data.installed.name || ''), false);
       return;
     }
     // Multi-skill repo OR plugin detected: show picker (+ optional plugin banner)
@@ -1495,11 +1517,10 @@ async function _doSkillImportGitInstallOne(modalId, relDir, defaultName, force) 
       return;
     }
     if (!res.ok || data.error) { _siStatus(modalId, data.error || 'HTTP ' + res.status, 'var(--red)'); return; }
-    _siStatus(modalId, 'Imported ' + (data.name || defaultName), 'var(--green)');
     win_gitStaging[modalId] = null;
     _allSkillsCache.loaded = false;
     loadAllSkills();
-    setTimeout(() => closeModalById(modalId), 500);
+    _siImported(modalId, data, 'Imported ' + (data.name || defaultName), force);
   } catch(e) {
     _siStatus(modalId, 'Install failed: ' + e.message, 'var(--red)');
   }

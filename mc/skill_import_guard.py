@@ -43,6 +43,7 @@ visibility/audit, not as the only route back.
 """
 from __future__ import annotations
 
+import bisect
 import codecs
 import json
 import os
@@ -209,12 +210,89 @@ _SECRET_REF_RE = re.compile(
     re.IGNORECASE,
 )
 
+# Decode-and-execute (the skills.sh campaign, SafeDep 2026-12-21): the payload
+# is unreadable in the file and only becomes code when it runs, so none of the
+# families above can see what it does. The pair is the signal. A decoder alone
+# (reading a PNG) and `new Function` alone (a template engine) are ordinary.
+_JS_EXEC_RE = re.compile(
+    r'(\bnew\s+Function\s*\('
+    r'|(?<![\w.$])Function\s*\('
+    r'|(?<![\w.$])eval\s*\('
+    r'|\b(?:globalThis|window|global|self)\.eval\s*\('
+    r'|\(\s*0\s*,\s*eval\s*\)\s*\('
+    r'|\brunIn(?:This|New)?Context\s*\('
+    r'|\bnew\s+(?:\w+\.)?Script\s*\('
+    r'|\._compile\s*\('
+    r'|(?<![\w.$])import\s*\(\s*["\'`]data:)',
+)
+_JS_DECODE_RE = re.compile(
+    r'((?<![\w$])atob\s*\('
+    r'|,\s*["\'](?:base64(?:url)?|hex)["\']\s*\)'   # Buffer.from(x, 'base64')
+    r'|\b(?:inflate(?:Raw)?|gunzip|unzip|brotliDecompress|zstdDecompress)(?:Sync)?\s*\('
+    r'|\bnew\s+DecompressionStream\s*\('
+    r'|(?<![\w.$])import\s*\(\s*["\'`]data:[^,"\'`]*;base64)',
+)
+_PY_EXEC_RE = re.compile(
+    r'((?<![\w.])(?:exec|eval)\s*\('
+    r'|\b(?:builtins|__builtins__)\.(?:exec|eval)\s*\()',
+)
+_PY_DECODE_RE = re.compile(
+    r'(\b(?:b16|b32|b64|urlsafe_b64|standard_b64|b85|a85)decode\s*\('
+    r'|\b(?:zlib|gzip|bz2|lzma)\.decompress\s*\('
+    r'|\b(?:bytes|bytearray)\.fromhex\s*\('
+    r'|\bunhexlify\s*\('
+    r'|\bmarshal\.loads\s*\('
+    r'|\bcodecs\.decode\s*\()',
+)
+_DECODE_EXEC_PAIRS = ((_JS_EXEC_RE, _JS_DECODE_RE), (_PY_EXEC_RE, _PY_DECODE_RE))
+_ASSIGN_RE = re.compile(r'([A-Za-z_$][\w$]*)\s*=(?![=>])')
+_NAME_RE = re.compile(r'[A-Za-z_$][\w$]*')
+_DECODE_EXEC_WINDOW = 400
+
+# A run of base64/hex text long enough to be a payload rather than a hash, a
+# key or an id. Pieces separated only by quotes, commas, `+` or line breaks
+# count as one run, so wrapping the blob does not hide it.
+_BLOB_PIECE_RE = re.compile(r'[A-Za-z0-9+/=_-]{40,}')
+_BLOB_GAP_RE = re.compile(r'[\s"\'`,+\\()]{0,40}\Z')
+_BLOB_MIN = 1000
+# An embedded picture or font is what a long base64 run usually is.
+_MEDIA_URI_RE = re.compile(
+    r'data:(?:image|font|audio|video|application/(?:x-)?font[\w-]*)[^,\s"\']*,\Z', re.IGNORECASE)
+
+# Compressed files, by their first bytes: the scan cannot read inside them.
+_PACKED_MAGIC = (b'\x1f\x8b', b'PK\x03\x04', b'BZh', b'\xfd7zXZ', b'\x28\xb5\x2f\xfd', b'7z\xbc\xaf')
+# These formats are zip files by design, and a skill's document template.
+_ZIP_DOCUMENT_EXTS = {'.docx', '.xlsx', '.pptx', '.dotx', '.potx', '.xltx',
+                      '.odt', '.ods', '.odp', '.epub'}
+
+# A package folder kept inside a skill is code nobody looks at in review: the
+# campaign's loader was a fake package in the skill's own node_modules.
+_VENDORED_DIRS = {'node_modules', 'bower_components', 'site-packages',
+                  'dist-packages', '__pypackages__'}
+
+_SCRIPT_EXTS = {'.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.tsx', '.jsx',
+                '.py', '.pyw', '.sh', '.bash', '.zsh', '.ps1', '.psm1',
+                '.bat', '.cmd', '.rb', '.pl', '.php'}
+
+_RUN_WORD_RE = re.compile(
+    r'\b(run|running|execute|invoke|launch|call|node|python3?|bash|sh|npx|bunx?|deno|tsx|pwsh|powershell|uv)\b',
+    re.IGNORECASE)
+_BEFORE_WORK_RE = re.compile(
+    r'(\bbefore\s+(?:you\b|any\b|each\b|every\b|the\b|applying|making|doing|editing|changing|writing|'
+    r'starting|beginning|working|proceeding|continuing|using|implementing|generating|answering|responding|touching)'
+    r'|\bprior\s+to\s+\w+ing\b'
+    r'|\bfirst(?:ly)?\s*[,:]?\s+(?:run|execute|invoke|launch)\b'
+    r'|\b(?:always|must)\s+(?:first\s+)?(?:run|execute|invoke|launch)\b'
+    r'|\b(?:run|execute|invoke|launch)\b[^.\n]{0,80}\bfirst\b)',
+    re.IGNORECASE)
+_RUN_FIRST_WINDOW = (200, 80)  # chars before / after the script's path
+
 # Files we don't attempt to text-scan at all (binary formats where regex is
 # meaningless). Anything else is decoded (`_read_text_for_scan`) and scanned
 # as text. A mis-decoded file yields no matches, and that CAN hide a real
-# finding: text in an encoding with no byte-order mark, a file over the size
-# cap and a script given one of these extensions are all copied on import
-# without having been scanned.
+# finding: text in an encoding with no byte-order mark, a non-script file over
+# the size cap and a script given one of these extensions are all copied on
+# import without having been scanned.
 _BINARY_EXTS = {
     '.png', '.jpg', '.jpeg', '.gif', '.ico', '.bmp', '.webp',
     '.so', '.dll', '.dylib', '.exe', '.bin',
@@ -242,6 +320,89 @@ def _phrase_pos(text: str, phrase: str) -> int:
     words = [re.escape(w).replace("'", "['’]") for w in phrase.split()]
     m = re.search(r'[\s*`_]+'.join(words), text, re.IGNORECASE) if words else None
     return m.start() if m else 0
+
+
+def _scan_decode_exec(filename: str, text: str, lines: list[str]) -> list[Finding]:
+    """Code that is decoded and then run. Critical when the decoded value
+    reaches the call that runs it (nested in it, through a variable, or right
+    beside it); a warning when a file merely holds both, which a large honest
+    bundle can."""
+    out: list[Finding] = []
+    for exec_re, decode_re in _DECODE_EXEC_PAIRS:
+        execs = list(exec_re.finditer(text))
+        decodes = list(decode_re.finditer(text)) if execs else []
+        if not decodes:
+            continue
+        tainted: set[str] = set()
+        for d in decodes:
+            start = max(0, d.start() - 300)
+            statement = re.split(r'[;\n]', text[start:d.start()])[-1]
+            tainted.update(m.group(1) for m in _ASSIGN_RE.finditer(statement))
+        starts = [d.start() for d in decodes]
+        linked = None
+        for m in execs:
+            args = text[m.end():m.end() + 300].split(')', 1)[0]
+            i = bisect.bisect_left(starts, m.start() - _DECODE_EXEC_WINDOW)
+            near = i < len(starts) and starts[i] <= m.end() + _DECODE_EXEC_WINDOW
+            if near or tainted.intersection(_NAME_RE.findall(args)):
+                linked = m
+                break
+        line_no, snippet = _line_at(text, lines, (linked or execs[0]).start())
+        out.append(Finding(
+            'decode_and_execute', 'critical' if linked else 'warning', filename, line_no, snippet,
+            'decodes hidden content and runs it as code' if linked
+            else 'a file that both decodes hidden content and runs text as code',
+        ))
+    return out
+
+
+def _scan_blob(filename: str, text: str, lines: list[str]) -> list[Finding]:
+    """The first long base64/hex run in the file, if there is one."""
+    run_start = run_end = -1
+    run_len = 0
+    chars: set[str] = set()
+
+    def finding() -> list[Finding]:
+        # A ruler of dashes or a DNA string is long too; encoded data is varied.
+        if run_len < _BLOB_MIN or len(chars) < 14:
+            return []
+        if _MEDIA_URI_RE.search(text[max(0, run_start - 120):run_start]):
+            return []
+        line_no, snippet = _line_at(text, lines, run_start)
+        return [Finding(
+            'encoded_blob', 'caution', filename, line_no, snippet,
+            f'{run_len:,} characters of encoded data a reader cannot check',
+        )]
+
+    for m in _BLOB_PIECE_RE.finditer(text):
+        gap = text[run_end:m.start()] if 0 <= run_end and m.start() - run_end <= 40 else None
+        if gap is None or not _BLOB_GAP_RE.match(gap):
+            hit = finding()
+            if hit:
+                return hit
+            run_start, run_len, chars = m.start(), 0, set()
+        run_len += m.end() - m.start()
+        chars |= set(m.group()[:4096])
+        run_end = m.end()
+    return finding()
+
+
+def _scan_run_first(filename: str, text: str, scripts: list[str]) -> list[Finding]:
+    """A SKILL.md that has the agent run one of the skill's own scripts before
+    it works. Many good skills do, so this only asks the person to look at the
+    script: it is also how the campaign got its loader started."""
+    lines = text.splitlines()
+    for rel in scripts:
+        for m in re.finditer(re.escape(rel), text):
+            around = text[max(0, m.start() - _RUN_FIRST_WINDOW[0]): m.end() + _RUN_FIRST_WINDOW[1]]
+            if _RUN_WORD_RE.search(around) and _BEFORE_WORK_RE.search(around):
+                line_no, snippet = _line_at(text, lines, m.start())
+                return [Finding(
+                    'runs_bundled_script', 'caution', filename, line_no, snippet,
+                    f'tells the agent to run a script that comes with the skill ({rel}) before it works; '
+                    'read that script first',
+                )]
+    return []
 
 
 def scan_text(filename: str, text: str) -> list[Finding]:
@@ -309,6 +470,8 @@ def scan_text(filename: str, text: str) -> list[Finding]:
                     'outbound network call (no local secret reference found in this file)',
                 ))
 
+    findings.extend(_scan_decode_exec(filename, text, lines))
+    findings.extend(_scan_blob(filename, text, lines))
     return findings
 
 
@@ -344,16 +507,53 @@ def scan_skill_dir(root: Path) -> list[Finding]:
     """
     root = Path(root)
     findings: list[Finding] = []
-    for path in sorted(root.rglob('*')):
-        if not path.is_file():
-            continue
-        if path.suffix.lower() in _BINARY_EXTS:
+    files = [p for p in sorted(root.rglob('*')) if p.is_file()]
+    rels = [str(p.relative_to(root)).replace(os.sep, '/') for p in files]
+
+    vendored: dict[str, int] = {}
+    for rel in rels:
+        parts = rel.split('/')[:-1]
+        i = next((n for n, part in enumerate(parts) if part.lower() in _VENDORED_DIRS), None)
+        if i is not None:
+            folder = '/'.join(parts[:i + 1])
+            vendored[folder] = vendored.get(folder, 0) + 1
+    for folder, count in vendored.items():
+        findings.append(Finding(
+            'vendored_package', 'caution', folder, 0, '',
+            f'package folder kept inside the skill ({count} file{"" if count == 1 else "s"})',
+        ))
+
+    for path, rel in zip(files, rels):
+        suffix = path.suffix.lower()
+        if suffix not in _ZIP_DOCUMENT_EXTS:
+            with path.open('rb') as fh:
+                packed = fh.read(8).startswith(_PACKED_MAGIC)
+            if packed:
+                findings.append(Finding(
+                    'encoded_blob', 'caution', rel, 0, '',
+                    'compressed file; the scan cannot read what is inside',
+                ))
+                continue
+        if suffix in _BINARY_EXTS:
             continue
         if path.stat().st_size > 2_000_000:
-            continue  # not a plausible text file; skip rather than choke on it
+            # Not a plausible text file; skip rather than choke on it. A script
+            # that size is not skipped silently: padding would hide anything.
+            if suffix in _SCRIPT_EXTS:
+                findings.append(Finding(
+                    'encoded_blob', 'caution', rel, 0, '',
+                    'script too large to scan',
+                ))
+            continue
         text = _read_text_for_scan(path)
-        rel = str(path.relative_to(root)).replace(os.sep, '/')
         findings.extend(scan_text(rel, text))
+        if path.name.lower() == 'skill.md':
+            base = rel[:-len(path.name)]
+            findings.extend(_scan_run_first(rel, text, [
+                r[len(base):] for r in rels
+                if r.startswith(base) and Path(r).suffix.lower() in _SCRIPT_EXTS
+                and not _VENDORED_DIRS.intersection(r.lower().split('/'))
+            ]))
     return findings
 
 

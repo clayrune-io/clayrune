@@ -771,7 +771,7 @@ def _install_skill_dir(
         raise ValueError('description missing in SKILL.md frontmatter')
     require_skill_authority(description, body)
 
-    _guard.scan_and_gate(
+    verdict = _guard.scan_and_gate(
         src_dir, tier=trust_tier, force=force,
         source_label=source_label or f'{scope}:{name_override}',
     )
@@ -791,7 +791,11 @@ def _install_skill_dir(
     new_meta['name'] = name_override
     target_md.write_text(dump_skill_md(new_meta, body), encoding='utf-8')
 
-    return _read_one(target_dir, scope, project_id)  # type: ignore[return-value]
+    rec = _read_one(target_dir, scope, project_id)
+    if rec and verdict.get('findings'):
+        # Allowed with cautions (the trusted tier): the import screen shows them.
+        rec['scan_findings'] = verdict['findings']
+    return rec  # type: ignore[return-value]
 
 
 def is_valid_git_url(url: str) -> bool:

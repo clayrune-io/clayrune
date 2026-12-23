@@ -8,3 +8,9 @@ through `scan_skill_dir()` / `scan_text()`.
 
 Each subfolder is named after the detector category it is meant to trip, plus
 one `benign-skill` negative control that must produce zero findings.
+
+`hidden-loader-skill` and `visible-exfil-skill` copy the shape of the skills.sh
+campaign of December 2026 (a loader kept in the skill's own `node_modules`)
+with a harmless payload: the encoded text decodes to `console.log("benign")`,
+and the address in the second one does not exist. The `node_modules` folder is
+committed on purpose (`git add -f`).
