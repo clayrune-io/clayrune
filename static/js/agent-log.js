@@ -440,39 +440,10 @@ function _lastUserFromBuffer(sessionId) {
 
 let docSelections = {};  // projectId → Set of paths (mixed plan + doc)
 
-// Open/refresh the tab. Three things matter for how fast it feels:
-//  1. The tab is made visible BEFORE the fetch (the list endpoint takes
-//     0.2-0.6 s warm, ~9 s on a cold server), so a click shows the panel at
-//     once — with the cached list if there is one, else "Loading...".
-//  2. One fetch in flight per project: a second call while one is pending
-//     joins it instead of re-hitting the endpoint.
-//  3. The result is painted by renderDocumentsTab alone. It used to run
-//     refreshModal() (full rebuild, which itself re-renders the list from the
-//     cache) and then renderDocumentsTab again — the 351-row list twice, plus
-//     a whole-modal rebuild, after the wait.
-const documentsInflight = {};   // projectId → pending fetch promise
-
-function loadProjectDocuments(projectId) {
-  // Only rebuild the modal when the tab's panel is not in the DOM yet; the
-  // rebuild paints the cached list (index.html refreshModalById) or Loading...
-  if (!document.getElementById(`documents-list-${projectId}`)) refreshModal();
-  if (documentsInflight[projectId]) return documentsInflight[projectId];
-  const req = (async () => {
-    try {
-      const res = await fetch(API_BASE + `/api/project/${projectId}/documents`);
-      if (!res.ok) throw new Error('HTTP ' + res.status);
-      documentsCache[projectId] = await res.json();
-    } catch(e) {
-      // Keep a list we already have rather than blanking it to "No documents".
-      if (!documentsCache[projectId]) documentsCache[projectId] = [];
-    } finally {
-      delete documentsInflight[projectId];
-    }
-    renderDocumentsTab(projectId);
-  })();
-  documentsInflight[projectId] = req;
-  return req;
-}
+// Loading, the two lists and what a row opens: documents-view.js. The tab is
+// made visible before the fetch, and the result is painted by
+// renderDocumentsTab alone.
+window.clearDocSelection = (projectId) => { delete docSelections[projectId]; };
 
 function renderDocumentsTab(projectId) {
   const container = document.getElementById(`documents-list-${projectId}`);
@@ -485,16 +456,16 @@ function renderDocumentsTab(projectId) {
   // documents-search.js: an active content-search query replaces the list.
   if (window.docSearchRender && window.docSearchRender(projectId, container, toolbar)) return;
 
+  const failed = window.documentsFailedHtml(projectId);
+  if (failed && !docs.length) {
+    if (toolbar) toolbar.style.display = 'none';
+    container.innerHTML = failed;
+    return;
+  }
+
   if (!docs.length) {
     if (toolbar) toolbar.style.display = 'none';
-    // A plan is any markdown file an agent writes into ~/.claude/plans/; a doc
-    // is any markdown file an agent writes anywhere in the project itself
-    // (docs/, a spec, a report) — both are derived, never declared by the
-    // agent, so this empty state can't blame a mode the agent never used.
-    container.innerHTML = '<div style="color:var(--text-faint);font-style:italic">'
-      + 'No documents yet. A plan is any markdown file an agent writes into '
-      + '<code>~/.claude/plans/</code>; a doc is any markdown file it writes '
-      + 'into this project.</div>';
+    container.innerHTML = window.documentsEmptyHtml(projectId);
     return;
   }
 
@@ -520,13 +491,13 @@ function renderDocumentsTab(projectId) {
   // alone is a bug — the browser decodes &#39; back to ' before JS runs, so a
   // title like `Desktop's "…"` broke the onclick and the card wouldn't open.
   const jsAttr = s => esc(String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"));
-  container.innerHTML = docs.map(d => {
+  container.innerHTML = failed + docs.map(d => {
     const pathEsc = jsAttr(d.path);
     const titleEsc = jsAttr(d.title);
     const checked = sel.has(d.path) ? 'checked' : '';
     const isDoc = d.kind === 'doc';
     const kindBadge = isDoc
-      ? '<span class="doc-kind-badge doc-kind-doc" title="Written into the project by an agent">DOC</span>'
+      ? `<span class="doc-kind-badge doc-kind-doc" title="${d.conversation_id ? 'An agent showed you this in a chat' : 'Written by an agent'}">DOC</span>`
       : '<span class="doc-kind-badge doc-kind-plan" title="Written into ~/.claude/plans/">PLAN</span>';
     const metaRight = isDoc
       ? `<span class="plan-history-task" title="${esc(d.location || '')}">${esc(d.location || '')}</span>`
@@ -537,11 +508,12 @@ function renderDocumentsTab(projectId) {
     return `
     <div class="plan-history-card">
       <input type="checkbox" class="plan-cb" ${checked} onchange="toggleDocSelection('${window.jsAttr(projectId)}','${pathEsc}',this.checked)" onclick="event.stopPropagation()">
-      <div class="plan-card-body" onclick="openDocFromHistory('${pathEsc}','${titleEsc}','${window.jsAttr(projectId)}')">
-        <div class="plan-history-title">${kindBadge} ${esc(d.title)}</div>
+      <div class="plan-card-body" onclick="openListedDocument('${pathEsc}','${titleEsc}','${window.jsAttr(projectId)}')">
+        <div class="plan-history-title">${kindBadge} ${d.unmerged ? '<span class="doc-kind-badge doc-unmerged-badge" title="Only in an agent&#39;s working copy, not in the project yet">NOT MERGED</span> ' : ''}${esc(d.title)}</div>
         <div class="plan-history-meta">
           <span>${esc(d.ts_relative || '')}</span>
           ${metaRight}
+          ${window.documentChatLinkHTML(projectId, d)}
         </div>
         <div class="plan-history-filename">${esc(d.filename || '')}</div>
       </div>
@@ -600,6 +572,7 @@ async function exportSelectedDocs(projectId) {
   const sel = docSelections[projectId];
   if (!sel || !sel.size) return;
   for (const docPath of sel) {
+    if (!/\.(md|markdown)$/i.test(docPath)) { window.downloadListedDocument(docPath); continue; }
     try {
       const res = await fetch(API_BASE + `/api/document-file?path=${encodeURIComponent(docPath)}&project_id=${encodeURIComponent(projectId)}`);
       if (!res.ok) continue;
@@ -826,7 +799,6 @@ window.toggleAgentLog = toggleAgentLog;
 window.loadConversations = loadConversations;
 window.upsertConversationCache = upsertConversationCache;
 window._lastUserFromBuffer = _lastUserFromBuffer;
-window.loadProjectDocuments = loadProjectDocuments;
 window.renderDocumentsTab = renderDocumentsTab;
 window.handleAgentPaste = handleAgentPaste;
 window.handleAgentDragOver = handleAgentDragOver;

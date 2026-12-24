@@ -276,6 +276,8 @@ inbox entry means the continuation was handed off, not that it succeeded.
 | GET | `/api/project/<project_id>/session/<session_id>/reconstruct` | Reconstruct a prior session view from MC's records. |
 | GET | `/api/project/<project_id>/conversations` | Indexed list of prior conversations. |
 | GET | `/api/project/<project_id>/plans` | List plan files for this project. |
+| GET | `/api/project/<project_id>/documents` | Documents tab list: plans plus documents agents presented to a person in a chat. `?view=all` = every `.md` agents wrote. 500 (not `[]`) when transcripts cannot be read. |
+| GET | `/api/project/<project_id>/documents/search?q=&view=` | Search names and text of that list. |
 | GET | `/api/plan-file?path=…` | Read a specific plan file. |
 | GET | `/api/recent-runs?limit=N` | Cross-project recent runs feed (schedule/hivemind/manual). |
 

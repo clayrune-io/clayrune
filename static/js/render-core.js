@@ -1044,6 +1044,7 @@ function modalContentHTML(p) {
             </div>
           </div>
           ${typeof window.docSearchBoxHTML === 'function' ? window.docSearchBoxHTML(p.id) : ''}
+          ${typeof window.documentsViewSwitchHTML === 'function' ? window.documentsViewSwitchHTML(p.id) : ''}
           <div id="documents-toolbar-${esc(p.id)}" style="display:none"></div>
           <div id="documents-list-${esc(p.id)}"><div style="color:var(--text-faint);font-style:italic">Loading...</div></div>
         </div>`}

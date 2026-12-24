@@ -19,8 +19,9 @@ request.
 Writes are debounced onto a daemon timer thread. The request path only calls
 `mark_dirty()` (a lock + a timer start); it never serializes or touches disk.
 
-Format: {"version": 2, "entries": {"<transcript path>": [mtime, size, [hit, ...]]}}
-hit = {"path", "ts", "tool", "session_id"}, exactly what the scan produces.
+Format: {"version": 3, "entries": {"<transcript path>": [mtime, size, [hit, ...]]}}
+hit = {"path", "tool", "session_id", ...}, exactly what the scan produces: a
+written file, or (tool "chat" / "presented") what a chat showed the person.
 """
 from __future__ import annotations
 
@@ -29,14 +30,16 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-# Version 1 could persist a failed read as an empty scan result.
-SCHEMA_VERSION = 2
+# Version 1 could persist a failed read as an empty scan result. Version 3 adds
+# the presented-document records (mc/documents_presented.py) to the hits.
+SCHEMA_VERSION = 3
 DEBOUNCE_SECONDS = 3.0
 
 # Resolved lazily so tests (and HOME changes) can point it elsewhere.
 CACHE_FILE: Optional[Path] = None
 
 _lock = threading.Lock()
+_load_lock = threading.Lock()
 _loaded = False
 _timer: Optional[threading.Timer] = None
 
@@ -93,19 +96,35 @@ def read_entries(path: Optional[Path] = None) -> Dict[str, Any]:
     return out
 
 
+def read_keys(path: Optional[Path] = None) -> list:
+    """The transcript paths in the saved file, whatever its version: which
+    projects were scanned before stays true when the hit format changes."""
+    p = Path(path) if path is not None else cache_path()
+    try:
+        entries = json.loads(p.read_text(encoding='utf-8'))['entries']
+        return [k for k in entries if isinstance(k, str)]
+    except FileNotFoundError:
+        return []
+    except Exception as e:
+        _log(f"[doc-cache] could not list the entries in {p.name}: {e}")
+        return []
+
+
 def load_into(cache: Dict[str, Any]) -> int:
     """Merge the on-disk entries into `cache` once per process (entries already
     in memory win). Returns the number of entries added; 0 on later calls."""
     global _loaded
-    with _lock:
+    # held for the whole read: a second scan arriving meanwhile must wait, not
+    # find the flag set and re-parse the history the file is about to supply
+    with _load_lock:
         if _loaded:
             return 0
+        added = 0
+        for k, v in read_entries().items():
+            if k not in cache:
+                cache[k] = v
+                added += 1
         _loaded = True
-    added = 0
-    for k, v in read_entries().items():
-        if k not in cache:
-            cache[k] = v
-            added += 1
     return added
 
 

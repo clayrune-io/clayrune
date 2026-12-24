@@ -54,6 +54,8 @@ from mc import test_run_masking as _test_run_masking  # MC-1171: masked test ver
 from mc.core import TimestampedLines, _log
 from mc.transcript_inventory import claude_files
 from mc import doc_write_cache_store as _doc_cache_store
+from mc import documents_presented as _documents_presented
+from mc import documents_tab as _documents_tab
 from mc.unix_path import nvm_bin_dirs as _nvm_bin_dirs
 
 # Reused, not re-derived (UNATTENDED_AGENT_PERMISSIONS_AUDIT §4/§3c): the exact
@@ -2004,8 +2006,12 @@ def start_session_row_store() -> None:
 # Same shape and rationale, for list_written_markdown() (MC-939 Documents tab):
 # path → (mtime, size, [{'path','ts','tool','session_id'}, ...]).
 #
-# The bound MUST stay comfortably above one project's transcript count, and the
-# eviction MUST NOT drop an entry the in-flight scan is about to want again.
+# Only entries whose transcript is gone are ever evicted
+# (documents_tab.prune_scan_cache). The bound just says when to look for them
+# across ALL projects; it was 4096 while one project had 8,472 transcripts, so
+# opening any other project made that one cold again.
+#
+# Why eviction must never drop a live entry:
 # Measured 2026-09-11 (Ron: "the documents menu started being very slow"):
 # mission_control had 640 transcripts (its own dir plus 148 per-agent worktree
 # dirs) against a cap of 512 with FIFO-evict-25%. A single sequential pass over
@@ -2016,7 +2022,7 @@ def start_session_row_store() -> None:
 # entries throughout. Nothing errored; it just silently stopped caching the day
 # the worktree count crossed the cap.
 _DOC_WRITE_CACHE: Dict[str, Any] = {}
-_DOC_WRITE_CACHE_MAX = 4096
+_DOC_WRITE_CACHE_MAX = 100_000
 
 
 def _trim_scan_cache(cache: Dict[str, Any], max_entries: int, touched: set) -> None:
@@ -2862,7 +2868,8 @@ class ClaudeRuntime(AgentRuntime):
         _SESSION_ROW_STORE.changed()
         return dict(row)
 
-    def list_written_markdown(self, project_path: str) -> List[Dict[str, Any]]:
+    def list_written_markdown(self, project_path: str,
+                              background: bool = False) -> List[Dict[str, Any]]:
         """Every .md file this project's Claude sessions ever WROTE (Write/Edit
         tool_use), scraped from the transcripts — not declared by an API, so an
         agent doing nothing differently still shows up (MC-939 Documents tab).
@@ -2890,10 +2897,29 @@ class ClaudeRuntime(AgentRuntime):
         this, a spec written by a dispatched subagent (MC-939's own
         acceptance case, docs/CHANNEL_MODEL_SPEC.md) is invisible even though
         the top-level scan runs against the right project.
+
         """
+        return self.scan_documents(project_path, background)[0]
+
+    def scan_documents(self, project_path: str, background: bool = False) -> tuple:
+        """(written, chats) from ONE pass over the project's transcripts:
+        `written` as list_written_markdown() returns it, `chats` what each chat
+        presented (mc/documents_presented.py, Codex and Qwen included).
+
+        One scan per project at a time: a second caller waits for the first
+        result. `background=True` rests between parses until someone waits.
+        """
+        written, chats = _documents_tab.single_flight(
+            os.path.normcase(f'{_CLAUDE_HOME}|{project_path}'),
+            lambda pace: self._scan_documents(project_path, pace),
+            background=background)
+        return list(written), list(chats)
+
+    def _scan_documents(self, project_path: str,
+                        pace: Callable[[float], None]) -> tuple:
         candidates = [_CLAUDE_HOME / e for e in self._encoded_dir_candidates(project_path)]
         if not candidates:
-            return []
+            return [], []
         for e in list(self._encoded_dir_candidates(project_path)):
             try:
                 candidates.extend(sorted(_CLAUDE_HOME.glob(f'{e}--clayrune-agents-*')))
@@ -2909,8 +2935,9 @@ class ClaudeRuntime(AgentRuntime):
         # whole-history cold scan (8.7 s on mission_control) on the first open.
         _doc_cache_store.load_into(_DOC_WRITE_CACHE)
         by_path: Dict[str, Dict[str, Any]] = {}
+        chats: List[Dict[str, Any]] = []
         touched: set = set()
-        reparsed = False
+        reparsed = 0
         for f in files:
             try:
                 st = f.stat()
@@ -2924,9 +2951,14 @@ class ClaudeRuntime(AgentRuntime):
                 hits = cached[2]
             else:
                 hits = []
+                collector = _documents_presented.ChatCollector(
+                    'claude', f.stem, subagent='subagents' in f.parts,
+                    worktree=any('--clayrune-agents-' in part for part in f.parts))
+                began = _time.monotonic()
                 try:
                     with open(f, 'r', encoding='utf-8', errors='replace') as fh:
                         for raw_line in fh:
+                            collector.feed(raw_line)
                             # Strict superset pre-filter: the only lines that can
                             # produce a hit carry a Write/Edit tool_use whose input
                             # has a "file_path" key, so a line without that literal
@@ -2956,16 +2988,29 @@ class ClaudeRuntime(AgentRuntime):
                 except Exception as exc:
                     _log(f'[document-scan] failed to read {f.name}: {exc}')
                 else:
+                    hits.extend(collector.hits())
                     _DOC_WRITE_CACHE[ckey] = (mtime, fsize, hits)
-                    reparsed = True
-            for h in hits:
+                    reparsed += 1
+                    if reparsed % 200 == 0:  # keep a long cold pass across a restart
+                        _doc_cache_store.mark_dirty(_DOC_WRITE_CACHE)
+                pace(_time.monotonic() - began)
+            written, chat = _documents_presented.split_hits(hits)
+            if chat:
+                chats.append(chat)
+            for h in written:
                 prev = by_path.get(h['path'])
                 if not prev or (h.get('ts') or '') >= (prev.get('ts') or ''):
                     by_path[h['path']] = h
-        _trim_scan_cache(_DOC_WRITE_CACHE, _DOC_WRITE_CACHE_MAX, touched)
-        if reparsed:
+        other_chats, other_parsed = _documents_presented.scan_other_engines(
+            project_path, _DOC_WRITE_CACHE, touched, pace)
+        chats.extend(other_chats)
+        reparsed += other_parsed
+        dropped = _documents_tab.prune_scan_cache(
+            _DOC_WRITE_CACHE, _DOC_WRITE_CACHE_MAX, touched,
+            [_CLAUDE_HOME / e for e in self._encoded_dir_candidates(project_path)])
+        if reparsed or dropped:
             _doc_cache_store.mark_dirty(_DOC_WRITE_CACHE)  # debounced, off this thread
-        return list(by_path.values())
+        return list(by_path.values()), chats
 
     def list_running_subagents(self, project_path: str,
                                 claude_session_id: str) -> List[Dict[str, Any]]:
