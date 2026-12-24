@@ -102,7 +102,7 @@ body:has(.desk-v1-agent-bar) .desk-v1-popup-window > .desk-v1-popup-content {
   max-height: min(var(--mc-app-vh, 100dvh), calc(var(--desk-bar-edge, 100dvh) - var(--desk-overlay-padding, 0px)));
   min-height: min(120px, var(--desk-bar-edge, 100dvh));
 }
-body:has(.desk-v1-agent-bar) .desk-v1-pv-overlay > * {
+body:has(.desk-v1-agent-bar) .desk-v1-pv-overlay > .desk-v1-pv-box {
   max-height: calc(var(--desk-bar-edge, 100dvh) - var(--desk-overlay-padding));
 }
 body:has(.desk-v1-agent-bar) dialog.modal-window.desk-v1-popup-window:not(.is-positioned) { bottom: var(--desk-popup-bottom); }

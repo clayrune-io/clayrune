@@ -21,7 +21,10 @@
 #setup-overlay .wt-card:has(#agent-mail-setup-step-host) > .wt-body {
   min-height: 0; overflow-y: auto; overscroll-behavior: contain;
 }
-#setup-overlay .wt-card:has(#agent-mail-setup-step-host) > :not(.wt-body) { flex-shrink: 0; }
+/* No :has() here: with a subject that matches every element, any DOM change
+   restyles the whole page (tests/test_css_has_subject.py). Inert unless the
+   card is the flex column above. */
+#setup-overlay .wt-card > :not(.wt-body) { flex-shrink: 0; }
 @media (max-width: 960px) {
   .am-setup-actions { flex-direction: column; }
   .am-setup-actions .am-act-btn { width: 100%; min-height: 40px; }
