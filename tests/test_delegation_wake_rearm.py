@@ -45,7 +45,10 @@ def rig(monkeypatch, tmp_path):
     import server  # noqa: F401 -- wires the blueprint's global-scope deps
     from flask import Flask
     from mc.blueprints import agent_routes as ar
-    ar._delegation_app = Flask('test-wake-rearm')
+    # `_wake` registers a live spawner-owned chat. Left behind, it makes every later
+    # test in this process look like an unattended caller (403s, MC-1298).
+    live = dict(ar.agent_sessions)
+    monkeypatch.setattr(ar, '_delegation_app', Flask('test-wake-rearm'))
     monkeypatch.setattr(ar, 'DATA_DIR', tmp_path)
     monkeypatch.setattr(ar, '_model_quota_blocked', lambda *a: '')
     monkeypatch.setattr(ar, 'load_project', lambda pid: {
@@ -63,7 +66,9 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(ar, '_notify_agent_spawner',
                         lambda pid, nsid, child, summary: sent.append(
                             (nsid, child.get('_delegation_turn', 1), summary)) or True)
-    return ar, store, sent
+    yield ar, store, sent
+    ar.agent_sessions.clear()
+    ar.agent_sessions.update(live)
 
 
 def _wake(ar, store, parent, event_id, body):
