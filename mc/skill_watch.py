@@ -53,8 +53,10 @@ MAX_FILE_BYTES = 10_000_000
 MAX_MEDIA_BYTES = 50_000_000    # audio and pictures give only their readable text
 MAX_TOTAL_BYTES = 200_000_000   # read from one skill
 # Compressed data: there is nothing in it for a text rule to read. Only taken as
-# such when the start of the file is also binary.
-_OPAQUE_MAGIC = _guard._PACKED_MAGIC + (b'PACK',)
+# such when the start of the file is also binary. The opening bytes must be ones
+# no script can start with: `BZh=0;` and `PACK=0;` are valid JavaScript, so bzip2
+# files are read like any other, and a git pack is told by its version number.
+_OPAQUE_MAGIC = tuple(m for m in _guard._PACKED_MAGIC if m != b'BZh') + (b'PACK\x00\x00\x00',)
 _SESSION_WAIT_SECONDS = 120.0
 _STATE_FILE = 'skill_watch.json'
 # A change to the detector rescans everything.
@@ -78,17 +80,23 @@ def _key(path: str | os.PathLike) -> str:
 # ── Saved state ──────────────────────────────────────────────────────────────
 
 def _state() -> dict[str, dict[str, Any]]:
+    """The saved records. Once loaded this takes no lock: a chat start asks
+    `is_flagged` while a check may be holding the lock for seconds."""
     global _skills
+    loaded = _skills
+    if loaded is not None:
+        return loaded
     with _lock:
         if _skills is None:
-            _skills = {}
+            skills: dict[str, dict[str, Any]] = {}
             path = clayrune_home() / _STATE_FILE
             try:
                 if path.exists():
                     saved = json.loads(path.read_text(encoding='utf-8'))
-                    _skills = {k: v for k, v in saved['skills'].items() if isinstance(v, dict)}
+                    skills = {k: v for k, v in saved['skills'].items() if isinstance(v, dict)}
             except Exception as e:
                 _log(f"[skill-watch] saved state unreadable, checking everything again: {e}")
+            _skills = skills
         return _skills
 
 

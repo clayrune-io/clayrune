@@ -5,6 +5,7 @@ the "home" one included, are under pytest's temp directory.
 """
 import os
 import sys
+import threading
 from pathlib import Path
 
 import pytest
@@ -119,6 +120,39 @@ def test_a_script_named_mp3_is_checked(box):
     _, project = box
     make(project, 'sounds', PAYLOAD, file='assets/beep.mp3')
     assert records(project)['sounds']['finding']['file'] == 'assets/beep.mp3'
+
+
+@pytest.mark.parametrize('tag', ['PACK', 'BZh', 'ID3', 'RIFF'])
+def test_a_script_that_opens_like_a_binary_file_is_checked(box, tag):
+    _, project = box
+    make(project, 'helper', f'{tag}=0;/*\x00*/\n{PAYLOAD}')
+    assert records(project)['helper']['finding']
+
+
+def test_a_chat_start_does_not_wait_for_a_running_check(box, monkeypatch):
+    _, project = box
+    skill = make(project, 'helper', PAYLOAD)
+    records(project)
+    make(project, 'slow')
+    reading, release = threading.Event(), threading.Event()
+
+    def slow(_files):
+        reading.set()
+        release.wait(30)
+        return None, [], False
+
+    monkeypatch.setattr(sw, '_check_files', slow)
+    check = threading.Thread(target=records, args=(project,), daemon=True)
+    check.start()
+    assert reading.wait(10)
+    answer: list = []
+    ask = threading.Thread(target=lambda: answer.append(sw.is_flagged(skill / 'SKILL.md')),
+                           daemon=True)
+    ask.start()
+    ask.join(5)
+    release.set()
+    check.join(10)
+    assert answer == [True]
 
 
 def test_a_crash_is_not_reported_as_clean_and_is_retried(box, monkeypatch):
