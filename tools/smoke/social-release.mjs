@@ -68,6 +68,8 @@ const SCENARIOS = {
     await filesDrawn(page, place);
     await release(page, place).click();
     await until('it is released', async () => (await stored(page, place)).status === 'approved');
+    // The stored draft can be read before the browser hears the answer.
+    await until('the second press is answered', async () => seen.length > 1);
     assert.deepEqual(seen, [409, 200]);
   },
 
