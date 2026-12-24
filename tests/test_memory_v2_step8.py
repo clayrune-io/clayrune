@@ -235,9 +235,9 @@ def test_ledger_cold_start_is_most_recent_n(ledger_env):
     assert [r['name'] for r in ranked] == ['s4', 's3', 's2', 's1', 's0']
 
 
-def test_ledger_caps_at_negation_ledger_max(ledger_env):
+def test_ledger_caps_at_negation_ledger_max(ledger_env, monkeypatch):
     mem, tmp = ledger_env
-    mem.state.CONFIG['negation_ledger_max'] = 3
+    monkeypatch.setitem(mem.state.CONFIG, 'negation_ledger_max', 3)
     for i in range(6):
         mem.write_position(P, f'subject {i}', 'declined', 'reason',
                             decided=f'2026-01-0{i + 1}', slug=f's{i}')
@@ -249,9 +249,9 @@ def test_ledger_caps_at_negation_ledger_max(ledger_env):
         "the full ruling exists; check it before re-proposing) ---\n".encode('utf-8'))
 
 
-def test_ledger_respects_byte_cap(ledger_env):
+def test_ledger_respects_byte_cap(ledger_env, monkeypatch):
     mem, tmp = ledger_env
-    mem.state.CONFIG['negation_ledger_max'] = 20
+    monkeypatch.setitem(mem.state.CONFIG, 'negation_ledger_max', 20)
     for i in range(20):
         mem.write_position(P, f'a fairly long subject line number {i:02d} of many words',
                             'declined', 'reason', decided=f'2026-0{(i % 9) + 1}-01',
@@ -260,9 +260,9 @@ def test_ledger_respects_byte_cap(ledger_env):
     assert len(block.encode('utf-8')) <= mem._negation_ledger_line_budget() + 200  # header slack
 
 
-def test_ledger_pin_overrides_recency_capped_at_pin_max(ledger_env):
+def test_ledger_pin_overrides_recency_capped_at_pin_max(ledger_env, monkeypatch):
     mem, tmp = ledger_env
-    mem.state.CONFIG['negation_pin_max'] = 1
+    monkeypatch.setitem(mem.state.CONFIG, 'negation_pin_max', 1)
     mem.write_position(P, 'old but pinned', 'declined', 'reason',
                         decided='2020-01-01', slug='oldpinned', pin=True)
     mem.write_position(P, 'newer unpinned', 'declined', 'reason',
@@ -310,7 +310,7 @@ def test_ledger_pressure_outside_window_does_not_count(ledger_env):
     assert ranked[0]['_pressure'] == 0
 
 
-def test_ledger_reserves_slots_for_recency_over_pressure(ledger_env):
+def test_ledger_reserves_slots_for_recency_over_pressure(ledger_env, monkeypatch):
     """Without the reserve, a plain `(-pressure, decided desc)` sort would
     put EVERY one of 10 equally-pressured-but-old positions ahead of a
     brand-new, zero-pressure one -- pressure is the primary sort key, so
@@ -318,7 +318,7 @@ def test_ledger_reserves_slots_for_recency_over_pressure(ledger_env):
     reserve exists so a fresh position is never fully crowded out just
     because older ones once triggered a confirmed re-proposal (Condition 14)."""
     mem, tmp = ledger_env
-    mem.state.CONFIG['negation_ledger_max'] = 6
+    monkeypatch.setitem(mem.state.CONFIG, 'negation_ledger_max', 6)
     # 10 old, equally-pressured positions -- more than enough to fill every
     # slot on pressure ranking alone if there were no reserve. Each fire
     # precedes its position's `decided` date so it counts as confirmed

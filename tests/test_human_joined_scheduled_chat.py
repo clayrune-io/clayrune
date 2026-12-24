@@ -181,7 +181,7 @@ def test_conversations_payload_carries_the_flag(env):
     assert by['csid-plain']['human_joined'] is False
 
 
-def test_fence_still_arms_a_human_joined_scheduled_session(env):
+def test_fence_still_arms_a_human_joined_scheduled_session(env, monkeypatch):
     """HARD CONSTRAINT: the fence keys on trigger_type alone. A stamped session
     must report 'schedule' from the route the fence calls, and fence.py must
     not know the flag exists."""
@@ -201,15 +201,10 @@ def test_fence_still_arms_a_human_joined_scheduled_session(env):
     assert 'human_joined' not in fence_src
     assert 'schedule' in fence._UNATTENDED_TRIGGER_TYPES
     # Even with every other gate open, the lookup result is what decides.
-    os.environ['CLAUDE_CODE_SESSION_ID'] = 'csid-sched'
-    try:
-        orig = fence._lookup_trigger_type
-        fence._lookup_trigger_type = lambda sid: {'trigger_type': body['trigger_type'],
-                                                  'fence_unattended_enabled': True}
-        assert fence._should_arm_for_unattended_trigger() is True
-    finally:
-        fence._lookup_trigger_type = orig
-        os.environ.pop('CLAUDE_CODE_SESSION_ID', None)
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'csid-sched')
+    monkeypatch.setattr(fence, '_lookup_trigger_type', lambda sid: {
+        'trigger_type': body['trigger_type'], 'fence_unattended_enabled': True})
+    assert fence._should_arm_for_unattended_trigger() is True
 
 
 # ── Part 2: backfill must not import one-shots ───────────────────────────────

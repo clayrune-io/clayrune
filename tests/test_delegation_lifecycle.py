@@ -194,9 +194,9 @@ def test_shutdown_admission_blocks_waiting_handoff_and_preserves_pending(
     monkeypatch.setattr(ar, 'get_manager', lambda project_id: manager)
     monkeypatch.setattr(ar, '_deliver_outbox', lambda row: None)
     monkeypatch.setattr(ar, '_model_quota_blocked', lambda *args: '')
-    ar.agent_sessions['parent'] = {'project_id': 'p', 'status': 'completed',
-                                   'provider': 'codex', 'agent_model': 'fake',
-                                   'incognito': False}
+    monkeypatch.setitem(ar.agent_sessions, 'parent', {
+        'project_id': 'p', 'status': 'completed', 'provider': 'codex',
+        'agent_model': 'fake', 'incognito': False})
     launches = []
     monkeypatch.setattr(ar, 'agent_followup', lambda project_id: launches.append(1))
     entered = threading.Event()
