@@ -1,0 +1,64 @@
+# Desk: fire and forget
+
+Rule (2026-12-24): once a post is approved or covered by Autopilot, it goes out
+without anyone checking on it. A network that does not allow direct posting asks
+the person for one press of **Post it**. Everything that could block a post is
+found and fixed while the account is being connected, for every service,
+including ones Clayrune has never seen.
+
+## What exists (2026-12-24)
+
+- `mc/desk_tick.py` sends due X posts by itself, with video. It works.
+- LinkedIn is `manual`, Instagram and YouTube are `assisted`: at the due time a
+  task is written and nobody is told. Failures are silent as well.
+- Autopilot refuses any attachment (`mc/desk_autopilot.py` `_grant_refusal`,
+  `unsupported_media`).
+- Connect can finish while posting is still blocked. The facts are spread over
+  `desk_accounts.publish_state`, `desk_connect/post_consent.py`,
+  `desk_media_consent.py`, `unattended_ok`, `desk_assisted_post.ROUTES`.
+
+## Units, in order. One builder each, merged and smoked before the next.
+
+### Unit 1: the posting route, settled at connection time
+New module `mc/desk_posting_route.py`. `route_for(account)` returns
+`{mode, blockers}` for ANY account and never raises:
+- `mode`: `automatic` (API or website, goes out unattended), `post_it` (a person
+  presses once), `read_only` (the person chose not to post here).
+- `blockers`: `[{code, text, fix}]`, where `fix` names an existing Connect step.
+  Covers: sign-in missing or expired, vault locked, Post not allowed, pictures
+  and video not allowed, vault entry attended-only, website setup incomplete.
+- It composes the existing checks listed above. It must not re-implement them,
+  open a credential, or contact a network.
+- A service with no API route and no fill-in route is `post_it`, not an error.
+  There is no "unsupported" outcome for a postable account.
+Connect's Result screen and each Connections tile show it in plain words: "Posts
+go out by themselves", "You press Post it when it is time", or what is left to
+fix with a button that opens that step. Connect says Ready only with zero
+blockers. Leaving early stays allowed; the tile then says what is left.
+No change to who may approve, to passcodes, or to what the publisher checks.
+
+### Unit 2: Post it
+At the due time of a `post_it` version: one phone and Inbox notice per version,
+taken down when it is posted, skipped or rescheduled (`mc/health_notice.py` has
+the one-notice-per-condition behaviour). Its link opens that post with one main
+button, **Post it**: the fill-in route where one exists (Instagram, YouTube),
+otherwise copy text, media ready, and the network's own post page opened. Add
+the LinkedIn fill-in route. The person always presses the network's final
+button. Also a notice for `failed`, `held` and `unknown_outcome`.
+
+### Unit 3: Autopilot sends pictures and video
+Allow attachments for accounts whose API route carries media and whose media
+permission is granted. Keep every other refusal. Files are bound at release, as
+per-post approval does today. Update `docs/DESK_AUTOPILOT_CONTRACT.md`.
+Security review before merge. Turning Autopilot on stays a human click.
+
+### Unit 4: the calendar stays full
+Each running campaign keeps at least 7 days of dated posts ahead. Below that,
+the Desk agent drafts the next ones; the person gets one notice if posts are
+waiting on review and the runway is under 7 days. Drafting spends allowance, so
+it is a per-campaign switch with a visible limit.
+
+### Unit 5: LinkedIn personal profile, automatic
+Publisher support for the member route (`linkedin-member-api` in the profile).
+Connect walks through the app setup. Pages stay `post_it` until LinkedIn
+approves organization posting.
