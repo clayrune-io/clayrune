@@ -258,7 +258,8 @@ def test_desk_overview_pending_drafts_matches_the_real_queue(client, tmp_path):
                 json={'body': 'three', 'platform': 'x', 'originated': False})
     # An approved draft is not a pending one.
     q2 = _queue(client, 'proj2')
-    client.post(f"/api/project/proj2/social/queue/{q2[0]['id']}/approve", json={}, headers=HUMAN)
+    client.post(f"/api/project/proj2/social/queue/{q2[0]['id']}/approve",
+                json={'digest': q2[0]['release_digest']}, headers=HUMAN)
 
     real_pending = sum(
         1 for pid in ('proj1', 'proj2')

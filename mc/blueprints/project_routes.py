@@ -67,6 +67,7 @@ from mc.project_safety_settings import refuse_agent_safety_write
 from mc import steward_role_writes as _role_writes
 from mc.project_routing_guard import require_human_routing_write
 from mc import lead_checkin_settings
+from mc import social_release_digest
 from mc import project_colors, project_main_agent_default
 from mc import memory_index_guard as _index_guard
 from mc.project_publish_gate import require_human_publish
@@ -1920,7 +1921,7 @@ def get_social_queue(project_id):
     p = load_project(project_id)
     if p is None:
         return jsonify({'error': 'not found'}), 404
-    return jsonify(p.get('social_queue', []))
+    return jsonify(social_release_digest.for_list(p.get('social_queue', [])))
 
 
 @bp.route('/api/project/<project_id>/social/queue', methods=['POST'])
@@ -2061,6 +2062,11 @@ def approve_social_queue_item(project_id, item_id):
         item = next((i for i in queue if i['id'] == item_id), None)
         if item is None:
             return Unchanged((jsonify({'error': 'item not found'}), 404))
+
+        # Only the draft the person was shown can be released (MC-1246).
+        refused = social_release_digest.refusal(item, data)
+        if refused:
+            return Unchanged((jsonify(refused[0]), refused[1]))
 
         # The attribution guard is the whole point of Phase 1 gating on a human
         # click rather than posting straight through — refuse BEFORE the status

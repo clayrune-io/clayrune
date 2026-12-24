@@ -657,6 +657,7 @@ function modalContentHTML(p) {
         <div class="backlog-text" id="social-body-${esc(item.id)}" contenteditable="true" spellcheck="true"
           onblur="saveSocialBody(event,'${window.jsAttr(p.id)}','${esc(item.id)}')"
         >${esc(item.body)}</div>
+        ${window.socialReleaseExtrasHTML(item)}
         ${item.teaching ? `<div class="social-teaching">${esc(item.teaching)}</div>` : ''}
         ${missingAttribution ? `<div class="social-attr-warn">Missing the line "${esc(SOCIAL_ATTRIBUTION_LINE)}" — Release will be refused until it's added.</div>` : ''}
         ${needsChanges
@@ -667,7 +668,7 @@ function modalContentHTML(p) {
         <button class="btn-social-edit" onclick="editSocialItem(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Edit the draft">Edit</button>
         ${needsChanges
           ? `<button class="btn-social-restore" onclick="restoreSocialItem(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Put this back to pending">Restore to pending</button>`
-          : `<button class="btn-social-release" onclick="releaseSocialItem(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Approve and hand off the copy">Release</button>
+          : `<button class="btn-social-release" data-release-digest="${esc(item.release_digest || '')}" onclick="releaseSocialItem(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Approve and hand off the copy">Release</button>
         ${item.status === 'approved'
           ? `<button class="btn-social-posted" onclick="markSocialItemPosted(event,'${window.jsAttr(p.id)}','${esc(item.id)}')" title="Record that this actually went out, with its link">Mark posted</button>`
           : ''}

@@ -1,0 +1,7 @@
+/* What Release approves beyond the text (static/js/social-release.js). */
+.social-release-voice { font-size: 11px; color: var(--text-faint); margin-top: 4px; }
+.social-release-files { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.social-release-file { margin: 0; max-width: 100%; font-size: 11px; color: var(--text-faint); overflow-wrap: anywhere; }
+.social-release-file img, .social-release-file video {
+  display: block; max-width: 100%; max-height: 160px; border: 1px solid var(--border); border-radius: 4px;
+}

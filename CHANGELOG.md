@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Release covers only the draft you were shown
+
+- Pressing **Release** on a social draft now releases exactly what was on screen. If the draft changed after the list was loaded, nothing is released: the list reloads and tells you, and you read it and press again.
+- Each draft now shows its voice and attached pictures or videos, because Release covers them too. If an attached file cannot be shown, the draft cannot be released.
+- Applies to the project's Social list and the list across projects.
+- Needs a server restart and a hard reload. A page left open from before is refused until you reload it.
+
 ## [2026-12-23] - The Floor says when a chat was moved to another agent
 
 - When your weekly allowance is running ahead and Clayrune gives the work to the named alternate, that agent's card on the Floor says so, for example "Asked for Tobin, moved to Sol_Tobin: Claude weekly usage 88% exceeds the 85% ceiling".

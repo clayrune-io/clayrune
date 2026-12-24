@@ -240,7 +240,7 @@ def test_summary_writer_holds_no_lock_across_the_model_call_and_keeps_edits(env)
         'roster-hire', 'roster-unhire', 'social-add', 'social-patch',
         'social-approve', 'social-posted', 'social-reject'])
 def test_multi_field_writers_preserve_concurrent_edits(env, method, path, data, field, value):
-    from mc import characters, desk
+    from mc import characters, desk, social_release_digest
     from mc.blueprints import desk_routes
 
     record = _disk(env)
@@ -250,6 +250,8 @@ def test_multi_field_writers_preserve_concurrent_edits(env, method, path, data, 
     record['social_queue'] = [{'id': 'draft', 'body': 'original', 'originated': False,
                                'status': 'approved' if path.endswith('/posted') else 'pending'}]
     env.pr.save_project('proj1', record)
+    if path.endswith('/approve'):
+        data = {'digest': social_release_digest.of(record['social_queue'][0])}
     env.monkeypatch.setattr(characters, 'read_character', lambda *args, **kwargs: {'name': 'new'})
     env.monkeypatch.setattr(desk, 'record_published', lambda **kwargs: {'id': 'post1'})
     env.monkeypatch.setattr(desk_routes, 'dispatch_rework', lambda *args: {
