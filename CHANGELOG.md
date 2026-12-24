@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk agent listings: where a product can be listed, and the text to paste (not visible to users yet)
+
+- **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.
+- For a product's parts, it can say for each of five places (MCP Registry, Claude plugin directory, ChatGPT plugin directory, Context7, skills.sh) whether it applies, does not apply, or needs information. Anything missing or unconfirmed is listed by name and never counts as applying.
+- Each place has its own text to paste and the steps you do yourself, with the official pages and the date they were read. Nothing is submitted for you, and no package is built.
+- Three documentation cards (llms.txt, Markdown for agents, Context7) each say "no measured effect on recommendations".
+- All text goes through the same check as before. A claim with no matching evidence is held.
+- Nothing to restart or reload.
+
 ## [2026-12-24] - Desk agent listings: text check and export gate (not visible to users yet)
 
 - **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.
