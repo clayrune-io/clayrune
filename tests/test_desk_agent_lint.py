@@ -366,7 +366,7 @@ def test_largest_accepted_input_finishes_quickly():
 # -- purity and versioning -----------------------------------------------------
 
 LINT_MODULES = ('desk_agent_lint', 'desk_agent_lint_rules', 'desk_agent_lint_parity',
-                'desk_agent_lint_views')
+                'desk_agent_lint_views', 'desk_agent_lint_orders', 'desk_agent_lint_links')
 
 
 def test_lint_has_no_network_model_or_process_imports():
@@ -398,4 +398,4 @@ def test_logic_changes_must_bump_the_linter_version():
         'lint code changed: bump LINTER_VERSION in mc/desk_agent_lint.py, then update PINNED')
 
 
-PINNED = ('agent-lint-1', 'a698800e74f0d95f')
+PINNED = ('agent-lint-2', 'de3c747fb1cc7fc2')

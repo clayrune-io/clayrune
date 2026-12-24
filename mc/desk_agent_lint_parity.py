@@ -17,17 +17,21 @@ Pure, stdlib only, no I/O.
 from __future__ import annotations
 
 import re
-import unicodedata
 
 from mc.desk_agent_lint_rules import REFUSE, UNREVIEWED, Hit
-from mc.desk_agent_lint_views import CONFUSABLES
+from mc.desk_agent_lint_views import CONFUSABLES, nfkc
 
 MAX_NAME_CHARS = 80
 MAX_NAME_WORDS = 8
+# Claim sentences times evidence sentences searched for a contradiction. Past
+# it a sentence is only 'not in the evidence', which blocks all the same.
+MAX_COMPARISONS = 20_000
 
 _SPLIT = re.compile(r'(?<=[.!?])(?<!e\.g\.)(?<!i\.e\.)(?<!etc\.)(?<!vs\.)\s+(?=[A-Z0-9"\'`(\[])'
                     r'|\n\s*\n|\n(?=\s*(?:[-*#>\u2022]|\d+[.)]\s))')
 _LEAD = re.compile(r'^(?:[\s>\-*#\u2022]+|\d+[.)]\s+)+')
+# A commit or content hash is not a run of foreign words.
+_HASH = re.compile(r'\b(?=[a-f]{0,63}\d)[0-9a-f]{7,64}\b')
 
 NEGATIONS = ('not', 'no', 'never', 'without', 'cannot', 'unsupported', 'unavailable', 'lacks',
              "doesn't", "isn't", "aren't", "can't", "won't", "don't")
@@ -55,11 +59,11 @@ MAX_WORDS_WITHOUT_ENGLISH = 6
 def rule_data() -> list:
     return [_SPLIT.pattern, list(NEGATIONS), sorted(CONTRADICTIONS.items()), sorted(_STOP),
             sorted(ENGLISH_WORDS), sorted(FOREIGN_WORDS), MAX_NAME_CHARS, MAX_NAME_WORDS,
-            MAX_WORDS_WITHOUT_ENGLISH]
+            MAX_WORDS_WITHOUT_ENGLISH, MAX_COMPARISONS, _HASH.pattern]
 
 
 def _norm(text: str) -> str:
-    t = unicodedata.normalize('NFKC', text).translate(CONFUSABLES).casefold()
+    t = nfkc(text).translate(CONFUSABLES).casefold()
     return ' '.join(t.split())
 
 
@@ -101,11 +105,11 @@ def claim_hits(value: str, excerpts: list[str]) -> list[Hit]:
     """Every sentence of `value` must be a sentence of a bound excerpt."""
     units = [u for e in excerpts for _s, _e, u in sentences(e)]
     known = set(units)
+    unknown = [(s, e, u) for s, e, u in sentences(value) if u not in known]
+    search = len(unknown) * len(known) <= MAX_COMPARISONS
     hits = []
-    for start, end, unit in sentences(value):
-        if unit in known:
-            continue
-        severity = REFUSE if any(_contradicts(unit, u) for u in units) else UNREVIEWED
+    for start, end, unit in unknown:
+        severity = REFUSE if search and any(_contradicts(unit, u) for u in known) else UNREVIEWED
         hits.append(Hit('A04', severity, start, end))
     return hits
 
@@ -127,7 +131,8 @@ def language_hits(text: str) -> list[Hit]:
     hits = []
     foreign = 0
     for start, end, unit in sentences(text):
-        words = [w for w in re.findall(r'[^\W\d_]+', re.sub(r'\S*://\S+', ' ', unit))]
+        prose = ' '.join(t for t in unit.split() if '://' not in t)
+        words = re.findall(r'[^\W\d_]+', _HASH.sub(' ', prose))
         foreign += sum(w in FOREIGN_WORDS for w in words)
         if len(words) > MAX_WORDS_WITHOUT_ENGLISH and not any(w in ENGLISH_WORDS for w in words):
             hits.append(Hit('A06', UNREVIEWED, start, end))

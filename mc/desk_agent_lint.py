@@ -10,7 +10,8 @@ stores.
 every prompt injection. Any limit hit, parse failure or internal error is
 `unreviewed`, never `pass`. There is no override argument, on purpose.
 
-Rules live in `desk_agent_lint_rules` (A01/A02/A03/A05) and
+Rules live in `desk_agent_lint_rules` (A01/A02/A03, with more A01 patterns in
+`desk_agent_lint_orders`), `desk_agent_lint_links` (A05 and public links) and
 `desk_agent_lint_parity` (A04, language coverage). No model call, no network,
 no I/O.
 """
@@ -25,8 +26,8 @@ from mc import desk_agent_lint_rules as R
 from mc import desk_agent_schema as S
 from mc.core import _log
 
-LINTER_VERSION = 'agent-lint-1'
-RULES_VERSION = 'agent-rules-1+' + S.canonical_hash([R.rule_data(), P.rule_data()])[7:23]
+LINTER_VERSION = 'agent-lint-2'
+RULES_VERSION = 'agent-rules-2+' + S.canonical_hash([R.rule_data(), P.rule_data()])[7:23]
 
 SUPPORTED_COVERAGE = ('English text in ASCII plus common typography, as plain text, '
                       'Markdown or JSON')

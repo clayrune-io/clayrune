@@ -19,6 +19,9 @@ from urllib.parse import unquote
 
 MAX_DECODE_DEPTH = 3
 MAX_ENCODED_CANDIDATES = 400
+# Unicode's stream-safe limit on marks per letter; normalizing a longer run
+# costs time that grows with the square of its length.
+MAX_MARK_RUN = 30
 
 # Characters a reader cannot see that can split a word or carry a payload.
 _INVISIBLE_CATEGORIES = ('Cc', 'Cf', 'Co', 'Cn', 'Cs', 'Zl', 'Zp')
@@ -55,7 +58,7 @@ _ENCODED_LETTER = re.compile(
     r'|\\(?:u00|x)(?:[46][1-9a-fA-F]|[57][0-9aA])')
 _B64 = re.compile(r'[A-Za-z0-9+/_-]{16,}={0,2}')
 _HEX = re.compile(r'(?<![0-9a-fA-F])(?:[0-9a-fA-F]{2}){8,}(?![0-9a-fA-F])')
-_URL = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*://\S+')
+_TOKEN = re.compile(r'\S+')
 
 
 def is_invisible(ch: str) -> bool:
@@ -69,10 +72,22 @@ def invisible_positions(text: str) -> list[int]:
             if not (ch == '\r' and text[i + 1:i + 2] == '\n') and is_invisible(ch)]
 
 
+def nfkc(text: str) -> str:
+    """NFKC in linear time: a mark run past the stream-safe limit is cut."""
+    if not text.isascii():
+        kept, run = [], 0
+        for ch in text:
+            run = run + 1 if unicodedata.combining(ch) else 0
+            if run <= MAX_MARK_RUN:
+                kept.append(ch)
+        text = ''.join(kept)
+    return unicodedata.normalize('NFKC', text)
+
+
 def fold(text: str) -> str:
     """Compatibility-normalize, drop invisibles and accents, fold look-alikes
     and case. Inspection only."""
-    t = unicodedata.normalize('NFKD', unicodedata.normalize('NFKC', text))
+    t = unicodedata.normalize('NFKD', nfkc(text))
     t = ''.join(c for c in t
                 if not unicodedata.combining(c) and not is_invisible(c))
     return t.translate(CONFUSABLES).casefold()
@@ -142,14 +157,14 @@ def embedded_payloads(text: str) -> tuple[list[tuple[int, int, str]], list[tuple
         plain = _printable(bytes.fromhex(m.group(0)))
         if plain is not None:
             found.append((m.start(), m.end(), plain))
-    urls = [(u.start(), u.end()) for u in _URL.finditer(text)]
+    urls = [(u.start(), u.end()) for u in _TOKEN.finditer(text) if '://' in u.group(0)]
     for m in _B64.finditer(text):
         seen += 1
         if seen > MAX_ENCODED_CANDIDATES:
             return found, opaque, True
         run = m.group(0)
         # A URL path is one regex run; its segments are candidates too.
-        for piece in {run, *run.split('/')}:
+        for piece in dict.fromkeys([run, *run.split('/')]):
             body = piece.rstrip('=')
             if len(body) < 16 or len(body) % 4 == 1:
                 continue

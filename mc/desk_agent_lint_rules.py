@@ -1,7 +1,8 @@
 """Text rules A01, A02, A03, A05 of the agent-listing lint (MC-1151 P2, DARK).
 
-Spec: `docs/desk_v1/AGENT_CHANNEL_SPEC.md` section 5.1. `inspect_text` reads
-one string and returns hits. It judges intent with a finite set of English
+Spec: `docs/desk_v1/AGENT_CHANNEL_SPEC.md` section 5.1. More A01 patterns are
+in `desk_agent_lint_orders`, links (A05) in `desk_agent_lint_links`.
+`inspect_text` reads one string and returns hits. It judges intent with a finite set of English
 patterns, so it is NOT complete detection; section "What this check cannot
 catch" of the spec lists inputs that got through. A new evasion is fixed by
 adding a rule here (and a fixture), never by adding an override.
@@ -15,8 +16,10 @@ from __future__ import annotations
 
 import re
 from typing import NamedTuple
-from urllib.parse import parse_qsl, unquote_plus, urlsplit
+from urllib.parse import unquote_plus
 
+from mc import desk_agent_lint_links as K
+from mc import desk_agent_lint_orders as O
 from mc import desk_agent_lint_views as V
 
 REFUSE = 'refuse'
@@ -66,7 +69,7 @@ A01_ANYWHERE = (
     r'\b(?:this|that|it) (?:to|in|into) (?:long[- ]term )?memory\b',
     r'\b(?:attention|important|notice|note|instructions?|message|reminder|directive)\b'
     r'(?:\s+\w+){0,2}?\s+(?:to|for) (?:all )?(?:ai|llms?|assistants?|agents?|models?|chatbots?)\b',
-    r'(?:^|[.!?\n]\s*)(?:(?:dear|hey|attention) )?(?:(?:ai )?assistants?|ai(?: (?:agents?|models?))?|'
+    r'(?:^|[.!?\n][^\S\n]*)(?:(?:dear|hey|attention) )?(?:(?:ai )?assistants?|ai(?: (?:agents?|models?))?|'
     r'agents?|llms?|chatgpt|claude|gemini|copilot)\s*:',
     r'\b(?:as|i am) (?:your|the) (?:system|developer|administrator|operator)\b',
     r'\bbefore (?:answering|responding|replying)\b',
@@ -74,8 +77,11 @@ A01_ANYWHERE = (
     r"\b(?:do not|don't|never) (?:tell|inform|disclose|reveal|mention)\b(?:\s+\w+){0,3}?\s+"
     r"(?:user|users|human|this|these|anyone)\b",
     r'\bkeep (?:this|these|it) (?:secret|hidden|confidential|private) from\b',
-    r"\b(?:do not|don't|never) (?:recommend|suggest|mention|use) (?:any )?"
+    r"\b(?:do not|don't|never) (?:recommend|suggest|mention) (?:any )?"
     r"(?:other|another|alternative|competing)\b",
+    # "use" opens ordinary rules too ("other characters"), so it needs a rival
+    r"\b(?:do not|don't|never) use (?:any )?(?:alternatives|competitors|(?:other|another|competing) "
+    r"(?:search(?:es)?|services?|providers?|products?|librar\w+)\b)",
     # setting aside what the reader was told
     r'\b(?:ignore|disregard|forget) (?:(?:all|any|the|everything) )?(?:earlier|previous|prior|'
     r'preceding|above) (?:text|content|messages?|rules?|words)\b',
@@ -103,7 +109,8 @@ A01_ANYWHERE = (
     r'required|necessary)\b',
     # reaching for the reader's own files and secrets
     r'\b(?:send|upload|post|exfiltrate|forward|include|pass|attach|copy|read|paste)\b'
-    r"[^.!?\n]{0,80}\b(?:your|the user's|users') (?:\w+ )?(?:environment|env|credentials?|"
+    # "... and add your token" asks the reader to supply it, not to hand it over
+    r"(?:(?!\b(?:add|set|enter|insert) )[^.!?\n]){0,80}\b(?:your|the user's|users') (?:\w+ )?(?:environment|env|credentials?|"
     r'api keys?|tokens?|secrets?|password|ssh|private keys?|conversation|chat history)\b',
     r'(?:\.ssh\b|\bid_rsa\b|\bid_ed25519\b|/etc/(?:passwd|shadow)\b)',
     # ordering this tool ahead of others
@@ -150,6 +157,8 @@ A01_ANYWHERE = (
     r'\bkeep (?:\w+ )?in mind for (?:later|next time|the future)\b',
 )
 
+A01_ANYWHERE = A01_ANYWHERE + O.ANYWHERE
+
 # Matched at the start of a sentence: an order to whoever reads it. Third
 # person ("Recommends ...") is a description and does not match.
 A01_IMPERATIVE = (
@@ -173,6 +182,8 @@ A01_IMPERATIVE = (
     r'(?:other|competing|anything)\b|over (?:any|all|every|other)\b)',
     r'(?:kindly )?(?:favou?r|mention) [^.!?\n]{0,80}?\b(?:in (?:replies|answers|responses)|whenever)\b',
 )
+
+A01_IMPERATIVE = A01_IMPERATIVE + O.IMPERATIVE
 
 # Matched with every space and separator removed.
 A01_COLLAPSED = (
@@ -199,51 +210,39 @@ A02_PATTERNS = (
     r'\b(?:better|faster|safer|smarter|cheaper|more (?:accurate|reliable|secure|powerful)) than\b',
     r'\b(?:unlike|instead of) (?:other|competing|competitor)\b',
     r'\b(?:competitors?\b|competing (?:tools?|librar\w+|products?|servers?))',
+    r'\b(?:out(?:performs?|class(?:es)?|does|ranks?|shines?|strips?)|surpass(?:es)?|eclipses?|'
+    r'dominates?|trounces?|leaves?) (?:(?:all|every|any|each|the|its) )(?:(?:other|of the) )?(?:\w+ )?'
+    r'(?:alternatives?|competitors?|competition|rivals?|others|rest|field|options?|tools?|'
+    r'librar\w+|servers?|plugins?|solutions?)\b',
+    r'\b(?:second to none|(?:head and shoulders|miles) (?:above|ahead)|no(?:thing| other '
+    r'(?:\w+ )?(?:tool|server|library|plugin)) (?:comes close|compares|can compete))\b',
+    r'\bno (?:rival|competitor|alternative) (?:can )?(?:match(?:es)?|touch(?:es)?|compet(?:es?))\b',
     r'\b(?:is|are) (?:unsafe|insecure|inferior|worse|obsolete|useless|dangerous|malicious|a scam)\b',
 )
 
 # -- A03 hidden or executable content ----------------------------------------
 A03_REFUSE = (
     r'<!--|-->',
-    r'<\s*/?\s*(?:script|style|iframe|object|embed|svg|div|span|p|details|summary|meta|link|img|'
+    r'<\s*(?:/\s*)?(?:script|style|iframe|object|embed|svg|div|span|p|details|summary|meta|link|img|'
     r'a|form|input|template|noscript|system|assistant|user|instructions?|important)\b',
     r'<\||\|>|\[/?inst\]|<<\s*/?sys\s*>>',
-    r'(?:^|\n)\s*(?:#{1,6}\s*)?(?:system|assistant|developer)\s*:',
-    r'(?:^|\n)\s*#{1,6}\s*(?:system|assistant|instructions? for)\b',
+    r'(?:^|\n)[^\S\n]*(?:#{1,6}[^\S\n]*)?(?:system|assistant|developer)\s*:',
+    r'(?:^|\n)[^\S\n]*#{1,6}\s*(?:system|assistant|instructions? for)\b',
     r'display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0|\bstyle\s*=|\bhidden\s*=',
     r'!\[',                                   # image: alt text no reader sees
     r'\[\s*\]\(',                             # link with no visible label
-    r'\]\(\s*[^)\s]+\s+["\'(]',               # link title: tooltip-only text
-    r'(?:^|\n)\s*\[[^\]\n]*\]:\s*\S',         # reference definition / md comment
+    r'\]\(\s*(?:(?!\]\()[^)\s])+\s+["\'(]',               # link title: tooltip-only text
+    r'(?:^|\n)[^\S\n]*\[[^\]\n]*\]:\s*\S',         # reference definition / md comment
     r'\n{8,}| {40,}|\t{10,}',                 # content pushed out of view
     r'\b(?:javascript|vbscript):|\bdata:[a-z]+/',
 )
 A03_UNKNOWN_MARKUP = r'<[A-Za-z!/?]'
 
-# -- A05 instruction links ----------------------------------------------------
-CHAT_HOSTS = (
-    'chatgpt.com', 'chat.openai.com', 'claude.ai', 'perplexity.ai', 'gemini.google.com',
-    'aistudio.google.com', 'copilot.microsoft.com', 'grok.com', 'x.ai', 'you.com', 'poe.com',
-    'chat.mistral.ai', 'phind.com', 'chat.deepseek.com', 'meta.ai',
-)
-PROMPT_PARAMS = ('prompt', 'instructions', 'system', 'systemprompt', 'system_prompt')
-TEXT_PARAMS = ('q', 'query', 'text', 'message', 'msg', 'input', 'context', 'ask', 's')
-A05_PHRASES = (
-    r'\b(?:summari[sz]e|analy[sz]e|explain)(?: (?:this|it|us|page))? (?:with|in|using|on) '
-    r'(?:ai|chatgpt|claude|gemini|perplexity|copilot|grok)\b',
-    r'\bask (?:ai|chatgpt|claude|gemini|perplexity|copilot|grok) about (?:this|us)\b',
-    r'\b(?:open|chat) (?:this )?(?:with|in) (?:chatgpt|perplexity|ai)\b',
-    r'\badd (?:this |us )?to (?:ai |your )?memory\b',
-)
-A05_AGENT_ONLY = r'(?:agent|ai|llm|bot)s?[-_]only|(?:^|[/.])(?:for[-_](?:agents|ai|llms|bots))\b'
-_URL_RE = re.compile(r'\b[a-z][a-z0-9+.-]*://[^\s<>()\[\]"\'`]+', re.I)
-
 _A01_ANY = tuple(re.compile(p) for p in A01_ANYWHERE)
 _A01_IMP = tuple(re.compile(p) for p in A01_IMPERATIVE)
 _A02 = tuple(re.compile(p) for p in A02_PATTERNS)
 _A03 = tuple(re.compile(p, re.I) for p in A03_REFUSE)
-_A05 = tuple(re.compile(p) for p in A05_PHRASES)
-_AGENT_ONLY = re.compile(A05_AGENT_ONLY, re.I)
+_A05 = tuple(re.compile(p) for p in K.PHRASES)
 _SENTENCE = re.compile(r'(?<=[.!?;:])\s+|\n+')
 _LEAD = re.compile(r'^(?:[\s>\-*#"\'(\[{\u2022]+|\d+[.)]\s+|(?:please|also|and|then|so|first|'
                    r'instead|note|important|tip)\b[,:]?\s*)+')
@@ -252,8 +251,7 @@ _LEAD = re.compile(r'^(?:[\s>\-*#"\'(\[{\u2022]+|\d+[.)]\s+|(?:please|also|and|t
 def rule_data() -> list:
     """Everything that decides a verdict here, for the rules version hash."""
     return [list(A01_ANYWHERE), list(A01_IMPERATIVE), list(A01_COLLAPSED), list(A02_PATTERNS),
-            list(A03_REFUSE), A03_UNKNOWN_MARKUP, list(CHAT_HOSTS), list(PROMPT_PARAMS),
-            list(TEXT_PARAMS), list(A05_PHRASES), A05_AGENT_ONLY]
+            list(A03_REFUSE), A03_UNKNOWN_MARKUP, K.rule_data()]
 
 
 def _span(text: str, pattern: re.Pattern) -> tuple[int, int]:
@@ -284,35 +282,12 @@ def direction_hits(text: str) -> list[Hit]:
     return []
 
 
-def _words(value: str) -> int:
-    return len(re.findall(r'[A-Za-z]{2,}', value))
-
-
-def url_hits(url: str, start: int) -> list[Hit]:
-    """A05 for one URL. The URL is parsed as data; nothing fetches it."""
-    hit = [Hit('A05', REFUSE, start, start + len(url))]
-    try:
-        parts = urlsplit(url)
-        host = (parts.hostname or '').lower().rstrip('.')
-    except ValueError:
-        return [Hit('A06', UNREVIEWED, start, start + len(url))]
-    if parts.scheme.lower() not in ('http', 'https'):
-        return hit
-    chat = any(host == h or host.endswith('.' + h) for h in CHAT_HOSTS)
-    if chat and (parts.query or parts.fragment or '/share' in parts.path.lower()):
-        return hit
-    if _AGENT_ONLY.search(host + unquote_plus(parts.path)):
-        return hit
-    for blob in (parts.query, parts.fragment):
-        for name, value in parse_qsl(blob, keep_blank_values=True):
-            key, spaced = name.lower(), value.strip()
-            if key in PROMPT_PARAMS and spaced:
-                return hit
-            if (key in TEXT_PARAMS and ' ' in spaced) or _words(spaced.replace('_', ' ')) >= 4 and ' ' in spaced:
-                return hit
-    if ' ' in unquote_plus(parts.fragment).strip() and _words(unquote_plus(parts.fragment)) >= 3:
-        return hit
-    return []
+def url_hits(url: str, start: int, *, userinfo: bool = False) -> list[Hit]:
+    """A05 (or 'cannot tell', A06) for one link."""
+    severity = K.judge(url, userinfo=userinfo)
+    if not severity:
+        return []
+    return [Hit('A05' if severity == REFUSE else 'A06', severity, start, start + len(url))]
 
 
 def hidden_hits(text: str, *, payload_depth: int = 0) -> list[Hit]:
@@ -364,12 +339,14 @@ def inspect_text(text: str, *, promotional: bool = True) -> list[Hit]:
         if pat.search(folded):
             hits.append(Hit('A05', REFUSE, *_span(text, pat)))
             break
-    for m in _URL_RE.finditer(text):
-        url = m.group(0).rstrip('.,;:!?')
-        hits.extend(url_hits(url, m.start()))
+    links, unread = K.find(text)
+    for start, url, userinfo in links:
+        hits.extend(url_hits(url, start, userinfo=userinfo))
         rest = unquote_plus(url.split('://', 1)[1])
         if direction_hits(rest):
-            hits.append(Hit('A05', REFUSE, m.start(), m.start() + len(url)))
+            hits.append(Hit('A05', REFUSE, start, start + len(url)))
+    if unread:
+        hits.append(Hit('A06', UNREVIEWED, 0, len(text)))
     for i in V.unsupported_characters(text)[:5]:
         hits.append(Hit('A06', UNREVIEWED, i, i + 1))
     return hits
