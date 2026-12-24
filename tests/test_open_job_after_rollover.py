@@ -10,6 +10,7 @@ import time
 
 import pytest
 
+from job_process_tree import kill_tree
 from mc import agent_jobs, midturn_rollover
 from mc.agent_runtime import strip_injected_preamble
 from mc.blueprints import agent_routes as ar
@@ -25,8 +26,7 @@ def jobs(monkeypatch):
     yield agent_jobs._jobs
     for job in agent_jobs._jobs.values():
         if job.get('proc') is not None:
-            ar._kill_pid(job['pid'], tree=True)
-            job['proc'].wait(timeout=10)
+            kill_tree(job['proc'])
 
 
 def _record(job_id, **over):
