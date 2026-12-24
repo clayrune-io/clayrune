@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk agent listings: text check and export gate (not visible to users yet)
+
+- **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.
+- Text written for AI agents to read (tool descriptions, listings, llms.txt) can only be exported after a fixed set of rules passes on exactly those bytes. It refuses instructions aimed at an AI, hidden or encoded text, selection pressure and prompt links. A claim with no matching evidence is held as not reviewed. Nothing overrides either result.
+- Changing the text, its evidence, the template or the rules makes an earlier pass out of date.
+- The check is not complete. Examples it lets through are listed in `docs/desk_v1/AGENT_CHANNEL_SPEC.md`, section 5.3.
+- Nothing to restart or reload.
+
 ## [2026-12-24] - Release covers only the draft you were shown
 
 - Pressing **Release** on a social draft now releases exactly what was on screen. If the draft changed after the list was loaded, nothing is released: the list reloads and tells you, and you read it and press again.
