@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Typing no longer lags with several projects open
+
+- With several project windows open, each change on the page made the browser restyle every element in every window, which delayed keys (up to 184 ms in a test with six windows open, 64 ms after the fix; far worse without a graphics card). Two style rules caused it and are now narrower. Nothing looks different.
+- Needs a hard reload.
+
 ## [2026-12-24] - Release covers only the draft you were shown
 
 - Pressing **Release** on a social draft now releases exactly what was on screen. If the draft changed after the list was loaded, nothing is released: the list reloads and tells you, and you read it and press again.
