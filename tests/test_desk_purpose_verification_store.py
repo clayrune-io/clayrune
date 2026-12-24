@@ -22,7 +22,7 @@ def store(tmp_path, monkeypatch):
     monkeypatch.setattr(desk, 'STORE_PATH', tmp_path / 'data' / 'desk.json')
     logs: list[str] = []
     monkeypatch.setattr(s, '_log', lambda msg, *a, **k: logs.append(str(msg)))
-    s.logs = logs
+    monkeypatch.setattr(s, 'logs', logs, raising=False)
     return s
 
 

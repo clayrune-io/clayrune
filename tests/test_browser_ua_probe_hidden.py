@@ -84,14 +84,19 @@ def test_a_read_during_the_ua_probe_reads_the_real_page(transport, page_url, tmp
     try:
         body = reader.read(page_url)
         session_error = reader._session and reader._session.get('error')
+        # Printed by a failing assert below: the session's error and the probe's state.
+        probe = {k: (reader._session or {}).get(k) for k in
+                 ('error', 'status', 'cdp_port', 'ua_override')}
+        probe['guard_queue'] = 'ua_guard_q' in (reader._session or {})
     finally:
         reader.close()
         browser_sessions.clear()
-    assert widened, 'the probe window was never widened: this run did not exercise the race'
-    assert body.get('ok'), body
-    assert body['final_url'] == page_url
-    assert 'the real page' in body['content']['text']
-    assert not session_error, session_error                 # the probe itself still got the hints
+    seen = f'session/probe state: {probe!r}; probe widened {len(widened)}x; read: {body!r}'
+    assert widened, f'the probe window was never widened: this run did not exercise the race. {seen}'
+    assert body.get('ok'), seen
+    assert body['final_url'] == page_url, seen
+    assert 'the real page' in body['content']['text'], seen
+    assert not session_error, seen                          # the probe itself still got the hints
 
 
 def test_the_probe_url_is_hidden_from_target_pickers():

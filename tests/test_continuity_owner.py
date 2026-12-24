@@ -151,22 +151,19 @@ def test_only_the_most_recent_agents_keep_a_bucket(env):
 
 # ── the two sides must agree on who the owner is ────────────────────────────
 
-def test_session_owner_matches_the_name_the_prompt_uses(env):
+def test_session_owner_matches_the_name_the_prompt_uses(env, monkeypatch):
     """If the write side files a bucket the read side never asks for, every
     agent silently gets an empty record — and nothing anywhere would say so."""
     mem, _ = env
     from mc import state
     assert mem._session_owner({'character': {'name': 'dave-file',
                                              'agent_name': 'Dave'}}) == 'Dave'
-    state.CONFIG['agent_name'] = 'Vector'
-    try:
-        assert mem._session_owner({}) == 'Vector'
-        assert mem._session_owner({'character': None}) == 'Vector'
-    finally:
-        state.CONFIG.pop('agent_name', None)
+    monkeypatch.setitem(state.CONFIG, 'agent_name', 'Vector')
+    assert mem._session_owner({}) == 'Vector'
+    assert mem._session_owner({'character': None}) == 'Vector'
 
 
-def test_the_prompt_builder_asks_for_the_same_bucket(env):
+def test_the_prompt_builder_asks_for_the_same_bucket(env, monkeypatch):
     """End to end: what `_session_owner` files, `_build_agent_context` reads."""
     from mc.blueprints import agent_routes as ar
     from mc import state
@@ -174,21 +171,18 @@ def test_the_prompt_builder_asks_for_the_same_bucket(env):
     owner = mem._session_owner({'character': {'agent_name': 'Dave'}})
     mem.write_continuity(P, threads=['dave is mid-refactor'], owner=owner)
 
-    state.CONFIG['agent_name'] = 'Vector'
-    try:
-        ctx = ar._build_agent_context(
-            {'id': 'p1', 'name': 'P1', 'project_path': str(tmp)},
-            task='anything', character_name='Dave')
-        assert 'IN FLIGHT — dave is mid-refactor' in ctx
-        assert 'ANOTHER AGENT' not in ctx
+    monkeypatch.setitem(state.CONFIG, 'agent_name', 'Vector')
+    ctx = ar._build_agent_context(
+        {'id': 'p1', 'name': 'P1', 'project_path': str(tmp)},
+        task='anything', character_name='Dave')
+    assert 'IN FLIGHT — dave is mid-refactor' in ctx
+    assert 'ANOTHER AGENT' not in ctx
 
-        other = ar._build_agent_context(
-            {'id': 'p1', 'name': 'P1', 'project_path': str(tmp)},
-            task='anything')                      # no character → Vector
-        assert 'ANOTHER AGENT' in other
-        assert 'Dave — dave is mid-refactor' in other
-    finally:
-        state.CONFIG.pop('agent_name', None)
+    other = ar._build_agent_context(
+        {'id': 'p1', 'name': 'P1', 'project_path': str(tmp)},
+        task='anything')                      # no character → Vector
+    assert 'ANOTHER AGENT' in other
+    assert 'Dave — dave is mid-refactor' in other
 
 
 # ── a dispatched helper owns nothing; a direct global chat owns a bucket ────
@@ -338,7 +332,7 @@ def test_a_bucketless_reader_is_not_shown_a_same_named_bucket_as_its_own(env):
     assert 'ANOTHER AGENT' in out and 'Fenn — fenn old august thread' in out
 
 
-def test_the_prompt_builder_resolves_the_owner_through_the_session(env):
+def test_the_prompt_builder_resolves_the_owner_through_the_session(env, monkeypatch):
     """Read side = write side: a registered DIRECT global session reads its own
     bucket; a registered DISPATCHED one reads as an outsider."""
     from mc.blueprints import agent_routes as ar
@@ -346,7 +340,7 @@ def test_the_prompt_builder_resolves_the_owner_through_the_session(env):
     mem, tmp = env
     mem.write_continuity(P, threads=['dave is mid-refactor'], owner='Dave')
     proj = {'id': 'p1', 'name': 'P1', 'project_path': str(tmp)}
-    state.CONFIG['agent_name'] = 'Vector'
+    monkeypatch.setitem(state.CONFIG, 'agent_name', 'Vector')
     ar.agent_sessions['sid-direct'] = {
         'session_id': 'sid-direct', 'character': GLOBAL_DAVE,
         'trigger_type': 'manual'}
@@ -364,4 +358,3 @@ def test_the_prompt_builder_resolves_the_owner_through_the_session(env):
     finally:
         ar.agent_sessions.pop('sid-direct', None)
         ar.agent_sessions.pop('sid-helper', None)
-        state.CONFIG.pop('agent_name', None)

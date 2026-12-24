@@ -86,10 +86,10 @@ def test_persist_pid_ledger_roundtrip(srv, tmp_path, monkeypatch):
     # off server.* (imported, mutated in-place) AND off the ledger module.
     with server.process_tracker_lock:
         server.tracked_processes.clear()
-        server.tracked_processes[4321] = {
+        monkeypatch.setitem(server.tracked_processes, 4321, {
             'pid': 4321, 'name': 'Agent (Mode B)', 'type': 'agent',
             'os_image': 'claude.exe', 'create_time': 111.0, 'proc': object(),
-        }
+        })
     pl._persist_pid_ledger()
     entry = json.loads(led.read_text())['children'][0]
     assert entry['pid'] == 4321

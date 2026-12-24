@@ -174,9 +174,18 @@ import import_shadow_guard as _shadow_guard  # noqa: E402
 # (monkeypatch's undo re-assigns a bound method onto the instance) are deleted
 # again. Mechanism and the incident: tests/runtime_singleton_guard.py.
 import runtime_singleton_guard as _runtime_guard  # noqa: E402
+# Third and fourth: undo what a server reload rebinds, then fail the file that
+# leaves shared state changed. tests/server_reload_state.py, shared_state_guard.py.
+import server_reload_state as _reload_state  # noqa: E402
+import shared_state_guard as _state_guard  # noqa: E402
 
 _SHADOW_BEFORE = pytest.StashKey[tuple]()
 _RUNTIME_BEFORE = pytest.StashKey[dict]()
+_FILE_STATE = pytest.StashKey()
+
+
+def pytest_collection_finish(session):
+    _reload_state.preload_server(session.items)
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
@@ -184,6 +193,9 @@ def pytest_runtest_setup(item):
     item.stash[_SHADOW_BEFORE] = (_shadow_guard.snapshot(),
                                   _shadow_guard.server_identity_problem() is None)
     item.stash[_RUNTIME_BEFORE] = _runtime_guard.snapshot()
+    held = item.session.stash.get(_FILE_STATE, None)
+    if held is None or held.path != item.location[0]:
+        item.session.stash[_FILE_STATE] = _state_guard.capture(item.location[0])
     return (yield)
 
 
@@ -196,13 +208,18 @@ def pytest_runtest_teardown(item, nextitem):
         before, _ok = item.stash.get(_SHADOW_BEFORE, (None, False))
         _shadow_guard.check_and_repair(before, server_was_ok=False)
         _runtime_guard.restore(item.stash.get(_RUNTIME_BEFORE, None), item.nodeid)
+        _state_guard.undo_reload(item.session.stash.get(_FILE_STATE, None))
         raise
     _runtime_guard.restore(item.stash.get(_RUNTIME_BEFORE, None), item.nodeid)
+    _state_guard.undo_reload(item.session.stash.get(_FILE_STATE, None))
     before, server_was_ok = item.stash.get(_SHADOW_BEFORE, (None, False))
     problems = _shadow_guard.check_and_repair(before, server_was_ok=server_was_ok)
     if problems:
         raise _shadow_guard.ImportShadowLeak(
             _shadow_guard.message(problems, f"test {item.nodeid}"))
+    if nextitem is None or nextitem.location[0] != item.location[0]:
+        _state_guard.check(item.session.stash.get(_FILE_STATE, None))
+        item.session.stash[_FILE_STATE] = None
     return result
 
 
@@ -551,9 +568,10 @@ def _isolated_doc_write_cache_file(tmp_path):
     # Import, never sys.modules.get: a test that imports the store later would
     # otherwise run against the real file.
     import mc.doc_write_cache_store as _st
+    between_tests = _st.CACHE_FILE
     _st.reset_for_tests(tmp_path / 'doc_write_cache.json')
     yield
-    _st.reset_for_tests(tmp_path / 'doc_write_cache.json')
+    _st.reset_for_tests(between_tests)
 
 
 @pytest.fixture(autouse=True)
@@ -632,6 +650,12 @@ def pytest_sessionfinish(session, exitstatus):
 
 # Make the app modules importable when running `pytest` from anywhere.
 sys.path.insert(0, str(_REPO_ROOT))
+
+# Between tests the doc-write cache points into the suite's throwaway home, so a
+# late debounced save never reaches ~/.clayrune.
+import mc.doc_write_cache_store as _doc_cache_store  # noqa: E402
+
+_doc_cache_store.CACHE_FILE = Path(os.environ["CLAYRUNE_HOME"]) / "doc_write_cache.json"
 
 
 @pytest.fixture(scope="session")

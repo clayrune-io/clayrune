@@ -313,7 +313,7 @@ def test_run_now_dispatch_failure_500(ctx):
 
 # ── GET /api/schedule/<id>/runs — pagination over a seeded agent_log ──────────
 
-def test_runs_pagination_filters_by_trigger(ctx):
+def test_runs_pagination_filters_by_trigger(ctx, monkeypatch):
     _seed_schedules(ctx, [{'id': 's1', 'project_id': 'p1', 'task': 't'}])
     # 5 matching rows + 2 noise rows (different trigger / manual)
     rows = [
@@ -323,7 +323,7 @@ def test_runs_pagination_filters_by_trigger(ctx):
         {'session_id': 'other', 'trigger_type': 'schedule', 'trigger_id': 's2'},
         {'session_id': 'manual', 'trigger_type': 'manual'},
     ]
-    ctx.sr._load_agent_log = lambda pid: list(rows)
+    monkeypatch.setattr(ctx.sr, '_load_agent_log', lambda pid: list(rows))
 
     # page 1: limit 2
     resp = ctx.client.get('/api/schedule/s1/runs?limit=2&offset=0')
@@ -347,9 +347,9 @@ def test_runs_schedule_not_found_404(ctx):
     assert resp.status_code == 404
 
 
-def test_runs_bad_params_default(ctx):
+def test_runs_bad_params_default(ctx, monkeypatch):
     _seed_schedules(ctx, [{'id': 's1', 'project_id': 'p1', 'task': 't'}])
-    ctx.sr._load_agent_log = lambda pid: []
+    monkeypatch.setattr(ctx.sr, '_load_agent_log', lambda pid: [])
     resp = ctx.client.get('/api/schedule/s1/runs?limit=abc&offset=-9')
     assert resp.status_code == 200
     body = resp.get_json()
@@ -357,11 +357,11 @@ def test_runs_bad_params_default(ctx):
     assert body['offset'] == 0  # negative → clamped
 
 
-def test_schedule_resume_identity_is_provider_neutral(ctx):
-    ctx.sr._load_agent_log = lambda pid: [
+def test_schedule_resume_identity_is_provider_neutral(ctx, monkeypatch):
+    monkeypatch.setattr(ctx.sr, '_load_agent_log', lambda pid: [
         {'trigger_type': 'schedule', 'trigger_id': 's1', 'provider': 'codex',
          'provider_session_id': 'thread-codex', 'session_id': 'mc-codex'},
-    ]
+    ])
     assert ctx.sr._latest_resume_for_schedule('p1', 's1') == ('thread-codex', 'codex')
 
 
