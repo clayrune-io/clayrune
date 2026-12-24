@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - See how much of your Codex use was Clayrune
+
+- The Usage report's **Background calls** section now starts with a table of the last 14 days: the tokens OpenAI counted on your account, the tokens Clayrune recorded, and the difference.
+- A large difference is labelled "Not started by Clayrune, or not recorded". OpenAI's count includes other apps, devices and cloud tasks. Differences under 10% or 5 million tokens are not flagged.
+- Reading OpenAI's totals uses no tokens and happens at most once an hour. If it fails, the report says so.
+- Needs a server restart and a page reload. Details: `docs/RUN_LEDGER.md`.
+
 ## [2026-12-23] - Every AI call leaves a record
 
 - The Usage report has a new section, **Background calls**. It lists what Clayrune ran behind the scenes (memory notes, model choice, login checks and so on): vendor, how often, tokens when known, and the chat or schedule that caused it.

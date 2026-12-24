@@ -44,6 +44,7 @@ LABELS = {
     'mc.cold_review_runner._default_transform': 'Cold review',
     'mc.workflows._run_toolless': 'Workflow step (text only)',
     'mc.allowance_probe.codex_rate_limits_snapshot': 'Codex usage meter read',
+    'mc.vendor_usage_days._read_account_usage': 'Codex daily totals read',
     'mc.cli_update._run': 'Engine version check or update',
     'mc.fence_fail_closed.claude_cli_version': 'Engine version check or update',
     'mc.desk_research._claude_guard_supported': 'Engine version check or update',

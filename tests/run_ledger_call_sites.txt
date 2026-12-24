@@ -51,7 +51,7 @@ watched   mc/agent_runtime.py::KiroRuntime.health_check  # --version
 watched   mc/agent_runtime.py::OpenCodeRuntime.health_check  # --version
 watched   mc/aider_guard.py::Guard.install.run  # commands of a recorded aider chat
 watched   mc/aider_launch.py::prepare  # aider guard self-test, no model
-watched   mc/allowance_probe.py::codex_rate_limits_snapshot  # codex app-server, reads the meter only
+watched   mc/allowance_probe.py::codex_app_server_call  # codex app-server, account reads only (meter, daily totals)
 watched   mc/api_credits_plan.py::_read_auth_status  # claude auth status
 watched   mc/blueprints/agent_routes.py::_launch_terminal_for_binary  # a person signs in, in their own terminal
 watched   mc/blueprints/agent_routes.py::_read_claude_login_expiry  # claude auth status

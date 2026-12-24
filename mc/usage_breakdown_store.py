@@ -92,14 +92,16 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator, Optional
 
 from mc import run_ledger_store as _runs
+from mc import vendor_usage_store as _vendor
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 APPLICATION_ID = 0x4D435542  # 'MCUB'
 DB_FILENAME = 'usage_breakdown.sqlite'
 
 _TABLES = {'allowance_sample', 'session_fact', 'session_checkpoint', 'code_delta',
            'code_delta_lifetime'}
 _V8_TABLES = _TABLES | _runs.TABLES  # v8: the run ledger (mc/run_ledger_store.py)
+_V9_TABLES = _V8_TABLES | _vendor.TABLES  # v9: vendor daily totals (mc/vendor_usage_store.py)
 _V3_TABLES = {'allowance_sample', 'session_fact', 'session_checkpoint', 'code_delta'}
 _V1_TABLES = {'allowance_sample', 'session_fact', 'code_delta'}
 
@@ -325,6 +327,7 @@ class UsageBreakdownStore:
                 db.execute(stmt)
             db.execute(_CODE_DELTA_LIFETIME_TABLE_SQL)
             _runs.create_tables(db)
+            _vendor.create_tables(db)
             db.execute(f'PRAGMA application_id={APPLICATION_ID}')
             db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             return
@@ -417,10 +420,17 @@ class UsageBreakdownStore:
                 - {'sqlite_sequence'}) == _TABLES:
             # v7->v8 (dac7c0e5): the run ledger's own tables. Additive only.
             _runs.create_tables(db)
+            version = 8
+            db.execute('PRAGMA user_version=8')
+        if version == 8 and app == APPLICATION_ID and (
+                {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                - {'sqlite_sequence'}) == _V8_TABLES:
+            # v8->v9 (dac7c0e5): the vendor's own daily totals. Additive only.
+            _vendor.create_tables(db)
             db.execute(f'PRAGMA user_version={SCHEMA_VERSION}')
             return
         if (app != APPLICATION_ID or version != SCHEMA_VERSION
-              or (tables - {'sqlite_sequence'}) != _V8_TABLES):
+              or (tables - {'sqlite_sequence'}) != _V9_TABLES):
             raise SchemaError(
                 f'Unsupported usage_breakdown schema: version={version}, '
                 f'application={app}, tables={sorted(tables)}')
