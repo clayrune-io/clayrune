@@ -102,13 +102,16 @@ sources, user steps), `applicability.py`, `registry.py`; cards in
 - **Claude directory:** MCP connectors are a separate submission this checklist
   does not cover. An MCP server alone is `not_applicable`, and says why.
 - **MCP Registry:** in preview; the description limit is 100 characters.
-- **skills.sh:** there is no submission step. A skill is listed from install
-  telemetry, so the text is README installation documentation.
+- **skills.sh:** the site describes no submission step. A skill reaches its
+  leaderboard from install telemetry, so the text is README installation
+  documentation. The repository and skill name go into a shell command, so only
+  a plain `owner/repo` and skill name are accepted.
 - **Context7:** only the GitHub repository route is covered. `context7.json` has
   a `rules` field; it is never generated.
 
 Open for P4: requirement confirmations are passed to `assess` as arguments. The
-P1 store has no field that keeps them.
+P1 store has no field that keeps them, and it accepts `applicable` from any
+caller, so the P4 route must take the status from `assess`, never from a client.
 
 ## 4. Data model and persistence
 

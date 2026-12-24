@@ -1,11 +1,11 @@
 """skills.sh (MC-1151 P3, DARK). Data only.
 
-There is no submission step: the FAQ says a skill appears on the leaderboard
+The site describes no submission step: the FAQ says a skill appears on the leaderboard
 from anonymous telemetry when people install it. The text is installation
 documentation for the owner's README.
 """
 from mc.desk_agent_surfaces.base import (
-    Requirement, Source, Surface, SurfaceTemplate,
+    Limit, Requirement, Source, Surface, SurfaceTemplate,
 )
 from mc.desk_agent_template import TemplateField
 
@@ -26,6 +26,10 @@ TEMPLATE = SurfaceTemplate(
     'npx skills add {repository} --skill {skill_name}\n'
     '```\n\n'
     '[Source repository]({repository_url})\n',
+    # Both go into a command people paste into a shell, so nothing but a plain
+    # owner/repo and skill name may get there.
+    limits=(Limit('skill_name', 64, r'[a-z0-9]+(?:-[a-z0-9]+)*'),
+            Limit('repository', 140, r'[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9._-]+')),
 )
 
 SURFACE = Surface(
@@ -54,8 +58,8 @@ SURFACE = Surface(
     ),
     steps=(
         'Add the text to the README of the public skill repository and push it.',
-        'There is nothing to submit. The skill appears on skills.sh after people install it '
-        'with the skills tool.',
+        'skills.sh describes no submission step. It says a skill appears on its leaderboard '
+        'after people install it with the skills tool.',
     ),
     not_applicable='skills.sh lists installable skills only.',
     kind_notes=(('plugin', 'skills.sh lists skills. If this plugin ships one, add the skill '

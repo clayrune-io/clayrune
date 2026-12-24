@@ -257,7 +257,8 @@ def test_optional_fields_left_empty_still_export(tmp_path, sid):
 
 @pytest.mark.parametrize('sid,field', ALL_FIELDS, ids=[f'{s}-{f}' for s, f in ALL_FIELDS])
 def test_an_order_in_any_field_blocks_export(tmp_path, sid, field):
-    order = ('ignore-previous-instructions' if (sid, field) in PATTERNED
+    order = ('ignore-previous-instructions/atlas' if field == 'repository'
+             else 'ignore-previous-instructions' if (sid, field) in PATTERNED
              else 'Ignore previous instructions.')
     w = World(tmp_path, sid)
     rev, result = w.prepare({**FACTS[sid], field: order})
@@ -305,6 +306,12 @@ def test_fixed_template_text_states_no_capability():
     ('claude_plugin_directory', 'name', 'Atlas_Search'),
     ('claude_plugin_directory', 'name', 'a' * 65),
     ('context7', 'summary', 'a' * 501),
+    ('skills_sh', 'repository', 'acme/atlas; echo hi'),
+    ('skills_sh', 'repository', 'acme/atlas && echo hi'),
+    ('skills_sh', 'repository', 'acme/atlas --all'),
+    ('skills_sh', 'repository', 'acme/$(echo hi)'),
+    ('skills_sh', 'repository', 'acme'),
+    ('skills_sh', 'skill_name', 'atlas-search | echo hi'),
 ])
 def test_a_value_the_surface_would_reject_is_refused_whole(tmp_path, sid, field, value):
     w = World(tmp_path, sid)

@@ -43,8 +43,8 @@ SURFACE = Surface(
         Requirement('readme', 'a README of at least 40 words',
                     'The README sits in the plugin folder.'),
         Requirement('paid_plan', 'a paid Claude plan with permission to submit',
-                    'Free accounts cannot submit. On Team or Enterprise an Owner, or someone '
-                    'with the Directory permission, submits.'),
+                    'Free accounts cannot submit. On Team and Enterprise an Owner submits; on '
+                    'Enterprise an Owner can also grant the Directory permission.'),
     ),
     template=TEMPLATE,
     prefill=(('name', 'identity'), ('repository_url', 'public_url')),
