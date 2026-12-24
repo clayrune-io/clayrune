@@ -63,6 +63,8 @@ function server() {
 const text = (page, sel) => page.$eval(sel, (e) => e.textContent.replace(/\s+/g, ' ').trim());
 const noteOf = (page, id) => text(page, `[data-conn-tile="${id}"] [data-conn-tile-note]`);
 const statusOf = (page, id) => text(page, `[data-conn-tile="${id}"] [data-conn-tile-status]`);
+// One step in the page: the panel repaints as its data arrives, which detaches an element a locator is still holding.
+const scrollTo = (page, sel) => page.$eval(sel, (e) => e.scrollIntoView({ block: 'nearest' }));
 const overflow = (page) => page.evaluate(() => { const p = document.querySelector('[data-connections]'); return [document.documentElement.scrollWidth - window.innerWidth, p.scrollWidth - p.clientWidth]; });
 
 async function openCard(page, id) {
@@ -84,13 +86,13 @@ async function run(browser, width, height) {
     check(await noteOf(page, 'ch-reddit') === 'You press Post it when it is time', 'tile: Post it', await noteOf(page, 'ch-reddit'));
     const [doc, pane] = await overflow(page);
     check(doc <= 0 && pane <= 0, 'tiles: no horizontal scroll', `page +${doc}, pane +${pane}`);
-    await page.locator('[data-conn-tile="ch-x-clayrune"]').scrollIntoViewIfNeeded();
+    await scrollTo(page, '[data-conn-tile="ch-x-clayrune"]');
     await page.screenshot({ path: resolve(SHOTS, `tiles_${width}.png`) });
 
     const card = await openCard(page, 'ch-x-clayrune');
     check(await text(page, `${card} [data-posting-fix]`) === 'Open Permissions', 'card: the blocker carries its button');
     check(!(await page.$(`${card} [data-posting-ready]`)), 'card: no "Ready." with a blocker left');
-    await page.locator(card).scrollIntoViewIfNeeded();
+    await scrollTo(page, card);
     await page.screenshot({ path: resolve(SHOTS, `card_${width}.png`) });
     await page.click(`${card} [data-posting-fix="permissions"]`);
     await page.waitForSelector('[data-cfw][data-cfw-step="permissions"]', { timeout: 5000 }).catch(() => {});
