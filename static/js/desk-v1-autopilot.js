@@ -13,6 +13,7 @@
   const marks = () => window.DeskV1AutopilotMarks;
   const saves = () => window.DeskV1LimitSave;
   const edits = () => window.DeskV1LimitEdits;
+  const files = () => window.DeskV1AutopilotFiles;
   const OFF_LINE = 'Off: every post waits for your approval.';
   const ON_LINE = 'On: posts inside these limits go out at their time without asking.';
   const UNKNOWN = 'Could not confirm whether Autopilot is on. Reload.';
@@ -154,18 +155,20 @@
   // A listed waiting post may be past the preview's 14 days, so read it from the store.
   function versionInfo(form, versionId) {
     const row = form.preview.versions.find((r) => r.version_id === versionId);
-    if (row) return { account: row.account_id, text: row.text, when: row.scheduled_at };
+    const media = form.preview.waiting_media?.[versionId];
+    if (row) return { account: row.account_id, text: row.text, when: row.scheduled_at, media };
     for (const family of store().state().families) {
       const version = (family.versions || []).find((v) => v.id === versionId);
-      if (version) return { account: version.channelId, text: version.body || family.body || family.title, when: version.publishAt };
+      if (version) return { account: version.channelId, text: version.body || family.body || family.title, when: version.publishAt, media };
     }
-    return { account: '', text: versionId, when: null };
+    return { account: '', text: versionId, when: null, media };
   }
 
-  function rowHTML(account, when, text, note) {
+  function rowHTML(account, when, text, note, media) {
     return `<li><span class="dc-ap-row-head"><strong>${esc(accountName(account))}</strong>
         <span>${esc(when ? marks().whenText(when) : 'No time set')}</span></span>
       <span class="dc-ap-row-text">${esc(text || 'No text yet')}</span>
+      ${files().rowHTML(media)}
       ${note ? `<span class="dc-ap-row-note">${esc(note)}</span>` : ''}</li>`;
   }
 
@@ -177,16 +180,16 @@
     return `<p class="dc-ap-lead" data-ap-state="preview"><strong>Not switched on yet.</strong> Up to ${esc(longDay(new Date(through).toLocaleDateString('en-CA')))}:</p>
       <section data-ap-goes><h4>Would go out (${goes.length})</h4>
         <ul class="dc-ap-list">${goes.map((r) => rowHTML(r.account_id, r.send_at, r.text,
-    r.via === 'per_post' ? 'You already approved this one.' : '')).join('') || '<li>No posts.</li>'}</ul></section>
+    r.via === 'per_post' ? 'You already approved this one.' : '', r.media)).join('') || '<li>No posts.</li>'}</ul></section>
       <section data-ap-waits><h4>Would wait for you (${waits.length})</h4>
         <ul class="dc-ap-list">${waits.map((r) => rowHTML(r.account_id, r.scheduled_at, r.text,
-    r.status === 'manual' ? 'You post this one by hand.' : r.reason)).join('') || '<li>No posts.</li>'}</ul></section>
+    r.status === 'manual' ? 'You post this one by hand.' : r.reason, r.media)).join('') || '<li>No posts.</li>'}</ul></section>
       ${waiting.length ? `<section class="dc-ap-include" data-ap-waiting>
         <label><input type="checkbox" data-ap-include ${form.include ? 'checked' : ''} ${form.busy ? 'disabled' : ''}>
           <span>Also send the ${posts(waiting.length)} already waiting</span></label>
         <ul class="dc-ap-list">${waiting.map((id) => {
     const info = versionInfo(form, id);
-    return rowHTML(info.account, info.when, info.text, '');
+    return rowHTML(info.account, info.when, info.text, '', info.media);
   }).join('')}</ul></section>` : ''}
       <p class="dc-ap-note" data-ap-budget>${esc(budgetLine(camp))}</p>
       ${errorHTML(form)}
@@ -215,14 +218,14 @@
       const waits = rows.filter((r) => r.in_queue).length;
       parts.push(`<p data-ap-week>${view?.per_week != null ? `This week: ${view.weekly_count} of ${posts(view.per_week)}.` : 'This week: reading.'}</p>
         <section data-ap-next><h4>Next sends</h4><ul class="dc-ap-list">${next.map((r) =>
-    rowHTML(r.account_id, r.send_at, firstLine(r.text), '')).join('') || '<li>Nothing is scheduled to go out.</li>'}</ul></section>
+    rowHTML(r.account_id, r.send_at, firstLine(r.text), '', r.media)).join('') || '<li>Nothing is scheduled to go out.</li>'}</ul></section>
         ${waits ? `<p data-ap-waits-count>${posts(waits)} ${waits === 1 ? 'waits' : 'wait'} for you. <button type="button" class="btn-secondary" data-ap-review>Open To review</button></p>` : ''}`);
     }
     if (form.saved) {
       const back = form.sentBack;
       parts.push(`<section class="dc-ap-note" data-ap-sent-back role="status">${back && back.length
         ? `Saved. ${posts(back.length)} now ${back.length === 1 ? 'waits' : 'wait'} for you:<ul class="dc-ap-list">${back.map((r) =>
-          rowHTML(r.account_id, r.scheduled_at, firstLine(r.text), r.reason)).join('')}</ul>`
+          rowHTML(r.account_id, r.scheduled_at, firstLine(r.text), r.reason, r.media)).join('')}</ul>`
         : back ? 'Saved. No post was sent back.' : 'Saved.'}</section>`);
     }
     return parts.join('');
@@ -246,6 +249,7 @@
       : 'Posts inside these limits go out at their time without asking.';
     return `<p class="dc-ap-lead" data-ap-state="on"><strong>On.</strong> ${lead}</p>
       <p class="dc-ap-note" data-ap-by>Turned on by ${state.by === 'human' ? 'you' : esc(state.by)}, ${esc(marks().whenText(state.at))}. ${esc(agent)} drafts.</p>
+      ${files().textOnlyHTML(state)}
       <div data-ap-readout>${readoutHTML(camp, form)}</div>
       <h4>Limits it runs inside</h4>
       ${fieldsHTML(form, false)}
@@ -287,6 +291,7 @@
       ${waiting ? `<p data-ap-confirm-waiting>${form.include
     ? `The ${posts(waiting)} already waiting ${waiting === 1 ? 'is' : 'are'} included.`
     : `The ${posts(waiting)} already waiting ${waiting === 1 ? 'stays' : 'stay'} waiting.`}</p>` : ''}
+      ${files().confirmHTML(form.preview, form.include)}
       <p data-ap-drafts>${esc(talking && talking !== drafts ? `${drafts} drafts; you are talking to ${talking}.` : `${drafts} drafts.`)}</p></div>`;
   }
 

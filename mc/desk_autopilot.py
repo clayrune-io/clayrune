@@ -180,9 +180,9 @@ def _valid_grant(camp: dict, approved: dict) -> bool:
         return False
 
 
-def _grant_refusal(piece: dict, version: dict, camp: dict, approved: dict, acc: dict | None,
+def _grant_refusal(store: dict, piece: dict, version: dict, camp: dict, approved: dict, acc: dict | None,
                    *, sending: bool) -> str | None:
-    from mc import desk_pieces as pieces, desk_sign_in
+    from mc import desk_autopilot_media, desk_pieces as pieces, desk_sign_in
     mark = approved['autopilot']
     state = version.get('state')
     if state not in GRANT_STATES and not (sending and state == 'sending'):
@@ -206,12 +206,12 @@ def _grant_refusal(piece: dict, version: dict, camp: dict, approved: dict, acc: 
     if (account_id in mark.get('changed_destinations', [])
             or mark.get('destinations', {}).get(account_id) != desk_sign_in.where(acc)):
         return Refusal('Where this account posts changed after Autopilot was activated.', 'destination_changed')
-    # The shipped publisher sends text only. Manual and assisted accounts still
-    # need a person's Share and cannot produce an unattended send.
+    # Manual and assisted accounts need a person's Share and cannot produce an
+    # unattended send.
     if acc.get('capability') in ('manual', 'assisted'):
         return Refusal('This account requires a person to post it.', 'manual_account')
-    if piece.get('assets') or piece.get('kind') == 'video':
-        return Refusal('This account only supports text in Autopilot.', 'unsupported_media')
+    if reason := desk_autopilot_media.refusal(store, piece, approved, acc):
+        return reason
     if not pieces._effective_body(piece, version):
         return Refusal('there is no text to publish', 'missing_text')
     if any(pieces._claim_verdict(piece, version, claim) == 'blocked' for claim in piece.get('claims') or []):
@@ -251,7 +251,7 @@ def decide(store: dict, piece: dict, version: dict, camp: dict | None, acc: dict
             return Decision(reason)
         if not _valid_grant(camp, approved):
             return Decision(Refusal(LIMIT_RAISED, 'limits_changed'))
-        reason = _grant_refusal(piece, version, camp, approved, acc, sending=sending)
+        reason = _grant_refusal(store, piece, version, camp, approved, acc, sending=sending)
         if reason:
             return Decision(reason)
         attribution = {'by': approved['by'], 'at': approved['at'], 'agent': approved['autopilot']['agent']}
@@ -357,9 +357,13 @@ def proposed(store: dict, camp: dict, data: dict, now: datetime) -> tuple[dict, 
                if piece.get('campaign_id') == camp['id'] and not piece.get('archive')
                for v in piece.get('versions') or [] if v.get('state') in WAITING and not v.get('deleted')]
     approval = desk._approval_snapshot(trial, by='human', at=now.isoformat())
+    from mc import desk_autopilot_media
+    included = waiting if data.get('include_waiting') else []
     approval['autopilot'] = {'enabled': True, 'agent': agent,
                              'destinations': {aid: desk_sign_in.where(accounts[aid]) for aid in ids},
-                             'excluded_versions': [] if data.get('include_waiting') else waiting}
+                             'excluded_versions': [] if data.get('include_waiting') else waiting,
+                             # Its presence says this grant covers pictures and video.
+                             'files': desk_autopilot_media.at_activation(store, camp['id'], included)}
     trial['approved'] = approval
     trial.pop('autopilot_off', None)
     return trial, waiting
@@ -391,7 +395,8 @@ def confirmation(trial: dict, waiting: list, include_waiting: bool) -> str:
     approved = trial['approved']
     mark = approved['autopilot']
     return digest({'bounds': approved['bounds'], 'agent': mark['agent'], 'destinations': mark['destinations'],
-                   'include_waiting': include_waiting, 'waiting': sorted(waiting) if include_waiting else []})
+                   'include_waiting': include_waiting, 'waiting': sorted(waiting) if include_waiting else [],
+                   'files': mark['files']})
 
 
 def stop_in_store(camp: dict, reason: str, code: str) -> None:
@@ -460,4 +465,5 @@ def public_state(camp: dict) -> dict:
     if not approved:
         return {'enabled': False, 'off': camp.get('autopilot_off')}
     mark = approved['autopilot']
-    return {'enabled': True, 'by': approved['by'], 'at': approved['at'], 'agent': mark['agent']}
+    return {'enabled': True, 'by': approved['by'], 'at': approved['at'], 'agent': mark['agent'],
+            'media': isinstance(mark.get('files'), dict)}

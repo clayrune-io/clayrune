@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk Autopilot sends pictures and video
+
+- With **Pictures and video** ticked for an X account or a LinkedIn page, an Autopilot campaign sends a post's files with the post. If the files cannot go (permission, sign-in, size, a missing or changed file), the post waits in **To review** with the reason. It is never sent without them.
+- The preview and the confirm step name the files of waiting posts.
+- An Autopilot already switched on keeps sending text only. Turn it off and on again to include files.
+- Needs a server restart.
+
 ## [2026-12-24] - Desk agent listings: where a product can be listed, and the text to paste (not visible to users yet)
 
 - **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.

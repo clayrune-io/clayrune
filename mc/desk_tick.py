@@ -47,6 +47,7 @@ from mc import desk_manual_task
 from mc import desk_release_stamp as _stamp
 from mc import desk_send_recovery as _recovery
 from mc import desk_autopilot as _autopilot
+from mc import desk_autopilot_media as _autopilot_media
 from mc.desk_autopilot import cadence_refusal as _cadence_refusal  # existing test and caller import
 from mc import desk_pieces as _pieces
 from mc import desk_post_ledger as _post_ledger
@@ -232,6 +233,10 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
     if per_post and _recovery.waiting(piece, ver, camp, acc, now):
         return None
 
+    # An Autopilot release pins the files it saw; the publisher sends those or nothing.
+    # Read before the release check, so that check sees the same bytes.
+    granted = None if per_post else _autopilot.grant(camp)
+    pinned = {'autopilot_files': _autopilot_media.release_binding(piece, granted)} if granted else {}
     reason = _refusal(store, piece, ver, camp, acc, now, attended=attended, publish_now=publish_now)
     if reason:
         if not per_post:
@@ -254,7 +259,7 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
         return 'approved' if out else None
 
     if _pieces.transition_version(piece_id, version_id, to='sending', expect=state,
-                                  failure=None, now=now, attended=attended) is None:
+                                  failure=None, now=now, attended=attended, **pinned) is None:
         return None
     if _website.is_website(acc):
         return _website_release.start(piece, ver, camp, acc, body)

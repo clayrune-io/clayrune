@@ -31,9 +31,30 @@ Malformed settings return 400. Missing campaigns return 404. A stale Desk agent 
 
 On the campaign PATCH, saving `how` replaces its stored fields. Removing or raising a set budget requires a dashboard person's save. An agent can keep or lower the amount. A save that removes the budget, including omission from `how`, or raises the amount returns 403 for attended and unattended agents. The error tells the agent to resend the existing budget unchanged when editing other `how` fields.
 
+## Pictures and video
+
+`mc/desk_autopilot_media.py` decides whether a version's files may go out under a grant. All of these must hold, otherwise the version returns to review and nothing is sent:
+
+| Check | Code |
+| --- | --- |
+| The account is a direct X or LinkedIn API account | `unsupported_media` (by-hand accounts stop earlier with `manual_account`) |
+| The grant was switched on with files included (it has `approved.autopilot.files`) | `activation_text_only` |
+| Every file can be read | `media_unreadable` |
+| A post included at activation still has exactly the files it had then | `media_changed` |
+| The account's **Pictures and video** permission is on | `media_permission` |
+| The sign-in can upload, the files are inside the platform limits, and a video post has its video (the checks Approve runs, `mc/desk_media_approval.py`) | `media_refused` |
+
+`approved.autopilot.files` maps piece id to `[[asset id, SHA-256], ...]` for every already-waiting post included at activation. It is `{}` when none was included, so its presence alone says the grant covers files. A grant without the key was switched on when Autopilot sent text only: it keeps sending text and sends no file until a person turns it off and on again. Only Activate (human, passcode) writes the key.
+
+A post drafted after activation is not in the map. The grant covers its files as it covers its text.
+
+When the tick releases a version it stores `version.autopilot_files` (`{activation, media}`), which no version route accepts. The publisher sends exactly those files, hashing every uploaded byte, or nothing: a change between release and send leaves the version `failed` with the reason. The person gets the usual Desk notice for a post sent back to review or failed (`mc/desk_due_notice.py`).
+
+Preview rows, `GET /api/desk/review` rows and `waiting_media` (preview only: version id to files) list each file as `{name, kind}`. The preview's `confirmation` covers the files map, so a file that changes between preview and Activate makes Activate return 409. The v1 campaign's `autopilot.media` is `false` for a text-only grant.
+
 ## Preview and To review
 
-`GET /api/desk/review?campaign_id=<optional>` returns `{as_of, campaigns, versions}`. The campaign map adds `weekly_count` and `per_week` while on. Each version row has `piece_id`, `version_id`, `campaign_id`, `account_id`, `text`, `state`, `scheduled_at`, `status`, `via`, `send_at`, `reason`, `code`, and `in_queue`.
+`GET /api/desk/review?campaign_id=<optional>` returns `{as_of, campaigns, versions}`. The campaign map adds `weekly_count` and `per_week` while on. Each version row has `piece_id`, `version_id`, `campaign_id`, `account_id`, `text`, `state`, `scheduled_at`, `status`, `via`, `send_at`, `reason`, `code`, `media`, and `in_queue`.
 
 | Status | UI |
 | --- | --- |
@@ -44,10 +65,10 @@ On the campaign PATCH, saving `how` replaces its stored fields. Removing or rais
 
 For rows from `GET /api/desk/review` with `in_queue: true` and state `approved` or `scheduled`, including rows blocked by budget, end date or Post consent, omit **Approve** because it only works from `needs_review`, `held` and `failed`.
 
-Codes for UI lookup include `waiting_for_approval`, `turned_off`, `limits_changed`, `campaign_held`, `campaign_ended`, `excluded_at_activation`, `review_required`, `changed_after_approval`, `account_outside_grant`, `destination_changed`, `account_not_ready`, `attended_only`, `post_permission`, `manual_account`, `unsupported_media`, `missing_text`, `missing_time`, `before_activation`, `blocked_claim`, `weekly_ceiling`, `minimum_gap`, `post_cap`, `term_cap`, `term_ended`, and `campaign_budget`. Render the server text for details such as the weekly count or the affected account. `campaign_budget` also appears on the failed send when the publisher refuses the charge.
+Codes for UI lookup include `waiting_for_approval`, `turned_off`, `limits_changed`, `campaign_held`, `campaign_ended`, `excluded_at_activation`, `review_required`, `changed_after_approval`, `account_outside_grant`, `destination_changed`, `account_not_ready`, `attended_only`, `post_permission`, `manual_account`, `unsupported_media`, `activation_text_only`, `media_unreadable`, `media_changed`, `media_permission`, `media_refused`, `missing_text`, `missing_time`, `before_activation`, `blocked_claim`, `weekly_ceiling`, `minimum_gap`, `post_cap`, `term_cap`, `term_ended`, and `campaign_budget`. Render the server text for details such as the weekly count or the affected account. `campaign_budget` also appears on the failed send when the publisher refuses the charge.
 
 Preview and tick check the same approval, destination and cadence rules. Preview counts earlier projected sends in date order, including hand-approved posts and their expected verification reads. The ceiling uses the last seven days. A hand-approved send and its verification use the campaign budget when set and proceed outside it when unset, while paid Autopilot sends always require a set budget with room for the send. New campaigns have no budget by default. A grant never catches up a post dated before activation. A due version that fails a grant check stays in review under that grant. Preview describes eligibility from saved data. Changes after preview, platform errors and competing budget use can affect the live result.
 
 A brand-new post the agent drafts may send under the grant. Versions added to a post with a held-back version require their own approval on any account. Copies and versions on a post moved into a campaign also require their own approval. A revision request or a person's send-back of a version already in review or approved holds every unsent version of the post for its own approval, while **Skip** applies to the selected account. The revision hold lands before dispatch, even if dispatch fails. Moving a drafting or planned version to review keeps approvals on its other accounts and holds unstamped drafts. Sending the whole post to review, or receiving a replacement text proposal in its Desk chat, also holds its unstamped draft versions. The proposed text still needs to be saved. A chat message by itself holds nothing. Use **Revise** to stop all unsent versions. These cases use `review_required`.
 
-Only API accounts can send on Autopilot. The API publisher sends pictures and video only on a post a person approved with them (the approval binds the exact files); Autopilot sends text only. A grant cannot send an attachment as a text-only substitute. Per-post approvals keep their text, account, sign-in, time, campaign and media checks. A send under the grant adds `autopilot: {by, at, agent}` to the ledger row and an `autopilot_send` event to the campaign log. Hand-approved sends count against the campaign ceiling while on.
+Only API accounts can send on Autopilot; pictures and video follow the rules under **Pictures and video** below. A grant cannot send an attachment as a text-only substitute. Per-post approvals keep their text, account, sign-in, time, campaign and media checks. A send under the grant adds `autopilot: {by, at, agent}` to the ledger row and an `autopilot_send` event to the campaign log. Hand-approved sends count against the campaign ceiling while on.

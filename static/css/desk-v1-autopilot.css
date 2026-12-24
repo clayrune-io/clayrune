@@ -64,6 +64,7 @@
 .dc-ap-row-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .3em .8em; }
 .dc-ap-row-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow-y: auto; }
 .dc-ap-row-note { color: var(--amber-text); font-size: .92em; overflow-wrap: anywhere; }
+.dc-ap-row-files { font-size: .92em; font-weight: 600; overflow-wrap: anywhere; }
 
 .dc-ap-mark { display: block; font-size: .86em; font-weight: 600; overflow-wrap: anywhere; text-align: start; }
 .dc-ap-mark[data-ap-mark="sends"] { color: var(--text-dim); }

@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 from mc import desk, desk_autopilot as autopilot, desk_pieces as pieces
-from mc import desk_post_ledger, desk_spend_guard
+from mc import desk_autopilot_media, desk_post_ledger, desk_spend_guard
 from mc.desk_connect import permission_policy, post_consent
 from mc.desk_release_stamp import NOT_APPROVED
 
@@ -76,6 +76,7 @@ def _rows(store: dict, now: datetime, campaign_id: str | None = None, *, horizon
             'piece_id': piece['id'], 'version_id': version['id'], 'campaign_id': piece.get('campaign_id'),
             'account_id': version.get('account_id'), 'text': pieces._effective_body(piece, version),
             'state': state, 'scheduled_at': version.get('scheduled_at'),
+            'media': desk_autopilot_media.describe(piece),
             'status': status, 'via': release if status != 'waiting_for_you' else None,
             'send_at': send_time.isoformat() if status == 'will_send' else None,
             'reason': reason, 'code': code,
@@ -130,8 +131,13 @@ def preview(campaign_id: str, data: dict, *, now: datetime | None = None) -> dic
         proposed, waiting = autopilot.proposed(store, camp, data, now)
         store['campaigns'][campaign_id] = proposed
         horizon = now + WINDOW
+        listed = set(waiting)
         return {
             'as_of': now.isoformat(), 'through': horizon.isoformat(), 'waiting': waiting,
+            # A waiting post can be dated past the preview, so its files are listed by id.
+            'waiting_media': {v['id']: desk_autopilot_media.describe(piece)
+                              for piece in (store.get('pieces') or {}).values() if piece.get('assets')
+                              for v in piece.get('versions') or [] if v['id'] in listed},
             'destinations': proposed['approved']['autopilot']['destinations'],
             'confirmation': autopilot.confirmation(proposed, waiting, data.get('include_waiting', False)),
             'versions': _rows(store, now, campaign_id, horizon=horizon),

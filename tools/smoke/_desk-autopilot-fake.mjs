@@ -73,6 +73,27 @@ export function fixture() {
   return workspace;
 }
 
+// mc/desk_autopilot_media.py describe / at_activation
+const describe = (piece) => (piece.assets || []).map((a) => ({ name: a.title, kind: a.kind }));
+const fileList = (piece) => (piece.assets || []).map((a) => [a.id, a.sha || `sha-${a.id}`]);
+
+// mc/desk_autopilot_media.py refusal, for the reasons a fixture can reach. An
+// account with `mediaOff` stands for Pictures and video being unticked.
+function mediaRefusal(piece, account, grant, no) {
+  const recorded = grant.autopilot.files;
+  const bound = recorded?.[piece.id];
+  if (!(piece.assets || []).length && !bound) return;
+  if (account?.capability !== 'direct' || !['x', 'linkedin'].includes(account.platform)) {
+    no(`Autopilot cannot send pictures or video to ${account?.label}. Approve this post yourself.`, 'unsupported_media');
+  } else if (!recorded) {
+    no('Autopilot was switched on when it only sent text. Turn it off and on again to include pictures and video, or approve this post yourself.', 'activation_text_only');
+  } else if (bound && JSON.stringify(bound) !== JSON.stringify(fileList(piece))) {
+    no('The pictures or video on this post changed after Autopilot was switched on. Check the post and approve it yourself.', 'media_changed');
+  } else if (account.mediaOff) {
+    no(`Turn on Pictures and video in ${account.label}’s Permissions. Then approve this post.`, 'media_permission');
+  }
+}
+
 // mc/desk.py _campaign_bounds
 function boundsOf(camp) {
   return copy({ accounts: camp.plan.accounts || [], cadence: camp.plan.cadence || {}, end: camp.plan.end || {},
@@ -114,7 +135,7 @@ function v1(camp) {
   delete out.autopilot_off;
   out.approval = camp.approved ? copy(camp.approved) : camp.approved;
   out.autopilot = grant
-    ? { enabled: true, by: grant.by, at: grant.at, agent: grant.autopilot.agent }
+    ? { enabled: true, by: grant.by, at: grant.at, agent: grant.autopilot.agent, media: !!grant.autopilot.files }
     : { enabled: false, off: camp.autopilot_off || null };
   return out;
 }
@@ -185,7 +206,7 @@ export function server(mutate) {
           else if (at == null) no('Choose a date and time for this version.', 'missing_time');
           else if (!target.plan.accounts.includes(v.channelId)) no('This account is outside the Autopilot limits.', 'account_outside_grant');
           else if (['manual', 'assisted'].includes(account?.capability)) no('This account requires a person to post it.', 'manual_account');
-          else if ((piece.assets || []).length) no('This account only supports text in Autopilot.', 'unsupported_media');
+          else mediaRefusal(piece, account, grant, no);
         }
         if (grant) {
           const week = sent.filter((s) => s.campaign === target.id && s.at > send - 7 * DAY).length;
@@ -219,7 +240,7 @@ export function server(mutate) {
       }
       out.push({
         piece_id: piece.id, version_id: v.id, campaign_id: piece.campaignId, account_id: v.channelId, text,
-        state: v.state, scheduled_at: v.publishAt, status,
+        state: v.state, scheduled_at: v.publishAt, status, media: describe(piece),
         via: status === 'waiting_for_you' ? null : byHand ? 'per_post' : 'autopilot',
         send_at: status === 'will_send' ? (srv.sendAtOf ? srv.sendAtOf(piece.id, send) : new Date(send).toISOString()) : null,
         reason: reason?.message ?? null, code: reason?.code ?? null,
@@ -266,10 +287,12 @@ export function server(mutate) {
       .flatMap((p) => p.versions.filter((v) => WAITING.includes(v.state)).map((v) => v.id));
     const destinations = Object.fromEntries(body.accounts.map((id) => [id, where(known[id])]));
     trial.approved = { by: 'human', at: ACTIVATED, bounds: boundsOf(trial),
-      autopilot: { enabled: true, agent, destinations, excluded_versions: body.include_waiting ? [] : waiting } };
+      autopilot: { enabled: true, agent, destinations, excluded_versions: body.include_waiting ? [] : waiting,
+        files: Object.fromEntries(workspace.pieces.filter((p) => p.campaignId === target.id && !p.archivedAt
+          && body.include_waiting && p.versions.some((v) => WAITING.includes(v.state))).map((p) => [p.id, fileList(p)])) } };
     trial.autopilot_off = null;
     const confirmation = JSON.stringify([trial.approved.bounds, agent, destinations, body.include_waiting,
-      body.include_waiting ? [...waiting].sort() : []]);
+      body.include_waiting ? [...waiting].sort() : [], trial.approved.autopilot.files]);
     return { trial, waiting, destinations, confirmation };
   }
 
@@ -337,6 +360,8 @@ export function server(mutate) {
       const horizon = new Date(NOW).getTime() + 14 * DAY;
       return reply({ as_of: new Date(NOW).toISOString(), through: new Date(horizon).toISOString(),
         waiting: made.waiting, destinations: made.destinations, confirmation: made.confirmation,
+        waiting_media: Object.fromEntries(workspace.pieces.filter((p) => (p.assets || []).length)
+          .flatMap((p) => p.versions.filter((v) => made.waiting.includes(v.id)).map((v) => [v.id, describe(p)]))),
         versions: rows(made.trial, { horizon }) });
     }
     if (path === `${base}/autopilot/activate` && method === 'POST') {

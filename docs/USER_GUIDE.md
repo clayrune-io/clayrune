@@ -1105,8 +1105,12 @@ post**. The Desk records that confirmation once.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted. There is no text-only fallback. Video can
   take a few minutes for the platform to process before it posts.
-- **Autopilot still sends text only.** A post with media is sent only after your own
-  Approve.
+- **Autopilot sends files too.** With **Pictures and video** ticked for the account,
+  an Autopilot campaign sends a post's files with it. If they cannot go (permission,
+  sign-in, size, a missing or changed file), the post waits in **To review** with the
+  reason; it is never sent without them. The preview and the confirm step name the
+  files of waiting posts. An Autopilot switched on before it could send files keeps
+  sending text only: turn it off and on again to include them.
 - **Cost.** X and LinkedIn publish no separate price for uploading media, so
   Clayrune adds none: a post with pictures counts against the campaign
   budget exactly as a text post does. If X starts charging for uploads, the
