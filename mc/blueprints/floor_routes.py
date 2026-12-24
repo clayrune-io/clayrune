@@ -32,6 +32,7 @@ from mc import allowance_state as _allowance_state
 from mc import background_tasks as _bg_tasks
 from mc import delegation_waiting as _delegation_waiting
 from mc import identity as _identity
+from mc import pace_route_record as _pace_route
 from mc import pending_view as _pending_view
 from mc import state
 from mc import job_view as _job_view
@@ -363,6 +364,7 @@ def _figure(s, proj_default='', labels=None, projects=None, reports_waiting=None
             (reports_waiting or {}).get(s.get('session_id', ''))),
         'task': _clip(s.get('task'), _TASK_CHARS),
         'character': ch,
+        **_pace_route.figure_fields(s),   # MC-1071: only on a rerouted chat
         # Who this figure IS, always populated. `name_from` is 'user' | 'self' |
         # 'character' | 'default', so the card can show a chosen name
         # differently from an inherited one.

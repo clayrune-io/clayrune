@@ -458,7 +458,9 @@ settings API accepts that map, `engine_pace_enabled` (default true),
 There are no dedicated Settings UI controls yet. Set enabled to false to disable.
 Missing/stale readings or a missing alternate keep your choice. Resumes and
 explicit provider/model/effort picks stay unchanged. The dispatch response and
-full task text explain each swap; the Floor's short task text may clip it.
+full task text explain each swap. On the Floor, the card of the agent that took
+the work says who was asked for, who took it and why. The line stays when you
+continue that chat later; incognito chats save nothing.
 Routing stops automatically once usage is back on pace or its window resets.
 
 Clayrune shows the allowance percentages reported by Claude

@@ -42,10 +42,22 @@ produce no swap. The alternate's normal dispatch gates remain authoritative.
 Successful reroutes add `rerouted_from` and `reroute_reason` to the JSON response.
 These fields are absent on ordinary dispatches. A display-task prefix names both
 characters and the reason, preserving the actual model input and the spawner
-callback. It reaches existing chat/log/task displays. There is no dedicated Floor
-label: its existing 110-character task summary can clip this prefix. A complete
-Floor reason/badge needs a separate UI change and was deferred under Dave's scope
-limit; the complete reason is in the dispatch response and full task text.
+callback. It reaches existing chat/log/task displays.
+
+## The Floor line
+
+`mc/pace_route_record.py` saves the reroute as `pace_route` on the session and on
+its agent-log row: `from`, `from_name`, `to`, `to_name`, `reason`. Nothing is
+parsed out of the task text. The Floor figure carries it, and
+`static/js/pace-route-floor.js` draws "Asked for X, moved to Y: reason".
+
+A revived or resumed chat finds the record by its session id or the vendor's
+conversation id. The line shows only while the chat is run by the agent it was
+moved to. Incognito and housekeeping chats save nothing. Chats rerouted before
+this shipped have no record and show no line.
+
+Smoke: `tools/smoke/pace-route-floor.mjs` (set `PYTHON` to the project venv).
+Tests: `tests/test_pace_route_record.py`.
 
 ## Verification and delivery
 
