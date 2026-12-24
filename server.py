@@ -3904,6 +3904,9 @@ def boot(check_port=True):
     _boot_phase('restart interrupt notices', _restart_notice.deliver)
     # The same for a chat whose own background job the restart cut off.
     _boot_phase('job restart notices', _job_restart_notice.deliver)
+    # Skills that decode and run hidden code (MC-1294): own thread, never blocks.
+    from mc import skill_watch as _skill_watch
+    _boot_phase('skill watch', lambda: _skill_watch.start(load_projects))
     # Workflow run restart adoption (MC-871 spec §Q5, fail-closed): a run whose
     # current step was 'running' when the server went down is checked against
     # the agent_log just reconciled above; confirmed-complete children advance

@@ -1,0 +1,7 @@
+/* The skill warning line (mc/skill_watch.py, MC-1294). It is a status line, but
+   not a green one, and long enough to need wrapping. */
+.agent-output .agent-line-skill-warning {
+  color: var(--amber-text);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
