@@ -1,8 +1,7 @@
 // ── Documents tab: search INSIDE project docs (MC-950 follow-up) ─────────────
-// Front end for GET /api/project/<id>/docs/search (mc/doc_search.py: FTS5/BM25
-// over the project's docs/ tree incl. gitignored docs and _journal/). The
-// Documents tab used to list plans + agent-written docs with only a title
-// filter; this adds a content search box above the list.
+// Front end for GET /api/project/<id>/documents/search: names and text of the
+// list that is showing (documents-view.js: the default one or "All agent
+// files").
 //
 // Wiring is three one-line hooks, so this file owns everything else:
 //   render-core.js  modalContentHTML      → window.docSearchBoxHTML(pid)
@@ -16,10 +15,9 @@
 // in module state, and the <input type=text id=...> is restored (value + focus)
 // by refreshModal's own text-input preservation.
 //
-// The route returns scored hits even for a nonsense query (no relevance
-// threshold exists), so hits render in the order returned. Only a genuinely
-// empty list says "No matches"; a failed request says so instead — it must not
-// read as "nothing found".
+// Hits render in the order returned. Only a genuinely empty list says "No
+// matches"; a failed request says so instead — it must not read as "nothing
+// found".
 
 const DEBOUNCE_MS = 250;
 const MIN_CHARS = 2;
@@ -116,8 +114,9 @@ async function _run(projectId, seq) {
   const q = st.q;
   let hits = null;
   try {
-    const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/docs/search`
-      + `?q=${encodeURIComponent(q)}&limit=${LIMIT}`);
+    const view = window.documentsView ? window.documentsView(projectId) : '';
+    const res = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/documents/search`
+      + `?q=${encodeURIComponent(q)}&limit=${LIMIT}` + (view ? `&view=${view}` : ''));
     if (res.ok) {
       const data = await res.json();
       hits = Array.isArray(data) ? data : (data && Array.isArray(data.hits) ? data.hits : null);
@@ -148,6 +147,11 @@ function docSearchInput(projectId, value) {
   }, DEBOUNCE_MS);
 }
 
+// The list behind the box changed: ask again.
+function docSearchRerun(projectId) {
+  if (_activeQuery(projectId)) docSearchInput(projectId, _state[projectId].raw);
+}
+
 function _scrollToLine(viewer, line) {
   if (!viewer || !line) return;
   const body = viewer.querySelector('.plan-viewer-body');
@@ -164,7 +168,7 @@ function _scrollToLine(viewer, line) {
 }
 
 async function docSearchOpen(projectId, docPath, title, line) {
-  const viewer = await window.openDocFromHistory(docPath, title, projectId);
+  const viewer = await window.openListedDocument(docPath, title, projectId);
   _scrollToLine(viewer, line);
 }
 
@@ -172,3 +176,4 @@ window.docSearchBoxHTML = docSearchBoxHTML;
 window.docSearchRender = docSearchRender;
 window.docSearchInput = docSearchInput;
 window.docSearchOpen = docSearchOpen;
+window.docSearchRerun = docSearchRerun;

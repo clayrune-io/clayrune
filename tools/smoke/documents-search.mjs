@@ -4,9 +4,8 @@
  *
  * Hermetic, same harness as tab-filter-reachability.mjs: the real
  * static/index.html + every extracted module this feature touches are fulfilled
- * by Playwright route interception, with canned /documents, /docs/search and
- * /document-file responses. No running server (the server on :5199 predates
- * the /docs/search route, so it could not answer anyway), no network.
+ * by Playwright route interception, with canned /documents, /documents/search and
+ * /document-file responses. No running server, no network.
  *
  * Per viewport (1440 and 390):
  *   - 1-char query fires no request (min 2 chars)
@@ -97,7 +96,7 @@ function handle(route) {
   if (path === `/api/project/${PID}/social/queue`) return json(route, []);
   if (path === `/api/project/${PID}/documents`) return json(route, DOCUMENTS);
   if (path === '/api/document-file') return json(route, { path: u.searchParams.get('path'), filename: 'PRICING_NOTES.md', content: DOC_LINES });
-  if (path === `/api/project/${PID}/docs/search`) {
+  if (path === `/api/project/${PID}/documents/search`) {
     const q = u.searchParams.get('q') || '';
     searchReqs.push(q);
     if (q.startsWith('zzzz')) return json(route, []);

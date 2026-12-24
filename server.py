@@ -3409,6 +3409,7 @@ if CONFIG.get('test_run_progress_enabled') is True:
 # off the boot path and then daily. Independent of the flag: whatever is on disk
 # ages out whether or not the feature is currently on.
 from mc import test_run_retention as _test_run_retention  # noqa: E402
+from mc import documents_tab as _documents_tab  # noqa: E402
 _test_run_retention.start(_bp_test_runs._storage)
 from mc.blueprints.agent_mail_routes import create_blueprint as _mail_ingress_blueprint  # noqa: E402
 app.register_blueprint(_mail_ingress_blueprint(DATA_DIR))
@@ -3838,6 +3839,9 @@ def boot(check_port=True):
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _agent_runtime.start_session_row_store()  # MC-1263: list rows survive a restart
+    _documents_tab.start(refresh=_bp_agent.warm_documents,  # Documents lists stay warm
+                         load_project=_bp_projects.load_project,
+                         load_projects=_bp_projects.load_projects)
     _start_hivemind_orchestrator()
     _bp_coord.start_coordination_loop()  # cross-agent coordination daemon (9518ec62)
     _boot_phase('worktree gc snapshot', _worktree_gc_snapshot_on_startup)  # gc'd in background

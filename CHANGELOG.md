@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Documents tab: shows what agents showed you, opens fast, and says when it fails
+
+- The list now holds plans and the documents an agent presented to you in a chat: ones it linked, or named by full path in its reply. It no longer lists every Markdown file an agent ever wrote, and a file written by a shell command or brought in by a merge now appears once an agent shows it to you. Newest shown first, each with a link to its chat.
+- **All agent files** (off by default) shows the old list of everything agents wrote, without the duplicate copies from agent working folders. Search covers whichever list is showing.
+- Claude, Codex and Qwen chats are read. Documents shown only in Gemini, Kiro, OpenCode, Goose or Aider chats are not listed.
+- Opening Documents on one project no longer throws away another project's saved work, two opens at once read the history once, and lists you have opened are refreshed in the background.
+- The first read after this update goes through the whole history again (about two minutes on a very large project).
+- If the list cannot be loaded, the tab says so and offers **Retry** instead of "No documents".
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Desk agent listings: where a product can be listed, and the text to paste (not visible to users yet)
 
 - **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.

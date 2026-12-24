@@ -60,6 +60,8 @@ from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
 from mc import claude_paths as _claude_paths
+from mc import documents_presented as _documents_presented
+from mc import documents_tab as _documents_tab
 from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
@@ -19503,26 +19505,35 @@ def read_document_file():
     return jsonify({'path': str(p), 'filename': p.name, 'content': content})
 
 
-@bp.route('/api/project/<project_id>/documents')
-def get_project_documents(project_id):
-    """Unified Documents tab: plans merged with markdown this project's agents
-    actually wrote, per session (see the module docstring above).
+def _presented_docs(project_id, project_path, chats, log):
+    """What chats with a person in them showed (mc/documents_presented.py)."""
+    with get_manager(project_id).lock:
+        live = [dict(s, session_id=sid) for sid, s in agent_sessions.items()
+                if s.get('project_id') == project_id]
+    facts = _documents_presented.session_facts(
+        Path(DATA_DIR).parent / 'usage_breakdown.sqlite', project_id)
+    return _documents_presented.presented_rows(
+        _documents_tab.safe_root(project_path), chats,
+        index=_documents_presented.session_index(facts, log, live),
+        incognito_ids=_agent_runtime._load_incognito_registry(),
+        allowed_roots=_document_allowed_roots(), is_secret=_is_secret_file,
+        is_plan=_is_plan_path, title_for=_plan_title_for)
 
-    kind: 'plan' | 'doc'. Every row carries 'deletable': plans may be deleted
-    (same semantics as /api/plans/delete — they're MC/CLI-scratch, never a
-    tracked repo file); 'doc' rows never are. A doc row is, by construction,
-    a file the transcript scan found inside the project's own working tree —
-    exactly the files a project may have under git — and MC has no cheap way
-    to tell "untracked scratch markdown under docs/" apart from "the spec you
-    just committed" without shelling out to git per row per request. Rather
-    than get that wrong in the destructive direction, delete is off for the
-    whole kind. (Reading, unlike deleting, is safe either way.)
+
+def warm_documents(project):
+    """One background transcript pass, so the next open is quick."""
+    if project.get('project_path'):
+        _agent_runtime.get_runtime('claude').scan_documents(  # pyright: ignore[reportAttributeAccessIssue]
+            project['project_path'], background=True)
+
+
+def _project_documents(project_id, project_path, view):
+    """The rows of the showing list, newest first.
+
+    Default: plans plus the documents agents presented to a person in a chat.
+    view='all' ("All agent files"): plans plus every `.md` an agent wrote.
+    A failed transcript scan raises: an empty list would read as "no documents".
     """
-    p = load_project(project_id)
-    if not p:
-        return jsonify({'error': 'project not found'}), 404
-    project_path = p.get('project_path', '')
-
     docs = []
     seen_paths = set()
 
@@ -19563,55 +19574,59 @@ def get_project_documents(project_id):
                       entry.get('session_id', ''))
 
     if project_path:
-        try:
-            hits = _agent_runtime.get_runtime('claude').list_written_markdown(project_path)  # pyright: ignore[reportAttributeAccessIssue]
-        except Exception as e:
-            _log(f"[documents] transcript scan failed for {project_id}: {e}")
-            hits = []
-        proot = ''
-        try:
-            _proot = os.path.realpath(project_path)
-            if len(Path(_proot).parts) >= 3:  # drive-root guard, matches serve-image
-                proot = _proot
-        except Exception:
-            proot = ''
-        if proot:
-            ar = os.path.normcase(proot)
-            for h in hits:
-                fp = h.get('path') or ''
-                if not fp or fp in seen_paths or _is_plan_path(fp):
-                    continue  # plans already covered above
-                try:
-                    real = os.path.realpath(fp)
-                except Exception:
-                    continue
-                rn = os.path.normcase(real)
-                if not (rn == ar or rn.startswith(ar + os.sep)):
-                    continue  # outside this project's own tree
-                p_obj = Path(real)
-                if not p_obj.is_file():
-                    continue  # written then deleted/moved — nothing to show
-                seen_paths.add(fp)
-                try:
-                    rel = str(p_obj.relative_to(proot))
-                except Exception:
-                    rel = p_obj.name
-                ts = h.get('ts', '')
-                docs.append({
-                    'path': real,
-                    'filename': p_obj.name,
-                    'title': _plan_title_for(p_obj),
-                    'kind': 'doc',
-                    'location': rel,
-                    'task': '',
-                    'ts': ts,
-                    'ts_relative': time_ago(ts),
-                    'session_id': h.get('session_id', ''),
-                    'deletable': False,
-                })
+        written, chats = _agent_runtime.get_runtime('claude').scan_documents(  # pyright: ignore[reportAttributeAccessIssue]
+            project_path)
+        if view == 'all':
+            docs.extend(_documents_tab.written_rows(
+                project_path, written, skip_paths=seen_paths, is_plan=_is_plan_path,
+                is_secret=_is_secret_file, title_for=_plan_title_for))
+        else:
+            docs = _documents_tab.with_presented(
+                docs, _presented_docs(project_id, project_path, chats, log))
 
     docs.sort(key=lambda d: d.get('ts') or '', reverse=True)
+    return docs
+
+
+@bp.route('/api/project/<project_id>/documents')
+def get_project_documents(project_id):
+    """The Documents tab's list (see _project_documents; ?view=all).
+
+    kind: 'plan' | 'doc'. Every row carries 'deletable': plans may be deleted
+    (same semantics as /api/plans/delete — they're MC/CLI-scratch, never a
+    tracked repo file); 'doc' rows never are. A doc row may well be a file the
+    project has under git, and MC has no cheap way to tell "untracked scratch
+    markdown under docs/" apart from "the spec you just committed" without
+    shelling out to git per row per request. Rather than get that wrong in the
+    destructive direction, delete is off for the whole kind.
+    """
+    p = load_project(project_id)
+    if not p:
+        return jsonify({'error': 'project not found'}), 404
+    _documents_tab.record_opened(project_id)
+    try:
+        docs = _project_documents(project_id, p.get('project_path', ''),
+                                  request.args.get('view', ''))
+    except Exception as e:
+        _log(f'[documents] list failed for {project_id}: {e}')
+        return jsonify({'error': 'could not read the chat transcripts'}), 500
     return jsonify(docs)
+
+
+@bp.route('/api/project/<project_id>/documents/search')
+def search_project_documents(project_id):
+    """Search the names and text of whichever list is showing."""
+    p = load_project(project_id)
+    if not p:
+        return jsonify({'error': 'project not found'}), 404
+    try:
+        rows = _project_documents(project_id, p.get('project_path', ''),
+                                  request.args.get('view', ''))
+    except Exception as e:
+        _log(f'[documents] search failed for {project_id}: {e}')
+        return jsonify({'error': 'could not read the chat transcripts'}), 500
+    limit = min(max(request.args.get('limit', 20, type=int), 1), 50)
+    return jsonify(_documents_tab.search_rows(rows, request.args.get('q', ''), limit))
 
 
 # ── Usage / token tracking ──────────────────────────────────────────────────
