@@ -317,6 +317,7 @@
       </div>`;
     _renderCrumbTools(idx, list.length, isVideo);
     _wireAll(el, family, version, channel, detail, isVideo);
+    window.DeskV1PostIt?.rail(el, family, version, channel);
     if (problem) el.querySelector('[role="alert"][tabindex="-1"]')?.focus();
   }
 
@@ -1323,6 +1324,7 @@
       const u = (el.querySelector('[data-task-url]') || {}).value || '';
       _markPosted(family, version, u.trim() || null);
     };
+    window.DeskV1PostIt?.result(el, family, version, channel);
   }
 
 

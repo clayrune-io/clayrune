@@ -192,6 +192,12 @@ async function _handleDeepLinkFromUrl(rawUrl) {
   try { url = new URL(rawUrl || window.location.href, window.location.origin); }
   catch (_) { return; }
   const params = url.searchParams;
+  // A Desk post's notice (desk-post-link.js). Not awaited: the first open loads the whole Desk.
+  if (params.get('desk_post')) {
+    if (window.DeskPostLink) window.DeskPostLink.open(url.toString()).catch(e => console.warn('desk post link', e));
+    else window._mcPendingDeepLink = url.toString();
+    return;
+  }
   const pid = params.get('project');
   if (!pid) return;
   const sid = params.get('session') || '';

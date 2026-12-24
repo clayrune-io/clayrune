@@ -51,6 +51,12 @@ otherwise copy text, media ready, and the network's own post page opened. Add
 the LinkedIn fill-in route. The person always presses the network's final
 button. Also a notice for `failed`, `held` and `unknown_outcome`.
 
+Built (MC-1301 unit 2A): `mc/desk_due_notice.py` (checked every 60 s),
+`static/js/desk-post-link.js`, `static/js/desk-v1-post-it.js`. Also told: an approved
+post stopped until someone acts, and a dated post sent back to review. A by-hand post
+just approved is told only if still waiting 5 minutes later. The LinkedIn fill-in
+route is unit 2B and is not built.
+
 ### Unit 3: Autopilot sends pictures and video
 Allow attachments for accounts whose API route carries media and whose media
 permission is granted. Keep every other refusal. Files are bound at release, as
