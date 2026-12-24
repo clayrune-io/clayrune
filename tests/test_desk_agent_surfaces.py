@@ -464,6 +464,9 @@ def test_modules_are_dark_and_local():
                 assert {a.name for a in node.names} <= {'re'}, path.name
     outside = [p for p in (ROOT / 'mc').rglob('*.py') if p not in files]
     outside.append(ROOT / 'server.py')
-    for path in outside:
+    callers = {ROOT / 'mc' / name for name in (
+        'desk_agent_listing_status.py', 'desk_agent_listing_view.py',
+        'desk_agent_listing_actions.py')}
+    for path in [p for p in outside if p not in callers]:
         source = path.read_text(encoding='utf-8')
         assert 'desk_agent_surfaces' not in source, path

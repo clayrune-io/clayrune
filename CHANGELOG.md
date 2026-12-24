@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk agent listings: the server side of the listings screen (no screen yet)
+
+- **There is no screen for this yet.** No button or page in the app opens it.
+- The server can now open a campaign's listing checklist, take your facts, your answers about what each place requires and your evidence, save and check drafts, hand out the text that passed, and record what you say happened after you submitted it.
+- Whether a place applies is worked out from your facts and answers every time. Changing one can stop the copy of a draft that passed earlier.
+- Only a person can add facts, answers or evidence. Recording a submission also asks for your dashboard passcode.
+- Campaign approval, accounts, posting pace, composer and calendar are unchanged.
+- Takes effect after a server restart. No reload needed.
+
 ## [2026-12-24] - Desk agent listings: where a product can be listed, and the text to paste (not visible to users yet)
 
 - **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.

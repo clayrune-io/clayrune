@@ -293,7 +293,9 @@ def test_retired_entries_do_not_export(w, how, reason):
 # -- dark --------------------------------------------------------------------------
 
 def test_nothing_outside_the_lint_modules_imports_the_gate():
-    """P2 ships no route, screen or dispatch."""
+    """No screen or dispatch. P4a's route modules are the only callers."""
+    callers = {'desk_agent_listing_status.py', 'desk_agent_listing_view.py',
+               'desk_agent_listing_actions.py', 'desk_agent_routes.py'}
     new = {'desk_agent_lint', 'desk_agent_lint_rules', 'desk_agent_lint_parity',
            'desk_agent_lint_views', 'desk_agent_template', 'desk_agent_prepare',
            'desk_agent_export', 'desk_agent_docs', 'desk_agent_surfaces'}
@@ -310,4 +312,4 @@ def test_nothing_outside_the_lint_modules_imports_the_gate():
                 continue
             if names & new:
                 importers.append(path.name)
-    assert importers == []
+    assert set(importers) <= callers, importers

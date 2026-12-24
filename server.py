@@ -2443,6 +2443,11 @@ app.register_blueprint(_bp_desk_impact.bp)
 from mc.blueprints import desk_impact_compare_routes as _bp_desk_impact_compare  # noqa: E402
 app.register_blueprint(_bp_desk_impact_compare.bp)
 
+# MC-1151 agent listings: routes only, no screen calls them yet.
+from mc.blueprints import desk_agent_routes as _bp_desk_agent_listings  # noqa: E402
+_bp_desk_agent_listings.wire(base_dir=_DATA_ROOT, projects_dir=DATA_DIR)
+app.register_blueprint(_bp_desk_agent_listings.bp)
+
 from mc import desk_project_media as _desk_project_media  # noqa: E402
 _desk_project_media.wire(load_projects_fn=_bp_projects.load_projects,
                         media_dir=Path(_DATA_ROOT) / 'data' / 'media', uploads_root=UPLOADS_DIR)

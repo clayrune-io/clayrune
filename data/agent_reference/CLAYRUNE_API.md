@@ -101,6 +101,14 @@ prompt space in every future turn that touches its subject.
 
 ## Desk connection removal
 
+Desk agent listings (no screen yet): `/api/desk/agent-listings/<project_id>/<campaign_id>`.
+`GET` reads everything, `POST` opens the checklist, `POST …/entries`, `POST …/drafts`
+and `POST …/drafts/<revision_id>/recheck` are agent-callable, and
+`GET …/drafts/<revision_id>/export?content_hash=` returns text only when it passed
+the check. `PUT …/artifacts`, `PUT …/requirements`, `POST …/evidence` and
+`POST …/outcomes` are **human-only** (outcomes also need the passcode). Bodies:
+`docs/desk_v1/AGENT_CHANNEL_SPEC.md` section 7.1.
+
 Desk project media: `GET /api/desk/materials` includes `projects[]` alongside
 the library. Projects contain summaries only (`project_id,title,files,thumb,
 folders:[{title,files}]`), never file rows. `GET /api/desk/project-media` returns
