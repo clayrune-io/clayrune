@@ -25,6 +25,7 @@ import time
 import pytest
 from flask import Flask
 
+from job_process_tree import kill_tree
 from mc.blueprints import agent_routes as ar
 from mc.delegation_delivery import DeliveryStore
 
@@ -46,8 +47,8 @@ def _end_job_threads():
     down (0xC0000409) after all tests had passed."""
     for job in ar._agent_jobs.list_open_jobs():
         proc = ar._agent_jobs.get_job(job['job_id'])['proc']
-        if proc is not None and proc.poll() is None:
-            proc.kill()
+        if proc is not None:
+            kill_tree(proc)
     for thread in threading.enumerate():
         if thread.name.startswith('agent-job-'):
             thread.join(timeout=20)

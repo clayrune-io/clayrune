@@ -78,7 +78,7 @@ def test_ring_rotation_logs_the_required_line(env, monkeypatch):
     """Condition, §9.2 B2: the ordinary ring rotation is the bound that used
     to emit nothing at all under the old byte/line floor — it must log now."""
     mem, tmp = env
-    mem.state.CONFIG['session_log_ring'] = 3
+    monkeypatch.setitem(mem.state.CONFIG, 'session_log_ring', 3)
     mp = tmp / 'MEMORY.md'
     mp.write_text('# Index', encoding='utf-8')
     logged = []

@@ -225,15 +225,12 @@ def test_an_explicit_trigger_is_never_second_guessed(env):
                for h in mem._memory_search(P, 'the agent roster', topk=6))
 
 
-def test_the_rarity_threshold_is_configurable(env):
+def test_the_rarity_threshold_is_configurable(env, monkeypatch):
     mem, tmp = env
     from mc import state
     assert mem._position_trigger_max_df() == 0.10
-    state.CONFIG['position_trigger_max_df'] = 0.5
-    try:
-        assert mem._position_trigger_max_df() == 0.5
-    finally:
-        state.CONFIG.pop('position_trigger_max_df', None)
+    monkeypatch.setitem(state.CONFIG, 'position_trigger_max_df', 0.5)
+    assert mem._position_trigger_max_df() == 0.5
 
 
 def test_the_result_shape_stays_public_api(env):

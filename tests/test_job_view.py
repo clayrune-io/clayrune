@@ -9,6 +9,7 @@ import pytest
 from flask import Flask
 
 import mc.agent_jobs as aj
+from job_process_tree import kill_tree
 from mc import job_view, state
 from mc.blueprints import floor_routes, job_view_routes, project_routes, test_run_routes
 from mc.test_run_store import TestRunStore
@@ -26,8 +27,8 @@ def clean(monkeypatch):
     yield
     for job in list(aj._jobs.values()):
         proc = job.get('proc')
-        if proc is not None and proc.poll() is None:
-            proc.kill()
+        if proc is not None:
+            kill_tree(proc)
 
 
 @pytest.fixture
@@ -109,7 +110,7 @@ def test_timeout_is_its_own_outcome_and_clears(tmp_path, session):
 
     def kill(proc):
         looked.wait(15)
-        proc.kill()
+        kill_tree(proc)
 
     _job, done = _start(tmp_path, 'import time; time.sleep(60)', minutes=0.02, kill_fn=kill)
     _assert_working(session)

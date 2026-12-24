@@ -619,6 +619,9 @@ import {SignupHTTP} from './signup-http.js';
 import {VerificationMail} from './verification-mail.js';
 const p=JSON.parse(readFileSync(0,'utf8'));
 const sql=new DatabaseSync(p.db); sql.exec('PRAGMA foreign_keys=ON');
+// Throwaway test database. With a sync per DDL statement the schema below takes
+// ~700 ms idle and passed the caller's 20 s limit on a disk-loaded box (MC-1299).
+sql.exec('PRAGMA synchronous=OFF; PRAGMA journal_mode=MEMORY');
 if(!sql.prepare("SELECT 1 FROM sqlite_master WHERE name='pull_installs'").get()) {
   sql.exec(readFileSync('schema.sql','utf8'));
   for(const name of readdirSync('migrations').filter(n=>/^\d+.*\.sql$/.test(n)).sort())

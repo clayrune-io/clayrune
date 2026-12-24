@@ -16,7 +16,10 @@ import pytest
 from mc import agent_runtime as rt
 
 SLEEP_SECONDS = 9
-TIMEOUT = 1
+# The fake CLI has to start and write its PID before the deadline, or the test cannot
+# tell "never ran" from "still running". Start to PID file through the shim: median
+# 0.07 s, p95 0.77 s, max 0.81 s (30 runs, MC-1299). Stays under SLEEP_SECONDS - 3.
+TIMEOUT = 3
 
 
 def _running(pid):
