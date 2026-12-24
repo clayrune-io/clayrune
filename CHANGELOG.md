@@ -14,6 +14,11 @@
 - A skill that cannot be checked in full (too large, unreadable, a link that leads outside it) is reported as not checked, never as clean.
 - Only changed skills are checked again. A skill that arrives while Clayrune is running is checked in the background, so it can still be listed for the first chat that sees it.
 - Skill checks no longer read audio and similar media as text.
+
+## [2026-12-23] - Change how you sign in, and be told when an account is signed out
+
+- **How you sign in** can now be changed on a social account you already saved: Connections, **Edit**, **Permissions**. Saving asks for your passcode and changes only that. If the account changed while Edit was open, the save is refused.
+- When reading replies or post numbers finds a saved account signed out, **Sign in again** now appears, as it does after **Check now**. A timeout or a page that could not be read does not raise it. A passing check clears it.
 - Needs a server restart and a page reload.
 
 ## [2026-12-23] - Background Claude calls show their tokens

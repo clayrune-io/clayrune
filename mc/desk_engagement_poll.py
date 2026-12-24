@@ -17,6 +17,7 @@ from datetime import datetime, timedelta
 
 from mc import desk as _desk
 from mc import desk_engagement as _eng
+from mc import desk_engagement_signin as _signin
 from mc import desk_spend_guard as _spend
 from mc.desk_connect import permission_check as _permissions
 from mc.desk_connect import permission_policy as _policy
@@ -100,6 +101,7 @@ def poll_platform(project_id: str, platform: str, reader: _eng.Reader,
         entry['error'] = str(e)
         _set_cov(project_id, key, account_id, ok=False, error=str(e),
                  via=reader.via, error_kind=e.kind)
+        _signin.report(platform, account, reader.via, e)
         if e.kind == 'not_signed_in':
             entry['state'] = 'not_connected'
             entry['message'] = f'Not connected ({reader.sign_in_short})'
@@ -167,6 +169,7 @@ def poll_platform(project_id: str, platform: str, reader: _eng.Reader,
             _desk.record_read(platform=platform, project_id=project_id, kind='metrics',
                               resources=0, cost=0.0, ok=False, error=str(e))
             entry['error'] = str(e)
+            _signin.report(platform, account, reader.via, e)
             if e.kind == 'not_signed_in':
                 _set_cov(project_id, key, account_id, ok=False, error=str(e),
                          via=reader.via, error_kind=e.kind)

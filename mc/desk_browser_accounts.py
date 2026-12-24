@@ -1,6 +1,7 @@
 """Read-only Vault projection of Desk browser references; never reads secrets.
 
-Explicit browser Check connection verdicts are the only writers of requests.
+Only an explicit browser Check connection verdict, or a Desk read that found the
+page signed out (`desk_engagement_signin`), writes a request; only a check clears it.
 They live in desk.json, outside project records, and survive server restarts.
 """
 from __future__ import annotations

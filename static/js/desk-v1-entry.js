@@ -28,7 +28,7 @@ const MODULES = [
   'desk-v1-connect-custom', 'desk-v1-connect-remote', 'desk-v1-connect-agent-read',
   'desk-v1-connect-browser-permission', 'desk-v1-connect-read-pages', 'desk-v1-connect-wizard',
   'desk-v1-connect-wizard-pick', 'desk-v1-connect-vault-picker', 'desk-v1-connect-account-step',
-  'desk-v1-connect-login-step', 'desk-v1-connect-browser-check', 'desk-v1-connect-permissions-step',
+  'desk-v1-connect-login-step', 'desk-v1-connect-browser-check', 'desk-v1-connect-permissions-step', 'desk-v1-connect-signin-method-section',
   'desk-v1-connect-github', 'desk-v1-connect-package-step', 'desk-v1-connect-signin-reuse',
   'desk-v1-connect-api-step', 'desk-v1-connect-remote-step', 'desk-v1-connect-summary-step',
   'desk-v1-connect-browser-profile', 'desk-v1-browser-service', 'desk-v1-browser-account',

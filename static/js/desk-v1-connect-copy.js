@@ -114,7 +114,7 @@ const words = Object.freeze({ continue: 'Continue', back: 'Back', save: 'Save', 
   paneUnavailable:'The browser pane could not be opened. Try again.',
   waitingSignin:'Waiting for you to sign in',
   browserProof:'Browser sign-in works. Read and Post keep their own permissions.',
-  readingSave:'Save the chosen reading settings.', readingWillSave:'Reading changes are applied when you save.',
+  readingSave:'Save the chosen reading and sign-in settings.', readingWillSave:'These changes are applied when you save. A sign-in change asks for your passcode.',
 });
 const fields = Object.freeze({ key_id:'keyId', key_secret:'keySecret', key:'key', api_key:'key',
   client_id:'clientId', client_secret:'clientSecret', identity:'identity', label:'label',
