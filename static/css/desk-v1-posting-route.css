@@ -1,0 +1,10 @@
+/* "How posts get out" on Connections and Connect's Result (desk-v1-posting-route.js). */
+.desk-v1-posting h3 { margin: 8px 0 4px; font-size: var(--desk-zoom-font, 13px); }
+.desk-v1-posting-mode { margin: 0 0 6px; }
+.desk-v1-posting-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 6px; }
+.desk-v1-posting-left > span { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.desk-v1-conn-tile-note {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden;
+  font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); color: var(--text-dim); line-height: 1.3; overflow-wrap: anywhere;
+}
+@media (max-width: 960px) { .desk-v1-posting-left .desk-v1-conn-btn { min-height: 44px; } }
