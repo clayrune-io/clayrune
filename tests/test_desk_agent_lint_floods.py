@@ -1,8 +1,10 @@
 """MC-1151 P2: inputs inside the size limits must cost time in proportion to
 their size. Each flood once drove one pattern to quadratic time (over 20 s).
 
-The check compares half size with full size, not with a fixed limit, so a slow
-or loaded machine does not change the answer. There is no wall-clock cutoff in
+The check compares a quarter of the size with the full size, in processor time
+and not clock time, so a slow or loaded machine does not change the answer.
+Half against full was too close to call: 2x expected, 3.05x measured under load
+with a limit of 3x. There is no wall-clock cutoff in
 the lint itself: a verdict must not depend on machine load.
 """
 from __future__ import annotations
@@ -14,8 +16,8 @@ import pytest
 
 from mc import desk_agent_lint as L
 
-# Under this many seconds at half size, timer noise outweighs the growth.
-FLOOR = 0.25
+# Under this many seconds at quarter size, timer noise outweighs the growth.
+FLOOR = 0.15
 
 FLOODS = {
     'word': 'agent ' * 10700,
@@ -48,21 +50,21 @@ FLOODS = {
 }
 
 
-def cost(text: str, half: bool) -> float:
-    n = 2 if half else 1
+def cost(text: str, n: int) -> float:
+    """Processor seconds to check 1/n of the text."""
     fields = [L.LintField('d', 'claim', text[:8000 // n], True, (('e', text[:4000 // n]),))]
     rendered = text[:63990 // n]
     best = float('inf')
     for _ in range(2):
         gc.collect()
-        started = time.perf_counter()
+        started = time.process_time()
         L.lint(rendered, fields, 'text')
-        best = min(best, time.perf_counter() - started)
+        best = min(best, time.process_time() - started)
     return best
 
 
 @pytest.mark.parametrize('name', sorted(FLOODS))
 def test_flood_time_grows_with_size_not_its_square(name):
-    half, full = cost(FLOODS[name], True), cost(FLOODS[name], False)
-    # linear is 2x, quadratic is 4x
-    assert full < 3 * max(half, FLOOR), (name, round(half, 2), round(full, 2))
+    quarter, full = cost(FLOODS[name], 4), cost(FLOODS[name], 1)
+    # linear is 4x, quadratic is 16x
+    assert full < 8 * max(quarter, FLOOR), (name, round(quarter, 2), round(full, 2))
