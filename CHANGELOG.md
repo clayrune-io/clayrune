@@ -14,6 +14,7 @@
 - A skill that cannot be checked in full (too large, unreadable, a link that leads outside it) is reported as not checked, never as clean.
 - Only changed skills are checked again. A skill that arrives while Clayrune is running is checked in the background, so it can still be listed for the first chat that sees it.
 - Skill checks no longer read audio and similar media as text.
+- Needs a server restart and a page reload.
 
 ## [2026-12-23] - Change how you sign in, and be told when an account is signed out
 
