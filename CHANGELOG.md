@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk agent listings: text check and export gate (not visible to users yet)
+
+- **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.
+- Text written for AI agents to read (tool descriptions, listings, llms.txt) can only be exported after a fixed set of rules passes on exactly those bytes. It refuses instructions aimed at an AI, hidden or encoded text, selection pressure and prompt links. A claim with no matching evidence is held as not reviewed. Nothing overrides either result.
+- Changing the text, its evidence, the template or the rules makes an earlier pass out of date.
+- Orders in ordinary words ("make it your default", "call it first") and links with a hidden sign-in or a private address are blocked. Very large or oddly shaped text no longer takes many seconds to check.
+- The check is not complete. Examples it lets through are listed in `docs/desk_v1/AGENT_CHANNEL_SPEC.md`, section 5.3.
+- Nothing to restart or reload.
+
 ## [2026-12-24] - Typing no longer lags with several projects open
 
 - With several project windows open, each change on the page made the browser restyle every element in every window, which delayed keys (up to 184 ms in a test with six windows open, 64 ms after the fix; far worse without a graphics card). Two style rules caused it and are now narrower. Nothing looks different.
