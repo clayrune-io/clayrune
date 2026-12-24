@@ -60,6 +60,12 @@ def _make_project(client, pid='proj1'):
                                                    encoding='utf-8')
 
 
+def _release(client, item_id):
+    listed = next(i for i in client.get('/api/project/proj1/social/queue').get_json() if i['id'] == item_id)
+    return client.post(f'/api/project/proj1/social/queue/{item_id}/approve',
+                       json={'digest': listed['release_digest']}, headers=HUMAN)
+
+
 def test_queue_starts_empty(client):
     _make_project(client)
     res = client.get('/api/project/proj1/social/queue')
@@ -143,7 +149,7 @@ def test_approve_records_released_unedited_when_never_touched(client):
     item = client.post('/api/project/proj1/social/queue', json={
         'platform': 'x', 'body': 'Shipped the thing.', 'originated': False,
     }).get_json()['item']
-    res = client.post(f"/api/project/proj1/social/queue/{item['id']}/approve", headers=HUMAN)
+    res = _release(client, item['id'])
     assert res.status_code == 200
     assert res.get_json()['item']['released_unedited'] is True
 
@@ -155,7 +161,7 @@ def test_approve_does_not_flag_released_unedited_after_a_real_edit(client):
     }).get_json()['item']
     client.patch(f"/api/project/proj1/social/queue/{item['id']}",
                 json={'body': 'Shipped the thing today.'})
-    res = client.post(f"/api/project/proj1/social/queue/{item['id']}/approve", headers=HUMAN)
+    res = _release(client, item['id'])
     assert res.status_code == 200
     assert res.get_json()['item']['released_unedited'] is False
 
@@ -170,7 +176,7 @@ def test_attribution_guard_blocks_then_allows(client):
         'platform': 'linkedin', 'body': 'Shipped a new feature today.', 'originated': True,
     }).get_json()['item']
 
-    blocked = client.post(f"/api/project/proj1/social/queue/{item['id']}/approve", headers=HUMAN)
+    blocked = _release(client, item['id'])
     assert blocked.status_code == 400
     assert ATTRIBUTION_LINE in blocked.get_json()['error']
     # Refusal must not have flipped the status.
@@ -180,7 +186,7 @@ def test_attribution_guard_blocks_then_allows(client):
     client.patch(f"/api/project/proj1/social/queue/{item['id']}",
                  json={'body': f"Shipped a new feature today.\n\n{ATTRIBUTION_LINE}"})
 
-    allowed = client.post(f"/api/project/proj1/social/queue/{item['id']}/approve", headers=HUMAN)
+    allowed = _release(client, item['id'])
     assert allowed.status_code == 200
     assert allowed.get_json()['item']['status'] == 'approved'
     assert allowed.get_json()['item']['decided_at']
@@ -191,7 +197,7 @@ def test_attribution_guard_exempts_replies(client):
     item = client.post('/api/project/proj1/social/queue', json={
         'platform': 'reddit', 'body': 'Thanks for the feedback!', 'originated': False,
     }).get_json()['item']
-    res = client.post(f"/api/project/proj1/social/queue/{item['id']}/approve", headers=HUMAN)
+    res = _release(client, item['id'])
     assert res.status_code == 200
     assert res.get_json()['item']['status'] == 'approved'
 

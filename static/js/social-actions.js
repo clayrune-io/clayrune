@@ -2,6 +2,8 @@
 // Mirrors backlog-actions.js: same reload-after-mutation shape, same
 // patch-then-refetch pattern. Phase 1 only — Release marks a draft approved
 // and hands Ron the copy; nothing here calls an outbound posting API.
+// Release itself is in social-release.js.
+import './social-release.js';
 
 async function _reloadSocialAfterMutation(projectId) {
   if (typeof refreshProjectSocialQueue === 'function') await refreshProjectSocialQueue(projectId);
@@ -14,11 +16,13 @@ function setSocialFilter(projectId, filter) {
 }
 
 async function patchSocialItem(projectId, itemId, data) {
-  await fetch(API_BASE + `/api/project/${projectId}/social/queue/${itemId}`, {
+  const saving = fetch(API_BASE + `/api/project/${projectId}/social/queue/${itemId}`, {
     method: 'PATCH',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify(data)
   });
+  window.trackSocialSave(itemId, saving);
+  await saving;
   await _reloadSocialAfterMutation(projectId);
 }
 
@@ -117,21 +121,6 @@ async function saveSocialEditModal(projectId, itemId) {
   await patchSocialItem(projectId, itemId, {body, note});
   closeModalById(`__social_edit_${itemId}`);
   if (typeof showToast === 'function') showToast('Draft saved.');
-}
-
-async function releaseSocialItem(e, projectId, itemId) {
-  e.stopPropagation();
-  const res = await fetch(API_BASE + `/api/project/${projectId}/social/queue/${itemId}/approve`, {
-    method: 'POST',
-    headers: {'Content-Type': 'application/json'},
-    body: JSON.stringify({decided_by: 'user'})
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    showToast(data.error || 'Could not release this draft.', 4000);
-    return;
-  }
-  await _reloadSocialAfterMutation(projectId);
 }
 
 // "Mark as posted" — the receipt. Released means Ron approved the copy; POSTED
@@ -267,7 +256,6 @@ window.saveSocialBody = saveSocialBody;
 window.editSocialItem = editSocialItem;
 window.openSocialEditModal = openSocialEditModal;
 window.saveSocialEditModal = saveSocialEditModal;
-window.releaseSocialItem = releaseSocialItem;
 window.markSocialItemPosted = markSocialItemPosted;
 window.pushBackSocialItem = pushBackSocialItem;
 window.openPushBackModal = openPushBackModal;
