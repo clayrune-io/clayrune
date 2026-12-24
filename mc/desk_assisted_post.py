@@ -252,7 +252,7 @@ def _check_signed_in(post: dict, driver: Driver) -> bool:
     route = post['route']
     evidence = getattr(route, 'SIGNED_IN', None)
     if evidence and not driver.wait(evidence['css'], evidence.get('timeout_s', 15)):
-        raise AssistedError('Sign in here, then press Fill in again.', 'sign_in_needed')
+        raise AssistedError('Sign in here, then try again.', 'sign_in_needed')
     who = getattr(route, 'ACCOUNT', None)
     expected = post.get('handle') or ''
     if not who or not _HANDLE.fullmatch(expected):
@@ -262,7 +262,7 @@ def _check_signed_in(post: dict, driver: Driver) -> bool:
         return False
     if found.casefold() != expected.casefold():
         raise AssistedError(f'The pane is signed in as @{found}, but this post is for @{expected}. Nothing was '
-                            f'filled in. Sign in here as @{expected}, then press Fill in again.', 'wrong_account')
+                            f'filled in. Sign in here as @{expected}, then try again.', 'wrong_account')
     return True
 
 

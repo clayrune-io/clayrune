@@ -228,7 +228,7 @@ async function paneFlow(browser, width) {
   check(JSON.stringify(await panes()) === JSON.stringify([[null, 'proj-pane', 's-ig']]), 'the announced pane is shown once, attached to the running session', 'panes: ' + JSON.stringify(await panes()));
   check(await offer.count() === 0, 'a filled-in post offers no extra button', 'button after success');
 
-  for (const [code, text] of [['sign_in_needed', 'Sign in here, then press Fill in again.'], ['wrong_account', 'The pane is signed in as @other, but this post is for @mybrand.']]) {
+  for (const [code, text] of [['sign_in_needed', 'Sign in here, then try again.'], ['wrong_account', 'The pane is signed in as @other, but this post is for @mybrand.']]) {
     const shown = await run({ status: 409, body: { error: text, code, pane: paneRef } }, 'failed');
     check(shown.includes(text), `${code}: the message is on the card`, 'text: ' + shown);
     check(await offer.isVisible() && (await offer.innerText()).trim() === 'Open browser pane', `${code}: "Open browser pane" is offered`, 'no button for ' + code);
@@ -257,11 +257,11 @@ async function realPane(browser, width) {
   const srv = makeServer();
   const { ctx, page, pageErrors } = await newPage(browser, srv, width);
   await openPiece(page);
-  Object.assign(srv.fill, { pane: true, status: 409, body: { error: 'Sign in here, then press Fill in again.', code: 'sign_in_needed', pane: { profile: 'main', url: 'https://www.instagram.com/' } } });
+  Object.assign(srv.fill, { pane: true, status: 409, body: { error: 'Sign in here, then try again.', code: 'sign_in_needed', pane: { profile: 'main', url: 'https://www.instagram.com/' } } });
   await page.click('[data-assisted-post="v-ig"] [data-assisted-fill]');
   await page.waitForSelector('#mc-browser-pane', { timeout: 8000 });
   await settle(page, () => (document.querySelector('[data-assisted-post="v-ig"] [data-assisted-status]') || {}).dataset.state === 'failed');
-  const toast = page.getByText('Sign in here, then press Fill in again.').last();
+  const toast = page.getByText('Sign in here, then try again.').last();
   await toast.waitFor({ state: 'visible', timeout: 4000 });
   const onTop = await toast.evaluate((el) => { const r = el.getBoundingClientRect(); const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!at && (el === at || el.contains(at) || at.contains(el)) && !el.closest('#mc-browser-pane') && !el.closest('[data-assisted-post]'); });
   check(onTop, `at ${width} the pane is shown and the message is readable over it`, 'the message is hidden behind the pane');
@@ -283,8 +283,9 @@ async function review(browser, width) {
   const label = await page.locator('[data-act-primary]').innerText();
   check(/Publish now with browser assistance/i.test(label), `the primary action creates a task (${label.trim()})`, 'primary: ' + label);
   await page.click('[data-act-primary]');
-  await page.waitForSelector('[data-review-task] [data-assisted-fill]', { timeout: 8000 });
-  ok('after Approve, the task stays open and offers the fill-in button');
+  await page.waitForSelector('[data-review-task] [data-post-it-go]', { timeout: 8000 });
+  check(await page.locator('[data-review-task] [data-assisted-fill]').count() === 1 && /Instagram/.test(await page.locator('[data-review-task] [data-post-it]').innerText()),
+    'after Approve, the task stays open and Post it fills the post in', 'no fill-in behind Post it');
   const proofs = await page.evaluate(() => window.__proofs);
   check(proofs.length === 1 && /approve$/.test(proofs[0].url) && /publishing task/i.test(proofs[0].title), 'Approve asked for the passcode as a task, not "publish"', 'proofs: ' + JSON.stringify(proofs));
   const errs = realErrors(pageErrors);

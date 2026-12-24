@@ -174,6 +174,6 @@ def pane_driver_for(profile: str) -> PaneDriver:
     session = br._session_using_profile(profile)
     if not session:
         named = '' if profile == 'main' else f" on the '{profile}' profile"
-        raise AssistedError(f'The browser pane{named} is not open. Open it, sign in if asked, then press '
-                            'Fill in again.', 'pane_not_open')
+        raise AssistedError(f'The browser pane{named} is not open. Open it, sign in if asked, then try '
+                            'again.', 'pane_not_open')
     return PaneDriver(session)

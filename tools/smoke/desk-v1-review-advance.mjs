@@ -386,6 +386,7 @@ async function variants(browser, width = 1440) {
   await page.locator('[data-home-filter="tasks"]').click();
   await page.locator('[data-open-publishing-task="v-c"]').click();
   await task.waitFor();
+  await page.click('[data-post-it-more] > summary');   // the rest of the task sits under Post it (MC-1301)
   check(await task.locator('[data-task-text]').inputValue() === 'The third post body.' && await task.locator('[data-task-copy]').isVisible(),
     'Publishing tasks reopens the approved copy', 'missing approved copy');
   await task.locator('[data-task-posted]').click();

@@ -736,7 +736,7 @@ function _inboxRowHTML(it) {
   const when = timeAgoJS(new Date((it.ts || 0) * 1000).toISOString()) || '';
   const text = (it.body || it.title || '').slice(0, 160);
   return `<div class="mib-row${it.read ? '' : ' mib-unread'}" data-id="${esc(it.id)}"
-      data-project-id="${esc(it.project_id || '')}" data-session-id="${esc(it.session_id || '')}">
+      data-project-id="${esc(it.project_id || '')}" data-session-id="${esc(it.session_id || '')}" data-url="${esc(it.url || '')}">
     <span class="mib-icon">${icon}</span>
     <div class="mib-main">
       <div class="mib-project">${esc(it.project_name || 'Clayrune')}<span class="mib-time">${esc(when)}</span></div>
@@ -782,7 +782,7 @@ async function _renderInboxList(list) {
   list.innerHTML = html;
   list.querySelectorAll('.mib-row').forEach(row => {
     row.addEventListener('click', () => openNotification(row.dataset.id,
-      row.dataset.projectId, row.dataset.sessionId));
+      row.dataset.projectId, row.dataset.sessionId, row.dataset.url));
   });
   list.querySelectorAll('.mib-del').forEach(btn => {
     btn.addEventListener('click', e => { e.stopPropagation(); deleteNotification(btn.dataset.id); });
@@ -829,7 +829,7 @@ function _desktopInboxRowHTML(it) {
   const { subject, preview } = _inboxSubjectPreview(it);
   const when = timeAgoJS(new Date((it.ts || 0) * 1000).toISOString()) || '';
   return `<div class="dib-row${it.read ? '' : ' dib-unread'}" data-id="${esc(it.id)}"
-      data-project-id="${esc(it.project_id || '')}" data-session-id="${esc(it.session_id || '')}"
+      data-project-id="${esc(it.project_id || '')}" data-session-id="${esc(it.session_id || '')}" data-url="${esc(it.url || '')}"
       title="${esc(it.project_name || 'Clayrune')}">
     <span class="dib-dot" aria-hidden="true"></span>
     <span class="dib-sender">${esc(it.project_name || 'Clayrune')}</span>
@@ -894,7 +894,7 @@ async function _renderDesktopInboxList(list) {
   list.innerHTML = html;
   list.querySelectorAll('.dib-row').forEach(row => {
     row.addEventListener('click', () => openNotification(row.dataset.id,
-      row.dataset.projectId, row.dataset.sessionId));
+      row.dataset.projectId, row.dataset.sessionId, row.dataset.url));
   });
   list.querySelectorAll('.dib-del').forEach(btn => {
     btn.addEventListener('click', e => { e.stopPropagation(); deleteNotification(btn.dataset.id); });
@@ -913,12 +913,14 @@ function onInboxSearchInput(v) {
   _inboxTimer = setTimeout(_renderActiveInbox, 250);
 }
 
-function openNotification(id, projectId, sessionId) {
+function openNotification(id, projectId, sessionId, url) {
   // Mark read (best-effort) then open the chat the notification points to.
   fetch(API_BASE + '/api/notifications/read', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ids: [id] }),
   }).catch(() => {});
+  // A Desk post's notice opens that post, not a chat (desk-post-link.js).
+  if (url && window.DeskPostLink?.idFrom(url)) { _openPostNotice(url); return; }
   if (!projectId) { setTimeout(updateInboxBadge, 300); return; }
   // Desktop Inbox is a modal — close it, then open the project (no mobile
   // back-stack dance).
@@ -943,6 +945,19 @@ function openNotification(id, projectId, sessionId) {
     try { openProjectModal(projectId); } finally { _clear(); }
   } else { _clear(); }
   setTimeout(updateInboxBadge, 300);
+}
+
+// Leaves the Inbox first: its back entry is unwound before the Desk pushes its own.
+function _openPostNotice(url) {
+  const go = () => { window.DeskPostLink.open(url).catch(e => console.warn('desk post link', e)); setTimeout(updateInboxBadge, 300); };
+  if (typeof openModals !== 'undefined' && openModals.has('__inbox')) { closeModalById('__inbox'); go(); return; }
+  if (!_mcInboxOpen) { _closeInboxUI(); go(); return; }
+  let done = false;
+  const once = () => { if (done) return; done = true; window.removeEventListener('popstate', after); go(); };
+  const after = () => setTimeout(once, 0);
+  window.addEventListener('popstate', after);
+  setTimeout(once, 600);
+  closeInbox();
 }
 
 async function deleteNotification(id) {

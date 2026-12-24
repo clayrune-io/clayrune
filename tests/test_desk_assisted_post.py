@@ -271,7 +271,7 @@ def test_a_signed_out_page_stops_before_any_click():
     d = FakeDriver(signed_in=False)
     with pytest.raises(ap.AssistedError) as e:
         ap.run(_post(), d)
-    assert e.value.code == 'sign_in_needed' and str(e.value) == 'Sign in here, then press Fill in again.'
+    assert e.value.code == 'sign_in_needed' and str(e.value) == 'Sign in here, then try again.'
     assert not any(c[0] in ('click', 'attach', 'text') for c in d.calls)
 
 
