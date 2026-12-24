@@ -103,15 +103,12 @@ def test_memory_delivery_telemetry_does_not_invalidate_context_sources(env):
     assert ar._context_fingerprint(project) != before
 
 
-def test_a_config_value_that_reaches_the_prompt_moves_it(env):
+def test_a_config_value_that_reaches_the_prompt_moves_it(env, monkeypatch):
     ar, project, _ = env
     from mc import state
     before = ar._context_fingerprint(project)
-    state.CONFIG['agent_name'] = 'Somebody Else'
-    try:
-        assert ar._context_fingerprint(project) != before
-    finally:
-        state.CONFIG.pop('agent_name', None)
+    monkeypatch.setitem(state.CONFIG, 'agent_name', 'Somebody Else')
+    assert ar._context_fingerprint(project) != before
 
 
 def test_it_never_raises_on_a_project_with_no_paths(env):

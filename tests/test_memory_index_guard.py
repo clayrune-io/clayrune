@@ -66,10 +66,10 @@ def _lines(mp):
 
 # ── the writer itself: one failing-before test per rule ──────────────────────
 
-def test_condense_pointer_over_200_bytes_is_shortened_and_kept_whole(tmp_data_dir):
+def test_condense_pointer_over_200_bytes_is_shortened_and_kept_whole(tmp_data_dir, monkeypatch):
     """Rule 1. Before: a 300-byte pointer line went into the index as it was."""
     m = _mem(tmp_data_dir)
-    m.state.CONFIG["index_byte_budget"] = 24 * 1024
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", 24 * 1024)
     e = "- [2026-12-17] **payload** — list slimmed"
     p, mp = _seed(m, "capline", "# Index\n\n## Architecture\n- [Old](old.md) — hook", [e])
     pointer = ("- [2026-12-17] Conversation list payload slimmed from 4.8MB to "
@@ -93,11 +93,11 @@ def test_condense_pointer_over_200_bytes_is_shortened_and_kept_whole(tmp_data_di
     assert g.has_pointer(mp.read_text(encoding="utf-8"), fold.name)
 
 
-def test_condense_reworded_same_day_line_is_not_added_twice(tmp_data_dir):
+def test_condense_reworded_same_day_line_is_not_added_twice(tmp_data_dir, monkeypatch):
     """Rule 2. Before: only a byte-identical line was a repeat, so the two
     2026-11-10 MC-1166 lines both landed (82% of their content words shared)."""
     m = _mem(tmp_data_dir)
-    m.state.CONFIG["index_byte_budget"] = 24 * 1024
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", 24 * 1024)
     first = ("- [2026-11-10] MC-1166 delegation_waiting: empty handoff_boundary "
              "rows never verify, so the banner said waiting forever (e1fec742).")
     again = ("- [2026-11-10] MC-1166 handoff: empty handoff_boundary rows never "
@@ -136,14 +136,14 @@ def _full_index(n_auto=6):
     return "\n".join(curated + auto + ["", "## Reference", pad]), auto
 
 
-def test_condense_over_budget_moves_oldest_stamped_lines_and_keeps_the_new_one(tmp_data_dir):
+def test_condense_over_budget_moves_oldest_stamped_lines_and_keeps_the_new_one(tmp_data_dir, monkeypatch):
     """Rule 3. Before: at the budget the NEW pointer was rolled back and every
     old line stayed, so the index could only ever be emptied by hand."""
     m = _mem(tmp_data_dir)
     curated, auto = _full_index()
     budget = g.nbytes(curated) + 40                   # no room for one more line
-    m.state.CONFIG["index_byte_budget"] = budget
-    m.state.CONFIG["index_fold_gate"] = "ungated"     # MC-892 U1: closed by default
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", budget)
+    monkeypatch.setitem(m.state.CONFIG, "index_fold_gate", "ungated")     # MC-892 U1: closed by default
     e = "- [2026-12-17] **new** — fact"
     p, mp = _seed(m, "foldproj", curated, [e])
     pointer = "- [2026-12-17] MC-1263 chat rail cache: cached chats show in 38 ms (af02599d)."
@@ -163,14 +163,14 @@ def test_condense_over_budget_moves_oldest_stamped_lines_and_keeps_the_new_one(t
     assert text.count(f"]({g.fold_path_for(mp).name})") == 1   # one pointer left
 
 
-def test_curated_lines_survive_an_over_budget_fold(tmp_data_dir):
+def test_curated_lines_survive_an_over_budget_fold(tmp_data_dir, monkeypatch):
     """A hand-curated line is never moved or rewritten, whatever its shape or
     age, and when only curated lines are left the new line is what stays out."""
     m = _mem(tmp_data_dir)
     curated, auto = _full_index()
     hand = [ln for ln in curated.splitlines() if ln and ln not in auto]
-    m.state.CONFIG["index_byte_budget"] = g.nbytes(curated) + 40
-    m.state.CONFIG["index_fold_gate"] = "ungated"     # MC-892 U1: closed by default
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", g.nbytes(curated) + 40)
+    monkeypatch.setitem(m.state.CONFIG, "index_fold_gate", "ungated")     # MC-892 U1: closed by default
     e = "- [2026-12-17] **new** — fact"
     p, mp = _seed(m, "curproj", curated, [e])
     m._condense_apply(p, _fold(m, [e], "## Gotchas",
@@ -185,7 +185,7 @@ def test_curated_lines_survive_an_over_budget_fold(tmp_data_dir):
 
     # Now an index with no stamped line at all, already at its budget.
     only_hand = "\n".join(hand)
-    m.state.CONFIG["index_byte_budget"] = g.nbytes(only_hand) + 10
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", g.nbytes(only_hand) + 10)
     e2 = "- [2026-12-17] **newer** — fact"
     p2, mp2 = _seed(m, "curproj2", only_hand, [e2])
     st = m._condense_apply(p2, _fold(m, [e2], "## Gotchas",
@@ -505,13 +505,13 @@ def test_a_verdict_is_used_only_in_verdict_mode(tmp_path, monkeypatch):
         ("Gotchas", auto[0]), ("Gotchas", auto[1])]
 
 
-def test_condense_with_the_gate_closed_keeps_every_stamped_line(tmp_data_dir):
+def test_condense_with_the_gate_closed_keeps_every_stamped_line(tmp_data_dir, monkeypatch):
     """The real writer, default settings: the new pointer is the one left out,
     its entry is in the archive, and no fold file appears."""
     m = _mem(tmp_data_dir)
-    m.state.CONFIG.pop("index_fold_gate", None)
+    monkeypatch.delitem(m.state.CONFIG, "index_fold_gate", raising=False)
     curated, auto = _full_index()
-    m.state.CONFIG["index_byte_budget"] = g.nbytes(curated) + 40
+    monkeypatch.setitem(m.state.CONFIG, "index_byte_budget", g.nbytes(curated) + 40)
     e = "- [2026-12-17] **new** — fact"
     p, mp = _seed(m, "closedproj", curated, [e])
     pointer = "- [2026-12-17] MC-1263 chat rail cache: cached chats show in 38 ms (af02599d)."
