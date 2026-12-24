@@ -7,6 +7,20 @@ project attachment endpoint and the agent image endpoint.
 import importlib
 import io
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _restore_upload_limits():
+    """CONFIG is shared by the whole run: a limit left on refuses later tests' uploads."""
+    from mc import state
+    keys = ("upload_max_file_bytes", "upload_quota_bytes")
+    before = {k: state.CONFIG[k] for k in keys if k in state.CONFIG}
+    yield
+    for k in keys:
+        state.CONFIG.pop(k, None)
+    state.CONFIG.update(before)
+
 
 def _server(tmp_data_dir):
     s = importlib.import_module("server")
