@@ -37,6 +37,11 @@ fix with a button that opens that step. Connect says Ready only with zero
 blockers. Leaving early stays allowed; the tile then says what is left.
 No change to who may approve, to passcodes, or to what the publisher checks.
 
+Built (MC-1301). One correction to the list above: a website release still needs
+a person's **Publish now** (`desk_website_release.start`), so a website is `post_it`,
+not `automatic`. A service Clayrune has no account type for is saved by Connect as
+reference information only, so it has no route to show until it can be an account.
+
 ### Unit 2: Post it
 At the due time of a `post_it` version: one phone and Inbox notice per version,
 taken down when it is posted, skipped or rescheduled (`mc/health_notice.py` has

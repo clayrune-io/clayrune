@@ -42,6 +42,7 @@
             <span class="desk-v1-conn-tile-name">${esc(it.name)}</span>
           </span>
           <span class="desk-v1-conn-tile-kind">${esc(it.kindLabel)}</span>
+          ${it.note ? `<span class="desk-v1-conn-tile-note" data-conn-tile-note>${esc(it.note)}</span>` : ''}
           <span class="desk-v1-conn-pill${act ? ' desk-v1-conn-pill-ghost' : ''}" data-conn-tile-status data-state="${esc(it.status.key)}">${esc(it.status.word)}</span>
         </button>`;
     return act ? `

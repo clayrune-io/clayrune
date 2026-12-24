@@ -78,6 +78,7 @@ async function _move(box, button, ch, capability, proof, onDone) {
     else if (res.ok) {
       ch.capability = capability;
       if (res.body && res.body.publish) { ch.publish = res.body.publish; ch.connected = !!res.body.publish.ready; }
+      if (res.body && res.body.posting) ch.posting = res.body.posting;
       if (onDone) onDone();
       return;
     } else _say(box, 'failed', (res.body && res.body.error) || `${COPY.failed} (HTTP ${res.status})`);

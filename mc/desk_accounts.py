@@ -218,6 +218,8 @@ def v1_account(acc: dict, vault: dict | None = None) -> dict:
         'created_at': acc.get('created_at'),
         'connected': pub['ready'], 'publish': pub,
     }
+    from mc import desk_posting_route    # lazy: it reads this module
+    out['posting'] = desk_posting_route.route_for(acc, pub=pub, vault=vault)
     for k in ('read_via', 'browser_profile', 'organization_id', 'read_pages', 'signin_method', 'account_kind'):
         if acc.get(k):
             out[k] = acc[k]
