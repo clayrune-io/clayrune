@@ -76,6 +76,8 @@ export function fixture() {
 // mc/desk_autopilot_media.py describe / at_activation
 const describe = (piece) => (piece.assets || []).map((a) => ({ name: a.title, kind: a.kind }));
 const fileList = (piece) => (piece.assets || []).map((a) => [a.id, a.sha || `sha-${a.id}`]);
+const agreedTo = (pieces, files) => Object.keys(files || {}).flatMap((id) => (pieces.find((p) => p.id === id)?.assets || [])
+  .map((a) => ({ name: a.title, kind: a.kind, readable: true, src: a.src || null, play: a.play || null })));
 
 // mc/desk_autopilot_media.py refusal, for the reasons a fixture can reach. An
 // account with `mediaOff` stands for Pictures and video being unticked.
@@ -360,6 +362,7 @@ export function server(mutate) {
       const horizon = new Date(NOW).getTime() + 14 * DAY;
       return reply({ as_of: new Date(NOW).toISOString(), through: new Date(horizon).toISOString(),
         waiting: made.waiting, destinations: made.destinations, confirmation: made.confirmation,
+        files: agreedTo(workspace.pieces, made.trial.approved.autopilot.files),
         waiting_media: Object.fromEntries(workspace.pieces.filter((p) => (p.assets || []).length)
           .flatMap((p) => p.versions.filter((v) => made.waiting.includes(v.id)).map((v) => [v.id, describe(p)]))),
         versions: rows(made.trial, { horizon }) });

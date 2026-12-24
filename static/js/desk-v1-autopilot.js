@@ -187,6 +187,8 @@
       ${waiting.length ? `<section class="dc-ap-include" data-ap-waiting>
         <label><input type="checkbox" data-ap-include ${form.include ? 'checked' : ''} ${form.busy ? 'disabled' : ''}>
           <span>Also send the ${posts(waiting.length)} already waiting</span></label>
+        ${Object.keys(form.preview.waiting_media || {}).length
+    ? '<p class="dc-ap-note" data-ap-include-files>Including them approves their pictures and video. You see each file before you confirm.</p>' : ''}
         <ul class="dc-ap-list">${waiting.map((id) => {
     const info = versionInfo(form, id);
     return rowHTML(info.account, info.when, info.text, '', info.media);

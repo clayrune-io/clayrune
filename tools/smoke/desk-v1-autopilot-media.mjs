@@ -21,10 +21,62 @@ async function shot(page, name, target) {
   shots += 1;
 }
 
+const PICTURE = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"><rect width="64" height="48" fill="#c96"/><circle cx="32" cy="24" r="14" fill="#fff"/></svg>')}`;
+
+// Ten files on one post, with long names: the Confirm sheet's worst case.
+const tenFiles = (ws) => {
+  ws.campaigns[0].how.budget = { source: 'own', amount: 5 };
+  ws.pieces.find((p) => p.id === 'covered').assets = Array.from({ length: 10 }, (_, i) => ({
+    id: `as-${i}`, kind: i % 3 === 2 ? 'video' : 'image', src: i % 3 === 2 ? null : PICTURE,
+    title: `agent_0123456789abcdef_screenshot-number-${i + 1}-with-a-long-file-name.${i % 3 === 2 ? 'mp4' : 'png'}`,
+  }));
+};
+
+async function runTen({ width, height }) {
+  const t = await boot({ width, height, mutate: tenFiles });
+  try {
+    const { page, errors, $, sheet } = t;
+    await t.openBlock();
+    await $('[data-ap-preview]').click();
+    await $('[data-ap-goes]').waitFor();
+    await $('[data-ap-waiting] label span').click();
+    await page.waitForFunction(() => {
+      const box = document.querySelector('[data-ap-include]');
+      return box && box.checked && !box.disabled;
+    });
+    await $('[data-ap-activate]').click();
+    await sheet.waitFor();
+    const list = sheet.locator('ul.dc-ap-files');
+    assert.equal(await list.locator('[data-ap-file]').count(), 10);
+    const size = await list.evaluate((n) => ({ client: n.clientHeight, scroll: n.scrollHeight, wide: n.scrollWidth - n.clientWidth }));
+    assert.ok(size.scroll > size.client, `the list scrolls at ${width}: ${JSON.stringify(size)}`);
+    assert.ok(size.wide <= 0, `no sideways scroll at ${width}: ${JSON.stringify(size)}`);
+    // Cancel and Confirm are on screen and are what a pointer would hit, unscrolled.
+    for (const name of ['decline', 'accept']) {
+      const reachable = await sheet.locator(`[data-confirm-${name}]`).evaluate((button) => {
+        const r = button.getBoundingClientRect();
+        return r.top >= 0 && r.bottom <= window.innerHeight
+          && button.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+      });
+      assert.ok(reachable, `${name} stays reachable at ${width}`);
+    }
+    await shot(page, `autopilot-media-confirm-ten_${width}`);
+    await list.evaluate((n) => { n.scrollTop = n.scrollHeight; });
+    await list.locator('[data-ap-file]').last().scrollIntoViewIfNeeded();
+    assert.match(await list.locator('[data-ap-file]').last().innerText(), /screenshot-number-10-/);
+    await shot(page, `autopilot-media-confirm-ten-end_${width}`);
+    await sheet.locator('[data-confirm-decline]').click();
+    assert.deepEqual(errors.filter((e) => !/aborted|net::ERR|Failed to fetch|EventSource/i.test(e)), [], 'no page errors');
+    console.log(`  ok ${width}, ten files`);
+  } finally {
+    await t.context.close();
+  }
+}
+
 const withFiles = (ws) => {
   ws.campaigns[0].how.budget = { source: 'own', amount: 5 };
   const piece = (id) => ws.pieces.find((p) => p.id === id);
-  piece('covered').assets = [{ id: 'as-1', kind: 'image', title: 'restore-points.png' }];
+  piece('covered').assets = [{ id: 'as-1', kind: 'image', title: 'restore-points.png', src: PICTURE }];
   piece('draft').assets = [{ id: 'as-2', kind: 'video', title: 'walkthrough.mp4' }];
 };
 
@@ -61,6 +113,7 @@ async function run({ width, height }) {
     assert.match(await $('[data-ap-waiting]').innerText(), /With a picture: restore-points\.png[\s\S]*With a video: walkthrough\.mp4/);
     assert.match(await $('[data-ap-waits]').innerText(), /With a picture: restore-points\.png/);
     assert.doesNotMatch(await $('[data-ap-goes]').innerText(), /restore-points|walkthrough/, 'left out, so not listed as going out');
+    assert.match(await $('[data-ap-include-files]').innerText(), /Including them approves their pictures and video/);
     await tick(true);
     assert.match(await $('[data-ap-goes]').innerText(), /With a picture: restore-points\.png[\s\S]*With a video: walkthrough\.mp4/);
     await fits('preview');
@@ -69,8 +122,10 @@ async function run({ width, height }) {
     // ── the confirm step says files are included ──
     await $('[data-ap-activate]').click();
     await sheet.waitFor();
-    assert.match(await sheet.locator('[data-ap-confirm-files]').innerText(), /pictures and video go out with it, including posts drafted from now on/);
-    assert.match(await sheet.locator('[data-ap-confirm-files-go]').innerText(), /restore-points\.png, walkthrough\.mp4/);
+    assert.match(await sheet.locator('[data-ap-confirm-files]').innerText(), /New pictures or video wait for you once: only files you have approved go out by themselves/);
+    assert.match(await sheet.locator('[data-ap-confirm-files-go]').innerText(), /approves these 2 files[\s\S]*restore-points\.png[\s\S]*walkthrough\.mp4/);
+    assert.equal(await sheet.locator('[data-ap-file][data-kind="image"] .dc-ap-thumb img').count(), 1);
+    assert.match(await sheet.locator('[data-ap-file][data-kind="video"] .dc-ap-thumb').innerText(), /▶/);
     assert.equal(await sheet.locator('[data-ap-confirm-files-wait]').count(), 0);
     await shot(page, `autopilot-media-confirm_${width}`);
     await sheet.locator('[data-confirm-accept]').click();
@@ -116,4 +171,6 @@ async function run({ width, height }) {
 
 await run({ width: 1440, height: 900 });
 await run({ width: 390, height: 844 });
+await runTen({ width: 1440, height: 900 });
+await runTen({ width: 390, height: 844 });
 console.log(`desk-v1-autopilot-media: PASS (1440 and 390; fake server only${shots ? `; ${shots} screenshots` : ''})`);

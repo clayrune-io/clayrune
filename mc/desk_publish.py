@@ -611,7 +611,8 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                                  and (version.get('approved') or {}).get('publish_now') is True)
             try:
                 granted = _autopilot.grant(camp) if decision.autopilot else None
-                source = _autopilot_media.release_source(piece, version, granted) if granted else version
+                source = (_autopilot_media.release_source(store, piece, version, granted, account or {})
+                          if granted else version)
                 media_files = _media_refit.apply(version, _media.plan(piece, source))
             except _media.MediaUploadError as e:
                 raise PublishError(str(e), code=e.code) from e

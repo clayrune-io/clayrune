@@ -134,6 +134,8 @@ def preview(campaign_id: str, data: dict, *, now: datetime | None = None) -> dic
         listed = set(waiting)
         return {
             'as_of': now.isoformat(), 'through': horizon.isoformat(), 'waiting': waiting,
+            # Exactly the files switching on would agree to: the new grant's own map.
+            'files': desk_autopilot_media.agreed_to(store, proposed['approved']['autopilot']['files']),
             # A waiting post can be dated past the preview, so its files are listed by id.
             'waiting_media': {v['id']: desk_autopilot_media.describe(piece)
                               for piece in (store.get('pieces') or {}).values() if piece.get('assets')

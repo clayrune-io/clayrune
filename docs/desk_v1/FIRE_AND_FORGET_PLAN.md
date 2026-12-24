@@ -63,8 +63,11 @@ per-post approval does today. Update `docs/DESK_AUTOPILOT_CONTRACT.md`.
 Security review before merge. Turning Autopilot on stays a human click.
 
 Built (MC-1301 unit 3): `mc/desk_autopilot_media.py`,
-`static/js/desk-v1-autopilot-files.js`. A grant switched on before this sends no
-file until it is switched on again.
+`mc/desk_autopilot_agreed.py`, `static/js/desk-v1-autopilot-files.js`. A grant
+switched on before this sends no file until it is switched on again.
+New pictures or video wait for the person once: only file content they approved
+for that campaign goes out by itself, and only from an account with "Pictures
+and video" saved (not possible for LinkedIn pages yet).
 
 ### Unit 4: the calendar stays full
 Each running campaign keeps at least 7 days of dated posts ahead. Below that,

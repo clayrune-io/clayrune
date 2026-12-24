@@ -2,8 +2,10 @@
 
 ## [2026-12-24] - Desk Autopilot sends pictures and video
 
-- With **Pictures and video** ticked for an X account or a LinkedIn page, an Autopilot campaign sends a post's files with the post. If the files cannot go (permission, sign-in, size, a missing or changed file), the post waits in **To review** with the reason. It is never sent without them.
-- The preview and the confirm step name the files of waiting posts.
+- With **Pictures and video** ticked and saved for an X account, an Autopilot campaign sends a post's files with the post. If the files cannot go (permission, sign-in, size, a missing or changed file), the post waits in **To review** with the reason. It is never sent without them.
+- New pictures or video wait for you once. Only files you have approved for that campaign go out by themselves: the ones on waiting posts you include when you switch on, and the ones on posts you approve.
+- The confirm step shows a thumbnail and the file name of every file you are approving.
+- LinkedIn pages: Clayrune cannot save **Pictures and video** for them yet, so their posts with files still wait for you.
 - An Autopilot already switched on keeps sending text only. Turn it off and on again to include files.
 - Needs a server restart.
 

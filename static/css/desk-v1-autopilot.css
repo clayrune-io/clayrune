@@ -95,3 +95,34 @@
 
 .dc-ap input[type="checkbox"] { font: inherit; }
 [data-ap-confirm] ul { margin: 6px 0; padding-left: 20px; }
+
+/* The Confirm sheet's files: the list scrolls, Cancel and Confirm stay in view. */
+.desk-v1-rules-sheet:has([data-ap-confirm]) .desk-v1-rules-sheet-body { min-height: 0; overflow-y: auto; }
+.desk-v1-rules-sheet:has([data-ap-confirm]) :is(.desk-v1-rules-sheet-title, .desk-v1-rules-sheet-actions) { flex: none; }
+[data-ap-confirm] ul.dc-ap-files {
+  display: grid;
+  gap: 6px;
+  max-height: min(34vh, 18em);
+  overflow-y: auto;
+  margin: 6px 0;
+  padding: 6px;
+  list-style: none;
+  border: 1px solid var(--border2);
+  border-radius: 8px;
+}
+.dc-ap-files li { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 10px; min-width: 0; }
+.dc-ap-thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: var(--surface2);
+  color: var(--text-dim);
+}
+.dc-ap-thumb :is(img, video) { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.dc-ap-thumb > span { position: relative; text-shadow: 0 0 4px var(--bg); }
+.dc-ap-file-name { font-weight: 600; overflow-wrap: anywhere; }
+.dc-ap-file-name small { display: block; color: var(--amber-text); font-weight: 400; }

@@ -41,16 +41,35 @@ On the campaign PATCH, saving `how` replaces its stored fields. Removing or rais
 | The grant was switched on with files included (it has `approved.autopilot.files`) | `activation_text_only` |
 | Every file can be read | `media_unreadable` |
 | A post included at activation still has exactly the files it had then | `media_changed` |
-| The account's **Pictures and video** permission is on | `media_permission` |
+| A person saved **Pictures and video** for the account. An account with no Permissions record is refused here (per-post Approve still passes it) | `media_permission` |
 | The sign-in can upload, the files are inside the platform limits, and a video post has its video (the checks Approve runs, `mc/desk_media_approval.py`) | `media_refused` |
+| A person has agreed to every file's content for this campaign (below) | `media_unapproved` |
+
+### Only files a person has agreed to
+
+`mc/desk_autopilot_agreed.py`. A file goes out only if its SHA-256 is
+
+- in `approved.autopilot.files` of the **current** activation, or
+- in the files of a person's approval stamp that still stands on a version of the **same campaign**, sent posts included.
+
+Path, title, asset id and who attached the file count for nothing. A stamp is written only by the passcode approve routes (approve one, Approve all); no create or patch route writes `approved`. An Autopilot release writes `version.autopilot_files`, never a stamp, so what a grant sent is not thereby agreed to. A send-back, an edit, a campaign move or a changed file ends a stamp, and it stops counting. A missing or malformed stamp and an unreadable file count as not agreed. The publisher checks again before the upload.
+
+Anything else returns to review: "This post has a picture nobody has approved yet. Check it and approve this post." Approving it makes that file usable by later posts in the campaign. Text posts are unaffected.
+
+`('linkedin', 'linkedin-oauth', 'publish')` has no Desk executor, so the Permissions editor cannot save **Pictures and video** for a LinkedIn page, and Autopilot sends it no file until it can.
 
 `approved.autopilot.files` maps piece id to `[[asset id, SHA-256], ...]` for every already-waiting post included at activation. It is `{}` when none was included, so its presence alone says the grant covers files. A grant without the key was switched on when Autopilot sent text only: it keeps sending text and sends no file until a person turns it off and on again. Only Activate (human, passcode) writes the key.
 
-A post drafted after activation is not in the map. The grant covers its files as it covers its text.
+A post drafted after activation is not in the map: its files must be agreed content (above).
 
 When the tick releases a version it stores `version.autopilot_files` (`{activation, media}`), which no version route accepts. The publisher sends exactly those files, hashing every uploaded byte, or nothing: a change between release and send leaves the version `failed` with the reason. The person gets the usual Desk notice for a post sent back to review or failed (`mc/desk_due_notice.py`).
 
-Preview rows, `GET /api/desk/review` rows and `waiting_media` (preview only: version id to files) list each file as `{name, kind}`. The preview's `confirmation` covers the files map, so a file that changes between preview and Activate makes Activate return 409. The v1 campaign's `autopilot.media` is `false` for a text-only grant.
+Preview rows, `GET /api/desk/review` rows and `waiting_media` (preview only: version id to files) list each file as `{name, kind}`, where `name` is the file's own name, not its title. Preview also returns `files`: every file the new grant would agree to, as `{name, kind, readable, src, play}`, for the thumbnails on the Confirm sheet. The preview's `confirmation` covers the files map, so a file that changes between preview and Activate makes Activate return 409. The v1 campaign's `autopilot.media` is `false` for a text-only grant.
+
+## Known limits
+
+- **Switching off waits for a send in progress.** `turn_off` takes the send lock, so a post whose upload has started still goes out. With video this can be minutes.
+- **Extra bytes after a valid picture are uploaded as they are.** Files are checked by hash and by their leading format, not re-encoded. Platforms usually re-encode; this is not verified.
 
 ## Preview and To review
 
@@ -65,7 +84,7 @@ Preview rows, `GET /api/desk/review` rows and `waiting_media` (preview only: ver
 
 For rows from `GET /api/desk/review` with `in_queue: true` and state `approved` or `scheduled`, including rows blocked by budget, end date or Post consent, omit **Approve** because it only works from `needs_review`, `held` and `failed`.
 
-Codes for UI lookup include `waiting_for_approval`, `turned_off`, `limits_changed`, `campaign_held`, `campaign_ended`, `excluded_at_activation`, `review_required`, `changed_after_approval`, `account_outside_grant`, `destination_changed`, `account_not_ready`, `attended_only`, `post_permission`, `manual_account`, `unsupported_media`, `activation_text_only`, `media_unreadable`, `media_changed`, `media_permission`, `media_refused`, `missing_text`, `missing_time`, `before_activation`, `blocked_claim`, `weekly_ceiling`, `minimum_gap`, `post_cap`, `term_cap`, `term_ended`, and `campaign_budget`. Render the server text for details such as the weekly count or the affected account. `campaign_budget` also appears on the failed send when the publisher refuses the charge.
+Codes for UI lookup include `waiting_for_approval`, `turned_off`, `limits_changed`, `campaign_held`, `campaign_ended`, `excluded_at_activation`, `review_required`, `changed_after_approval`, `account_outside_grant`, `destination_changed`, `account_not_ready`, `attended_only`, `post_permission`, `manual_account`, `unsupported_media`, `activation_text_only`, `media_unreadable`, `media_changed`, `media_permission`, `media_refused`, `media_unapproved`, `missing_text`, `missing_time`, `before_activation`, `blocked_claim`, `weekly_ceiling`, `minimum_gap`, `post_cap`, `term_cap`, `term_ended`, and `campaign_budget`. Render the server text for details such as the weekly count or the affected account. `campaign_budget` also appears on the failed send when the publisher refuses the charge.
 
 Preview and tick check the same approval, destination and cadence rules. Preview counts earlier projected sends in date order, including hand-approved posts and their expected verification reads. The ceiling uses the last seven days. A hand-approved send and its verification use the campaign budget when set and proceed outside it when unset, while paid Autopilot sends always require a set budget with room for the send. New campaigns have no budget by default. A grant never catches up a post dated before activation. A due version that fails a grant check stays in review under that grant. Preview describes eligibility from saved data. Changes after preview, platform errors and competing budget use can affect the live result.
 
