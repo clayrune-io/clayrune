@@ -1,7 +1,8 @@
 # Desk agent channel — MC-1151
 
-Status: P1 (store) and P2 (lint and export gate) are built and dark. No route,
-screen or live listing exists.
+Status: P1 (store), P2 (lint and export gate) and P3 (surface templates and
+documentation cards, section 3.1) are built and dark. No route, screen or live
+listing exists.
 Author: Marlow, 2026-11-04. Backlog item `211b9bd5`.
 
 ## 1. Problem, user and completion boundary
@@ -88,6 +89,26 @@ All three display **no measured effect on recommendations**. The main listings
 section also states that submission/listing is an operational result, with no
 measured recommendation effect established by this feature. No SEO/GEO score,
 schema.org optimization, earned-media automation or directory expansion is added.
+
+### 3.1 As built (P3, official pages read 2026-12-24)
+
+One file per surface in `mc/desk_agent_surfaces/` (template, requirements,
+sources, user steps), `applicability.py`, `registry.py`; cards in
+`mc/desk_agent_docs.py`. Where the pages differ from the table above:
+
+- **ChatGPT:** OpenAI now says "plugins". A submission is a plugin ZIP with MCP
+  connections, skills or both, so a plugin or skill can qualify. It stays
+  `needs_information` until the owner confirms a built ZIP.
+- **Claude directory:** MCP connectors are a separate submission this checklist
+  does not cover. An MCP server alone is `not_applicable`, and says why.
+- **MCP Registry:** in preview; the description limit is 100 characters.
+- **skills.sh:** there is no submission step. A skill is listed from install
+  telemetry, so the text is README installation documentation.
+- **Context7:** only the GitHub repository route is covered. `context7.json` has
+  a `rules` field; it is never generated.
+
+Open for P4: requirement confirmations are passed to `assess` as arguments. The
+P1 store has no field that keeps them.
 
 ## 4. Data model and persistence
 
