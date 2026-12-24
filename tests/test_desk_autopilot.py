@@ -738,7 +738,7 @@ def test_a_raise_back_to_original_ceiling_still_voids(world):
 
 
 @pytest.mark.parametrize(('exception', 'code'), [
-    ('vault', 'attended_only'), ('media', 'unsupported_media'), ('destination', 'destination_changed'),
+    ('vault', 'attended_only'), ('media', 'media_refused'), ('destination', 'destination_changed'),
     ('no_date', 'missing_time'), ('flag', 'review_required'), ('skip', 'review_required'),
     ('outside', 'account_outside_grant'), ('manual', 'manual_account'),
 ])

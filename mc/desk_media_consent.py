@@ -8,7 +8,8 @@ borrow one. This module asks the same consent seam the text post uses
 route and account kind, and answers in plain words.
 
 What that means today: an account with no saved policy yet (the legacy path)
-passes, exactly as it does for a text post. An account with an explicit policy
+passes, exactly as it does for a text post (at Approve; Autopilot asks
+`saved_allow`, which such an account does not pass). An account with an explicit policy
 passes only if a human saved a `media` scope for it, and the Permissions editor
 saves one with the "Pictures and video" switch beside Post (`permission_policy._clean`
 accepts the `media` scope for the X and LinkedIn-organization routes, and only together with Post).
@@ -22,6 +23,32 @@ large upload is running.
 from __future__ import annotations
 
 _ROUTE = {'x': ('x-oauth', 'account'), 'linkedin': ('linkedin-oauth', 'organization')}
+
+
+def can_save(platform: str | None) -> bool:
+    """False where the Permissions editor cannot save a publish scope at all (a
+    LinkedIn page today: no Desk executor is registered for that route)."""
+    from mc.desk_connect import route_readiness as _ready
+    route = _ROUTE.get(platform or '')
+    return route is not None and _ready.executor(platform or '', route[0], 'publish') is not None
+
+
+def saved_allow(account_id: str | None, platform: str | None, *, store: dict) -> bool:
+    """True only when a person saved "Pictures and video" for this account.
+
+    Stricter than `refusal`: an account with no Permissions record passes there,
+    because a person is approving that very post, and fails here. Autopilot asks
+    this one. Reads the store in hand; never raises, never writes."""
+    from mc.desk_connect import permission_policy as _policy
+    route = _ROUTE.get(platform or '')
+    rec = (store.get('accounts') or {}).get(account_id) if account_id else None
+    if route is None or not isinstance(rec, dict) or rec.get('id') != account_id or rec.get('platform') != platform:
+        return False
+    try:
+        return _policy.decision(rec, 'post', purpose='publish', capability='media', route_id=route[0],
+                                account_id=account_id, account_kind=route[1]) is True
+    except Exception:                                          # fail closed on any unreadable policy
+        return False
 
 
 def refusal(account_id: str | None, platform: str | None, label: str = 'this account', *,

@@ -1092,7 +1092,8 @@ post**. The Desk records that confirmation once.
   and video** beside **Publish** in that account's Permissions (X accounts; it
   needs Publish ticked, and unticking Publish turns it off too). Until then
   Approve says so: tick the switch, post such a post by hand, or remove the
-  media. An account with no saved Permissions is unaffected. Saving the switch
+  media. An account with no saved Permissions is unaffected when you approve a
+  post yourself (Autopilot needs the permission saved, below). Saving the switch
   asks for your passcode, like Publish; an agent cannot turn it on.
 - **If a post might be live.** When X or LinkedIn accepts a post but no post id
   comes back, or answers with a server error (5xx), or the connection drops or
@@ -1105,8 +1106,19 @@ post**. The Desk records that confirmation once.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted. There is no text-only fallback. Video can
   take a few minutes for the platform to process before it posts.
-- **Autopilot still sends text only.** A post with media is sent only after your own
-  Approve.
+- **Autopilot sends files too, once you have approved them.** New pictures or video
+  wait for you once: only files you have approved go out by themselves. You approve
+  a file by approving a post that carries it, or by including its waiting post when
+  you switch Autopilot on. The confirm step shows a thumbnail and the file name of
+  each of those files. An approved file can then go out again on later posts of the
+  same campaign, and only that campaign. A changed file counts as a new one.
+- **Autopilot also needs the permission saved.** **Pictures and video** must be
+  ticked and saved for the account; an account with no saved Permissions sends no
+  file on Autopilot. Clayrune cannot save it for LinkedIn pages yet, so approve
+  those posts yourself. If files cannot go (permission, sign-in, size, a missing or
+  changed file), the post waits in **To review** with the reason; it is never sent
+  without them. An Autopilot switched on before it could send files keeps sending
+  text only: turn it off and on again to include them.
 - **Cost.** X and LinkedIn publish no separate price for uploading media, so
   Clayrune adds none: a post with pictures counts against the campaign
   budget exactly as a text post does. If X starts charging for uploads, the

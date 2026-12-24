@@ -713,7 +713,7 @@ _SEND_TRANSITIONS = {
     'scheduled': ('sending',),                  # not sent, approval kept (`desk_send_recovery`)
     'you_reported': ('approved', 'scheduled', 'submitted', 'unknown_outcome'),
 }
-_SEND_FIELDS = ('receipt', 'failure', 'manual', 'approved')
+_SEND_FIELDS = ('receipt', 'failure', 'manual', 'approved', 'autopilot_files')
 
 
 def _effective_body(piece: dict, ver: dict) -> str:
@@ -859,7 +859,7 @@ def transition_version(piece_id: str, version_id: str, *, to: str, expect,
     tuple of them) AND `to` is reachable from there; returns the stored version
     (a copy), or None when it was not in `expect`, so two callers racing for the
     same version cannot both win `sending`. `fields` may set `receipt`,
-    `failure`, `manual`, `approved`. Entering `held` clears the approval stamp:
+    `failure`, `manual`, `approved`, `autopilot_files`. Entering `held` clears the approval stamp:
     nothing approved is held, and a stale stamp would read as consent."""
     if to not in _SEND_TRANSITIONS:
         raise PieceError(f'{to!r} is not a send state')
