@@ -84,6 +84,7 @@ from mc import transform_deadline as _transform_deadline
 from mc import transform_process_deadline as _transform_process_deadline
 from mc import stream_text_guard as _stream_text_guard  # stderr drain + total bound for stream_text (A2)
 from mc import api_credits_offload as _api_credits_offload
+from mc import claude_text_result as _claude_text_result  # usage of a oneshot text call
 from mc.execution_policy import (
     Blocker, Capability, CapabilityClaim, Certification, ExecutionIdentity,
     Profile, Readiness, RequestedEngine, Support, authorize_execution,
@@ -3218,6 +3219,7 @@ class ClaudeRuntime(AgentRuntime):
             binary, '-p',
             '--model', model or 'claude-haiku-5-5',
             '--max-turns', str(max(1, int(max_turns))),
+            '--output-format', 'json',
             *self.TRANSFORM_ISOLATION,
             '--settings', json.dumps(_desk_peer_fence.fence_settings(version)),
         ]
@@ -3382,12 +3384,18 @@ class ClaudeRuntime(AgentRuntime):
         except Exception as e:
             self.last_error = f'spawn failed: {e!r}'
             return None
+        reply = _claude_text_result.parse(r.stdout)
+        run = _run_ledger.current()
+        if run is not None and reply.usage:
+            run.done(usage=reply.usage)     # a failed or late call used tokens too
         _transform_deadline.check(deadline)
-        if r.returncode != 0:
-            tail = ((r.stderr or '') + (r.stdout or '')).strip().replace('\n', ' ')
+        if r.returncode != 0 or reply.error:
+            # The CLI's words, never the JSON around them: callers match on
+            # last_error, and field names such as credential_expires_at would hit.
+            tail = ((r.stderr or '') + (reply.error or reply.text)).strip().replace('\n', ' ')
             self.last_error = f'rc={r.returncode}: {tail[:300]}'
             return None
-        result = OneshotResult(text=(r.stdout or '').strip())
+        result = OneshotResult(text=reply.text, usage=reply.usage, cost_usd=reply.cost_usd)
         _api_credits_offload.note_subscription_call(user_text=stdin_payload,
                                                     output_text=result.text, model=model)
         return result
@@ -3435,10 +3443,13 @@ class ClaudeRuntime(AgentRuntime):
             return None
         parts: List[str] = []
         result_error = ''
+        usage: Optional[Dict[str, Any]] = None
         for line in (r.stdout or '').splitlines():
             ev = self.parse_event(line.strip())
             if ev is None:
                 continue
+            if ev.type == EventType.TURN_END and ev.raw:
+                usage = ev.raw.get('usage') or usage
             if ev.type == EventType.TURN_END and ev.raw and ev.raw.get('is_error'):
                 result_error = str(ev.raw.get('result') or 'Claude could not complete this request')
             if ev.type in (EventType.ASSISTANT_TEXT, EventType.THINKING, EventType.TOOL_USE):
@@ -3453,7 +3464,7 @@ class ClaudeRuntime(AgentRuntime):
         if not text:
             self.last_error = 'empty description'
             return None
-        return OneshotResult(text=text)
+        return OneshotResult(text=text, usage=usage)
 
     def stream_text(self, *, prompt: str, system_prompt: str = '',
                     model: str = '', effort: str = '', max_turns: int = 1,
@@ -3461,6 +3472,7 @@ class ClaudeRuntime(AgentRuntime):
                     cwd: Optional[str] = None,
                     timeout: float = _stream_text_guard.DEFAULT_TOTAL_SECONDS) -> Iterator[str]:
         """Stream a short no-tools response through Claude's JSONL protocol.
+        The generator's return value is the usage, for the run ledger.
 
         Provider command construction, process lifecycle, parsing, incremental
         assistant deltas, and disconnect cleanup remain adapter-owned.
@@ -3477,6 +3489,7 @@ class ClaudeRuntime(AgentRuntime):
         guard = None
         text_parts: List[str] = []
         result_error = ''
+        usage: Optional[Dict[str, Any]] = None
         try:
             try:
                 proc = subprocess.Popen(
@@ -3507,6 +3520,7 @@ class ClaudeRuntime(AgentRuntime):
                 if event is None:
                     continue
                 if event.type == EventType.TURN_END and event.raw:
+                    usage = event.raw.get('usage') or usage
                     if event.raw.get('is_error'):
                         errors = event.raw.get('errors') or []
                         if not isinstance(errors, list):
@@ -3541,6 +3555,7 @@ class ClaudeRuntime(AgentRuntime):
                 raise TransformFailure('claude', 'failed',
                                        result_error or stderr or ''.join(text_parts).strip()
                                        or f'Claude exit {proc.returncode}')
+            return usage
         finally:
             if guard is not None:
                 guard.close()

@@ -26,6 +26,7 @@ shows an error until the newer version runs again. Nothing else reads this file.
 | `mc/run_ledger_chat.py` | one row per chat turn, hooked on `spawn_engine_proc` |
 | `mc/run_ledger_spawn_watch.py` | backstop: notices a vendor CLI started by code that recorded nothing |
 | `mc/run_ledger_features.py` | names the feature from the calling module |
+| `mc/claude_text_result.py` | reads answer and usage from `claude -p --output-format json` (every Claude `oneshot`) |
 | `mc/run_ledger_unexplained.py` | compares meter rises with recorded activity |
 | `mc/run_ledger_report.py`, `mc/blueprints/run_ledger_routes.py` | `GET /api/system/usage/background?days=7` |
 | `static/js/usage-background.js` | the section in the Usage report |

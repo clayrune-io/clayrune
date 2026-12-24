@@ -51,6 +51,11 @@ LABELS = {
     'mc.blueprints.agent_routes._read_claude_login_expiry': 'Claude sign-in check',
     'mc.blueprints.agent_routes.agent_auth_login_remote': 'Claude sign-in',
     'mc.blueprints.agent_routes._launch_terminal_for_binary': 'Engine opened in a terminal',
+    'mc.cli_health_version.probe': 'Engine version check or update',
+    'mc.claude_cli_min_version.installed_version': 'Engine version check or update',
+    'mc.blueprints.agent_routes.agent_providers': 'Engine version check or update',
+    'mc.chat_engine_switch._ready': 'Engine version check or update',
+    'beacon.briefer.generate_brief': 'Project card summary',
     'mc.api_credits_plan._read_auth_status': 'Claude plan check',
 }
 

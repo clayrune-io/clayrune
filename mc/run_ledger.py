@@ -444,7 +444,7 @@ def _traced_stream(fn: Callable) -> Callable:
                 _current.reset(token)
             if first is not None:
                 yield first
-                yield from inner
+                run.done(usage=(yield from inner))
         except GeneratorExit:
             inner.close()
             run.close('stopped')

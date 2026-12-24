@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Background Claude calls show their tokens
+
+- In the Usage report, memory notes, learning, topics and project summaries that run on Claude now show how many tokens they used. Before, the count was unknown. Calls that fail count too.
+- Calls made before this version stay unknown. More rows have plain names, for example "Project card summary".
+- Needs a server restart.
+
 ## [2026-12-23] - See how much of your Codex use was Clayrune
 
 - The Usage report's **Background calls** section now starts with a table of the last 14 days: the tokens OpenAI counted on your account, the tokens Clayrune recorded, and the difference.
