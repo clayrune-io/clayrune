@@ -979,6 +979,8 @@ def _collect_trailing_reply_text(lines: Optional[List[str]]) -> str:
                 break
             continue
         stripped = line.strip()
+        if stripped.startswith(_reply_line_kind.SKILL_NOTICE_PREFIX):
+            continue
         if _reply_line_kind.is_status_line(stripped):
             if collected:
                 break

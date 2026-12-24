@@ -57,6 +57,7 @@ from pathlib import Path
 from typing import Any
 
 import mc.distiller as _distiller
+import mc.media_sniff as _media
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 
@@ -491,10 +492,18 @@ def _read_text_for_scan(path: Path) -> str:
     across them and the scan reports nothing for a file it never really read
     (ML37). A file with no mark is read as UTF-8, as before.
     """
-    raw = path.read_bytes()
+    return decode_for_scan(path.read_bytes())
+
+
+def decode_for_scan(raw: bytes) -> str:
+    """The same decoding for bytes already in hand. Audio, pictures and video
+    (told by their bytes, not their name) give only their readable stretches."""
     encoding = next((enc for mark, enc in _BOM_ENCODINGS
-                     if raw.startswith(mark)), 'utf-8')
-    text = raw.decode(encoding, errors='ignore')
+                     if raw.startswith(mark)), '')
+    if not encoding and _media.is_binary_media(raw):
+        text = _media.readable_runs(raw)
+    else:
+        text = raw.decode(encoding or 'utf-8', errors='ignore')
     # Same line endings `read_text` gave the scanner before.
     return text.replace('\r\n', '\n').replace('\r', '\n')
 

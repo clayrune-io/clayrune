@@ -486,6 +486,7 @@ function agentLineCls(text) {
   // :not(.agent-line-status) rule still excludes them) and add the marker
   // class — static/js/context-rollover-marker.js, MC-1101.
   if (window.isRolloverLine && window.isRolloverLine(t)) return 'agent-line agent-line-status agent-line-rollover';
+  if (t.startsWith('[Skill warning:')) return 'agent-line agent-line-status agent-line-skill-warning';
   if (t.startsWith('[') && t.endsWith(']')) return 'agent-line agent-line-status';
   if (t.startsWith('[exited') || t.startsWith('[stream error')) return 'agent-line agent-line-error';
   return 'agent-line';

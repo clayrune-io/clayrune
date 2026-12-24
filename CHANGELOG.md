@@ -7,6 +7,15 @@
 - Chats moved before this version have no line.
 - Needs a server restart and a hard reload.
 
+## [2026-12-23] - Warning for skills that run hidden code
+
+- When a chat starts, Clayrune checks the skills in the project and in your home folder (`.claude`, `.agents`, `.gemini` and `.qwen` skills). If one decodes hidden content and runs it as code, the chat shows a warning with the skill name, file and line.
+- A flagged skill is left out of the skill list Clayrune gives to engines. This is a warning only: an engine that finds skills by itself may still load it.
+- A skill that cannot be checked in full (too large, unreadable, a link that leads outside it) is reported as not checked, never as clean.
+- Only changed skills are checked again. A skill that arrives while Clayrune is running is checked in the background, so it can still be listed for the first chat that sees it.
+- Skill checks no longer read audio and similar media as text.
+- Needs a server restart and a page reload.
+
 ## [2026-12-23] - Background Claude calls show their tokens
 
 - In the Usage report, memory notes, learning, topics and project summaries that run on Claude now show how many tokens they used. Before, the count was unknown. Calls that fail count too.

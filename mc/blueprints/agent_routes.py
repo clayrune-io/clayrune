@@ -166,6 +166,7 @@ from mc import vision_bridge as _vision_bridge  # describe images for models tha
 import mc.distiller as _distiller          # exploration read-floor (registered by server.py)
 import mc.identity as _identity            # ws_005: shared no-persona identity fallback (Floor/Channel)
 import mc.skills as _skills                # _skills_catalog_block
+from mc import skill_watch as _skill_watch  # MC-1294: decode-and-run skills
 import mc.skill_scoping as _skill_scoping  # per-agent skill scoping
 import mc.agent_worktree as _agent_worktree  # per-agent worktree isolation (b264200a)
 import mc.agent_worktree_followup as _agent_worktree_followup  # MC-1081: follow-up into a removed worktree
@@ -5138,7 +5139,8 @@ def _skills_catalog_block(project, character_skills=None, *, provider=None):
         return ''
     visible = [s for s in skills
                if s.get('scope') != 'archive'
-               and not s.get('shadowed_by_project')]
+               and not s.get('shadowed_by_project')
+               and not _skill_watch.is_flagged(s.get('path'))]
     if not visible:
         return ''
     # Per-agent scoping (mc/skill_scoping.py): the same rule Claude gets as
@@ -5350,6 +5352,7 @@ def _build_agent_context(project, incognito=False, task='', character_body='',
     that spawned it then reported Vector as the author of work Vector never
     did. A personaless delegated session gets no name here instead.
     """
+    _skill_watch.chat_start(project, session_id)   # returns at once
     parts = []
     # A model gets a slimmer context when its runtime declares it 'lean'
     # (mc/context_profile.py, mirrors AgentRuntime.image_input_for): a model

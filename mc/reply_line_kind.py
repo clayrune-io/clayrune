@@ -77,6 +77,12 @@ _UNBALANCED_HEADS_RE = re.compile(
     r'|[A-Za-z][\w.-]* (?:dispatch failed|followup error|interrupt error))')
 
 
+# The skill warning (mc/skill_watch.py) arrives from a background thread, so it
+# can land between two pieces of one reply. The reply collector steps over it
+# instead of stopping there.
+SKILL_NOTICE_PREFIX = '[Skill warning:'
+
+
 def _one_bracket_expression(s: str) -> bool:
     """True when the first '[' is closed by the last character of `s`."""
     depth = 0
