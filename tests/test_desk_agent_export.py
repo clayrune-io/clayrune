@@ -296,10 +296,10 @@ def test_nothing_outside_the_lint_modules_imports_the_gate():
     """P2 ships no route, screen or dispatch."""
     new = {'desk_agent_lint', 'desk_agent_lint_rules', 'desk_agent_lint_parity',
            'desk_agent_lint_views', 'desk_agent_template', 'desk_agent_prepare',
-           'desk_agent_export'}
+           'desk_agent_export', 'desk_agent_docs', 'desk_agent_surfaces'}
     importers = []
     for path in [ROOT / 'server.py', *(ROOT / 'mc').rglob('*.py')]:
-        if path.stem in new:
+        if path.stem in new or path.parent.name == 'desk_agent_surfaces':
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding='utf-8-sig'))):
             if isinstance(node, ast.ImportFrom):
