@@ -1,0 +1,10 @@
+/* MC-1071: why this figure is here instead of the agent that was asked for. */
+.fl-pace {
+  margin-top: 5px;
+  padding-left: 8px;
+  border-left: 2px solid var(--accent, #c47c48);
+  color: var(--text-dim, var(--text-faint));
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}

@@ -1,6 +1,7 @@
 import './floor-preferences.js';
 import { testRunFloorLine, testRunFloorHTML } from './test-run-floor.js';
 import { floorJobsHTML } from './background-job-lines.js';
+import { paceRouteFloorHTML } from './pace-route-floor.js';
 
 // ── The Floor ────────────────────────────────────────────────────────────────
 // MC-897 phase 1. docs/AGENT_FLOOR_DESIGN.md.
@@ -306,6 +307,7 @@ function _floorFigure(pid, f) {
         <span class="fl-state">${esc(stateWord)}</span>${helpers}
         <span class="fl-age">${esc(f.age || '')}</span></div>
       <div class="fl-engine">${esc(engine)}</div>
+      ${paceRouteFloorHTML(f)}
       ${f.limit_resume ? `<div class="fl-allowance">${f.limit_resume.phase === 'submitting' ? 'Reset continuation needs review' : 'Waiting for reset until ' + esc(new Date(f.limit_resume.resume_at).toLocaleString())}
         <button type="button" onclick="event.stopPropagation();floorCancelLimitResume('${window.jsAttr(pid)}','${window.jsAttr(f.session_id)}')">Cancel resume</button></div>` : ''}
       ${f.allowance_exhausted ? `<div class="fl-allowance">${esc(f.allowance_exhausted)}</div>` : ''}

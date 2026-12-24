@@ -161,6 +161,7 @@ from mc import qwen_cli_install as _qwen_cli_install
 from mc import engine_fallback as _engine_fallback  # MC-961 opt-in vendor swap
 from mc import engine_tier_fallback as _tier_fallback
 from mc import engine_pace_dispatch as _engine_pace_dispatch
+from mc import pace_route_record as _pace_route
 from mc import vision_bridge as _vision_bridge  # describe images for models that cannot see
 import mc.distiller as _distiller          # exploration read-floor (registered by server.py)
 import mc.identity as _identity            # ws_005: shared no-persona identity fallback (Floor/Channel)
@@ -9469,6 +9470,7 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
     superseded = False
     def upsert(log):
         nonlocal superseded
+        _pace_route.carry_to_row(entry, session, log)
         # Upsert: a continued scheduled run reuses the prior run's session_id
         # (see _dispatch_agent_internal reuse_session_id). Refresh that row in
         # place — reset it to in_progress for this fire, preserve any csid
@@ -11112,6 +11114,7 @@ def _log_agent_completion_body(session):
     entry.update(_delivery_attempt.completion_fields(session))
     completion_attempt = _delivery_attempt.DeliveryAttempt(entry.get('delivery_attempt_id') or '')
     def complete(log):
+        _pace_route.carry_to_row(entry, session, log)
         sid = entry['session_id']
         if sid:
             current = next((e for e in log if e.get('session_id') == sid), None)
@@ -14539,6 +14542,8 @@ def agent_dispatch(project_id):
     except Exception as e:
         _log(f"[agent-dispatch] {project_id} failed: {type(e).__name__}")
         return jsonify({'error': f'dispatch failed: {e}'}), 500
+    _pace_route.attach(agent_sessions.get(session_id), pace_record, load_project=load_project,
+                       resolve_character=_resolve_character, update_agent_log=_update_agent_log)
     record = (agent_sessions.get(session_id) or {}).get('engine_fallback') or {}
     tier_line = _tier_fallback.swap_chat_line(record) if record.get('kind') == 'tier' else ''
     return jsonify({'ok': True, 'session_id': session_id, **pace_record,

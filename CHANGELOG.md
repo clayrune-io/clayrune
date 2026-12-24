@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - The Floor says when a chat was moved to another agent
+
+- When your weekly allowance is running ahead and Clayrune gives the work to the named alternate, that agent's card on the Floor says so, for example "Asked for Tobin, moved to Sol_Tobin: Claude weekly usage 88% exceeds the 85% ceiling".
+- The line stays after a server restart and when you continue the chat later. Chats that were not moved show nothing, and incognito chats save nothing.
+- Chats moved before this version have no line.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-23] - Background Claude calls show their tokens
 
 - In the Usage report, memory notes, learning, topics and project summaries that run on Claude now show how many tokens they used. Before, the count was unknown. Calls that fail count too.
