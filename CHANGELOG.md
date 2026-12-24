@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-23] - Change how you sign in, and be told when an account is signed out
+
+- **How you sign in** can now be changed on a social account you already saved: Connections, **Edit**, **Permissions**. Saving asks for your passcode and changes only that. If the account changed while Edit was open, the save is refused.
+- When reading replies or post numbers finds a saved account signed out, **Sign in again** now appears, as it does after **Check now**. A timeout or a page that could not be read does not raise it. A passing check clears it.
+- Needs a server restart and a page reload.
+
 ## [2026-12-23] - Background Claude calls show their tokens
 
 - In the Usage report, memory notes, learning, topics and project summaries that run on Claude now show how many tokens they used. Before, the count was unknown. Calls that fail count too.

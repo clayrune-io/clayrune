@@ -32,3 +32,21 @@ No routes expose secret values. Agents cannot create vault entries, complete Goo
 All test fixture stores are temporary; UI account outcomes are mocked. No real Google/SMS/vendor sign-in or production restart is claimed. Existing setup replacement refusals remain; legacy accounts show Other sign-in until connected with selected metadata. USER_GUIDE and CHANGELOG are updated. README and agent rules need no change because setup, installation and standing authority rules are unchanged.
 
 Reproduce the backend checks with pytest on `tests/test_browser_accounts.py`, `tests/test_desk_connect_browser_setup.py`, `tests/test_desk_browser_connections.py`, `tests/test_desk_browser_check.py`, `tests/test_desk_pane_account.py`, `tests/test_desk_accounts.py`, `tests/test_desk_services.py`, `tests/test_secrets_routes.py` and `tests/test_secrets_routes_unattended_gate.py`. Run pyright on the three new Python modules. Run every `tools/smoke/desk-v1-connect*.mjs`, `tools/smoke/boot-smoke.mjs` and `tools/smoke/browser-accounts.mjs` using the main checkout's smoke dependencies via a temporary junction; remove only the junction before committing. Return codes and logs are under `_scratch/mc1105/` in the delivery worktree.
+
+## Second delivery, 2026-12-23: edit the method, and report a signed-out read
+
+Delivery branch: `clayrune/agent/2d984a52f174`. Local commit only.
+
+**Change the method on a saved account.** Edit, Permissions step, How you sign in.
+
+- `mc/desk_connect/signin_method_edit.py` writes `signin_method` on the account, on its `browser_setup`, and on a site reference attached to it on the same browser profile. Nothing else changes.
+- `mc/blueprints/desk_signin_method_routes.py`: GET returns `{signin_method, revision}`; POST needs a human and the dashboard passcode. An unattended caller gets 403.
+- `revision` hashes the sign-in facts only (platform, identity, profile, method, route, saved time, refs). A permission write does not change it. A stale value gets 409 `account_changed`.
+- `static/js/desk-v1-connect-signin-method-section.js` is a Permissions section. It is registered before the reading section, so one Save that changes both the method and the profile writes the method first and neither is refused. Keep that order in `desk-v1-entry.js`.
+- Not offered on blogs or saved-site references.
+
+**Report a signed-out read.** `mc/desk_engagement_signin.report` is called from `desk_engagement_poll` for replies and post numbers. Only `ReadError.kind == 'not_signed_in'` from the browser pane counts. Timeouts, blocked pages, layout changes, refused permissions and paid-API errors raise nothing. It reuses `desk_browser_accounts.observe`, so there is one request per service and profile, and only a passing Check connection clears it. An account with no saved browser profile raises nothing.
+
+**Not proven live.** No real account was signed in or signed out. Whether each platform's signed-out page is recognised depends on the existing reader checks, which fixtures stand in for here.
+
+**Tests.** `tests/test_desk_engagement_signin.py`, `tests/test_desk_signin_method_edit.py`, `tools/smoke/desk-v1-account-signin-method.mjs` (1440 and 390; screenshots in `_scratch/mc1105_signin_method/`).
