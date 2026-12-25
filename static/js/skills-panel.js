@@ -648,10 +648,9 @@ async function promoteProposed(directory, scope, projectId) {
   // gated server-side (this is the literal self-install path the authority
   // guard exists to block) — not routed through _distillerPost, which
   // /api/distiller/reject also shares and must stay ungated.
-  const result = await humanProofFetch(API_BASE + '/api/distiller/promote', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  }, {
+  // ML33: a 409 (another skill already has this name) asks before replacing
+  // it; see promote-replace-confirm.js.
+  const result = await window.promoteWithReplaceConfirm(payload, {
     title: 'Promote skill',
     description: 'Re-enter your dashboard passcode to promote this into a live skill.',
   });
@@ -682,10 +681,7 @@ async function reframeProposed(directory, scope, projectId) {
   const payload = { directory, scope, reframe: true };
   if (scope === 'project' && projectId) payload.project_id = projectId;
   try {
-    const result = await humanProofFetch(API_BASE + '/api/distiller/promote', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }, {
+    const result = await window.promoteWithReplaceConfirm(payload, {
       title: 'Reframe into skill',
       description: 'Re-enter your dashboard passcode to reframe this into a skill.',
     });

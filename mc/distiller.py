@@ -2404,17 +2404,21 @@ def _build_evidence_block(signals: list[dict]) -> str:
     return '\n'.join(lines)
 
 
-_RE_FRONTMATTER_NAME = re.compile(r'^name:\s*(.+?)\s*$', re.MULTILINE)
-
-
 def _extract_name_from_frontmatter(text: str) -> str | None:
-    """Pull the `name:` field from YAML frontmatter, if present."""
+    """Pull the `name:` field from the frontmatter, and only from there.
+
+    ML33: this used to search the whole model output, so a `name: x` line
+    anywhere in the body (an example, a quoted config) named the artifact,
+    and the promote then installed under that name. Frontmatter here is
+    what `_split_frontmatter` reads: the `---` block at the top (inside a
+    wrapping code fence or not), or the bare `name:` / `description:` header
+    the model sometimes writes at the very top without the fence lines.
+    """
     if not text:
         return None
-    m = _RE_FRONTMATTER_NAME.search(text)
-    if not m:
-        return None
-    return _slug(m.group(1).strip())
+    fm, _body = _split_frontmatter(_strip_code_fences(text))
+    name = str(fm.get('name') or '').strip()
+    return _slug(name) if name else None
 
 
 def _strip_code_fences(text: str) -> str:

@@ -729,7 +729,7 @@ default is on. The GET route remains available for existing samples.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/distiller/_proposed` | List the proposal queue (global and per-project), newest first. |
-| POST | `/api/distiller/promote` | Install a proposal as a skill. Human only: an unattended session gets 403, and the body needs the retyped dashboard passcode. |
+| POST | `/api/distiller/promote` | Install a proposal as a skill. Human only: an unattended session gets 403, and the body needs the retyped dashboard passcode. If another skill already has the name and did not come from this proposal, the answer is 409 with `conflict: "existing_skill"` and `existing: {name, scope}`, and nothing is installed; the person resends with `replace_existing: true` and `replace_name` set to that name. |
 | POST | `/api/distiller/reject` | Reject a proposal (`{"directory": ...}`); it is not proposed again. An unattended session gets 403 (no passcode). |
 
 No route writes a proposal. The `mc-distill` skill writes `SKILL.md` straight to `data/skills/_proposed/<scope>/<sid>/`.
