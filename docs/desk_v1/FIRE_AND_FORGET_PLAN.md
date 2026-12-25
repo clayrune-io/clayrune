@@ -53,8 +53,15 @@ button. Also a notice for `failed`, `held` and `unknown_outcome`.
 Built (MC-1301 unit 2A): `mc/desk_due_notice.py` (checked every 60 s),
 `static/js/desk-post-link.js`, `static/js/desk-v1-post-it.js`. Also told: an approved
 post stopped until someone acts, and a dated post sent back to review. A by-hand post
-just approved is told only if still waiting 5 minutes later. The LinkedIn fill-in
-route is unit 2B and is not built.
+just approved is told only if still waiting 5 minutes later.
+
+Built (MC-1301 unit 2B): `mc/desk_assisted_linkedin.py` (steps, limits),
+`mc/desk_assisted_linkedin_pane.py` (browser side). It fills in by-hand (`manual`) LinkedIn
+accounts that name their own browser profile; the account record is not changed. A Company Page
+opens its own admin screen, a personal profile the feed, and another name on the composer stops
+the run before anything is typed. If it stops, the card offers copy text and open the page again.
+**Not yet run against the live signed-in LinkedIn**: every address and control name is unverified
+(listed in the route module).
 
 ### Unit 3: Autopilot sends pictures and video
 Allow attachments for accounts whose API route carries media and whose media

@@ -26,6 +26,8 @@
 .desk-v1-postit a.desk-v1-postit-go { color: var(--bg); }
 .desk-v1-postit-hint { font-size: 0.9em; color: var(--text-dim); }
 .desk-v1-postit-status:empty { display: none; }
+.desk-v1-postit-byhand[hidden] { display: none; }
+a.desk-v1-postit-byhand { align-self: flex-start; min-height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
 .desk-v1-postit-more { margin-top: 12px; }
 .desk-v1-postit-more > summary { cursor: pointer; min-height: 32px; line-height: 32px; color: var(--text-dim); }
 /* Pressed by the Post it button above it. */

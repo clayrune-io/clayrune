@@ -83,9 +83,10 @@ CAPABILITIES = ('direct', 'manual', 'none', 'assisted')     # `none`: read-only,
 
 
 def assisted_platforms() -> tuple:
-    """Platforms that have an assisted route. Lazy: the route modules import the piece store."""
+    """Platforms whose accounts may have capability `assisted`. A route that only fills in for
+    by-hand accounts (LinkedIn) is not one. Lazy: the route modules import the piece store."""
     from mc import desk_assisted_post
-    return tuple(desk_assisted_post.ROUTES)
+    return tuple(n for n, r in desk_assisted_post.ROUTES.items() if 'assisted' in desk_assisted_post.capabilities(r))
 
 LINKEDIN_ORG_POSTING_APPROVED = False
 LINKEDIN_PENDING_REASON = 'LinkedIn app review pending (w_organization_social)'
@@ -235,6 +236,10 @@ def v1_account(acc: dict, vault: dict | None = None) -> dict:
         out['browser_setup'].update(account_status(str(acc.get('platform') or ''), setup['refs'].get('browser_profile')))
     if acc.get('preview'):
         out['preview'] = True
+    elif acc.get('capability') != 'assisted':
+        from mc import desk_assisted_post    # lazy: it reaches the piece store
+        if desk_assisted_post.fills(acc):   # Post it fills this by-hand account's post in
+            out['fill_in'] = True
     pc = _post_consent.view(acc)         # MC-1114: connected, but Approve would be refused for want of Post consent
     if pc:
         out['post_permission'] = pc
