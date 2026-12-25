@@ -30,6 +30,17 @@
 .desk-fe-saved.desk-fe-drop-on { outline: 2px dashed var(--accent); outline-offset: -4px; background: var(--accent-dim); }
 .desk-fe-saved.desk-fe-drop-on::after { content: 'Drop to copy into this folder'; display: block; margin-top: 8px; color: var(--accent); font-weight: 600; }
 .desk-fe-entry[draggable=true] { cursor: grab; }
+/* desk-v1-file-explorer-browse.js: folded, the folder's own files take the window. */
+.desk-fe button.desk-fe-browse-bar { display: flex; align-items: center; gap: 8px; width: 100%; flex-shrink: 0; padding: 12px 20px; border: 0; border-bottom: 1px solid var(--border2); border-radius: 0; background: var(--surface2); color: var(--text); text-align: left; font-weight: 600; }
+.desk-fe button.desk-fe-browse-bar:focus-visible { outline-offset: -3px; }
+.desk-fe-browse-mark::before { content: '▾'; }
+.desk-fe-browse-off .desk-fe-browse-mark::before { content: '▸'; }
+.desk-fe-browse-hint { margin-left: auto; color: var(--accent); font-weight: 400; }
+.desk-fe-browse-off .desk-fe-workspace, .desk-fe-browse-off .desk-fe-footer { display: none; }
+.desk-fe.desk-fe-browse-off .desk-fe-saved { flex: 1; min-height: 0; max-height: none; }
+.desk-fe-browse-off .desk-fe-saved .desk-v1-studio-files { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
+.desk-fe-browse-off .desk-fe-saved .desk-v1-studio-file-thumb { height: 100px; }
+.desk-fe.desk-fe-browse-off button.desk-fe-browse-bar { border-top: 1px solid var(--border2); border-bottom: 0; }
 .desk-fe-workspace { display: flex; flex: 1; min-height: 0; }
 .desk-fe-rail { width: 180px; flex-shrink: 0; padding: 12px; overflow: auto; background: var(--surface2); border-right: 1px solid var(--border2); }
 .desk-fe-rail button { display: block; width: 100%; text-align: left; margin-bottom: 4px; background: transparent; border-color: transparent; overflow-wrap: anywhere; }

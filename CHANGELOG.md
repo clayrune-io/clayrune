@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Studio: a library folder opens on its own files
+
+- Opening a folder that has files now shows just those files, using the whole window. The computer's folders used to take most of it and could not be hidden.
+- **Add from your computer** shows the computer's folders, and pressing it again hides them. An empty folder still opens with them showing.
+- Needs a page reload.
+
 ## [2026-12-24] - Documents tab: shows what agents showed you, opens fast, and says when it fails
 
 - The list now holds plans and the documents an agent presented to you in a chat: ones it linked, or named by full path in its reply. It no longer lists every Markdown file an agent ever wrote, and a file written by a shell command or brought in by a merge now appears once an agent shows it to you. Newest shown first, each with a link to its chat.

@@ -57,6 +57,7 @@ const MODULES = [
   'desk-v1-piece-names', 'desk-v1-what', 'desk-v1-composer-channels',
   'desk-v1-composer-when', 'desk-v1-composer', 'desk-v1-video',
   'desk-v1-studio-delete', 'desk-v1-library-viewer', 'desk-v1-file-explorer-drop',
+  'desk-v1-file-explorer-browse',
   'desk-v1-file-explorer', 'desk-v1-library-folders', 'desk-v1-library-picker',
   'desk-v1-project-media', 'desk-v1-library-refs', 'desk-v1-article-pictures',
   'desk-v1-studio-article', 'desk-v1-story',

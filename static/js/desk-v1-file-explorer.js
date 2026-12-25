@@ -41,7 +41,8 @@
         <button data-fe-close aria-label="Close file explorer">✕</button>
       </header>
       <details class="desk-fe-saved" data-fe-saved-box${folder.items.length ? ' open' : ''}><summary>In this library folder <span data-fe-saved-count>${folder.files}</span></summary><div class="desk-v1-studio-files" data-fe-saved></div></details>
-      <div class="desk-fe-workspace"><nav class="desk-fe-rail" aria-label="Locations" data-fe-shortcuts></nav>
+      ${window.DeskV1FileExplorerBrowse.barHTML()}
+      <div class="desk-fe-workspace" id="desk-fe-workspace"><nav class="desk-fe-rail" aria-label="Locations" data-fe-shortcuts></nav>
         <div class="desk-fe-main"><p class="desk-fe-path" data-fe-pathline hidden><span class="desk-fe-path-label" data-fe-path-label></span><span class="desk-fe-path-text"><bdi dir="ltr" data-fe-path></bdi></span></p><nav class="desk-fe-crumbs" aria-label="Current folder" data-fe-crumbs></nav>
           <div class="desk-fe-tools"><input type="search" data-fe-search aria-label="Search this folder" placeholder="Search this folder" maxlength="200">
             <select data-fe-filter aria-label="Show files"><option value="media">Media only</option></select></div>
@@ -164,7 +165,8 @@
     };
     document.body.appendChild(el); document.addEventListener('keydown', st.keys, true);
     window.DeskV1Window.attach('file-explorer', el.querySelector('.desk-fe'));
-    el.querySelector('[data-fe-close]').focus(); saved(); load();
+    el.querySelector('[data-fe-close]').focus(); saved();
+    window.DeskV1FileExplorerBrowse.attach({ el, load, open: !folder.items.length });
   }
   window.DeskV1FileExplorer = { open, close };
 })();

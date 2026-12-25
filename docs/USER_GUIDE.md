@@ -1003,8 +1003,10 @@ project's workspace folder.
 ### Use pictures and videos from your projects
 
 In **Studio → Material library**, press **New folder**, give it a name, and
-press **Create folder**. Creating or opening a folder opens the computer's
-file explorer. A library folder can hold pictures and videos together.
+press **Create folder**. A library folder can hold pictures and videos together.
+Opening a folder shows its files. Press **Add from your computer** to show the
+computer's folders below them, and press it again to hide them. An empty folder
+opens with the computer's folders already showing.
 **Rename** changes its name without breaking saved media references.
 
 Use **Home**, **Pictures**, **Videos**, **Desktop**, **Downloads**, or a
