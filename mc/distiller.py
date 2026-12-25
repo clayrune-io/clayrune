@@ -1565,12 +1565,14 @@ def _evaluate_candidate(*, kind: str, exact: str, coarse: str,
     coarse_sids = kind_coarse.get((kind, coarse), set())
     exact_count = len(exact_sids)
     coarse_count = len(coarse_sids)
+    # Honor Later BEFORE the threshold test (ML30). It used to be consulted
+    # only below the threshold, where both arms returned None anyway, so a
+    # pattern the human deferred was proposed again at the next recurrence
+    # and the stored `wait_until_recurrence` was never read.
+    if supp and supp.get('decision') == 'later':
+        if max(exact_count, coarse_count) < _later_wait(supp):
+            return None
     if exact_count < eff_min and coarse_count < (eff_min + 1):
-        # Honor Later: bump wait_until_recurrence comparison
-        if supp and supp.get('decision') == 'later':
-            wait = int(supp.get('wait_until_recurrence', 0))
-            if max(exact_count, coarse_count) < wait:
-                return None
         return None
     # Compose evidence: window signals matching either layer
     evid = [s for s in window_signals
@@ -1592,6 +1594,15 @@ def _evaluate_candidate(*, kind: str, exact: str, coarse: str,
         'recurrence_exact': exact_count,
         'recurrence_coarse': coarse_count,
     }
+
+
+def _later_wait(supp: dict) -> int:
+    """The recurrence a `later` decision asked to wait for. A stored value
+    that is not a number waits for nothing, which is what it did before."""
+    try:
+        return int(supp.get('wait_until_recurrence', 0) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _filter_window(signals: list[dict], days: int) -> list[dict]:
