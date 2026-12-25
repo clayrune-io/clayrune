@@ -20,6 +20,11 @@ folder of the job's own output, is cut to COMMAND_CHARS, never written for an
 off-the-record chat, and is gone when the job ends. The outbox keeps the notice as it
 keeps every finish message.
 
+A job kept through a context rollover (mc/rollover_kept_jobs.py) is a process the
+chat's own CLI made earlier, not one the job route started. Its record says so
+(`kept`) and holds when that process was made (`proc_started`), which is what tells
+the job from a stranger under its pid; the time it was kept would not.
+
 Not covered: if the power goes between the start of the job and the write of its
 record, the chat hears nothing.
 """
@@ -54,8 +59,11 @@ def remember(job: dict[str, Any]) -> None:
         command = str(job['command'])
         if len(command) > COMMAND_CHARS:
             command = command[:COMMAND_CHARS] + ' [... cut]'
-        _atomic_write_text(_path(Path(job['log_path']).parent, job['job_id']), json.dumps(
-            {**{k: job[k] for k in _FIELDS}, 'command': command}))
+        row = {**{k: job[k] for k in _FIELDS}, 'command': command}
+        proc_started = getattr(job.get('proc'), 'process_started', None)
+        if isinstance(proc_started, (int, float)) and not isinstance(proc_started, bool):
+            row.update(kept=True, proc_started=float(proc_started))
+        _atomic_write_text(_path(Path(job['log_path']).parent, job['job_id']), json.dumps(row))
     except Exception as e:
         _log(f"[job-restart-notice] record of job {str(job.get('job_id'))[:8]} not written: {e}")
 
@@ -85,8 +93,16 @@ def _still_runs(pid: int, started: float) -> bool:
     return created is None or abs(created - started) <= SAME_START_SECONDS
 
 
+def _process_started(row: dict[str, Any]) -> float:
+    """When the job's process was made. For a kept job that is before `started_at`."""
+    made = row.get('proc_started')
+    if isinstance(made, (int, float)) and not isinstance(made, bool):
+        return float(made)
+    return float(row['started_at'])
+
+
 def _message(row: dict[str, Any], now: float) -> str:
-    reap, started = process_ledger.last_reap, float(row['started_at'])
+    reap, started = process_ledger.last_reap, _process_started(row)
     first = 'Look'
     if row['pid'] in reap['ended']:
         fate = (f"The Clayrune server restarted and this job was cut off, {_about(now - started)} "
@@ -108,7 +124,9 @@ def _message(row: dict[str, Any], now: float) -> str:
     return (f"{PREFIX} job {row['job_id']}\n{fate}\nIt was NOT started again: it may have been "
             f"half through a write. {first} at its output and at what it changed before you decide "
             f"to run it again.\nCommand: {row['command']}\n\nLog so far: {row['log_path']}\n\n"
-            "This is the job you started with POST .../agent/<session_id>/job.")
+            + ("This is a background command you started yourself in this chat. Clayrune kept it "
+               "running when the chat's context rolled over." if row.get('kept') else
+               "This is the job you started with POST .../agent/<session_id>/job."))
 
 
 def _tell(store: Any, row: dict[str, Any], now: float) -> bool:
