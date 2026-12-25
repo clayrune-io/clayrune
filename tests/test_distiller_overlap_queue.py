@@ -33,7 +33,7 @@ def test_two_overlapping_session_ends_are_both_distilled(harness, monkeypatch):
     release_first = threading.Event()
     ran: list[tuple] = []
 
-    def inner(project_id, sid, jsonl_path, unattended=False):
+    def inner(project_id, sid, jsonl_path, unattended=False, **_flags):
         ran.append((project_id, sid, jsonl_path, unattended))
         if sid == 'sid-A':
             first_running.set()
@@ -69,7 +69,7 @@ def test_a_failing_session_does_not_strand_the_queue(harness, monkeypatch):
     release_first = threading.Event()
     ran: list[str] = []
 
-    def inner(project_id, sid, jsonl_path, unattended=False):
+    def inner(project_id, sid, jsonl_path, unattended=False, **_flags):
         ran.append(sid)
         if sid == 'sid-A':
             first_running.set()
@@ -93,7 +93,7 @@ def test_a_failing_session_does_not_strand_the_queue(harness, monkeypatch):
 def test_another_project_is_not_queued_behind_this_one(harness, monkeypatch):
     ran: list[str] = []
     monkeypatch.setattr(d, '_distill_extract_and_aggregate_inner',
-                        lambda pid, sid, jp, unattended=False: ran.append(pid))
+                        lambda pid, sid, jp, unattended=False, **_flags: ran.append(pid))
     d._distilling_projects.add('p1')          # p1 busy
     try:
         d._distill_extract_and_aggregate('p2', 'sid-X', None)

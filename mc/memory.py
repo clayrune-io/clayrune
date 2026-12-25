@@ -5257,6 +5257,9 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
             threading.Thread(
                 target=_distiller._distill_extract_and_aggregate,
                 args=(project_id, sid, jsonl_path, unattended),
+                # S4.4: the gate is told the session's real flags.
+                kwargs={'incognito': bool(session.get('incognito')),
+                        'housekeeping': bool(session.get('housekeeping'))},
                 daemon=True,
                 name=f"distiller-{project_id}",
             ).start()

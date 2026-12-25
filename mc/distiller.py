@@ -953,7 +953,9 @@ _pending_sessions = _distill_pending.PendingSessions()
 
 def _distill_extract_and_aggregate(project_id: str, sid: str,
                                    jsonl_path: str | None,
-                                   unattended: bool = False) -> None:
+                                   unattended: bool = False, *,
+                                   incognito: bool = False,
+                                   housekeeping: bool = False) -> None:
     """Daemon-thread entry point. Wrapped in blanket try/except — best-effort.
 
     Dispatched from server._write_session_memory via
@@ -967,6 +969,10 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
     the artifact's `origin:` frontmatter, so the read-floor can refuse to feed
     unattended-authored artifacts back into unattended consumers. See
     _UNATTENDED_LOOP_RULE.
+
+    `incognito` and `housekeeping` are the session's own flags (S4.4). The
+    kill-switch gate is handed them as they are; it used to be handed two
+    typed-in False values and to rely on the caller having filtered both.
 
     One worker per project. A session that ends while the project's worker is
     busy is queued and distilled by that worker when it is free (ML22); it
@@ -982,7 +988,7 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
             dropped = None
             if busy:
                 dropped = _pending_sessions.push(
-                    project_id, sid, (jsonl_path, unattended))
+                    project_id, sid, (jsonl_path, unattended, incognito, housekeeping))
             else:
                 _distilling_projects.add(project_id)
         if busy:
@@ -1001,11 +1007,13 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
         )
         _increment_counter(project_id, 'daemon_thread_exception')
         return
-    job: tuple[str, Any] | None = (sid, (jsonl_path, unattended))
+    job: tuple[str, Any] | None = (sid, (jsonl_path, unattended, incognito, housekeeping))
     try:
         while job is not None:
             _distill_one_session(project_id, job[0], job[1][0],
-                                 unattended=bool(job[1][1]))
+                                 unattended=bool(job[1][1]),
+                                 incognito=bool(job[1][2]),
+                                 housekeeping=bool(job[1][3]))
             # The look at the queue and the release of the project happen
             # under one lock, so a session cannot be queued after the last look.
             with _distilling_guard:
@@ -1021,13 +1029,17 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
 @run_ledger.caused_by(
     lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
 def _distill_one_session(project_id: str, sid: str, jsonl_path: str | None,
-                         unattended: bool = False) -> None:
+                         unattended: bool = False, *,
+                         incognito: bool = False,
+                         housekeeping: bool = False) -> None:
     """One session through the Distiller, under its own run-ledger cause.
     Never raises: a failure is logged and counted, and the worker goes on to
     the next queued session."""
     try:
         _distill_extract_and_aggregate_inner(project_id, sid, jsonl_path,
-                                             unattended=unattended)
+                                             unattended=unattended,
+                                             incognito=incognito,
+                                             housekeeping=housekeeping)
     except Exception as e:
         _structured_log(
             f"daemon_thread_exception:project_id={project_id}:sid={sid}:err={e!r}"
@@ -1062,7 +1074,9 @@ def _on_record_signals(signals: list[dict]) -> list[dict]:
 
 def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
                                          jsonl_path: str | None,
-                                         unattended: bool = False) -> None:
+                                         unattended: bool = False, *,
+                                         incognito: bool = False,
+                                         housekeeping: bool = False) -> None:
     """Inner: kill-switch gate → semaphore → extract → aggregate →
     per-kind generate → cross-project pass."""
     _structured_log(f"inner_entered:project_id={project_id}:sid={sid[:12]}")
@@ -1075,8 +1089,8 @@ def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
     # The ids ride along so the off-the-record registry can refuse this run
     # after the live session (and its in-memory flag) is gone.
     if not _distiller_should_proceed(project_id, 'session_end_extract',
-                                     session={'incognito': False,
-                                              'housekeeping': False,
+                                     session={'incognito': bool(incognito),
+                                              'housekeeping': bool(housekeeping),
                                               'session_id': sid,
                                               'claude_session_id': _transcript_stem(jsonl_path)}):
         _structured_log(f"inner_skip_gated:project_id={project_id}")
