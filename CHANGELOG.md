@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk: a time that will not post by itself now says so
+
+- Setting a time on a draft used to close without a word, and nothing was posted at that time. The reschedule sheet and the piece page now say the post still needs approval, and offer **Send to review**.
+- An article draft had no button that sent it to review. **Send to review** is now on its page and in the calendar's reschedule sheet.
+- Posts to your own website go out only when you press **Publish now**. The Desk now says that where you set the time. Once the post is in review, the set time brings a reminder; a draft gets none.
+- **Review** on an article with no campaign opens the review screen instead of the post composer.
+- Needs a hard reload. No server restart.
+
 ## [2026-12-25] - Desk review: posts with no text, and posts already sent
 
 - A post with no text can no longer be approved or published from the queue or the review screen. The buttons are off and say **Write the post text first**. Before, Publish was offered and came back as "Publish failed".

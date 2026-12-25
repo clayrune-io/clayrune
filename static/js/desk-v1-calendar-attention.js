@@ -22,7 +22,8 @@
     if (!fam) return;
     if (window.DeskV1CalendarDetail) window.DeskV1CalendarDetail.close();
     if (window.DeskV1CalendarPreview) window.DeskV1CalendarPreview.hide();
-    if (fam.campaignId) window.deskV1Nav('review', { campaignId: fam.campaignId, versionId });
+    // The composer writes posts and videos only: an article is reviewed on the review screen.
+    if (fam.campaignId || !['post', 'video'].includes(fam.kind)) window.deskV1Nav('review', { campaignId: fam.campaignId, versionId });
     else window.DeskV1Composer.open(null, fam);
   }
 

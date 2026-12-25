@@ -1,0 +1,4 @@
+/* A draft with a time that nobody approved yet. Behaviour: desk-v1-draft-review.js. */
+.desk-v1-draft-review { margin: 4px 0 12px; padding: 10px 12px; border: 1px solid var(--amber-text); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; box-sizing: border-box; }
+.desk-v1-draft-review p { margin: 0; color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); line-height: 1.45; }
+@media (max-width: 960px) { .desk-v1-draft-review button { min-height: 44px; } }

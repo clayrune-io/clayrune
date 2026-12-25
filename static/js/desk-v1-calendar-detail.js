@@ -23,6 +23,7 @@
     el.innerHTML = `<button type="button" class="desk-v1-cal-detail-close" data-cal-detail-close aria-label="Close details">×</button>
       <h2>${esc(fam.title)}</h2>${ch ? window.DeskV1Kit.channelBadge(ch) : ''}
       <p>${window.DeskV1Kit.stateLabelHTML(ch?.health === 'held' ? 'held' : version.state)}</p>
+      ${window.DeskV1DraftReview.html(fam, version)}
       <label>Date and time <input type="datetime-local" data-kbd-when value="${local}" ${locked && !resubmit ? 'disabled' : ''}></label>
       <p class="desk-v1-composer-hint">Times use this device’s time zone.</p>
       <div class="desk-v1-cal-detail-actions"><button type="button" class="btn-add" data-kbd-move ${locked && !resubmit ? 'disabled' : ''}>${resubmit ? 'Copy to this day' : 'Set time'}</button>
@@ -59,7 +60,7 @@
         return;
       }
       const result = await window.deskV1CalendarRescheduleVersion(version.id, new Date(input.value), repaint);
-      if (result?.ok) close();
+      if (result?.ok) { close(); window.DeskV1DraftReview.timeSet(fam, version); }
       else { reportFailure(`Time not saved: ${result?.error || 'this version cannot be moved'}`); save.disabled = false; }
     };
     el.querySelector('[data-cal-unschedule]').onclick = async () => {
@@ -71,6 +72,7 @@
       const campaign = window.DeskV1Store.state().campaigns.find((item) => item.id === fam.campaignId);
       window.DeskV1PostActions.openPiece(fam, campaign, { versionId: version.id });
     };
+    window.DeskV1DraftReview.bind(el, fam);
     const scheduled = el.querySelector('[data-cal-review-scheduled]');
     if (scheduled) scheduled.onclick = () => {
       close();

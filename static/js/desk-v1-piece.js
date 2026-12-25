@@ -128,7 +128,7 @@
           ${window.DeskV1NotPosted.html(v, _channel(v.channelId))}
           ${window.DeskV1NotPosted.recordHTML(v)}
         </span>
-      </div>`;
+      </div>${window.DeskV1DraftReview.html(fam, v)}`;
     }).join('');
   }
 
@@ -156,6 +156,7 @@
     });
     if (window.DeskV1AssistedPost) (fam.versions || []).forEach((v) => window.DeskV1AssistedPost.bindFill(el, fam, v, _channel(v.channelId)));
     window.DeskV1PostDelete.bind(el, fam, _repaint);
+    window.DeskV1DraftReview.bind(el, fam);
     for (const v of fam.versions || []) {
       const row = el.querySelector(`[data-version-row="${CSS.escape(v.id)}"]`);
       const adopt = saved => {
@@ -178,6 +179,10 @@
         const ok = typeof window.deskV1CalendarRescheduleVersion === 'function'
           && window.deskV1CalendarRescheduleVersion(input.dataset.versionTime, new Date(input.value));
         if (!ok) DeskV1Kit.toast('Could not change that time.');
+        else Promise.resolve(ok).then((result) => {
+          const version = fam.versions.find((v) => v.id === input.dataset.versionTime);
+          if (result?.ok && version) window.DeskV1DraftReview.timeSet(fam, version);
+        });
         _repaint();
       };
     });
