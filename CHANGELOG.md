@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Loading earlier conversation no longer moves the chat
+
+- **Load earlier conversation** now only adds lines above. The text you are reading stays where it is, so you can keep scrolling up from there. On a phone the chat used to jump to its last message.
+- Other background redraws keep your place too, when you have scrolled up. A chat at the bottom still follows new messages.
+- The "Working" line no longer disappears after loading an earlier part of a running chat.
+- Known issue: on a chat that is still open since it was rolled over, an earlier part can repeat lines that are already shown.
+- Needs a hard reload. No server restart.
+
 ## [2026-12-25] - Desk agent listings: the screen (MC-1151)
 
 - A campaign's channel overview now has **Agent listings**: a checklist for directories and documentation that AI tools read. You submit everything yourself. Nothing is posted, sent or installed.

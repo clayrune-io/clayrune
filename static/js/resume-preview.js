@@ -845,13 +845,21 @@ function blankTakenBackLines(sessionId, texts) {
 // invisible ("agent text didn't appear even though there was progress"). A
 // clear-and-reappend brings the DOM back in sync with the buffer. Call only on
 // buffer growth for a non-streaming session — never on the hot incremental path.
-function _repaintAgentOutput(sessionId) {
+//
+// The reader keeps their place: unless the thread is at the bottom (which stays
+// at the bottom), the line being read is put back where it was. `grewAbove`
+// holds it even at the bottom, for "Load earlier conversation". It must happen
+// here, in the same task, with scrollInitialized set again: a cleared flag means
+// "just opened", and sizeAgentChat answers that with its own delayed pin.
+function _repaintAgentOutput(sessionId, grewAbove = false) {
   const el = document.getElementById(`agent-output-${sessionId}`);
   if (!el) return false;
   const buf = agentOutputBuffers[sessionId] || [];
-  if (deferChatRefresh(el, `output:${sessionId}`, () => _repaintAgentOutput(sessionId))) return true;
+  if (deferChatRefresh(el, `output:${sessionId}`, () => _repaintAgentOutput(sessionId, grewAbove))) return true;
+  const putBack = (grewAbove || !window._isAgentOutputPinned?.(el, sessionId))
+    ? window.holdReaderPlace?.(el, grewAbove) : null;
   el.innerHTML = '';
-  delete el.dataset.scrollInitialized;
+  delete el.dataset.scrollInitialized;   // also spares the replay a layout read per line
   // Full replay from scratch — re-arm speaker attribution (MC-937 Phase 2a) so
   // the header lands on the first narration bubble again, same as a cold open.
   // See the _msgAttrPending state-machine comment in conversation.js.
@@ -871,6 +879,7 @@ function _repaintAgentOutput(sessionId) {
     // The session anchor dates the divider only, never an undated prompt.
     appendAgentLine(sessionId, line, hint, (_ts || [])[i] || false);
   });
+  if (putBack) el.dataset.scrollInitialized = '1';
   // An unanswered mc:question form is a DOM element, not a buffered log line, so
   // the clear above destroys it and the append loop cannot bring it back — the
   // agent then sits parked with no form on screen until some later event forces a
@@ -896,6 +905,7 @@ function _repaintAgentOutput(sessionId) {
   // "Load earlier conversation" (MC-978) is not a buffered line either; same fix.
   window._restoreRolloverButton?.(sessionId);
   restoreTierFallback(sessionId, el);
+  if (putBack) { putBack(); window._dropAgentPinScroll?.(sessionId); }
   // In-chat search (chat-search.js) highlights by wrapping rendered text nodes
   // in <mark>; the clear-and-rebuild above just wiped every one of those without
   // going through a template re-render (chatSearchBarHTML never ran), so its own
