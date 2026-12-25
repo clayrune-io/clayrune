@@ -22,6 +22,7 @@ const COPY = Object.freeze({
   enabling: 'Saving…',
   byHandWord: 'Posted by hand',
   byHandLine: 'You post to this Company Page yourself: each approved post becomes a task, and you press "I posted it" when it is up. Clayrune does not post here.',
+  byHandFillLine: 'You post to this Company Page yourself: Post it fills in each approved post on the page\'s own screen, you press Post there, then "I posted it". Clayrune never presses Post.',
   back: 'Post through LinkedIn again',
   backHint: 'Use this once LinkedIn has approved the review. Until then the account shows as waiting.',
   backTitle: 'Post this Company Page through LinkedIn',
@@ -53,7 +54,7 @@ function status(ch) {
 function accountHTML(ch) {
   if (isByHand(ch)) {
     return `<div class="desk-v1-conn-publish" data-conn-publish data-ready="true" data-linkedin-by-hand="on">
-      <span class="desk-v1-how-field-label">Publishing</span> <span data-conn-publish-text>${esc(COPY.byHandLine)}</span>
+      <span class="desk-v1-how-field-label">Publishing</span> <span data-conn-publish-text>${esc(ch.fill_in ? COPY.byHandFillLine : COPY.byHandLine)}</span>
       <div class="desk-v1-rules-hint">${esc(COPY.backHint)}</div>
       <button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-linkedin-hand-back>${esc(COPY.back)}</button>
       <span role="status" aria-live="polite" data-linkedin-hand-status></span>
@@ -78,6 +79,8 @@ async function _move(box, button, ch, capability, proof, onDone) {
     else if (res.ok) {
       ch.capability = capability;
       if (res.body && res.body.publish) { ch.publish = res.body.publish; ch.connected = !!res.body.publish.ready; }
+      if (res.body && res.body.posting) ch.posting = res.body.posting;
+      if (res.body) ch.fill_in = res.body.fill_in === true;
       if (onDone) onDone();
       return;
     } else _say(box, 'failed', (res.body && res.body.error) || `${COPY.failed} (HTTP ${res.status})`);

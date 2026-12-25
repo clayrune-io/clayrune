@@ -796,6 +796,9 @@ function modalContentHTML(p) {
           <button class="modal-menu-item" data-pm-action="safety" onclick="_mcMenuClose();openProjectSafetyDialog('${window.jsAttr(p.id)}')" title="Merge review, verify command and worktree controls (human-only)">
             <span class="menu-icon"><svg class="menu-svg"><use href="#ic-secrets"/></svg></span> Safety&#8230;
           </button>
+          <button class="modal-menu-item" data-pm-action="engineering" onclick="_mcMenuClose();openDevHarnessPanel('${window.jsAttr(p.id)}')" title="Check what agents change against practices you pick (off until you turn it on)">
+            <span class="menu-icon"><svg class="menu-svg"><use href="#ic-settings"/></svg></span> Engineering practices&#8230;
+          </button>
           <button class="modal-menu-item" onclick="_mcMenuClose();openQuickRepliesDialog('${window.jsAttr(p.id)}')" title="This project's quick replies, and which global ones it shows"><span class="menu-icon"><svg class="menu-svg"><use href="#ic-feed"/></svg></span> Quick replies&#8230;</button>
           ${(() => {
             // Providers not fetched yet — kick a load and refresh this modal
@@ -1044,6 +1047,7 @@ function modalContentHTML(p) {
             </div>
           </div>
           ${typeof window.docSearchBoxHTML === 'function' ? window.docSearchBoxHTML(p.id) : ''}
+          ${typeof window.documentsViewSwitchHTML === 'function' ? window.documentsViewSwitchHTML(p.id) : ''}
           <div id="documents-toolbar-${esc(p.id)}" style="display:none"></div>
           <div id="documents-list-${esc(p.id)}"><div style="color:var(--text-faint);font-style:italic">Loading...</div></div>
         </div>`}

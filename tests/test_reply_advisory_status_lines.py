@@ -23,6 +23,7 @@ state.CONFIG.setdefault('port', 5199)
 
 from mc import agent_runtime as art  # noqa: E402
 from mc import artifact_coverage as ac  # noqa: E402
+from mc import regular_chat  # noqa: E402
 from mc import reply_line_kind as rlk  # noqa: E402
 from mc import test_run_masking as trm  # noqa: E402
 from mc.blueprints import agent_routes as ar  # noqa: E402
@@ -104,6 +105,16 @@ def test_callback_is_the_reply_when_a_denial_sits_under_the_advisory():
 def test_callback_is_the_reply_alone_when_the_advisory_follows_it():
     """The glued-on shape: [reply, '[coverage] ...']."""
     session = _end_turn_with_advisory(_session(REPLY), denied=False)
+    assert ar._last_reply_text(session) == REPLY
+    assert art._collect_trailing_reply_text(list(session['log_lines'])) == REPLY
+
+
+def test_callback_is_the_reply_when_the_regular_chat_notice_follows_a_denial():
+    """A dispatched child also gets the unbracketed "Make this a regular chat"
+    notice after its denials; the spawner was sent that notice as the report."""
+    session = {**_session(REPLY), 'trigger_type': 'dispatch'}
+    ar._record_permission_denials(session, DENIALS)
+    assert session['log_lines'][-1] == regular_chat.GUIDANCE
     assert ar._last_reply_text(session) == REPLY
     assert art._collect_trailing_reply_text(list(session['log_lines'])) == REPLY
 

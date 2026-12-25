@@ -163,3 +163,47 @@ def test_keep_internal_opts_a_caller_into_uid_and_head(tmp_data_dir):
     hits = m._memory_search(p, "kestrelword", keep_internal=True)
     assert hits and hits[0]["uid"] and hits[0]["cls"] == "topic"
     assert "kestrelword" in hits[0]["head"]
+
+
+# ── ML27: a corrupt sidecar is kept, never written over ─────────────────────
+
+def test_a_corrupt_sidecar_is_moved_aside_before_fresh_counters_are_written(tmp_data_dir):
+    """MC-1179 pass 03, ML27. `read_stats` answered {} for a sidecar that did
+    not parse and `record` then wrote fresh counters over it: months of
+    delivery counts gone, with nothing kept."""
+    m = _mem(tmp_data_dir)
+    import mc.memory_delivery as d
+    p = {"id": "delivcorrupt"}
+    mp = _seed(m, p, {"arch_kestrel.md": "kestrelword subject"})
+    side = mp.parent / d.STATS_FILE
+    torn = '{"tasks": 9175, "units": {"abc": {"n": 4'
+    side.write_text(torn, encoding="utf-8")
+
+    m._memory_search(p, "kestrelword", record="read_floor")
+
+    kept = sorted(mp.parent.glob(d.STATS_FILE + ".corrupt-*"))
+    assert len(kept) == 1, "the damaged sidecar must be kept"
+    assert kept[0].read_text(encoding="utf-8") == torn
+    st = d.read_stats(p)
+    assert st["tasks"] == 1 and len(st["units"]) == 1     # a fresh store
+    assert kept[0].suffix != ".md"      # the note corpus globs *.md
+
+
+def test_a_sidecar_that_cannot_be_read_is_not_written_over(tmp_data_dir, monkeypatch):
+    m = _mem(tmp_data_dir)
+    import mc.memory_delivery as d
+    from mc import state_file_aside as sfa
+    p = {"id": "delivlocked"}
+    mp = _seed(m, p, {"arch_kestrel.md": "kestrelword subject"})
+    side = mp.parent / d.STATS_FILE
+    good = '{"tasks": 7, "units": {}}'
+    side.write_text(good, encoding="utf-8")
+
+    def locked(path):
+        raise sfa.StateFileUnreadable(side, "read failed (simulated lock)", corrupt=False)
+
+    monkeypatch.setattr(sfa, "load", locked)
+    hits = m._memory_search(p, "kestrelword", record="read_floor")
+    assert hits, "telemetry must never cost the read floor"
+    assert side.read_text(encoding="utf-8") == good
+    assert not list(mp.parent.glob(d.STATS_FILE + ".corrupt-*"))

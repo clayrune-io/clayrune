@@ -290,6 +290,7 @@ window.mcStaticUrl = (path) => Object.hasOwn(_mcAssetUrls, path) ? _mcAssetUrls[
 <link rel="stylesheet" href="/static/css/regular-chat.css">
 <link rel="stylesheet" href="/static/css/children-running.css">
 <link rel="stylesheet" href="/static/css/mobile-chat-header.css">
+<link rel="stylesheet" href="/static/css/dev-harness-panel.css">
 <link rel="stylesheet" href="/static/css/project-chat-identity.css">
 <link rel="stylesheet" href="/static/css/conversation-forget.css">
 <link rel="stylesheet" href="/static/css/chat-list-keys.css">
@@ -2551,7 +2552,7 @@ function refreshModalById(modalId, composerTargetId) {
     applyTabFilter(entry.projectId);
   }
   // Re-render data-driven tabs after DOM rebuild
-  if (curTab === 'documents' && documentsCache[entry.projectId]) {
+  if (curTab === 'documents' && (documentsCache[entry.projectId] || window.documentsLoadFailed?.(entry.projectId))) {
     renderDocumentsTab(entry.projectId);
   }
   // The innerHTML rebuild above replaced the header's .modal-minimize button
@@ -4241,6 +4242,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/exploration-card.js"></script>
 <script type="module" src="/static/js/agent-read-card.js"></script>
 <script type="module" src="/static/js/denied-chip.js"></script>
+<script type="module" src="/static/js/promote-replace-confirm.js"></script>
 <script type="module" src="/static/js/skills-panel.js"></script>
 <script type="module" src="/static/js/media.js"></script>
 <script type="module" src="/static/js/settings-drill.js"></script>
@@ -4253,6 +4255,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/agent-mail-deployment.js"></script>
 <script type="module" src="/static/js/settings-sections.js"></script>
 <script type="module" src="/static/js/project-safety-settings.js"></script>
+<script type="module" src="/static/js/dev-harness-panel.js"></script>
 <script type="module" src="/static/js/terminal.js"></script>
 <script type="module" src="/static/js/browser-pane.js"></script>
 <script type="module" src="/static/js/browser-pick.js"></script>
@@ -4272,6 +4275,7 @@ window.addEventListener('beforeunload', () => {
 <!-- desk-load.js imports desk-v1-entry.js on first use. Register Desk scripts and
      styles there. The loading frame above paints as soon as the Desk opens. -->
 <script type="module" src="/static/js/desk-load.js"></script>
+<script type="module" src="/static/js/desk-post-link.js"></script>
 <script type="module" src="/static/js/vault-unlock.js"></script>
 <script type="module" src="/static/js/vault-unlock-popup.js"></script>
 <script type="module" src="/static/js/api-credits-session.js"></script>
@@ -4333,6 +4337,7 @@ window.addEventListener('beforeunload', () => {
 <script type="module" src="/static/js/project-test-runs.js"></script>
 <script type="module" src="/static/js/test-run-card.js"></script>
 <script type="module" src="/static/js/agent-log.js"></script>
+<script type="module" src="/static/js/documents-view.js"></script>
 <script type="module" src="/static/js/documents-search.js"></script>
 <script type="module" src="/static/js/hivemind-review.js"></script>
 <script type="module" src="/static/js/hivemind.js"></script>

@@ -15,6 +15,11 @@ not own:
   3. While that marker exists, `spawn_engine_proc` REFUSES the session (it
      raises; no plain-Popen fallback). Each later spawn re-runs `resolve()`,
      which clears the marker as soon as the launch is confirmed gone.
+  4. A launch whose manifest NEVER lands cannot be confirmed that way (its shim
+     died before its first write). It is treated as gone once it is older than
+     the shim's own orphan_max: a shim that did start would by then have
+     written its manifest, and one nobody owns kills its CLI at that age. So
+     the marker releases itself; nobody has to delete a file (review AP31).
 
 An uncertain launch is rare (a missed readiness deadline) and the feature is
 dark, so the price of this is losing one possibly good run.
@@ -54,8 +59,36 @@ def pending(sdir: Any) -> Optional[Dict[str, Any]]:
 
 def _write_marker(sdir: Path, session_id: str, launch_id: Any, why: str) -> None:
     sdir.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    prior = pending(sdir) or {}
+    # first_ts is when this launch was first found uncertain. Every refused
+    # spawn rewrites the marker, so ts alone would never grow old.
+    first = prior.get('first_ts') if prior.get('launch_id') == launch_id else None
     _client.write_json_atomic(str(marker_path(sdir)), dict(
-        schema=_shim.SCHEMA, session_id=session_id, launch_id=launch_id, why=why, ts=time.time()))
+        schema=_shim.SCHEMA, session_id=session_id, launch_id=launch_id, why=why, ts=now,
+        first_ts=first if isinstance(first, (int, float)) else now))
+
+
+def _expired(sdir: Path, launch_id: Any, now: Optional[float] = None) -> bool:
+    """True when a launch with no manifest is older than its shim's orphan_max
+    (rule 4 in the module docstring). Age is counted from the launch's
+    spec.json when it still describes this launch, else from the marker's
+    first_ts; with neither there is no age, so the answer is no."""
+    now = time.time() if now is None else now
+    limit = float(_shim.DEFAULT_TIMERS['orphan_max_s'])
+    born: Optional[float] = None
+    spec = _client.read_json(sdir / 'spec.json')
+    if spec and spec.get('launch_id') == launch_id:
+        try:
+            limit = float((spec.get('timers') or {}).get('orphan_max_s') or limit)
+            born = (sdir / 'spec.json').stat().st_mtime
+        except (OSError, TypeError, ValueError):
+            born = None
+    marker = pending(sdir) or {}
+    first = marker.get('first_ts') if marker.get('launch_id') == launch_id else None
+    if isinstance(first, (int, float)) and not isinstance(first, bool):
+        born = float(first) if born is None else min(born, float(first))
+    return born is not None and now - born > limit
 
 
 def _clear_marker(sdir: Path) -> None:
@@ -78,6 +111,8 @@ def _attempt(sdir: Path, launch_id: Any, wait_s: float) -> 'tuple[bool, str]':
         if ex and ex.get('launch_id') == launch_id:
             return True, ''                       # the shim reported it never started a CLI
         if time.monotonic() >= end:
+            if _expired(sdir, launch_id):
+                return True, ''                   # rule 4: older than orphan_max, nothing can be left
             return False, 'no manifest for this launch, so its shim cannot be identified'
         time.sleep(0.05)
 
@@ -110,8 +145,10 @@ def refuse_if_pending(sdir: Any, session_id: str) -> None:
     if resolve(sdir, session_id, marker.get('launch_id'), wait_s=0.0):
         return
     raise UncertainLaunchError(f'an earlier agent shim launch for this session is unresolved '
-                       f'({marker.get("why")}); not starting a second one. Once no shim or CLI '
-                       f'for this session is running, delete {marker_path(sdir)} to release it')
+                       f'({marker.get("why")}); not starting a second one. This clears by itself '
+                       f'once that launch is confirmed gone or is older than the shim time limit. '
+                       f'To release it sooner, check that no shim or CLI for this session is '
+                       f'running and delete {marker_path(sdir)}')
 
 
 def fail_launch(sdir: Any, session_id: str, launch_id: Any, error: Any) -> RuntimeError:

@@ -294,7 +294,7 @@ async function readAndGates(browser) {
   await page.evaluate(() => window.deskV1Nav('review', { campaignId: 'camp-1', versionId: 'v-held' }));
   await settle(page, () => !!document.querySelector('[data-review-held]'));
   const held = await page.locator('[data-review-held]').innerText();
-  (held.includes('the campaign is paused') && /Approve again/.test(await primary(page).innerText()))
+  (held.includes('the campaign is paused') && /Approve again/.test(await page.locator('[data-post-it-go]').innerText()))
     ? ok('a held version shows its reason and offers "Approve again"') : fail('held: ' + held);
 
   srv.log.filter((r) => r.method !== 'GET').length === 0
@@ -476,6 +476,7 @@ async function manual(browser) {
     ? ok('the task carries the text to paste') : fail('task text missing');
   (await page.locator('[data-task-share]').count() === 1 && (await page.locator('[data-task-share]').getAttribute('href')).startsWith('https://x.com/intent/post'))
     ? ok('X gets its share-intent link (opened by the person, in their own browser)') : fail('no share link');
+  await page.click('[data-post-it-more] > summary');   // the rest of the task sits under Post it (MC-1301)
   await page.fill('[data-task-url]', 'https://x.com/ron/status/9');
   await page.click('[data-task-posted]');
   await settle(page, () => /Published · confirmed by you/.test((document.querySelector('[data-review-result]') || {}).innerText || ''));
@@ -614,7 +615,7 @@ async function ownedWebsite(browser, width) {
     await failure.getByText('The post URL returned a different page title.').waitFor();
     if ((await failure.innerText()).includes('Nothing was posted')) fail(`${width}: a verification failure cannot rule out publication`);
     await failure.getByRole('button', { name: 'Continue publishing' }).click();
-    await publish.click();
+    await page.click('[data-post-it-go]');   // a refused post leads with Post it's one button (MC-1301)
     await page.locator('[data-review-result][data-state="sending"]').waitFor();
     const permalink = 'https://site.example.test/blog-restore-points.html';
     v.state = 'verified_published'; v.failure = null; v.receipt = { permalink };

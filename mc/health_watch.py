@@ -40,7 +40,7 @@ def _loop(checks: list, first_delay: float) -> None:
 
 def build_checks(*, scheduler, load_agent_log, config, is_role,
                  load_projects, git, data_dir) -> list:
-    from mc import learning_outcomes_poll
+    from mc import desk_due_notice, desk_keep_ready, learning_outcomes_poll
     from mc.schedule_alarm import ScheduleAlarm
     from mc.unpushed_alarm import UnpushedAlarm
     from mc.workflows import get_workflow, list_runs
@@ -60,6 +60,11 @@ def build_checks(*, scheduler, load_agent_log, config, is_role,
         load_agent_log=load_agent_log, data_dir=data_dir)
     return [{'name': 'schedule', 'every': 300, 'fn': schedules.check},
             {'name': 'unpushed', 'every': 1800, 'fn': unpushed.check},
+            # Posts that need the person (MC-1301): not an alarm either.
+            {'name': 'desk-due', 'every': 60, 'fn': desk_due_notice.check},
+            # Keep 7 days of posts ready (MC-1301 unit 4): works on its own thread.
+            {'name': 'desk-keep-ready', 'every': 300,
+             'fn': lambda: desk_keep_ready.tick(load_projects)},
             {'name': 'learning-outcomes', 'every': 600, 'fn': outcomes.check}]
 
 

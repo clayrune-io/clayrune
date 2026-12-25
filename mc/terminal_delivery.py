@@ -39,6 +39,12 @@ class TerminalDeliveryGate:
             self._accepted = False
             self._events.clear()
 
+    def settled(self) -> bool:
+        """True once delivery was accepted and every queued event has run: from
+        here the gate only passes events through (MC-1150, mc/reader_state_b.py)."""
+        with self._lock:
+            return self._accepted is True and not self._events and not self._draining
+
     def _drain(self) -> None:
         with self._lock:
             if self._accepted is not True or self._draining:

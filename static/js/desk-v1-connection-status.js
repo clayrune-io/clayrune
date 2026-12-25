@@ -82,7 +82,7 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
     const assisted=window.DeskV1AssistedPost?.accountHTML(ch);
     if(assisted) rows.push(assisted);
     // Not in the collapsed Details: the by-hand choice (or its way back) is the one thing on the card a person may need to act on.
-    return (window.DeskV1LinkedinByHand?.accountHTML(ch)||'')+socialHTML(ch,cov,{details:rows.join(''),status});
+    return (window.DeskV1PostingRoute?.html(ch)||'')+(window.DeskV1LinkedinByHand?.accountHTML(ch)||'')+socialHTML(ch,cov,{details:rows.join(''),status});
   }
 
   // Retained for callers that need to know whether the shared wizard is enabled.
@@ -254,6 +254,7 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
   function bindAccount(row, ch, repaint) {
     bindSocial(row,ch,repaint);
     window.DeskV1LinkedinByHand?.bindAccount(row,ch,repaint);
+    window.DeskV1PostingRoute?.bind(row,ch,repaint);
     window.DeskV1BrowserAccount?.bind(row,ch,repaint);
     row.querySelectorAll('[data-cs-facet]').forEach((r) => window.DeskV1AccountSignin?.bind(r, ch, repaint));
     row.querySelectorAll('[data-cs-facet]').forEach((r) => window.DeskV1ReadsOff?.bind(r, ch, repaint));

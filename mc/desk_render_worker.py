@@ -73,7 +73,8 @@ def enqueue(data: dict, *, unattended: bool = False) -> tuple[dict, bool]:
         engine_id, model_id = str(data.get('engine_id') or '').strip(), str(data.get('model_id') or '').strip()
         if engine_id not in eng.ENGINES:
             raise eng.Refused('unknown_engine', f'unknown engine {engine_id!r}', 400)
-        model = eng.get_model(engine_id, model_id)
+        from mc.desk_higgsfield_models import last_known
+        model = last_known(engine_id, model_id)
         if model is None:
             raise eng.Refused('unknown_model', f'{engine_id} has no model {model_id!r}', 400)
         if model.kind != 'video':

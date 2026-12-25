@@ -167,6 +167,28 @@ try {
     assert.equal(await page.locator('[data-fe-filter] option').count(), 1);
     assert.equal(await page.locator('[data-fe-filter]').inputValue(), 'media');
     await page.keyboard.press('Escape');
+    // A folder with files opens on its files; the computer half folds both ways.
+    const reads = () => calls.filter((c) => c.path === '/api/desk/explorer').length;
+    const before = reads();
+    await page.evaluate(() => window.DeskV1FileExplorer.open({ id: 'full', title: 'Storyboards', files: 21,
+      items: Array.from({ length: 21 }, (_, i) => ({ id: 'f' + i, kind: 'image', title: `scene-${i}.png`, src: '/api/serve-image?path=' + i })) }));
+    const bar = page.locator('[data-fe-browse]');
+    const shelf = () => page.locator('[data-fe-saved-box]').evaluate((n) => n.getBoundingClientRect().height);
+    assert.equal(await bar.getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('.desk-fe-workspace').isVisible(), false);
+    assert.equal(await page.locator('[data-fe-copy]').isVisible(), false);
+    assert.equal(reads(), before, 'the computer is not read until asked for');
+    const full = await shelf();
+    assert(full > 500, `the folder's files get the window (${full}px)`);
+    await page.screenshot({ path: resolve(shots, `browse-off-${width}.png`) });
+    await bar.click();
+    await page.waitForSelector('[data-fe-dir]');
+    assert(await page.locator('[data-fe-copy]').isVisible());
+    await page.screenshot({ path: resolve(shots, `browse-on-${width}.png`) });
+    await bar.click();
+    assert.equal(await page.locator('.desk-fe-workspace').isVisible(), false);
+    assert.equal(await shelf(), full);
+    await page.keyboard.press('Escape');
     assert.deepEqual(errors, []);
     console.log(`PASS MC-1111 ${width}: create/open, browse/breadcrumb, truncation, search abort/cancel, local-only All files, multiselect, partial-copy retry, rename, picker, delete guard, layout`);
     await ctx.close();

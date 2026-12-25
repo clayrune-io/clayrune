@@ -65,6 +65,11 @@ def _video_models(project_id: str, pick: dict) -> list[tuple]:
             ready = False
         out.extend((eng, m) for m in video
                    if ready or (eng.id, m.model_id) == (pick['engine_id'], pick['model_id']))
+        # A picked model that is not on the hand list still has to explain itself.
+        if eng.id == pick['engine_id'] and all(m.model_id != pick['model_id'] for m in video):
+            picked = _engines.get_model(eng.id, pick['model_id'])
+            if picked is not None and picked.kind == 'video':
+                out.append((eng, picked))
     return out
 
 

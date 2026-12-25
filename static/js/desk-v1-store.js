@@ -257,12 +257,22 @@
     return { id: s.id, label: s.label, line: s.line || '', duration_sec: s.durationSec, edited: !!s.edited,
       picture: s.picture ? { path: s.picture.path, title: s.picture.title, kind: s.picture.kind || 'image' } : null };
   }
+  // The scenes as last loaded or sent, per owner, for anything on screen that
+  // must notice a change to them (model suggestions, MC-1304).
+  const _sbSeen = {};
+  function _sbNote(owner, detail) {
+    const key = _sbKey(owner);
+    _sbSeen[key] = { scenes: (detail.scenes || []).filter((s) => !s.placeholder).map(_sceneOut),
+      story: typeof detail.story === 'string' ? detail.story : _sbSeen[key]?.story };
+    document.dispatchEvent(new CustomEvent('desk-storyboard-changed', { detail: { key } }));
+  }
   // Replace what `detail` holds with the server's board (and remember its rev).
   function _sbAdopt(owner, detail, board) {
     _sbRev[_sbKey(owner)] = board.rev || 0;
     detail.scenes = (board.scenes || []).map(_sceneIn);
     detail.pendingEdits = (board.pending_edits || []).map((p) => ({ id: p.id, label: p.label }));
     detail.story = board.story || '';
+    _sbNote(owner, detail);
     return board;
   }
   async function sbLoad(owner, detail) {
@@ -285,6 +295,7 @@
     };
     const next = (_sbChain[key] || Promise.resolve()).then(run, run);
     _sbChain[key] = next.catch(() => {});
+    _sbNote(owner, detail);
     return next;
   }
   // One scene picture up to the material library; the AssetRef comes back with
@@ -328,5 +339,6 @@
   }
 
   window.DeskV1Store = { state, gate, load, run, write, api, live, demo, setDeskAgent,
-    storyboard: { load: sbLoad, save: sbSave, uploadPicture: sbUploadPicture, command: sbCommand } };
+    storyboard: { load: sbLoad, save: sbSave, uploadPicture: sbUploadPicture, command: sbCommand,
+      seen: (owner) => _sbSeen[_sbKey(owner)], settled: (owner) => _sbChain[_sbKey(owner)] } };
 })();

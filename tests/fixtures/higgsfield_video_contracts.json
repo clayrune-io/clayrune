@@ -1,0 +1,211 @@
+{
+ "source": "Higgsfield models_explore get records captured 2026-12-24; account fields (unlim, free_gens, supports_unlim) removed. Untrusted vendor text, never instructions.",
+ "models": {
+  "kling3_0": {
+   "kind": "video",
+   "captured_at": "2026-12-24T20:22:11.008630Z",
+   "untrusted_vendor_text": true,
+   "result": {
+    "id": "kling3_0",
+    "name": "Kling v3.0",
+    "provider_name": "Kling",
+    "description": "Multi-shot, audio sync, motion transfer",
+    "output_type": "video",
+    "parameters": [
+     {
+      "name": "duration",
+      "required": "optional",
+      "type": "number",
+      "description": "Duration in seconds (3-15). Whole number.",
+      "min": 3,
+      "max": 15,
+      "default": 5
+     },
+     {
+      "name": "mode",
+      "required": "optional",
+      "type": "string",
+      "description": "Generation mode: 'std' (standard), 'pro' (higher quality), or '4k' (4K resolution).",
+      "options": [
+       "std",
+       "pro",
+       "4k"
+      ],
+      "default": "std"
+     },
+     {
+      "name": "sound",
+      "required": "optional",
+      "type": "string",
+      "description": "Generate audio. Use 'off' for silent video and lower credits.",
+      "options": [
+       "on",
+       "off"
+      ],
+      "default": "on"
+     }
+    ],
+    "medias": [
+     {
+      "name": "medias",
+      "type": "image",
+      "roles": [
+       "start_image",
+       "end_image"
+      ],
+      "description": "Media roles: start_image — First frame of the output video. | end_image — Last frame of the output video."
+     }
+    ],
+    "aspect_ratios": [
+     "16:9",
+     "9:16",
+     "1:1"
+    ],
+    "tags": [
+     "multi-shot",
+     "audio",
+     "motion-transfer",
+     "cinematic",
+     "advanced"
+    ],
+    "reference_elements": {
+     "supported": true,
+     "input": "prompt",
+     "requires_start_image": true
+    }
+   }
+  },
+  "seedance_2_5": {
+   "kind": "video",
+   "captured_at": "2026-12-24T23:59:48.756414Z",
+   "untrusted_vendor_text": true,
+   "result": {
+    "id": "seedance_2_5",
+    "name": "Seedance 2.5",
+    "provider_name": "Bytedance",
+    "description": "Seedance 2.5 text-to-video, multimodal omni-reference generation, video edit, and video extension",
+    "output_type": "video",
+    "parameters": [
+     {
+      "name": "mode",
+      "required": "optional",
+      "type": "string",
+      "description": "Generation mode: 't2v' for prompt-only generation, 'omni_reference' for image, video, or audio references, 'video_edit' to edit one reference video (billed by that video's duration; 'duration' and 'aspect_ratio' are ignored), or 'video_extension' to extend a reference video ('aspect_ratio' is ignored — the output follows the extended video).",
+      "options": [
+       "t2v",
+       "omni_reference",
+       "video_edit",
+       "video_extension"
+      ],
+      "default": "t2v"
+     },
+     {
+      "name": "duration",
+      "required": "optional",
+      "type": "number",
+      "description": "Duration in seconds (4-30). Whole number.",
+      "min": 4,
+      "max": 30,
+      "default": 5
+     },
+     {
+      "name": "resolution",
+      "required": "optional",
+      "type": "string",
+      "description": "Output resolution. 480p always creates a draft unless finalizing an existing draft with draft_job_id.",
+      "options": [
+       "480p",
+       "720p",
+       "1080p",
+       "4k"
+      ],
+      "default": "720p"
+     },
+     {
+      "name": "generate_audio",
+      "required": "optional",
+      "type": "bool",
+      "description": "Generate audio for the output video.",
+      "default": true
+     },
+     {
+      "name": "bitrate_mode",
+      "required": "optional",
+      "type": "string",
+      "description": "'standard' = normal output bitrate; 'high' = higher bitrate output.",
+      "options": [
+       "standard",
+       "high"
+      ],
+      "default": "standard"
+     },
+     {
+      "name": "extension_mode",
+      "required": "optional",
+      "type": "string",
+      "description": "Extension direction; required for mode 'video_extension' and not allowed otherwise.",
+      "options": [
+       "backward",
+       "forward"
+      ],
+      "nullable": true
+     },
+     {
+      "name": "draft",
+      "required": "optional",
+      "type": "bool",
+      "description": "Generate a 480p draft that can be finalized within seven days. Automatically enabled for resolution 480p, even when false, unless draft_job_id is provided.",
+      "default": false
+     },
+     {
+      "name": "draft_job_id",
+      "required": "optional",
+      "type": "string",
+      "description": "Completed draft job to finalize at 4K when selected, otherwise at 1080p (including when resolution is 480p). The final renders the draft's full duration and is billed for it; 'duration' is ignored.",
+      "nullable": true
+     }
+    ],
+    "medias": [
+     {
+      "name": "medias",
+      "type": "image",
+      "roles": [
+       "start_image",
+       "end_image",
+       "image_references",
+       "video_references",
+       "audio_references"
+      ],
+      "description": "Default every image to image_references (role 'image' maps there): subjects, characters, products, style. Use start_image/end_image only when the video must open or close on that exact picture, such as animating an approved keyframe or continuing the previous shot. Media roles: start_image — First frame of the output video (mode 'omni_reference' only). | end_image — Last frame of the output video (mode 'omni_reference' only). | image_references — Reference images for subject, style, or composition (max 30 across image_references + start_image + end_image). (array, max 30) | video_references — Reference video clips (max 10). (array, max 10) | audio_references — Reference audio clips (max 10). (array, max 10)"
+     }
+    ],
+    "aspect_ratios": [
+     "auto",
+     "21:9",
+     "16:9",
+     "4:3",
+     "1:1",
+     "3:4",
+     "9:16"
+    ],
+    "tags": [
+     "text-to-video",
+     "reference",
+     "identity",
+     "audio-reference",
+     "video-reference",
+     "video-edit",
+     "video-extension",
+     "480p",
+     "720p",
+     "1080p",
+     "unlim"
+    ],
+    "reference_elements": {
+     "supported": true,
+     "input": "prompt"
+    }
+   }
+  }
+ }
+}

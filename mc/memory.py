@@ -60,6 +60,8 @@ from mc.memory_note_frontmatter import topic_note_head as _topic_note_head  # ML
 import mc.condense_agent_mode as _condense_agent_mode  # ML16: agent-mode "anything to do" test + prompt
 import mc.condense_restore as _condense_restore  # ML21: locked, conditional restore/heal after an agent run
 import mc.condense_mode as _condense_mode  # ML16: which executor a config selects; the one default
+import mc.archive_append as _archive_append  # ML26: append-mode archive write, no read-back
+from mc.scribe_refusal import opens_with_refusal as _opens_with_refusal  # S2.1: first sentence only
 
 from mc import state
 from mc.provider_env_scope import claude_child_env
@@ -2841,8 +2843,9 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
         scored.append({'file': u['file'], 'score': round(score, 4),
                        'cls': u['cls'], '_cover': _cover,
                        'uid': u.get('uid'),
-                       'head': _head(u['text']),
-                       'snippet': _mem_snippet(u['text'], terms)})
+                       # `head` and `snippet` are built after the top-k cut,
+                       # for the hits that are returned (ML26).
+                       '_text': u['text']})
     scored.sort(key=lambda r: (-r['score'], r['file']))
 
     # Head substitution (Condition 19/20, §6.3-6.4, MC-944 step 6). Runs over
@@ -2890,6 +2893,13 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
                 break
         scored = kept
     hits = _reserved + scored[:max(1, topk - len(_reserved))]
+    # A redirect stub (`_mem_redirect_hit`) already carries its own pair.
+    for _h in hits:
+        _t = _h.pop('_text', '')
+        if 'head' not in _h:
+            _h['head'] = _head(_t)
+        if 'snippet' not in _h:
+            _h['snippet'] = _mem_snippet(_t, terms)
     n_expand = max(0, int(expand or 0))
     if n_expand:
         hits = hits + _mem_expand_links(
@@ -4906,18 +4916,17 @@ def _over_floor(text, hard_floor):
 
 def _append_to_archive(project, lines):
     """Append raw '- [' lines to the project's permanent archive, creating the
-    file + header on first write. Read-modify-write under the caller's leaf
-    lock; the archive is append-only cold storage — never truncated (SPEC D3).
+    file + header on first write. An append-mode write under the caller's leaf
+    lock (ML26): the archive is append-only cold storage — never truncated
+    (SPEC D3) — and is no longer read back and rewritten whole per eviction.
+    A repeat left by a commit that failed after this step is collapsed by the
+    reader (`_mem_file_units` -> `_dedupe_archive_lines`); see
+    mc/archive_append.py for the crash cases.
     Shared by _commit_managed_entry (mechanical floor) and _condense_apply."""
     if not lines:
         return
-    ap = _get_archive_path(project)
-    ap.parent.mkdir(parents=True, exist_ok=True)
-    prev = ap.read_text(encoding='utf-8').rstrip() if ap.exists() else ''
-    if _MEM_ARCHIVE_HEADER not in prev:
-        prev = (prev + f'\n\n{_MEM_ARCHIVE_HEADER}'
-                if prev else _MEM_ARCHIVE_HEADER)
-    _atomic_write_text(ap, prev + '\n' + '\n'.join(lines) + '\n')
+    _archive_append.append_lines(_get_archive_path(project), lines,
+                                 _MEM_ARCHIVE_HEADER)
 
 
 def _supersedable_hashes(wm_markers):
@@ -5248,6 +5257,9 @@ def _write_session_memory(p, session, status, summary_fallback, ts_date):
             threading.Thread(
                 target=_distiller._distill_extract_and_aggregate,
                 args=(project_id, sid, jsonl_path, unattended),
+                # S4.4: the gate is told the session's real flags.
+                kwargs={'incognito': bool(session.get('incognito')),
+                        'housekeeping': bool(session.get('housekeeping'))},
                 daemon=True,
                 name=f"distiller-{project_id}",
             ).start()
@@ -5607,7 +5619,7 @@ def _checkpoint_worker(snap):
                 finally:
                     _reset_transform_context(token)
                 merged = (merged or '').strip().replace('\n', ' ').strip()
-                if not merged or any(mk in merged.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+                if not merged or _opens_with_refusal(merged, _SCRIBE_REFUSAL_MARKERS):
                     _scribe_stat(pid, 'checkpoint_pending:reduce_incomplete')
                     return False
             except Exception as e:
@@ -5732,6 +5744,8 @@ _SCRIBE_THIN_TEXT_CHARS = 120
 _SCRIBE_ACTIVITY_PREFIXES = ('ACTION ', 'RESULT:', 'THINKING:')
 
 
+# Tested against the FIRST SENTENCE of a reply only (mc/scribe_refusal.py): a
+# true summary may say "don't have access to" further in.
 _SCRIBE_REFUSAL_MARKERS = (
     "i don't see a transcript", "i do not see a transcript",
     "no transcript", "please paste", "paste the session",
@@ -6592,7 +6606,7 @@ def _scribe_summarize_text(text, model, want_why=False):
             for i, ch in enumerate(chunks):
                 try:
                     partial = (_model_call(model, _SCRIBE_MAP_PROMPT, ch) or '').strip()
-                    if not partial or any(mk in partial.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+                    if not partial or _opens_with_refusal(partial, _SCRIBE_REFUSAL_MARKERS):
                         _log(f"[scribe] model_error: incomplete map coverage at chunk "
                              f"{i + 1}/{len(chunks)} (model={model})")
                         return None, 'model_error'
@@ -6628,7 +6642,7 @@ def _scribe_summarize_text(text, model, want_why=False):
         _log(f"[scribe] model_error: empty reply (model={model}, "
              f"{len(_stripped)}c in)")
         return None, 'model_error'
-    if any(mk in out.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+    if _opens_with_refusal(out, _SCRIBE_REFUSAL_MARKERS):
         _log(f"[scribe] model_refused (model={model}): {out[:120]}")
         return None, 'model_refused'
     out = out[:300]

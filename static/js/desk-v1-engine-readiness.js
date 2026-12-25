@@ -8,6 +8,8 @@
 // The select label's suffix: a model that is listed but cannot be rendered says so.
 export function modelMark(model) {
   if (!model || model.render_supported !== false) return '';
+  if (model.contract_state === 'unread') return '';   // not known until it is chosen
+  if (model.contract_state === 'video_tool') return ' · works on a video you already have';
   return model.quote_supported ? ' · price only' : ' · not renderable yet';
 }
 
@@ -49,6 +51,13 @@ export function disabledReason(p, s) {
   }
   const model = p.model;
   if (model.render_supported === false) {
+    if (model.contract_state === 'unread' && s.estimating) {
+      return { code: 'reading', text: 'Reading what Higgsfield says about this model…' };
+    }
+    if (model.contract_state === 'video_tool') {
+      return { code: 'not_renderable', text: `${model.why}. Clayrune makes new scenes here, so pick another model.` };
+    }
+    if (model.why) return { code: 'not_renderable', text: `${model.label}: ${model.why}.`.replace(/\.\.$/, '.') };
     const names = joinLabels(renderableLabels(p.models));
     // A vendor alias can share a renderable model's name ("Seedance 2.5" vs
     // "Seedance 2.5 (video)"): add its id so the line does not contradict itself.

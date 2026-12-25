@@ -114,6 +114,7 @@ from mc.core import _atomic_write_text, _log, now_iso
 from mc import desk as _desk
 from mc import desk_autopilot as _autopilot
 from mc import desk_account_refs as _refs
+from mc import desk_autopilot_media as _autopilot_media
 from mc import desk_media_consent as _media_consent
 from mc import desk_media_refit as _media_refit
 from mc import desk_net_errors as _net
@@ -609,7 +610,10 @@ def publish(item: dict[str, Any], *, consumer: str = 'desk_publish',
                 immediate = bool(publish_now and not unattended and version.get('state') == 'sending'
                                  and (version.get('approved') or {}).get('publish_now') is True)
             try:
-                media_files = _media_refit.apply(version, _media.plan(piece, version))
+                granted = _autopilot.grant(camp) if decision.autopilot else None
+                source = (_autopilot_media.release_source(store, piece, version, granted, account or {})
+                          if granted else version)
+                media_files = _media_refit.apply(version, _media.plan(piece, source))
             except _media.MediaUploadError as e:
                 raise PublishError(str(e), code=e.code) from e
         elif campaign_id:

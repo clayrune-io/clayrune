@@ -30,11 +30,13 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
 import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
 import { submissionHeld, renderNeedsPolling, recoveryActionHTML, bindRenderRecovery } from './desk-v1-render-recovery.js';
 import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.js';
+import { freeQuote } from './desk-v1-free-quote.js';
 import { pictureModels, panelRefusalText } from './desk-v1-render-refusal.js';
-import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
+import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender, readContract } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
 import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
 import { renderPanelAccess } from './desk-v1-render-pick.js';
+import { wireModelSuggestions, SUGGEST_ENGINE } from './desk-v1-model-suggestions.js';
 
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -278,6 +280,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
     return `<div class="desk-v1-engine-est" data-eng-estimate data-state="${e.refusal ? 'refused' : 'ok'}">
       <div>Estimate <strong data-eng-usd>${esc(_fmt(eng, _amount(eng, e.estimate)))}</strong>${e.estimate && e.estimate.approximate ? ' (approximate)' : ''}</div>
       ${lines.length ? `<div class="desk-v1-engine-est-detail">${esc(lines.join(' · '))}</div>` : ''}
+      ${e.estimate && e.estimate.changes ? `<div class="desk-v1-engine-est-detail" data-eng-changes>${e.estimate.changes.map((c) => `<div>${esc(c)}</div>`).join('')}</div>` : ''}
       ${e.refusal ? `<div class="desk-v1-engine-refusal" data-eng-reason>${_errorHTML(e.refusal)}</div>` : ''}
     </div>`;
   }
@@ -321,6 +324,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
     const alive = () => st.mount === mine && host.isConnected;
     let currentEngines = null;
     let sceneControls = null;
+    let suggestions = null;
     st.access = renderPanelAccess(st, host, () => currentEngines);
 
     const paint = (engines) => {
@@ -356,6 +360,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
       bindRenderRecovery(host, { state: st, api: _api, alive, paint: () => paint(engines),
         estimate: () => estimate(engines), poll: () => poll(engines) });
       if (sceneControls) sceneControls.sync();
+      suggestions?.sync();
     };
 
     const body = (extra) => Object.assign({ owner, engine_id: st.engineId, model_id: st.modelId, aspect_ratio: st.ratio, project_id: opts.projectId || undefined }, extra || {});
@@ -383,8 +388,10 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
       st.estimating = true; st.estimateError = null; st.error = null;
       _timer = setTimeout(async () => {
         try {
+          await readContract(_api, _pick(currentEngines || engines, 'video', st), opts.projectId);
+          if (st.seq !== seq || !alive()) return;
           const out = await discoveryPrice(_api, _pick(currentEngines || engines, 'video', st), body(), 'video')
-            || await _api('POST', '/api/desk/engines/render/estimate', body());
+            || await freeQuote(_api, body());
           if (st.seq !== seq || !alive()) return;
           st.estimate = out; st.estimateError = null;
           st.priceBase = out;
@@ -438,7 +445,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
         // The scenes may have changed since the price on screen was worked out:
         // price them again, and if the number moved, show it and stop. The user
         // approves a price they have seen.
-        fresh = await _api('POST', '/api/desk/engines/render/estimate', body());
+        fresh = await freeQuote(_api, body());
         const confirmed = confirmationMatches(st.priceConfirmation, body(), fresh);
         const quote = confirmed ? st.priceConfirmation.quote : fresh;
         if (!confirmed) st.priceConfirmation = null;
@@ -451,11 +458,12 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
           paint(engines);
           return;
         }
+        const changed = quote.estimate && quote.estimate.changes ? ` ${quote.estimate.changes.join('. ')}.` : '';
         const out = await _humanPost('POST', '/api/desk/engines/renders', body({ idempotency_key: _uid(), shown_total: usd }), {
           title: 'Render this video',
           description: quote.estimate && quote.estimate.picture_pending
-            ? `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). The text-only estimate is ${_fmt(p.engine, usd)}. Your pictures are uploaded and priced after you approve Render; a higher full price is shown for you to accept with another Render click before generation. Your configured limit still applies. The clips are saved to your Material library.`
-            : `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). It spends about ${_fmt(p.engine, usd)} of ${_isCredits(p.engine) ? 'the credits in your plan' : 'your account'} with them, and the clips are saved to your Material library.`,
+            ? `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). The text-only estimate is ${_fmt(p.engine, usd)}. Your pictures are uploaded and priced after you approve Render; a higher full price is shown for you to accept with another Render click before generation. Your configured limit still applies. The clips are saved to your Material library.${changed}`
+            : `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). It spends about ${_fmt(p.engine, usd)} of ${_isCredits(p.engine) ? 'the credits in your plan' : 'your account'} with them, and the clips are saved to your Material library.${changed}`,
         });
         st.render = out.render;
         st.priceBase = fresh;
@@ -514,6 +522,15 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
         onBusy: (on) => { st.scenesSubmitting = on; paint(currentEngines); },
         onRender: (render) => { st.render = render; if (opts.onChange) opts.onChange(render); paint(currentEngines); poll(currentEngines); },
       });
+      const suggested = () => currentEngines.find((e) => e.id === SUGGEST_ENGINE);
+      suggestions = wireModelSuggestions(host, { state: st.suggestState ||= {}, owner, projectId: opts.projectId, root: opts.sceneRoot, api: _api,
+        ready: () => !!suggested()?.connected?.ready, ratio: () => st.ratio, selected: () => st.sceneState?.selected,
+        picked: () => (st.engineId === SUGGEST_ENGINE ? st.modelId : null),
+        pick: (modelId) => {
+          if (!(suggested()?.models || []).some((m) => m.model_id === modelId)) return false;
+          st.engineId = SUGGEST_ENGINE; st.modelId = modelId; st.estimate = null; paint(currentEngines); estimate(currentEngines);
+          return true;
+        } });
       host.__engRefresh = () => { if (alive()) { st.estimate = null; estimate(currentEngines); } };
       paint(engines);
       poll(engines);

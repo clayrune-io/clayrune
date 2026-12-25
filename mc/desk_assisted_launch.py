@@ -46,7 +46,7 @@ def open_pane(post: dict, project_id: str) -> dict:
     profile = str(post['profile']).strip().lower()
     session = br._session_using_profile(profile)
     if session is None:
-        session, err = br._launch_browser(project_id, post['route'].HOME, profile=profile,
+        session, err = br._launch_browser(project_id, post.get('home') or post['route'].HOME, profile=profile,
                                           view=viewer.DESKTOP_VIEW)
         if err or session is None:
             raise AssistedError(f"The browser pane could not be opened: {err or 'the browser did not start'}",

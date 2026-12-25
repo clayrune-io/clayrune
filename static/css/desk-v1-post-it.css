@@ -1,0 +1,37 @@
+/* The one button on a post that needs the person (MC-1301, static/js/desk-v1-post-it.js). */
+.desk-v1-postit {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  max-width: 420px;
+  width: 100%;
+  margin: 0 auto 12px;
+  text-align: center;
+}
+/* In the publishing task everything is left-aligned, and `[data-review-task] > div` would shrink the button. */
+[data-review-task] > .desk-v1-postit[data-post-it] { align-items: stretch; margin: 0; text-align: left; }
+.desk-v1-postit p { margin: 0; }
+.desk-v1-postit-title { font-weight: 700; }
+.desk-v1-postit .desk-v1-postit-go {
+  display: block;
+  box-sizing: border-box;
+  min-height: 44px;
+  line-height: 24px;
+  padding: 10px 24px;
+  text-align: center;
+  text-decoration: none;
+}
+/* The link form of the button, inside the answer view's blue-link rule. */
+.desk-v1-postit a.desk-v1-postit-go { color: var(--bg); }
+.desk-v1-postit-hint { font-size: 0.9em; color: var(--text-dim); }
+.desk-v1-postit-status:empty { display: none; }
+.desk-v1-postit-byhand[hidden] { display: none; }
+a.desk-v1-postit-byhand { align-self: flex-start; min-height: 44px; display: flex; align-items: center; justify-content: center; text-decoration: none; }
+.desk-v1-postit-more { margin-top: 12px; }
+.desk-v1-postit-more > summary { cursor: pointer; min-height: 32px; line-height: 32px; color: var(--text-dim); }
+/* Pressed by the Post it button above it. */
+.desk-v1-postit-proxied { display: none !important; }
+[data-review-task] [data-task-file] { margin: 6px 0; }
+[data-post-it-after] { margin-top: 10px; }
+[data-post-it-after]:empty { display: none; }

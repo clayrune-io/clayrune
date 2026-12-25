@@ -12,7 +12,7 @@ called running.
 from __future__ import annotations
 
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Collection, Dict, List, Optional
 
 from mc import agent_jobs
 
@@ -99,9 +99,10 @@ def _running(project_id: str, session_id: str) -> List[Dict[str, Any]]:
 
 
 def state_lines(project_id: str, session_id: str, *, job_url: str,
-                now: Optional[float] = None) -> str:
-    """For the "Background jobs" part of the mid-task state block; '' if none."""
-    jobs = _running(project_id, session_id)
+                now: Optional[float] = None, skip: Collection[str] = ()) -> str:
+    """For the "Background jobs" part of the mid-task state block; '' if none.
+    `skip`: job ids the block already describes on their own entry."""
+    jobs = [j for j in _running(project_id, session_id) if j.get('job_id') not in skip]
     if not jobs:
         return ''
     return '\n'.join([STATE_HEAD, *_lines(jobs, time.time() if now is None else now),
