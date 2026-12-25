@@ -1,8 +1,8 @@
 # Desk agent channel — MC-1151
 
-Status: P1 (store), P2 (lint and export gate) and P3 (surface templates and
-documentation cards, section 3.1) are built and dark. No route, screen or live
-listing exists.
+Status: P1 (store), P2 (lint and export gate), P3 (surface templates and
+documentation cards, section 3.1) and P4a (routes, section 7.1) are built. No
+screen (P4b) or live listing exists.
 Author: Marlow, 2026-11-04. Backlog item `211b9bd5`.
 
 ## 1. Problem, user and completion boundary
@@ -449,6 +449,40 @@ or the campaign JS monolith. Bridge the screen through the existing `window`
 module convention. Proposed route operations above are build contracts, not
 claims that endpoints already exist. GET reads are local and side-effect free;
 there is no route for registry publishing or arbitrary remote fetch.
+
+### 7.1 As built: routes (P4a, 2026-12-24)
+
+`mc/blueprints/desk_agent_routes.py`, under
+`/api/desk/agent-listings/<project_id>/<campaign_id>`. Logic:
+`mc/desk_agent_listing_status.py` (applicability), `_view.py` (the one read) and
+`_actions.py` (edits, export, outcomes).
+
+| Route | Body (`checklist_revision` = last seen) | Who |
+|---|---|---|
+| `GET ''` | none | anyone on the local API |
+| `POST ''` (open) | `{}` | anyone |
+| `PUT /artifacts` | `checklist_revision, artifacts[]` | person |
+| `PUT /requirements` | `checklist_revision, surface_id, artifact_id, answers{key: true/false/null}` | person |
+| `POST /evidence` | `checklist_revision, excerpt, source_url, source_kind, field_bindings[]` | person |
+| `POST /entries` | `surface_id, artifact_id` | anyone |
+| `POST /drafts` | `checklist_revision, entry_id, fields{}, field_evidence{}` | anyone |
+| `POST /drafts/<revision_id>/recheck` | `checklist_revision` | anyone |
+| `GET /drafts/<revision_id>/export?content_hash=` | none | anyone, through the gate |
+| `POST /outcomes` | `checklist_revision, entry_id, revision_id, content_hash, outcome, listing_url, reason, supersedes, passcode` | person with passcode |
+
+- "Person" is `mc.human_only_gate` (browser Origin and process attribution).
+  Outcomes add `desk_routes._human_only`, the Desk's passcode gate.
+- New stored fields on the checklist: `artifacts_declared` and
+  `requirement_answers[surface_id][artifact_id or ''][key]`. Records without
+  them still load. Confirmed, missing (false) and not answered (absent) stay
+  distinct.
+- Applicability comes from `assess()` on every read, and the stored entry value
+  is rewritten in the same write as the change. Export assesses again.
+- The read gives one item per surface and artifact. Readiness counts opened
+  entries and leaves out not-applicable ones; `needs_information` still counts.
+- No export is recorded (a GET changes nothing), so an outcome may name any
+  draft revision that has passed the check at some time.
+- A request holding something that looks like a credential is refused whole.
 
 ## 8. MC-1152 measurement handoff
 
