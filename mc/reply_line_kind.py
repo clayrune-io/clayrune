@@ -11,8 +11,8 @@ inside) swung the other way: `[stdin write error: [Errno 22] Invalid
 argument]` has brackets inside, so it became reply text and the saved summary
 was the error line.
 
-A line is Clayrune's own status line when, after `.strip()`, it starts with '['
-and is one of:
+A line is Clayrune's own status line when, after `.strip()`, it is one of
+(1 to 3 start with '['):
   1. ONE bracket expression that spans the whole line: the first '[' is closed
      by the line's last character, nested brackets allowed.
      `[exited with code 1]`, `[stream error: [Errno 22] bad]`,
@@ -27,6 +27,9 @@ and is one of:
      exception text has an unbalanced bracket (`[stream error: bad [ here]`),
      which rule 1 cannot see. The heads are the forms that interpolate
      exception or user text; the list is `_UNBALANCED_HEADS`.
+  4. The "Make this a regular chat" notice (`regular_chat.GUIDANCE`), the one
+     status line without brackets. It is appended after a refused tool call,
+     so it came after the reply and a spawner was sent it as the reply.
 
 A new status line should be written as `[<text>]` (one bracket expression),
 or as `[label] payload` with a label added to `_LABELLED_RE`. If it embeds
@@ -42,6 +45,8 @@ that is itself exactly one bracket expression (`[x]`, `[1, 2, 3]`,
 begins with a status head word inside brackets and ends in ']'.
 """
 import re
+
+from mc.regular_chat import GUIDANCE as _REGULAR_CHAT_NOTICE
 
 # Same pattern as `_MARKER_ONLY_RE` in mc/agent_runtime.py (a test pins them
 # equal; this module cannot import agent_runtime, which imports it).
@@ -99,6 +104,8 @@ def _one_bracket_expression(s: str) -> bool:
 
 def is_status_line(stripped: str) -> bool:
     """True for a Clayrune status line; `stripped` is already `.strip()`ed."""
+    if stripped == _REGULAR_CHAT_NOTICE:
+        return True
     if not stripped.startswith('['):
         return False
     if _one_bracket_expression(stripped) or _LABELLED_RE.match(stripped):
