@@ -32,6 +32,7 @@ from typing import Any
 
 import mc.agent_runtime as _agent_runtime
 import mc.skill_import_guard as _guard
+import mc.skill_dir_swap as _dir_swap
 from mc.atomic_json import write_json_atomic
 from mc.skill_authority import require_skill_authority
 
@@ -780,10 +781,9 @@ def _install_skill_dir(
     if target_dir.exists() and not overwrite:
         raise FileExistsError(f'skill {name_override} already exists in {scope}')
 
-    target_dir.parent.mkdir(parents=True, exist_ok=True)
-    if target_dir.exists() and overwrite:
-        shutil.rmtree(target_dir)
-    shutil.copytree(src_dir, target_dir)
+    # Copy beside the target, then swap: a failed copy leaves an existing
+    # skill in place, and links in the source are not followed (S4.2).
+    _dir_swap.install_dir(src_dir, target_dir)
 
     # Normalize the SKILL.md so frontmatter `name` matches the install name
     target_md = target_dir / 'SKILL.md'

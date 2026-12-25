@@ -1,5 +1,22 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Memory and learning: the remaining fourteen decided fixes (MC-1182, from MC-1179 pass 03)
+
+- **Sessions are no longer dropped by the Distiller (ML22).** A session that ends while another session of the same project is being distilled now waits its turn (up to 50 per project) instead of being skipped.
+- **The memory archive is added to, not rewritten (ML26).** Each eviction appends its lines. Search builds a snippet only for the hits it returns.
+- **A damaged state file is kept, not written over (ML27, S5.1, ML36).** Delivery telemetry, the positions review record and the topic state file are moved aside as `<file>.corrupt-<time>` and logged before a new one is written. The topic state route answers with an error when it cannot read its file.
+- **"Later" is honoured (ML30).** A pattern you deferred is not proposed again until it has recurred as many times as you were told it would need.
+- **A failed model call is not counted as a refusal (ML31).** Loop health shows render errors as their own number, with their own warning at 3 or more.
+- **Promote asks before it replaces a different skill (ML33).** If a skill of that name already exists and did not come from the same pattern, promoting shows a confirm that names the skill it would replace. Nothing is installed until you say yes.
+- **The continuity label no longer claims a restart (ML35).** A thread whose session is not running now reads "SESSION NOT RUNNING (finished or lost; check its branch or output before assuming either)".
+- **Skill import says which files it did not read (ML37).** A compiled program file (.exe .dll .so .dylib .bin) or a file over 2 MB is listed as a caution on the import screen. The caution alone never blocks an import. Pictures stay silent.
+- **A true summary that mentions an access problem is kept (S2.1).** The Scribe only treats a reply as a refusal when its first sentence says so.
+- **Overwriting a skill cannot leave you with no skill (S4.2).** The new copy is made beside the old one and swapped in. Links inside an imported folder are not followed; each is skipped and logged.
+- **The Distiller's off switch is told the session's real incognito and housekeeping flags (S4.4).**
+- **A per-character rollover limit of 0 or less means "no limit for this character" (S5.3).** The global setting applies. It used to become 60,000 for chats on engines other than Claude.
+- Not built: the second half of ML30 (stop writing the skill stats summary file). A newer Forget change now rewrites that file, so stopping the write needs a decision.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Desk: Post it fills in a LinkedIn post
 
 - On a LinkedIn account you post by hand, **Post it** now opens LinkedIn in the browser pane with the approved text and files already in the composer. You press **Post**; Clayrune never does.

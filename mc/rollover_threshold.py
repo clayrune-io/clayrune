@@ -126,6 +126,11 @@ def _explicit_override(
         tokens = _tokens(entry.get('tokens'))
         if tokens is None:
             continue
+        if tokens <= 0 and 'character' in entry:
+            # A character pin of 0 or less is "no pin", not the 60k minimum:
+            # the global setting applies (S5.3). Nothing to log; it is a
+            # setting, not a mistake.
+            continue
         selectors: list[tuple[str, str]] = []
         for key in _SELECTORS:
             if key not in entry:

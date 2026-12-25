@@ -22,6 +22,7 @@ from mc.unattended import is_unattended_caller
 from mc.blueprints.secrets_routes import _require_human_passcode
 
 import mc.distiller as _distiller
+import mc.promote_replace_check as _promote_replace
 import mc.skills as _skills
 
 from mc.blueprints.skills_routes import _resolve_project_path_or_400
@@ -112,9 +113,17 @@ def get_distiller_loop_health():
 def post_distiller_promote():
     """Promote a _proposed/ artifact into a real SKILL.md (the human-promotes
     leg — step 3). Body: {directory, scope: 'project'|'global', project_id?,
-    reframe?}. Installs via skills.write_skill (overwrite), then
-    distiller.mark_promoted suppresses re-proposal + moves the proposal to
-    _promoted/. SKILL/PREFERENCE artifacts carry (or synthesize) a description.
+    reframe?, replace_existing?, replace_name?}. Installs via
+    skills.write_skill, then distiller.mark_promoted suppresses re-proposal +
+    moves the proposal to _promoted/. SKILL/PREFERENCE artifacts carry (or
+    synthesize) a description.
+
+    ML33: an existing skill of the same name is overwritten only when it is
+    this artifact's own earlier install (same extraction_fingerprint_exact).
+    Any other skill there is a 409 naming it, with nothing installed, until
+    the person resends with `replace_existing: true` (and `replace_name`,
+    the name the confirm showed). See mc/promote_replace_check.py. That flag
+    is read after both caller checks below, never before.
 
     `reframe: true` is the FIX 2a exploration→skill bridge: for a kind=
     exploration artifact, run distiller.reframe_exploration_to_skill first —
@@ -189,21 +198,35 @@ def post_distiller_promote():
             project_path, err = _resolve_project_path_or_400(scope, project_id)
             if err:
                 return err
-        rec = _skills.write_skill(
-            name=install_name,
-            description=install_desc,
-            body=install_body,
-            scope=scope,
-            project_path=project_path,
-            project_id=project_id,
-            extra_meta={
-                'provenance': 'distilled-promoted',
-                'promoted_from': promoted_from,
-                'source_session': art.get('source_session', ''),
-                'extraction_fingerprint_exact': art.get('exact', ''),
-            },
-            overwrite=True,
-        )
+        overwrite, conflict = _promote_replace.decide(
+            scope=scope, name=install_name, project_path=project_path,
+            project_id=project_id, artifact_exact=art.get('exact', ''),
+            request_body=body, name_is_fresh_from_a_model=reframe)
+        if conflict is not None:
+            return jsonify(conflict), 409
+        try:
+            rec = _skills.write_skill(
+                name=install_name,
+                description=install_desc,
+                body=install_body,
+                scope=scope,
+                project_path=project_path,
+                project_id=project_id,
+                extra_meta={
+                    'provenance': 'distilled-promoted',
+                    'promoted_from': promoted_from,
+                    'source_session': art.get('source_session', ''),
+                    'extraction_fingerprint_exact': art.get('exact', ''),
+                },
+                overwrite=overwrite,
+            )
+        except FileExistsError:
+            # A skill appeared at the target between the check and the
+            # write (overwrite was False). Same answer as the check gives.
+            return jsonify(_promote_replace.conflict_payload(
+                {'name': install_name, 'scope': scope,
+                 'project_id': project_id if scope == 'project' else None,
+                 'description': ''})), 409
         mark = _distiller.mark_promoted(directory)
         return jsonify({'ok': True, 'installed': rec, 'mark': mark})
     except ValueError as e:

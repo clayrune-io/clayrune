@@ -15,8 +15,12 @@ the live server has not been restarted or exercised with it.
   read-only git, bounded to five seconds per lookup. Legacy `on branch (<id>)`
   uses the established `clayrune/agent/<id>` convention. Branches are checked
   only when a session and a branch are named. No branch is inferred otherwise.
-- Dead references render `LOST IN RESTART: <text> (session <id> not running;
-  branch absent)` when both facts hold. A surviving branch says `branch exists`.
+- A reference to a session that is not running renders `SESSION NOT RUNNING
+  (finished or lost; check its branch or output before assuming either):
+  <text> (session <id> not running; branch absent)` when both facts hold. A
+  surviving branch says `branch exists`. The label was `LOST IN RESTART` until
+  MC-1182 (ML35): a session that finished normally reads the same in the
+  registry, and nothing here knows whether anything restarted.
   A live session with an absent branch renders `STATE MISMATCH`; a failed
   branch/liveness probe renders `UNVERIFIED` and logs the failure. Age remains
   visible separately. Own, shared and other-owner thread views use the same
