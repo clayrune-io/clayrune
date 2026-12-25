@@ -1993,8 +1993,12 @@ no missing scene or paid call is retried automatically.
 
 Studio's model picker reads the saved generation connection's catalogue for the
 selected image or video kind, cached for up to 24 hours. A failed catalogue read
-labels the curated fallback. New models may be explored and quoted, but Render
-and scene Render stay disabled until their submission support is wired. Higgsfield
+labels the curated fallback. With **Higgsfield (sign in)**, choosing a video
+model reads its description from Higgsfield (free). Render is offered when that
+description shows a video can be made from words and/or a picture and Clayrune
+fills every setting the model insists on. Otherwise the button says why; editors
+and upscalers say **Works on a video you already have**. Other new models may be
+explored but keep Render and scene Render disabled. Higgsfield
 sign-in provides free text-only credit quotes without uploads. Services without a
 verified free quote show **Price unknown**; those Render controls stay disabled.
 Higgsfield API-key model discovery currently uses the labelled curated fallback.
@@ -2017,8 +2021,14 @@ uploading a picture or submitting a generation. Those entries are cached for
 24 hours; Render reuses a fresh entry. Saving or checking a connection does not
 browse the whole model catalogue. Failed catalogue reads do not guess picture roles.
 
-**Higgsfield (sign in)** can render storyboard pictures with Kling 3.0 and
-Seedance 2.5 when its captured catalogue and upload contracts are available.
+A scene's length is rounded to one the chosen model offers, and any length or
+shape Higgsfield says it will change is listed under the estimate and in the
+passcode prompt. A model with no way to take a picture refuses a scene that has
+one. Two models with the same name show their ID after it. A free price does not
+prove that a paid render works on a model you have not rendered with yet.
+
+**Higgsfield (sign in)** can render storyboard pictures when its captured
+catalogue and upload contracts are available.
 Kling uses a scene's picture as the start frame. Seedance uses its declared
 picture role with `omni_reference` mode. Other models use their own catalogue
 roles; a model that declares no picture input says so.

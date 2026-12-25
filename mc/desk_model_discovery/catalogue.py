@@ -97,6 +97,8 @@ def discover(engine_id: str, *, kind: str, query: str = '', project_id: str | No
         model['render_supported'] = known is not None
         model['quote_supported'] = engine_id == 'higgsfield_mcp'
         models.append(model)
+    from mc.desk_higgsfield_models import annotate
+    models = annotate(models, engine_id, kind)
     return {'engine_id': engine_id, 'kind': kind, 'models': models, 'cached': hit,
             'captured_at': doc['captured_at'], 'expires_at': doc['captured_at'] + TTL_SECONDS,
             'source': 'discovered', 'untrusted_vendor_text': True,

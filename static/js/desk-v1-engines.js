@@ -32,7 +32,7 @@ import { submissionHeld, renderNeedsPolling, recoveryActionHTML, bindRenderRecov
 import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.js';
 import { freeQuote } from './desk-v1-free-quote.js';
 import { pictureModels, panelRefusalText } from './desk-v1-render-refusal.js';
-import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
+import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender, readContract } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
 import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
 import { renderPanelAccess } from './desk-v1-render-pick.js';
@@ -279,6 +279,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
     return `<div class="desk-v1-engine-est" data-eng-estimate data-state="${e.refusal ? 'refused' : 'ok'}">
       <div>Estimate <strong data-eng-usd>${esc(_fmt(eng, _amount(eng, e.estimate)))}</strong>${e.estimate && e.estimate.approximate ? ' (approximate)' : ''}</div>
       ${lines.length ? `<div class="desk-v1-engine-est-detail">${esc(lines.join(' · '))}</div>` : ''}
+      ${e.estimate && e.estimate.changes ? `<div class="desk-v1-engine-est-detail" data-eng-changes>${e.estimate.changes.map((c) => `<div>${esc(c)}</div>`).join('')}</div>` : ''}
       ${e.refusal ? `<div class="desk-v1-engine-refusal" data-eng-reason>${_errorHTML(e.refusal)}</div>` : ''}
     </div>`;
   }
@@ -384,6 +385,8 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
       st.estimating = true; st.estimateError = null; st.error = null;
       _timer = setTimeout(async () => {
         try {
+          await readContract(_api, _pick(currentEngines || engines, 'video', st), opts.projectId);
+          if (st.seq !== seq || !alive()) return;
           const out = await discoveryPrice(_api, _pick(currentEngines || engines, 'video', st), body(), 'video')
             || await freeQuote(_api, body());
           if (st.seq !== seq || !alive()) return;
@@ -452,11 +455,12 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
           paint(engines);
           return;
         }
+        const changed = quote.estimate && quote.estimate.changes ? ` ${quote.estimate.changes.join('. ')}.` : '';
         const out = await _humanPost('POST', '/api/desk/engines/renders', body({ idempotency_key: _uid(), shown_total: usd }), {
           title: 'Render this video',
           description: quote.estimate && quote.estimate.picture_pending
-            ? `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). The text-only estimate is ${_fmt(p.engine, usd)}. Your pictures are uploaded and priced after you approve Render; a higher full price is shown for you to accept with another Render click before generation. Your configured limit still applies. The clips are saved to your Material library.`
-            : `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). It spends about ${_fmt(p.engine, usd)} of ${_isCredits(p.engine) ? 'the credits in your plan' : 'your account'} with them, and the clips are saved to your Material library.`,
+            ? `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). The text-only estimate is ${_fmt(p.engine, usd)}. Your pictures are uploaded and priced after you approve Render; a higher full price is shown for you to accept with another Render click before generation. Your configured limit still applies. The clips are saved to your Material library.${changed}`
+            : `Re-enter your dashboard passcode to render this storyboard with ${p.engine.label} (${p.model.label}). It spends about ${_fmt(p.engine, usd)} of ${_isCredits(p.engine) ? 'the credits in your plan' : 'your account'} with them, and the clips are saved to your Material library.${changed}`,
         });
         st.render = out.render;
         st.priceBase = fresh;

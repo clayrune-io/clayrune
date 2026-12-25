@@ -404,6 +404,9 @@ def get_engine(engine_id: str) -> EngineDescriptor | None:
 def get_model(engine_id: str, model_id: str) -> ModelDescriptor | None:
     eng = ENGINES.get(engine_id)
     model = next((m for m in eng.models if m.model_id == model_id), None) if eng else None
+    from mc import desk_higgsfield_models as higgs
+    if engine_id == higgs.ENGINE_ID:      # unlisted video models come from the vendor's contract
+        model = higgs.refine(model) if model else higgs.resolve(model_id)
     if model is not None:
         from mc import desk_engine_schemas
         inputs = desk_engine_schemas.model_inputs(engine_id, model.kind, model_id)
@@ -420,9 +423,11 @@ def _schema_creds(engine_id: str, project_id: str | None, unattended: bool,
         return None
     creds = _creds(engine_id, project_id, unattended)
     model = get_model(engine_id, model_id) if model_id else None
+    from mc.desk_higgsfield_models import readable
+    name, kind = (model.model_id, model.kind) if model else (readable(engine_id, model_id), 'video')
     desk_engine_schemas.ensure(engine_id, token=creds.secret,
                                project_id=project_id, unattended=unattended,
-                               model_id=model.model_id if model else None, kind=model.kind if model else None)
+                               model_id=name, kind=kind if name else None)
     return creds
 
 
@@ -754,6 +759,8 @@ def validate_request(model: ModelDescriptor, req: GenerationRequest) -> list[str
     if model.vendor.get('adapter') == 'higgsfield' and model.kind == 'video' \
             and 'image-to-video' in model.model_id and not req.first_frame:
         p.append(f'{model.model_id} needs a first frame')
+    if model.vendor.get('needs_picture') and not (req.first_frame or req.reference_images):
+        p.append(f'{model.model_id} needs a picture')
     for c in model.constraints:
         if _constraint_hits(c, req):
             for k, v in (c.get('require') or {}).items():
@@ -1776,7 +1783,8 @@ def poll(job_id: str, *, unattended: bool = False) -> dict | None:
 
 def _poll_job(job_id: str, job: dict, *, unattended: bool) -> dict:
     eng = ENGINES[job['engine_id']]
-    model = get_model(job['engine_id'], job['model_id'])
+    from mc.desk_higgsfield_models import job_model
+    model = get_model(job['engine_id'], job['model_id']) or job_model(job)
     if model is None:      # a model dropped from the registry after submit
         return _public_job(job)
 
@@ -2031,9 +2039,9 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
     eng = ENGINES.get(engine_id)
     if eng is None:
         raise Refused('unknown_engine', f'unknown engine {engine_id!r}', 400)
-    model = get_model(engine_id, model_id)
-    if model is None:
-        raise Refused('unknown_model', f'{engine_id} has no model {model_id!r}', 400)
+    from mc import desk_higgsfield_models as higgs
+    model = get_model(engine_id, model_id) or higgs.load(
+        engine_id, model_id, project_id=project_id, unattended=unattended)
     if model.kind != 'video':
         raise Refused('invalid_input', f'{model_id} makes {model.kind}, not video', 400)
     schema_creds = _schema_creds(engine_id, project_id, unattended, model_id)
@@ -2132,6 +2140,10 @@ def _plan_estimate(plan: dict) -> dict:
         est['picture_pending'] = True
     if plan['currency'] == 'credits':
         est['credits'] = plan['total_amount']
+    from mc.desk_higgsfield_models import changes
+    changed = changes(plan['engine_id'], plan['rows'])
+    if changed:
+        est['changes'] = changed
     return est
 
 

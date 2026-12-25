@@ -115,6 +115,36 @@ selection changes. These fixtures are not authenticated acceptance. The original
 owner-specific comparison remains unperformed. Release and live acceptance must
 be verified separately; these fixtures changed no connection or live state.
 
+## Rendering unlisted Higgsfield video models (MC-1303, 2026-12-24)
+
+`mc/desk_higgsfield_models.py` resolves a sign-in video model that is not in
+`ENGINES['higgsfield_mcp'].models` from its `models_explore get` record. No model
+id or name decides anything.
+
+Renderable only when: the record is for that id; output is video; durations are
+stated (list, or min/max with optional step); at least one of 16:9, 9:16, 1:1 is
+stated; every required parameter is one Clayrune fills (`prompt`, `duration`,
+`aspect_ratio`, `count`, `medias`); no video or audio input is required; a
+required picture has a known first-frame or reference route. Anything unreadable
+fails closed with a reason. A required video, or an optional video input with no
+stated duration, is `video_tool`.
+
+`scene_refusal(model_id, has_picture=, aspect_ratio=)` answers "can this model do
+this scene, and if not why" from the cache alone (no price or vendor call).
+`load()` is the render path's read-then-resolve. A hand-listed model takes its
+lengths and shapes from a cached contract too.
+
+A contract older than 24 hours is not judged. Queuing a just-priced render still
+names it and the worker reads it again before anything is sent. A submitted job
+is polled and downloaded from its stored ids even if the model has left the list.
+
+The estimate carries `changes`: one line per scene whose length or shape will
+differ, built from validated numbers and ratios only. A change that first appears
+in the picture-inclusive quote stops the render before generation.
+
+The picker never reads 75 contracts. Unread models are read one at a time when
+chosen (`GET .../models/contract`).
+
 ## Sources and verification limits
 
 Official sources checked 2026-10-07:
