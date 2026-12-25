@@ -14,8 +14,10 @@ row) is a single atomic write and doing it twice changes nothing.
 
 Every unknown refuses. Both files are parsed strictly: a damaged file raises
 `Unreadable`, no writer ever replaces it, and the gate refuses while it stands.
-A ledger that is MISSING while the feature is on is treated the same way, since
-an empty one would hand out a second full cap.
+A ledger that is MISSING once the feature was ever turned on is treated the same
+way, since an empty one would hand out a second full cap. The settings file
+remembers that (`record_started`); only `restart_count`, which a person has to
+ask for by itself, begins a new one.
 
 Every dollar figure is Clayrune's own count (tokens x price), not OpenAI's bill.
 """
@@ -26,7 +28,7 @@ import math
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional
+from typing import Any, Callable, Dict, Iterator, List, NamedTuple, Optional, Tuple
 from uuid import uuid4
 
 from mc import codex_key_prices as prices
@@ -165,17 +167,38 @@ def check_settings(raw: Any) -> str:
     return ''
 
 
-def load_settings() -> Dict[str, Any]:
-    """The stored settings over the defaults. Raises Unreadable."""
+def _load_stored() -> Tuple[Dict[str, Any], bool]:
+    """(the settings over the defaults, whether a spend record was ever
+    started). Raises Unreadable."""
     try:
         raw = json.loads(read_text_with_retry(settings_path()))
     except FileNotFoundError:
-        return default_settings()
+        return default_settings(), False
     except (OSError, ValueError) as e:
         raise Unreadable('the Codex API key settings file could not be read') from e
+    started = raw.pop('record_started', False) if isinstance(raw, dict) else False
     if check_settings(raw):
         raise Unreadable('the Codex API key settings file has a value that is not valid')
-    return {**default_settings(), **raw}
+    return {**default_settings(), **raw}, bool(started or raw.get('enabled'))
+
+
+def load_settings() -> Dict[str, Any]:
+    """The stored settings over the defaults. Raises Unreadable."""
+    return _load_stored()[0]
+
+
+def _store_settings(settings: Dict[str, Any], started: bool) -> None:
+    write_json_atomic(settings_path(), {**settings, 'record_started': started}, indent=2)
+
+
+def record_missing() -> bool:
+    """The spend record is gone although there was one, or that is unknown."""
+    if ledger_path().exists():
+        return False
+    try:
+        return _load_stored()[1]
+    except Unreadable:
+        return True
 
 
 def passcode_reasons(current: Optional[Dict[str, Any]], new: Dict[str, Any]) -> List[str]:
@@ -200,27 +223,76 @@ def passcode_reasons(current: Optional[Dict[str, Any]], new: Dict[str, Any]) -> 
 def save_settings(new: Dict[str, Any], *, confirmed: bool) -> Dict[str, Any]:
     """Store settings. `confirmed` = a person entered the passcode; without it a
     change that `passcode_reasons` names raises PermissionError, so no caller
-    can skip the check by going around the route."""
+    can skip the check by going around the route.
+
+    Only the first enable ever starts the spend record. A record that is missing
+    after that stays missing here, whatever is saved: see `restart_count`."""
     problem = check_settings(new)
     if problem:
         raise ValueError(problem)
     with transaction(ledger_path()):
+        current: Optional[Dict[str, Any]]
         try:
-            current: Optional[Dict[str, Any]] = load_settings()
+            current, started = _load_stored()
         except Unreadable:
-            current = None
+            current, started = None, True
         merged = {**(current or default_settings()), **new}
         if not confirmed and passcode_reasons(current, merged):
             raise PermissionError('this change needs the dashboard passcode')
         _data_dir.mkdir(parents=True, exist_ok=True)
-        if confirmed and merged['enabled'] and not ledger_path().exists():
+        if ledger_path().exists():
+            started = True
+        elif confirmed and merged['enabled'] and not started:
             _write_ledger(_empty_ledger())
-        elif confirmed:
+            started = True
+        if confirmed:
             led = _read_ledger_or_none()
             if led is not None and led.pop('halt', None) is not None:
                 _write_ledger(led)
-        write_json_atomic(settings_path(), merged, indent=2)
+        _store_settings(merged, started)
         return merged
+
+
+def restart_count(*, confirmed: bool) -> Tuple[str, str]:
+    """Begin a new spend record in place of a missing or damaged one, with
+    nothing spent in it. Returns (what to tell the person, the name the damaged
+    file was kept under or ''). Raises PermissionError without the passcode and
+    ValueError when the record is fine: this is a repair, not a way to refill
+    the cap. Raises OSError, changing nothing, when the file cannot be opened,
+    which says nothing about what is in it."""
+    if not confirmed:
+        raise PermissionError('this action needs the dashboard passcode')
+    kept = ''
+    with transaction(ledger_path()):
+        path = ledger_path()
+        if path.exists():
+            try:
+                _read_ledger()
+            except Unreadable as e:
+                if isinstance(e.__cause__, OSError):
+                    raise e.__cause__
+            else:
+                raise ValueError('the spend record is in order, so there is nothing to repair')
+            stamp = now().astimezone(timezone.utc).strftime('%Y%m%dT%H%M%SZ')
+            aside = path.with_name(f'{path.stem}.damaged-{stamp}-{uuid4().hex[:6]}.json')
+            path.rename(aside)
+            kept = aside.name
+        elif not record_missing():
+            raise ValueError('no spend record was started yet, so there is nothing to repair')
+        _write_ledger(_empty_ledger())
+        try:
+            settings = load_settings()
+            _store_settings(settings, True)
+            cap = f"${float(settings['cap_usd']):.2f}"
+        except Unreadable:                  # the next confirmed save puts that right
+            cap = 'the full cap'
+    text = ('The count starts again at $0.00. What Codex already spent on the OpenAI API key this '
+            f'week is no longer counted, so up to {cap} more can be spent before the weekly '
+            'allowance is back.')
+    if kept:
+        text += f' The damaged record was kept as {kept}.'
+    _log(f"[codex-key] spend record restarted by hand, old one: {kept or 'missing'}", flush=True)
+    return text, kept
 
 
 # ── ledger ───────────────────────────────────────────────────────────────────
@@ -320,6 +392,17 @@ def reserve(*, session_id: str, model: str, resets_at: Any, secret_version: str,
     step. `secret_version` is the vault entry's `updated_at`: a halt taken
     against an older version of the key no longer applies. `dry_run` gives the
     same answer and sets nothing aside."""
+    notices: List[Tuple[str, str]] = []
+    answer = _reserve(session_id, model, resets_at, secret_version, baseline, kind, thread_id,
+                      dry_run, notices)
+    for title, body in notices:     # sending is slow, so never while the lock is held
+        notify(title, body)
+    return answer
+
+
+def _reserve(session_id: str, model: str, resets_at: Any, secret_version: str,
+             baseline: Dict[str, Any], kind: str, thread_id: str, dry_run: bool,
+             notices: List[Tuple[str, str]]) -> 'Reservation | Refusal':
     try:
         with transaction(ledger_path()):
             settings = load_settings()
@@ -356,7 +439,7 @@ def reserve(*, session_id: str, model: str, resets_at: Any, secret_version: str,
             cap, spent = float(settings['cap_usd']), float(win['spent_usd'])
             running = _live_total(led) + _reserve_total(led)
             if cap - spent - running < need:
-                return _cap_refusal(led, win, cap, spent, running, need)
+                return _cap_refusal(led, win, cap, spent, running, need, notices)
             if dry_run:
                 return Reservation('', need, win['id'])
             run_id = uuid4().hex
@@ -378,21 +461,22 @@ def reserve(*, session_id: str, model: str, resets_at: Any, secret_version: str,
 
 
 def _cap_refusal(led: Dict[str, Any], win: Dict[str, Any], cap: float, spent: float,
-                 running: float, need: float) -> Refusal:
+                 running: float, need: float, notices: List[Tuple[str, str]]) -> Refusal:
     left = f'${need:.2f} must be free to start a run'
     resets = show_time(win['resets_at'])
     if running and cap - spent >= need:
         return Refusal('cap_held', (
             f'${spent:.2f} of the ${cap:.2f} cap is spent and ${running:.2f} is held by Codex '
             f'runs in progress; {left}. Try again when one finishes'))
-    notify = not win.get('cap_notified')
-    if notify:
+    first = not win.get('cap_notified')
+    if first:
         win['cap_notified'] = True
         _write_ledger(led)
     message = (f'the OpenAI API key cap is reached: ${spent:.2f} of ${cap:.2f} spent, '
                f'{left}. The Codex weekly quota resets {resets}')
-    if notify:
-        _notify('Codex: OpenAI API key cap reached', message[0].upper() + message[1:] + '.')
+    if first:
+        notices.append(('Codex: OpenAI API key cap reached',
+                        message[0].upper() + message[1:] + '.'))
     return Refusal('cap', message)
 
 
@@ -477,7 +561,7 @@ def session_cost(session_id: str) -> Optional[float]:
     """Clayrune's count of what this chat has spent on the key (kept entries).
     None = the record cannot be read, which is not the same as nothing spent."""
     if not ledger_path().exists():
-        return 0.0
+        return None if record_missing() else 0.0
     led = _read_ledger_or_none()
     if led is None:
         return None
@@ -509,7 +593,7 @@ def halt(kind: str, *, secret_name: str, secret_version: str) -> None:
         # The gate refuses on an unreadable ledger anyway.
         _log(f'[codex-key] halt could not be recorded: {type(e).__name__}', flush=True)
     if fresh:
-        _notify('Codex: OpenAI API key stopped', (
+        notify('Codex: OpenAI API key stopped', (
             f'{reason[0].upper()}{reason[1:]}. Codex runs on the key are stopped until you fix '
             'it in Settings > Agent Providers > Codex.'))
 
@@ -533,13 +617,14 @@ def claim_cap_notice() -> bool:
 def notify_cap(spent_line: str) -> None:
     try:
         if claim_cap_notice():
-            _notify('Codex: OpenAI API key cap reached', spent_line)
+            notify('Codex: OpenAI API key cap reached', spent_line)
     except (Unreadable, OSError) as e:
         _log(f'[codex-key] cap notice skipped: {type(e).__name__}', flush=True)
 
 
-def _notify(title: str, body: str) -> None:
-    """The existing push path, never email. Best effort."""
+def notify(title: str, body: str) -> None:
+    """The existing push path, never email. Best effort. It can take seconds, so
+    never call it while the ledger lock is held."""
     try:
         if _notifier is not None:
             _notifier(title, body)
@@ -558,7 +643,7 @@ def status() -> Dict[str, Any]:
         'cost_basis': "Clayrune's own count (tokens x price), not OpenAI's bill",
         'price_source': prices.SOURCE_URL, 'prices_read_on': prices.READ_ON,
         'tier': 'standard', 'context_window': prices.KEY_CONTEXT_WINDOW,
-        'window': None, 'running': [], 'recent': [], 'halt': None}
+        'window': None, 'running': [], 'recent': [], 'halt': None, 'can_restart_count': False}
     try:
         s = load_settings()
     except Unreadable as e:
@@ -574,9 +659,10 @@ def status() -> Dict[str, Any]:
         led = _read_ledger_or_none()
         if led is None:
             return {**base, 'state': 'unreadable',
-                    'reason': 'the Codex API key spend record could not be read'}
+                    'reason': 'the Codex API key spend record could not be read',
+                    'can_restart_count': True}
     elif s['enabled']:
-        return {**base, 'state': 'unreadable',
+        return {**base, 'state': 'unreadable', 'can_restart_count': True,
                 'reason': 'the Codex API key spend record is missing'}
     if led is not None:
         win = led['window']

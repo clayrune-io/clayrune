@@ -386,12 +386,12 @@ class Turn:
         self.limit: Optional[Dict[str, Any]] = None
         self.failed = False         # the last error line ended the turn
         self.error_shown = False
-        self._secrets = [x for x in secrets if x]
+        self._secret = [x for x in secrets if x]
 
     def scrub(self, text: str) -> str:
-        if self._secrets:
+        if self._secret:
             from mc.secrets_store import redaction_forms
-            forms = {f for x in self._secrets for f in (x, *redaction_forms(x))}
+            forms = {f for x in self._secret for f in (x, *redaction_forms(x))}
             for form in sorted(forms, key=len, reverse=True):
                 if form:
                     text = text.replace(form, '[OpenAI API key]')
@@ -636,6 +636,7 @@ _REJECTED = re.compile(r'\b401\b|invalid_api_key|incorrect api key', re.I)
 _NO_BALANCE = re.compile(r'insufficient_quota|exceeded your current quota|quota exceeded|'
                          r'billing_hard_limit|billing details', re.I)
 _FOREIGN_THREAD = re.compile(r'invalid_encrypted_content|encrypted[ _]content', re.I)
+_TRYING_AGAIN = re.compile(r'reconnecting\W*\d+/\d+', re.I)
 _THROTTLED = re.compile(r'rate.?limit|\b429\b|too many requests|quota|usage.?limit|'
                         r'resource_exhausted', re.I)
 
@@ -658,11 +659,12 @@ def classify(text: str) -> str:
 
 def _note_failure(run: meter.KeyRun, text: str) -> None:
     """The run ENDED on `text`. Codex also prints errors it goes on to recover
-    from ("Reconnecting... 1/5"); those are only `run.trouble`."""
+    from ("Reconnecting... 1/5"); those are only `run.trouble`, and a run that
+    ended on one of them may have had its next try under way."""
     kind = classify(text)
     if not kind or run.failure:
         return
-    run.note_failure(kind, nothing_in_flight=True)
+    run.note_failure(kind, nothing_in_flight=not _TRYING_AGAIN.search(text))
     if kind in budget.HALT_TEXT:
         budget.halt(kind, secret_name=run.secret_name, secret_version=run.secret_version)
 

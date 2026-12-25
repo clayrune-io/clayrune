@@ -4,6 +4,8 @@
                                    ?session_id= adds what that chat has cost
     PUT  /api/codex-key/settings   any of enabled, cap_usd, secret_name, max_runs, prices
     POST /api/codex-key/retry      clear a halt ("Try again")
+    POST /api/codex-key/restart-count   begin a new spend record in place of a missing or
+                                   damaged one; the status says `can_restart_count` when it applies
 
 No route returns or accepts a key. The settings hold the vault entry's NAME; the
 key itself is saved through Settings > Secrets and read server-side at each run.
@@ -91,3 +93,20 @@ def codex_key_retry():
     except OSError as e:
         return jsonify({'error': f'the stop could not be cleared: {type(e).__name__}'}), 500
     return jsonify(billing.status())
+
+
+@bp.post('/api/codex-key/restart-count')
+def codex_key_restart_count():
+    if is_unattended_caller():
+        return _unattended_refusal()
+    refusal = _require_human_passcode(request.get_json(silent=True) or {})
+    if refusal is not None:
+        return refusal
+    try:
+        message, kept = budget.restart_count(confirmed=True)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 409
+    except OSError as e:
+        return jsonify({'error': 'the spend record could not be opened or replaced, so nothing '
+                                 f'was changed: {type(e).__name__}'}), 500
+    return jsonify({**billing.status(), 'message': message, 'kept_file': kept})
