@@ -153,6 +153,7 @@ def begin_turn(session: Dict[str, Any]) -> float:
     """Reader start: forget a previous turn's captured error, return the
     wall-clock moment this run began (the `since_epoch` for the rollout)."""
     session.pop(SESSION_KEY, None)
+    session.pop(ACCOUNT_NOTE_KEY, None)
     return time.time()
 
 
@@ -211,9 +212,15 @@ def capture(session: Dict[str, Any], rollout: Optional[Path],
 
 def summary_override(session: Dict[str, Any]) -> Optional[str]:
     """The completion summary for a Codex run that failed with a rollout
-    error, or None to let the ordinary reply-text path decide."""
+    error, or None to let the ordinary reply-text path decide. A run cut
+    short over which account pays says that first (mc/codex_key_billing.py)."""
+    if session.get('status') != 'error':
+        return None
+    note = session.get(ACCOUNT_NOTE_KEY)
+    if note:
+        return str(note)
     err = session.get(SESSION_KEY)
-    if not isinstance(err, dict) or session.get('status') != 'error':
+    if not isinstance(err, dict):
         return None
     return format_summary(err)
 

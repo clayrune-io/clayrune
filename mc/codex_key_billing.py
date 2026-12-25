@@ -560,6 +560,28 @@ def preview(model: str = '') -> Optional[str]:
     return str(KeyRefused(refusal, choice.resets_at)) if refusal else ''
 
 
+def gate(vendor: str, model: str = '', project: Optional[Mapping[str, Any]] = None, *,
+         native_model: bool = True) -> Optional[str]:
+    """`preview` for a caller that holds a vendor and a requested model: None
+    for any other vendor. With `native_model` False an empty model means the
+    project's or global default, which is what a new chat will start with."""
+    if vendor != 'codex':
+        return None
+    try:
+        if decide().kind != 'key':
+            return None
+        from mc import engine_selection, provider_preferences, state
+        from mc.agent_runtime import get_runtime
+        if not model and not native_model:
+            model, _ = engine_selection.resolve_model('codex', state.CONFIG, project)
+        return preview(provider_preferences.resolve_tracking_request(get_runtime('codex'), model))
+    except Exception as e:
+        # Today's rules answer; spawn_turn still decides for itself before any
+        # process starts, so nothing is spent on the strength of this.
+        _log(f'[codex-key] gate check failed: {type(e).__name__}', flush=True)
+        return None
+
+
 # ── reading the process ──────────────────────────────────────────────────────
 
 _REJECTED = re.compile(r'\b401\b|invalid_api_key|incorrect api key', re.I)

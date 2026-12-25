@@ -52,6 +52,7 @@ import concurrent.futures
 import contextlib
 import functools
 from collections import deque
+from mc import codex_key_billing as _codex_key  # docs/CODEX_KEY_BILLING_SPEC.md: subscription or API key
 from mc import codex_run_error as _codex_run_error  # MC-1147: rollout error as the failure summary
 from mc import test_run_detection as _test_run_detection
 from mc import test_run_masking as _test_run_masking  # MC-1171: masked test verdict line
@@ -4118,7 +4119,7 @@ def agent_auth_login(provider):
     return jsonify({'ok': True, 'verified': False, 'command': str(bin_path)})
 
 
-def _allowance_refusal(vendor, *, user_initiated, project=None, model=''):
+def _allowance_refusal(vendor, *, user_initiated, project=None, model='', native_model=True):
     """The refusal text for `vendor`, or '' if it may run.
 
     A record is only as good as its evidence (one failed run), and nothing
@@ -4145,7 +4146,14 @@ def _allowance_refusal(vendor, *, user_initiated, project=None, model=''):
     user in the loop to type a chat assertion, so the gate must find this on
     its own. Same `heal()` 30s/vendor throttle bounds repeats; still never a
     fallback to another vendor invented by this function itself.
+
+    Codex with its weekly allowance proven out and the API-key feature on is
+    answered by that feature: '' (the key will carry it) or its own refusal.
+    `native_model=False` says an empty `model` means the project's default.
     """
+    on_key = _codex_key.gate(vendor, model, project, native_model=native_model)
+    if on_key is not None:
+        return on_key
     key = _allowance_state.blocking_key(vendor, model)
     entry = _allowance_state.get(key)
     if key == vendor and entry and (user_initiated
@@ -13287,6 +13295,8 @@ def _model_quota_blocked(provider_name: str, model: str) -> str:
         return ''
     if age_hours < 0 or age_hours > _QUOTA_BLOCK_WINDOW_HOURS:
         return ''
+    if _codex_key.gate(provider_name, model) == '':
+        return ''  # that failure was the subscription's; this run bills the API key
     return (f"model '{model}' hit its quota on {provider_name} "
             f"{age_hours:.1f}h ago ({hit.get('detail') or 'quota exceeded'}) "
             f"— it will fail again until the quota resets; pick a different model")
@@ -13538,7 +13548,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
             allowance_model, source_name, _router_fallback_reason = _await_routed_model(future, allowance_model)
             preselected = (allowance_model, source_name)
     _allowance_block = _allowance_refusal(
-        provider_name, model=allowance_model, user_initiated=(trigger_type == 'manual'), project=p)
+        provider_name, model=allowance_model, user_initiated=(trigger_type == 'manual'), project=p,
+        native_model=bool(resume_id))
     # An exhausted Claude SUBSCRIPTION does not block a run that bills the API
     # key (api_credits_session). Manual/attended runs keep the refusal.
     if (_allowance_block and provider_name == 'claude'
@@ -15607,6 +15618,8 @@ def agent_followup(project_id):
         # Follow-ups keep the conversation's provider and gate allowance
         # before writing stdin or respawning its process.
         allowance_model = _continuation_model(existing, p) if session_provider == 'claude' else ''
+        if session_provider == 'codex' and not existing.get('_codex_native_model'):
+            allowance_model = existing.get('agent_model') or ''  # what write_followup sends as -m
         if (existing.get('model_auto_requested') and existing.get('mode') == 'B'
                 and existing.get('process_alive') and state.CONFIG.get('auto_model_enabled')):
             # The next message can select a different model. A past model's

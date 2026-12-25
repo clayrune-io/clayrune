@@ -36,7 +36,7 @@ from typing import Any, Callable, Mapping
 
 from flask import jsonify, make_response, request
 
-from mc import allowance_state, engine_fallback, engine_selection, regular_chat, state
+from mc import allowance_state, codex_key_billing, engine_fallback, engine_selection, regular_chat, state
 from mc import agent_runtime, handoff_opening, handoff_turns, triggered_turns
 from mc.core import TimestampedLines, _log, now_iso
 
@@ -205,6 +205,9 @@ def target_refusal(provider: str, model: str = '') -> str:
     key = allowance_state.blocking_key(provider, model)
     if allowance_state.get(key) is not None and key == provider:
         allowance_state.heal(provider, runtime.probe_allowance)
+    on_key = codex_key_billing.gate(provider, model, native_model=False)
+    if on_key is not None:
+        return on_key
     entry = allowance_state.get(key)
     if entry is not None:
         return f'{label} is out of allowance ({allowance_state.resets_clause(entry)}).'
@@ -717,7 +720,8 @@ def _cold_refusal(project_id: str, session_id: str) -> Any:
     if offer(vendor) is None:
         return None
     from mc.blueprints import agent_routes as ar
-    refusal = ar._allowance_refusal(vendor, user_initiated=True)
+    refusal = ar._allowance_refusal(vendor, user_initiated=True,
+                                    model=ar._continuation_model(row) if vendor == 'codex' else '')
     if not refusal or (vendor == 'claude' and ar._credits_session.would_bill_credits(
             row.get('trigger_type'), row.get('spawned_by_session_id'), None,
             row.get('pinned_model') or row.get('agent_model') or '', billing=row.get('billing') or '',
