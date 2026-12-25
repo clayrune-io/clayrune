@@ -19,6 +19,7 @@ from typing import Any, Mapping
 
 from mc import desk_agent_addresses as A
 from mc import desk_agent_lint as L
+from mc import desk_agent_removed as removed
 from mc import desk_agent_schema as S
 from mc.core import _log
 from mc.desk_agent_store import AgentChannelStore, NotFound
@@ -57,6 +58,8 @@ def evaluate(doc: dict, rev: dict, templates: Templates) -> L.LintOutcome:
     """Judge a stored revision as it stands now. Never raises."""
     try:
         entry = doc['entries'][rev['entry_id']]
+        if removed.is_removed(doc['checklist'], entry['artifact_id']):
+            return L.unreviewed()
         template = templates.get(entry['surface_id'])
         if template is None or template.surface_id != entry['surface_id'] \
                 or template.version != rev['template_version']:

@@ -415,6 +415,22 @@ the old report. It never claims the external listing was updated. Other campaign
 may refer to the same public listing, but each records the revision/history it
 actually used; there is no global completion checkbox across campaigns.
 
+### 6.1 Removing something you ship (added 2026-12-25, security review)
+
+The owner may remove an item from what they ship, listings started for it or
+not. It leaves the list. Its listings stay, with their drafts and reports, and:
+
+- read as **Does not apply**, with the reason "You removed this item from what
+  you ship.", and are not counted in readiness;
+- cannot be drafted, checked again or copied (409), and cannot be opened or
+  answered, because the item is not in the checklist;
+- still take a report on a draft that passed earlier;
+- are left behind when a checklist is copied to another campaign.
+
+Nothing extra is stored: a listing is about a removed item when it names an item
+the checklist no longer has (`mc/desk_agent_removed.py`). The screen shows the
+last draft read-only.
+
 ## 7. Screen, integration and module ownership
 
 The screen is **Agent listings**, entered from a campaign's channel overview as

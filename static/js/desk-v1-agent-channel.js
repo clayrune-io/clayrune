@@ -166,7 +166,7 @@
     if (!artifact) return;
     window.DeskV1Kit.openConfirmSheet({
       title: `Remove ${artifact.name}?`,
-      body: 'Listings you started for it keep their drafts and your reports.',
+      body: 'Listings you started for it keep their drafts and your reports. They can no longer be copied.',
       confirmLabel: 'Remove',
       onConfirm: () => saveArtifacts(st, st.data.artifacts.filter((a) => a.id !== id).map(plainArtifact),
         () => { if (st.forms.facts.id === id) st.forms.facts = {}; }),

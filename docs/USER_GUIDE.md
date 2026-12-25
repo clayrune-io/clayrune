@@ -3214,6 +3214,12 @@ Open a campaign, find **Agent listings** in its channel overview and choose
 If the checklist changed while you were typing, nothing is saved and your text
 stays. **Load the new version** brings in the change.
 
+**Removing something you ship.** Press **Remove** on the item under **What you
+ship** and confirm. It leaves the list. Listings you started for it stay on
+screen as **Does not apply**: you can read the last draft and your reports, and
+record what happened to a draft that had passed, but you cannot edit, check or
+copy them.
+
 ## Desk Connections: add or check a service
 
 To remove a connection, open its tile and choose **Remove**, then confirm in the shared sheet. This also works for a failed software setup that was never registered. Software and generation-engine removal ask for your dashboard passcode. Cancelling either prompt changes nothing; a refusal keeps the connection and shows the reason. Confirmed removal has no Undo.

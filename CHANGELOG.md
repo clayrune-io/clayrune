@@ -6,6 +6,7 @@
 - Each address field says whether it is recorded. **This is my address** records one.
 - Changing the page of something you ship stops an older draft with the old address from being copied.
 - Agents can no longer fill a listing record until you cannot save. Once it reaches 4 MB only a person can add to it; your limit stays 8 MB and no draft is deleted.
+- **Remove** under What you ship now works for an item that has listings. They stay on screen with their drafts and your reports, marked Does not apply, and cannot be edited or copied. Before, the removal was refused.
 - A draft that passed before this change and holds an address you never recorded now reads Unreviewed until you record it and check again.
 - Needs a server restart and a hard reload.
 
