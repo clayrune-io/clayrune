@@ -6,7 +6,8 @@
  * NO real network and no real push: /api/* is answered here, other requests are aborted or blank.
  *
  *   1. A tap (cold load of the notice link, the push tap handler, an Inbox row) lands on that post.
- *   2. Post it: fills the post in (Instagram), copies and opens the page (LinkedIn, an unknown
+ *   2. Post it: fills the post in (Instagram, a LinkedIn account with `fill_in`; a stop offers copy
+ *      and open again), copies and opens the page (LinkedIn without it, an unknown
  *      service), presses Publish now (website), shows the repair step (failed, held).
  *   3. Exactly one main button; the other buttons are folded away, not removed.
  *
@@ -44,6 +45,7 @@ function makeServer() {
   const accounts = [
     acct('ch-ig', 'instagram', '@brand', 'assisted', 'post_it'),
     acct('ch-li', 'linkedin', 'Brand', 'manual', 'post_it', { organization_id: '777' }),
+    acct('ch-lif', 'linkedin', 'Page', 'manual', 'post_it', { organization_id: '888', fill_in: true, browser_profile: 'linked' }),
     acct('ch-md', 'mastodon', 'https://social.example/@brand', 'manual', 'post_it'),
     acct('ch-web', 'blog', 'https://site.example/blog', 'direct', 'automatic', { account_kind: 'own_website' }),
     acct('ch-x', 'x', '@brand', 'direct', 'automatic'),
@@ -58,6 +60,7 @@ function makeServer() {
   const pieces = [
     piece('p-ig', due('v-ig', 'ch-ig', 'instagram'), image),
     piece('p-li', due('v-li', 'ch-li', 'linkedin'), image),
+    piece('p-lif', due('v-lif', 'ch-lif', 'linkedin'), image),
     piece('p-md', due('v-md', 'ch-md', 'mastodon')),
     piece('p-web', ver('v-web', 'ch-web', 'needs_review', { publishAt: PAST, approvalDigest: 'd1' })),
     piece('p-fail', ver('v-fail', 'ch-x', 'failed', { failure: { reason: 'The platform refused the post.', at: PAST } })),
@@ -112,6 +115,9 @@ async function newPage(browser, srv, width, path = '/') {
     if (p === '/api/desk/pieces' && method === 'GET') return J(JSON.parse(JSON.stringify(srv.pieces)));
     let m = p.match(/^\/api\/desk\/pieces\/([^/]+)\/versions\/([^/]+)\/(assisted-post|approve|posted)$/);
     if (m && method === 'POST') {
+      if (m[3] === 'assisted-post' && m[1] === 'p-lif' && srv.fillStops) {
+        return J({ error: 'stopped at step 2 (click): no visible control. The pane is left where it is: finish this post by hand.', code: 'step_failed' }, 502);
+      }
       if (m[3] === 'assisted-post') return J({ ok: true, message: 'Filled in. Check the post in the pane, then press Share yourself.', final_button_present: true });
       const piece = srv.pieces.find((x) => x.id === m[1]);
       const v = piece.versions.find((x) => x.id === m[2]);
@@ -202,6 +208,41 @@ async function run(browser, width) {
   ok('"I posted it" records it');
   check(realErrors(pageErrors).length === 0, 'no page errors', realErrors(pageErrors).join(' | '));
   await ctx.close();
+
+  // ── LinkedIn that Post it fills in ───────────────────────────────────────
+  for (const stops of [false, true]) {
+    srv = makeServer();
+    srv.fillStops = stops;
+    ({ ctx, page, pageErrors } = await newPage(browser, srv, width));
+    await stubProof(page);
+    await tap(page, 'v-lif');
+    check(await mainButton(page, 'v-lif', width, 'LinkedIn fill') === 'Post it', 'it says Post it', 'label');
+    check(await page.getAttribute(card('v-lif'), 'data-post-it-route') === 'fill', 'it fills the post in', 'route is not fill');
+    await shot(page, `linkedin-fill-${width}`);
+    await page.click(`${card('v-lif')} [data-post-it-go]`);
+    await page.waitForFunction((s) => document.querySelector('[data-assisted-status]')?.dataset.state === s,
+      stops ? 'failed' : 'ready', { timeout: 8000 });
+    check(sends(srv).length === 1 && /v-lif\/assisted-post$/.test(sends(srv)[0].path), 'Post it asks for the fill-in only', JSON.stringify(sends(srv)));
+    check(JSON.stringify(await page.evaluate(() => window.__clip)) === '[]', 'nothing is copied by the press', 'clipboard touched');
+    const byHand = page.locator('[data-post-it-byhand]');
+    if (stops) {
+      await byHand.waitFor({ state: 'visible' });
+      check(await byHand.getAttribute('href') === 'https://www.linkedin.com/company/888/admin/'
+        && await page.locator('[data-task-file] a').isVisible(), 'a stop offers copy, the file and the page on the card', 'fallback missing');
+      await byHand.scrollIntoViewIfNeeded();
+      await shot(page, `linkedin-fill-stopped-${width}`);
+      const popup = ctx.waitForEvent('page', { timeout: 8000 });
+      await byHand.click();
+      await (await popup).close();
+      check(JSON.stringify(await page.evaluate(() => window.__clip)) === JSON.stringify([BODY]), 'the text is copied', 'clipboard empty');
+    } else {
+      check(!(await byHand.isVisible()), 'no by-hand button when the fill-in worked', 'fallback shown');
+      await shot(page, `linkedin-filled-${width}`);
+    }
+    check(await page.locator('[data-task-posted]').isVisible(), '"I posted it" is there', 'confirm missing');
+    check(realErrors(pageErrors).length === 0, 'no page errors', realErrors(pageErrors).join(' | '));
+    await ctx.close();
+  }
 
   // ── the Inbox row ────────────────────────────────────────────────────────
   srv = makeServer();

@@ -17,9 +17,12 @@ import './desk-v1-youtube-post.js';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const W = () => C.words;
 const NAMES = { instagram: 'Instagram', youtube: 'YouTube' };
-const name = ch => NAMES[ch?.platform] || (ch?.platform ? ch.platform[0].toUpperCase() + ch.platform.slice(1) : '');
+const FILL_NAMES = { ...NAMES, linkedin: 'LinkedIn' };
+const name = ch => FILL_NAMES[ch?.platform] || (ch?.platform ? ch.platform[0].toUpperCase() + ch.platform.slice(1) : '');
 const isAssisted = ch => !!ch && ch.capability === 'assisted';
 const canEnable = ch => !!ch && ch.capability === 'none' && ch.platform in NAMES;
+// `fill_in`: the server says Post it also fills this by-hand account's post in (LinkedIn).
+const fills = ch => isAssisted(ch) || !!ch?.fill_in;
 const fillable = v => !!v && (v.state === 'approved' || v.state === 'scheduled');
 const busy = new Set();
 const panes = new Map();   // version id -> {pid, sid} of the pane this run used
@@ -29,6 +32,8 @@ function _say(root, state, text) {
   if (!out) return;
   out.dataset.state = state;
   out.textContent = text;
+  // Post it offers the by-hand way again when a fill-in stops (desk-v1-post-it.js).
+  if (state === 'failed') root.dispatchEvent(new CustomEvent('desk-fill-failed', { bubbles: true }));
 }
 
 async function _send(url, method, proof, body = {}) {
@@ -74,7 +79,7 @@ function _offerPane(box, version, pane) {
 
 // The button for one version, or '' when this version/account does not take it.
 function fillHTML(channel, version) {
-  if (!isAssisted(channel) || !fillable(version)) return '';
+  if (!fills(channel) || !fillable(version)) return '';
   return `<div class="desk-v1-assisted" data-assisted-post="${esc(version.id)}">
     <button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-assisted-fill>${esc(`${W().assistedFillOn} ${name(channel)}`)}</button>
     <span role="status" aria-live="polite" data-assisted-status></span>

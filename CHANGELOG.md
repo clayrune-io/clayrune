@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk: Post it fills in a LinkedIn post
+
+- On a LinkedIn account you post by hand, **Post it** now opens LinkedIn in the browser pane with the approved text and files already in the composer. You press **Post**; Clayrune never does.
+- A Company Page is filled in on the page's own screen. If the composer would post under another name, it stops before typing.
+- If it stops, **Copy the text and open LinkedIn** is on the card again.
+- Takes text only, up to 20 pictures, or one video. Needs the account's own saved browser sign-in and LinkedIn in English.
+- Not yet checked against the live LinkedIn site.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Studio: Higgsfield can render with many more video models
 
 - With **Higgsfield (sign in)**, Studio now renders with any video model whose own description shows it can make a scene from words and/or a picture, not only Kling 3.0 and Seedance 2.5. Choosing a model reads its description (free, nothing is generated).

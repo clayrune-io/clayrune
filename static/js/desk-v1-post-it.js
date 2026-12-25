@@ -2,7 +2,7 @@
 //
 // It rearranges a review screen that is already painted and wired, and presses the buttons that are on it:
 //   result()  the publishing task of a post a person puts out. Post it either fills the post in (Instagram,
-//             YouTube) or copies the text and opens the network's page; then "I posted it" confirms.
+//             YouTube, LinkedIn) or copies the text and opens the network's page; then "I posted it" confirms.
 //   rail()    a website post that is due (its Publish now), and a post that was held or refused (the reason
 //             and the action that resolves it).
 // Everything else on the screen is kept, folded away underneath. Nothing here sends, approves or checks a
@@ -27,7 +27,8 @@
   function route(channel) {
     const mode = channel?.posting?.mode;
     if (channel?.account_kind === 'own_website' && channel.platform === 'blog' && mode !== 'read_only') return 'publish_now';
-    if (channel?.capability === 'assisted' && FILLS.has(channel.platform) && mode !== 'read_only') return 'fill';
+    const fills = channel?.capability === 'assisted' ? FILLS.has(channel.platform) : !!channel?.fill_in;
+    if (fills && mode !== 'read_only') return 'fill';
     return 'by_hand';
   }
 
@@ -75,6 +76,28 @@
     return details;
   }
 
+  // A by-hand account that is filled in (LinkedIn): when the fill-in stops, the way it was posted before
+  // is on the card again: copy the text and open the page. The files stay listed under it.
+  function _fallback(fillBox, card, task, channel, area) {
+    const url = page(task, channel);
+    if (!url) return;
+    const link = document.createElement('a');
+    link.className = 'desk-v1-conn-btn desk-v1-conn-btn-inline desk-v1-postit-byhand';
+    link.dataset.postItByhand = '';
+    link.hidden = true;
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = `Copy the text and open ${nameOf(task.platform)}`;
+    link.addEventListener('click', async () => {
+      const ok = await _copy(task.copy_text || '', area);
+      card.querySelector('[data-post-it-status]').textContent = ok ? 'Text copied.'
+        : 'Could not copy the text. Copy it from the box below.';
+    });
+    card.append(link);
+    fillBox.addEventListener('desk-fill-failed', () => { link.hidden = false; });
+  }
+
   // The publishing task on the answer view.
   function result(el, family, version, channel) {
     const box = el.querySelector('[data-review-task]');
@@ -110,6 +133,7 @@
     if (how === 'fill') {
       fillButton.classList.add('desk-v1-postit-proxied');
       box.append(fillBox);
+      if (channel.fill_in) _fallback(fillBox, card, task, channel, area);
     } else if (fillBox) more.append(fillBox);
     files.forEach((file) => box.append(file));
     box.append(after, more);

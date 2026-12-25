@@ -1065,6 +1065,22 @@ post has a future date or the account's automatic media switch is off. A
 campaign pause or an explicit spending cap still applies. If the server stops
 before it can start sending, the Desk returns the post for another click.
 
+**Post it on LinkedIn (posted by hand).** For a LinkedIn account you post by hand
+that has its own saved browser sign-in, **Post it** asks for your passcode, opens
+LinkedIn in Clayrune's browser pane and puts the approved text and files in the
+composer. A Company Page is filled in on the page's own admin screen, a personal
+profile on the feed. Check it, press LinkedIn's **Post** yourself, then select
+**I posted it**. Clayrune never presses Post.
+
+- If the composer would post under another name, it stops before typing. Give the
+  account the same name in Connections if both are the same.
+- If it stops for any reason, the pane is left as it is and the card offers
+  **Copy the text and open LinkedIn**. The files stay listed under it.
+- Limits: 3,000 characters; up to 20 pictures (5 MB each), or one video (5 GB at
+  most). Pictures and a video cannot go in one post.
+- It works with LinkedIn set to English. LinkedIn can change its screen at any
+  time; this route has not yet been checked against the live site.
+
 A by-hand or browser-assisted account opens a publishing task immediately.
 Under **Calendar → Publishing tasks**, reopen the approved copy, open the
 destination, post it, then select **I posted it**. Paste the live link to keep it
@@ -3086,8 +3102,9 @@ An existing read-only YouTube account stays read-only until you explicitly choos
 through LinkedIn shows **Waiting on LinkedIn** in Channels, and a campaign that places it
 cannot start. Open the page's card and choose **Post by hand until LinkedIn approves**,
 then enter your passcode. The card then shows **Posted by hand** and the campaign can
-start: each approved post becomes a task, you post it on LinkedIn yourself and press
-**I posted it**. Clayrune never posts to the page on this setting. When LinkedIn approves
+start: each approved post becomes a task. **Post it** fills it in on the page's own screen
+(when the account has its own saved browser sign-in), you press LinkedIn's **Post**, then
+**I posted it**. Clayrune never presses Post. When LinkedIn approves
 the review, choose **Post through LinkedIn again** (passcode again). A personal LinkedIn
 profile and other platforms are not offered this choice.
 

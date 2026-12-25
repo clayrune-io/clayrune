@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>MOCK LinkedIn - composer flow (test fixture, NOT linkedin.com)</title>
+<!-- MOCK: a hand-written stand-in for LinkedIn's post composer, used only by
+     tests/test_desk_assisted_linkedin_live.py. It is NOT LinkedIn and proves nothing about
+     LinkedIn's real markup. ?as=<name> names who the composer posts as (default Clayrune),
+     ?twice=1 shows two "Start a post" buttons, ?held=1 opens a composer that already holds a file. -->
+<style>
+  body{font:16px sans-serif;margin:20px}
+  [role=dialog]{border:2px solid #06c;padding:16px;margin-top:16px;width:420px}
+  [role=textbox]{border:1px solid #888;min-height:60px;padding:6px}
+  button{padding:6px 12px;margin:4px}
+</style>
+<div style="background:#fc0;padding:6px;font-weight:bold">MOCK LinkedIn (test fixture)</div>
+<nav><a href="/notifications/">Notifications</a> <a href="/mynetwork/">My Network</a></nav>
+<div role="button" id="wrap"><button id="start">Start a post</button></div>
+<div id="extra" hidden><button>Start a post</button></div>
+<div role="dialog" id="dlg" hidden>
+  <div id="composer">
+    <button id="who"><span id="name">Clayrune</span><br><span>Post to Anyone</span></button>
+    <div role="textbox" contenteditable="true" aria-label="Text editor for creating content" id="text"><p>old draft</p></div>
+    <button id="held" aria-label="Remove media" hidden>x</button>
+    <button id="add" aria-label="Add media"><svg width="16" height="16"><rect width="16" height="16"/></svg></button>
+    <button id="post">Post</button>
+  </div>
+  <div id="media" hidden>
+    <input type="file" id="file" multiple accept="image/*,video/*" hidden>
+    <button id="next" disabled>Next</button>
+  </div>
+</div>
+<script>
+  var q = new URLSearchParams(location.search), $ = function(id){ return document.getElementById(id); };
+  window.__postClicks = 0; window.__files = []; window.__stage = 'feed';
+  if (q.get('as')) $('name').textContent = q.get('as');
+  if (q.get('twice')) $('extra').hidden = false;
+  if (q.get('held')) $('held').hidden = false;
+  function show(media){ $('media').hidden = !media; $('composer').hidden = media;
+    window.__stage = media ? 'media' : 'composer'; }
+  $('start').onclick = function(){ setTimeout(function(){ $('dlg').hidden = false; show(false); }, 300); };
+  $('add').onclick = function(){ show(true); };
+  $('file').onchange = function(e){
+    window.__files = Array.prototype.map.call(e.target.files, function(f){ return f.name + ':' + f.size; });
+    setTimeout(function(){ $('next').disabled = false; }, 1200);   // a video being processed
+  };
+  $('next').onclick = function(){ show(false); };
+  $('post').onclick = function(){ window.__postClicks++; };
+</script>
