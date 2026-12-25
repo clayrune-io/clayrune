@@ -40,6 +40,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from mc import memory as _mem
+from mc import state_file_aside as _aside  # S5.1: a corrupt sidecar is kept, not written over
 from mc.core import _atomic_write_text, _log
 
 # Beside the notes, not among them: `_mem_corpus` globs '*.md'.
@@ -117,6 +118,13 @@ def _locked_state(project):
     next door. A stale lock (a reviewer killed mid-write) is broken after
     `_LOCK_TIMEOUT_S` rather than wedging every future review forever — that
     failure mode is worse than the tiny window it reopens.
+
+    A sidecar that exists but does not parse is moved aside to
+    `<name>.corrupt-<UTC stamp>` and logged before the fresh one is written
+    (S5.1); it used to read as `{}` here, and the write below then kept only
+    the entry being recorded, so every other position's `flagged` state was
+    gone and each was raised again as new. One that could not be read, or
+    could not be moved, raises `StateFileUnreadable` and nothing is written.
     """
     p = _state_path(project)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -142,7 +150,8 @@ def _locked_state(project):
             time.sleep(_LOCK_POLL_S)
     try:
         os.close(fd)
-        state = _read_state_file(p)
+        state = _aside.load_for_update(
+            p, log=lambda m: _log(f'[positions] {m}'), what='review state')
         yield state
         _atomic_write_text(p, json.dumps(state, indent=2, sort_keys=True) + '\n')
     finally:

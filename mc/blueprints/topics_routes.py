@@ -26,6 +26,7 @@ from typing import Any, Callable
 from flask import Blueprint, jsonify, request
 
 from mc.atomic_json import write_json_atomic
+from mc import state_file_aside as _aside  # ML36: a corrupt state file is kept, not written over
 
 bp = Blueprint('topics_routes', __name__)
 
@@ -523,7 +524,16 @@ def set_topic_state(project_id, topic_id):
     if not _load_project(project_id):
         return jsonify({'error': 'project not found'}), 404
     with _lock:
-        state = _load_json(_state_path(project_id), {})
+        # Read for a write: a state file that does not parse is moved aside to
+        # `<name>.corrupt-<UTC stamp>` and logged first (it used to read as {}
+        # and this click then saved one topic over every other mark). One that
+        # could not be read, or moved, is left alone and nothing is saved.
+        try:
+            state = _aside.load_for_update(
+                _state_path(project_id),
+                log=lambda m: _log(f'[topics] {m}'), what='topic state')
+        except _aside.StateFileUnreadable:
+            return jsonify({'error': 'topic state was not saved'}), 500
         if new == 'open':
             state.pop(topic_id, None)
         else:

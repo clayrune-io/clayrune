@@ -42,11 +42,12 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Callable, cast
+from typing import Any, Callable, cast
 
 from mc import run_ledger  # dac7c0e5: what each background call was for (stdlib-only leaf)
 from mc import skill_stats_file as _stats_file  # ML8: unreadable is never "empty" (stdlib-only leaf)
 from mc import distiller_readback_scan as _readback_scan  # ML25: the read-floor's scoped, stat-cached lister (stdlib-only leaf)
+from mc import distill_pending as _distill_pending  # ML22: sessions waiting for a busy project's worker (stdlib-only leaf)
 from mc import authority_paraphrase as _authority_paraphrase  # ML3: the authority guard's second, structural check (stdlib-only leaf)
 
 # ── Injected helpers (set by register()) ─────────────────────────────────────
@@ -945,13 +946,16 @@ _REFRAME_EXPLORATION_TO_SKILL_PREAMBLE = (
 # session (mirrors _scribing_projects discipline).
 _distilling_projects: set[str] = set()
 _distilling_guard = threading.Lock()
+# Sessions that ended while their project's worker was busy (ML22). Read and
+# written only under `_distilling_guard`; see mc/distill_pending.py.
+_pending_sessions = _distill_pending.PendingSessions()
 
 
-@run_ledger.caused_by(
-    lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
 def _distill_extract_and_aggregate(project_id: str, sid: str,
                                    jsonl_path: str | None,
-                                   unattended: bool = False) -> None:
+                                   unattended: bool = False, *,
+                                   incognito: bool = False,
+                                   housekeeping: bool = False) -> None:
     """Daemon-thread entry point. Wrapped in blanket try/except — best-effort.
 
     Dispatched from server._write_session_memory via
@@ -965,25 +969,77 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
     the artifact's `origin:` frontmatter, so the read-floor can refuse to feed
     unattended-authored artifacts back into unattended consumers. See
     _UNATTENDED_LOOP_RULE.
+
+    `incognito` and `housekeeping` are the session's own flags (S4.4). The
+    kill-switch gate is handed them as they are; it used to be handed two
+    typed-in False values and to rely on the caller having filtered both.
+
+    One worker per project. A session that ends while the project's worker is
+    busy is queued and distilled by that worker when it is free (ML22); it
+    used to be counted `skipped_reentrant` and dropped. That counter now means
+    what it says: a queued session pushed out of a full queue.
     """
     _structured_log(f"outer_entered:project_id={project_id}:sid={sid[:12]}:"
                     f"jsonl_path={'set' if jsonl_path else 'none'}")
     try:
         # Per-project re-entrancy guard
         with _distilling_guard:
-            if project_id in _distilling_projects:
+            busy = project_id in _distilling_projects
+            dropped = None
+            if busy:
+                dropped = _pending_sessions.push(
+                    project_id, sid, (jsonl_path, unattended, incognito, housekeeping))
+            else:
+                _distilling_projects.add(project_id)
+        if busy:
+            _structured_log(
+                f"outer_queued_reentrant:project_id={project_id}:sid={sid[:12]}")
+            _increment_counter(project_id, 'queued_reentrant')
+            if dropped is not None:
                 _structured_log(
-                    f"outer_skip_reentrant:project_id={project_id}:sid={sid[:12]}"
-                )
+                    f"outer_skip_reentrant:project_id={project_id}:"
+                    f"sid={str(dropped)[:12]}:reason=queue_full")
                 _increment_counter(project_id, 'skipped_reentrant')
-                return
-            _distilling_projects.add(project_id)
-        try:
-            _distill_extract_and_aggregate_inner(project_id, sid, jsonl_path,
-                                                 unattended=unattended)
-        finally:
+            return
+    except Exception as e:
+        _structured_log(
+            f"daemon_thread_exception:project_id={project_id}:sid={sid}:err={e!r}"
+        )
+        _increment_counter(project_id, 'daemon_thread_exception')
+        return
+    job: tuple[str, Any] | None = (sid, (jsonl_path, unattended, incognito, housekeeping))
+    try:
+        while job is not None:
+            _distill_one_session(project_id, job[0], job[1][0],
+                                 unattended=bool(job[1][1]),
+                                 incognito=bool(job[1][2]),
+                                 housekeeping=bool(job[1][3]))
+            # The look at the queue and the release of the project happen
+            # under one lock, so a session cannot be queued after the last look.
+            with _distilling_guard:
+                job = _pending_sessions.pop(project_id)
+                if job is None:
+                    _distilling_projects.discard(project_id)
+    finally:
+        if job is not None:
             with _distilling_guard:
                 _distilling_projects.discard(project_id)
+
+
+@run_ledger.caused_by(
+    lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
+def _distill_one_session(project_id: str, sid: str, jsonl_path: str | None,
+                         unattended: bool = False, *,
+                         incognito: bool = False,
+                         housekeeping: bool = False) -> None:
+    """One session through the Distiller, under its own run-ledger cause.
+    Never raises: a failure is logged and counted, and the worker goes on to
+    the next queued session."""
+    try:
+        _distill_extract_and_aggregate_inner(project_id, sid, jsonl_path,
+                                             unattended=unattended,
+                                             incognito=incognito,
+                                             housekeeping=housekeeping)
     except Exception as e:
         _structured_log(
             f"daemon_thread_exception:project_id={project_id}:sid={sid}:err={e!r}"
@@ -1018,7 +1074,9 @@ def _on_record_signals(signals: list[dict]) -> list[dict]:
 
 def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
                                          jsonl_path: str | None,
-                                         unattended: bool = False) -> None:
+                                         unattended: bool = False, *,
+                                         incognito: bool = False,
+                                         housekeeping: bool = False) -> None:
     """Inner: kill-switch gate → semaphore → extract → aggregate →
     per-kind generate → cross-project pass."""
     _structured_log(f"inner_entered:project_id={project_id}:sid={sid[:12]}")
@@ -1031,8 +1089,8 @@ def _distill_extract_and_aggregate_inner(project_id: str, sid: str,
     # The ids ride along so the off-the-record registry can refuse this run
     # after the live session (and its in-memory flag) is gone.
     if not _distiller_should_proceed(project_id, 'session_end_extract',
-                                     session={'incognito': False,
-                                              'housekeeping': False,
+                                     session={'incognito': bool(incognito),
+                                              'housekeeping': bool(housekeeping),
                                               'session_id': sid,
                                               'claude_session_id': _transcript_stem(jsonl_path)}):
         _structured_log(f"inner_skip_gated:project_id={project_id}")
@@ -1521,12 +1579,14 @@ def _evaluate_candidate(*, kind: str, exact: str, coarse: str,
     coarse_sids = kind_coarse.get((kind, coarse), set())
     exact_count = len(exact_sids)
     coarse_count = len(coarse_sids)
+    # Honor Later BEFORE the threshold test (ML30). It used to be consulted
+    # only below the threshold, where both arms returned None anyway, so a
+    # pattern the human deferred was proposed again at the next recurrence
+    # and the stored `wait_until_recurrence` was never read.
+    if supp and supp.get('decision') == 'later':
+        if max(exact_count, coarse_count) < _later_wait(supp):
+            return None
     if exact_count < eff_min and coarse_count < (eff_min + 1):
-        # Honor Later: bump wait_until_recurrence comparison
-        if supp and supp.get('decision') == 'later':
-            wait = int(supp.get('wait_until_recurrence', 0))
-            if max(exact_count, coarse_count) < wait:
-                return None
         return None
     # Compose evidence: window signals matching either layer
     evid = [s for s in window_signals
@@ -1548,6 +1608,15 @@ def _evaluate_candidate(*, kind: str, exact: str, coarse: str,
         'recurrence_exact': exact_count,
         'recurrence_coarse': coarse_count,
     }
+
+
+def _later_wait(supp: dict) -> int:
+    """The recurrence a `later` decision asked to wait for. A stored value
+    that is not a number waits for nothing, which is what it did before."""
+    try:
+        return int(supp.get('wait_until_recurrence', 0) or 0)
+    except (TypeError, ValueError):
+        return 0
 
 
 def _filter_window(signals: list[dict], days: int) -> list[dict]:
@@ -2005,6 +2074,11 @@ def _generate_and_write_artifact(project_id: str, project: dict,
                     project_id, project, candidate)
         else:
             return  # update kind reserved for future expansion
+        if body is None and target_path is _RENDER_CALL_FAILED:
+            # The call failed; the model never answered. Its own counter,
+            # so the refuse rate is not made of timeouts (ML31).
+            _increment_counter(project_id, f'render_error:{kind}')
+            return
         if body is None or body.strip() == 'REFUSE':
             _increment_counter(project_id, f'render_refuse:{kind}')
             return
@@ -2117,6 +2191,13 @@ def _proposal_target(project_id: str, scope_tag: str, kind: str,
     return base / kind_to_file.get(kind, 'SKILL.md')
 
 
+# ML31: what a renderer returns as its path when the model CALL failed (a
+# timeout, a quota error, a missing CLI), as opposed to the model answering
+# REFUSE. Compared by identity, so a bare `(None, Path())` from anywhere
+# else keeps meaning a refusal. The body stays None either way.
+_RENDER_CALL_FAILED = Path('render-call-failed')
+
+
 def _is_refusal(out: str) -> bool:
     """True if the model declined to author an artifact (REFUSE path).
 
@@ -2167,13 +2248,13 @@ def _render_skill(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render skill model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     name_slug = _extract_name_from_frontmatter(out) or f"distilled-{candidate['exact'][:8]}"
@@ -2199,13 +2280,13 @@ def _render_exploration(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render exploration model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     q = sig.get('question', '') or candidate['exact']
@@ -2240,13 +2321,13 @@ def _render_preference(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render preference model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     name_slug = _extract_name_from_frontmatter(out) or f"preference-{candidate['exact'][:8]}"
@@ -2337,17 +2418,21 @@ def _build_evidence_block(signals: list[dict]) -> str:
     return '\n'.join(lines)
 
 
-_RE_FRONTMATTER_NAME = re.compile(r'^name:\s*(.+?)\s*$', re.MULTILINE)
-
-
 def _extract_name_from_frontmatter(text: str) -> str | None:
-    """Pull the `name:` field from YAML frontmatter, if present."""
+    """Pull the `name:` field from the frontmatter, and only from there.
+
+    ML33: this used to search the whole model output, so a `name: x` line
+    anywhere in the body (an example, a quoted config) named the artifact,
+    and the promote then installed under that name. Frontmatter here is
+    what `_split_frontmatter` reads: the `---` block at the top (inside a
+    wrapping code fence or not), or the bare `name:` / `description:` header
+    the model sometimes writes at the very top without the fence lines.
+    """
     if not text:
         return None
-    m = _RE_FRONTMATTER_NAME.search(text)
-    if not m:
-        return None
-    return _slug(m.group(1).strip())
+    fm, _body = _split_frontmatter(_strip_code_fences(text))
+    name = str(fm.get('name') or '').strip()
+    return _slug(name) if name else None
 
 
 def _strip_code_fences(text: str) -> str:
@@ -2759,7 +2844,8 @@ def loop_health() -> dict:
     enrich queue timestamps with day-age math.
     """
     snap = {
-        'generation': {},      # per kind: {proposed, refused, refuse_rate}
+        'generation': {},      # per kind: {proposed, refused, refuse_rate,
+                               #            render_errors, render_error_rate}
         'readback': {'queries': 0, 'hits': 0, 'hit_rate': None},
         'queue': {'total': 0, 'by_kind': {}, 'by_scope': {},
                   'oldest_created_at': None, 'newest_created_at': None},
@@ -2790,11 +2876,19 @@ def loop_health() -> dict:
     for kind in _ARTIFACT_KINDS:
         proposed = agg.get(f'proposed:{kind}', 0)
         refused = agg.get(f'render_refuse:{kind}', 0)
+        # ML31: a failed model call is not an answer, so it is neither in
+        # `refused` nor in the refuse rate's denominator. It is shown as
+        # its own number and its own rate over every attempt.
+        errors = agg.get(f'render_error:{kind}', 0)
         denom = proposed + refused
+        attempts = denom + errors
         snap['generation'][kind] = {
             'proposed': proposed,
             'refused': refused,
             'refuse_rate': round(refused / denom, 3) if denom else None,
+            'render_errors': errors,
+            'render_error_rate': (round(errors / attempts, 3)
+                                  if attempts else None),
         }
     snap['readback']['queries'] = agg.get('readback_query', 0)
     snap['readback']['hits'] = agg.get('readback_hit', 0)
@@ -2858,7 +2952,8 @@ def loop_health() -> dict:
             snap['alerts'].append(
                 f"{kind} generation flatlined: 0 {kind.upper()} artifacts "
                 f"proposed globally while {expl_proposed} explorations flowed "
-                f"- check render_refuse:{kind} and the recurrence threshold.")
+                f"- check render_refuse:{kind}, render_error:{kind} and the "
+                f"recurrence threshold.")
     # High refuse rate on any kind with enough samples to be real.
     for kind in _ARTIFACT_KINDS:
         if kind in _LESSON_KINDS and not lessons:
@@ -2870,6 +2965,21 @@ def loop_health() -> dict:
                 f"high refuse rate for {kind}: "
                 f"{int(g['refuse_rate'] * 100)}% ({g['refused']} refused / "
                 f"{g['proposed'] + g['refused']} attempts).")
+    # Failed model calls (ML31). They used to reach this list inside the
+    # refuse rate; counted apart, they need their own line or they are gone
+    # from the one place a person looks. No rate bar: three failed calls
+    # mean the engine, the quota or the CLI needs a look whatever the ratio.
+    for kind in _ARTIFACT_KINDS:
+        if kind in _LESSON_KINDS and not lessons:
+            continue
+        g = gen[kind]
+        if g['render_errors'] >= 3:
+            snap['alerts'].append(
+                f"{g['render_errors']} {kind} model calls failed "
+                f"({int((g['render_error_rate'] or 0) * 100)}% of "
+                f"{g['proposed'] + g['refused'] + g['render_errors']} "
+                f"attempts). These are timeouts, quota or CLI errors, not "
+                f"refusals: see the server log for 'model call failed'.")
     # Readback rarely hitting — the loop-closer isn't earning its context cost.
     rb = snap['readback']
     if rb['queries'] >= 10 and rb['hit_rate'] is not None and rb['hit_rate'] < 0.2:

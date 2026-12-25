@@ -20,6 +20,15 @@ _NOT_A_BRANCH = frozenset({
     'up-to-date', 'out-of-date', 'fast-forward', 'fast-forwarded', 'non-existent'})
 
 
+# What a thread is labelled when a session it names is not in the registry as
+# running or idle. It was "LOST IN RESTART", which every later system prompt
+# read as a fact; a session that simply finished gets the same registry
+# answer, and nothing here knows whether anything restarted (ML35). The label
+# says what was measured and what to look at before deciding.
+_NOT_RUNNING = ('SESSION NOT RUNNING (finished or lost; check its branch or '
+                'output before assuming either)')
+
+
 def _named_branches(text: str) -> list[str]:
     """Branch names the text states after the word "branch".
 
@@ -96,6 +105,6 @@ def render_thread(project: dict[str, Any], text: str, age: str,
         if branches:
             status += ('; branch absent' if absent else '; branch check unavailable'
                        if None in branch_states else '; branch exists')
-        label = 'LOST IN RESTART' if dead else 'STATE MISMATCH' if absent else 'UNVERIFIED'
+        label = _NOT_RUNNING if dead else 'STATE MISMATCH' if absent else 'UNVERIFIED'
         return f'{label}: {text} ({status}) ({age})'
     return f'{prefix}{text} ({age})'

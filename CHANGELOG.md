@@ -9,6 +9,58 @@
 - English words only, and at most 8 models are checked. Needs **Higgsfield (sign in)**.
 - Needs a server restart and a hard reload.
 
+## [2026-12-24] - Ordinary Claude chats can be picked up again after a server restart (MC-1150, switched off)
+
+- The setting `agent_survive_restart_enabled` is still off, so nothing changes for anyone yet. This is the piece that was missing for it to do anything: until now, with the setting on, no chat was ever picked up after a restart.
+- With the setting on, a Claude chat that is in the middle of a turn when the server restarts keeps its running process. The new server reads on from where the old one stopped, and the reply arrives once in the same chat.
+- Covered by tests that really kill a stand-in server: while text is still arriving, during a tool call, with a question to you half read, when the reply finishes while no server is up, and at each step of ending the turn. In each case the chat ends up the same as one that was never interrupted.
+- A chat is not picked up in three short moments: its process has only just started, its first message is not yet confirmed written, or it is being interrupted. Such a chat holds a restart back, as it does today.
+- Only Claude chats in the normal mode. Codex, Gemini, Qwen and one-shot Claude runs are not picked up yet.
+- Fixed on the way: an old helper process could write its record over a newer one's, so the next server looked for a process that was gone. And a start that timed out with no record no longer blocks the chat until a file is deleted by hand; it clears by itself after the helper's time limit (12 hours by default).
+- Fixed in the restart notice for background jobs: a job that was kept through a context rollover is no longer described as one started with the job route, and one that is still running is no longer reported as gone.
+- Also checked on a real second server with the real Claude program: the server was killed 3 seconds into a 45 second command, four times, and each time the reply arrived once in the same chat after the next server came up. In that check the model's answers were scripted by a local stand-in, so nothing was spent. The same check with a real model is still to do (`tools/provider-live/survive_restart_proof.py`, without `--stub`).
+- Not tested on macOS or Linux.
+- Needs a server restart. No reload needed.
+
+## [2026-12-24] - Engineering practices: the panel for the developer harness (MC-960, DH-M6)
+
+- New in the project window menu: **Engineering practices...**. It shows profiles and switches, the pinned guidance and its install plan, what is missing, check run results, your measured limits and **Activate**.
+- The top of the panel names one next step. A project that has not set it up sees that step, not errors.
+- Only a person can activate, with the dashboard passcode, after the panel lists what may run and what is given up.
+- Nothing is switched on for any project. CI, deploy settings and dependencies are unchanged.
+- Two new read-only routes: `GET /api/project/<id>/dev-harness/overview` and `POST .../dev-harness/review`.
+- Not there: a findings explorer and a link from the Desk. See `docs/DEV_HARNESS_M6_ACCEPTANCE.md` for what was and was not measured.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - A background job keeps running when the chat's context rolls over (MC-1149 phase 2)
+
+- When a Claude chat's context rolls over in the middle of a task, a command the agent started with `run_in_background` used to be ended with the old session. It now keeps running. The chat shows **Rollover kept 1 background job running. Its result arrives here when it ends.**
+- The job gets a row in the chat like any other background job. When it ends, the agent receives one message with the command, how long it ran, the output file and its last lines.
+- The exit code is stated only when it was really read from the job's own process (Windows). On macOS and Linux it is reported as unknown, never as a success.
+- The new session is told which jobs are still running and not to start them again, which ended by themselves before the rollover, and which ended with the old session.
+- A job is kept only when its process matches the record made when it started (process ID and start time). Anything else under the old session is ended, as before.
+- **Stop**, closing the chat, a rollover whose new session fails to start, the Process Manager and the background job time limit (120 minutes by default, counted from the job's start) all end a kept job. A server restart ends it too and the chat is told it was cut off.
+- An ordinary interrupt (you send a message while the agent works) is unchanged: it still ends the background jobs of that session.
+- Not tested on macOS or Linux, and not yet seen on a real 200k rollover of a live chat.
+- Needs a server restart. No reload needed.
+
+## [2026-12-24] - Memory and learning: the remaining fourteen decided fixes (MC-1182, from MC-1179 pass 03)
+
+- **Sessions are no longer dropped by the Distiller (ML22).** A session that ends while another session of the same project is being distilled now waits its turn (up to 50 per project) instead of being skipped.
+- **The memory archive is added to, not rewritten (ML26).** Each eviction appends its lines. Search builds a snippet only for the hits it returns.
+- **A damaged state file is kept, not written over (ML27, S5.1, ML36).** Delivery telemetry, the positions review record and the topic state file are moved aside as `<file>.corrupt-<time>` and logged before a new one is written. The topic state route answers with an error when it cannot read its file.
+- **"Later" is honoured (ML30).** A pattern you deferred is not proposed again until it has recurred as many times as you were told it would need.
+- **A failed model call is not counted as a refusal (ML31).** Loop health shows render errors as their own number, with their own warning at 3 or more.
+- **Promote asks before it replaces a different skill (ML33).** If a skill of that name already exists and did not come from the same pattern, promoting shows a confirm that names the skill it would replace. Nothing is installed until you say yes.
+- **The continuity label no longer claims a restart (ML35).** A thread whose session is not running now reads "SESSION NOT RUNNING (finished or lost; check its branch or output before assuming either)".
+- **Skill import says which files it did not read (ML37).** A compiled program file (.exe .dll .so .dylib .bin) or a file over 2 MB is listed as a caution on the import screen. The caution alone never blocks an import. Pictures stay silent.
+- **A true summary that mentions an access problem is kept (S2.1).** The Scribe only treats a reply as a refusal when its first sentence says so.
+- **Overwriting a skill cannot leave you with no skill (S4.2).** The new copy is made beside the old one and swapped in. Links inside an imported folder are not followed; each is skipped and logged.
+- **The Distiller's off switch is told the session's real incognito and housekeeping flags (S4.4).**
+- **A per-character rollover limit of 0 or less means "no limit for this character" (S5.3).** The global setting applies. It used to become 60,000 for chats on engines other than Claude.
+- Not built: the second half of ML30 (stop writing the skill stats summary file). A newer Forget change now rewrites that file, so stopping the write needs a decision.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Desk: Post it fills in a LinkedIn post
 
 - On a LinkedIn account you post by hand, **Post it** now opens LinkedIn in the browser pane with the approved text and files already in the composer. You press **Post**; Clayrune never does.

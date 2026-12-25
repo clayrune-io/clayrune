@@ -538,6 +538,7 @@ class Shim:
         self._exited = threading.Event()
         self._wake = threading.Event()
         self._collected = False
+        self._superseded_logged = False
         self._exit_reason = 'exit'
         self._listener: Optional[socket.socket] = None
 
@@ -637,7 +638,28 @@ class Shim:
                 'owner_boot_id': o.boot_id if o else None,
             }
 
+    def _superseded(self) -> bool:
+        """True when spec.json now names another launch: this directory was
+        reused for a newer shim (`agent_shim_client.write_spec`) while this one
+        was still draining. From then on shim.json and exit.json are the newer
+        shim's, and this one must not write them (review AP16: the old manifest
+        landed over the new one, so reconnect and adoption saw dead pids). An
+        unreadable spec is not evidence of a newer launch."""
+        try:
+            with open(self._p('spec.json'), 'r', encoding='utf-8') as f:
+                current = json.load(f).get('launch_id')
+        except (OSError, ValueError, AttributeError):
+            return False
+        if current == self.spec.get('launch_id'):
+            return False
+        if not self._superseded_logged:
+            self._superseded_logged = True
+            self._slog(f'directory now belongs to launch {current}; leaving its shim.json and exit.json alone')
+        return True
+
     def _write_manifest(self) -> None:
+        if self._superseded():
+            return
         try:
             write_json_atomic(self._p('shim.json'), self._manifest())
         except OSError as e:
@@ -841,7 +863,8 @@ class Shim:
             'reason': self._exit_reason, 'ended_at': time.time(),
         }
         try:
-            write_json_atomic(self._p('exit.json'), info)
+            if not self._superseded():
+                write_json_atomic(self._p('exit.json'), info)
         except OSError as e:
             self._slog(f'exit.json write failed: {e}')
         with self._lock:

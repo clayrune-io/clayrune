@@ -15,11 +15,13 @@ from mc.dev_harness_policy import resolve_policy
 from mc.dev_harness_store import HarnessStore, RevisionConflict, StoreError
 from mc.project_safety_settings import is_agent_caller
 from mc import dev_harness_sources
+from mc.blueprints.dev_harness_panel_routes import bp as panel_bp
 from mc.blueprints.dev_harness_run_routes import bp as run_bp
 from mc.landing_serialization import LandingBusy
 
 bp = Blueprint('dev_harness_routes', __name__)
 bp.register_blueprint(run_bp)
+bp.register_blueprint(panel_bp)
 _store: HarnessStore | None = None
 _load_project: Callable[[str], Any] = lambda _: None
 

@@ -45,7 +45,7 @@ import os
 import re
 import sys
 import time
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from mc.core import _log
 
@@ -218,10 +218,13 @@ def file_stats(path: Optional[str], now: Optional[float] = None) -> str:
 
 
 def render_jobs(jobs: List[Dict[str, Any]], *, job_url: str,
-                now: Optional[float] = None, still_running: str = '') -> str:
+                now: Optional[float] = None, still_running: str = '',
+                kept_line: Optional[Callable[[Dict[str, Any]], str]] = None) -> str:
     """The "Background jobs" section body for the rollover state block.
     `jobs` are mc.midturn_rollover's `_mt_bg_jobs` entries; `still_running` is
-    the text for the server's own jobs (mc/open_job_note.py). Never raises."""
+    the text for the server's own jobs (mc/open_job_note.py). `kept_line(job)`
+    is the "process:" line of a job the roll kept running, or '' for any other
+    (mc/rollover_kept_jobs.py, MC-1149 phase 2). Never raises."""
     if not jobs and not still_running:
         return '(none)'
     try:
@@ -234,6 +237,10 @@ def render_jobs(jobs: List[Dict[str, Any]], *, job_url: str,
                 head += '  (moved to the background by the CLI timeout)'
             lines.append(head)
             lines.append(f"  output file: {file_stats(j.get('output_file'), now)}")
+            kept = kept_line(j) if kept_line is not None else ''
+            if kept:
+                lines.append(kept)
+                continue
             state = liveness(j.get('holders'))
             holders = j.get('holders') or []
             if state == 'alive':

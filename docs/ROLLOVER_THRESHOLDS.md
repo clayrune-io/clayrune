@@ -26,7 +26,10 @@ session, a `scope:name` character reference, or character metadata.
    diagnostic per distinct target and falls through. While a Claude chat has
    no verified floor, a target below the base falls through the same way,
    because the working room it would leave is unknown. Other providers never
-   report a floor, so their targets apply as written.
+   report a floor, so their targets apply as written. A target that names a
+   `character` with `tokens` of 0 or less is not a target at all: it means
+   that character has no pin, and resolution carries on as if the entry were
+   absent. (Only the global `context_rollover_tokens` turns the trigger off.)
 3. The computed default uses the live verified floor and the first qualified
    growth estimate for character/model/effort, model/effort, or model. The
    reviewed model table supplies its own growth estimate when no measured
