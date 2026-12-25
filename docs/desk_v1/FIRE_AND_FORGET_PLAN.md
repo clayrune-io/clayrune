@@ -95,3 +95,27 @@ can switch every tool off (Claude, Gemini or Qwen).
 Publisher support for the member route (`linkedin-member-api` in the profile).
 Connect walks through the app setup. Pages stay `post_it` until LinkedIn
 approves organization posting.
+
+Scoped 2026-12-24 (not built). LinkedIn's own pages say:
+- `w_member_social` is self-serve: add "Share on LinkedIn" (and "Sign In with LinkedIn
+  using OpenID Connect", for the member id) to an app the person owns. No review.
+- The code exchange needs the client id AND secret. PKCE is not documented for it.
+- The sign-in lasts 60 days and self-serve apps get no refresh token, so the person signs
+  in again about every two months. Warn ahead of time (reuse the unit 2A notice), and never
+  let a post dated after the expiry read as automatic.
+- Text, pictures and video are covered by `/rest/posts`, `/rest/images`, `/rest/videos`.
+  Listed limit: 150 requests per member per day.
+
+Three facts only a real app can settle. Check them before building:
+1. Does the developer portal accept a loopback callback (`http://localhost:<port>/callback`)?
+   The docs ask for https. If refused, the sign-in design changes.
+2. Is the OpenID `sub` the id that `urn:li:person:<id>` takes?
+3. `w_member_social` is documented as write-only, so the upload status check
+   (`desk_publish_media_linkedin._await_available`, a GET) may be refused for a member.
+
+Work, once those are known: a `linkedin` sign-in in its own module beside `desk_oauth`
+(per account, secret in the body, no refresh, expiry shown); the author as person or
+organization in `desk_publish` and the uploader; member rules in `desk_posting_route`,
+`desk_accounts.publish_state` and `permission_policy.MEDIA_ROUTES`; a Connect card for the
+app setup. The Company Page switch `LINKEDIN_ORG_POSTING_APPROVED` stays off and must not
+be what turns the member route on.
