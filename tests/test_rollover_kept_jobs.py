@@ -421,7 +421,8 @@ def test_route_a_midturn_roll_keeps_the_job_and_its_result_reaches_the_chat(
     message = ar._delivery_store.completion_source_payload(*event)['message']
     assert 'DONE-MARKER' in message and 'before the context rollover' in message
     assert ('exit code 7' if WIN else 'UNKNOWN') in message
-    assert ar._delivery_store.status('outbox', event[0], 'p1') is not None
+    # The outbox row is written just after the source row, by the job's watcher thread.
+    assert _wait(lambda: ar._delivery_store.status('outbox', event[0], 'p1') is not None)
 
 
 def test_route_stop_after_a_roll_ends_the_kept_job(env, tree, monkeypatch, tmp_path):  # noqa: F811
