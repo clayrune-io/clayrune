@@ -63,7 +63,8 @@ def _isolated(monkeypatch):
     monkeypatch.setattr(g, 'today', lambda: DAY)
     monkeypatch.setattr(fit, 'NOTICES_IN_THREAD', False)
     monkeypatch.setattr(fit, '_told', {})
-    monkeypatch.delitem(fit.state.CONFIG, fit.CONFIG_KEY, raising=False)
+    # The repair is off by default; most tests here are about the repair.
+    monkeypatch.setitem(fit.state.CONFIG, fit.CONFIG_KEY, 'repair')
 
 
 @pytest.fixture
@@ -79,8 +80,9 @@ def push(tmp_path, monkeypatch):
 def vault(tmp_data_dir, tmp_path, monkeypatch):
     """-> (mc.memory, project, path of a MEMORY.md in a temp folder)."""
     srv = importlib.import_module('server')
-    importlib.reload(srv)
+    importlib.reload(srv)        # puts the default setting back
     import mc.memory as m
+    monkeypatch.setitem(m.state.CONFIG, fit.CONFIG_KEY, 'repair')
     folder = tmp_path / 'vault'
     folder.mkdir()
     mp = folder / 'MEMORY.md'
@@ -413,9 +415,9 @@ def test_an_index_that_fits_is_never_written(vault, push, monkeypatch):
     assert not (mp.parent / FOLD).exists() and push.raised == []
 
 
-def test_report_mode_changes_no_file_and_tells_a_person_once(vault, push, monkeypatch):
+def test_by_default_no_file_is_changed_and_a_person_is_told_once(vault, push, monkeypatch):
     m, p, mp = vault
-    monkeypatch.setitem(m.state.CONFIG, fit.CONFIG_KEY, 'report')
+    monkeypatch.delitem(m.state.CONFIG, fit.CONFIG_KEY)
     text = _over_chars()
     _put(mp, text)
     for _ in range(3):
@@ -474,8 +476,9 @@ def test_an_unknown_setting_reads_as_report_never_as_repair(value, monkeypatch):
     assert fit.fit_mode() == 'report'
 
 
-def test_the_setting_defaults_to_repair_and_takes_three_words(monkeypatch):
-    assert fit.fit_mode() == 'repair'
+def test_the_setting_defaults_to_report_and_takes_three_words(monkeypatch):
+    monkeypatch.delitem(fit.state.CONFIG, fit.CONFIG_KEY)
+    assert fit.fit_mode() == 'report'
     for word in ('off', 'report', 'repair', ' Repair '):
         monkeypatch.setitem(fit.state.CONFIG, fit.CONFIG_KEY, word)
         assert fit.fit_mode() == word.strip().lower() == fit.validate_mode(word)
@@ -709,7 +712,7 @@ def test_the_setting_is_in_the_defaults_and_the_editable_keys(tmp_data_dir):
     importlib.reload(srv)
     from mc import state
     from mc.blueprints import settings_routes
-    assert state.CONFIG.get('index_cli_fit') == 'repair'
+    assert state.CONFIG.get('index_cli_fit') == 'report'
     assert 'index_cli_fit' in settings_routes._CONFIG_EDITABLE_KEYS
 
 

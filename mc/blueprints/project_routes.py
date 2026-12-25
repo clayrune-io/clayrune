@@ -3067,11 +3067,11 @@ def save_memory(project_id):
     nuls = _mem._index_nul_count(content)
     if nuls:
         return jsonify(_index_nul_error(p, f'the submitted content holds {nuls} NUL bytes')), 409
+    mem_path = _get_memory_path(p)
     try:
-        _mem._enforce_index_cap(content, _get_memory_path(p))
+        _mem._enforce_index_cap(content, mem_path)
     except _mem.MemoryCapExceeded as ex:
         return jsonify(_index_cap_error(ex)), 413
-    mem_path = _get_memory_path(p)
     mem_path.parent.mkdir(parents=True, exist_ok=True)
     # Same leaf lock the scribe/condense writers hold, and an atomic write:
     # a bare write_text truncates in place (MC-1085).

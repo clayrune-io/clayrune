@@ -110,6 +110,14 @@ prompt space in every future turn that touches its subject.
 
 ## Desk connection removal
 
+Desk agent listings (no screen yet): `/api/desk/agent-listings/<project_id>/<campaign_id>`.
+`GET` reads everything, `POST` opens the checklist, `POST …/entries`, `POST …/drafts`
+and `POST …/drafts/<revision_id>/recheck` are agent-callable, and
+`GET …/drafts/<revision_id>/export?content_hash=` returns text only when it passed
+the check. `PUT …/artifacts`, `PUT …/requirements`, `POST …/evidence` and
+`POST …/outcomes` are **human-only** (outcomes also need the passcode). Bodies:
+`docs/desk_v1/AGENT_CHANNEL_SPEC.md` section 7.1.
+
 Desk project media: `GET /api/desk/materials` includes `projects[]` alongside
 the library. Projects contain summaries only (`project_id,title,files,thumb,
 folders:[{title,files}]`), never file rows. `GET /api/desk/project-media` returns
@@ -149,6 +157,8 @@ See `docs/STUDIO_FILE_EXPLORER.md` for storage/reference and scope contracts.
 |---|---|---|
 | DELETE | `/api/desk/connect/custom/connections` | Human/passcode-only. `{server_name, scope, project_id?, passcode}` removes an approved custom MCP connection, registration and unshared managed install files, including failed/unregistered setups. For global scope omit `project_id`. No credential or browser-profile deletion. |
 | GET | `/api/desk/engines/higgsfield_mcp/models/contract?model_id=<id>&project_id=<optional>` | Can Studio render this model? Reads its description (free, nothing generated). Returns `contract_state` (`renderable`/`video_tool`/`refused`/`unread`), `render_supported`, `why`, and for renderable ones `durations_sec`, `aspect_ratios`, `needs_picture`, `inputs`. See `docs/desk_v1/MODEL_DISCOVERY.md`. |
+| POST | `/api/desk/engines/higgsfield_mcp/models/suggest` | Which video models suit these scenes? `{owner, scene_ids, aspect_ratio, project_id?}`; reads the SAVED board, never text from the caller. Returns `basis`, `finalists` (up to 4 `{model_id, label}`), `needs`, `listed`, `checked`, `unread`, `note`. Free: reads at most 8 model descriptions, generates and uploads nothing. |
+| POST | `/api/desk/engines/higgsfield_mcp/models/suggest/price` | The same body plus `basis`, `model_ids` (the finalists), `model_id` (one of them) and `priced` (rows already returned). Prices that one model for all ticked scenes (free). When every finalist has been asked, also returns `cards` (up to 3: `title`, `label`, `credits`, `reason`) and `note`. 409 `storyboard_changed` if the board or shape moved. |
 | DELETE / PUT | `/api/desk/engines/<engine_id>/connection` | Human/passcode-only, `{passcode}`. DELETE disconnects the engine only in Desk; PUT reconnects using the retained shared login. Desk execution refuses disconnected engines. Neither operation changes the Vault entry. |
 
 All connection kinds use the shared Remove confirmation. Existing account/service DELETE routes keep their server semantics; confirmed UI removal has no Undo. Contract and failure/retry behavior: `docs/DESK_CONNECTION_REMOVAL.md`.

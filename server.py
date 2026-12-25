@@ -178,11 +178,11 @@ def _load_config():
         # value means 'closed'.
         'index_fold_gate': 'closed',
         # MC-1134 U1: what a managed memory write does when the Claude CLI is
-        # cutting the index (over 200 lines or 25,000 characters). 'repair'
-        # shortens long lines, then moves the cut lines to the fold file;
-        # 'report' tells a person and changes no file; 'off' does nothing.
+        # cutting the index (over 200 lines or 25,000 characters). 'report'
+        # tells a person and changes no file; 'repair' shortens long lines,
+        # then moves the cut lines to the fold file; 'off' does nothing.
         # Read in mc/memory_index_fit.py; an unknown value means 'report'.
-        'index_cli_fit': 'repair',
+        'index_cli_fit': 'report',
         'scribe_enabled': True,        # SPEC §3 Leg A session-end scribe
         'scribe_model': '',            # '' -> 'haiku'
         'scribe_reconcile_enabled': True,  # Fix B startup reconciliation
@@ -2449,6 +2449,11 @@ app.register_blueprint(_bp_desk_impact.bp)
 from mc.blueprints import desk_impact_compare_routes as _bp_desk_impact_compare  # noqa: E402
 app.register_blueprint(_bp_desk_impact_compare.bp)
 
+# MC-1151 agent listings: routes only, no screen calls them yet.
+from mc.blueprints import desk_agent_routes as _bp_desk_agent_listings  # noqa: E402
+_bp_desk_agent_listings.wire(base_dir=_DATA_ROOT, projects_dir=DATA_DIR)
+app.register_blueprint(_bp_desk_agent_listings.bp)
+
 from mc import desk_project_media as _desk_project_media  # noqa: E402
 _desk_project_media.wire(load_projects_fn=_bp_projects.load_projects,
                         media_dir=Path(_DATA_ROOT) / 'data' / 'media', uploads_root=UPLOADS_DIR)
@@ -2574,6 +2579,8 @@ _desk_engines.JOBS_PATH = DESK_ENGINE_JOBS_PATH
 _desk_engines.UPLOADS_ROOT = UPLOADS_DIR
 from mc.blueprints import desk_model_discovery_routes as _bp_desk_model_discovery
 app.register_blueprint(_bp_desk_model_discovery.bp)
+from mc.blueprints import desk_model_suggest_routes as _bp_desk_model_suggest
+app.register_blueprint(_bp_desk_model_suggest.bp)
 
 
 # ── Workflow builder (docs/WORKFLOW_BUILDER_SPEC.md, MC-871) ─────────────────

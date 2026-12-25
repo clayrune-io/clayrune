@@ -115,7 +115,7 @@ def rule_index_cap(measured):
         f'characters (measured on CLI {_fit.CLI_VERSION_MEASURED}).',
         '- It counts characters of the raw file, carriage returns included, not bytes.',
     ]
-    fix = ['', 'With index_cli_fit set to repair (the default) the next memory '
+    fix = ['', 'With index_cli_fit set to repair (off by default) the next memory '
            'write shortens long lines, then moves the cut lines to a note beside '
            'the index. By hand: shorten lines over 200 bytes, or move a line\'s '
            'detail into its note.',

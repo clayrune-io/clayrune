@@ -36,6 +36,7 @@ import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender, rea
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
 import { modelMark, disabledReason, reasonHTML, startModel } from './desk-v1-engine-readiness.js';
 import { renderPanelAccess } from './desk-v1-render-pick.js';
+import { wireModelSuggestions, SUGGEST_ENGINE } from './desk-v1-model-suggestions.js';
 
 (function () {
   function esc(s) { return window.esc ? window.esc(s) : String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
@@ -323,6 +324,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
     const alive = () => st.mount === mine && host.isConnected;
     let currentEngines = null;
     let sceneControls = null;
+    let suggestions = null;
     st.access = renderPanelAccess(st, host, () => currentEngines);
 
     const paint = (engines) => {
@@ -358,6 +360,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
       bindRenderRecovery(host, { state: st, api: _api, alive, paint: () => paint(engines),
         estimate: () => estimate(engines), poll: () => poll(engines) });
       if (sceneControls) sceneControls.sync();
+      suggestions?.sync();
     };
 
     const body = (extra) => Object.assign({ owner, engine_id: st.engineId, model_id: st.modelId, aspect_ratio: st.ratio, project_id: opts.projectId || undefined }, extra || {});
@@ -519,6 +522,15 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
         onBusy: (on) => { st.scenesSubmitting = on; paint(currentEngines); },
         onRender: (render) => { st.render = render; if (opts.onChange) opts.onChange(render); paint(currentEngines); poll(currentEngines); },
       });
+      const suggested = () => currentEngines.find((e) => e.id === SUGGEST_ENGINE);
+      suggestions = wireModelSuggestions(host, { state: st.suggestState ||= {}, owner, projectId: opts.projectId, root: opts.sceneRoot, api: _api,
+        ready: () => !!suggested()?.connected?.ready, ratio: () => st.ratio, selected: () => st.sceneState?.selected,
+        picked: () => (st.engineId === SUGGEST_ENGINE ? st.modelId : null),
+        pick: (modelId) => {
+          if (!(suggested()?.models || []).some((m) => m.model_id === modelId)) return false;
+          st.engineId = SUGGEST_ENGINE; st.modelId = modelId; st.estimate = null; paint(currentEngines); estimate(currentEngines);
+          return true;
+        } });
       host.__engRefresh = () => { if (alive()) { st.estimate = null; estimate(currentEngines); } };
       paint(engines);
       poll(engines);

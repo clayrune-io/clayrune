@@ -311,6 +311,25 @@ SUBMISSION_KEYS = ('id', 'entry_id', 'revision_id', 'content_hash', 'outcome',
                    'created_at', 'reported_by', 'listing_url', 'reason', 'supersedes')
 
 
+def _validate_answers(checklist: dict) -> None:
+    """Both keys are absent from records written before P4a, which still load."""
+    if type(checklist.get('artifacts_declared', False)) is not bool:
+        raise SchemaError('checklist.artifacts_declared: must be true or false')
+    answers = checklist.get('requirement_answers', {})
+    if not isinstance(answers, dict):
+        raise SchemaError('checklist.requirement_answers: must be an object')
+    for surface_id, by_artifact in answers.items():
+        _choice('requirement_answers.surface_id', surface_id, SURFACE_IDS)
+        if not isinstance(by_artifact, dict):
+            raise SchemaError('checklist.requirement_answers: must be an object')
+        for artifact_id, values in by_artifact.items():
+            if artifact_id:
+                require_own_id('artifact', artifact_id)
+            if not isinstance(values, dict) or not all(
+                    _FIELD_NAME_RE.fullmatch(k) and type(v) is bool for k, v in values.items()):
+                raise SchemaError('checklist.requirement_answers: must map names to true or false')
+
+
 def validate_document(doc: Any, *, project_id: str, campaign_id: str) -> dict:
     """Validate a checklist document read from disk. Raises SchemaError; the
     store turns that into an observable corruption error, never an empty
@@ -332,6 +351,7 @@ def validate_document(doc: Any, *, project_id: str, campaign_id: str) -> dict:
         raise SchemaError('checklist.revision: must be a positive integer')
     if not isinstance(ck['artifacts'], list) or not isinstance(ck['entry_ids'], list):
         raise SchemaError('checklist: artifacts and entry_ids must be lists')
+    _validate_answers(ck)
     for name, keys, own in (('entries', ENTRY_KEYS, 'entry'),
                             ('revisions', REVISION_KEYS, 'revision'),
                             ('evidence', EVIDENCE_KEYS, 'evidence'),

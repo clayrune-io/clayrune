@@ -35,7 +35,7 @@ shorten or move lines a person wrote, which the guarded append never does,
 and only under all of these:
 
 1. the CLI is cutting the file: an index that fits is never written here;
-2. `index_cli_fit` is `repair` (`report` tells a person and changes no
+2. a person set `index_cli_fit` to `repair` (`report`, the default, tells a person and changes no
    file, `off` does nothing; a word this module does not know reads as
    `report`, never as permission to rewrite);
 3. the full text of every line it shortens or moves is in the fold file
@@ -89,7 +89,9 @@ CLI_INDEX_NAME = 'MEMORY.md'
 CONFIG_KEY = 'index_cli_fit'
 MODE_OFF, MODE_REPORT, MODE_REPAIR = 'off', 'report', 'repair'
 MODES = (MODE_OFF, MODE_REPORT, MODE_REPAIR)
-DEFAULT_MODE = MODE_REPAIR
+# Ron, 2026-12-18 (MC-892): alarm on a cut, no machine removal for now. The
+# repair therefore runs only where a person has set it.
+DEFAULT_MODE = MODE_REPORT
 
 NOTICE_CUT = 'memory-index-cut:'
 NOTICE_REPAIRED = 'memory-index-repaired:'
@@ -104,7 +106,7 @@ NOTICES_IN_THREAD = True
 
 def fit_mode():
     """-> `index_cli_fit` as one of the three known words. Absent or empty is
-    the default (`repair`). Anything else this module does not know reads as
+    the default (`report`). Anything else this module does not know reads as
     `report`: an unknown value is never permission to rewrite a line."""
     raw = state.CONFIG.get(CONFIG_KEY)
     if raw is None or raw == '':

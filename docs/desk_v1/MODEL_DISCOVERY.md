@@ -33,7 +33,9 @@ or complete generation schemas. ID-family classification is disclosed as
 `kind_basis:model_id_family`; it never grants rendering support. Catalogue picture,
 required-picture and audio facts are nullable booleans from explicit declarations;
 absence is unknown. No raw vendor descriptions, recovery arguments or quoted
-unit prices are exposed as a computed job price.
+unit prices are exposed as a computed job price. Since MC-1304 the cache also
+keeps a bounded, cleaned copy of each description and tag list, returned only to
+server-side matching (`discover(..., vendor_text=True)`).
 
 The discovery cache lives at `<desk-store-parent>/desk/model_discovery/`, outside
 `data/projects/`. Files are SHA-256-keyed by engine, project, credential identity,
@@ -144,6 +146,40 @@ in the picture-inclusive quote stops the render before generation.
 
 The picker never reads 75 contracts. Unread models are read one at a time when
 chosen (`GET .../models/contract`).
+
+## Model suggestions (MC-1304, 2026-12-24)
+
+"Suggest a model" above the video panel's picker. Sign-in Higgsfield only.
+Plain code, no AI call; nothing is generated, uploaded, spent or stored.
+
+| Piece | File |
+| --- | --- |
+| Word matching and ranking (pure) | `mc/desk_model_match.py` |
+| Shortlist, contract reads, pricing | `mc/desk_model_suggest.py` |
+| The two POST routes | `mc/blueprints/desk_model_suggest_routes.py` |
+| Screen | `static/js/desk-v1-model-suggestions.js` and its stylesheet |
+
+1. **Rule out.** The catalogue's own facts first, then up to `MAX_READS` (8)
+   contracts, read with `read_contract` in order of an early word match. A model
+   whose contract is unread or unreadable is never suggested.
+2. **Match.** Needs (people, animated or clay look, camera movement, same face,
+   speech or sound, opening picture) come from the saved board. The vendor's
+   description and tags are searched for a fixed word list, so only Clayrune's
+   own words can reach a reason. A denied word ("no audio") does not count. A
+   model whose sound setting defaults to off is ruled out when scenes need sound.
+3. **Price.** Up to `MAX_FINAL` (4) models through `estimate_render`, one request
+   each so a phone connection can outlive it. A model with no price is left out
+   of the cards and counted.
+
+`basis` hashes the ticked scenes (id, words, length, picture), the story and the
+shape. The price step refuses with `storyboard_changed` when it differs, before
+and after the quote. The page also compares what the server read with what is on
+screen and drops old prices. The page sends one retry after a dropped
+connection.
+
+Limits: the eight contracts are chosen from the catalogue's order when nothing
+matches, so a fitting model further down is not seen. The word match reads
+English only. No result from the person's own earlier renders is used.
 
 ## Sources and verification limits
 

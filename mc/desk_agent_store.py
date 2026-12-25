@@ -3,7 +3,8 @@
 Spec: `docs/desk_v1/AGENT_CHANNEL_SPEC.md` sections 4 and 9 (row P1). Shapes
 and limits live in `mc/desk_agent_schema.py`; this module owns ownership
 resolution, locking, revision conflicts, crash-safe writes and append-only
-history. Nothing imports it yet: no route, no UI, no scheduler. P4 wires it.
+history. P4a's routes use it (`mc/blueprints/desk_agent_routes.py`); there is no
+screen or scheduler.
 
 WHERE THE STATE LIVES: `data/desk_agent/<project_id>/<campaign_id>/checklist.json`
 -- a SIBLING of DATA_DIR (`data/projects/`), never under it. `load_projects()`
@@ -31,9 +32,12 @@ FIVE INVARIANTS, each with a test in tests/test_desk_agent_store.py:
      refused whole (`SchemaError`), never truncated.
 
 Human-only outcome reporting is NOT enforced here. `append_submission_event`
-records `reported_by: human` because its only intended caller is the P4 route,
-which must apply the existing human-action enforcement pattern (a request body
-saying `by: human` is insufficient, spec section 6.5). No route calls it in P1.
+records `reported_by: human` because its only caller is the P4a route, which
+applies the human-action gate (a request body saying `by: human` is
+insufficient, spec section 6.5).
+
+`derive`, where an edit takes it, rewrites what follows from the edit (entry
+applicability) inside the same write, so the two cannot be saved apart.
 """
 from __future__ import annotations
 
@@ -51,6 +55,7 @@ from mc.core import _log, now_iso, path_is_within
 from mc import desk_agent_schema as S
 
 CampaignResolver = Callable[[str], Optional[dict]]
+Derive = Optional[Callable[[dict], None]]
 
 FILE_NAME = 'checklist.json'
 _LOCK_TIMEOUT_S = 10.0
@@ -356,7 +361,7 @@ class AgentChannelStore:
             return doc
 
     def open_entry(self, project_id: Any, campaign_id: Any, surface_id: Any,
-                   artifact_id: Any = None) -> tuple[dict, dict]:
+                   artifact_id: Any = None, *, derive: Derive = None) -> tuple[dict, dict]:
         """Return the entry for (surface, artifact), creating it once.
         Unique by checklist/surface/artifact (spec section 4); a removed entry
         is returned, not duplicated. A new entry starts `needs_information`."""
@@ -393,6 +398,8 @@ class AgentChannelStore:
             }
             doc['entries'][entry['id']] = entry
             doc['checklist']['entry_ids'].append(entry['id'])
+            if derive:
+                derive(doc)
             doc['checklist']['revision'] += 1
             doc['checklist']['updated_at'] = self._clock()
             self._write(path, doc, pid, cid)
@@ -401,7 +408,7 @@ class AgentChannelStore:
     # -- edits (all require expected_revision) ---------------------------------------
 
     def set_artifacts(self, project_id: Any, campaign_id: Any, expected_revision: Any,
-                      artifacts: Any) -> dict:
+                      artifacts: Any, *, derive: Derive = None) -> dict:
         """Replace the owner-provided artifact facts. An artifact id that an
         entry references may be corrected but not dropped."""
         if not isinstance(artifacts, list) or len(artifacts) > S.MAX_ARTIFACTS:
@@ -416,6 +423,37 @@ class AgentChannelStore:
             if referenced - set(ids):
                 raise S.SchemaError('artifacts: an entry still references a removed artifact')
             doc['checklist']['artifacts'] = clean
+            # Tells "nothing installable" ([]) apart from "not said yet".
+            doc['checklist']['artifacts_declared'] = True
+            for by_artifact in doc['checklist'].get('requirement_answers', {}).values():
+                for aid in [a for a in by_artifact if a and a not in ids]:
+                    del by_artifact[aid]
+            if derive:
+                derive(doc)
+        return doc
+
+    def set_requirement_answers(self, project_id: Any, campaign_id: Any,
+                                expected_revision: Any, surface_id: Any, artifact_id: Any,
+                                answers: dict, *, derive: Derive = None) -> dict:
+        """Record the owner's answers: True confirms, False says it is missing,
+        None removes the answer. `artifact_id` is None for a product-level surface.
+        The caller checks that the surface asks for each key."""
+        S.require_choice('surface_id', surface_id, S.SURFACE_IDS)
+        if artifact_id is not None:
+            S.require_own_id('artifact', artifact_id)
+        with self._mutate(project_id, campaign_id, expected_revision) as doc:
+            ck = doc['checklist']
+            if artifact_id is not None and artifact_id not in {a['id'] for a in ck['artifacts']}:
+                raise NotFound('artifact not found in this checklist')
+            stored = ck.setdefault('requirement_answers', {}).setdefault(
+                surface_id, {}).setdefault(artifact_id or '', {})
+            for key, value in answers.items():
+                if value is None:
+                    stored.pop(key, None)
+                else:
+                    stored[key] = value
+            if derive:
+                derive(doc)
         return doc
 
     def set_applicability(self, project_id: Any, campaign_id: Any, expected_revision: Any,
@@ -585,6 +623,9 @@ class AgentChannelStore:
             doc = self._new_doc(pid, dst)
             ck = doc['checklist']
             ck['artifacts'] = copy.deepcopy(source['checklist']['artifacts'])
+            for key in ('artifacts_declared', 'requirement_answers'):
+                if key in source['checklist']:
+                    ck[key] = copy.deepcopy(source['checklist'][key])
             ck['copied_from'] = {'project_id': pid, 'campaign_id': src,
                                  'checklist_id': source['checklist']['id']}
             now = self._clock()
