@@ -71,3 +71,34 @@ def test_an_unreadable_state_file_is_logged(env):
     (root / 'p1_topic_state.json').write_text('{ not json', encoding='utf-8')
     assert _post(client, 'p1', 'alpha', 'done').status_code == 200
     assert any('p1_topic_state.json' in l for l in logs)
+
+
+def test_a_state_file_that_does_not_parse_is_kept_before_a_fresh_one_is_written(env):
+    """ML36 (rest): the corrupt file read as {} and the click then saved one
+    topic over every other done or archived mark, with nothing kept."""
+    client, root, logs = env
+    torn = '{"beta": {"state": "done"}, "gamma": {"state": "archiv'
+    (root / 'p1_topic_state.json').write_text(torn, encoding='utf-8')
+    assert _post(client, 'p1', 'alpha', 'done').status_code == 200
+    kept = sorted(root.glob('p1_topic_state.json.corrupt-*'))
+    assert len(kept) == 1 and kept[0].read_text(encoding='utf-8') == torn
+    assert not kept[0].name.endswith('.json')     # never a project record
+    saved = json.loads((root / 'p1_topic_state.json').read_text(encoding='utf-8'))
+    assert list(saved) == ['alpha']
+    assert any('corrupt' in l and kept[0].name in l for l in logs), logs
+
+
+def test_a_state_file_that_cannot_be_read_is_not_written_over(env, monkeypatch):
+    client, root, logs = env
+    good = '{"beta": {"state": "done"}}'
+    (root / 'p1_topic_state.json').write_text(good, encoding='utf-8')
+    from mc import state_file_aside as sfa
+
+    def locked(path):
+        raise sfa.StateFileUnreadable(path, 'read failed (simulated lock)', corrupt=False)
+
+    monkeypatch.setattr(sfa, 'load', locked)
+    r = _post(client, 'p1', 'alpha', 'done')
+    assert r.status_code == 500 and r.get_json().get('ok') is not True
+    assert (root / 'p1_topic_state.json').read_text(encoding='utf-8') == good
+    assert list(root.glob('*.corrupt-*')) == []
