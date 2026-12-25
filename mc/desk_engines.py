@@ -2057,7 +2057,7 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
     adapter = _adapter(model)
     if eng.estimate == 'endpoint':
         creds = schema_creds or _creds(engine_id, project_id, unattended)
-    problems, rows, total, total_amount, approximate = [], [], 0.0, 0.0, False
+    problems, slots, rows, total, total_amount, approximate = [], [], [], 0.0, 0.0, False
     root = Path(UPLOADS_ROOT).resolve() if UPLOADS_ROOT is not None else None
     for n, sc in enumerate(scenes, 1):
         where = f'scene {n} ({sc.get("label") or "untitled"})'
@@ -2074,8 +2074,8 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
             else:
                 reason = model.inputs.get('picture_refusal') or 'choose an image-to-video model, or remove the picture'
                 unknown = model.inputs.get('schema_state') in ('missing', 'unknown', 'stale')
-                problems.append(f'{where} cannot use this picture: {reason}' if unknown else
-                                f'{where} has a picture, but {model_id} takes no picture: {reason}')
+                problems.append((n, f'{where} cannot use this picture: {reason}' if unknown else
+                                 f'{where} has a picture, but {model_id} takes no picture: {reason}'))
                 continue
         secs = _snap_duration(model, sc.get('duration_sec'))
         req = GenerationRequest(
@@ -2084,20 +2084,34 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
             first_frame=first_frame, reference_images=refs, desk={'scene_id': sc['id']})
         bad = validate_request(model, req)
         if bad:
-            problems.extend(f'{where}: {b}' for b in bad)
+            problems.extend((n, f'{where}: {b}') for b in bad)
             continue
+        slots.append((n, where, sc, req))
+
+    failed_at: dict[int, str] = {}
+
+    def quote(slot):
         try:
-            est = adapter.estimate(model, req, creds or _Creds(secret=''))
-        except Refused as e:
-            problems.append(f'{where}: {e}')
-            continue
+            return adapter.estimate(model, slot[3], creds or _Creds(secret=''))
         except EngineError as e:
-            raise Refused('estimate_failed', _price_failure_text(e, f'could not get a price for {where}, so nothing was sent: {e}'),
-                          502, failure=e.kind)
+            failed_at[id(e)] = slot[1]
+            raise
+
+    from mc.desk_scene_quotes import price_all
+    try:
+        quotes = price_all(slots, quote, passes=(Refused,))
+    except EngineError as e:
+        raise Refused('estimate_failed', _price_failure_text(
+            e, f'could not get a price for {failed_at[id(e)]}, so nothing was sent: {e}'), 502, failure=e.kind) from e
+    for (n, where, sc, req), est in zip(slots, quotes):
+        if isinstance(est, Refused):
+            problems.append((n, f'{where}: {est}'))
+            continue
         total += est.usd
         total_amount += _amount(est, engine_id)
         approximate = approximate or est.approximate
         rows.append({'scene': sc, 'req': req, 'est': est, 'requested_sec': sc.get('duration_sec')})
+    problems = [text for _, text in sorted(problems, key=lambda p: p[0])]
     if problems:
         raise Refused('invalid_input', '; '.join(problems), 400, problems=problems)
     from mc.desk_render_worker import fingerprint

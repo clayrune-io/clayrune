@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Studio: pricing many scenes no longer drops the connection on a phone
+
+- Scenes are priced up to four at a time instead of one after another, so a storyboard with many scenes gets its price in a fraction of the time.
+- If the connection drops while a price is being worked out, Clayrune asks once more by itself, then says so in plain words. A price check is free; a render is never repeated this way.
+- Ticking several scenes in a row asks for one price instead of one per tick.
+- Needs a server restart and a page reload.
+
 ## [2026-12-24] - Studio: a library folder opens on its own files
 
 - Opening a folder that has files now shows just those files, using the whole window. The computer's folders used to take most of it and could not be hidden.

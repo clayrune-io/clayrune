@@ -2,6 +2,7 @@
 // Every paid request uses the dashboard's SAME humanProofFetch passcode gate.
 import { confirmationMatches, priceConfirmation, heldPriceConfirmation, dismissedPriceHold, dismissPriceHold } from './desk-v1-render-price.js';
 import { refusalHTML, cardRefusalText } from './desk-v1-render-refusal.js';
+import { freeQuote } from './desk-v1-free-quote.js';
 
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -32,14 +33,14 @@ export function mountSceneRenderControls(root, toolbar, opts) {
   const ids = () => cards().map((el) => el.dataset.sceneId);
   const canonical = (chosen) => ids().filter((id) => chosen.includes(id));
   const key = (chosen) => JSON.stringify(chosen);
-  const quote = (request) => window.DeskV1Store.api('POST', '/api/desk/engines/render/estimate', request);
+  const quote = (request) => freeQuote(window.DeskV1Store.api, request);
   const holdKey = (chosen) => `subset:${JSON.stringify(opts.request(chosen).owner)}:${key(chosen)}`;
   const report = (message) => { const el = toolbar.querySelector('[data-scene-render-note]'); if (el) el.textContent = message || ''; };
 
   const modelName = () => (opts.model ? opts.model() : '');
   const schedule = (fn) => {
     clearTimeout(timer); scheduled = true;
-    timer = setTimeout(() => { scheduled = false; fn(); }, 150);
+    timer = setTimeout(() => { scheduled = false; fn(); }, 600); // ticking several scenes asks for one price, not one per tick
   };
   // Every way "Render selected" can be off says so in words (engine-level
   // reasons come from blocked(), drawn separately).

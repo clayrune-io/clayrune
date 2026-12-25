@@ -30,6 +30,7 @@ import { ConnectionWords as W } from './desk-v1-connection-words.js';
 import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
 import { submissionHeld, renderNeedsPolling, recoveryActionHTML, bindRenderRecovery } from './desk-v1-render-recovery.js';
 import { wireSceneRenderPanel, sceneResultNote } from './desk-v1-render-scenes.js';
+import { freeQuote } from './desk-v1-free-quote.js';
 import { pictureModels, panelRefusalText } from './desk-v1-render-refusal.js';
 import { studioModels, discoveryNote, discoveryPrice, discoveryBlocksRender } from './desk-v1-model-discovery.js';
 import { pickResolution, resolutionPickerHTML } from './desk-v1-engine-resolution.js';
@@ -384,7 +385,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
       _timer = setTimeout(async () => {
         try {
           const out = await discoveryPrice(_api, _pick(currentEngines || engines, 'video', st), body(), 'video')
-            || await _api('POST', '/api/desk/engines/render/estimate', body());
+            || await freeQuote(_api, body());
           if (st.seq !== seq || !alive()) return;
           st.estimate = out; st.estimateError = null;
           st.priceBase = out;
@@ -438,7 +439,7 @@ import { renderPanelAccess } from './desk-v1-render-pick.js';
         // The scenes may have changed since the price on screen was worked out:
         // price them again, and if the number moved, show it and stop. The user
         // approves a price they have seen.
-        fresh = await _api('POST', '/api/desk/engines/render/estimate', body());
+        fresh = await freeQuote(_api, body());
         const confirmed = confirmationMatches(st.priceConfirmation, body(), fresh);
         const quote = confirmed ? st.priceConfirmation.quote : fresh;
         if (!confirmed) st.priceConfirmation = null;
