@@ -77,6 +77,7 @@ const STYLES = [
   'desk-v1-composer-missing',
   'desk-v1-composer-render',
   'desk-v1-composer-video',
+  'desk-v1-model-suggestions',
   'desk-v1-shell', 'desk-v1-kit',
   'desk-v1-product-materials', 'desk-v1-home',
   'desk-v1-campaign', 'desk-v1-review', 'desk-v1-review-publish-now', 'desk-v1-post-it',

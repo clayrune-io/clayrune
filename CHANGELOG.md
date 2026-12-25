@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Studio: suggests which video model suits your scenes
+
+- Tick scenes and press **Suggest a model**: up to three models (**Best match**, **Best value**, one other), each with a free price for all ticked scenes and one reason.
+- One press picks a model. Nothing is rendered or spent, and Render keeps its passcode and price check.
+- Changing the scenes or shape marks the suggestions out of date and removes their prices.
+- A reason from Higgsfield's own description says so; Clayrune has not measured any model's quality.
+- English words only, and at most 8 models are checked. Needs **Higgsfield (sign in)**.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Ordinary Claude chats can be picked up again after a server restart (MC-1150, switched off)
 
 - The setting `agent_survive_restart_enabled` is still off, so nothing changes for anyone yet. This is the piece that was missing for it to do anything: until now, with the setting on, no chat was ever picked up after a restart.
