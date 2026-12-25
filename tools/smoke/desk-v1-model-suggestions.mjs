@@ -145,7 +145,9 @@ try {
     await ask.click();
     await page.waitForFunction(() => document.querySelector('[data-suggest-status]').textContent.startsWith('Asking the price'));
     await tick('s2').check();
-    await staleShown().catch(() => {});
+    // No old answer to mark here, so only the status line says it. Waiting on the
+    // card marker ran into its 30s limit, and the page's own refresh then hit the wiped body.
+    await page.waitForFunction(() => document.querySelector('[data-suggest-status]').textContent.includes('out of date'));
     release(); gate = null;
     await page.waitForTimeout(400);
     check(priced.length === seen + 1, `${width}: a change while pricing stops further price checks (${priced.length - seen})`);
