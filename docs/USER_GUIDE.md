@@ -637,6 +637,83 @@ control; command configuration and results are documented in `LANDING_GATE.md`.
 
 ---
 
+## Engineering practices
+
+For projects with code. It checks what agents change against practices you
+pick. It is off until you turn it on, and it does not change your CI or deploy
+settings.
+
+Open it from the project window menu: **Engineering practices...**. The top of
+the panel always names one **Next step**.
+
+The three modes, chosen at the bottom of the panel:
+
+| Mode | What it does |
+|------|--------------|
+| Off | Nothing is checked. |
+| Preview | Check runs are recorded. Nothing is blocked. |
+| Enforce | A change that fails a required check command is held instead of being merged by Clayrune. |
+
+Only a person can change the mode: **Activate** lists what will be allowed to
+run and what you give up, then asks for your dashboard passcode.
+
+### From nothing to Enforce
+
+1. Give the project a code folder that is a git repository with one commit.
+2. Pick a profile, choose **Preview** and press **Activate**.
+3. Optional: under **Guidance for agents**, download the pinned guidance, read
+   the install plan and press **Install**. It runs as a job in the chat you pick.
+4. No practice can be enforced as **Required** by itself yet: each is written
+   guidance only. Press **Set ... practices to Warning**. What holds a merge is
+   your own check commands marked `required`.
+5. Under **Check commands**, enter the commands (format below) and press
+   **Activate** again in Preview.
+6. Under **Results**, pick a chat and press **Run the checks now**.
+7. After a passing run, choose **Enforce** and press **Activate**.
+
+To stop it, choose **Off** and press **Activate**.
+
+### Check commands
+
+JSON with three parts. Nothing is filled in for you.
+
+```json
+{
+  "native_checks": {
+    "unit": {"enabled": true, "severity": "required", "practice_ids": ["P02"]}
+  },
+  "steps": [
+    {"id": "unit", "recipe_id": "pytest", "launcher": ["python", "-m", "pytest"],
+     "targets": [], "configs": [],
+     "tool_roots": ["C:/path/to/python/Lib/site-packages/pytest"],
+     "command_args": ["-q", "tests"], "coverage": null, "timeout_seconds": 600}
+  ],
+  "groups": [
+    {"id": "all", "include": ["*"], "check_ids": ["unit"],
+     "not_applicable_check_ids": [], "reason_code": "source_change"}
+  ]
+}
+```
+
+- `native_checks`: one entry per check. `severity` is `required` or `warning`.
+- `steps`: how to run each check. `recipe_id` is one of `pytest`, `vitest`,
+  `ruff`, `eslint`, `pyright`, `typescript`, `npm-build`, `gitleaks`, `bandit`,
+  `semgrep`, `pip-audit`, `npm-audit`, `osv-scanner`, `licence`, `coverage-python`,
+  `coverage-javascript`. `targets` and `configs` are paths inside the project.
+  For `pytest`, `vitest`, `pyright`, `typescript`, `npm-build`, `licence` and
+  the coverage checks, give the arguments in `command_args` and leave
+  `targets` empty. For the others set `command_args` to `null` and name the
+  paths in `targets` (`semgrep` also needs its rules file in `configs`).
+  `tool_roots` are full paths to the folders the tool is installed in; if they
+  change, approval has to be given again.
+- `groups`: which checks apply to which changed files. Every enabled check is
+  listed in `check_ids` or `not_applicable_check_ids`. `reason_code` is
+  `source_change`, `docs_change`, `config_change` or `other_change`.
+- A coverage check can only be `warning`.
+- Passwords and tokens are refused. Clayrune installs none of these tools.
+
+---
+
 ## Incognito mode
 
 Sidebar → **Incognito**. A scratch agent for one-off questions
