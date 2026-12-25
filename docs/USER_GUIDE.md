@@ -637,6 +637,83 @@ control; command configuration and results are documented in `LANDING_GATE.md`.
 
 ---
 
+## Engineering practices
+
+For projects with code. It checks what agents change against practices you
+pick. It is off until you turn it on, and it does not change your CI or deploy
+settings.
+
+Open it from the project window menu: **Engineering practices...**. The top of
+the panel always names one **Next step**.
+
+The three modes, chosen at the bottom of the panel:
+
+| Mode | What it does |
+|------|--------------|
+| Off | Nothing is checked. |
+| Preview | Check runs are recorded. Nothing is blocked. |
+| Enforce | A change that fails a required check command is held instead of being merged by Clayrune. |
+
+Only a person can change the mode: **Activate** lists what will be allowed to
+run and what you give up, then asks for your dashboard passcode.
+
+### From nothing to Enforce
+
+1. Give the project a code folder that is a git repository with one commit.
+2. Pick a profile, choose **Preview** and press **Activate**.
+3. Optional: under **Guidance for agents**, download the pinned guidance, read
+   the install plan and press **Install**. It runs as a job in the chat you pick.
+4. No practice can be enforced as **Required** by itself yet: each is written
+   guidance only. Press **Set ... practices to Warning**. What holds a merge is
+   your own check commands marked `required`.
+5. Under **Check commands**, enter the commands (format below) and press
+   **Activate** again in Preview.
+6. Under **Results**, pick a chat and press **Run the checks now**.
+7. After a passing run, choose **Enforce** and press **Activate**.
+
+To stop it, choose **Off** and press **Activate**.
+
+### Check commands
+
+JSON with three parts. Nothing is filled in for you.
+
+```json
+{
+  "native_checks": {
+    "unit": {"enabled": true, "severity": "required", "practice_ids": ["P02"]}
+  },
+  "steps": [
+    {"id": "unit", "recipe_id": "pytest", "launcher": ["python", "-m", "pytest"],
+     "targets": [], "configs": [],
+     "tool_roots": ["C:/path/to/python/Lib/site-packages/pytest"],
+     "command_args": ["-q", "tests"], "coverage": null, "timeout_seconds": 600}
+  ],
+  "groups": [
+    {"id": "all", "include": ["*"], "check_ids": ["unit"],
+     "not_applicable_check_ids": [], "reason_code": "source_change"}
+  ]
+}
+```
+
+- `native_checks`: one entry per check. `severity` is `required` or `warning`.
+- `steps`: how to run each check. `recipe_id` is one of `pytest`, `vitest`,
+  `ruff`, `eslint`, `pyright`, `typescript`, `npm-build`, `gitleaks`, `bandit`,
+  `semgrep`, `pip-audit`, `npm-audit`, `osv-scanner`, `licence`, `coverage-python`,
+  `coverage-javascript`. `targets` and `configs` are paths inside the project.
+  For `pytest`, `vitest`, `pyright`, `typescript`, `npm-build`, `licence` and
+  the coverage checks, give the arguments in `command_args` and leave
+  `targets` empty. For the others set `command_args` to `null` and name the
+  paths in `targets` (`semgrep` also needs its rules file in `configs`).
+  `tool_roots` are full paths to the folders the tool is installed in; if they
+  change, approval has to be given again.
+- `groups`: which checks apply to which changed files. Every enabled check is
+  listed in `check_ids` or `not_applicable_check_ids`. `reason_code` is
+  `source_change`, `docs_change`, `config_change` or `other_change`.
+- A coverage check can only be `warning`.
+- Passwords and tokens are refused. Clayrune installs none of these tools.
+
+---
+
 ## Incognito mode
 
 Sidebar → **Incognito**. A scratch agent for one-off questions
@@ -1003,8 +1080,10 @@ project's workspace folder.
 ### Use pictures and videos from your projects
 
 In **Studio → Material library**, press **New folder**, give it a name, and
-press **Create folder**. Creating or opening a folder opens the computer's
-file explorer. A library folder can hold pictures and videos together.
+press **Create folder**. A library folder can hold pictures and videos together.
+Opening a folder shows its files. Press **Add from your computer** to show the
+computer's folders below them, and press it again to hide them. An empty folder
+opens with the computer's folders already showing.
 **Rename** changes its name without breaking saved media references.
 
 Use **Home**, **Pictures**, **Videos**, **Desktop**, **Downloads**, or a
@@ -1063,6 +1142,22 @@ post has a future date or the account's automatic media switch is off. A
 campaign pause or an explicit spending cap still applies. If the server stops
 before it can start sending, the Desk returns the post for another click.
 
+**Post it on LinkedIn (posted by hand).** For a LinkedIn account you post by hand
+that has its own saved browser sign-in, **Post it** asks for your passcode, opens
+LinkedIn in Clayrune's browser pane and puts the approved text and files in the
+composer. A Company Page is filled in on the page's own admin screen, a personal
+profile on the feed. Check it, press LinkedIn's **Post** yourself, then select
+**I posted it**. Clayrune never presses Post.
+
+- If the composer would post under another name, it stops before typing. Give the
+  account the same name in Connections if both are the same.
+- If it stops for any reason, the pane is left as it is and the card offers
+  **Copy the text and open LinkedIn**. The files stay listed under it.
+- Limits: 3,000 characters; up to 20 pictures (5 MB each), or one video (5 GB at
+  most). Pictures and a video cannot go in one post.
+- It works with LinkedIn set to English. LinkedIn can change its screen at any
+  time; this route has not yet been checked against the live site.
+
 A by-hand or browser-assisted account opens a publishing task immediately.
 Under **Calendar → Publishing tasks**, reopen the approved copy, open the
 destination, post it, then select **I posted it**. Paste the live link to keep it
@@ -1092,7 +1187,8 @@ post**. The Desk records that confirmation once.
   and video** beside **Publish** in that account's Permissions (X accounts; it
   needs Publish ticked, and unticking Publish turns it off too). Until then
   Approve says so: tick the switch, post such a post by hand, or remove the
-  media. An account with no saved Permissions is unaffected. Saving the switch
+  media. An account with no saved Permissions is unaffected when you approve a
+  post yourself (Autopilot needs the permission saved, below). Saving the switch
   asks for your passcode, like Publish; an agent cannot turn it on.
 - **If a post might be live.** When X or LinkedIn accepts a post but no post id
   comes back, or answers with a server error (5xx), or the connection drops or
@@ -1105,8 +1201,19 @@ post**. The Desk records that confirmation once.
 - **All or nothing.** The files are uploaded first and the post is made last. If
   any upload fails, nothing is posted. There is no text-only fallback. Video can
   take a few minutes for the platform to process before it posts.
-- **Autopilot still sends text only.** A post with media is sent only after your own
-  Approve.
+- **Autopilot sends files too, once you have approved them.** New pictures or video
+  wait for you once: only files you have approved go out by themselves. You approve
+  a file by approving a post that carries it, or by including its waiting post when
+  you switch Autopilot on. The confirm step shows a thumbnail and the file name of
+  each of those files. An approved file can then go out again on later posts of the
+  same campaign, and only that campaign. A changed file counts as a new one.
+- **Autopilot also needs the permission saved.** **Pictures and video** must be
+  ticked and saved for the account; an account with no saved Permissions sends no
+  file on Autopilot. Clayrune cannot save it for LinkedIn pages yet, so approve
+  those posts yourself. If files cannot go (permission, sign-in, size, a missing or
+  changed file), the post waits in **To review** with the reason; it is never sent
+  without them. An Autopilot switched on before it could send files keeps sending
+  text only: turn it off and on again to include them.
 - **Cost.** X and LinkedIn publish no separate price for uploading media, so
   Clayrune adds none: a post with pictures counts against the campaign
   budget exactly as a text post does. If X starts charging for uploads, the
@@ -1975,12 +2082,36 @@ Editing scenes or changing engine/model/shape clears the offer. Uncertain or
 interrupted submissions use the same engine-dashboard acknowledgement below;
 no missing scene or paid call is retried automatically.
 
+### Ask which video model suits your scenes
+
+Tick **Select** on the scenes you want, then press **Suggest a model** above the
+video model picker (you need **Higgsfield (sign in)**). Clayrune reads your saved
+scenes, rules out models whose Higgsfield description shows they cannot make
+them, and shows up to three: **Best match**, **Best value** and one other. Each
+has the price of all the ticked scenes together, in credits, from a free price
+check, and one reason. A reason that starts **Higgsfield describes it as** is the
+maker's own claim; Clayrune has not tested the quality of any model.
+
+- **Use this model** only picks it in the list. Nothing is rendered, and Render
+  still asks for your passcode and shows the price.
+- If you change a ticked scene, its picture, the story, the shape or which scenes
+  are ticked, the suggestions are marked out of date and their prices are
+  removed. Press **Suggest again**.
+- If nothing stands out, you see the cheapest model that fits. If nothing fits,
+  you see why. A model that could not be priced is counted, never shown as cheap.
+- Nothing is generated and no credits are spent. It checks at most 8 models and
+  prices at most 4, so it can take a little while.
+
 ### Higgsfield storyboard pictures and pricing
 
 Studio's model picker reads the saved generation connection's catalogue for the
 selected image or video kind, cached for up to 24 hours. A failed catalogue read
-labels the curated fallback. New models may be explored and quoted, but Render
-and scene Render stay disabled until their submission support is wired. Higgsfield
+labels the curated fallback. With **Higgsfield (sign in)**, choosing a video
+model reads its description from Higgsfield (free). Render is offered when that
+description shows a video can be made from words and/or a picture and Clayrune
+fills every setting the model insists on. Otherwise the button says why; editors
+and upscalers say **Works on a video you already have**. Other new models may be
+explored but keep Render and scene Render disabled. Higgsfield
 sign-in provides free text-only credit quotes without uploads. Services without a
 verified free quote show **Price unknown**; those Render controls stay disabled.
 Higgsfield API-key model discovery currently uses the labelled curated fallback.
@@ -2003,8 +2134,14 @@ uploading a picture or submitting a generation. Those entries are cached for
 24 hours; Render reuses a fresh entry. Saving or checking a connection does not
 browse the whole model catalogue. Failed catalogue reads do not guess picture roles.
 
-**Higgsfield (sign in)** can render storyboard pictures with Kling 3.0 and
-Seedance 2.5 when its captured catalogue and upload contracts are available.
+A scene's length is rounded to one the chosen model offers, and any length or
+shape Higgsfield says it will change is listed under the estimate and in the
+passcode prompt. A model with no way to take a picture refuses a scene that has
+one. Two models with the same name show their ID after it. A free price does not
+prove that a paid render works on a model you have not rendered with yet.
+
+**Higgsfield (sign in)** can render storyboard pictures when its captured
+catalogue and upload contracts are available.
 Kling uses a scene's picture as the start frame. Seedance uses its declared
 picture role with `omni_reference` mode. Other models use their own catalogue
 roles; a model that declares no picture input says so.
@@ -2424,6 +2561,34 @@ held-back post also needs approval, including on a different account.
 In an Autopilot campaign, sending a draft for another account to **To review**
 keeps approvals already given to the other accounts. Other unapproved drafts
 and planned versions of the same post also go to **To review**.
+
+### Keep 7 days of posts ready
+
+Open a campaign and tick **Keep 7 days of posts ready** under **Posts ready**,
+then enter your dashboard passcode. It is off until you do, and the Desk agent
+cannot switch it on.
+
+While the campaign is running, Clayrune looks every few minutes. When the dated
+posts ahead cover less than 7 days, your Desk agent drafts the next ones, up to
+10 at a time, inside the campaign's accounts, **Posts a week**, gap, end date and
+post cap. The drafts are text only. They go to **To review**; in an Autopilot
+campaign they go out like any other new draft. Accounts that need a picture or a
+video, and websites, get no drafts.
+
+**Drafting runs a week, at most** limits how often it may draft (3 unless you
+change it, at most 7). Each run spends your engine's allowance. Raising the
+number asks for the passcode; lowering it or switching off does not.
+
+The line under the switch says how many posts are dated in the next 7 days, when the last run was and
+what it made, and how many runs are left. If it is not drafting, it says why: the
+campaign is not running, the end date or post cap leaves no room, the weekly
+limit is used, or the engine's allowance is used up. A run that fails or returns
+nothing counts toward the limit, and the next try is at least a day later. It
+needs a Desk agent on Claude, Gemini or Qwen.
+
+You get one notice for a campaign when posts wait for review and the approved
+ones cover less than 7 days. It comes with the switch on or off, and needs
+**Posts a week** set in Limits.
 
 To change a colour, open the campaign and select the colour dot beside its name.
 The ticks, post cards and slots follow at once. A campaign you have not picked a
@@ -3034,8 +3199,9 @@ An existing read-only YouTube account stays read-only until you explicitly choos
 through LinkedIn shows **Waiting on LinkedIn** in Channels, and a campaign that places it
 cannot start. Open the page's card and choose **Post by hand until LinkedIn approves**,
 then enter your passcode. The card then shows **Posted by hand** and the campaign can
-start: each approved post becomes a task, you post it on LinkedIn yourself and press
-**I posted it**. Clayrune never posts to the page on this setting. When LinkedIn approves
+start: each approved post becomes a task. **Post it** fills it in on the page's own screen
+(when the account has its own saved browser sign-in), you press LinkedIn's **Post**, then
+**I posted it**. Clayrune never presses Post. When LinkedIn approves
 the review, choose **Post through LinkedIn again** (passcode again). A personal LinkedIn
 profile and other platforms are not offered this choice.
 

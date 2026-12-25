@@ -98,7 +98,9 @@ def _stored(piece, vid):
 # -- the capability --------------------------------------------------------------------
 
 def test_the_only_assisted_platform_is_the_one_with_a_route(world):
-    assert _accounts.assisted_platforms() == tuple(ap.ROUTES) == ('instagram', 'youtube')
+    # LinkedIn has a route that fills in by-hand accounts; it is not an `assisted` platform.
+    assert _accounts.assisted_platforms() == ('instagram', 'youtube')
+    assert set(ap.ROUTES) == {'instagram', 'youtube', 'linkedin'}
     assert 'assisted' in _accounts.CAPABILITIES
 
 

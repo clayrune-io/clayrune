@@ -91,6 +91,9 @@ prompt space in every future turn that touches its subject.
 
 - `POST /api/desk/review/approve-all` with `{passcode, items: [{piece_id, version_id, body_sha, account_id, scheduled_at?}]}` (1 to 50) approves the posts a person was shown. **Human-only and passcode, refused before any lookup.** Each item is stamped only if the version's current text hash (`bodySha` on the v1 version), account and, when sent, time still match. Answers 200 `{results:[{piece_id, version_id, result:"approved"|"changed"|"refused", reason?, state?}]}`; 400 for an empty, malformed or over-long list, with nothing approved. Each approval runs the same checks and send path as `.../versions/<version_id>/approve`.
 - A post with no campaign is released by that human stamp (same account, same text) plus the account checks; it has no campaign limits or cadence. A dashboard save that changes an approved or scheduled version's text or account returns it to `needs_review`; the same save from an agent or unattended caller answers 409.
+- Campaign Autopilot (`docs/DESK_AUTOPILOT_CONTRACT.md`): switching it on is **human-only and passcode**. It sends a post's pictures and video only when a person saved **Pictures and video** for the account (X today; it cannot be saved for LinkedIn pages yet), the files pass the same checks Approve runs, and a person has already agreed to each file's exact content (SHA-256) for that campaign: at switch-on, or by approving a post that carries it. Anything an agent newly attaches returns to review (`media_unapproved`); otherwise nothing is sent, never the text alone. Preview lists `files` (what switch-on would agree to). A grant switched on when it sent text only (v1 campaign `autopilot.media: false`) sends no file until a person turns it off and on again. `GET /api/desk/review` rows list `media` as `[{name, kind}]`.
+- Post it fill-in (`.../versions/<version_id>/assisted-post`, **human-only and passcode**): Instagram and YouTube `assisted` accounts, and LinkedIn `manual` accounts that name a browser profile (those carry `fill_in: true` on the account). It fills the network's composer in the signed-in pane and stops; it never presses the final button. LinkedIn takes text only, up to 20 pictures or one video; a page account needs its numeric `organization_id`. Refusal codes include `account_incomplete`, `wrong_account`, `bad_media`, `text_too_long`, `step_failed`.
+- Keep 7 days of posts ready: `GET /api/desk/campaigns/<id>/keep-ready` returns `{enabled, runs_per_week, runs_used, days_ready, dated, code, last_run, line}` (`code` is why nothing is drafting: `off`, `drafting`, `draft`, `held`, `ended`, `full`, `no_cadence`, `no_account`, `end_date`, `post_cap`, `weekly_limit`, `retry_wait`, `no_agent`, `engine`, `allowance`, `no_project`; null when a run is due). `POST` with `{enabled, runs_per_week (1-7), passcode}` is **human-only**: agents and unattended callers get 403, and turning it on or raising the limit needs the passcode. No campaign PATCH writes it, and agents must not try. A drafting run adds dated text posts in `needs_review` (`source.kind: "keep_ready"`) and nothing else.
 
 ## Desk saved connection Edit
 
@@ -147,6 +150,9 @@ See `docs/STUDIO_FILE_EXPLORER.md` for storage/reference and scope contracts.
 | Verb | Path | Purpose |
 |---|---|---|
 | DELETE | `/api/desk/connect/custom/connections` | Human/passcode-only. `{server_name, scope, project_id?, passcode}` removes an approved custom MCP connection, registration and unshared managed install files, including failed/unregistered setups. For global scope omit `project_id`. No credential or browser-profile deletion. |
+| GET | `/api/desk/engines/higgsfield_mcp/models/contract?model_id=<id>&project_id=<optional>` | Can Studio render this model? Reads its description (free, nothing generated). Returns `contract_state` (`renderable`/`video_tool`/`refused`/`unread`), `render_supported`, `why`, and for renderable ones `durations_sec`, `aspect_ratios`, `needs_picture`, `inputs`. See `docs/desk_v1/MODEL_DISCOVERY.md`. |
+| POST | `/api/desk/engines/higgsfield_mcp/models/suggest` | Which video models suit these scenes? `{owner, scene_ids, aspect_ratio, project_id?}`; reads the SAVED board, never text from the caller. Returns `basis`, `finalists` (up to 4 `{model_id, label}`), `needs`, `listed`, `checked`, `unread`, `note`. Free: reads at most 8 model descriptions, generates and uploads nothing. |
+| POST | `/api/desk/engines/higgsfield_mcp/models/suggest/price` | The same body plus `basis`, `model_ids` (the finalists), `model_id` (one of them) and `priced` (rows already returned). Prices that one model for all ticked scenes (free). When every finalist has been asked, also returns `cards` (up to 3: `title`, `label`, `credits`, `reason`) and `note`. 409 `storyboard_changed` if the board or shape moved. |
 | DELETE / PUT | `/api/desk/engines/<engine_id>/connection` | Human/passcode-only, `{passcode}`. DELETE disconnects the engine only in Desk; PUT reconnects using the retained shared login. Desk execution refuses disconnected engines. Neither operation changes the Vault entry. |
 
 All connection kinds use the shared Remove confirmation. Existing account/service DELETE routes keep their server semantics; confirmed UI removal has no Undo. Contract and failure/retry behavior: `docs/DESK_CONNECTION_REMOVAL.md`.
@@ -284,6 +290,8 @@ inbox entry means the continuation was handed off, not that it succeeded.
 | GET | `/api/project/<project_id>/session/<session_id>/reconstruct` | Reconstruct a prior session view from MC's records. |
 | GET | `/api/project/<project_id>/conversations` | Indexed list of prior conversations. |
 | GET | `/api/project/<project_id>/plans` | List plan files for this project. |
+| GET | `/api/project/<project_id>/documents` | Documents tab list: plans plus documents agents presented to a person in a chat. `?view=all` = every `.md` agents wrote. 500 (not `[]`) when transcripts cannot be read. |
+| GET | `/api/project/<project_id>/documents/search?q=&view=` | Search names and text of that list. |
 | GET | `/api/plan-file?path=…` | Read a specific plan file. |
 | GET | `/api/recent-runs?limit=N` | Cross-project recent runs feed (schedule/hivemind/manual). |
 
@@ -731,7 +739,7 @@ default is on. The GET route remains available for existing samples.
 | Verb | Path | Purpose |
 |---|---|---|
 | GET | `/api/distiller/_proposed` | List the proposal queue (global and per-project), newest first. |
-| POST | `/api/distiller/promote` | Install a proposal as a skill. Human only: an unattended session gets 403, and the body needs the retyped dashboard passcode. |
+| POST | `/api/distiller/promote` | Install a proposal as a skill. Human only: an unattended session gets 403, and the body needs the retyped dashboard passcode. If another skill already has the name and did not come from this proposal, the answer is 409 with `conflict: "existing_skill"` and `existing: {name, scope}`, and nothing is installed; the person resends with `replace_existing: true` and `replace_name` set to that name. |
 | POST | `/api/distiller/reject` | Reject a proposal (`{"directory": ...}`); it is not proposed again. An unattended session gets 403 (no passcode). |
 
 No route writes a proposal. The `mc-distill` skill writes `SKILL.md` straight to `data/skills/_proposed/<scope>/<sid>/`.

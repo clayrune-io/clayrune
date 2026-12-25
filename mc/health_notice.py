@@ -54,11 +54,15 @@ def _url(key: str, project_id: str) -> str:
     return (f'/?project={project_id}&alarm={key}' if project_id else f'/?alarm={key}')
 
 
-def raise_notice(key: str, title: str, body: str, *, project_id: str = '') -> bool:
+def raise_notice(key: str, title: str, body: str, *, project_id: str = '',
+                 url: str = '', alarm: bool = True) -> bool:
     """Put the notice up unless it already is. True only when newly raised.
 
     Recorded only after the Inbox row is saved, so a failed delivery is tried
     again on the next poll instead of being marked as told.
+
+    ``url`` is where a tap leads (default: the project). ``alarm=False`` marks a
+    notice that is not a health problem, so ``active()`` leaves it out.
     """
     if _path is None or _push is None:
         return False
@@ -66,13 +70,15 @@ def raise_notice(key: str, title: str, body: str, *, project_id: str = '') -> bo
         state = _load()
         if key in state['notices']:
             return False
-        url = _url(key, project_id)
+        url = url or _url(key, project_id)
         if not _push._append_notification(title=title, body=body, url=url, kind='agent',
                                           project_id=project_id, session_id=''):
             _log(f'[health] could not record notice {key}; will retry')
             return False
         state['notices'][key] = {'title': title, 'body': body, 'since': now_iso(),
                                  'project_id': project_id, 'url': url}
+        if not alarm:
+            state['notices'][key]['alarm'] = False
         _save(state)
     _log(f'[health] {title}: {body}')
     try:
@@ -114,7 +120,7 @@ def keys(prefix: str = '') -> list:
 
 
 def active() -> list:
-    """The notices that are up, for the status route. Never raises."""
+    """The health alarms that are up, for the status route. Never raises."""
     if _path is None:
         return []
     try:
@@ -122,7 +128,7 @@ def active() -> list:
             rows = _load()['notices']
         return [{'key': k, 'title': v.get('title'), 'body': v.get('body'),
                  'since': v.get('since'), 'project_id': v.get('project_id', '')}
-                for k, v in rows.items()]
+                for k, v in rows.items() if v.get('alarm', True)]
     except Exception as e:
         _log(f'[health] could not list alarms: {e}')
         return []

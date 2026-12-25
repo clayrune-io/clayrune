@@ -6,10 +6,15 @@ first) get this route instead of an automated publisher. Clayrune NEVER clicks t
 That is enforced here, not left to the route data:
 
   * a click step whose label is a final-submit word is refused when the route is loaded and
-    again at the click, whatever the route says;
+    again at the click, whatever the route says. A route whose own final button is a word that
+    is harmless elsewhere (LinkedIn's "Post") marks it `route_only`: refused on that route;
   * the element the page offers must carry exactly the label the step names, so a screen that
     swapped "Next" for "Share" is refused instead of clicked;
   * the run ends by checking the final button is present and reporting it, never touching it.
+
+A route may also say which account capabilities it fills (`CAPABILITIES`, default `assisted`),
+that a post needs no file (`NEEDS_MEDIA`), and derive its steps from the account record
+(`plan`). Derived steps are checked like written ones, before the browser is touched.
 
 Media: only the files of the one approved piece. Each path comes from the stored piece record
 (`assets[].path`, resolved under data/uploads), never from page text or the request. The text
@@ -23,11 +28,13 @@ from __future__ import annotations
 import re
 import threading
 import time
-from typing import Callable, Protocol
+import unicodedata
+from typing import Callable, Protocol, cast
 from urllib.parse import urlparse
 
 from mc import desk as _desk
 from mc import desk_assisted_instagram as _instagram
+from mc import desk_assisted_linkedin as _linkedin
 from mc import desk_assisted_youtube as _youtube
 from mc import desk_pieces as _pieces
 from mc.core import _log
@@ -39,7 +46,7 @@ FINAL_SUBMIT_LABELS = frozenset({'share', 'publish', 'tweet', 'send', 'submit', 
                                  'post now', 'schedule post', 'save'})
 
 # network -> route module. A new network is a new module and a line here.
-ROUTES = {_instagram.NETWORK: _instagram, _youtube.NETWORK: _youtube}
+ROUTES = {_instagram.NETWORK: _instagram, _youtube.NETWORK: _youtube, _linkedin.NETWORK: _linkedin}
 
 # A page is never ready the instant the step before it finished: menus open, dialogs slide in,
 # a video is processed. Every click and attach polls for its control up to this long.
@@ -76,6 +83,14 @@ class Driver(Protocol):
     def close(self) -> None: ...
 
 
+class ComposerDriver(Driver, Protocol):
+    """What a route with an `identity`, `within` or `unique` step also needs (LinkedIn's)."""
+
+    def identity(self, css: str) -> str | None: ...   # the name the composer will post as
+    def path(self) -> str | None: ...                 # the path of the page the pane is on
+    def count(self, css: str) -> int: ...
+
+
 def _norm(label) -> str:
     return ' '.join(str(label or '').split()).casefold()
 
@@ -84,24 +99,53 @@ def is_final_submit(label) -> bool:
     return _norm(label) in FINAL_SUBMIT_LABELS
 
 
-def validate_route(route) -> None:
-    """Raise ValueError if a route could click a final-submit button. Run for every route at
-    import, so a bad route module fails the server start, not a person's post."""
-    if not is_final_submit(route.FINAL_SUBMIT['label']):
-        raise ValueError(f"{route.NETWORK}: FINAL_SUBMIT label {route.FINAL_SUBMIT['label']!r} "
-                         'is not in FINAL_SUBMIT_LABELS')
-    if any(not is_final_submit(label) for label in route.FINAL_SUBMIT.get('aliases', ())):
-        raise ValueError(f'{route.NETWORK}: unknown final-submit alias')
-    ops = {'navigate', 'click', 'wait', 'attach', 'caption'}
-    for i, step in enumerate(route.STEPS):
+def capabilities(route) -> tuple:
+    """The account capabilities this route fills in for."""
+    return getattr(route, 'CAPABILITIES', ('assisted',))
+
+
+def fills(account: dict) -> bool:
+    """Is Post it on this account a fill-in? A by-hand account is filled in only when it names
+    its own browser profile: without one there is no sign-in of its own to open."""
+    route = ROUTES.get(str(account.get('platform')))
+    capability = account.get('capability') or 'manual'
+    if route is None or capability not in capabilities(route):
+        return False
+    return capability == 'assisted' or bool(account.get('browser_profile'))
+
+
+def _own_final(route) -> str | None:
+    """The route's own final button, refused by name whatever the global word list holds."""
+    return _norm(route.FINAL_SUBMIT['label']) if route is not None else None
+
+
+def validate_steps(route, steps) -> None:
+    """Raise ValueError if these steps could click a final button or leave the network. Run at
+    import on the written steps, and again on any a route derives for one account."""
+    ops = {'navigate', 'click', 'wait', 'attach', 'caption', 'identity', 'absent'}
+    for i, step in enumerate(steps):
         if step.get('op') not in ops:
             raise ValueError(f'{route.NETWORK}: step {i} has unknown op {step.get("op")!r}')
         if step['op'] == 'click':
             for lab in (step.get('label'), *step.get('aliases', ()), *step.get('dismiss', ())):
-                if is_final_submit(lab):
+                if is_final_submit(lab) or _norm(lab) == _own_final(route):
                     raise ValueError(f"{route.NETWORK}: step {i} clicks {lab!r}, a final-submit button")
-        if step['op'] == 'navigate' and (urlparse(str(step.get('url') or '')).hostname or '').lower() not in route.HOSTS:
-            raise ValueError(f'{route.NETWORK}: step {i} navigates outside the network')
+        if step['op'] == 'navigate':
+            url = urlparse(str(step.get('url') or ''))
+            if url.scheme != 'https' or (url.hostname or '').lower() not in route.HOSTS or url.port or url.username:
+                raise ValueError(f'{route.NETWORK}: step {i} navigates outside the network')
+
+
+def validate_route(route) -> None:
+    """Raise ValueError if a route could click a final-submit button. Run for every route at
+    import, so a bad route module fails the server start, not a person's post."""
+    if not route.FINAL_SUBMIT.get('route_only') and not is_final_submit(route.FINAL_SUBMIT['label']):
+        raise ValueError(f"{route.NETWORK}: FINAL_SUBMIT label {route.FINAL_SUBMIT['label']!r} "
+                         'is not in FINAL_SUBMIT_LABELS')
+    if any(not is_final_submit(label) for label in route.FINAL_SUBMIT.get('aliases', ())):
+        raise ValueError(f'{route.NETWORK}: unknown final-submit alias')
+    for steps in (route.STEPS, *getattr(route, 'VARIANTS', ())):
+        validate_steps(route, steps)
 
 
 for _route in ROUTES.values():
@@ -138,7 +182,7 @@ def approved_post(piece_id: str, version_id: str) -> dict:
     route = ROUTES.get(acc.get('platform'))
     if route is None:
         raise AssistedError(f"there is no assisted route for {acc.get('platform')!r}", 'no_route')
-    if acc.get('capability') != 'assisted':
+    if not fills(acc):
         raise AssistedError('This account uses the by-hand task. Open the platform and copy the post.', 'no_route')
     if not body:
         raise AssistedError('there is no text to post', 'no_text')
@@ -150,21 +194,34 @@ def approved_post(piece_id: str, version_id: str) -> dict:
     elif len(body) > route.CAPTION_LIMIT:
         raise AssistedError(f'{route.LABEL} takes at most {route.CAPTION_LIMIT} characters; this is {len(body)}',
                             'text_too_long')
-    media = []
+    media, kinds = [], []
     for a in piece.get('assets') or []:
         if a.get('kind') not in route.MEDIA_KINDS:
             raise AssistedError(f"{route.LABEL} cannot take a {a.get('kind')} attachment", 'bad_media')
         try:
             media.append(str(_pieces._resolve_under_uploads(a.get('path'))))
+            kinds.append(a.get('kind'))
         except _pieces.PieceError as e:
             raise AssistedError(f'attachment {a.get("title") or a.get("id")}: {e}', 'bad_media')
-    if not media:
+    if not media and getattr(route, 'NEEDS_MEDIA', True):
         raise AssistedError(f'{route.LABEL} needs at least one image or video on the post', 'no_media')
     if len(media) > route.MAX_MEDIA:
         raise AssistedError(f'{route.LABEL} takes at most {route.MAX_MEDIA} files; this post has {len(media)}',
                             'bad_media')
-    return {'route': route, 'profile': acc.get('browser_profile') or 'main', 'body': body,
+    file_errors = getattr(route, 'file_errors', None)
+    problems = file_errors(list(zip(kinds, media))) if file_errors else []
+    if problems:
+        raise AssistedError('; '.join(problems), 'bad_media')
+    post = {'route': route, 'profile': acc.get('browser_profile') or 'main', 'body': body,
             'media': media, 'account_id': acc['id'], 'handle': str(acc.get('identity') or '').lstrip('@')}
+    plan = getattr(route, 'plan', None)
+    if plan:
+        try:
+            post.update(plan(acc, bool(media)))       # steps, home, names
+            validate_steps(route, post['steps'])
+        except ValueError as e:
+            raise AssistedError(str(e), 'account_incomplete')
+    return post
 
 
 # -- the run ------------------------------------------------------------------------------
@@ -192,8 +249,7 @@ def _click(driver: Driver, step: dict, route=None) -> None:
                             'final_submit_refused', 403)
     labels = [label, *step.get('aliases', ())]
     dismiss = list(step.get('dismiss', ()))
-    # The route's own final button is refused by name too, whatever the global word list holds.
-    own_final = _norm(route.FINAL_SUBMIT['label']) if route is not None else None
+    own_final = _own_final(route)
     for extra in labels + dismiss:
         if is_final_submit(extra) or _norm(extra) == own_final:
             raise AssistedError(f'refused to click {extra!r}: Clayrune never presses the final button',
@@ -211,6 +267,8 @@ def _click(driver: Driver, step: dict, route=None) -> None:
                                 'final_submit_refused', 403)
         if _norm(found) not in {_norm(x) for x in wanted}:
             raise _StepFailed(f'the control labelled {found!r} is not {wanted[0]!r}')
+        if hit.get('count', 1) > 1:       # two readings of a control: never guess
+            raise _StepFailed(f'there is more than one {wanted[0]!r} control')
         return hit
 
     until = step.get('until')
@@ -252,7 +310,7 @@ def _check_signed_in(post: dict, driver: Driver) -> bool:
     route = post['route']
     evidence = getattr(route, 'SIGNED_IN', None)
     if evidence and not driver.wait(evidence['css'], evidence.get('timeout_s', 15)):
-        raise AssistedError('Sign in here, then press Fill in again.', 'sign_in_needed')
+        raise AssistedError('Sign in here, then try again.', 'sign_in_needed')
     who = getattr(route, 'ACCOUNT', None)
     expected = post.get('handle') or ''
     if not who or not _HANDLE.fullmatch(expected):
@@ -262,7 +320,28 @@ def _check_signed_in(post: dict, driver: Driver) -> bool:
         return False
     if found.casefold() != expected.casefold():
         raise AssistedError(f'The pane is signed in as @{found}, but this post is for @{expected}. Nothing was '
-                            f'filled in. Sign in here as @{expected}, then press Fill in again.', 'wrong_account')
+                            f'filled in. Sign in here as @{expected}, then try again.', 'wrong_account')
+    return True
+
+
+def _name(value) -> str:
+    return _norm(unicodedata.normalize('NFKC', str(value or '')))
+
+
+def _check_identity(post: dict, driver: Driver, css: str, attached: bool) -> bool:
+    """Who would the open composer post as? Another name stops the run before any text is
+    typed. False when the composer does not say."""
+    found = cast(ComposerDriver, driver).identity(css)
+    if not _name(found):
+        return False
+    names = post['names']
+    if _name(found) not in {_name(n) for n in names}:
+        done = 'The files are attached but no text was typed: discard that draft.' if attached \
+            else 'Nothing was filled in.'
+        network = post['route'].LABEL
+        raise AssistedError(f'{network} would post this as "{found}", but this post is for "{names[0]}". {done} '
+                            f'If both are the same account, give the account that name in Connections.',
+                            'wrong_account')
     return True
 
 
@@ -270,36 +349,50 @@ def run(post: dict, driver: Driver) -> dict:
     """Walk the route. Returns the ready-for-a-person result, or raises AssistedError('step_failed')
     carrying how far it got. Never clicks the final-submit button."""
     route = post['route']
+    steps = post.get('steps') or route.STEPS
     done = 0
-    confirmed = False
-    for i, step in enumerate(route.STEPS):
+    confirmed = attached = False
+    for i, step in enumerate(steps):
         op = step['op']
         try:
             if op == 'navigate':
                 driver.navigate(step['url'])
                 confirmed = _check_signed_in(post, driver)
+                area = step.get('within')
+                if area and not (str(cast(ComposerDriver, driver).path() or '') + '/').startswith(area.rstrip('/') + '/'):
+                    raise _StepFailed('the page opened somewhere else. Check that this sign-in can post there')
             elif op == 'wait':
                 if not driver.wait(step['css'], step.get('timeout_s', 8)):
                     raise _StepFailed('the page did not show what was expected')
             elif op == 'click':
                 _click(driver, step, route)
+            elif op == 'identity':
+                confirmed = _check_identity(post, driver, step['css'], attached)
+            elif op == 'absent':
+                if driver.locate(step['css'], list(step['labels'])) is not None:
+                    raise _StepFailed(step['why'])
             elif op == 'attach':
+                if step.get('unique') and cast(ComposerDriver, driver).count(step['css']) > 1:
+                    raise _StepFailed('there is more than one file field')
                 if not _attach(driver, step['css'], post['media']):
                     raise _StepFailed('the file field was not found')
+                attached = True
             elif op == 'caption':
                 fields = getattr(route, 'text_fields', lambda body: {'body': body})(post['body'])
                 write = driver.replace_text if step.get('replace') else driver.insert_text
+                if step.get('unique') and cast(ComposerDriver, driver).count(step['css']) > 1:
+                    raise _StepFailed('there is more than one text box')
                 if not write(step['css'], fields[step.get('field', 'body')]):
                     raise _StepFailed('the text box was not found')
         except _StepFailed as e:
             raise AssistedError(f'stopped at step {i + 1} ({op}): {e}. The pane is left where it is: '
                                 'finish this post by hand.', 'step_failed', 502,
-                                step=i + 1, op=op, steps_done=done, steps_total=len(route.STEPS))
+                                step=i + 1, op=op, steps_done=done, steps_total=len(steps))
         done += 1
     final = route.FINAL_SUBMIT
     button = '/'.join((final['label'], *final.get('aliases', ())))
-    unconfirmed = '' if confirmed else (f' Clayrune could not read which account is signed in: check it '
-                                        f'before you press {button}.')
+    unconfirmed = '' if confirmed else getattr(route, 'UNCONFIRMED', None) or (
+        f' Clayrune could not read which account is signed in: check it before you press {button}.')
     return {'ok': True, 'state': 'ready_for_human', 'network': route.NETWORK, 'account_confirmed': confirmed,
             'steps_done': done, 'media': len(post['media']),
             'final_button_present': any(driver.present(final['css'], label)
@@ -322,8 +415,10 @@ def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], D
     post = approved_post(piece_id, version_id)
     factory = driver_factory
     if factory is None:
-        from mc.desk_assisted_pane import pane_driver_for
-        factory = pane_driver_for
+        factory = getattr(post['route'], 'driver_for', None)
+        if factory is None:
+            from mc.desk_assisted_pane import pane_driver_for
+            factory = pane_driver_for
     profile = post['profile']
     with _run_locks_guard:
         lock = _run_locks.setdefault(profile, threading.Lock())
@@ -344,7 +439,7 @@ def prepare(piece_id: str, version_id: str, *, driver_factory: Callable[[str], D
     except AssistedError as e:
         _log(f"[desk_assisted_post] stopped piece={piece_id} version={version_id}: {e.code}", flush=True)
         if e.code in _PANE_CODES:
-            e.extra['pane'] = {'profile': profile, 'url': post['route'].HOME}
+            e.extra['pane'] = {'profile': profile, 'url': post.get('home') or post['route'].HOME}
         if e.code in _SIGN_IN_CODES and release is not None:
             release()                 # nothing is filled in: a phone may sign in at its own size
         raise

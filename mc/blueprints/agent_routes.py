@@ -60,6 +60,8 @@ from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
 from mc import claude_paths as _claude_paths
+from mc import documents_presented as _documents_presented
+from mc import documents_tab as _documents_tab
 from mc.transcript_inventory import share_inventory
 from mc import lead_conversation as _lead_conversation
 from mc.project_ledger_user_turn import track_human_send as _track_ledger_human_send
@@ -71,6 +73,7 @@ from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing wr
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
+from mc import reader_state_b as _reader_state_b  # MC-1150: Mode B reader state rides in the checkpoint
 from mc import mid_turn_send as _mid_turn_send  # MC-1086: steer / queue / interrupt routing
 from mc import plan_record as _plan_record  # MC-1174: turn-end stall guard
 from mc import completion_scribe as _completion_scribe  # R38: Scribe model call runs after the project lock is released
@@ -204,6 +207,7 @@ from mc.blueprints.delegation_report_routes import register_routes as _register_
 import mc.desk_connect.custom_package_manifest as _custom_package_manifest  # MC-1054: detect-only file drift of approved npm MCPs
 from mc import job_restart_notice as _job_restart_notice
 from mc import open_job_note as _open_job_note
+from mc import rollover_kept_jobs as _kept_jobs
 import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic background command jobs
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
 import mc.session_mcp_config as _session_mcp_config  # BUILTINS-7a: first-party `clayrune` MCP server
@@ -1978,7 +1982,8 @@ def _job_on_complete(result):
     verdict_line = _test_run_masking.job_line(result)
     if verdict_line and sess is not None and isinstance(sess.get('log_lines'), list):
         sess['log_lines'].append(verdict_line)
-    message = (
+    # MC-1149 phase 2: a job kept through a rollover words its own end.
+    message = _kept_jobs.finish_message(result) or (
         f"[background job finished] job {result['job_id']} {status} "
         f"(shell: {result.get('shell', 'bash')}) "
         f"(exit code {result['exit_code']}) after {result['duration_s']:.1f}s.\n"
@@ -6716,18 +6721,19 @@ def _read_agent_stream_b(proc, session):
         else:
             delivery_gate.submit(event)
 
-    billing_halted = False
+    # The reader's own state lives on this object so a checkpoint can carry it
+    # across a server restart (MC-1150, mc/reader_state_b.py).
+    rstate = _reader_state_b.begin(session, my_proc, floor_probe)
 
     def result(msg):
-        nonlocal billing_halted
-        if billing_halted or not _session_owned_by(session, my_proc):
+        if rstate.billing_halted or not _session_owned_by(session, my_proc):
             return
         if 'session_id' in msg:
             _note_claude_sid(session, msg['session_id'])
         if 'usage' in msg:
             _accumulate_session_usage(session, msg['usage'])
         if _credits_session.record_result(session, msg, proc_cost):
-            billing_halted = True
+            rstate.billing_halted = True
             _midturn.note_turn_complete(session)  # the result arrived
             proc.terminate()
             return
@@ -7049,7 +7055,7 @@ def _read_agent_stream_b(proc, session):
                             _maybe_midturn_roll(session, my_proc)
                 elif msg_type == 'result':
                     terminal(lambda msg=msg: result(msg))
-                    if billing_halted:
+                    if rstate.billing_halted:
                         break
                     continue
                 # Web push hook: intercept PushNotification tool_use + turn results.
@@ -16575,6 +16581,7 @@ def agent_stop(project_id):
         session = agent_sessions.get(session_id)
         if not session or session['project_id'] != project_id:
             return jsonify({'ok': True, 'already_stopped': True, 'reason': 'no session'})
+        _kept_jobs.end_for_session(session_id, _kept_jobs.CHAT_STOPPED)
         if session['status'] not in ('running', 'idle', 'error', 'waiting_for_reset'):
             return jsonify({'ok': True, 'already_stopped': True, 'reason': session['status']})
         _reset_store = _limit_resume.store()
@@ -16818,8 +16825,11 @@ def agent_interrupt(project_id, *, _internal=None):
         # MC-958: killing the CLI kills its background jobs too (2026-09-18,
         # 3aa45ebf207e: a suite moved to the background at its 120s timeout
         # died here and left a 0-byte output file, with no trace in the chat).
+        # MC-1149 phase 2: a mid-turn roll keeps the background jobs it has a
+        # verified record of; everything else still ends with the old process.
+        _keeps = _kept_jobs.plan(session, old_proc) if is_midturn else []
         _gone = _bg_tasks.drain(session)
-        if _gone:
+        if _gone and not _keeps:
             session['log_lines'].append(
                 f"[interrupt stopped {len(_gone)} background task(s) with the old "
                 f"process: {'; '.join(_gone)}]")
@@ -16838,7 +16848,16 @@ def agent_interrupt(project_id, *, _internal=None):
             _midturn.note_user_message(session, message)
 
     # Kill old process in background
-    _kill_proc_background(old_proc)
+    if _keeps:
+        _kept_line = _kept_jobs.roll_line(_kept_jobs.keep(
+            session, old_proc, _keeps, log_dir=_job_log_dir(),
+            cwd=_session_cwd_for_reading(session, pp), on_complete=_job_on_complete,
+            register=_register_process, unregister=_unregister_process,
+            identity=_proc_identity), _gone)
+        if _kept_line:
+            session['log_lines'].append(_kept_line)
+    else:
+        _kill_proc_background(old_proc)
 
     # Respawn with the new message
     is_mode_b = session.get('mode') == 'B'
@@ -16859,6 +16878,7 @@ def agent_interrupt(project_id, *, _internal=None):
                     session.pop('_interrupting', None)
                     session.pop('_mt_roll_requested', None)
                     session.pop('_respawn_in_flight', None)
+                    _kept_jobs.end_for_session(session_id, _kept_jobs.NO_NEW_SESSION)
                     return
             # Check transcript size
             resume_flags = []
@@ -17044,6 +17064,7 @@ def agent_interrupt(project_id, *, _internal=None):
             session.pop('_interrupting', None)
             session.pop('_mt_roll_requested', None)
             session.pop('_respawn_in_flight', None)  # MC-1002 — handoff window over (failed)
+            _kept_jobs.end_for_session(session_id, _kept_jobs.NO_NEW_SESSION)
             # Popen may have raised before sysprompt cleanup was wired — sweep.
             if _sp_path:
                 try:
@@ -17127,6 +17148,7 @@ def agent_session_delete(project_id):
         if not session or session['project_id'] != project_id:
             return jsonify({'ok': True})  # Already gone — idempotent
         session['_limit_resume_cancelled'] = True
+        _kept_jobs.end_for_session(session_id, _kept_jobs.CHAT_CLOSED)
         if session['status'] in ('running', 'idle', 'waiting_for_reset'):
             _was_reset_wait = session['status'] == 'waiting_for_reset'
             proc = _stop_session(session, session_id)
@@ -19503,26 +19525,35 @@ def read_document_file():
     return jsonify({'path': str(p), 'filename': p.name, 'content': content})
 
 
-@bp.route('/api/project/<project_id>/documents')
-def get_project_documents(project_id):
-    """Unified Documents tab: plans merged with markdown this project's agents
-    actually wrote, per session (see the module docstring above).
+def _presented_docs(project_id, project_path, chats, log):
+    """What chats with a person in them showed (mc/documents_presented.py)."""
+    with get_manager(project_id).lock:
+        live = [dict(s, session_id=sid) for sid, s in agent_sessions.items()
+                if s.get('project_id') == project_id]
+    facts = _documents_presented.session_facts(
+        Path(DATA_DIR).parent / 'usage_breakdown.sqlite', project_id)
+    return _documents_presented.presented_rows(
+        _documents_tab.safe_root(project_path), chats,
+        index=_documents_presented.session_index(facts, log, live),
+        incognito_ids=_agent_runtime._load_incognito_registry(),
+        allowed_roots=_document_allowed_roots(), is_secret=_is_secret_file,
+        is_plan=_is_plan_path, title_for=_plan_title_for)
 
-    kind: 'plan' | 'doc'. Every row carries 'deletable': plans may be deleted
-    (same semantics as /api/plans/delete — they're MC/CLI-scratch, never a
-    tracked repo file); 'doc' rows never are. A doc row is, by construction,
-    a file the transcript scan found inside the project's own working tree —
-    exactly the files a project may have under git — and MC has no cheap way
-    to tell "untracked scratch markdown under docs/" apart from "the spec you
-    just committed" without shelling out to git per row per request. Rather
-    than get that wrong in the destructive direction, delete is off for the
-    whole kind. (Reading, unlike deleting, is safe either way.)
+
+def warm_documents(project):
+    """One background transcript pass, so the next open is quick."""
+    if project.get('project_path'):
+        _agent_runtime.get_runtime('claude').scan_documents(  # pyright: ignore[reportAttributeAccessIssue]
+            project['project_path'], background=True)
+
+
+def _project_documents(project_id, project_path, view):
+    """The rows of the showing list, newest first.
+
+    Default: plans plus the documents agents presented to a person in a chat.
+    view='all' ("All agent files"): plans plus every `.md` an agent wrote.
+    A failed transcript scan raises: an empty list would read as "no documents".
     """
-    p = load_project(project_id)
-    if not p:
-        return jsonify({'error': 'project not found'}), 404
-    project_path = p.get('project_path', '')
-
     docs = []
     seen_paths = set()
 
@@ -19563,55 +19594,59 @@ def get_project_documents(project_id):
                       entry.get('session_id', ''))
 
     if project_path:
-        try:
-            hits = _agent_runtime.get_runtime('claude').list_written_markdown(project_path)  # pyright: ignore[reportAttributeAccessIssue]
-        except Exception as e:
-            _log(f"[documents] transcript scan failed for {project_id}: {e}")
-            hits = []
-        proot = ''
-        try:
-            _proot = os.path.realpath(project_path)
-            if len(Path(_proot).parts) >= 3:  # drive-root guard, matches serve-image
-                proot = _proot
-        except Exception:
-            proot = ''
-        if proot:
-            ar = os.path.normcase(proot)
-            for h in hits:
-                fp = h.get('path') or ''
-                if not fp or fp in seen_paths or _is_plan_path(fp):
-                    continue  # plans already covered above
-                try:
-                    real = os.path.realpath(fp)
-                except Exception:
-                    continue
-                rn = os.path.normcase(real)
-                if not (rn == ar or rn.startswith(ar + os.sep)):
-                    continue  # outside this project's own tree
-                p_obj = Path(real)
-                if not p_obj.is_file():
-                    continue  # written then deleted/moved — nothing to show
-                seen_paths.add(fp)
-                try:
-                    rel = str(p_obj.relative_to(proot))
-                except Exception:
-                    rel = p_obj.name
-                ts = h.get('ts', '')
-                docs.append({
-                    'path': real,
-                    'filename': p_obj.name,
-                    'title': _plan_title_for(p_obj),
-                    'kind': 'doc',
-                    'location': rel,
-                    'task': '',
-                    'ts': ts,
-                    'ts_relative': time_ago(ts),
-                    'session_id': h.get('session_id', ''),
-                    'deletable': False,
-                })
+        written, chats = _agent_runtime.get_runtime('claude').scan_documents(  # pyright: ignore[reportAttributeAccessIssue]
+            project_path)
+        if view == 'all':
+            docs.extend(_documents_tab.written_rows(
+                project_path, written, skip_paths=seen_paths, is_plan=_is_plan_path,
+                is_secret=_is_secret_file, title_for=_plan_title_for))
+        else:
+            docs = _documents_tab.with_presented(
+                docs, _presented_docs(project_id, project_path, chats, log))
 
     docs.sort(key=lambda d: d.get('ts') or '', reverse=True)
+    return docs
+
+
+@bp.route('/api/project/<project_id>/documents')
+def get_project_documents(project_id):
+    """The Documents tab's list (see _project_documents; ?view=all).
+
+    kind: 'plan' | 'doc'. Every row carries 'deletable': plans may be deleted
+    (same semantics as /api/plans/delete — they're MC/CLI-scratch, never a
+    tracked repo file); 'doc' rows never are. A doc row may well be a file the
+    project has under git, and MC has no cheap way to tell "untracked scratch
+    markdown under docs/" apart from "the spec you just committed" without
+    shelling out to git per row per request. Rather than get that wrong in the
+    destructive direction, delete is off for the whole kind.
+    """
+    p = load_project(project_id)
+    if not p:
+        return jsonify({'error': 'project not found'}), 404
+    _documents_tab.record_opened(project_id)
+    try:
+        docs = _project_documents(project_id, p.get('project_path', ''),
+                                  request.args.get('view', ''))
+    except Exception as e:
+        _log(f'[documents] list failed for {project_id}: {e}')
+        return jsonify({'error': 'could not read the chat transcripts'}), 500
     return jsonify(docs)
+
+
+@bp.route('/api/project/<project_id>/documents/search')
+def search_project_documents(project_id):
+    """Search the names and text of whichever list is showing."""
+    p = load_project(project_id)
+    if not p:
+        return jsonify({'error': 'project not found'}), 404
+    try:
+        rows = _project_documents(project_id, p.get('project_path', ''),
+                                  request.args.get('view', ''))
+    except Exception as e:
+        _log(f'[documents] search failed for {project_id}: {e}')
+        return jsonify({'error': 'could not read the chat transcripts'}), 500
+    limit = min(max(request.args.get('limit', 20, type=int), 1), 50)
+    return jsonify(_documents_tab.search_rows(rows, request.args.get('q', ''), limit))
 
 
 # ── Usage / token tracking ──────────────────────────────────────────────────

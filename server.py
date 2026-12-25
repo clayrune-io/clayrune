@@ -2573,6 +2573,8 @@ _desk_engines.JOBS_PATH = DESK_ENGINE_JOBS_PATH
 _desk_engines.UPLOADS_ROOT = UPLOADS_DIR
 from mc.blueprints import desk_model_discovery_routes as _bp_desk_model_discovery
 app.register_blueprint(_bp_desk_model_discovery.bp)
+from mc.blueprints import desk_model_suggest_routes as _bp_desk_model_suggest
+app.register_blueprint(_bp_desk_model_suggest.bp)
 
 
 # ── Workflow builder (docs/WORKFLOW_BUILDER_SPEC.md, MC-871) ─────────────────
@@ -3414,6 +3416,7 @@ if CONFIG.get('test_run_progress_enabled') is True:
 # off the boot path and then daily. Independent of the flag: whatever is on disk
 # ages out whether or not the feature is currently on.
 from mc import test_run_retention as _test_run_retention  # noqa: E402
+from mc import documents_tab as _documents_tab  # noqa: E402
 _test_run_retention.start(_bp_test_runs._storage)
 from mc.blueprints.agent_mail_routes import create_blueprint as _mail_ingress_blueprint  # noqa: E402
 app.register_blueprint(_mail_ingress_blueprint(DATA_DIR))
@@ -3843,6 +3846,9 @@ def boot(check_port=True):
     _bp_sched._start_scheduler()
     _desk_project_media.start()
     _agent_runtime.start_session_row_store()  # MC-1263: list rows survive a restart
+    _documents_tab.start(refresh=_bp_agent.warm_documents,  # Documents lists stay warm
+                         load_project=_bp_projects.load_project,
+                         load_projects=_bp_projects.load_projects)
     _start_hivemind_orchestrator()
     _bp_coord.start_coordination_loop()  # cross-agent coordination daemon (9518ec62)
     _boot_phase('worktree gc snapshot', _worktree_gc_snapshot_on_startup)  # gc'd in background

@@ -1,0 +1,14 @@
+/* "Suggest a model" above the video panel (desk-v1-model-suggestions.js). */
+.desk-v1-suggest { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 0; min-width: 0; }
+.desk-v1-suggest[hidden] { display: none; }
+.desk-v1-suggest > div:last-child { width: 100%; min-width: 0; }
+.desk-v1-suggest-status, .desk-v1-suggest-note { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); overflow-wrap: anywhere; margin: 0; }
+.desk-v1-suggest-status:empty { display: none; }
+.desk-v1-suggest-cards { list-style: none; margin: 0 0 6px; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+.desk-v1-suggest-card { display: flex; flex-direction: column; gap: 4px; padding: 10px; border: 1px solid var(--border2); border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
+.desk-v1-suggest-title { font-size: calc(var(--desk-zoom-font, 13px) * 11 / 13); text-transform: uppercase; letter-spacing: .04em; opacity: .75; }
+.desk-v1-suggest-reason, .desk-v1-suggest-warn { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); }
+.desk-v1-suggest-card button { margin-top: auto; align-self: flex-start; }
+.desk-v1-suggest button:disabled { opacity: .45; cursor: not-allowed; }
+.desk-v1-suggest button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+@media (max-width: 600px) { .desk-v1-suggest button { min-height: 44px; white-space: normal; } }

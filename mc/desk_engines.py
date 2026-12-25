@@ -404,6 +404,9 @@ def get_engine(engine_id: str) -> EngineDescriptor | None:
 def get_model(engine_id: str, model_id: str) -> ModelDescriptor | None:
     eng = ENGINES.get(engine_id)
     model = next((m for m in eng.models if m.model_id == model_id), None) if eng else None
+    from mc import desk_higgsfield_models as higgs
+    if engine_id == higgs.ENGINE_ID:      # unlisted video models come from the vendor's contract
+        model = higgs.refine(model) if model else higgs.resolve(model_id)
     if model is not None:
         from mc import desk_engine_schemas
         inputs = desk_engine_schemas.model_inputs(engine_id, model.kind, model_id)
@@ -420,9 +423,11 @@ def _schema_creds(engine_id: str, project_id: str | None, unattended: bool,
         return None
     creds = _creds(engine_id, project_id, unattended)
     model = get_model(engine_id, model_id) if model_id else None
+    from mc.desk_higgsfield_models import readable
+    name, kind = (model.model_id, model.kind) if model else (readable(engine_id, model_id), 'video')
     desk_engine_schemas.ensure(engine_id, token=creds.secret,
                                project_id=project_id, unattended=unattended,
-                               model_id=model.model_id if model else None, kind=model.kind if model else None)
+                               model_id=name, kind=kind if name else None)
     return creds
 
 
@@ -754,6 +759,8 @@ def validate_request(model: ModelDescriptor, req: GenerationRequest) -> list[str
     if model.vendor.get('adapter') == 'higgsfield' and model.kind == 'video' \
             and 'image-to-video' in model.model_id and not req.first_frame:
         p.append(f'{model.model_id} needs a first frame')
+    if model.vendor.get('needs_picture') and not (req.first_frame or req.reference_images):
+        p.append(f'{model.model_id} needs a picture')
     for c in model.constraints:
         if _constraint_hits(c, req):
             for k, v in (c.get('require') or {}).items():
@@ -1776,7 +1783,8 @@ def poll(job_id: str, *, unattended: bool = False) -> dict | None:
 
 def _poll_job(job_id: str, job: dict, *, unattended: bool) -> dict:
     eng = ENGINES[job['engine_id']]
-    model = get_model(job['engine_id'], job['model_id'])
+    from mc.desk_higgsfield_models import job_model
+    model = get_model(job['engine_id'], job['model_id']) or job_model(job)
     if model is None:      # a model dropped from the registry after submit
         return _public_job(job)
 
@@ -2031,9 +2039,9 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
     eng = ENGINES.get(engine_id)
     if eng is None:
         raise Refused('unknown_engine', f'unknown engine {engine_id!r}', 400)
-    model = get_model(engine_id, model_id)
-    if model is None:
-        raise Refused('unknown_model', f'{engine_id} has no model {model_id!r}', 400)
+    from mc import desk_higgsfield_models as higgs
+    model = get_model(engine_id, model_id) or higgs.load(
+        engine_id, model_id, project_id=project_id, unattended=unattended)
     if model.kind != 'video':
         raise Refused('invalid_input', f'{model_id} makes {model.kind}, not video', 400)
     schema_creds = _schema_creds(engine_id, project_id, unattended, model_id)
@@ -2057,7 +2065,7 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
     adapter = _adapter(model)
     if eng.estimate == 'endpoint':
         creds = schema_creds or _creds(engine_id, project_id, unattended)
-    problems, rows, total, total_amount, approximate = [], [], 0.0, 0.0, False
+    problems, slots, rows, total, total_amount, approximate = [], [], [], 0.0, 0.0, False
     root = Path(UPLOADS_ROOT).resolve() if UPLOADS_ROOT is not None else None
     for n, sc in enumerate(scenes, 1):
         where = f'scene {n} ({sc.get("label") or "untitled"})'
@@ -2074,8 +2082,8 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
             else:
                 reason = model.inputs.get('picture_refusal') or 'choose an image-to-video model, or remove the picture'
                 unknown = model.inputs.get('schema_state') in ('missing', 'unknown', 'stale')
-                problems.append(f'{where} cannot use this picture: {reason}' if unknown else
-                                f'{where} has a picture, but {model_id} takes no picture: {reason}')
+                problems.append((n, f'{where} cannot use this picture: {reason}' if unknown else
+                                 f'{where} has a picture, but {model_id} takes no picture: {reason}'))
                 continue
         secs = _snap_duration(model, sc.get('duration_sec'))
         req = GenerationRequest(
@@ -2084,20 +2092,34 @@ def _plan_render(d: dict, *, unattended: bool, _board: dict | None = None) -> di
             first_frame=first_frame, reference_images=refs, desk={'scene_id': sc['id']})
         bad = validate_request(model, req)
         if bad:
-            problems.extend(f'{where}: {b}' for b in bad)
+            problems.extend((n, f'{where}: {b}') for b in bad)
             continue
+        slots.append((n, where, sc, req))
+
+    failed_at: dict[int, str] = {}
+
+    def quote(slot):
         try:
-            est = adapter.estimate(model, req, creds or _Creds(secret=''))
-        except Refused as e:
-            problems.append(f'{where}: {e}')
-            continue
+            return adapter.estimate(model, slot[3], creds or _Creds(secret=''))
         except EngineError as e:
-            raise Refused('estimate_failed', _price_failure_text(e, f'could not get a price for {where}, so nothing was sent: {e}'),
-                          502, failure=e.kind)
+            failed_at[id(e)] = slot[1]
+            raise
+
+    from mc.desk_scene_quotes import price_all
+    try:
+        quotes = price_all(slots, quote, passes=(Refused,))
+    except EngineError as e:
+        raise Refused('estimate_failed', _price_failure_text(
+            e, f'could not get a price for {failed_at[id(e)]}, so nothing was sent: {e}'), 502, failure=e.kind) from e
+    for (n, where, sc, req), est in zip(slots, quotes):
+        if isinstance(est, Refused):
+            problems.append((n, f'{where}: {est}'))
+            continue
         total += est.usd
         total_amount += _amount(est, engine_id)
         approximate = approximate or est.approximate
         rows.append({'scene': sc, 'req': req, 'est': est, 'requested_sec': sc.get('duration_sec')})
+    problems = [text for _, text in sorted(problems, key=lambda p: p[0])]
     if problems:
         raise Refused('invalid_input', '; '.join(problems), 400, problems=problems)
     from mc.desk_render_worker import fingerprint
@@ -2118,6 +2140,10 @@ def _plan_estimate(plan: dict) -> dict:
         est['picture_pending'] = True
     if plan['currency'] == 'credits':
         est['credits'] = plan['total_amount']
+    from mc.desk_higgsfield_models import changes
+    changed = changes(plan['engine_id'], plan['rows'])
+    if changed:
+        est['changes'] = changed
     return est
 
 

@@ -128,7 +128,7 @@ async function newPage(browser, { srv, width, height }) {
     if (path === '/api/desk/workspace') return J(srv.workspace());
     if (path === '/api/desk/engines' && method === 'GET') return J({ engines: [] });
     if (path === '/api/desk/services' && method === 'GET') return J([]);
-    if (path === '/api/desk/accounts' && method === 'GET') return J([]);
+    if (path === '/api/desk/accounts' && method === 'GET') return J(srv.accountRows || []);
     if (path === '/api/desk/connect/suggest') return J({ q: '', suggestions: [] });
     if (path === '/api/desk/connect/types' && method === 'POST') {
       const t = TYPES[String((body || {}).input || '').trim()];
@@ -268,6 +268,30 @@ async function run(browser, width, height) {
     await page.click('[data-cfw-primary]');
     await page.waitForFunction(() => window.DeskV1ConnectWizard.state().step === 'service', null, { timeout: 3000 });
     check(!(await page.evaluate(() => window.DeskV1ConnectSummaryStep.state().saved)), 'Done empties the wizard and what this module holds', 'state kept after Done');
+    check(realErrors(pageErrors).length === 0, 'no page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
+    await ctx.close();
+  }
+
+  // ── MC-1301: how posts get out is on the Result; "Ready." only when nothing is left ──
+  for (const [name, left] of [['ready', []], ['left', [{ code: 'post_permission', text: 'Posting is not allowed for this account yet. Turn on Post.', fix: 'permissions' }]]]) {
+    const srv = makeServer();
+    srv.accountRows = [{ id: 'acct-1', platform: 'x', label: 'Ron on X', identity: 'ronx', capability: 'direct', connected: true, publish: { ready: true }, posting: { mode: 'automatic', blockers: left } }];
+    const { ctx, page, pageErrors } = await newPage(browser, { srv, width, height });
+    await toReview(page, 'x.com', 'signin', { login: SIGNIN_LOGIN, loginOut: SIGNIN_OUT, permsSummary: SUMMARY_OK, applyOut: APPLY_OK });
+    await page.click('[data-cfw-primary]');
+    await waitStep(page, 'result');
+    await page.waitForSelector('[data-cfw] [data-posting]', { timeout: 4000 });
+    const said = await text(page, '[data-cfw] [data-posting]');
+    if (left.length) {
+      check(/Turn on Post\./.test(said) && !(await has(page, '[data-posting-ready]')), 'Result with something left: it is said, and no "Ready."', said);
+      check(await has(page, '[data-cfw] [data-posting-fix="permissions"]'), 'the blocker carries its "Open Permissions" button', 'no fix button');
+      check(await page.evaluate(() => !!document.querySelector('[data-cfw-primary]')), 'Done is still offered: leaving early stays allowed', 'no primary action');
+    } else {
+      check(/^Posting\s*Ready\. Posts go out by themselves$/.test(said), 'Result with nothing left: "Ready. Posts go out by themselves"', said);
+    }
+    await page.locator('[data-cfw] [data-posting]').scrollIntoViewIfNeeded();
+    await shot(page, 'result_posting_' + name, width);
+    await fits(page, 'Result with posting (' + name + ')');
     check(realErrors(pageErrors).length === 0, 'no page errors', 'page errors: ' + realErrors(pageErrors).join(' | '));
     await ctx.close();
   }

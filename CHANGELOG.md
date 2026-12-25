@@ -9,6 +9,126 @@
 - Campaign approval, accounts, posting pace, composer and calendar are unchanged.
 - Takes effect after a server restart. No reload needed.
 
+## [2026-12-24] - Studio: suggests which video model suits your scenes
+
+- Tick scenes and press **Suggest a model**: up to three models (**Best match**, **Best value**, one other), each with a free price for all ticked scenes and one reason.
+- One press picks a model. Nothing is rendered or spent, and Render keeps its passcode and price check.
+- Changing the scenes or shape marks the suggestions out of date and removes their prices.
+- A reason from Higgsfield's own description says so; Clayrune has not measured any model's quality.
+- English words only, and at most 8 models are checked. Needs **Higgsfield (sign in)**.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - Ordinary Claude chats can be picked up again after a server restart (MC-1150, switched off)
+
+- The setting `agent_survive_restart_enabled` is still off, so nothing changes for anyone yet. This is the piece that was missing for it to do anything: until now, with the setting on, no chat was ever picked up after a restart.
+- With the setting on, a Claude chat that is in the middle of a turn when the server restarts keeps its running process. The new server reads on from where the old one stopped, and the reply arrives once in the same chat.
+- Covered by tests that really kill a stand-in server: while text is still arriving, during a tool call, with a question to you half read, when the reply finishes while no server is up, and at each step of ending the turn. In each case the chat ends up the same as one that was never interrupted.
+- A chat is not picked up in three short moments: its process has only just started, its first message is not yet confirmed written, or it is being interrupted. Such a chat holds a restart back, as it does today.
+- Only Claude chats in the normal mode. Codex, Gemini, Qwen and one-shot Claude runs are not picked up yet.
+- Fixed on the way: an old helper process could write its record over a newer one's, so the next server looked for a process that was gone. And a start that timed out with no record no longer blocks the chat until a file is deleted by hand; it clears by itself after the helper's time limit (12 hours by default).
+- Fixed in the restart notice for background jobs: a job that was kept through a context rollover is no longer described as one started with the job route, and one that is still running is no longer reported as gone.
+- Also checked on a real second server with the real Claude program: the server was killed 3 seconds into a 45 second command, four times, and each time the reply arrived once in the same chat after the next server came up. In that check the model's answers were scripted by a local stand-in, so nothing was spent. The same check with a real model is still to do (`tools/provider-live/survive_restart_proof.py`, without `--stub`).
+- Not tested on macOS or Linux.
+- Needs a server restart. No reload needed.
+
+## [2026-12-24] - Engineering practices: the panel for the developer harness (MC-960, DH-M6)
+
+- New in the project window menu: **Engineering practices...**. It shows profiles and switches, the pinned guidance and its install plan, what is missing, check run results, your measured limits and **Activate**.
+- The top of the panel names one next step. A project that has not set it up sees that step, not errors.
+- Only a person can activate, with the dashboard passcode, after the panel lists what may run and what is given up.
+- Nothing is switched on for any project. CI, deploy settings and dependencies are unchanged.
+- Two new read-only routes: `GET /api/project/<id>/dev-harness/overview` and `POST .../dev-harness/review`.
+- Not there: a findings explorer and a link from the Desk. See `docs/DEV_HARNESS_M6_ACCEPTANCE.md` for what was and was not measured.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - A background job keeps running when the chat's context rolls over (MC-1149 phase 2)
+
+- When a Claude chat's context rolls over in the middle of a task, a command the agent started with `run_in_background` used to be ended with the old session. It now keeps running. The chat shows **Rollover kept 1 background job running. Its result arrives here when it ends.**
+- The job gets a row in the chat like any other background job. When it ends, the agent receives one message with the command, how long it ran, the output file and its last lines.
+- The exit code is stated only when it was really read from the job's own process (Windows). On macOS and Linux it is reported as unknown, never as a success.
+- The new session is told which jobs are still running and not to start them again, which ended by themselves before the rollover, and which ended with the old session.
+- A job is kept only when its process matches the record made when it started (process ID and start time). Anything else under the old session is ended, as before.
+- **Stop**, closing the chat, a rollover whose new session fails to start, the Process Manager and the background job time limit (120 minutes by default, counted from the job's start) all end a kept job. A server restart ends it too and the chat is told it was cut off.
+- An ordinary interrupt (you send a message while the agent works) is unchanged: it still ends the background jobs of that session.
+- Not tested on macOS or Linux, and not yet seen on a real 200k rollover of a live chat.
+- Needs a server restart. No reload needed.
+
+## [2026-12-24] - Memory and learning: the remaining fourteen decided fixes (MC-1182, from MC-1179 pass 03)
+
+- **Sessions are no longer dropped by the Distiller (ML22).** A session that ends while another session of the same project is being distilled now waits its turn (up to 50 per project) instead of being skipped.
+- **The memory archive is added to, not rewritten (ML26).** Each eviction appends its lines. Search builds a snippet only for the hits it returns.
+- **A damaged state file is kept, not written over (ML27, S5.1, ML36).** Delivery telemetry, the positions review record and the topic state file are moved aside as `<file>.corrupt-<time>` and logged before a new one is written. The topic state route answers with an error when it cannot read its file.
+- **"Later" is honoured (ML30).** A pattern you deferred is not proposed again until it has recurred as many times as you were told it would need.
+- **A failed model call is not counted as a refusal (ML31).** Loop health shows render errors as their own number, with their own warning at 3 or more.
+- **Promote asks before it replaces a different skill (ML33).** If a skill of that name already exists and did not come from the same pattern, promoting shows a confirm that names the skill it would replace. Nothing is installed until you say yes.
+- **The continuity label no longer claims a restart (ML35).** A thread whose session is not running now reads "SESSION NOT RUNNING (finished or lost; check its branch or output before assuming either)".
+- **Skill import says which files it did not read (ML37).** A compiled program file (.exe .dll .so .dylib .bin) or a file over 2 MB is listed as a caution on the import screen. The caution alone never blocks an import. Pictures stay silent.
+- **A true summary that mentions an access problem is kept (S2.1).** The Scribe only treats a reply as a refusal when its first sentence says so.
+- **Overwriting a skill cannot leave you with no skill (S4.2).** The new copy is made beside the old one and swapped in. Links inside an imported folder are not followed; each is skipped and logged.
+- **The Distiller's off switch is told the session's real incognito and housekeeping flags (S4.4).**
+- **A per-character rollover limit of 0 or less means "no limit for this character" (S5.3).** The global setting applies. It used to become 60,000 for chats on engines other than Claude.
+- Not built: the second half of ML30 (stop writing the skill stats summary file). A newer Forget change now rewrites that file, so stopping the write needs a decision.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - Desk: Post it fills in a LinkedIn post
+
+- On a LinkedIn account you post by hand, **Post it** now opens LinkedIn in the browser pane with the approved text and files already in the composer. You press **Post**; Clayrune never does.
+- A Company Page is filled in on the page's own screen. If the composer would post under another name, it stops before typing.
+- If it stops, **Copy the text and open LinkedIn** is on the card again.
+- Takes text only, up to 20 pictures, or one video. Needs the account's own saved browser sign-in and LinkedIn in English.
+- Not yet checked against the live LinkedIn site.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - Studio: Higgsfield can render with many more video models
+
+- With **Higgsfield (sign in)**, Studio now renders with any video model whose own description shows it can make a scene from words and/or a picture, not only Kling 3.0 and Seedance 2.5. Choosing a model reads its description (free, nothing is generated).
+- A model that cannot be used says why in plain words. One that edits or upscales says **Works on a video you already have**.
+- If Higgsfield will make a different length or shape than the scene asks for, that is shown with the price, before you press Render.
+- Models with the same name are told apart by their ID.
+- Only Kling 3.0 and Seedance 2.5 were allowed before; a price does not prove a paid render works on a newly allowed model.
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - Desk: a campaign can keep 7 days of posts ready
+
+- New switch on the campaign screen, **Keep 7 days of posts ready**. It is off until you turn it on with your passcode. When the dated posts ahead drop below 7 days, the Desk agent drafts the next ones by itself, inside the campaign's accounts, posts a week, end date and post cap.
+- Drafts are text only and land in **To review**. Under Autopilot they go out like any later draft.
+- You set how many drafting runs it may start a week (3 unless you change it, at most 7). Each run spends your engine's allowance.
+- The card says how many posts are dated in the next 7 days, the last run and its result, the runs left, or why it is not drafting. A failed or empty run counts, and the next try is a day later at the earliest.
+- One notice per campaign when posts wait for review and approved ones cover less than 7 days.
+- Needs a server restart and a page reload.
+
+## [2026-12-24] - Studio: pricing many scenes no longer drops the connection on a phone
+
+- Scenes are priced up to four at a time instead of one after another, so a storyboard with many scenes gets its price in a fraction of the time.
+- If the connection drops while a price is being worked out, Clayrune asks once more by itself, then says so in plain words. A price check is free; a render is never repeated this way.
+- Ticking several scenes in a row asks for one price instead of one per tick.
+- Needs a server restart and a page reload.
+
+## [2026-12-24] - Studio: a library folder opens on its own files
+
+- Opening a folder that has files now shows just those files, using the whole window. The computer's folders used to take most of it and could not be hidden.
+- **Add from your computer** shows the computer's folders, and pressing it again hides them. An empty folder still opens with them showing.
+- Needs a page reload.
+
+## [2026-12-24] - Documents tab: shows what agents showed you, opens fast, and says when it fails
+
+- The list now holds plans and the documents an agent presented to you in a chat: ones it linked, or named by full path in its reply. It no longer lists every Markdown file an agent ever wrote, and a file written by a shell command or brought in by a merge now appears once an agent shows it to you. Newest shown first, each with a link to its chat.
+- **All agent files** (off by default) shows the old list of everything agents wrote, without the duplicate copies from agent working folders. Search covers whichever list is showing.
+- Claude, Codex and Qwen chats are read. Documents shown only in Gemini, Kiro, OpenCode, Goose or Aider chats are not listed.
+- Opening Documents on one project no longer throws away another project's saved work, two opens at once read the history once, and lists you have opened are refreshed in the background.
+- The first read after this update goes through the whole history again (about two minutes on a very large project).
+- If the list cannot be loaded, the tab says so and offers **Retry** instead of "No documents".
+- Needs a server restart and a hard reload.
+
+## [2026-12-24] - Desk Autopilot sends pictures and video
+
+- With **Pictures and video** ticked and saved for an X account, an Autopilot campaign sends a post's files with the post. If the files cannot go (permission, sign-in, size, a missing or changed file), the post waits in **To review** with the reason. It is never sent without them.
+- New pictures or video wait for you once. Only files you have approved for that campaign go out by themselves: the ones on waiting posts you include when you switch on, and the ones on posts you approve.
+- The confirm step shows a thumbnail and the file name of every file you are approving.
+- LinkedIn pages: Clayrune cannot save **Pictures and video** for them yet, so their posts with files still wait for you.
+- An Autopilot already switched on keeps sending text only. Turn it off and on again to include files.
+- Needs a server restart.
+
 ## [2026-12-24] - Desk agent listings: where a product can be listed, and the text to paste (not visible to users yet)
 
 - **Not visible to users yet.** There is no screen or button, and nothing in the app calls this code.

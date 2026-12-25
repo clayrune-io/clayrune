@@ -25,7 +25,11 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
   // with no Connect / Reconnect: nothing on this screen can connect it.
   function _status(ch) {
     const CS=window.DeskV1ConnectionStatus;
-    if(_isLiveRow(ch) && CS) return CS.accountStatus(ch,CS.coverageRow(_homeProjectId(ch),ch.platform,ch.id));
+    if(_isLiveRow(ch) && CS) {
+      const st=CS.accountStatus(ch,CS.coverageRow(_homeProjectId(ch),ch.platform,ch.id));
+      // Ready is only said when nothing still blocks a post (desk-v1-posting-route.js).
+      return st.kind==='ready' && window.DeskV1PostingRoute?.blocked(ch) ? W.state('todo') : st;
+    }
     return W.state(ch.preview || ch.connected===false?'unchecked':ch.health==='held'?'signin':'ready');
   }
 
@@ -131,7 +135,7 @@ import { ConnectionRemoval as Remove } from './desk-v1-connection-remove.js';
     const items = [];
     _channels().filter((ch) => _showAccount(ch, live, sel)).forEach((ch) => items.push({
       key: ch.id, kind: 'account', platform: ch.platform, brand: ch.platform,
-      name: Tiles.plainName(ch.label) || ch.identity || ch.id, kindLabel: 'Social account', status: _status(ch), signin: _accountSignin(ch),
+      name: Tiles.plainName(ch.label) || ch.identity || ch.id, kindLabel: 'Social account', status: _status(ch), signin: _accountSignin(ch), note: window.DeskV1PostingRoute?.tileNote(ch),
     }));
     _contentSources().filter((a) => a.connected).forEach((a) => items.push({
       key: `source:${a.id}`, kind: 'source', brand: a.id,

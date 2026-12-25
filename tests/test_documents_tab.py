@@ -15,9 +15,10 @@ Three properties under test:
   1. list_written_markdown() finds a doc from a real (synthetic) transcript
      and per-file caches it by (mtime, size) — an unchanged transcript is not
      re-parsed.
-  2. get_project_documents() merges both sources, containment-checks 'doc'
-     rows to the project's own tree (unlike serve-file's cross-project
-     reach), and marks 'doc' rows non-deletable.
+  2. get_project_documents(?view=all, "All agent files") merges both sources,
+     containment-checks 'doc' rows to the project's own tree (unlike
+     serve-file's cross-project reach), and marks 'doc' rows non-deletable.
+     The default list (presented documents) is in test_documents_presented.py.
   3. /api/document-file broadens /api/plan-file's plans-only gate to the
      project's own root + uploads + plans dir — and still refuses anything
      outside that, and secret-looking files.
@@ -74,6 +75,7 @@ def env(tmp_path, monkeypatch):
     data_dir = tmp_path / 'projects'
     data_dir.mkdir()
     monkeypatch.setattr(pr, 'DATA_DIR', data_dir)
+    monkeypatch.setattr(ar, 'DATA_DIR', data_dir)
     monkeypatch.setattr(pr, '_DATA_ROOT', tmp_path)
     monkeypatch.setattr(pr, 'PROJECTS_BASE', tmp_path)
     monkeypatch.setattr(pr, 'get_manager',
@@ -93,6 +95,11 @@ def env(tmp_path, monkeypatch):
     # earlier test (same tmp path reused across a run) would hide a real
     # rewrite. Each test gets a clean cache.
     monkeypatch.setattr(art, '_DOC_WRITE_CACHE', {})
+    # The same pass reads Codex and Qwen transcripts: never the operator's own.
+    from mc import documents_presented
+    monkeypatch.setattr(art, '_CODEX_HOME', tmp_path / 'codex_sessions')
+    monkeypatch.setattr(documents_presented, 'qwen_home',
+                        lambda: tmp_path / 'qwen_projects')
 
     snapshot = dict(mc_state.agent_sessions)
     mc_state.agent_sessions.clear()
@@ -275,7 +282,7 @@ def test_finds_a_write_from_a_dispatched_subagents_own_transcript(env):
     hits = env.art.get_runtime('claude').list_written_markdown(str(env.project_path))
     assert str(target) in [h['path'] for h in hits]
 
-    got = env.client.get('/api/project/p1/documents').get_json()
+    got = env.client.get('/api/project/p1/documents?view=all').get_json()
     assert str(target) in [d['path'] for d in got]
 
 
@@ -326,7 +333,7 @@ def test_a_plan_and_a_written_doc_both_appear(env):
     env.sessions['s1'] = {'session_id': 's1', 'project_id': 'p1', 'task': 't',
                           'started_at': '2026-09-01T00:00:00Z',
                           'plan_files': [plan]}
-    got = env.client.get('/api/project/p1/documents').get_json()
+    got = env.client.get('/api/project/p1/documents?view=all').get_json()
     by_kind = {d['kind']: d for d in got}
     assert by_kind['plan']['path'] == plan
     assert by_kind['plan']['deletable'] is True
@@ -343,14 +350,14 @@ def test_a_doc_outside_the_project_tree_does_not_leak_in(env):
         ('2026-09-01T00:00:00Z', [{'type': 'tool_use', 'name': 'Write', 'id': 't1',
                                    'input': {'file_path': str(outside)}}]),
     ])
-    got = env.client.get('/api/project/p1/documents').get_json()
+    got = env.client.get('/api/project/p1/documents?view=all').get_json()
     assert got == []
 
 
 def test_a_doc_written_then_deleted_is_not_listed(env):
     doc = _seed_written_doc(env)
     Path(doc).unlink()
-    got = env.client.get('/api/project/p1/documents').get_json()
+    got = env.client.get('/api/project/p1/documents?view=all').get_json()
     assert got == []
 
 

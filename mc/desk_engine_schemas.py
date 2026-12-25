@@ -6,6 +6,8 @@ tool permission or marks a connection Verified; that remains human-gated.
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Callable
@@ -31,6 +33,7 @@ class Snapshotter:
 _snapshotters: dict[str, Snapshotter] = {}
 _connections: dict[tuple[str, str], str] = {}
 _registry_lock = threading.RLock()
+_shared_reads: ContextVar[dict | None] = ContextVar('desk_engine_schema_reads', default=None)
 
 
 def register(engine_id: str, *, service: str, method: str,
@@ -53,9 +56,27 @@ def _entry(engine_id: str) -> Snapshotter | None:
         return _snapshotters.get(engine_id)
 
 
+@contextmanager
+def one_read():
+    """Inside this block `read` parses each engine's file once. For a loop over a
+    whole model list, which must also see one consistent snapshot; never put a
+    capture inside it, and treat what it returns as read-only."""
+    token = _shared_reads.set({})
+    try:
+        yield
+    finally:
+        _shared_reads.reset(token)
+
+
 def read(engine_id: str) -> dict | None:
+    shared = _shared_reads.get()
+    if shared is not None and engine_id in shared:
+        return shared[engine_id]
     entry = _entry(engine_id)
-    return _read(entry, engine_id) if entry else None
+    snapshot = _read(entry, engine_id) if entry else None
+    if shared is not None:
+        shared[engine_id] = snapshot
+    return snapshot
 
 
 def _read(entry: Snapshotter, engine_id: str) -> dict | None:

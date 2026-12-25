@@ -6,6 +6,7 @@ import re
 from typing import Any, NoReturn
 
 from mc import desk_engines as engines
+from mc.desk_model_match import MAX_DESCRIPTION, clean, clean_tags
 
 MAX_PAGES = 50
 MAX_MODELS = 5000
@@ -64,4 +65,7 @@ def project(model_id: Any, kind: Any, label: Any, *, raw: dict | None = None) ->
             'durations_sec': durations[:100], 'aspect_ratios': ratios[:30],
             'catalogue_inputs': {'picture': picture, 'required_picture': required_picture, 'audio': audio},
             'resolutions': resolutions,
-            'price': {'state': 'unknown'}, 'untrusted_vendor_text': True}
+            'price': {'state': 'unknown'}, 'untrusted_vendor_text': True,
+            # Kept for model suggestions to search (MC-1304), never to display or follow.
+            'vendor_description': engines._safe(clean(raw.get('description'), MAX_DESCRIPTION), MAX_DESCRIPTION),
+            'vendor_tags': [engines._safe(t, 40) for t in clean_tags(raw.get('tags'))]}

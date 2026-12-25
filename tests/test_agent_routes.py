@@ -106,6 +106,7 @@ EXPECTED_ROUTES = {
     '/api/project/<project_id>/conversation/<claude_session_id>',
     '/api/project/<project_id>/plans',
     '/api/project/<project_id>/documents',
+    '/api/project/<project_id>/documents/search',
     '/api/project/<project_id>/search-chats',
     '/api/project/<project_id>/session/<session_id>/reconstruct',
     '/api/project/<project_id>/transcript/<claude_session_id>',

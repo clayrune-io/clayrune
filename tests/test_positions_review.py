@@ -239,6 +239,44 @@ def test_corrupt_state_degrades_to_empty_rather_than_raising(env):
     assert len(pr.positions_due(P)) == 1
 
 
+def test_recording_onto_a_corrupt_sidecar_keeps_the_old_file(env):
+    """MC-1179 pass 03, S5.1. The locked write read a sidecar that did not
+    parse as {} and saved only the entry being recorded over it: every other
+    position's flag state was gone, with nothing kept."""
+    mem, pr, tmp = env
+    rec = _rec(mem, _one(mem))
+    side = tmp / pr.REVIEW_STATE_FILE
+    torn = '{"position_other.md": {"flagged": true, "finding": "still tru'
+    side.write_text(torn, encoding='utf-8')
+
+    pr.record_review(P, rec, tripped=False, finding='holds')
+
+    kept = sorted(tmp.glob(pr.REVIEW_STATE_FILE + '.corrupt-*'))
+    assert len(kept) == 1, 'the damaged sidecar must be kept'
+    assert kept[0].read_text(encoding='utf-8') == torn
+    assert list(pr.read_state(P)) == [rec['file']]
+    assert not (tmp / f'{pr.REVIEW_STATE_FILE}.lock').exists()
+
+
+def test_a_sidecar_that_cannot_be_read_is_not_written_over(env, monkeypatch):
+    mem, pr, tmp = env
+    rec = _rec(mem, _one(mem))
+    side = tmp / pr.REVIEW_STATE_FILE
+    good = '{"position_other.md": {"flagged": true}}'
+    side.write_text(good, encoding='utf-8')
+    from mc import state_file_aside as sfa
+
+    def locked(path):
+        raise sfa.StateFileUnreadable(side, 'read failed (simulated lock)', corrupt=False)
+
+    monkeypatch.setattr(sfa, 'load', locked)
+    with pytest.raises(sfa.StateFileUnreadable):
+        pr.record_review(P, rec, tripped=False, finding='holds')
+    assert side.read_text(encoding='utf-8') == good
+    assert not list(tmp.glob(pr.REVIEW_STATE_FILE + '.corrupt-*'))
+    assert not (tmp / f'{pr.REVIEW_STATE_FILE}.lock').exists(), 'lock left held'
+
+
 def test_a_project_with_no_memory_path_says_so(env, monkeypatch):
     mem, pr, _ = env
     monkeypatch.setattr(mem, '_get_memory_path', lambda p: None)

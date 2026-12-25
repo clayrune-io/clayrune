@@ -62,15 +62,15 @@
     const attachments = (family.assets || []).map(asset => {
       const url = asset.play || asset.src || '';
       return /^\/api\/serve-(?:file|image)\?/.test(url)
-        ? `<div><a href="${esc(url)}" download>Download ${esc(asset.title || asset.kind || 'attachment')}</a></div>` : '';
+        ? `<div data-task-file><a href="${esc(url)}" download>Download ${esc(asset.title || asset.kind || 'attachment')}</a></div>` : '';
     }).join('');
     return `<div data-review-task>
-      <div><strong>${esc(task.title || 'Publishing task')}</strong></div>
+      <div data-task-title><strong>${esc(task.title || 'Publishing task')}</strong></div>
       <textarea readonly aria-label="Text to post" rows="5" data-task-text>${esc(task.copy_text)}</textarea>
       <div><button type="button" data-task-copy>Copy text</button> ${link}</div>${attachments}
-      <div>When it is up: <input type="text" data-task-url placeholder="its link (optional)" />
+      <div data-task-confirm>When it is up: <input type="text" data-task-url placeholder="its link (optional)" />
         <button type="button" data-task-posted>I posted it</button></div></div>`;
   }
 
-  window.DeskV1PublishingTasks = { pending, items, list, bind, html, checkAccount };
+  window.DeskV1PublishingTasks = { pending, items, list, bind, html, checkAccount, destination };
 })();

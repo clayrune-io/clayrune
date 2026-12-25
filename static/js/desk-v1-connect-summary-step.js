@@ -190,6 +190,7 @@
       const accountId = String(br.accountId(c.result) || '');
       R.result = c.result; R.requested = requested; R.status = c.result.status || null;
       R.perms = await _applyPerms(accountId);
+      window.DeskV1PostingRoute?.forget(accountId);
       if (n === _seq && api.saved) api.saved();                  // the account exists now: the Connections list shows it behind the Result, not after a manual re-check
       return n === _seq;
     } finally { R.saving = false; }
@@ -272,7 +273,8 @@
     const buttons = actions.slice(0, 4).map(([id, text]) => `<button type="button" class="desk-v1-conn-btn desk-v1-conn-btn-inline" data-sum-act="${esc(id)}" ${R.busy || R.applying ? 'disabled' : ''}>${esc(R.busy === id ? 'Working…' : text)}</button>`).join('');
     const note = R.check && R.check.text && R.status && R.status.state !== 'check_failed'
       ? `<div class="desk-v1-cfw-msg" data-sum-check-note role="status">${esc(R.check.text)}</div>` : '';
-    return `${banner}${_rows(rows.concat([['Permissions', _permResultHTML(), 'permissions'], ['Verified', _verifiedHTML(), 'verified']]))}${extra}${note}
+    const posting = window.DeskV1PostingRoute?.resultHTML(String(br.accountId(R.result) || ''), api.repaint) || '';
+    return `${banner}${posting}${_rows(rows.concat([['Permissions', _permResultHTML(), 'permissions'], ['Verified', _verifiedHTML(), 'verified']]))}${extra}${note}
       ${buttons ? `<div class="desk-v1-cfsum-actions" data-sum-actions>${buttons}</div>` : ''}`;
   }
 
@@ -281,7 +283,9 @@
     if (!br || !R.result || R.applying) return;
     R.applying = true; api.repaint();
     const n = _seq;
-    const res = await _applyPerms(String(br.accountId(R.result) || ''));
+    const id = String(br.accountId(R.result) || '');
+    const res = await _applyPerms(id);
+    window.DeskV1PostingRoute?.forget(id);
     if (n !== _seq) return;
     R.perms = res; R.applying = false; api.repaint();
   }
@@ -335,6 +339,7 @@
     bind: (root, api) => {
       const br = _branch(api.sel, api.info);
       if (!br) return;
+      if (R.result) window.DeskV1PostingRoute?.bindResult(root, String(br.accountId(R.result) || ''), api.repaint);
       root.querySelectorAll('[data-sum-act]').forEach((b) => b.addEventListener('click', () => {
         const id = b.dataset.sumAct;
         if (id === 'perms') _retryPerms(api);
