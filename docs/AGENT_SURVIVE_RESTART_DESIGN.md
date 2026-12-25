@@ -438,6 +438,61 @@ parent or workflow is waiting for, with no recovery path until the flag came
 back. To get the strict alternative, gate the `replay pending completions` boot
 phase in `server.py` on the flag (one condition); records then wait on disk.
 
+### 6.3.2 Which reader paths are adopted (2026-12-24)
+
+`agent_shim_adopt.RESTORABLE_READER_PATHS` lists the reader paths whose state
+is fully in the checkpoint. A session on any other path is not adopted and
+stays a restart blocker, as before P4. Today the list holds one path:
+**`claude:B`**, the Claude Mode B reader every normal chat uses.
+
+What made it restorable is `mc/reader_state_b.py`. `_read_agent_stream_b` keeps
+almost all of its per-turn state on the session dict already (the turn text
+buffer, tool ids, mid-turn state), so the projection carries it. What it kept
+in locals:
+
+| Local | Carried how |
+|---|---|
+| fresh-floor probe (the working directory the CLI reported, and how far the floor read got) | published at checkpoint time, restored when the new reader starts; the probe's deadline is carried as seconds left, since a monotonic clock does not outlive a process |
+| billing halt flag | published; a checkpoint with it set is refused (the process is being ended) |
+| cost and turn counters | already carried by `reader_counters` (P4) |
+| delivery gate (holds a `result` in a closure until the first stdin write is confirmed) | cannot be written to disk. Once accepted and drained it only passes events through, so there is nothing to carry. Before that the checkpoint is refused |
+
+A checkpoint is also refused when no Mode B reader had started on the process
+yet, and while the process is being replaced (`_interrupting`,
+`_respawn_in_flight`). Refused means the same as an unlisted path: the session
+blocks a restart, and after a crash it is left to the reaper and to
+revive-on-message. The windows are short (process start, an interrupt).
+
+Adoption of a Mode B chat also starts the shim's exit collector (the server
+that started it is gone). A chat that was idle but held a background task or
+job is adopted and stays idle: a Mode B process does not exit at a turn
+boundary, so nothing would set it back from `running`. An idle chat that holds
+nothing is not adopted (`session was not in flight at the last checkpoint`);
+its process is reaped and the next message revives it from the log, as before.
+
+Checked end to end on 2026-12-24 (Windows 11, `claude` 2.1.357) with
+`tools/provider-live/survive_restart_proof.py --stub`: this checkout's
+`server.py` on its own port and data folder, the real CLI under the shim, the
+model's two answers scripted by a local stand-in for the Messages API. The
+server was killed 3 s into a 45 s Bash call, 4 runs: the shim and the CLI
+stayed alive, the next server adopted the chat (`adopted ... offset=5726`), and
+the reply arrived once, 36 to 40 s later, with the same lines, turn count and
+cost as a run with no kill. **Not done: the same run with a real model.** The
+API key it needs was at its spending limit that day; run the script without
+`--stub` to do it.
+
+Adding another path: publish every local of its reader in a module of its own,
+register the module in `agent_shim_adopt.READER_STATE`, and add restart tests
+shaped like `tests/test_reader_state_b_restart.py` (output still arriving, end
+of output, a half-read `mc:question`, a tool call, each boundary of the turn
+completion). The comment above `RESTORABLE_READER_PATHS` states both conditions.
+
+Not carried, by design: the test-run observer's in-memory run map dies with
+the server, so a test-run card whose command spans the restart is not closed
+by the observer. Side effects of lines read after the last checkpoint (media
+index, backlog sync from TodoWrite, plan registration) run again when those
+lines are re-read; the completion itself runs once (6.3.1).
+
 ### 6.4 Lifetime without a server
 
 The shim's states:
