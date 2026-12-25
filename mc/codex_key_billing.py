@@ -172,11 +172,6 @@ def weekly_out(snapshot: Mapping[str, Any]) -> Optional[datetime]:
     return None
 
 
-def _has_credits(snapshot: Mapping[str, Any]) -> bool:
-    credits = (snapshot.get('rate_limits') or {}).get('credits')
-    return isinstance(credits, dict) and bool(credits.get('has_credits') or credits.get('unlimited'))
-
-
 def _credit_balance(snapshot: Mapping[str, Any]) -> float:
     """Bought ChatGPT credits left, as a number that can be compared. An entry
     that says there are some but not how many counts as the least amount."""
@@ -191,6 +186,10 @@ def _credit_balance(snapshot: Mapping[str, Any]) -> float:
         balance = 0.0
     balance = min(balance, _UNLIMITED) if balance > 0 else 0.0      # NaN is 0 too
     return balance or (_SOME if credits.get('has_credits') else 0.0)
+
+
+def _has_credits(snapshot: Mapping[str, Any]) -> bool:
+    return _credit_balance(snapshot) > 0
 
 
 def _credits_were_bought(rec: Mapping[str, Any], snapshot: Mapping[str, Any]) -> bool:

@@ -47,6 +47,10 @@ _FAKE_CLI = textwrap.dedent(r'''
         with open(rollout, 'a') as fh:
             fh.write(json.dumps({'type': kind, 'payload': payload}) + '\n')
 
+    def real(text):                 # TOKEN = what Codex was given, KEY = the key itself
+        return (text.replace('TOKEN', os.environ.get('CODEX_API_KEY', 'none'))
+                .replace('KEY', os.environ.get('FAKE_REAL_KEY', 'none')))
+
     def out(obj):
         print(json.dumps(obj), flush=True)
 
@@ -75,6 +79,12 @@ _FAKE_CLI = textwrap.dedent(r'''
             total = {k: v + last[k] for k, v in last_total().items()}
             write('event_msg', {'type': 'token_count', 'info': {
                 'last_token_usage': last, 'total_token_usage': total}})
+        elif kind == 'answer':      # one token_usage_record: [response id, tokens..., model?]
+            rid, *nums = value
+            write('token_usage_record', {
+                'response_id': rid, 'model': nums[3] if len(nums) > 3 else '__MODEL__',
+                'usage': dict(zip(('input_tokens', 'cached_input_tokens', 'output_tokens'),
+                                  nums))})
         elif kind == 'rollout':
             write('event_msg', value)
         elif kind == 'raw_rollout':
@@ -83,10 +93,9 @@ _FAKE_CLI = textwrap.dedent(r'''
         elif kind == 'out':
             out(value)
         elif kind == 'echo_key':
-            print(value.replace('KEY', os.environ.get('CODEX_API_KEY', 'none')), flush=True)
+            print(real(value), flush=True)
         elif kind == 'err':
-            print(value.replace('KEY', os.environ.get('CODEX_API_KEY', 'none')),
-                  file=sys.stderr, flush=True)
+            print(real(value), file=sys.stderr, flush=True)
         elif kind == 'fail':
             write('event_msg', {'type': 'task_complete', 'completed_at': int(time.time()) + 1,
                                 'error': value})
@@ -97,7 +106,7 @@ _FAKE_CLI = textwrap.dedent(r'''
             time.sleep(value)
         elif kind == 'exit':
             sys.exit(value)
-''').replace('__THREAD__', THREAD)
+''').replace('__THREAD__', THREAD).replace('__MODEL__', MODEL)
 
 USAGE_LIMIT = {'message': "You've hit your usage limit. Try again later.",
                'codex_error_info': 'usage_limit_exceeded'}
@@ -232,15 +241,19 @@ def world(tmp_path, monkeypatch):
     from mc import codex_key_billing as billing
     from mc import codex_key_budget as budget
     from mc import codex_key_meter as meter
+    from mc import codex_key_relay as relay
 
     w = World(tmp_path)
+    monkeypatch.setattr(relay, '_server', None)
+    monkeypatch.setattr(relay, '_lanes', {})
+    monkeypatch.setattr(relay, 'UPSTREAM', 'http://127.0.0.1:9/nowhere')
     monkeypatch.setattr(budget, '_data_dir', w.data)
     monkeypatch.setattr(budget, '_wired', True)
     monkeypatch.setattr(budget, '_notifier', lambda t, b: w.notices.append((t, b)))
     monkeypatch.setattr(budget, '_now_fn', w.now)
     monkeypatch.setattr(meter, 'POLL_S', 0.05)
     monkeypatch.setattr(meter, 'FINAL_READ_S', 0.3)
-    for mod in (budget, meter, billing):
+    for mod in (budget, meter, billing, relay):
         monkeypatch.setattr(mod, '_log', lambda *a, **k: w.logs.append(' '.join(map(str, a))))
 
     monkeypatch.setattr(al, 'STATE_PATH', tmp_path / 'allowance.json')
@@ -288,3 +301,6 @@ def world(tmp_path, monkeypatch):
         if r.pid is not None and not r.settled.is_set():
             r.stop('test over')
             r.settled.wait(5)
+    if relay._server is not None:
+        relay._server.shutdown()
+        relay._server.server_close()

@@ -19,6 +19,14 @@ OK = [{'thread': 1}, {'say': 'hello'}, {'usage': [10_000, 0, 100]}, {'done': {}}
 OK_USD = (10_000 * 2.5 + 100 * 10) / 1e6
 
 
+def on_key(call):
+    """Started for the key: a token of the relay, pointed at the relay, and the
+    key itself nowhere in what the process was given."""
+    assert SECRET not in json.dumps(call)
+    return (call['env'].get('CODEX_API_KEY', '').startswith('clayrune-run-')
+            and any(a.startswith('openai_base_url="http://127.0.0.1:') for a in call['argv']))
+
+
 # ── proof that the weekly allowance is out ───────────────────────────────────
 
 @pytest.mark.parametrize('answer', [
@@ -158,7 +166,7 @@ def test_a_key_run_is_pinned_metered_and_booked(world):
     world.plan(OK)
     _handle, session = world.run()
     call, = world.calls()
-    assert call['env']['CODEX_API_KEY'] == SECRET
+    assert on_key(call)
     pins = [call['argv'][i + 1] for i, a in enumerate(call['argv']) if a == '-c']
     for pin in ('service_tier="default"', 'features.fast_mode=false',
                 'model_context_window=272000', 'web_search="disabled"',
@@ -293,22 +301,26 @@ def _everything_written(world):
 
 
 @pytest.mark.parametrize('line', [
-    'KEY', json.dumps({'type': 'error', 'message': 'Incorrect API key provided: KEY (401)'}),
-    json.dumps({'type': 'item.completed', 'item': {'type': 'agent_message', 'text': 'x KEY x'}})])
+    'KEY TOKEN',
+    json.dumps({'type': 'error', 'message': 'Incorrect API key provided: KEY TOKEN (401)'}),
+    json.dumps({'type': 'item.completed',
+                'item': {'type': 'agent_message', 'text': 'x KEY x TOKEN x'}})])
 @pytest.mark.parametrize('via', ['echo_key', 'err'])
-def test_an_echoed_key_reaches_no_log_record_error_argv_or_file(world, capsys, line, via):
+def test_an_echoed_key_reaches_no_log_record_error_argv_or_file(world, capsys, monkeypatch, line, via):
+    monkeypatch.setenv('FAKE_REAL_KEY', SECRET)
     world.enable()
     world.exhaust()
     world.plan([{'thread': 1}, {via: line}, {'exit': 1}])
     _handle, session = world.run()
     call, = world.calls()
-    assert SECRET not in json.dumps(call['argv']) + call['prompt']
-    assert SECRET not in repr({k: v for k, v in session.items() if k != 'proc'})
-    assert SECRET not in '\n'.join(world.logs) + repr(world.notices)
     shown = capsys.readouterr()
-    assert SECRET not in shown.out + shown.err
-    assert SECRET not in json.dumps(billing.status(), default=str)
-    assert not [p for p, raw in _everything_written(world).items() if SECRET.encode() in raw]
+    for hidden in (SECRET, call['env']['CODEX_API_KEY']):
+        assert hidden not in json.dumps(call['argv']) + call['prompt']
+        assert hidden not in repr({k: v for k, v in session.items() if k != 'proc'})
+        assert hidden not in '\n'.join(world.logs) + repr(world.notices)
+        assert hidden not in shown.out + shown.err
+        assert hidden not in json.dumps(billing.status(), default=str)
+        assert not [p for p, raw in _everything_written(world).items() if hidden.encode() in raw]
 
 
 def test_a_key_run_never_goes_through_the_restart_shim(world, monkeypatch):
@@ -347,7 +359,7 @@ def test_a_limit_before_any_output_runs_the_turn_once_on_the_key(world):
     world.plan([{'thread': 1}, LIMIT, {'fail': USAGE_LIMIT}, {'exit': 1}], OK)
     _handle, session = world.run()
     first, second = world.calls()
-    assert 'CODEX_API_KEY' not in first['env'] and second['env']['CODEX_API_KEY'] == SECRET
+    assert 'CODEX_API_KEY' not in first['env'] and on_key(second)
     assert second['prompt'] == first['prompt']
     assert session['status'] != 'error'
 
@@ -374,7 +386,7 @@ def test_a_limit_after_output_or_a_tool_call_is_not_replayed(world, did):
     world.runtime.write_followup(handle, 'go on')
     world.wait(session)
     again = world.calls()[1]
-    assert 'resume' in again['argv'] and again['env']['CODEX_API_KEY'] == SECRET
+    assert 'resume' in again['argv'] and on_key(again)
 
 
 def test_with_the_feature_off_a_limit_ends_the_turn_as_today(world):
