@@ -965,7 +965,7 @@ def _settle_oneshot(run: meter.KeyRun, out: str, err: str, rc: Any) -> None:
             elif '"item.' in line:
                 errors.clear()          # it recovered from those
         _note_failure(run, errors[-1] if errors else err)
-        if run.failure:
+        if run.failure and run.nothing_in_flight:
             usd, how = 0.0, 'no request was accepted'
     try:
         budget.settle(run.run_id, usd, how=how, tokens=tokens)

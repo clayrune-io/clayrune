@@ -5,7 +5,11 @@ The runs here are real child processes of a scripted stand-in for `codex`, taken
 through the real dispatch, spawn and reader code. No key, vault or network."""
 import json
 import re
+import subprocess
+import threading
+import time
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -13,6 +17,9 @@ from codex_key_fakes import MODEL, SECRET, THREAD, USAGE_LIMIT, snapshot, text_o
 from mc import allowance_state as al
 from mc import codex_key_billing as billing
 from mc import codex_key_budget as budget
+from mc import codex_key_meter as meter
+from mc import codex_key_prices as prices
+from mc import codex_key_relay as relay
 from mc import secrets_store
 
 OK = [{'thread': 1}, {'say': 'hello'}, {'usage': [10_000, 0, 100]}, {'done': {}}]
@@ -104,6 +111,53 @@ def test_a_process_that_is_not_the_server_never_spends(world, monkeypatch):
     world.exhaust()
     monkeypatch.setattr(budget, '_wired', False)
     assert billing.decide().kind == 'subscription'
+
+
+# ── bought credits ───────────────────────────────────────────────────────────
+
+def _credits(balance):
+    return snapshot(100, allowed=False, credits={'has_credits': balance > 0, 'balance': str(balance)})
+
+
+def test_bought_credits_keep_the_subscription_until_codex_refuses(world):
+    world.enable()
+    billing.note_reading(_credits(5))
+    assert billing.decide().kind == 'subscription'
+    world.exhaust()
+    billing.note_reading(_credits(5))
+    assert billing.decide().kind == 'key'
+
+
+def test_only_a_balance_that_rose_after_the_refusal_goes_back_to_the_subscription(world):
+    world.enable()
+    world.exhaust()
+    for same_or_less in (5, 5, 3, 5):
+        billing.note_reading(_credits(same_or_less))
+        assert billing.decide().kind == 'key'
+    assert al.get('codex')['credit_balance'] == 5
+    billing.note_reading(_credits(25))
+    assert billing.decide().kind == 'subscription'
+    assert al.get('codex') is None, 'the refusal is out of date'
+    world.exhaust()                                     # they did not help after all
+    for _ in range(3):
+        billing.note_reading(_credits(25))
+        assert billing.decide().kind == 'key', 'one try per purchase'
+
+
+def test_the_balance_of_a_refusal_is_kept_over_a_restart(world):
+    world.enable()
+    world.exhaust()
+    billing.note_reading(_credits(0))
+    assert billing.decide().kind == 'key'
+    assert '"credit_balance": 0.0' in al.STATE_PATH.read_text()
+
+
+@pytest.mark.parametrize('credits,amount', [
+    (None, 0), ({}, 0), ({'has_credits': False, 'balance': '0'}, 0), ({'balance': 'x'}, 0),
+    ({'balance': 'nan'}, 0), ({'balance': '-3'}, 0), ({'balance': '12.5'}, 12.5),
+    ({'has_credits': True}, 1e-6), ({'unlimited': True}, 1e15), ({'balance': 'inf'}, 1e15)])
+def test_a_credit_balance_is_always_a_number_that_compares(credits, amount):
+    assert billing._credit_balance({'rate_limits': {'credits': credits}}) == amount
 
 
 # ── subscription runs are untouched ──────────────────────────────────────────
@@ -438,6 +492,97 @@ def test_any_other_error_on_the_key_stops(world):
     assert len(world.calls()) == 1 and session['status'] == 'error'
 
 
+def test_a_replay_that_fails_the_same_way_is_not_started_a_third_time(world):
+    """The second start is the last one, whatever stops it."""
+    _weekly_out_later(world)
+    bad = {'message': 'invalid_encrypted_content: could not be verified', 'codex_error_info': 'other'}
+    world.plan([{'thread': 1}, LIMIT, {'fail': USAGE_LIMIT}, {'exit': 1}],
+               [{'thread': 1}, {'out': {'type': 'turn.failed', 'error': bad}}, {'fail': bad},
+                {'exit': 1}], OK)
+    _handle, session = world.run()
+    assert len(world.calls()) == 2
+    assert session['status'] == 'error'
+
+
+def test_a_turn_waits_until_the_previous_one_of_the_chat_is_counted(world, monkeypatch):
+    monkeypatch.setattr(billing, 'SETTLE_WAIT_S', 0.2)
+    world.enable()
+    world.exhaust()
+    world.plan(OK)
+    handle, session = world.run()
+    earlier = billing._runs['mc-1']
+    earlier.settled.clear()
+    with pytest.raises(billing.KeyRefused) as e:
+        world.dispatch(session)
+    assert e.value.code == 'busy' and len(world.calls()) == 1
+    threading.Timer(0.05, earlier.settled.set).start()
+    world.run(session)
+    assert len(world.calls()) == 2
+
+
+def test_a_key_run_is_never_retried_on_codexs_unnamed_default_model(world):
+    world.enable()
+    world.exhaust()
+    refused = f"The '{MODEL}' model is not supported when using Codex"
+    world.plan([{'thread': 1}, {'out': {'type': 'turn.failed', 'error': {'message': refused}}},
+                {'exit': 1}])
+    handle, session = world.run()
+    assert len(world.calls()) == 1
+    session['_codex_model_refused'] = MODEL
+    proc = SimpleNamespace(_mc_codex_turn=billing.Turn(MODEL, billing._runs['mc-1']))
+    assert world.runtime.retry_without_model(handle, proc) is False
+    assert len(world.calls()) == 1
+
+
+# ── errors Codex recovers from ───────────────────────────────────────────────
+
+RETRY_401 = {'out': {'type': 'error', 'message': (
+    'Reconnecting... 2/5 (unexpected status 401 Unauthorized, url: https://x.test/v1/responses)')}}
+
+
+@pytest.mark.parametrize('then', [
+    [{'say': 'ok'}, {'usage': [1000, 0, 10]}, {'done': {}}],
+    [{'say': 'ok'}, {'usage': [1000, 0, 10]}, {'exit': 1}],
+    [{'usage': [1000, 0, 10]}, {'sleep': 1}, {'exit': 1}]],
+    ids=['finished', 'failed later on something else', 'only usage was seen'])
+def test_an_error_codex_recovers_from_halts_nothing(world, then):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, RETRY_401, *then])
+    world.run()
+    assert world.ledger().get('halt') is None and world.notices == []
+    assert isinstance(world.reserve(), budget.Reservation)
+
+
+def test_a_run_that_ends_on_that_error_halts_and_books_the_try_under_way(world):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, RETRY_401, {'exit': 1}])
+    world.run()
+    assert world.ledger()['halt']['kind'] == 'key_rejected'
+    assert world.spent() == pytest.approx(0.84), 'the next try may have been accepted'
+
+
+@pytest.mark.parametrize('how', ['stopped by the meter', 'interrupted by a person'])
+def test_a_run_that_was_ended_from_outside_does_not_halt_on_a_passing_error(world, how):
+    world.enable()
+    held = world.reserve()
+    run = meter.KeyRun(run_id=held.run_id, session_id='s', model=MODEL, row=prices.rates(MODEL),
+                       reserve_usd=held.reserve_usd, baseline=meter.empty_baseline())
+    turn = billing.Turn(MODEL, run)
+    proc = SimpleNamespace(_mc_codex_turn=turn, pid=4321)
+    billing.observe_line(proc, json.dumps({'type': 'thread.started', 'thread_id': 't'}))
+    billing.observe_line(proc, json.dumps(RETRY_401['out']))
+    session = {}
+    if how.startswith('stopped'):
+        run.stopped = 'cap'
+    else:
+        session['_interrupted_pid'] = 4321
+    billing.reader_done(proc, 1, session)
+    assert run.failure == '' and world.ledger().get('halt') is None
+    assert meter.final_cost(run)[0] == held.reserve_usd
+
+
 # ── one-shots ────────────────────────────────────────────────────────────────
 
 def test_a_one_shot_uses_the_same_gate_and_is_booked_from_its_own_report(world):
@@ -467,3 +612,54 @@ def test_a_one_shot_on_the_subscription_goes_through_the_old_code(world):
     world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
     call, = world.calls()
     assert 'CODEX_API_KEY' not in call['env'] and 'model_context_window=272000' not in call['argv']
+
+
+def test_a_one_shot_that_will_not_end_loses_the_key_and_keeps_its_hold(world, monkeypatch):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, {'sleep': 60}])
+    monkeypatch.setattr(billing, 'ONESHOT_TIMEOUT_S', 1)
+    real, tries = meter._kill, []
+
+    def kill(pid):
+        tries.append(pid)
+        if len(tries) >= 3:
+            real(pid)
+    monkeypatch.setattr(meter, '_kill', kill)
+    waited = subprocess.Popen.wait
+    monkeypatch.setattr(subprocess.Popen, 'wait',
+                        lambda self, timeout=None: waited(self, min(timeout or 1, 1)))
+    lanes = []
+    opened = relay.open_lane
+    monkeypatch.setattr(relay, 'open_lane', lambda k: lanes.append(opened(k)) or lanes[-1])
+    with pytest.raises(subprocess.TimeoutExpired):
+        billing.oneshot([*world.runtime._cmd_prefix(), 'exec', '-m', MODEL], 'text',
+                        cwd=str(world.project))
+    assert lanes[0].closed and len(world.ledger()['runs']) == 1
+    end = time.time() + 10
+    while time.time() < end and world.ledger()['runs']:
+        time.sleep(0.05)
+    assert world.ledger()['runs'] == {} and len(tries) >= 3
+    assert world.spent() == pytest.approx(0.84)
+
+
+def test_a_one_shots_passing_error_halts_nothing(world):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, RETRY_401, {'say': 'short'}, {'exit': 1}])
+    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
+    assert world.ledger().get('halt') is None
+    assert world.spent() == pytest.approx(0.84)
+
+
+@pytest.mark.parametrize('last,usd', [
+    (RETRY_401, 0.84),
+    ({'out': {'type': 'turn.failed', 'error': {'message': '401 invalid_api_key'}}}, 0)],
+    ids=['its next try may have been accepted', 'nothing was accepted'])
+def test_a_one_shot_that_ends_on_a_rejected_key(world, last, usd):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, last, {'exit': 1}])
+    world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
+    assert world.ledger()['halt']['kind'] == 'key_rejected'
+    assert world.spent() == pytest.approx(usd)

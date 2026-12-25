@@ -244,6 +244,109 @@ def test_a_missing_ledger_refuses_while_the_feature_is_on(world):
     assert not budget.ledger_path().exists()
 
 
+@pytest.mark.parametrize('change', [
+    {'cap_usd': 30}, {'enabled': True}, {'secret_name': 'other'}, {'max_runs': 3}])
+def test_no_save_replaces_a_missing_record_not_even_a_confirmed_one(world, change):
+    world.enable()
+    world.spend(5)
+    budget.ledger_path().unlink()
+    for _ in range(2):
+        budget.save_settings(change, confirmed=True)
+        assert not budget.ledger_path().exists()
+        assert world.reserve().code == 'unreadable'
+    budget.save_settings({'enabled': False}, confirmed=False)
+    assert budget.status()['can_restart_count'] is True
+    assert budget.session_cost('s') is None, 'unknown, not nothing'
+    budget.save_settings({'enabled': True}, confirmed=True)
+    assert world.reserve().code == 'unreadable'
+    assert budget.status()['state'] == 'unreadable'
+
+
+def test_a_missing_record_stays_missing_when_the_settings_are_damaged_too(world):
+    world.enable()
+    budget.ledger_path().unlink()
+    budget.settings_path().write_bytes(b'\0' * 50)
+    budget.save_settings({'enabled': True, 'secret_name': 'openai-codex'}, confirmed=True)
+    assert not budget.ledger_path().exists() and world.reserve().code == 'unreadable'
+
+
+@pytest.mark.parametrize('damage', [None, b'\0' * 4096, b'{"version": 1}'])
+def test_the_count_is_restarted_only_on_purpose_and_the_damaged_file_is_kept(world, damage):
+    world.enable()
+    world.spend(5)
+    if damage is None:
+        budget.ledger_path().unlink()
+    else:
+        budget.ledger_path().write_bytes(damage)
+    before = sorted(p.name for p in world.data.iterdir())
+    with pytest.raises(PermissionError):
+        budget.restart_count(confirmed=False)
+    assert sorted(p.name for p in world.data.iterdir()) == before
+    said, kept = budget.restart_count(confirmed=True)
+    assert 'no longer counted' in said and '$25.00' in said
+    if damage is None:
+        assert kept == ''
+    else:
+        assert kept in said and (world.data / kept).read_bytes() == damage
+    assert budget.status()['state'] == 'ready' and budget.status()['can_restart_count'] is False
+    assert isinstance(world.reserve(), budget.Reservation)
+
+
+def test_a_record_that_is_in_order_cannot_be_restarted(world):
+    with pytest.raises(ValueError):
+        budget.restart_count(confirmed=True)        # never started
+    assert not budget.ledger_path().exists()
+    world.enable()
+    world.spend(5)
+    before = budget.ledger_path().read_bytes()
+    with pytest.raises(ValueError):
+        budget.restart_count(confirmed=True)
+    assert budget.ledger_path().read_bytes() == before
+
+
+def test_a_record_that_cannot_be_opened_is_not_called_damaged(world, monkeypatch):
+    world.enable()
+    world.spend(5)
+    before = budget.ledger_path().read_bytes()
+    read = budget.read_text_with_retry
+
+    def held(path, *a, **k):
+        if path == budget.ledger_path():
+            raise PermissionError('in use')
+        return read(path, *a, **k)
+    monkeypatch.setattr(budget, 'read_text_with_retry', held)
+    with pytest.raises(OSError):
+        budget.restart_count(confirmed=True)
+    assert budget.ledger_path().read_bytes() == before
+    assert [p.name for p in world.data.iterdir() if 'damaged' in p.name] == []
+
+
+# ── notices ──────────────────────────────────────────────────────────────────
+
+def test_no_notice_is_sent_while_the_record_is_locked(world, monkeypatch):
+    """Sending can take seconds; every start and every meter waits on this lock."""
+    world.enable(cap_usd=1)
+    sent = []
+
+    def send(title, body):
+        free = threading.Event()
+
+        def take():
+            with budget.transaction(budget.ledger_path()):
+                free.set()
+        threading.Thread(target=take, daemon=True).start()
+        sent.append((title, free.wait(3)))
+    monkeypatch.setattr(budget, '_notifier', send)
+    world.spend(0.5)
+    assert world.reserve().code == 'cap'
+    budget.halt('key_rejected', secret_name='openai-codex', secret_version='v1')
+    budget.clear_halt()
+    with budget._change() as led:
+        led['window']['cap_notified'] = False
+    budget.notify_cap('stopped')
+    assert [free for _, free in sent] == [True] * 3
+
+
 # ── the halt ─────────────────────────────────────────────────────────────────
 
 def test_a_halt_holds_until_a_person_or_a_new_key_clears_it(world):

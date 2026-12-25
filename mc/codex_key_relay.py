@@ -20,7 +20,7 @@ import secrets as _random
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import Any, Dict, List, Mapping, Optional, cast
+from typing import Any, Dict, Iterator, List, Mapping, Optional, cast
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -100,6 +100,16 @@ def _cut(sock: Any) -> None:
         sock.close()
     except (OSError, ValueError):
         pass
+
+
+def _pieces(raw: Any) -> Iterator[bytes]:
+    """An answer's bytes as they arrive. `stream` alone holds back an answer that
+    is not chunked until it has 64 KB of it, and Codex would sit in silence."""
+    if getattr(raw, 'chunked', False) or not hasattr(raw, 'read1'):
+        yield from raw.stream(65536, decode_content=False)
+        return
+    while piece := raw.read1(65536, decode_content=False):
+        yield piece
 
 
 def _session(lane: Lane) -> requests.Session:
@@ -209,9 +219,9 @@ class _Handler(BaseHTTPRequestHandler):
         except (requests.RequestException, OSError) as e:
             _log(f'[codex-key] OpenAI could not be reached: {type(e).__name__}', flush=True)
             return self._refuse(502, 'OpenAI could not be reached')
-        self._stream(answer)
+        self._stream(answer, lane)
 
-    def _stream(self, answer: requests.Response) -> None:
+    def _stream(self, answer: requests.Response, lane: Lane) -> None:
         self.close_connection = True
         try:
             self.send_response(answer.status_code)
@@ -225,11 +235,13 @@ class _Handler(BaseHTTPRequestHandler):
             else:
                 self.send_header('Content-Length', size)
             self.end_headers()
-            for piece in answer.raw.stream(65536, decode_content=False):
+            for piece in _pieces(answer.raw):
                 if piece:
                     self.wfile.write(piece if size is not None
                                      else b'%x\r\n%s\r\n' % (len(piece), piece))
                     self.wfile.flush()
+            if lane.closed:             # a cut connection can look like a finished one
+                raise ConnectionError('the run is over')
             if size is None:
                 self.wfile.write(b'0\r\n\r\n')
         except Exception as e:

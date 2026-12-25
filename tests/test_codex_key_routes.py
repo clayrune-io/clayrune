@@ -88,6 +88,8 @@ def test_an_unattended_agent_reads_the_status_and_changes_nothing(client):
         assert put(client, passcode, enabled=False).status_code == 403
         assert put(client, passcode, cap_usd=1).status_code == 403
         assert client.post('/api/codex-key/retry', json={'passcode': passcode}).status_code == 403
+        assert client.post('/api/codex-key/restart-count',
+                           json={'passcode': passcode}).status_code == 403
     assert stored() == before
 
 
@@ -128,6 +130,35 @@ def test_a_damaged_spend_record_is_reported_and_never_replaced(client):
     assert budget.ledger_path().read_bytes() == b'\0' * 100
 
 
+@pytest.mark.parametrize('damaged', [True, False], ids=['damaged', 'missing'])
+def test_restarting_the_count_is_its_own_action_with_a_passcode(client, world, damaged):
+    put(client, PASSCODE, **ON)
+    world.spend(7.0)
+    if damaged:
+        budget.ledger_path().write_bytes(b'\0' * 100)
+    else:
+        budget.ledger_path().unlink()
+    restart = lambda **body: client.post('/api/codex-key/restart-count', json=body)
+    assert client.get('/api/codex-key/status').get_json()['can_restart_count'] is True
+    for body in ({}, {'passcode': 'a-guess'}):
+        assert restart(**body).status_code == 403
+        assert client.get('/api/codex-key/status').get_json()['state'] == 'unreadable'
+    r = restart(passcode=PASSCODE)
+    got = r.get_json()
+    assert r.status_code == 200 and got['state'] == 'ready'
+    assert got['can_restart_count'] is False and got['window'] is None
+    assert 'no longer counted' in got['message']
+    if damaged:
+        assert (world.data / got['kept_file']).read_bytes() == b'\0' * 100
+        assert got['kept_file'] in got['message']
+    else:
+        assert got['kept_file'] == ''
+    world.spend(1.0)
+    again = restart(passcode=PASSCODE)
+    assert again.status_code == 409 and 'nothing to repair' in again.get_json()['error']
+    assert world.spent() == 1.0
+
+
 def test_no_answer_carries_a_key_and_the_figures_say_whose_count_they_are(client, world):
     got = put(client, PASSCODE, **ON).get_json()
     text = json.dumps(got)
@@ -156,4 +187,5 @@ def test_a_chats_cost_is_answered_while_it_runs_and_after(client, world):
 def test_the_server_registers_the_routes():
     import server
     rules = {r.rule for r in server.app.url_map.iter_rules()}
-    assert {'/api/codex-key/status', '/api/codex-key/settings', '/api/codex-key/retry'} <= rules
+    assert {'/api/codex-key/status', '/api/codex-key/settings', '/api/codex-key/retry',
+            '/api/codex-key/restart-count'} <= rules
