@@ -195,6 +195,7 @@ class World:
 
     def dispatch(self, session=None, model=MODEL, task='do it'):
         session = self.session() if session is None else session
+        session.setdefault('agent_model', model)      # as _dispatch_via_runtime stamps it
         handle = self.runtime.dispatch(project_path=str(self.project), task=task, model=model,
                                        system_prompt='CTX', mc_session_id='mc-1',
                                        session_dict=session)
@@ -205,7 +206,7 @@ class World:
         self.wait(session)
         return handle, session
 
-    def wait(self, session, timeout=20.0):
+    def wait(self, session, timeout=8.0):
         from mc import codex_key_billing as billing
         end = time.time() + timeout
         while time.time() < end:

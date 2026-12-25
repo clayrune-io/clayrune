@@ -30,6 +30,7 @@ from mc import allowance_state as _allowance_state
 from mc.core import _log
 
 SESSION_KEY = '_codex_run_error'
+ACCOUNT_NOTE_KEY = '_codex_account_note'  # set by mc/codex_key_billing.py
 
 # Rust `tracing` default format: `2026-11-03T17:00:08.742449Z ERROR rmcp::...:`.
 # Anchored on the timestamp + level + module path so an assistant sentence that
