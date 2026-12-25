@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Engineering practices: the panel for the developer harness (MC-960, DH-M6)
+
+- New in the project window menu: **Engineering practices...**. It shows profiles and switches, the pinned guidance and its install plan, what is missing, check run results, your measured limits and **Activate**.
+- The top of the panel names one next step. A project that has not set it up sees that step, not errors.
+- Only a person can activate, with the dashboard passcode, after the panel lists what may run and what is given up.
+- Nothing is switched on for any project. CI, deploy settings and dependencies are unchanged.
+- Two new read-only routes: `GET /api/project/<id>/dev-harness/overview` and `POST .../dev-harness/review`.
+- Not there: a findings explorer and a link from the Desk. See `docs/DEV_HARNESS_M6_ACCEPTANCE.md` for what was and was not measured.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - A background job keeps running when the chat's context rolls over (MC-1149 phase 2)
 
 - When a Claude chat's context rolls over in the middle of a task, a command the agent started with `run_in_background` used to be ended with the old session. It now keeps running. The chat shows **Rollover kept 1 background job running. Its result arrives here when it ends.**
