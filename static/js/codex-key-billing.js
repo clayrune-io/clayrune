@@ -55,6 +55,9 @@
     }
   }
 
+  // With an unreadable record the spend is unknown, and $0.00 would be a claim.
+  const showSpend = (st) => !!st.settings && st.state !== 'unreadable' && !!(st.settings.enabled || st.window);
+
   function barHTML(st) {
     const { w, cap, used, part, tone } = spend(st);
     const pct = Math.min(100, Math.round(part * 100));
@@ -152,7 +155,7 @@
     box.innerHTML = `${head}
       ${usageFailed ? '<div class="ssp-hint-line">Last refresh failed. This is the previous result.</div>' : ''}
       <div class="ckb-state" data-tone="${s.tone}">${esc(s.text)}</div>
-      ${usage.settings && (usage.settings.enabled || usage.window) ? barHTML(usage) + runsHTML(usage) : ''}
+      ${showSpend(usage) ? barHTML(usage) + runsHTML(usage) : ''}
       <div class="ssp-hint-line">${COUNT_NOTE} Change this in Settings &gt; Agent Providers &gt; Codex.</div>
       ${refreshButton()}`;
     if (open !== undefined && box.querySelector('.ckb-more')) box.querySelector('.ckb-more').open = open;
@@ -273,7 +276,7 @@
         <span>${esc(s.text)}</span>
         ${status.state === 'halted' ? `<button type="button" class="btn-secondary" id="ckb-retry" ${off} onclick="CodexKeyBilling.retry()">Try again</button>` : ''}
       </div>
-      ${status.settings && (status.settings.enabled || status.window) ? barHTML(status) : ''}
+      ${showSpend(status) ? barHTML(status) : ''}
 
       <div class="settings-row ckb-row">
         <div><label class="settings-label" for="ckb-secret">OpenAI API key</label>
@@ -301,7 +304,7 @@
         <div class="settings-label">What is different on the key</div>
         <ul class="ckb-list settings-hint">
           <li>Runs use OpenAI's standard speed, never the faster and dearer one.</li>
-          <li>Sub-agents, web search and ChatGPT connectors are off.</li>
+          <li>Sub-agents, web search, image generation and ChatGPT connectors are off.</li>
         </ul>
         <div class="settings-hint">${COUNT_NOTE} Prices were read from OpenAI's page on ${esc(status.prices_read_on || '')}. For a hard limit, also set a budget in your OpenAI account.</div>
       </div>`;
