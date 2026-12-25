@@ -1,5 +1,16 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk review: posts with no text, and posts already sent
+
+- A post with no text can no longer be approved or published from the queue or the review screen. The buttons are off and say **Write the post text first**. Before, Publish was offered and came back as "Publish failed".
+- The review screen now has a box to write the missing text in, for that account only. It saves as you type. **Write it with** your agent opens the post in the composer.
+- A post is held when the same video or the same text was already posted to that account, even from another post or campaign. It shows the date and a link to the post. **Post it again anyway** lifts the hold.
+- The same picture used again does not count, and neither does a post you deleted.
+- A refused publish now reads **Nothing was published**.
+- The agent's last reply in the bottom bar no longer shows markdown marks.
+- Known limit: the already-posted check is on screen only. Autopilot does not run it.
+- Needs a hard reload. No server restart.
+
 ## [2026-12-25] - Desk agent listings: fixes from the security review (MC-1151)
 
 - An address in a listing now passes the check only if a person recorded it: the page of something you ship, or an address you confirmed for that field. Before, an agent could resend a passing draft that pointed at another repository.

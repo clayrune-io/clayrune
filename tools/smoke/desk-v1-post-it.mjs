@@ -65,7 +65,7 @@ function makeServer() {
     piece('p-web', ver('v-web', 'ch-web', 'needs_review', { publishAt: PAST, approvalDigest: 'd1' })),
     piece('p-fail', ver('v-fail', 'ch-x', 'failed', { failure: { reason: 'The platform refused the post.', at: PAST } })),
     piece('p-held', ver('v-held', 'ch-x', 'held', { failure: { reason: 'the sign-in has expired', at: PAST } })),
-    piece('p-unk', ver('v-unk', 'ch-x', 'unknown_outcome', { failure: { reason: 'The platform did not answer', at: PAST } })),
+    piece('p-unk', ver('v-unk', 'ch-x', 'unknown_outcome', { body: 'Words of its own.', failure: { reason: 'The platform did not answer', at: PAST } })),
   ];
   const ws = workspaceFromFixtures(fx);
   const camp = JSON.parse(JSON.stringify(ws.campaigns.find((c) => c.id === 'camp-1')));

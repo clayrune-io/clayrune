@@ -22,6 +22,8 @@
   const campaignName = (campaign) => campaign?.plan?.title || (campaign ? 'Untitled campaign' : 'No campaign');
   const textOf = (item) => item.version.body || item.family.body || '';
   const byHand = (channel) => ['manual', 'assisted'].includes(channel?.capability);
+  // Live, the server refuses to approve or send a post with no text.
+  const noText = (item) => store().live() && !textOf(item).trim();
   const firstLine = (item) => textOf(item).split('\n').map((line) => line.trim()).find(Boolean) || item.family.title;
   // The card's text is clamped. Unmeasurable counts as cut.
   const cut = (node) => !node || !node.clientHeight || node.scrollHeight > node.clientHeight + 1;
@@ -70,6 +72,9 @@
   function blocker(item) {
     const { family, version, channel, when } = item;
     if (!channel) return 'The account this post is for is not in the workspace';
+    const posted = window.DeskV1AlreadyPosted.blocker(family, version, channel);
+    if (posted) return posted;
+    if (noText(item)) return 'This post has no text yet. Open Review to write it.';
     if (store().live() && channel.publish && !channel.publish.ready) {
       return `${accountName(item)} cannot publish: ${channel.publish.reason || 'not connected'}`;
     }
@@ -120,7 +125,7 @@
         ${window.DeskV1PostActions.button(family)}
       </header>
       <button type="button" class="dc-rq-open" data-home-open-piece="${esc(family.id)}" title="Open this post">
-        <span class="dc-rq-text${open?.has(openKey(item)) ? ' is-open' : ''}" data-rq-text>${esc(textOf(item) || family.title)}</span></button>
+        <span class="dc-rq-text${open?.has(openKey(item)) ? ' is-open' : ''}" data-rq-text>${noText(item) ? '<em data-rq-notext>No text yet</em> · ' : ''}${esc(textOf(item) || family.title)}</span></button>
       <div class="dc-rq-cut" data-rq-cut hidden><span>${CUT}</span>
         <button type="button" class="btn-secondary" data-rq-expand>Show the whole post</button></div>
       ${window.DeskV1ApprovalMedia.html(family, version)}

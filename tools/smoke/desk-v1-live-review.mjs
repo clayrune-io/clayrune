@@ -85,7 +85,7 @@ function makeServer() {
       ver('v-lock', 'ch-xlock', 'needs_review', { publishAt: FUTURE, claims: [] }),
       ver('v-past', 'ch-x', 'needs_review', { publishAt: PAST, claims: [] }),
       ver('v-held', 'ch-x', 'held', { claims: [], failure: { reason: 'the campaign is paused', at: '2026-10-01T00:00:00Z' } }),
-      ver('v-unk', 'ch-x', 'unknown_outcome', { claims: [], failure: { reason: 'the connection dropped after the request', at: '2026-10-01T00:00:00Z' } }),
+      ver('v-unk', 'ch-x', 'unknown_outcome', { body: 'Words of its own.', claims: [], failure: { reason: 'the connection dropped after the request', at: '2026-10-01T00:00:00Z' } }),
       ver('v-skip', 'ch-x', 'needs_review', { claims: [] }),
     ] },
   ];

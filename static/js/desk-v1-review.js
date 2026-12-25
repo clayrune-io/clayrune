@@ -265,6 +265,18 @@
   function _literalText(family, version) {
     return _liveBody(family, _st.editDirty ? { body: _composeBody(family, version) } : version);
   }
+  // Live: painted with nothing to edit, so the screen carries the box to write it in.
+  function _unwritten(family, version) {
+    return _live() && !!window.DeskV1ReviewText && !_liveRaws(family, _paintedVersion(version)).length;
+  }
+  function _noText(family, version) {
+    return _live() && !!window.DeskV1ReviewText?.empty(_literalText(family, version));
+  }
+  // What the post itself is missing, before any account or schedule reason.
+  function _stop(family, version) {
+    return window.DeskV1AlreadyPosted?.reason(family, version)
+      || (_noText(family, version) ? window.DeskV1ReviewText.REASON : '');
+  }
 
   // ── render ─────────────────────────────────────────────────────────────
   function _clearCrumbTools() {
@@ -304,8 +316,10 @@
         <div class="desk-v1-review-layout">
           <div class="desk-v1-review-main" id="desk-v1-review-main">
             ${problem ? `<section class="desk-v1-review-notice desk-v1-review-notice-held">
-              <div role="alert" tabindex="-1"><strong>${problem.refused ? 'Publish failed' : 'Publication unconfirmed'}</strong><p data-publish-error>${esc(problem.message)}</p></div>
+              <div role="alert" tabindex="-1"><strong>${problem.refused ? 'Nothing was published' : 'Publication unconfirmed'}</strong><p data-publish-error>${esc(problem.message)}</p></div>
               ${window.DeskV1PublishNow.fixHTML(problem.code, channel)}<div data-publish-step></div></section>` : ''}
+            ${window.DeskV1AlreadyPosted?.html(family, version, channel) || ''}
+            ${_unwritten(family, version) ? window.DeskV1ReviewText.html(family, channel, _st.editValues[window.DeskV1ReviewText.KEY]) : ''}
             ${isVideo ? _videoBodyHTML(family, version, detail) : _articleBodyHTML(family, version, detail)}
             ${_live() ? window.DeskV1LiteralBody.html(_literalText(family, version)) : ''}
             ${window.DeskV1ApprovalMedia.html(family, version)}
@@ -496,6 +510,7 @@
   function _videoEditHTML(detail) {
     if (_st.mode !== 'edit') return '';
     const paras = ((detail && detail.paragraphs) || []).map((p) => _paragraphHTML(p, detail)).join('');
+    if (!paras && _live()) return '';   // no text yet: desk-v1-review-text.js has the box
     return `<div class="desk-v1-review-videotext" id="desk-v1-review-videotext" data-mode="edit" data-review-video-edit>
       <div class="desk-v1-review-videotext-label">Post text · edit it here, it saves as you type</div>
       ${paras || '<p class="desk-v1-review-p">This version has no text yet.</p>'}
@@ -533,7 +548,7 @@
     const hasSchedule = _hasFutureSchedule(detail);
     const rendered = !isVideo || window.DeskV1ReviewVideo.ready(family, version);
     const blockedClaim = (detail.claims || []).map((c) => _st.claims[c.id]).find((s) => s && _claimBlocks(s.status));
-    const info = _primaryInfo(channel, hasSchedule, blockedClaim, detail.claims, isVideo, rendered, version, detail);
+    const info = _primaryInfo(channel, hasSchedule, blockedClaim, detail.claims, isVideo, rendered, version, detail, _stop(family, version));
     const publishNow = window.DeskV1PublishNow;
     const nowOff = _publishNowOff(family, version, channel, detail, isVideo);
     const problem = _st.publishProblem?.versionId === version.id ? _st.publishProblem : null;
@@ -630,6 +645,7 @@
       live: _live(), channel, versionState: version.state, byHand: _live() ? handClick(channel) : _byHand(channel),
       claimBlocked: (detail.claims || []).map((c) => _st.claims[c.id]).some((s) => s && _claimBlocks(s.status)),
       rendered: !isVideo || window.DeskV1ReviewVideo.ready(family, version),
+      stop: _stop(family, version),
     });
   }
 
@@ -638,7 +654,7 @@
   // third one added here — approving can't bind a destination that can't
   // currently publish (§9 "Held overrides either"). Not drawn in frame 12b;
   // flagged in the final report as a deviation.
-  function _primaryInfo(channel, hasSchedule, blockedClaim, claims, isVideo, rendered, version, detail) {
+  function _primaryInfo(channel, hasSchedule, blockedClaim, claims, isVideo, rendered, version, detail, stop) {
     const retry = _live() && version && (version.state === 'held' || version.state === 'failed');
     const label = !channel ? 'Approve'
       : _live() && handClick(channel) ? (channel.capability === 'assisted' ? 'Publish now with browser assistance' : 'Publish now by hand')
@@ -646,6 +662,7 @@
       : retry ? (hasSchedule ? 'Approve again and schedule' : 'Approve again')
       : (hasSchedule ? 'Approve and schedule' : 'Approve');
     const reasons = window.DeskV1PublishNow.approvalReasons(channel, _live());
+    if (stop) reasons.unshift(stop);
     if (_live()) {
       // The server refuses all of these too (M19); saying them here is so the
       // button is never a click that can only come back with a 409.
@@ -685,6 +702,17 @@
       span.oninput = () => { _st.editValues[span.dataset.editPara] = span.textContent; _st.editSeq++; _st.editDirty = true; window.DeskV1LiteralBody.set(_st.el, _literalText(family, version)); _scheduleAutosave(); };
     });
 
+    window.DeskV1ReviewText?.bind(el, family, version, (text) => {
+      const was = _noText(family, version);
+      _st.editValues[window.DeskV1ReviewText.KEY] = text;
+      _st.editSeq++;
+      _st.editDirty = true;
+      window.DeskV1LiteralBody.set(_st.el, _literalText(family, version));
+      _scheduleAutosave();
+      if (was !== _noText(family, version)) _repaintRail(el, family, version, channel, detail, isVideo);
+    });
+
+    window.DeskV1AlreadyPosted?.bind(el, version, () => _repaintRail(el, family, version, channel, detail, isVideo));
     window.DeskV1CampaignEnded?.bind(el);
     window.DeskV1PublishNow?.bindFix(el, family, version, {
       retry: byHand => _approveLive(family, version, channel, detail, { now: true, byHand }),
@@ -751,6 +779,15 @@
     if (article) _wireSelectionToolbar(article);
   }
 
+  // Only the rail: the box being typed in must not be replaced (a phone keyboard
+  // loses the word it is composing).
+  function _repaintRail(el, family, version, channel, detail, isVideo) {
+    el.querySelector('[data-post-it]')?.remove();
+    el.querySelector('.desk-v1-review-rail').innerHTML = _railHTML(family, version, channel, detail, isVideo);
+    _wireAll(el, family, version, channel, detail, isVideo);
+    window.DeskV1PostIt?.rail(el, family, version, channel);
+  }
+
   function _setMode(mode) {
     if (mode === _st.mode) return;
     _st.mode = mode;
@@ -758,6 +795,7 @@
     if (mode === 'edit') {
       const status = document.getElementById('desk-v1-review-savestatus');
       if (status) status.textContent = 'Saved';
+      window.DeskV1ReviewText?.focus(_st.el);
     }
   }
 
@@ -785,6 +823,7 @@
   // Live: the edited paragraphs back into one body, saved with M18. Headings and
   // claim paragraphs are not editable here, so they go back exactly as they came.
   function _composeBody(family, version) {
+    if (_unwritten(family, version)) return (_st.editValues[window.DeskV1ReviewText.KEY] || '').trim();
     const d = _liveDetail(family, _paintedVersion(version));
     const parts = [];
     (d.paragraphs || []).forEach((p) => {

@@ -1,5 +1,6 @@
 // The persistent shell row. Chat is owned by B1 and the agent choice by DeskV1Store.
 import { receive as receiveFill } from './desk-v1-post-fill.js';
+import { plainLine } from './desk-v1-agent-window-markdown.js';
 (function () {
   const store = () => window.DeskV1Store;
   const kit = () => window.DeskV1Kit;
@@ -130,7 +131,7 @@ import { receive as receiveFill } from './desk-v1-post-fill.js';
         face.dataset.avatar = agent.avatar;
         face.innerHTML = kit().agentFaceHTML(agent.avatar, 32);
       }
-      const latest = window.DeskV1PostTextEdit.turnText(state, state?.turns.findLast((turn) => turn.role === 'agent'));
+      const latest = plainLine(window.DeskV1PostTextEdit.turnText(state, state?.turns.findLast((turn) => turn.role === 'agent')));
       const line = !project ? (store().gate()?.kind === 'loading' ? 'Loading your workspace…'
         : store().state().projects.length ? 'Choose a project to talk to its Desk agent.' : 'Your Desk agent will appear here when a project is available.')
         : !ref ? 'Choose who you want to talk to.'

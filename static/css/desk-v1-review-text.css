@@ -1,0 +1,9 @@
+/* The amber boxes on the review screen: a post with no text yet (desk-v1-review-text.js)
+   and one this account already has (desk-v1-already-posted.js). */
+.desk-v1-review-notext { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--amber-text); border-radius: 8px; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; box-sizing: border-box; }
+.desk-v1-review-notext label { display: flex; flex-direction: column; gap: 4px; color: var(--text); font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); }
+.desk-v1-review-notext > span, .desk-v1-review-notext label span { color: var(--text-dim); font-size: calc(var(--desk-zoom-font, 13px) * 12.5 / 13); }
+.desk-v1-review-notext textarea { width: 100%; box-sizing: border-box; min-height: 110px; padding: 10px; border: 1px solid var(--border2); border-radius: 8px; background: var(--bg); color: var(--text); font: inherit; font-size: max(16px, calc(var(--desk-zoom-font, 13px) * 14 / 13)); line-height: 1.5; resize: vertical; }
+.desk-v1-review-notext textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.desk-v1-review-notext a { color: var(--accent); }
+@media (max-width: 960px) { .desk-v1-review-notext :is(button, a) { min-height: 44px; } .desk-v1-review-notext a { display: inline-flex; align-items: center; } }

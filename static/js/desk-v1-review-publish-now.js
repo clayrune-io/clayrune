@@ -9,8 +9,9 @@
   // publish this one" notice already says so. '' = enabled. Otherwise the first
   // reason it is off, shown as text under the row (a hover title never reaches a
   // phone).
-  function reason({ live, channel, versionState, byHand, claimBlocked, rendered }) {
+  function reason({ live, channel, versionState, byHand, claimBlocked, rendered, stop }) {
     if (byHand) return null;
+    if (stop) return stop;
     if (live) {
       if (!channel) return 'The account is not in the workspace';
       if (channel.preview) return 'Choose an available publishing account.';
