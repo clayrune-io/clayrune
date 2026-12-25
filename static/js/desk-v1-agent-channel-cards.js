@@ -88,6 +88,9 @@
 
   function copyHTML(st, key, item) {
     if (!item.draft) return '';
+    if (item.draft.address_changed) {
+      return '<p class="desk-v1-al-dim">Copy is off: an address in this draft is not one you have recorded now. Open the draft to fix it.</p>';
+    }
     if (item.preparation !== 'ready_to_copy') {
       return '<p class="desk-v1-al-dim">Copy is off until the check passes this draft.</p>';
     }

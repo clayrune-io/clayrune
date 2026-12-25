@@ -93,10 +93,12 @@ class World:
         kinds = {f.name: f.kind for f in R.TEMPLATES[self.sid].fields}
         cited = {}
         for name, value in values.items():
-            if kinds[name] == 'url' or not value:
-                continue
+            if not value or (kinds[name] == 'url' and not value.startswith('https://')):
+                continue  # nothing to record, or not an address the store takes
+            # An address has to be one a person recorded: here, as evidence.
+            page = value if kinds[name] == 'url' else 'https://atlas.example.com/readme'
             _doc, ev = self.store.add_evidence('proj1', 'camp-a', self.rev(), {
-                'excerpt': value, 'source_url': 'https://atlas.example.com/readme',
+                'excerpt': value, 'source_url': page,
                 'source_kind': 'owner_provided', 'field_bindings': [name]})
             cited[name] = [ev['id']]
         _doc, rev, result = prepare(self.store, R.TEMPLATES, 'proj1', 'camp-a', self.rev(),

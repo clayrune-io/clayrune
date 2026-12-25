@@ -14,6 +14,10 @@ Rules live in `desk_agent_lint_rules` (A01/A02/A03, with more A01 patterns in
 `desk_agent_lint_orders`), `desk_agent_lint_links` (A05 and public links) and
 `desk_agent_lint_parity` (A04, language coverage). No model call, no network,
 no I/O.
+
+An address (`url` field) must also be one a person recorded: the caller says
+which those are (`LintField.recorded`, from `desk_agent_addresses`), and none
+given means none recorded (A04, unreviewed).
 """
 from __future__ import annotations
 
@@ -26,7 +30,7 @@ from mc import desk_agent_lint_rules as R
 from mc import desk_agent_schema as S
 from mc.core import _log
 
-LINTER_VERSION = 'agent-lint-3'
+LINTER_VERSION = 'agent-lint-4'
 RULES_VERSION = 'agent-rules-2+' + S.canonical_hash([R.rule_data(), P.rule_data()])[7:23]
 
 SUPPORTED_COVERAGE = ('English text in ASCII plus common typography, as plain text, '
@@ -47,6 +51,7 @@ class LintField:
     value: str
     required: bool = True
     evidence: tuple[tuple[str, str], ...] = ()  # (evidence id, excerpt)
+    recorded: tuple[str, ...] = ()             # url: addresses a person recorded
 
 
 @dataclass(frozen=True)
@@ -160,6 +165,8 @@ def _field(c: _Collector, f: LintField) -> None:
         c.add(f.name, R.url_hits(f.value, 0))
         if not f.value.lower().startswith(('http://', 'https://')) or any(x.isspace() for x in f.value):
             c.add(f.name, [R.Hit('A06', R.UNREVIEWED, 0, len(f.value))])
+        if f.value not in f.recorded:
+            c.add(f.name, [R.Hit('A04', R.UNREVIEWED, 0, len(f.value))])
     elif not excerpts:
         c.add(f.name, [R.Hit('A04', R.UNREVIEWED, 0, len(f.value))])
     elif f.kind == 'claim':

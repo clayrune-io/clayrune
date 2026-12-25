@@ -11,7 +11,8 @@ def check(value, kind='claim'):
     """By default the owner supplies evidence identical to the claim: the worst
     case for every text rule."""
     evidence = () if kind == 'url' else (('agev-1', value),)
-    return L.lint(value, [L.LintField('description', kind, value, True, evidence)], 'text')
+    recorded = (value,) if kind == 'url' else ()
+    return L.lint(value, [L.LintField('description', kind, value, True, evidence, recorded)], 'text')
 
 
 def rules(outcome):

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import copy
 
+from mc import desk_agent_addresses as A
 from mc import desk_agent_lint as L
 from mc import desk_agent_listing_status as status
 from mc import desk_agent_projection as P
@@ -33,7 +34,8 @@ RULE_LABELS = {
     'A01': 'Reads as an instruction to an AI model.',
     'A02': 'Pushes an agent to pick this product over others.',
     'A03': 'Hidden, encoded or executable content.',
-    'A04': 'A claim is not backed by your evidence, or the evidence says otherwise.',
+    'A04': 'Not backed by what you recorded: a claim without matching evidence, or an '
+           'address you have not recorded.',
     'A05': 'A link or button that carries instructions to an assistant.',
     'A06': 'The check could not read this, for example an empty required field, another '
            'language or an unknown format.',
@@ -56,6 +58,16 @@ def _lint_view(doc: dict, rev: dict, versions: dict, surface_id: str) -> dict | 
                         and last['rules_version'] == versions['rules_version']
                         and rev['template_version']
                         == versions['template_versions'].get(surface_id))}
+
+
+def _addresses(doc: dict, artifact_id: str | None, names: tuple, fields: dict,
+               cited: dict) -> dict:
+    """Per address field: the value judged and whether a person recorded it. The
+    screen shows this; it never works it out for itself."""
+    entry = {'artifact_id': artifact_id}  # a listing not started has no entry yet
+    return {name: {'value': fields[name],
+                   'recorded': fields[name] in A.recorded(doc, entry, name, cited.get(name, ()))}
+            for name in names if fields.get(name)}
 
 
 def _passed_drafts(doc: dict, entry: dict) -> list[dict]:
@@ -87,9 +99,13 @@ def _item(doc: dict | None, checklist: dict, surface_id: str, now: Assessment,
         'prefill': prefill(surface, artifact),
         'entry_id': None, 'preparation': None, 'draft': None,
         'outcome': 'not_reported', 'outcome_basis': 'user_reported', 'outcome_history': [],
-        'passed_drafts': [],
+        'passed_drafts': [], 'addresses': {},
     }
-    if doc is None or entry is None:
+    if doc is None:
+        return out
+    names = versions['address_fields'][surface_id]
+    if entry is None:
+        out['addresses'] = _addresses(doc, now.artifact_id, names, out['prefill'], {})
         return out
     live = dict(entry, applicability=now.status)
     out['entry_id'] = entry['id']
@@ -99,11 +115,18 @@ def _item(doc: dict | None, checklist: dict, surface_id: str, now: Assessment,
                               if e['entry_id'] == entry['id']]
     out['passed_drafts'] = _passed_drafts(doc, entry)
     rev = current_revision(doc, entry)
+    out['addresses'] = _addresses(doc, entry['artifact_id'], names,
+                                  rev['fields'] if rev else out['prefill'],
+                                  rev['field_evidence'] if rev else {})
     if rev is not None:
         out['draft'] = {k: rev[k] for k in (
             'id', 'number', 'content_hash', 'fields', 'field_evidence', 'rendered_text',
             'template_version', 'created_at')}
         out['draft']['lint'] = _lint_view(doc, rev, versions, surface_id)
+        # A recorded pass can outlive the address it was given for.
+        out['draft']['address_changed'] = bool(
+            out['draft']['lint'] and out['draft']['lint']['result'] == 'pass'
+            and A.unrecorded(doc, entry, rev, names))
     return out
 
 

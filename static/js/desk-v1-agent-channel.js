@@ -223,16 +223,33 @@
       artifact_id: found.item.artifact_id, answers: { [requirement]: value } });
   }
 
+  // Save the person's own evidence for one field and tick it there.
+  async function saveEvidence(st, key, name, excerpt, sourceUrl) {
+    const view = await write(st, key, 'POST', '/evidence', { checklist_revision: revision(st), excerpt,
+      source_url: sourceUrl, source_kind: 'owner_provided', field_bindings: [name] });
+    if (!view) return null;
+    const draft = st.forms.drafts[key] = st.forms.drafts[key] || {};
+    draft.evidence = Object.assign({}, draft.evidence, { [name]: [...NS.cited(st, NS.find(st, key), name), view.evidence_id] });
+    return view;
+  }
+
+  // "This is my address": the address is its own excerpt and its own page.
+  async function myAddress(st, key, name) {
+    const found = NS.find(st, key);
+    const known = found && found.item.addresses[name];
+    if (!known) return;
+    if (!await saveEvidence(st, key, name, known.value, known.value)) return;
+    NS.note(st, key, 'ok', 'Saved as your address. Prepare the draft to check it.');
+    paint(st, `f:${key}:${name}`);
+  }
+
   async function addEvidence(st, key, name) {
     const found = NS.find(st, key);
     if (!found) return;
     const slot = `${key}:${name}`;
     const form = st.forms.evidence[slot] || {};
-    const view = await write(st, key, 'POST', '/evidence', { checklist_revision: revision(st), excerpt: form.excerpt || '',
-      source_url: form.source_url || '', source_kind: 'owner_provided', field_bindings: [name] });
+    const view = await saveEvidence(st, key, name, form.excerpt || '', form.source_url || '');
     if (!view) return;
-    const draft = st.forms.drafts[key] = st.forms.drafts[key] || {};
-    draft.evidence = Object.assign({}, draft.evidence, { [name]: [...NS.cited(st, NS.find(st, key), name), view.evidence_id] });
     if ((st.forms.evidence[slot] || form) === form) { delete st.forms.evidence[slot]; st.opened.delete(`add:${slot}`); }
     NS.note(st, key, 'ok', 'Evidence saved and ticked for this field. Prepare the draft to check it.');
     paint(st, `ev:${slot}:${view.evidence_id}`);
@@ -339,6 +356,7 @@
     'prepare': (st, d) => prepare(st, d.key),
     'recheck': (st, d) => recheck(st, d.key),
     'add-evidence': (st, d) => addEvidence(st, d.key, d.name),
+    'my-address': (st, d) => myAddress(st, d.key, d.name),
     'copy': (st, d) => copy(st, d.key),
     'download': (st, d) => download(st, d.key),
     'report': (st, d) => report(st, d.key),
@@ -376,6 +394,15 @@
     } else if (form === 'outcome') st.forms.outcome[key] = Object.assign({}, st.forms.outcome[key], { [name]: node.value });
     else return;
     // Typing never repaints; only the "changed since this draft" line follows it.
+    if (form === 'draft') {   // the address line is only about the text it was given on
+      const line = st.root.querySelector(`#al-${CSS.escape(NS.domId(key))}-${CSS.escape(name)} ~ [data-address]`);
+      if (line) {
+        const [judged, changed] = line.children;
+        const current = node.value === judged.dataset.judged && judged.dataset.sameTicks === 'true';
+        judged.hidden = !current;
+        changed.hidden = current || !node.value;
+      }
+    }
     const found = key && NS.find(st, key);
     const stale = found && st.root.querySelector(`[data-unsaved="${CSS.escape(key)}"]`);
     if (stale) stale.hidden = !NS.dirty(st, found);

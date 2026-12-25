@@ -3,7 +3,8 @@
 Spec: `docs/desk_v1/AGENT_CHANNEL_SPEC.md` sections 5 to 7. `evaluate` is the
 one judgement of a stored revision: it re-checks that the stored bytes are
 what the current template renders from the stored fields, that every cited
-excerpt is present and unaltered, and then runs the lint. Prepare, recheck and
+excerpt is present and unaltered, and then runs the lint, telling it which
+addresses a person recorded for each `url` field (`desk_agent_addresses`). Prepare, recheck and
 export (`desk_agent_export`) all go through it, so a result recorded at one
 step cannot be stretched to cover another.
 
@@ -16,6 +17,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from mc import desk_agent_addresses as A
 from mc import desk_agent_lint as L
 from mc import desk_agent_schema as S
 from mc.core import _log
@@ -28,7 +30,9 @@ Templates = Mapping[str, Template]
 def current_versions(templates: Templates) -> dict:
     """What `desk_agent_projection` needs to call a pass current."""
     return {'linter_version': L.LINTER_VERSION, 'rules_version': L.RULES_VERSION,
-            'template_versions': {sid: t.version for sid, t in templates.items()}}
+            'template_versions': {sid: t.version for sid, t in templates.items()},
+            'address_fields': {sid: tuple(f.name for f in t.fields if f.kind == 'url')
+                               for sid, t in templates.items()}}
 
 
 def _bound_evidence(doc: dict, rev: dict, name: str) -> tuple[tuple[str, str], ...] | None:
@@ -68,7 +72,10 @@ def evaluate(doc: dict, rev: dict, templates: Templates) -> L.LintOutcome:
             if evidence is None:
                 return L.unreviewed(spec.name, 'A04')
             fields.append(L.LintField(spec.name, spec.kind, rev['fields'][spec.name],
-                                      spec.required, evidence))
+                                      spec.required, evidence,
+                                      A.recorded(doc, entry, spec.name,
+                                                 rev['field_evidence'].get(spec.name, ()))
+                                      if spec.kind == 'url' else ()))
         return L.lint(rev['rendered_text'], fields, template.fmt)
     except Exception as e:  # fail closed, and say so
         _log(f'[desk-agent] could not evaluate a revision: {type(e).__name__}', level='warn')

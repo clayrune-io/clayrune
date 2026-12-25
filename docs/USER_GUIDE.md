@@ -3197,7 +3197,10 @@ Open a campaign, find **Agent listings** in its channel overview and choose
    shown as **Not answered**.
 4. Choose **Write the listing**, fill in the fields, and add evidence: the
    exact words from your own public page and its address. Tick the evidence
-   that backs each field.
+   that backs each field. An address field takes no evidence list. It says
+   whether the address is recorded: the page of something you ship already is.
+   For any other address, press **This is my address** (prepare the draft first
+   if you just typed it).
 5. Choose **Prepare and check the draft**. If the draft is held, pick a reason
    to jump to the field. The check reads English only. It does not check that
    your evidence is true or open any link.

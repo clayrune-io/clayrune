@@ -1,5 +1,13 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk agent listings: fixes from the security review (MC-1151)
+
+- An address in a listing now passes the check only if a person recorded it: the page of something you ship, or an address you confirmed for that field. Before, an agent could resend a passing draft that pointed at another repository.
+- Each address field says whether it is recorded. **This is my address** records one.
+- Changing the page of something you ship stops an older draft with the old address from being copied.
+- A draft that passed before this change and holds an address you never recorded now reads Unreviewed until you record it and check again.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-25] - Desk agent listings: the screen (MC-1151)
 
 - A campaign's channel overview now has **Agent listings**: a checklist for directories and documentation that AI tools read. You submit everything yourself. Nothing is posted, sent or installed.

@@ -58,15 +58,20 @@ class World:
     def rev(self):
         return self.doc()['checklist']['revision']
 
-    def evidence(self, excerpt, field, kind='owner_provided'):
+    def evidence(self, excerpt, field, kind='owner_provided',
+                 page='https://atlas.example.com/readme'):
         _doc, ev = self.store.add_evidence('proj1', 'camp-a', self.rev(), {
-            'excerpt': excerpt, 'source_url': 'https://atlas.example.com/readme',
+            'excerpt': excerpt, 'source_url': page,
             'source_kind': kind, 'field_bindings': [field]})
         return ev['id']
 
     def cite(self, values, kind='owner_provided'):
-        return {name: [self.evidence(values[name], name, kind)]
-                for name in ('name', 'description')}
+        cited = {name: [self.evidence(values[name], name, kind)]
+                 for name in ('name', 'description')}
+        if values.get('docs_url'):  # an address is recorded as its own page
+            link = values['docs_url']
+            cited['docs_url'] = [self.evidence(link, 'docs_url', kind, page=link)]
+        return cited
 
     def prepare(self, values=VALUES, templates=T, field_evidence=None):
         cited = self.cite(values) if field_evidence is None else field_evidence

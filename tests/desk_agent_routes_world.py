@@ -101,12 +101,16 @@ class World:
         return self.ok('POST', '/evidence', body)['evidence_id']
 
     def cite(self, surface_id, artifact_id, fields: dict) -> dict:
-        """Owner evidence repeating each name, claim and version field."""
+        """Owner evidence repeating each name, claim and version field, and
+        recording each address (the excerpt and the page are the address)."""
         item = self.item(surface_id, artifact_id)
         values = dict(item['prefill'], **fields)
         kinds = {f['name']: f['kind'] for f in self.surface(surface_id)['fields']}
-        return {name: [self.evidence(values[name], name)]
-                for name, kind in kinds.items() if kind != 'url' and values[name]}
+        return {name: [self.evidence(values[name], name, **(
+                    {'source_url': values[name]} if kind == 'url' else {}))]
+                for name, kind in kinds.items() if values[name]
+                # text that is not an address cannot be recorded as one
+                and (kind != 'url' or values[name].startswith('https://'))}
 
     def draft(self, surface_id, artifact_id, fields: dict, *, entry_id=None, evidence=None):
         entry_id = entry_id or self.entry(surface_id, artifact_id)
