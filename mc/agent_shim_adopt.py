@@ -45,6 +45,7 @@ from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, 
 
 from mc import agent_shim as _shim
 from mc import agent_shim_client as _client
+from mc import reader_state_b as _reader_b
 from mc import user_turn_marks as _user_turn_marks
 from mc.atomic_json import write_json_atomic
 
@@ -57,17 +58,25 @@ SUPPORTED_ENGINES = frozenset({'claude', 'gemini', 'qwen', 'codex', 'opencode',
 
 # Reader paths whose per-turn state is FULLY in the checkpoint, so a fresh reader
 # started at the checkpoint offset reaches the same verdict as the one that died.
-# Key = `reader_path(engine, session mode)`, e.g. 'qwen:A', 'claude:B'. EMPTY on
-# purpose: none of the readers qualifies yet. `_mode_a_reader` keeps
-# `turn_text_parts`, the mc: control-block suppression flag, tool counts and the
-# empty-turn state in locals; Gemini's `_read_stream` keeps `pending_run`; the
-# Claude readers keep their own. A path may be added ONLY together with (a) every
-# one of its locals being published on the session dict, so `project_session`
-# carries it, and (b) a restart test with protocol output and one at end of
-# output (tests/test_agent_shim_adopt_blockers.py shows the shape). Adopting a
-# path without both turned a successful turn into "ended with no reply" and lost
+# Key = `reader_path(engine, session mode)`, e.g. 'qwen:A', 'claude:B'. Only
+# Claude Mode B qualifies (MC-1150, 2026-12-24): its locals are published by
+# mc/reader_state_b.py and its restart tests are tests/test_reader_state_b*.py.
+# The others do not yet: `_mode_a_reader` keeps `turn_text_parts`, the mc:
+# control-block suppression flag, tool counts and the empty-turn state in
+# locals; Gemini's `_read_stream` keeps `pending_run`; the Claude Mode A reader
+# keeps its own. A path may be added ONLY together with (a) every one of its
+# locals being published on the session dict, so `project_session` carries it,
+# and (b) a restart test with protocol output and one at end of output
+# (tests/test_agent_shim_adopt_blockers.py shows the shape). Adopting a path
+# without both turned a successful turn into "ended with no reply" and lost
 # half-read mc:question blocks.
-RESTORABLE_READER_PATHS: frozenset = frozenset()
+RESTORABLE_READER_PATHS: frozenset = frozenset({_reader_b.PATH})
+
+# Per reader path, the module that carries that reader's own state: `publish`
+# before a checkpoint is projected, `refusal` / `live_refusal` for a state no
+# reader could resume from, `carry` at adoption. A path listed above with no
+# entry here has no state of its own to carry.
+READER_STATE: Dict[str, Any] = {_reader_b.PATH: _reader_b}
 
 LOG_TAIL_MAX = 2000                 # spec 6.3: the last ~2000 log_lines
 BOUNDARY_WAIT_S = 2.0               # how long a checkpoint waits for the reader to finish its line
@@ -79,7 +88,7 @@ _EXIT_RACE_WAIT_S = 2.0             # shim alive, CLI gone, exit.json not yet wr
 # Keys that never go into a projection: live objects, or restored explicitly.
 _DENY = frozenset({'proc', 'stdin_lock', 'log_lines', 'thread', 'reader_thread',
                    '_reader_thread', '_adopt_skip_drain', '_adopt_proc_cost',
-                   '_adopt_proc_turns'})
+                   '_adopt_proc_turns', _reader_b.LIVE, _reader_b.ADOPT})
 _LOCK_KEYS = ('stdin_lock',)        # recreated on restore (Mode B writes under it)
 
 
@@ -252,6 +261,8 @@ def build_checkpoint(session: Mapping[str, Any], *, inflight: bool = False,
         return None
     tail = proc.stdout
     offset = tail.offset if inflight else getattr(tail, 'committed', tail.offset)
+    for carrier in READER_STATE.values():
+        carrier.publish(session)  # type: ignore[arg-type]  # reader locals -> session, same instant as the offset
     return {
         'schema': SCHEMA,
         'session_id': session.get('session_id'),
@@ -510,6 +521,11 @@ def assess(sdir: Any, *, sleep: Callable[[float], None] = time.sleep) -> Assessm
             return no(f'reader path {path} does not checkpoint its per-turn state; '
                       f'left to the reaper and revive-on-message', spec=spec, status=st,
                       checkpoint=ck)
+        if path in READER_STATE:
+            why = READER_STATE[path].refusal(ck['session'])
+            if why:
+                return no(f'reader path {path} cannot resume from this checkpoint: {why}',
+                          spec=spec, status=st, checkpoint=ck)
         cli = _shim.process_state(m.get('cli_pid'), m.get('cli_ct'))
         shim = _shim.process_state(m.get('shim_pid'), m.get('shim_ct'))
         if 'unknown' in (cli, shim):
@@ -796,6 +812,9 @@ def start_one(claim: Claim, deps: Deps) -> Dict[str, Any]:
     # Idle-with-bg-work sessions are adopted as running: the reader sets them back.
     session['status'] = 'running'
     engine = str(a.spec.get('engine') or '')
+    carrier = READER_STATE.get(reader_path(engine, snapshot.get('mode')))
+    if carrier is not None:
+        carrier.carry(snapshot, session, claim.proc)
     deps.agent_sessions[sid] = session
     mgr = deps.get_manager(str(session.get('project_id') or ''))
     if mgr is not None:
@@ -852,6 +871,9 @@ def is_adoptable_session(session: Mapping[str, Any], *, cfg: Optional[Mapping[st
         # restart would spare must be one the next server will actually adopt, and
         # an unsupported reader path stays a restart blocker exactly as before P4.
         if not reader_path_restorable(spec.get('engine'), session.get('mode')):
+            return False
+        carrier = READER_STATE.get(reader_path(spec.get('engine'), session.get('mode')))
+        if carrier is not None and carrier.live_refusal(session):  # type: ignore[arg-type]
             return False
         if session.get(PENDING_KEY):
             return False

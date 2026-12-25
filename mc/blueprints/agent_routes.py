@@ -73,6 +73,7 @@ from mc import stdin_ack_owner as _stdin_ack_owner  # MC-1216: a late-landing wr
 from mc import cli_notice as _cli_notice  # Claude Code's own notices as chat lines
 from mc import agent_shim_adopt as _agent_shim_adopt  # MC-1150 P4: checkpoint + adoption (flag-gated)
 from mc import agent_shim_completion as _agent_shim_completion  # MC-1150 P4: crash-safe completion record
+from mc import reader_state_b as _reader_state_b  # MC-1150: Mode B reader state rides in the checkpoint
 from mc import mid_turn_send as _mid_turn_send  # MC-1086: steer / queue / interrupt routing
 from mc import plan_record as _plan_record  # MC-1174: turn-end stall guard
 from mc import completion_scribe as _completion_scribe  # R38: Scribe model call runs after the project lock is released
@@ -6720,18 +6721,19 @@ def _read_agent_stream_b(proc, session):
         else:
             delivery_gate.submit(event)
 
-    billing_halted = False
+    # The reader's own state lives on this object so a checkpoint can carry it
+    # across a server restart (MC-1150, mc/reader_state_b.py).
+    rstate = _reader_state_b.begin(session, my_proc, floor_probe)
 
     def result(msg):
-        nonlocal billing_halted
-        if billing_halted or not _session_owned_by(session, my_proc):
+        if rstate.billing_halted or not _session_owned_by(session, my_proc):
             return
         if 'session_id' in msg:
             _note_claude_sid(session, msg['session_id'])
         if 'usage' in msg:
             _accumulate_session_usage(session, msg['usage'])
         if _credits_session.record_result(session, msg, proc_cost):
-            billing_halted = True
+            rstate.billing_halted = True
             _midturn.note_turn_complete(session)  # the result arrived
             proc.terminate()
             return
@@ -7053,7 +7055,7 @@ def _read_agent_stream_b(proc, session):
                             _maybe_midturn_roll(session, my_proc)
                 elif msg_type == 'result':
                     terminal(lambda msg=msg: result(msg))
-                    if billing_halted:
+                    if rstate.billing_halted:
                         break
                     continue
                 # Web push hook: intercept PushNotification tool_use + turn results.

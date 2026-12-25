@@ -218,6 +218,12 @@ class KeptProcess:
         self.stdin = self.stdout = self.stderr = None
         self._guard = threading.Lock()
 
+    @property
+    def process_started(self) -> float:
+        """When the job's own process was made: before the rollover, so earlier
+        than the job record's `started_at` (mc/job_restart_notice.py reads it)."""
+        return self._root_ctime
+
     def mirror_to(self, log_file: Any) -> None:
         """Copy the job's output file into `log_file` (the job's own log under
         agent_job_logs) while it runs, so the job row and the job route show

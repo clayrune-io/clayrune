@@ -1,5 +1,18 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Ordinary Claude chats can be picked up again after a server restart (MC-1150, switched off)
+
+- The setting `agent_survive_restart_enabled` is still off, so nothing changes for anyone yet. This is the piece that was missing for it to do anything: until now, with the setting on, no chat was ever picked up after a restart.
+- With the setting on, a Claude chat that is in the middle of a turn when the server restarts keeps its running process. The new server reads on from where the old one stopped, and the reply arrives once in the same chat.
+- Covered by tests that really kill a stand-in server: while text is still arriving, during a tool call, with a question to you half read, when the reply finishes while no server is up, and at each step of ending the turn. In each case the chat ends up the same as one that was never interrupted.
+- A chat is not picked up in three short moments: its process has only just started, its first message is not yet confirmed written, or it is being interrupted. Such a chat holds a restart back, as it does today.
+- Only Claude chats in the normal mode. Codex, Gemini, Qwen and one-shot Claude runs are not picked up yet.
+- Fixed on the way: an old helper process could write its record over a newer one's, so the next server looked for a process that was gone. And a start that timed out with no record no longer blocks the chat until a file is deleted by hand; it clears by itself after the helper's time limit (12 hours by default).
+- Fixed in the restart notice for background jobs: a job that was kept through a context rollover is no longer described as one started with the job route, and one that is still running is no longer reported as gone.
+- Also checked on a real second server with the real Claude program: the server was killed 3 seconds into a 45 second command, four times, and each time the reply arrived once in the same chat after the next server came up. In that check the model's answers were scripted by a local stand-in, so nothing was spent. The same check with a real model is still to do (`tools/provider-live/survive_restart_proof.py`, without `--stub`).
+- Not tested on macOS or Linux.
+- Needs a server restart. No reload needed.
+
 ## [2026-12-24] - Engineering practices: the panel for the developer harness (MC-960, DH-M6)
 
 - New in the project window menu: **Engineering practices...**. It shows profiles and switches, the pinned guidance and its install plan, what is missing, check run results, your measured limits and **Activate**.

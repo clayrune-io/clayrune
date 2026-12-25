@@ -43,7 +43,7 @@ def _clean_registry():
 @pytest.fixture
 def restorable(monkeypatch):
     """Declare the stand-in's reader path restorable, for the tests that exercise
-    the adoption machinery itself (the production registry is empty)."""
+    the adoption machinery itself (the production registry holds only claude:B)."""
     monkeypatch.setattr(A, 'RESTORABLE_READER_PATHS', frozenset({'qwen:A'}))
 
 
@@ -336,8 +336,11 @@ def test_checkpoint_waits_for_the_reader_boundary(tracker, tmp_path, monkeypatch
 
 
 # ═══ 4. unsupported reader paths are not adopted and stay blockers ═════════════
-def test_the_production_registry_is_empty():
-    assert A.RESTORABLE_READER_PATHS == frozenset()
+def test_the_production_registry_holds_only_claude_mode_b():
+    # Empty until MC-1150 made the Mode B reader carry its state
+    # (mc/reader_state_b.py, tests/test_reader_state_b*.py). Every other path
+    # still keeps per-turn state in locals and must stay out.
+    assert A.RESTORABLE_READER_PATHS == frozenset({'claude:B'})
 
 
 def _mid_block_session(extra=None):
@@ -373,14 +376,45 @@ def test_end_of_output_restart_is_not_adopted(tracker, tmp_path):
     assert A.claim_all(tmp_path, cfg=ON).claimed == []
 
 
-@pytest.mark.parametrize('engine,mode', [('qwen', 'A'), ('claude', 'B'), ('gemini', 'A'), ('claude', 'A')])
+@pytest.mark.parametrize('engine,mode', [('qwen', 'A'), ('gemini', 'A'), ('claude', 'A'), ('codex', 'A')])
 def test_every_reader_path_is_refused_until_it_is_registered(tracker, tmp_path, engine, mode):
     sdir = _launch(tracker, tmp_path, f'b4_{engine}{mode}', engine=engine)
     ck = _write_ck(sdir)
     ck['session']['mode'] = mode
     (sdir / A.CHECKPOINT_NAME).write_text(json.dumps(ck), encoding='utf-8')
     a = A.assess(sdir)
-    assert not a.ok and f'{engine}:{mode}' in a.reason, a.reason
+    assert not a.ok and f'{engine}:{mode}' in a.reason and 'does not checkpoint' in a.reason, a.reason
+
+
+def _claude_b_checkpoint(tracker, tmp_path, sid, reader_state):
+    sdir = _launch(tracker, tmp_path, sid, engine='claude')
+    ck = _write_ck(sdir)
+    ck['session']['mode'] = 'B'
+    if reader_state is not None:
+        ck['session']['_survive_reader_b'] = reader_state
+    (sdir / A.CHECKPOINT_NAME).write_text(json.dumps(ck), encoding='utf-8')
+    return sdir
+
+
+@pytest.mark.parametrize('reader_state, why', [
+    (None, 'had not started'),
+    ({'started': False}, 'had not started'),
+    ({'started': True, 'gate': 'pending', 'billing_halted': False}, 'not yet confirmed'),
+    ({'started': True, 'gate': 'open', 'billing_halted': True}, 'billing'),
+])
+def test_a_claude_mode_b_checkpoint_its_reader_cannot_resume_from_is_refused(
+        tracker, tmp_path, reader_state, why):
+    sdir = _claude_b_checkpoint(tracker, tmp_path, 'b4_cb_no', reader_state)
+    a = A.assess(sdir)
+    assert not a.ok and 'claude:B cannot resume' in a.reason and why in a.reason, a.reason
+    assert A.claim_all(tmp_path, cfg=ON).claimed == []
+
+
+def test_a_claude_mode_b_checkpoint_with_its_reader_state_is_adoptable(tracker, tmp_path):
+    sdir = _claude_b_checkpoint(tracker, tmp_path, 'b4_cb_ok',
+                                {'started': True, 'gate': 'none', 'billing_halted': False})
+    a = A.assess(sdir)
+    assert a.ok, a.reason
 
 
 def test_unsupported_reader_path_stays_a_restart_blocker(tracker, tmp_path):

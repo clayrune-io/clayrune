@@ -43,11 +43,11 @@ def env(monkeypatch, tmp_path):
                         {'ended': set(), 'left': set(), 'owner_alive': False})
     started = []
 
-    def start(argv=None, session='s1', reports=True, project='p1', command='sleep 120'):
+    def start(argv=None, session='s1', reports=True, project='p1', command='sleep 120', popen=None):
         job = agent_jobs.start_job(
             project_id=project, session_id=session, command=command, cwd=str(tmp_path),
             timeout_minutes=5, log_dir=logs, reports_to_chat=reports,
-            popen=lambda _argv, **kw: subprocess.Popen(argv or SLEEP, **kw),
+            popen=popen or (lambda _argv, **kw: subprocess.Popen(argv or SLEEP, **kw)),
             on_complete=lambda result: ar._job_on_complete(result) if old_server['yes'] else None)
         started.append(job)
         return job
@@ -188,6 +188,80 @@ def test_a_live_process_whose_start_cannot_be_read_may_be_the_job(env, monkeypat
     monkeypatch.setattr(process_ledger, '_proc_identity', lambda pid: (None, None))
     assert restart() == 1
     assert PERHAPS in _message(_outbox(store)[0])
+
+
+class _Kept:
+    """A job kept through a context rollover, as mc/rollover_kept_jobs.KeptProcess
+    hands it to the job runner: a process made `age` seconds before the job row."""
+
+    def __init__(self, age):
+        self._proc = subprocess.Popen(SLEEP)
+        self.pid = self._proc.pid
+        self.process_started = time.time() - age
+        self.stdin = self.stdout = self.stderr = None
+
+    def __getattr__(self, name):
+        return getattr(self._proc, name)
+
+
+def _start_kept(env, monkeypatch, age=600.0):
+    kept = _Kept(age)
+    job = env[0](popen=lambda _argv, **kw: kept)
+    assert job['proc'] is kept
+    # What the process table says about a process made `age` seconds ago.
+    monkeypatch.setattr(process_ledger, '_proc_identity',
+                        lambda pid: ('python.exe', kept.process_started))
+    return job
+
+
+def test_a_plain_jobs_record_and_notice_are_unchanged(env):
+    start, restart, store, logs = env
+    job = start()
+    row = json.loads(_records(logs)[0].read_text(encoding='utf-8'))
+    assert 'kept' not in row and 'proc_started' not in row
+    assert restart(ended=[job]) == 1
+    text = _message(_outbox(store)[0])
+    assert text.endswith('This is the job you started with POST .../agent/<session_id>/job.')
+
+
+def test_a_kept_jobs_record_says_so_and_holds_when_its_process_was_made(env, monkeypatch):
+    logs = env[3]
+    job = _start_kept(env, monkeypatch)
+    row = json.loads(_records(logs)[0].read_text(encoding='utf-8'))
+    assert row['kept'] is True and row['proc_started'] == job['proc'].process_started
+    assert row['started_at'] - row['proc_started'] > job_restart_notice.SAME_START_SECONDS
+
+
+def test_a_kept_job_is_not_told_it_was_started_with_the_job_route(env, monkeypatch):
+    _, restart, store, _ = env
+    job = _start_kept(env, monkeypatch)
+    assert restart(ended=[job]) == 1
+    text = _message(_outbox(store)[0])
+    assert 'POST' not in text and '/job' not in text.split('Log so far:')[1]
+    assert 'background command you started yourself in this chat' in text
+    assert 'kept it running when the chat\'s context rolled over' in text
+    assert 'cut off, about 10 min after it started' in text, 'age is counted from the process, not the keep'
+
+
+def test_a_live_kept_job_is_not_reported_as_gone(env, monkeypatch):
+    """Its process was made long before the job row, so comparing the process
+    create time with `started_at` called a live job a stranger under its pid."""
+    _, restart, store, _ = env
+    job = _start_kept(env, monkeypatch)
+    assert restart() == 1
+    assert job['proc'].poll() is None
+    text = _message(_outbox(store)[0])
+    assert PERHAPS in text and UNKNOWN_END not in text and 'no longer running' not in text
+
+
+def test_a_stranger_under_a_kept_jobs_pid_is_still_not_the_job(env, monkeypatch):
+    _, restart, store, _ = env
+    job = _start_kept(env, monkeypatch)
+    monkeypatch.setattr(process_ledger, '_proc_identity',
+                        lambda pid: ('python.exe', job['started_at']))   # made at the keep, not before
+    assert restart() == 1
+    text = _message(_outbox(store)[0])
+    assert UNKNOWN_END in text and PERHAPS not in text
 
 
 def test_a_job_that_could_not_be_ended_is_said_to_run_perhaps(env):
