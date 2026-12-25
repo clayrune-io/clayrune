@@ -1,5 +1,21 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - The memory index is kept inside what Claude loads (MC-1134, unit 1)
+
+- Claude Code loads only the first 200 lines or 25,000 characters of a project's `MEMORY.md` and drops whole lines after that. Only the agent was told. Lines past the cut reached no chat, and no search found them.
+- When an index is being cut, Clayrune's next memory write (at the end of a turn) now repairs it. Lines over 200 bytes are shortened first, longest first, and only as many as needed. If the file is still over, the lines at the end that Claude was already dropping move to `index_folded_lines.md` in the same folder, and one line pointing there is left.
+- No line is lost. A shortened line keeps every link, and its full text is stored in that note. A moved line is stored there unchanged. The note is written before the index.
+- This can shorten or move lines you wrote by hand, but only while Claude is already cutting the file. An index that fits is never rewritten by it.
+- You are told once, in the Inbox: **Memory index repaired**, with the file and how many lines were shortened and moved.
+- New setting `index_cli_fit` in `config.json`: `repair` (the default), `report` (one notice that the file is being cut, and no file is changed) or `off`.
+- If an agent writes the index while a repair is being made, the repair is dropped and the file stays as the agent wrote it. The next memory write tries again.
+- Saving the index from the project window is refused when Claude would cut the text, even under the size budget (201 short lines, for example). The editor now says why. Before this a refused save still showed "Saved".
+- The weekly memory check uses the same two limits, so it also reports an index over 200 lines.
+- On Windows a line end is two bytes on disk and Claude counts both. The check measures the file as it is on disk.
+- Not covered: a line added through the agent append route can still become line 201. The next memory write moves it to the note.
+- Measured on Claude Code 2.1.357 on Windows. Not tested on macOS or Linux.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Ordinary Claude chats can be picked up again after a server restart (MC-1150, switched off)
 
 - The setting `agent_survive_restart_enabled` is still off, so nothing changes for anyone yet. This is the piece that was missing for it to do anything: until now, with the setting on, no chat was ever picked up after a restart.

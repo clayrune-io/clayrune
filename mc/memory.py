@@ -54,6 +54,7 @@ import mc.memory_query as _memory_query  # which query words the ranker scores (
 import mc.memory_gate_tap as _gate_tap  # G1 report-mode observer for mints (MC-964 step 10)
 import mc.memory_entry_line as _entry_line  # ML15: a managed entry is one physical line
 import mc.memory_index_guard as _index_guard  # MC-1266: the one guarded index append
+import mc.memory_index_fit as _index_fit  # MC-1134 U1: what the Claude CLI loads
 from mc.memory_note_slug import is_safe_note_slug as _is_safe_note_slug  # ML14
 from mc.memory_note_slug import subject_suffixed_slug as _subject_suffixed_slug  # ML14
 from mc.memory_note_frontmatter import topic_note_head as _topic_note_head  # ML13
@@ -4632,6 +4633,11 @@ _MEM_ARCHIVE_HEADER = '## Archived Session Log'
 # resident size is O(1) in project age), not as a cliff to be defended by
 # trimming harder. Line budgets can't see this one because it is bytes.
 # Floor eviction aims 1KB under the budget for headroom.
+#
+# CORRECTED 2026-12-24 (MC-1134): "nothing truncates it" is wrong. The CLI
+# loads the first 200 lines or 25,000 characters and drops whole lines after
+# that (measured; docs/MEMORY_INDEX_OWNER_SPEC.md 2.3). That is a second limit
+# in another unit, held in mc/memory_index_fit.py; `_index_overflow` asks both.
 _INDEX_BYTE_CAP_DEFAULT = 24 * 1024
 
 
@@ -4656,7 +4662,8 @@ def _index_byte_trigger():
 
 
 class MemoryCapExceeded(Exception):
-    """A candidate MEMORY.md write would push the file over index_byte_budget.
+    """A candidate MEMORY.md write would push the file over index_byte_budget,
+    or past what the Claude CLI loads (MC-1134; `detail` then says which).
 
     Raised only by `_enforce_index_cap` (MC-917) — the hard gate for the
     ATTENDED write paths (the /memory PUT + /memory/append API routes), where
@@ -4667,6 +4674,8 @@ class MemoryCapExceeded(Exception):
     why a hard raise is wrong there.
     """
 
+    detail = ''
+
     def __init__(self, current_bytes, budget_bytes, overflow_bytes):
         self.current_bytes = current_bytes
         self.budget_bytes = budget_bytes
@@ -4676,7 +4685,7 @@ class MemoryCapExceeded(Exception):
             f'{budget_bytes}B index budget by {overflow_bytes}B.')
 
 
-def _index_overflow(candidate_text):
+def _index_overflow(candidate_text, mem_path=None):
     """Single source of truth for 'does this MEMORY.md content fit the
     budget' (MC-917). Every write path that can grow the file's on-disk
     bytes checks here — directly (non-raising callers) or through
@@ -4684,15 +4693,22 @@ def _index_overflow(candidate_text):
 
     Returns None if candidate_text fits within index_byte_budget, else the
     3-tuple (current_bytes, budget_bytes, overflow_bytes).
+
+    MC-1134 U1: a text the budget allows is still over when the Claude CLI
+    would cut it, whatever index_byte_budget is set to. That case returns
+    the same three numbers (budget = the bytes the CLI would load) as a
+    `memory_index_fit.CliOverflow`, whose `detail` says so in words.
+    `mem_path` lets an index the CLI never loads (the fallback index) skip
+    that check; without it the check applies.
     """
     n = len(candidate_text.encode('utf-8'))
     cap = _index_byte_cap()
     if n <= cap:
-        return None
+        return _index_fit.cli_overflow(candidate_text, mem_path)
     return n, cap, n - cap
 
 
-def _enforce_index_cap(candidate_text):
+def _enforce_index_cap(candidate_text, mem_path=None):
     """Hard gate: raise MemoryCapExceeded if candidate_text would push
     MEMORY.md over index_byte_budget, so the caller never persists it.
 
@@ -4716,9 +4732,11 @@ def _enforce_index_cap(candidate_text):
     Calling this here would either break that contract or be silently
     swallowed, neither of which is the forcing function this exists for.
     """
-    ov = _index_overflow(candidate_text)
+    ov = _index_overflow(candidate_text, mem_path)
     if ov is not None:
-        raise MemoryCapExceeded(*ov)
+        ex = MemoryCapExceeded(*ov)
+        ex.detail = getattr(ov, 'detail', '')
+        raise ex
 
 
 # ── The demoter (§9.1 Condition 36/37, §16 step 4) ───────────────────────────
@@ -5093,7 +5111,12 @@ def _commit_managed_entry(p, mem_entry=None, wm_upsert=None, wm_remove_sid=None,
         # written is gone.
         _append_to_archive(p, overflow)
         _write_session_log(p, mem_entries, wm_markers)
-        _write_curated_only(mem_path, curated)
+        # MC-1134 U1: when the Claude CLI is cutting this index, the fit
+        # check repairs it here (mc/memory_index_fit.py) and has written the
+        # file, or found it changed under this commit and left it alone.
+        if not _index_fit.fit_at_commit(mem_path, curated, existing,
+                                        project=p).handled:
+            _write_curated_only(mem_path, curated)
         return _should_condense(p, include_claude_md=True)
 
 
@@ -7045,7 +7068,7 @@ def _condense_apply(project, payload):
         # `fold_downgraded` outcome as an ambiguous/vanished heading.
         rolled_back = 0
         while folded_pointers and _index_overflow(
-                '\n'.join(cur_lines)) is not None:
+                '\n'.join(cur_lines), mem_path) is not None:
             pl = folded_pointers.pop()
             for _k in range(len(cur_lines) - 1, -1, -1):
                 if cur_lines[_k] == pl:

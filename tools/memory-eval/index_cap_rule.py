@@ -14,52 +14,50 @@ started with the end of the index missing. Writers that go round the guarded
 append (a hand edit, the CLI's own memory tool) are how the file got there,
 and nothing reported it to a person.
 
-WHAT THE LIMIT IS, AND HOW FAR THAT IS KNOWN. The CLI is a compiled binary:
-its warning text is in it, the number is not readable. So the limit was
-measured from the index states the CLI cut or loaded whole in real sessions,
-matched to nightly snapshots that hold the raw bytes:
+WHAT THE LIMIT IS. The CLI is a compiled binary: its warning text is in it,
+the number is not readable. It was first bounded from real sessions matched
+to nightly snapshots (between 24,989 and 25,036 characters), and then
+measured directly on 2026-12-24 (MC-1134, docs/MEMORY_INDEX_OWNER_SPEC.md
+2.3) by running the CLI against indexes of known sizes:
 
-  * UNIT: characters, not bytes. In the 2026-12-12 state the part the CLI
-    KEPT was 25,209 bytes, more than any limit that prints as "24.4KB".
-  * CARRIAGE RETURNS COUNT. That file was 24,965 characters without its CRs
-    and 25,114 with them; the CLI called it "24.5KB" (25,114 / 1024) and cut
-    it. A 2026-10-30 state kept 24,989 characters, so a limit that ignored
-    CRs would have loaded the 24,965 whole.
-  * VALUE: between 24,989 (the most characters ever kept) and 25,036 (the
-    most that prints as "24.4KB"). 25,000 is the round number in that range
-    and the likely constant. It is not proven, so the rule uses 24,989.
+  * 25,000 characters, not bytes: 25,000 load whole and 25,001 lose their
+    last line. A character is a UTF-16 unit, the length a JavaScript string
+    reports. Carriage returns count. Blank space at both ends does not.
+  * 200 lines: line 201 is dropped however short the file is.
 
-Leading and trailing blank space is not counted (the kept text never carries
-it). Length is in UTF-16 units, the length a JavaScript string reports; no
-index measured held a character where that differs from a code point, so it
-is the cautious reading, not a measured one.
+Both numbers live in `mc/memory_index_fit.py`, which also repairs a cut
+index at the next managed memory write. This rule takes them from there so
+the weekly check and the repair cannot disagree about what "cut" means.
 
 ONE NOTICE PER CROSSING. The finding's hashes go through `memory_health`'s
 raise-once state: entering the margin mails once, going over the cut mails
 once more, coming back under the cut but still inside the margin does not,
 and a finding that cleared re-arms.
 
-IT ONLY READS. The fix (shorten lines over 200 bytes, or move a line's detail
-into its note) is a person's edit of a file every prompt loads.
+IT ONLY READS. The repair is `mc/memory_index_fit.py`'s, at a managed memory
+write, when `index_cli_fit` is `repair`.
 """
 import os
 import sys
 from pathlib import Path
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+_HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _HERE)
+_ROOT = os.path.dirname(os.path.dirname(_HERE))
+if _ROOT not in sys.path:
+    sys.path.insert(1, _ROOT)
 import delivery_review as _review  # noqa: E402  (the one definition of a finding hash)
+from mc import memory_index_fit as _fit  # noqa: E402  (the one definition of the cut)
 
-# The range the measurement allows for the CLI's limit, in characters.
-CLI_CUT_RANGE = (24_989, 25_036)
-# The value the rule alarms on: the low end, so an index the rule calls
-# "under the cut" is under it whichever value in the range is the real one.
-CLI_CUT_CHARS = CLI_CUT_RANGE[0]
+# What the CLI loads, measured (see the module docstring).
+CLI_CUT_CHARS = _fit.CLI_CUT_CHARS
+CLI_CUT_LINES = _fit.CLI_CUT_LINES
 # Start telling someone this many characters before the cut. One index line
 # is at most 200 bytes, so the margin is a little more than one new line.
 ALARM_MARGIN_CHARS = 256
 # Only the native index is loaded by the CLI. The fallback index
 # (`<project id>.md`) is read by the server, which does not cut it.
-CLI_INDEX_NAME = 'MEMORY.md'
+CLI_INDEX_NAME = _fit.CLI_INDEX_NAME
 
 LABEL = '(e) index against the CLI cut'
 
@@ -102,28 +100,33 @@ def rule_index_cap(measured):
         why = (measured or {}).get('skip', 'no measurement')
         return {'label': LABEL, 'finding': None, 'status': f'NOT MEASURED - {why}'}
     chars = measured['chars']
+    lines = measured.get('lines') or 0
     room = CLI_CUT_CHARS - chars
+    extra_lines = lines - CLI_CUT_LINES
     size = f'{chars:,} characters'
-    if room > ALARM_MARGIN_CHARS:
+    if room > ALARM_MARGIN_CHARS and extra_lines <= 0:
         return {'label': LABEL, 'finding': None,
                 'status': f'{size}, {room:,} under the cut -> ok'}
     crs = measured.get('carriage_returns') or 0
-    low, high = CLI_CUT_RANGE
     facts = [
-        f'- Index: {size} in {measured.get("lines", 0)} lines'
+        f'- Index: {size} in {lines} lines'
         + (f', {crs} of them carriage returns' if crs else '') + '.',
-        f'- The CLI cuts at {low:,} to {high:,} characters (it prints "24.4KB"); '
-        f'this check uses {low:,}.',
+        f'- The CLI loads the first {CLI_CUT_LINES} lines or {CLI_CUT_CHARS:,} '
+        f'characters (measured on CLI {_fit.CLI_VERSION_MEASURED}).',
         '- It counts characters of the raw file, carriage returns included, not bytes.',
     ]
-    fix = ['', 'Fix by hand: shorten lines over 200 bytes, or move a line\'s detail '
-           'into its note.',
-           'Nothing was changed. Lines the server adds are already refused at '
-           'its own budget.']
-    if room < 0:
-        subject = f'memory index is {-room:,} characters over the CLI cut'
-        status = f'{size}, {-room:,} OVER the cut -> FINDING'
-        head = [f'The always-loaded memory index is {-room:,} characters over the '
+    fix = ['', 'With index_cli_fit set to repair (the default) the next memory '
+           'write shortens long lines, then moves the cut lines to a note beside '
+           'the index. By hand: shorten lines over 200 bytes, or move a line\'s '
+           'detail into its note.',
+           'This check changed nothing.']
+    if room < 0 or extra_lines > 0:
+        by = (f'{-room:,} characters' if room < 0
+              else f'{extra_lines} line' + ('' if extra_lines == 1 else 's'))
+        subject = f'memory index is {by} over the CLI cut'
+        status = (f'{size}, {-room:,} OVER the cut -> FINDING' if room < 0
+                  else f'{lines} lines, {extra_lines} OVER the cut -> FINDING')
+        head = [f'The always-loaded memory index is {by} over the '
                 'size the CLI loads. The lines at its end are missing from every '
                 'new Claude session.', '']
         hashes = [_hash('index-over-cli-cut'), _hash('index-near-cli-cut')]
