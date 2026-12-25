@@ -687,6 +687,7 @@ def status() -> Dict[str, Any]:
             base['halt'] = {'kind': h.get('kind'), 'reason': h.get('reason'), 'at': h.get('at')}
     if not s['enabled']:
         state, reason = 'off', ''
+        base['can_restart_count'] = record_missing()
     elif base['halt']:
         state, reason = 'halted', base['halt']['reason']
     elif not s['secret_name']:

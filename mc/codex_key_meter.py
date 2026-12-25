@@ -4,7 +4,7 @@ docs/CODEX_KEY_BILLING_SPEC.md sections 5 and 6. The count comes from the
 thread's own rollout file, which holds one `token_usage_record` per answer from
 OpenAI, the summary request of a compaction included. Older Codex versions write
 only `token_count`: there `last_token_usage` is one request, a compaction shows
-no usage at all and is booked at the price of one more request. Both kinds cover
+no usage at all and is booked at the price of one full-window request. Both kinds cover
 the whole thread INCLUDING turns the subscription paid for, so only what comes
 after the run's baseline is billed.
 
@@ -210,8 +210,10 @@ class Rollout:
             row, input_tokens=d['input_tokens'],
             cached_tokens=min(d['cached_input_tokens'], d['input_tokens']),
             output_tokens=d['output_tokens'], long_context=False)
+        # A compaction sends the whole context, which has grown since the last count.
         unseen = 0.0 if self._responses else sum(
-            prices.next_request_usd(row, context) for context in self._summaries)
+            prices.next_request_usd(row, max(context, prices.KEY_CONTEXT_WINDOW))
+            for context in self._summaries)
         return max(listed, moved) + unseen
 
     def delta(self) -> Dict[str, int]:
