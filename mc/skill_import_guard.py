@@ -27,6 +27,10 @@ Trust tiers (checked in ``evaluate``):
                     plugin installs). Blocked on ANY finding unless the human
                     passes ``force=True``.
 
+One kind of finding never decides the verdict in any tier: ``not_scanned``, a
+note that a compiled program file or a file over the size cap was copied
+without being read (``NON_BLOCKING_CATEGORIES``). It is shown with the rest.
+
 FAIL-CLOSED: a scanner crash is itself a critical finding and quarantines the
 skill — it is never treated as "no findings" and let through, even for a
 trusted source. ``force`` cannot override a scan crash, only real findings:
@@ -300,6 +304,15 @@ _BINARY_EXTS = {
     '.zip', '.tar', '.gz', '.7z', '.pdf', '.woff', '.woff2', '.ttf',
 }
 
+# Compiled program files among them. The scan cannot read one, so it says so.
+_EXECUTABLE_BINARY_EXTS = {'.so', '.dll', '.dylib', '.exe', '.bin'}
+
+# A caution in one of these categories tells the person importing that a file
+# was copied without being read (ML37). It is returned with the other findings
+# and never decides the verdict: an import is not refused for it alone, and
+# nothing refused without it is allowed because of it.
+NON_BLOCKING_CATEGORIES = frozenset({'not_scanned'})
+
 _PROXIMITY_WINDOW = 200  # chars either side of a write-call match
 
 
@@ -544,6 +557,12 @@ def scan_skill_dir(root: Path) -> list[Finding]:
                 ))
                 continue
         if suffix in _BINARY_EXTS:
+            # Pictures, fonts and documents stay silent; a program file does not.
+            if suffix in _EXECUTABLE_BINARY_EXTS:
+                findings.append(Finding(
+                    'not_scanned', 'caution', rel, 0, '',
+                    'compiled program file; the scan did not read it',
+                ))
             continue
         if path.stat().st_size > 2_000_000:
             # Not a plausible text file; skip rather than choke on it. A script
@@ -552,6 +571,11 @@ def scan_skill_dir(root: Path) -> list[Finding]:
                 findings.append(Finding(
                     'encoded_blob', 'caution', rel, 0, '',
                     'script too large to scan',
+                ))
+            else:
+                findings.append(Finding(
+                    'not_scanned', 'caution', rel, 0, '',
+                    'file over 2 MB; the scan did not read it',
                 ))
             continue
         text = _read_text_for_scan(path)
@@ -568,14 +592,21 @@ def scan_skill_dir(root: Path) -> list[Finding]:
 
 # ── Policy ───────────────────────────────────────────────────────────────────
 
+def _is_non_blocking(finding: Finding) -> bool:
+    """A note about a file the scan did not read. Only a caution qualifies: the
+    category is not a pass for a finding filed under it at a higher severity."""
+    return finding.category in NON_BLOCKING_CATEGORIES and finding.severity == 'caution'
+
+
 def evaluate(findings: list[Finding], tier: str, force: bool = False) -> dict[str, Any]:
     """Apply trust-tier policy to a finding set. Does not touch the filesystem."""
     findings_out = [f.to_dict() for f in findings]
     if tier == 'builtin':
         return {'allow': True, 'tier': tier, 'findings': []}
-    if not findings:
-        return {'allow': True, 'tier': tier, 'findings': []}
-    highest = max(SEVERITY_ORDER[f.severity] for f in findings)
+    blocking = [f for f in findings if not _is_non_blocking(f)]
+    if not blocking:
+        return {'allow': True, 'tier': tier, 'findings': findings_out}
+    highest = max(SEVERITY_ORDER[f.severity] for f in blocking)
     if tier == 'trusted' and highest <= SEVERITY_ORDER['caution']:
         return {'allow': True, 'tier': tier, 'findings': findings_out}
     if force:

@@ -1139,7 +1139,8 @@ function _siShowQuarantine(modalId, verdict, retryOnclick) {
   if (wrapper) wrapper.insertAdjacentHTML('afterbegin', _quarantineBannerHTML(verdict, retryOnclick));
 }
 
-// The end of a successful import. A trusted source may install with cautions
+// The end of a successful import. A trusted source may install with cautions,
+// and any source with a note about a file the scan did not read
 // (skill_import_guard.evaluate); then the window stays open and shows them.
 // A forced install has already shown its findings in the banner it replaces.
 function _siImported(modalId, rec, message, forced) {
@@ -1154,7 +1155,7 @@ function _siImported(modalId, rec, message, forced) {
   _siStatus(modalId, message + ', with cautions. Read them above.', 'var(--amber)');
   const wrapper = win.querySelector(`#si-status-${modalId}`)?.closest('div[style*="flex-direction:column"]');
   if (wrapper) wrapper.insertAdjacentHTML('afterbegin', `<div id="si-quarantine-banner" style="padding:10px 12px;border:1px solid var(--amber);background:var(--surface2);border-radius:6px;margin-bottom:10px">
-    <div style="font-size:12px;font-weight:600;color:var(--text)">Imported from a trusted source, with cautions</div>
+    <div style="font-size:12px;font-weight:600;color:var(--text)">Imported, with cautions from the scan</div>
     <div style="margin-top:8px">${_scanFindingRows(cautions)}</div>
   </div>`);
 }
