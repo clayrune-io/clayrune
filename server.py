@@ -177,6 +177,12 @@ def _load_config():
         # MC-1266 behaviour. Read in mc/memory_index_guard.py; an unknown
         # value means 'closed'.
         'index_fold_gate': 'closed',
+        # MC-1134 U1: what a managed memory write does when the Claude CLI is
+        # cutting the index (over 200 lines or 25,000 characters). 'report'
+        # tells a person and changes no file; 'repair' shortens long lines,
+        # then moves the cut lines to the fold file; 'off' does nothing.
+        # Read in mc/memory_index_fit.py; an unknown value means 'report'.
+        'index_cli_fit': 'report',
         'scribe_enabled': True,        # SPEC §3 Leg A session-end scribe
         'scribe_model': '',            # '' -> 'haiku'
         'scribe_reconcile_enabled': True,  # Fix B startup reconciliation

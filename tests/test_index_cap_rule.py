@@ -34,9 +34,10 @@ def cap():
 
 
 def _index(n_chars, eol='\n'):
-    """An index of exactly `n_chars` characters, in 100-character lines."""
-    line = '- ' + 'x' * (98 - len(eol))
-    body = eol.join([line] * (n_chars // 100 + 2))
+    """An index of exactly `n_chars` characters, in 150-character lines (so
+    one near the character limit is well under the 200-line limit)."""
+    line = '- ' + 'x' * (148 - len(eol))
+    body = eol.join([line] * (n_chars // 150 + 2))
     return body[:n_chars - 1] + 'z'
 
 
@@ -67,14 +68,32 @@ def test_the_alarm_starts_256_characters_before_the_cut(cap, tmp_path):
     assert 'over' not in near['finding']['subject']
 
 
-def test_the_cut_is_the_lowest_value_the_evidence_allows(cap):
-    """The CLI prints its limit as "24.4KB" and its source is compiled, so the
-    exact number is bounded by measurement, not read. The rule alarms on the
-    low end of that range."""
-    low, high = cap.CLI_CUT_RANGE
-    assert cap.CLI_CUT_CHARS == low == 24_989
-    assert low <= 25_000 <= high
-    assert f'{low / 1024:.1f}' == f'{high / 1024:.1f}' == '24.4'
+def test_the_cut_is_the_measured_limit_and_has_one_definition(cap):
+    """MC-1134 measured it by running the CLI: 25,000 characters load whole,
+    25,001 lose a line, and line 201 is dropped. The rule and the repair
+    (`mc.memory_index_fit`) share the numbers. The CLI prints the character
+    limit as "24.4KB"."""
+    from mc import memory_index_fit as fit
+    assert cap.CLI_CUT_CHARS == fit.CLI_CUT_CHARS == 25_000
+    assert cap.CLI_CUT_LINES == fit.CLI_CUT_LINES == 200
+    assert f'{cap.CLI_CUT_CHARS / 1024:.1f}' == '24.4'
+    assert not hasattr(cap, 'CLI_CUT_RANGE')
+
+
+def test_an_index_of_exactly_the_limit_is_near_not_over(cap, tmp_path):
+    rule = cap.rule_index_cap(cap.measure(_write(tmp_path, _index(25_000))))
+    assert 'within 0 characters' in rule['finding']['subject']
+
+
+def test_line_201_is_over_the_cut_however_small_the_file(cap, tmp_path):
+    """The CLI's second limit. 201 lines of 10 characters is 2 KB and the
+    rule used to call it ok while its last line reached no chat."""
+    ok = cap.rule_index_cap(cap.measure(_write(tmp_path, '\n'.join(['- short'] * 200))))
+    assert ok['finding'] is None and '-> ok' in ok['status']
+    over = cap.rule_index_cap(cap.measure(_write(tmp_path, '\n'.join(['- short'] * 201))))
+    assert over['finding']['subject'] == 'memory index is 1 line over the CLI cut'
+    assert '201 lines, 1 OVER the cut -> FINDING' in over['status']
+    assert 'first 200 lines or 25,000 characters' in over['finding']['body']
 
 
 def test_carriage_returns_count(cap, tmp_path):

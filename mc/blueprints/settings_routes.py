@@ -127,7 +127,7 @@ _CONFIG_EDITABLE_KEYS = {
     'agent_permission_mode', 'agent_channels', 'agent_remote_control',
     'use_streaming_agent', 'condense_enabled', 'condense_threshold_kb',
     'condense_model', 'condense_mode', 'index_line_budget',
-    'index_line_hard_floor', 'index_byte_budget',
+    'index_line_hard_floor', 'index_byte_budget', 'index_cli_fit',
     'scribe_enabled', 'scribe_model', 'scribe_reconcile_enabled',
     'scribe_reconcile_cap', 'scribe_checkpoint_enabled',
     'scribe_checkpoint_kb', 'scribe_why_enabled', 'read_floor_topk',
@@ -528,6 +528,12 @@ def update_config():
         except (TypeError, ValueError):
             return jsonify({'error': 'backup_keep must be an integer >= 1'}), 400
         data['backup_keep'] = keep
+    if 'index_cli_fit' in data:
+        from mc import memory_index_fit as _index_fit
+        try:
+            data['index_cli_fit'] = _index_fit.validate_mode(data['index_cli_fit'])
+        except ValueError as exc:
+            return jsonify({'error': str(exc)}), 400
     if 'memory_snapshot_enabled' in data and not isinstance(data['memory_snapshot_enabled'], bool):
         return jsonify({'error': 'memory_snapshot_enabled must be true or false'}), 400
     if 'memory_snapshot_keep' in data:

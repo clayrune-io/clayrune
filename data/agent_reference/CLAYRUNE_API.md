@@ -39,6 +39,12 @@ Both PUT and POST refuse a write that would push MEMORY.md over the project's
 is left untouched. Trim/merge curated pointer lines (or move detail into a
 topic file and leave a one-line pointer) and retry in the same turn.
 
+PUT also refuses a text that is under the budget but past what the Claude CLI
+loads (the first 200 lines or 25,000 characters): the same **413** body plus
+`detail`, which says how many lines would reach no chat. `budget_bytes` is
+then the bytes the CLI would load. Setting `index_cli_fit: off` removes this
+check.
+
 POST `/memory/append` adds lines only through the index guard
 (`mc/memory_index_guard.py`, MC-1266). Send one fact per line:
 

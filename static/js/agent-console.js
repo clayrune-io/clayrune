@@ -202,11 +202,24 @@ async function saveMemory(projectId) {
   const el = document.getElementById('memory-editor-' + projectId);
   if (!el) return;
   try {
-    await fetch(API_BASE + '/api/project/' + projectId + '/memory', {
+    const res = await fetch(API_BASE + '/api/project/' + projectId + '/memory', {
       method: 'PUT',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({ content: el.value })
     });
+    if (!res.ok) {
+      // A refused save (over the index budget, or past what Claude loads,
+      // MC-1134) used to flash "Saved" with nothing written.
+      let why = '';
+      try {
+        const d = await res.json();
+        why = d.detail || (d.overflow_bytes
+          ? 'It is ' + d.overflow_bytes + ' bytes over the ' + d.budget_bytes + ' byte index budget.'
+          : (d.error || ''));
+      } catch(e) { /* no JSON body: the status alone is the reason */ }
+      alert('Memory was not saved. ' + (why || 'The server answered ' + res.status + '.'));
+      return;
+    }
     memoryCache[projectId] = { content: el.value, loaded: true };
     flashSaved('memory-saved-' + projectId);
   } catch(e) { alert('Failed to save memory'); }
