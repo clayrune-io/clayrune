@@ -61,6 +61,7 @@ import mc.condense_agent_mode as _condense_agent_mode  # ML16: agent-mode "anyth
 import mc.condense_restore as _condense_restore  # ML21: locked, conditional restore/heal after an agent run
 import mc.condense_mode as _condense_mode  # ML16: which executor a config selects; the one default
 import mc.archive_append as _archive_append  # ML26: append-mode archive write, no read-back
+from mc.scribe_refusal import opens_with_refusal as _opens_with_refusal  # S2.1: first sentence only
 
 from mc import state
 from mc.provider_env_scope import claude_child_env
@@ -5615,7 +5616,7 @@ def _checkpoint_worker(snap):
                 finally:
                     _reset_transform_context(token)
                 merged = (merged or '').strip().replace('\n', ' ').strip()
-                if not merged or any(mk in merged.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+                if not merged or _opens_with_refusal(merged, _SCRIBE_REFUSAL_MARKERS):
                     _scribe_stat(pid, 'checkpoint_pending:reduce_incomplete')
                     return False
             except Exception as e:
@@ -5740,6 +5741,8 @@ _SCRIBE_THIN_TEXT_CHARS = 120
 _SCRIBE_ACTIVITY_PREFIXES = ('ACTION ', 'RESULT:', 'THINKING:')
 
 
+# Tested against the FIRST SENTENCE of a reply only (mc/scribe_refusal.py): a
+# true summary may say "don't have access to" further in.
 _SCRIBE_REFUSAL_MARKERS = (
     "i don't see a transcript", "i do not see a transcript",
     "no transcript", "please paste", "paste the session",
@@ -6600,7 +6603,7 @@ def _scribe_summarize_text(text, model, want_why=False):
             for i, ch in enumerate(chunks):
                 try:
                     partial = (_model_call(model, _SCRIBE_MAP_PROMPT, ch) or '').strip()
-                    if not partial or any(mk in partial.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+                    if not partial or _opens_with_refusal(partial, _SCRIBE_REFUSAL_MARKERS):
                         _log(f"[scribe] model_error: incomplete map coverage at chunk "
                              f"{i + 1}/{len(chunks)} (model={model})")
                         return None, 'model_error'
@@ -6636,7 +6639,7 @@ def _scribe_summarize_text(text, model, want_why=False):
         _log(f"[scribe] model_error: empty reply (model={model}, "
              f"{len(_stripped)}c in)")
         return None, 'model_error'
-    if any(mk in out.lower() for mk in _SCRIBE_REFUSAL_MARKERS):
+    if _opens_with_refusal(out, _SCRIBE_REFUSAL_MARKERS):
         _log(f"[scribe] model_refused (model={model}): {out[:120]}")
         return None, 'model_refused'
     out = out[:300]
