@@ -291,3 +291,16 @@ def test_the_list_reads_nothing_and_tells_repeated_names_apart(contract, mcp):
     assert [r['label'] for r in out] == [f'Cinema Studio Video (clip {s})' for s in 'abc']
     assert mcp[0] == []
     assert higgs.annotate([{'model_id': 'x', 'label': 'x'}], 'google', 'video') == [{'model_id': 'x', 'label': 'x'}]
+
+
+def test_the_list_parses_the_saved_contracts_once(contract, mcp, monkeypatch):
+    """Four parses a model made a fully read 75-model list take two seconds."""
+    for i in range(20):
+        clip(contract, model_id=f'clip_{i}', name=f'Clip {i}')
+    real, reads = registry._read, []
+    monkeypatch.setattr(registry, '_read', lambda *a: reads.append(1) or real(*a))
+    rows = higgs.annotate([{'model_id': f'clip_{i}', 'label': f'Clip {i}'} for i in range(20)], ENGINE, 'video')
+    assert {r['contract_state'] for r in rows} == {'renderable'}
+    assert len(reads) == 1
+    registry.read(ENGINE)      # and nothing is remembered once the list is done
+    assert len(reads) == 2

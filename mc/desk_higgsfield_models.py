@@ -382,12 +382,13 @@ def annotate(models: list[dict], engine_id: str, kind: str) -> list[dict]:
     (never reading one here) and make repeated names tellable apart."""
     if engine_id != ENGINE_ID:
         return models
-    from mc import desk_engines as engines
+    from mc import desk_engines as engines, desk_engine_schemas
     listed = {m.model_id for m in engines.ENGINES[ENGINE_ID].models}
     if kind == 'video':
-        for model in models:
-            if model['model_id'] not in listed:
-                model.update(public_state(model['model_id']))
+        with desk_engine_schemas.one_read():      # up to four reads a model otherwise
+            for model in models:
+                if model['model_id'] not in listed:
+                    model.update(public_state(model['model_id']))
     names = [m.get('label') for m in models]
     for model in models:
         if names.count(model.get('label')) > 1:
