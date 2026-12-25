@@ -2060,6 +2060,11 @@ def _generate_and_write_artifact(project_id: str, project: dict,
                     project_id, project, candidate)
         else:
             return  # update kind reserved for future expansion
+        if body is None and target_path is _RENDER_CALL_FAILED:
+            # The call failed; the model never answered. Its own counter,
+            # so the refuse rate is not made of timeouts (ML31).
+            _increment_counter(project_id, f'render_error:{kind}')
+            return
         if body is None or body.strip() == 'REFUSE':
             _increment_counter(project_id, f'render_refuse:{kind}')
             return
@@ -2172,6 +2177,13 @@ def _proposal_target(project_id: str, scope_tag: str, kind: str,
     return base / kind_to_file.get(kind, 'SKILL.md')
 
 
+# ML31: what a renderer returns as its path when the model CALL failed (a
+# timeout, a quota error, a missing CLI), as opposed to the model answering
+# REFUSE. Compared by identity, so a bare `(None, Path())` from anywhere
+# else keeps meaning a refusal. The body stays None either way.
+_RENDER_CALL_FAILED = Path('render-call-failed')
+
+
 def _is_refusal(out: str) -> bool:
     """True if the model declined to author an artifact (REFUSE path).
 
@@ -2222,13 +2234,13 @@ def _render_skill(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render skill model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     name_slug = _extract_name_from_frontmatter(out) or f"distilled-{candidate['exact'][:8]}"
@@ -2254,13 +2266,13 @@ def _render_exploration(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render exploration model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     q = sig.get('question', '') or candidate['exact']
@@ -2295,13 +2307,13 @@ def _render_preference(project_id: str, project: dict,
     try:
         out = _model_call(provider, project, model, instruction, body_in)
     except Exception as e:
-        # Swallowed (the caller counts None as a refusal), but a timeout,
-        # a quota error and a missing CLI must not look like the model
-        # declining: say which it was.
+        # Swallowed, but a timeout, a quota error and a missing CLI must
+        # not look like the model declining: say which it was, and hand
+        # back the marker the caller counts as render_error (ML31).
         if _log:
             _log(f"[distiller] render preference model call failed for "
                  f"{project_id} ({candidate['exact'][:8]}): {e}", flush=True)
-        return None, Path()
+        return None, _RENDER_CALL_FAILED
     if _is_refusal(out):
         return None, Path()
     name_slug = _extract_name_from_frontmatter(out) or f"preference-{candidate['exact'][:8]}"
@@ -2814,7 +2826,8 @@ def loop_health() -> dict:
     enrich queue timestamps with day-age math.
     """
     snap = {
-        'generation': {},      # per kind: {proposed, refused, refuse_rate}
+        'generation': {},      # per kind: {proposed, refused, refuse_rate,
+                               #            render_errors, render_error_rate}
         'readback': {'queries': 0, 'hits': 0, 'hit_rate': None},
         'queue': {'total': 0, 'by_kind': {}, 'by_scope': {},
                   'oldest_created_at': None, 'newest_created_at': None},
@@ -2845,11 +2858,19 @@ def loop_health() -> dict:
     for kind in _ARTIFACT_KINDS:
         proposed = agg.get(f'proposed:{kind}', 0)
         refused = agg.get(f'render_refuse:{kind}', 0)
+        # ML31: a failed model call is not an answer, so it is neither in
+        # `refused` nor in the refuse rate's denominator. It is shown as
+        # its own number and its own rate over every attempt.
+        errors = agg.get(f'render_error:{kind}', 0)
         denom = proposed + refused
+        attempts = denom + errors
         snap['generation'][kind] = {
             'proposed': proposed,
             'refused': refused,
             'refuse_rate': round(refused / denom, 3) if denom else None,
+            'render_errors': errors,
+            'render_error_rate': (round(errors / attempts, 3)
+                                  if attempts else None),
         }
     snap['readback']['queries'] = agg.get('readback_query', 0)
     snap['readback']['hits'] = agg.get('readback_hit', 0)
@@ -2913,7 +2934,8 @@ def loop_health() -> dict:
             snap['alerts'].append(
                 f"{kind} generation flatlined: 0 {kind.upper()} artifacts "
                 f"proposed globally while {expl_proposed} explorations flowed "
-                f"- check render_refuse:{kind} and the recurrence threshold.")
+                f"- check render_refuse:{kind}, render_error:{kind} and the "
+                f"recurrence threshold.")
     # High refuse rate on any kind with enough samples to be real.
     for kind in _ARTIFACT_KINDS:
         if kind in _LESSON_KINDS and not lessons:
@@ -2925,6 +2947,21 @@ def loop_health() -> dict:
                 f"high refuse rate for {kind}: "
                 f"{int(g['refuse_rate'] * 100)}% ({g['refused']} refused / "
                 f"{g['proposed'] + g['refused']} attempts).")
+    # Failed model calls (ML31). They used to reach this list inside the
+    # refuse rate; counted apart, they need their own line or they are gone
+    # from the one place a person looks. No rate bar: three failed calls
+    # mean the engine, the quota or the CLI needs a look whatever the ratio.
+    for kind in _ARTIFACT_KINDS:
+        if kind in _LESSON_KINDS and not lessons:
+            continue
+        g = gen[kind]
+        if g['render_errors'] >= 3:
+            snap['alerts'].append(
+                f"{g['render_errors']} {kind} model calls failed "
+                f"({int((g['render_error_rate'] or 0) * 100)}% of "
+                f"{g['proposed'] + g['refused'] + g['render_errors']} "
+                f"attempts). These are timeouts, quota or CLI errors, not "
+                f"refusals: see the server log for 'model call failed'.")
     # Readback rarely hitting — the loop-closer isn't earning its context cost.
     rb = snap['readback']
     if rb['queries'] >= 10 and rb['hit_rate'] is not None and rb['hit_rate'] < 0.2:
