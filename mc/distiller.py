@@ -42,11 +42,12 @@ import threading
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Callable, cast
+from typing import Any, Callable, cast
 
 from mc import run_ledger  # dac7c0e5: what each background call was for (stdlib-only leaf)
 from mc import skill_stats_file as _stats_file  # ML8: unreadable is never "empty" (stdlib-only leaf)
 from mc import distiller_readback_scan as _readback_scan  # ML25: the read-floor's scoped, stat-cached lister (stdlib-only leaf)
+from mc import distill_pending as _distill_pending  # ML22: sessions waiting for a busy project's worker (stdlib-only leaf)
 from mc import authority_paraphrase as _authority_paraphrase  # ML3: the authority guard's second, structural check (stdlib-only leaf)
 
 # ── Injected helpers (set by register()) ─────────────────────────────────────
@@ -945,10 +946,11 @@ _REFRAME_EXPLORATION_TO_SKILL_PREAMBLE = (
 # session (mirrors _scribing_projects discipline).
 _distilling_projects: set[str] = set()
 _distilling_guard = threading.Lock()
+# Sessions that ended while their project's worker was busy (ML22). Read and
+# written only under `_distilling_guard`; see mc/distill_pending.py.
+_pending_sessions = _distill_pending.PendingSessions()
 
 
-@run_ledger.caused_by(
-    lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
 def _distill_extract_and_aggregate(project_id: str, sid: str,
                                    jsonl_path: str | None,
                                    unattended: bool = False) -> None:
@@ -965,25 +967,67 @@ def _distill_extract_and_aggregate(project_id: str, sid: str,
     the artifact's `origin:` frontmatter, so the read-floor can refuse to feed
     unattended-authored artifacts back into unattended consumers. See
     _UNATTENDED_LOOP_RULE.
+
+    One worker per project. A session that ends while the project's worker is
+    busy is queued and distilled by that worker when it is free (ML22); it
+    used to be counted `skipped_reentrant` and dropped. That counter now means
+    what it says: a queued session pushed out of a full queue.
     """
     _structured_log(f"outer_entered:project_id={project_id}:sid={sid[:12]}:"
                     f"jsonl_path={'set' if jsonl_path else 'none'}")
     try:
         # Per-project re-entrancy guard
         with _distilling_guard:
-            if project_id in _distilling_projects:
+            busy = project_id in _distilling_projects
+            dropped = None
+            if busy:
+                dropped = _pending_sessions.push(
+                    project_id, sid, (jsonl_path, unattended))
+            else:
+                _distilling_projects.add(project_id)
+        if busy:
+            _structured_log(
+                f"outer_queued_reentrant:project_id={project_id}:sid={sid[:12]}")
+            _increment_counter(project_id, 'queued_reentrant')
+            if dropped is not None:
                 _structured_log(
-                    f"outer_skip_reentrant:project_id={project_id}:sid={sid[:12]}"
-                )
+                    f"outer_skip_reentrant:project_id={project_id}:"
+                    f"sid={str(dropped)[:12]}:reason=queue_full")
                 _increment_counter(project_id, 'skipped_reentrant')
-                return
-            _distilling_projects.add(project_id)
-        try:
-            _distill_extract_and_aggregate_inner(project_id, sid, jsonl_path,
-                                                 unattended=unattended)
-        finally:
+            return
+    except Exception as e:
+        _structured_log(
+            f"daemon_thread_exception:project_id={project_id}:sid={sid}:err={e!r}"
+        )
+        _increment_counter(project_id, 'daemon_thread_exception')
+        return
+    job: tuple[str, Any] | None = (sid, (jsonl_path, unattended))
+    try:
+        while job is not None:
+            _distill_one_session(project_id, job[0], job[1][0],
+                                 unattended=bool(job[1][1]))
+            # The look at the queue and the release of the project happen
+            # under one lock, so a session cannot be queued after the last look.
+            with _distilling_guard:
+                job = _pending_sessions.pop(project_id)
+                if job is None:
+                    _distilling_projects.discard(project_id)
+    finally:
+        if job is not None:
             with _distilling_guard:
                 _distilling_projects.discard(project_id)
+
+
+@run_ledger.caused_by(
+    lambda project_id, sid, *_a, **_k: {'cause': f'session:{sid}', 'project_id': project_id})
+def _distill_one_session(project_id: str, sid: str, jsonl_path: str | None,
+                         unattended: bool = False) -> None:
+    """One session through the Distiller, under its own run-ledger cause.
+    Never raises: a failure is logged and counted, and the worker goes on to
+    the next queued session."""
+    try:
+        _distill_extract_and_aggregate_inner(project_id, sid, jsonl_path,
+                                             unattended=unattended)
     except Exception as e:
         _structured_log(
             f"daemon_thread_exception:project_id={project_id}:sid={sid}:err={e!r}"
