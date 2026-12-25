@@ -38,8 +38,11 @@ def scope(monkeypatch, tmp_path):
     and an empty home so the real ~/.claude.json is never read."""
     monkeypatch.setattr(pes, '_saved', {})
     monkeypatch.setattr(pes, '_ORIGINAL_ENV', {})
-    monkeypatch.delenv(KEY, raising=False)
-    monkeypatch.delenv(TOKEN, raising=False)
+    # setenv first: delenv of an absent name records nothing to undo, and the
+    # code under test writes these two into os.environ itself.
+    for name in (KEY, TOKEN):
+        monkeypatch.setenv(name, '')
+        monkeypatch.delenv(name)
     monkeypatch.delenv('CLAUDE_CONFIG_DIR', raising=False)
     home = tmp_path / 'home'
     home.mkdir()

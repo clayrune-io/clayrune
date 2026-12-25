@@ -29,13 +29,15 @@ import sys
 import types
 
 SEAMS = frozenset({"wire", "register", "configure", "configure_spool", "init",
-                   "bind_worker", "install_reader"})
+                   "bind_worker", "install_reader", "set_root",
+                   "set_live_process_source"})
 
 # Filled on first use and safe to fill again, so each file starts where the one
 # before it did.
 LAZY = {
     "mc.secrets_store": ("_forms_cache", "_last_key_use", "_exec_token",
-                         "_unlocked_key", "_legacy_keyring_entry_cached"),
+                         "_unlocked_key", "_legacy_keyring_entry_cached",
+                         "_lock_notified"),
     "mc.agent_mail_factory": ("_factory",),
     "mc.transform_sandbox": ("_cached",),
     "mc.desk_connect.registry": ("_cache",),
@@ -44,6 +46,11 @@ LAZY = {
     "mc.skill_watch": ("_skills",),
     "mc.workflows": ("_boot_adoption_done",),
     "mc.agent_shim_adopt": ("_CHECKPOINTER",),
+    "mc.claude_model_catalog": ("_cache",),
+    "mc.desk_keep_ready": ("_pass",),
+    # What `stale_code.capture()` records when the server starts.
+    "mc.stale_code": ("_app_dir", "_git", "_load_project", "_started_commit",
+                      "_cache", "_cached_at"),
 }
 
 
@@ -104,6 +111,15 @@ def put_back(modules: dict) -> None:
             if key in saved and live.get(key) is not saved[key]:
                 _stop(live.get(key))
                 live[key] = saved[key]
+    _forget_failed_store_read()
+
+
+def _forget_failed_store_read() -> None:
+    """`desk_store_guard` refuses every write on a thread whose last read failed.
+    A file that ends on such a read would leave the next one unable to save."""
+    guard = sys.modules.get("mc.desk_store_guard")
+    if guard is not None:
+        guard._last_read.__dict__.clear()
 
 
 def _stop(value) -> None:

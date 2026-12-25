@@ -76,12 +76,21 @@ class Snapshot:
         self.env = env_now()
 
 
-def preload_server(items) -> None:
-    """Import `server` before the first test if a collected test will rerun it:
-    there is nothing to put back for a module first imported inside a test."""
-    if "server" not in sys.modules and any(
-            "tmp_data_dir" in getattr(item, "fixturenames", ()) for item in items):
+def preload_server() -> None:
+    """Import `server` before the first test, about a second once per run.
+
+    Importing it wires every blueprint. When that first happened inside a test
+    file, the file's "before" copy held unwired modules: putting it back left
+    `server` imported but unwired, and the next file that used a route failed
+    on a None. Which files import it cannot be read off the collected items: a
+    fixture can come from another test file."""
+    if "server" in sys.modules:
+        return
+    try:
         import server  # noqa: F401
+    except Exception as e:  # the tests that need it report it themselves
+        sys.modules.pop("server", None)
+        print(f"[tests] server could not be imported before the run: {e!r}")
 
 
 def capture() -> Snapshot:

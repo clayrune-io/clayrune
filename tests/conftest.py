@@ -185,7 +185,7 @@ _FILE_STATE = pytest.StashKey()
 
 
 def pytest_collection_finish(session):
-    _reload_state.preload_server(session.items)
+    _reload_state.preload_server()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)
