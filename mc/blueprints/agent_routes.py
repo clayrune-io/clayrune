@@ -206,6 +206,7 @@ from mc.blueprints.delegation_report_routes import register_routes as _register_
 import mc.desk_connect.custom_package_manifest as _custom_package_manifest  # MC-1054: detect-only file drift of approved npm MCPs
 from mc import job_restart_notice as _job_restart_notice
 from mc import open_job_note as _open_job_note
+from mc import rollover_kept_jobs as _kept_jobs
 import mc.agent_jobs as _agent_jobs  # MC-958 follow-up: engine-agnostic background command jobs
 import mc.clayrune_mcp.fence_parity as _fence_parity  # BUILTINS-7a: job route obeys the unattended fence
 import mc.session_mcp_config as _session_mcp_config  # BUILTINS-7a: first-party `clayrune` MCP server
@@ -1980,7 +1981,8 @@ def _job_on_complete(result):
     verdict_line = _test_run_masking.job_line(result)
     if verdict_line and sess is not None and isinstance(sess.get('log_lines'), list):
         sess['log_lines'].append(verdict_line)
-    message = (
+    # MC-1149 phase 2: a job kept through a rollover words its own end.
+    message = _kept_jobs.finish_message(result) or (
         f"[background job finished] job {result['job_id']} {status} "
         f"(shell: {result.get('shell', 'bash')}) "
         f"(exit code {result['exit_code']}) after {result['duration_s']:.1f}s.\n"
@@ -16577,6 +16579,7 @@ def agent_stop(project_id):
         session = agent_sessions.get(session_id)
         if not session or session['project_id'] != project_id:
             return jsonify({'ok': True, 'already_stopped': True, 'reason': 'no session'})
+        _kept_jobs.end_for_session(session_id, _kept_jobs.CHAT_STOPPED)
         if session['status'] not in ('running', 'idle', 'error', 'waiting_for_reset'):
             return jsonify({'ok': True, 'already_stopped': True, 'reason': session['status']})
         _reset_store = _limit_resume.store()
@@ -16820,8 +16823,11 @@ def agent_interrupt(project_id, *, _internal=None):
         # MC-958: killing the CLI kills its background jobs too (2026-09-18,
         # 3aa45ebf207e: a suite moved to the background at its 120s timeout
         # died here and left a 0-byte output file, with no trace in the chat).
+        # MC-1149 phase 2: a mid-turn roll keeps the background jobs it has a
+        # verified record of; everything else still ends with the old process.
+        _keeps = _kept_jobs.plan(session, old_proc) if is_midturn else []
         _gone = _bg_tasks.drain(session)
-        if _gone:
+        if _gone and not _keeps:
             session['log_lines'].append(
                 f"[interrupt stopped {len(_gone)} background task(s) with the old "
                 f"process: {'; '.join(_gone)}]")
@@ -16840,7 +16846,16 @@ def agent_interrupt(project_id, *, _internal=None):
             _midturn.note_user_message(session, message)
 
     # Kill old process in background
-    _kill_proc_background(old_proc)
+    if _keeps:
+        _kept_line = _kept_jobs.roll_line(_kept_jobs.keep(
+            session, old_proc, _keeps, log_dir=_job_log_dir(),
+            cwd=_session_cwd_for_reading(session, pp), on_complete=_job_on_complete,
+            register=_register_process, unregister=_unregister_process,
+            identity=_proc_identity), _gone)
+        if _kept_line:
+            session['log_lines'].append(_kept_line)
+    else:
+        _kill_proc_background(old_proc)
 
     # Respawn with the new message
     is_mode_b = session.get('mode') == 'B'
@@ -16861,6 +16876,7 @@ def agent_interrupt(project_id, *, _internal=None):
                     session.pop('_interrupting', None)
                     session.pop('_mt_roll_requested', None)
                     session.pop('_respawn_in_flight', None)
+                    _kept_jobs.end_for_session(session_id, _kept_jobs.NO_NEW_SESSION)
                     return
             # Check transcript size
             resume_flags = []
@@ -17046,6 +17062,7 @@ def agent_interrupt(project_id, *, _internal=None):
             session.pop('_interrupting', None)
             session.pop('_mt_roll_requested', None)
             session.pop('_respawn_in_flight', None)  # MC-1002 — handoff window over (failed)
+            _kept_jobs.end_for_session(session_id, _kept_jobs.NO_NEW_SESSION)
             # Popen may have raised before sysprompt cleanup was wired — sweep.
             if _sp_path:
                 try:
@@ -17129,6 +17146,7 @@ def agent_session_delete(project_id):
         if not session or session['project_id'] != project_id:
             return jsonify({'ok': True})  # Already gone — idempotent
         session['_limit_resume_cancelled'] = True
+        _kept_jobs.end_for_session(session_id, _kept_jobs.CHAT_CLOSED)
         if session['status'] in ('running', 'idle', 'waiting_for_reset'):
             _was_reset_wait = session['status'] == 'waiting_for_reset'
             proc = _stop_session(session, session_id)
