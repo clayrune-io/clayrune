@@ -35,8 +35,11 @@ def test_provider_field_mapping():
 
 @pytest.fixture()
 def hydrate(monkeypatch, tmp_path):
-    monkeypatch.delenv('CODEX_API_KEY', raising=False)
-    monkeypatch.delenv('OPENAI_API_KEY', raising=False)
+    # setenv first: delenv of an absent name records nothing to undo, and the
+    # code under test writes these two into os.environ itself.
+    for name in ('CODEX_API_KEY', 'OPENAI_API_KEY'):
+        monkeypatch.setenv(name, '')
+        monkeypatch.delenv(name)
     path = tmp_path / 'provider_env.json'
     monkeypatch.setattr(ar, 'PROVIDER_ENV_PATH', path)
 

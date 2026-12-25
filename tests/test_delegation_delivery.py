@@ -221,7 +221,7 @@ def test_busy_parent_defers_and_completed_mode_a_parent_is_submitted(monkeypatch
     from types import SimpleNamespace
     import tempfile
     from pathlib import Path
-    ar._delegation_app = Flask('test-delegation')
+    monkeypatch.setattr(ar, '_delegation_app', Flask('test-delegation'))
     monkeypatch.setattr(ar, '_model_quota_blocked', lambda *args: '')
     monkeypatch.setattr(ar, 'load_project', lambda project: {'id': project,
                       'project_path': tempfile.gettempdir()})
