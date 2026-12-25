@@ -53,6 +53,12 @@ def _spawn_calls(path: str):
                      and n.args[1].id == 'spawn_engine_proc'))]
 
 
+def _calls_named(path: str, name: str):
+    tree = ast.parse((REPO / path).read_text(encoding='utf-8'))
+    return [n for n in ast.walk(tree) if isinstance(n, ast.Call)
+            and getattr(n.func, 'id', getattr(n.func, 'attr', None)) == name]
+
+
 def test_the_claude_route_sites_pass_the_routes_own_flags():
     # server.py injects CREATE_NO_WINDOW|CREATE_NEW_PROCESS_GROUP into agent_routes;
     # agent_runtime's constant is CREATE_NO_WINDOW alone. The routes must hand theirs over.
@@ -66,8 +72,17 @@ def test_the_claude_route_sites_pass_the_routes_own_flags():
 
 def test_the_runtime_sites_keep_the_runtime_default_flags():
     calls = _spawn_calls('mc/agent_runtime.py')
-    assert len(calls) == 9
-    assert not any(k.arg in ('creationflags', 'startupinfo') for c in calls for k in c.keywords)
+    assert len(calls) == 7
+    # The shared Mode A dispatch and the Codex turn go through codex_key_billing.spawn_turn,
+    # which hands them to spawn_engine_proc.
+    moved = _calls_named('mc/agent_runtime.py', 'spawn_turn')
+    assert len(moved) == 2
+    for call in moved:
+        assert {k.arg: ast.unparse(k.value) for k in call.keywords}['spawn'] == 'spawn_engine_proc'
+    inner = _calls_named('mc/codex_key_billing.py', 'spawn')
+    assert len(inner) == 2          # as asked (subscription, other engines), and key-billed
+    assert not any(k.arg in ('creationflags', 'startupinfo')
+                   for c in calls + moved + inner for k in c.keywords)
 
 
 def test_the_factory_hands_the_callers_flags_to_popen_and_defaults_to_the_runtimes(root, monkeypatch):
