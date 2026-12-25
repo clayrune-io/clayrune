@@ -205,7 +205,7 @@ def save_settings(new: Dict[str, Any], *, confirmed: bool) -> Dict[str, Any]:
         if not confirmed and passcode_reasons(current, merged):
             raise PermissionError('this change needs the dashboard passcode')
         _data_dir.mkdir(parents=True, exist_ok=True)
-        if merged['enabled'] and not ledger_path().exists():
+        if confirmed and merged['enabled'] and not ledger_path().exists():
             _write_ledger(_empty_ledger())
         elif confirmed:
             led = _read_ledger_or_none()
