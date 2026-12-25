@@ -3273,6 +3273,9 @@ app.register_blueprint(_bp_cli_update.bp)
 from mc.blueprints import api_credits_routes as _bp_api_credits  # noqa: E402
 _bp_api_credits.wire(_DATA_ROOT / 'data')
 app.register_blueprint(_bp_api_credits.bp)
+from mc.blueprints import codex_key_routes as _bp_codex_key  # noqa: E402
+_bp_codex_key.wire(_DATA_ROOT / 'data')
+app.register_blueprint(_bp_codex_key.bp)
 # Inbound shim: startup starts the update-check daemon (re-homes at 1.13).
 # The _capture_system_init shim re-homed at 1.12: the stream readers moved to
 # agent_routes, which cross-imports it directly; no server.py caller remains.
@@ -3833,6 +3836,9 @@ def boot(check_port=True):
     _boot_phase('reap prior strays', lambda: process_ledger._reap_prior_instance_strays(
         protected=_agent_shim_adopt.protected_pids()))
     _boot_phase('adopt surviving agents', _agent_shim_adopt.start_all)
+    # After the reaper (it ends key-billed Codex runs a dead server left) and
+    # before the scheduler: book what those runs spent.
+    _boot_phase('settle Codex API key runs', _bp_codex_key.start_up)
     # Unit 15A: a Desk store that predates Autopilot gets a dated copy and one
     # record that its campaigns carried over with Autopilot off. Changes nothing
     # else; once per store. Before the scheduler and the Desk tick start.

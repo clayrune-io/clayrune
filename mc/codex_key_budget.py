@@ -49,6 +49,7 @@ MAX_WINDOW_AHEAD = timedelta(days=8)
 SAME_WINDOW_DRIFT = timedelta(hours=6)
 
 _data_dir: Path = Path(__file__).resolve().parent.parent / 'data'
+_wired = False      # True once the server (or a test) named the folder
 _notifier: Optional[Callable[[str, str], None]] = None
 _now_fn: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
 
@@ -72,8 +73,14 @@ class Reservation(NamedTuple):
 # ── wiring ───────────────────────────────────────────────────────────────────
 
 def wire(data_dir) -> None:
-    global _data_dir
-    _data_dir = Path(data_dir)
+    global _data_dir, _wired
+    _data_dir, _wired = Path(data_dir), True
+
+
+def wired() -> bool:
+    """False in a script or test that imports the runtimes without a server:
+    such a process never spends, whatever the operator's own files say."""
+    return _wired
 
 
 def set_notifier(fn: Optional[Callable[[str, str], None]]) -> None:

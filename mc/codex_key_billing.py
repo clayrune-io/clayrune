@@ -207,7 +207,7 @@ def server_has_key(env: Optional[Mapping[str, str]] = None) -> bool:
 
 def decide(env: Optional[Mapping[str, str]] = None) -> Decision:
     """Which account the next Codex run bills. Spends nothing, reserves nothing."""
-    if server_has_key(env):
+    if server_has_key(env) or not budget.wired():
         return SUBSCRIPTION
     try:
         if not budget.load_settings()['enabled']:
@@ -912,9 +912,9 @@ def _settle_oneshot(run: meter.KeyRun, out: str, err: str, rc: Any) -> None:
 
 # ── start-up and status ──────────────────────────────────────────────────────
 
-def start_up(data_dir: Any) -> None:
-    """Server start, before any Codex start: settle or adopt what was running."""
-    budget.wire(data_dir)
+def start_up() -> None:
+    """Server start, after the previous server's leftovers were ended and before
+    anything can start Codex: settle or adopt what was running."""
     for run in meter.recover():
         if run.session_id:
             with _runs_lock:
