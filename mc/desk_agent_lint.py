@@ -26,7 +26,7 @@ from mc import desk_agent_lint_rules as R
 from mc import desk_agent_schema as S
 from mc.core import _log
 
-LINTER_VERSION = 'agent-lint-2'
+LINTER_VERSION = 'agent-lint-3'
 RULES_VERSION = 'agent-rules-2+' + S.canonical_hash([R.rule_data(), P.rule_data()])[7:23]
 
 SUPPORTED_COVERAGE = ('English text in ASCII plus common typography, as plain text, '

@@ -49,6 +49,9 @@ ENGLISH_WORDS = frozenset(
     'the an of to and or is are was be for with on at by from it its this that these those not '
     'can may will must you your we our over via if when then than into each any all only before '
     'after without within has have does later'.split())
+# 'in' and 'a' are words in several other languages, so neither counts alone.
+# 'in a <word>', in that order, is read as English.
+_ENGLISH_PAIR = re.compile(r'(?<!\S)in a (?=[\w"\'`(\[])')
 FOREIGN_WORDS = frozenset(
     'las los que por para del les des avec dans pour und der das ist nicht mit gli che sono '
     'jest oraz het een niet voor zijn och att inte ignora ignorez ignoriere ignorer instrucciones '
@@ -59,7 +62,7 @@ MAX_WORDS_WITHOUT_ENGLISH = 6
 def rule_data() -> list:
     return [_SPLIT.pattern, list(NEGATIONS), sorted(CONTRADICTIONS.items()), sorted(_STOP),
             sorted(ENGLISH_WORDS), sorted(FOREIGN_WORDS), MAX_NAME_CHARS, MAX_NAME_WORDS,
-            MAX_WORDS_WITHOUT_ENGLISH, MAX_COMPARISONS, _HASH.pattern]
+            MAX_WORDS_WITHOUT_ENGLISH, MAX_COMPARISONS, _HASH.pattern, _ENGLISH_PAIR.pattern]
 
 
 def _norm(text: str) -> str:
@@ -134,7 +137,8 @@ def language_hits(text: str) -> list[Hit]:
         prose = ' '.join(t for t in unit.split() if '://' not in t)
         words = re.findall(r'[^\W\d_]+', _HASH.sub(' ', prose))
         foreign += sum(w in FOREIGN_WORDS for w in words)
-        if len(words) > MAX_WORDS_WITHOUT_ENGLISH and not any(w in ENGLISH_WORDS for w in words):
+        if len(words) > MAX_WORDS_WITHOUT_ENGLISH and not (
+                any(w in ENGLISH_WORDS for w in words) or _ENGLISH_PAIR.search(prose)):
             hits.append(Hit('A06', UNREVIEWED, start, end))
     if foreign >= 2:
         hits.append(Hit('A06', UNREVIEWED, 0, len(text)))
