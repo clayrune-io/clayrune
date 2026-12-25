@@ -1,0 +1,69 @@
+/* Codex on an OpenAI API key (static/js/codex-key-billing.js): chat badge,
+   Usage report block, and the card inside the Codex vendor card. */
+
+/* ── chat ── */
+.ckb-badge { display: contents; }
+.provider-badge.codex-key-badge {
+  text-transform: none; letter-spacing: normal; font-size: 11px;
+  color: var(--text-dim); border: 1px solid var(--border2);
+}
+.provider-badge.codex-key-badge[data-running="true"] {
+  color: var(--amber-text); border-color: color-mix(in srgb, var(--amber) 50%, transparent);
+  background: color-mix(in srgb, var(--amber) 12%, transparent);
+}
+/* The folded phone header hides the status row, so the badge moves here. */
+.ckb-strip { display: none; }
+@media (max-width: 960px) {
+  .modal-window.mch-collapsed .ckb-strip:not(:empty) { display: flex; flex-shrink: 0; padding: 0 0 6px; }
+}
+
+/* ── shared: state line and spend bar ── */
+.ckb-state {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 8px 0;
+  padding: 7px 10px; border-radius: 6px; font-size: 12px; line-height: 1.45;
+  color: var(--text); background: var(--surface2); border-left: 3px solid var(--border2);
+}
+.ckb-state > span { flex: 1; min-width: 180px; }
+.ckb-state[data-tone="green"] { border-left-color: var(--green); }
+.ckb-state[data-tone="amber"] { border-left-color: var(--amber); background: color-mix(in srgb, var(--amber) 10%, transparent); }
+.ckb-state[data-tone="red"] { border-left-color: var(--red); background: color-mix(in srgb, var(--red) 10%, transparent); }
+.ckb-spend { margin: 8px 0; font-size: 12px; color: var(--text); }
+.ckb-bar { height: 6px; margin: 5px 0; border-radius: 3px; overflow: hidden; background: var(--surface3); }
+.ckb-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
+.ckb-spend[data-tone="amber"] .ckb-bar > span { background: var(--amber); }
+.ckb-spend[data-tone="red"] .ckb-bar > span { background: var(--red); }
+.ckb-dim { font-size: 11px; color: var(--text-faint); }
+.ckb-more > summary { padding: 6px 0; font-size: 11px; color: var(--text-dim); cursor: pointer; }
+
+/* ── usage: runs ── */
+.ckb-run {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 5px 0;
+  font-size: 12px; color: var(--text); border-bottom: 1px dashed var(--border);
+}
+.ckb-run-name { overflow-wrap: anywhere; }
+.ckb-run-cost { text-align: right; font-weight: 600; }
+.ckb-run-note { grid-column: 1 / -1; font-size: 11px; color: var(--text-faint); }
+
+/* ── settings card ── */
+.ckb-card { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }
+.ckb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.ckb-title { font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer; }
+.ckb-row > div { flex: 1; min-width: 0; }
+.ckb-row > .settings-input { width: 96px; flex: none; }
+.ckb-row > .settings-select { flex: none; width: 210px; max-width: 100%; }
+.ckb-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; }
+.ckb-actions .btn-add:disabled { opacity: .5; cursor: default; }
+.ckb-msg { margin-top: 6px; font-size: 12px; color: var(--text-dim); }
+.ckb-msg:empty { display: none; }
+.ckb-msg[data-kind="ok"] { color: var(--green-text); }
+.ckb-msg[data-kind="bad"] { color: var(--red-text); }
+.ckb-block { margin-top: 14px; }
+.ckb-list { margin: 4px 0 6px; padding-left: 18px; }
+.ckb-table { width: 100%; border-collapse: collapse; font-size: 11px; color: var(--text); }
+.ckb-table th { font-weight: 600; color: var(--text-faint); }
+.ckb-table th, .ckb-table td { padding: 4px 6px 4px 0; text-align: right; border-bottom: 1px solid var(--border); }
+.ckb-table th:first-child, .ckb-table td:first-child { text-align: left; }
+@media (max-width: 600px) {
+  .ckb-row { flex-direction: column; align-items: stretch; gap: 6px; }
+  .ckb-row > .settings-input, .ckb-row > .settings-select { width: 100%; min-height: 40px; text-align: left; }
+}
