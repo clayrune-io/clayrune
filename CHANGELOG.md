@@ -1,5 +1,17 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - A background job keeps running when the chat's context rolls over (MC-1149 phase 2)
+
+- When a Claude chat's context rolls over in the middle of a task, a command the agent started with `run_in_background` used to be ended with the old session. It now keeps running. The chat shows **Rollover kept 1 background job running. Its result arrives here when it ends.**
+- The job gets a row in the chat like any other background job. When it ends, the agent receives one message with the command, how long it ran, the output file and its last lines.
+- The exit code is stated only when it was really read from the job's own process (Windows). On macOS and Linux it is reported as unknown, never as a success.
+- The new session is told which jobs are still running and not to start them again, which ended by themselves before the rollover, and which ended with the old session.
+- A job is kept only when its process matches the record made when it started (process ID and start time). Anything else under the old session is ended, as before.
+- **Stop**, closing the chat, a rollover whose new session fails to start, the Process Manager and the background job time limit (120 minutes by default, counted from the job's start) all end a kept job. A server restart ends it too and the chat is told it was cut off.
+- An ordinary interrupt (you send a message while the agent works) is unchanged: it still ends the background jobs of that session.
+- Not tested on macOS or Linux, and not yet seen on a real 200k rollover of a live chat.
+- Needs a server restart. No reload needed.
+
 ## [2026-12-24] - Memory and learning: the remaining fourteen decided fixes (MC-1182, from MC-1179 pass 03)
 
 - **Sessions are no longer dropped by the Distiller (ML22).** A session that ends while another session of the same project is being distilled now waits its turn (up to 50 per project) instead of being skipped.

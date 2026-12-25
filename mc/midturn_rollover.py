@@ -37,6 +37,7 @@ from pathlib import Path
 from mc import state
 from mc import bg_job_liveness as _bg_live
 from mc import open_job_note as _open_jobs
+from mc import rollover_kept_jobs as _kept_jobs
 from mc.core import _log, TimestampedLines
 from mc.long_job_guidance import job_route_url as _job_url
 from mc.rollover_fresh_floor import clear_floor
@@ -542,10 +543,15 @@ def build_state_block(session, cwd):
     # produced duplicates of survivors and lost the output of the dead.
     # The server's own jobs are not in that list and are still running.
     job_url = job_route_url(session.get('project_id', ''), session.get('session_id', ''))
+    # MC-1149 phase 2: a job the roll kept running says so on its own entry,
+    # so it is left out of the list of jobs started through the job route.
+    bg_jobs = session.get('_mt_bg_jobs') or []
+    _kept_jobs.settle(session.get('session_id', ''))   # the old CLI is gone before liveness is read
     job_text = _bg_live.render_jobs(
-        session.get('_mt_bg_jobs') or [], now=time.time(), job_url=job_url,
+        bg_jobs, now=time.time(), job_url=job_url, kept_line=_kept_jobs.state_line,
         still_running=_open_jobs.state_lines(
-            session.get('project_id', ''), session.get('session_id', ''), job_url=job_url))
+            session.get('project_id', ''), session.get('session_id', ''), job_url=job_url,
+            skip=_kept_jobs.kept_ids(bg_jobs)))
     journal_paths = session.get('_mt_journal_paths') or []
     journal_text = ('\n'.join(f"- {jp}" for jp in journal_paths)
                      or '(none written under docs/_journal/ this session)')

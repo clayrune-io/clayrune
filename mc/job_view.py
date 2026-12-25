@@ -20,7 +20,7 @@ import time
 from collections.abc import Collection, Mapping
 from typing import Any
 
-from mc import agent_jobs, state
+from mc import agent_jobs, rollover_kept_jobs, state
 from mc.core import _log
 
 TEST_RUN_FLAG = 'test_run_progress_enabled'
@@ -67,7 +67,9 @@ def _minutes(value: float) -> str:
 
 
 def public(job: Mapping[str, Any], now: float) -> dict[str, Any]:
-    """One job as a row. `state` is running | finished | failed | timeout."""
+    """One job as a row. `state` is running | finished | failed | timeout, or
+    unknown for a job kept through a rollover that was stopped or whose exit
+    code could not be read."""
     running = job.get('status') == 'running'
     started = float(job.get('started_at') or now)
     finished = None if running else job.get('finished_at')
@@ -77,6 +79,8 @@ def public(job: Mapping[str, Any], now: float) -> dict[str, Any]:
     elif job.get('timed_out'):
         kind = 'timeout'
         outcome = f'Timed out after {_minutes(float(job.get("timeout_minutes") or 0))} and was stopped'
+    elif kept := rollover_kept_jobs.row_outcome(job):
+        kind, outcome = kept    # MC-1149: stopped with its chat, or no readable exit code
     elif code == 0:
         kind, outcome = 'finished', 'Finished (exit code 0)'
     else:
