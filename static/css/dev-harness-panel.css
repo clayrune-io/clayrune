@@ -1,0 +1,78 @@
+/* Developer harness panel (DH-M6). Shell, buttons and inputs come from the shared
+   .mc-dialog, .btn-add, .btn-secondary and .settings-* rules in app.css. */
+.mc-dialog.dh-dialog {
+  width: 640px; max-width: 96vw; height: auto; max-height: 90vh; overflow: hidden;
+  display: flex; flex-direction: column; box-sizing: border-box;
+}
+.dh-dialog:focus { outline: none; }
+.dh-head, .dh-foot { flex: 0 0 auto; }
+.dh-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
+.dh-foot { border-top: 1px solid var(--border); padding-top: 8px; margin-top: 8px; max-height: 58vh; overflow-y: auto; }
+.dh-foot:empty { display: none; }
+.dh-dialog p { margin: 6px 0; }
+.dh-intro { font-size: 12px; line-height: 1.55; color: var(--text); }
+.dh-dialog code { font-family: var(--mono); font-size: 11px; overflow-wrap: anywhere; }
+
+.dh-next {
+  display: flex; flex-direction: column; gap: 3px; margin: 4px 0 8px;
+  border: 1px solid var(--accent); background: var(--accent-dim); border-radius: 8px;
+  padding: 10px 12px; font-size: 13px; line-height: 1.5; color: var(--text);
+}
+.dh-next-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--accent); }
+.dh-now { font-size: 12px; color: var(--text); }
+
+.dh-section { border-top: 1px solid var(--border); }
+.dh-section > summary {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 10px 2px; cursor: pointer; min-height: 24px; color: var(--text);
+}
+.dh-section > summary::before { content: '\25B8'; color: var(--text-faint); font-size: 11px; }
+.dh-section[open] > summary::before { content: '\25BE'; }
+.dh-title { flex: 1; font-size: 13px; font-weight: 600; }
+.dh-note { font-size: 11px; color: var(--text-faint); text-align: right; }
+.dh-body { padding: 0 2px 12px; font-size: 12px; color: var(--text); }
+
+.dh-practices, .dh-list, .dh-runs { list-style: none; margin: 6px 0; padding: 0; }
+.dh-list li { padding: 3px 0; overflow-wrap: anywhere; }
+.dh-practice { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.dh-practice-name { display: flex; gap: 8px; align-items: flex-start; min-width: 0; cursor: pointer; }
+.dh-practice-name input { margin-top: 2px; flex: 0 0 auto; }
+.dh-practice-name .settings-hint { display: block; }
+.dh-dialog .settings-input.dh-severity { width: 108px; flex: 0 0 auto; text-align: left; }
+.dh-cap { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 5px 0; }
+.dh-cap .settings-label { flex-shrink: 1; min-width: 0; }
+.dh-cap .settings-label .settings-hint { display: block; }
+.dh-dialog .dh-cap select.settings-input { width: 240px; max-width: 58%; text-align: left; }
+.dh-dialog textarea.dh-commands {
+  width: 100%; box-sizing: border-box; resize: vertical; font-family: var(--mono); font-size: 11px;
+}
+
+.dh-mark { display: inline-block; min-width: 52px; font-size: 11px; font-weight: 700; }
+.dh-good { color: var(--green-text, var(--text)); }
+.dh-miss { color: var(--red-text); }
+.dh-box { border: 1px solid var(--border2); border-radius: 8px; padding: 8px 10px; margin: 8px 0; background: var(--surface2); }
+.dh-confirm { font-size: 12px; line-height: 1.45; color: var(--text); }
+.dh-confirm:focus { outline: 1px solid var(--accent); }
+.dh-list.dh-losses { max-height: 24vh; overflow-y: auto; }
+.dh-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.dh-dialog button:disabled { opacity: 0.5; cursor: default; }
+
+.dh-run { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
+.dh-run.dh-held { border-color: var(--red-text); }
+.dh-status { font-weight: 700; }
+.dh-status-fail, .dh-status-error { color: var(--red-text); }
+.dh-status-pass { color: var(--green-text, var(--text)); }
+
+.dh-message { font-size: 12px; color: var(--text); }
+.dh-message:not(:empty) { margin-bottom: 6px; }
+.dh-error { color: var(--red-text); }
+.dh-footer-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
+.dh-modes { display: flex; gap: 14px; border: 0; margin: 0; padding: 0; font-size: 12px; color: var(--text); }
+.dh-mode { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; min-height: 28px; }
+.dh-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (max-width: 960px) {
+  .mc-dialog.dh-dialog { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; border-radius: 0; border: 0; padding: 12px 12px 14px; }
+  .dh-cap { flex-wrap: wrap; }
+  .dh-dialog .dh-cap select.settings-input { max-width: 100%; width: 100%; }
+}
