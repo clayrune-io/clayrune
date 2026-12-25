@@ -306,11 +306,12 @@ def _reserve_total(led: Dict[str, Any]) -> float:
 # ── the gate ─────────────────────────────────────────────────────────────────
 
 def reserve(*, session_id: str, model: str, resets_at: Any, secret_version: str,
-            baseline: Dict[str, Any], kind: str = 'turn',
-            thread_id: str = '') -> 'Reservation | Refusal':
+            baseline: Dict[str, Any], kind: str = 'turn', thread_id: str = '',
+            dry_run: bool = False) -> 'Reservation | Refusal':
     """Check everything this module can check and set the money aside, in one
     step. `secret_version` is the vault entry's `updated_at`: a halt taken
-    against an older version of the key no longer applies."""
+    against an older version of the key no longer applies. `dry_run` gives the
+    same answer and sets nothing aside."""
     try:
         with transaction(ledger_path()):
             settings = load_settings()
@@ -348,6 +349,8 @@ def reserve(*, session_id: str, model: str, resets_at: Any, secret_version: str,
             running = _live_total(led) + _reserve_total(led)
             if cap - spent - running < need:
                 return _cap_refusal(led, win, cap, spent, running, need)
+            if dry_run:
+                return Reservation('', need, win['id'])
             run_id = uuid4().hex
             led['runs'][run_id] = {
                 'session_id': session_id, 'thread_id': thread_id, 'kind': kind,

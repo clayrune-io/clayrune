@@ -372,6 +372,15 @@ def _wait_settled(session_id: str) -> bool:
     return run is None or run.settled.wait(SETTLE_WAIT_S)
 
 
+def _drain() -> None:
+    """Wait for runs whose process has ended but whose count is not booked yet,
+    so a message sent right after a turn is not refused over its reserve."""
+    with _runs_lock:
+        ended = [r for r in _runs.values() if not r.settled.is_set() and not r.running()]
+    for run in ended:
+        run.settled.wait(SETTLE_WAIT_S / 3)
+
+
 def turn_of(proc: Any) -> Optional[Turn]:
     turn = getattr(proc, '_mc_codex_turn', None)
     return turn if isinstance(turn, Turn) else None
@@ -486,6 +495,7 @@ def spawn_turn(cmd: Sequence[Any], *, session: Dict[str, Any], session_id: str, 
         raise KeyRefused(budget.Refusal(
             'busy', "this chat's previous run is still being counted. Try again in a moment"),
             choice.resets_at)
+    _drain()
     base = dict(os.environ if env is None else env)
     run, pins, secret = _open_run(
         session_id=session_id, model=model, thread_id=argv_thread(cmd),
@@ -543,6 +553,7 @@ def preview(model: str = '') -> Optional[str]:
         except Exception as e:
             refusal = _vault_refusal(e)
         if refusal is None:
+            _drain()
             held = budget.reserve(session_id='', model=model, baseline={}, dry_run=True,
                                   resets_at=choice.resets_at.isoformat(), secret_version=entry[1])
             refusal = held if isinstance(held, budget.Refusal) else None

@@ -276,6 +276,10 @@ class KeyRun:
                 _log(f'[codex-key] stop failed for run {self.run_id[:8]}: {type(e).__name__}',
                      flush=True)
 
+    def running(self) -> bool:
+        """True until the process is known to have ended."""
+        return self.pid is None or self._alive()
+
     def when_settled(self, fn: Callable[['KeyRun'], None]) -> None:
         if self.settled.is_set():
             fn(self)

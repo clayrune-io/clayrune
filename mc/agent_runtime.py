@@ -68,6 +68,7 @@ import hashlib
 import tempfile
 from datetime import timedelta
 from mc import allowance_state as _allowance_state
+from mc import codex_key_billing as _codex_key  # subscription or API key, per turn
 from mc import codex_run_error as _codex_run_error
 from mc import claude_signin_advisory
 from mc import cli_health_version
@@ -5753,9 +5754,10 @@ def _mode_a_dispatch(runtime: 'AgentRuntime',
         threading.Thread(target=_send, daemon=True,
                          name=f'{runtime.name}-stdin-{mc_session_id[:8]}').start()
 
-    proc = spawn_engine_proc(
-        cmd, session_id=mc_session_id, engine=runtime.name, cwd=project_path, env=env,
-        deliver=_deliver if prompt_via_stdin else None)
+    proc = _codex_key.spawn_turn(
+        cmd, session=session_dict, session_id=mc_session_id, engine=runtime.name,
+        cwd=project_path, env=env, deliver=_deliver if prompt_via_stdin else None,
+        spawn=spawn_engine_proc)
 
     session_dict.update({
         'proc': proc,
@@ -6744,7 +6746,9 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             session['usage'] = stored_usage
         accumulate_result_cost(session, event.payload, proc_cost)
         accumulate_result_turns(session, event.payload, proc_turns)
-        _allowance_state.clear_exhaustion(runtime.name)
+        if not _codex_key.key_billed(proc):
+            # A turn the API key paid for says nothing about the subscription.
+            _allowance_state.clear_exhaustion(runtime.name)
         session.pop('_limit_resume_exhaustion', None)
         _cb('on_turn_end', event)
 
@@ -6756,6 +6760,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             line = _redact_secrets(raw_line.rstrip('\n\r'))
             if not line:
                 continue
+            if runtime.name == 'codex':
+                line = _codex_key.observe_line(proc, line)
             if raw_record and not capture_failed:
                 # Capture is deliberately isolated from transport draining:
                 # a failed durable write must not leave the provider blocked on
@@ -6790,6 +6796,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                 if observe_line(session, line, _time.time()):
                     continue
                 ev = runtime.parse_event(line, handle.mc_session_id)
+                if runtime.name == 'codex':
+                    ev = _codex_key.observe_event(proc, ev)
                 if ev is None:
                     # None means "this runtime declined to surface it". For a line
                     # that is valid protocol JSON that is a deliberate suppression
@@ -6950,6 +6958,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             rc = -1
         else:
             _mcp_launch_files.run_ended(getattr(proc, 'args', None))
+        _codex_key.reader_done(proc, rc)
         if cleanup is not None:
             cleanup()
 
@@ -6973,9 +6982,15 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             # `session.get('proc') is proc` gate below skips this reader's status
             # write and the retry's own reader owns the final status.
             if (runtime.name == 'codex' and rc != 0 and session.get('proc') is proc
-                    and session.get('_codex_model_refused')):
+                    and session.get('_codex_model_refused')
+                    and not _codex_key.key_billed(proc)):
                 if cast('CodexRuntime', runtime).retry_without_model(handle, proc):
                     return
+            # A limit that landed in this turn: start it once more on the API
+            # key (nothing had happened yet) or say in the chat how it ended.
+            if (runtime.name == 'codex' and session.get('proc') is proc
+                    and _codex_key.after_turn(runtime, handle, proc, rc, turn_started_at)):
+                return
             # MC Tool Protocol: scan this turn's complete text for mc: blocks
             # (e.g. an emulated AskUserQuestion) and apply them before deciding
             # status — a question holds the turn in 'idle' awaiting the user's
@@ -7032,7 +7047,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                                 set_error=True)
                     session['last_status_change_time'] = _time.time()
                     if not mc_res['paused'] and rc != 0:
-                        if runtime.name == 'codex':
+                        if runtime.name == 'codex' and not _codex_key.key_billed(proc):
                             # `codex exec --json` may never deliver the failure
                             # as a stream event; the rollout's task_complete.error
                             # is the authoritative copy (MC-1147).
@@ -7045,7 +7060,8 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
                             f"[{runtime.name} exited with code {rc}]")
                         try:
                             tail = '\n'.join(session['log_lines'][-30:])
-                            hint = runtime.explain_exit_error(rc, tail)
+                            hint = (None if _codex_key.key_billed(proc)  # after_turn said why
+                                    else runtime.explain_exit_error(rc, tail))
                         except Exception:
                             hint = None
                         if hint:
@@ -8901,8 +8917,10 @@ class CodexRuntime(AgentRuntime):
             return None  # never probe through the per-call npx download
         kw = ({'creationflags': _POPEN_FLAGS, 'startupinfo': _STARTUPINFO}
               if sys.platform == 'win32' else {})
-        return allowance_probe.codex_rate_limits_snapshot(
+        snapshot = allowance_probe.codex_rate_limits_snapshot(
             self._cmd_prefix(), popen_kwargs=kw)
+        _codex_key.note_reading(snapshot)
+        return snapshot
 
     def probe_allowance(self) -> Optional[bool]:
         """Codex's app-server answers `account/rateLimits/read` from the
@@ -9942,6 +9960,8 @@ class CodexRuntime(AgentRuntime):
         consumed here and a retry that is refused again just fails."""
         session = handle.session_dict
         refused = session.pop('_codex_model_refused', '')
+        if _codex_key.key_billed(old_proc):
+            return False  # Codex's unnamed default model has no price
         if not refused or session.get('_codex_retried_without_model'):
             return False
         prompt = session.get('_codex_last_prompt') or ''
@@ -10238,6 +10258,19 @@ class CodexRuntime(AgentRuntime):
         session.pop('_codex_retried_without_model', None)  # one retry PER turn
         self._spawn_turn(handle, cmd, full_prompt, resume_id)
 
+    def respawn_turn(self, handle: SessionHandle, model: str,
+                     full_prompt: str, resume_id: str) -> None:
+        """Start the turn that just failed once more, with the posture its
+        session already has. Only mc/codex_key_billing.py calls this."""
+        session = handle.session_dict
+        cmd = self.build_command(
+            model=model, resume_id=resume_id,
+            effort=session.get('_codex_effort', '') or '',
+            effort_for=session.get('requested_effort_for') or '',
+            unattended_sandbox=session.get('_codex_unattended_sandbox', True),
+            fence_armed=session.get('_codex_fence_armed', True))
+        self._spawn_turn(handle, cmd, full_prompt, resume_id)
+
     @_mcp_launch_files.discard_if_not_started()
     def _spawn_turn(self, handle: SessionHandle, cmd: List[str],
                     full_prompt: str, resume_id: str) -> None:
@@ -10266,9 +10299,9 @@ class CodexRuntime(AgentRuntime):
                 lambda on_error: write_context_prompt(
                     p.stdin, full_prompt, session, context, on_error=on_error),
                 name=f'codex-stdin-{mc_sid[:8]}'))
-        proc = spawn_engine_proc(
-            cmd, session_id=mc_sid, engine=self.name, cwd=handle.project_path, env=env,
-            deliver=_deliver)
+        proc = _codex_key.spawn_turn(
+            cmd, session=session, session_id=mc_sid, engine=self.name,
+            cwd=handle.project_path, env=env, deliver=_deliver, spawn=spawn_engine_proc)
         session['proc'] = proc
         session['status'] = 'running'
         session['process_alive'] = True
@@ -10375,7 +10408,10 @@ class CodexRuntime(AgentRuntime):
         cmd = self._transform_argv(model=model)
         self.last_error = ''
         try:
-            r = subprocess.run(
+            r = _codex_key.oneshot(
+                cmd, full, cwd=self._transform_cwd_dir(),
+                popen_kwargs={'creationflags': _POPEN_FLAGS, 'startupinfo': _STARTUPINFO})
+            r = r or subprocess.run(
                 cmd, input=full,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                 cwd=self._transform_cwd_dir(),
@@ -10385,6 +10421,9 @@ class CodexRuntime(AgentRuntime):
             )
         except subprocess.TimeoutExpired:
             self.last_error = 'timeout during Codex text transform'
+            return None
+        except _codex_key.KeyRefused as e:
+            self.last_error = str(e)
             return None
         except Exception as e:
             self.last_error = f'spawn failed: {e}'
