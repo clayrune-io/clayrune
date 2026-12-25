@@ -3015,7 +3015,7 @@ def save_shared_rules():
 def _index_cap_error(ex):
     """MemoryCapExceeded -> the 413 JSON body: the numbers plus a
     consolidation path the caller can actually take before retrying."""
-    return {
+    body = {
         'error': 'index budget exceeded',
         'current_bytes': ex.current_bytes,
         'budget_bytes': ex.budget_bytes,
@@ -3025,6 +3025,10 @@ def _index_cap_error(ex):
             'topic file in the memory dir and leave a one-line pointer here '
             '(the existing MEMORY.md convention), then retry.'),
     }
+    if getattr(ex, 'detail', ''):
+        # MC-1134: under the byte budget, over what the Claude CLI loads.
+        body['detail'] = ex.detail
+    return body
 
 def _index_nul_error(p, what):
     """The 409 body: MEMORY.md must never gain or keep NUL bytes (MC-1085).
@@ -3063,11 +3067,11 @@ def save_memory(project_id):
     nuls = _mem._index_nul_count(content)
     if nuls:
         return jsonify(_index_nul_error(p, f'the submitted content holds {nuls} NUL bytes')), 409
+    mem_path = _get_memory_path(p)
     try:
-        _mem._enforce_index_cap(content)
+        _mem._enforce_index_cap(content, mem_path)
     except _mem.MemoryCapExceeded as ex:
         return jsonify(_index_cap_error(ex)), 413
-    mem_path = _get_memory_path(p)
     mem_path.parent.mkdir(parents=True, exist_ok=True)
     # Same leaf lock the scribe/condense writers hold, and an atomic write:
     # a bare write_text truncates in place (MC-1085).

@@ -365,6 +365,9 @@ Decisions the requester needs to make:
 2. May U1 rewrite hand-written lines while the CLI is cutting the file
    (shorten first, then move the cut tail)? The alternative is report only,
    which does not hold the cap.
+   As built: report only by default. The repair runs only where a person
+   sets `index_cli_fit` to `repair`, because the standing decision of
+   2026-12-18 (MC-892) is an alarm and no machine removal for now.
 3. Under B, do agents save notes through the gated note route (recommended:
    the server stamps origin and checks the note) or by writing files into the
    folder as now?

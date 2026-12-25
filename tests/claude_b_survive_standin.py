@@ -44,7 +44,15 @@ PROJECT = 'p_survive'
 def _write(path, rec):
     tmp = str(path) + '.tmp'
     Path(tmp).write_text(json.dumps(rec), encoding='utf-8')
-    os.replace(tmp, path)
+    # Windows refuses the replace while the test has the file open to read. One
+    # refusal must not end this stand-in server.
+    for left in range(100, -1, -1):
+        try:
+            return os.replace(tmp, path)
+        except PermissionError:
+            if not left:
+                raise
+            time.sleep(0.02)
 
 
 def _note(work, kind, session):

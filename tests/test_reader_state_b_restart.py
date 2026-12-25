@@ -83,7 +83,7 @@ def tracker():
 def _json(path):
     try:
         return json.loads(path.read_text(encoding='utf-8')) if path.exists() and path.stat().st_size else None
-    except ValueError:
+    except (ValueError, OSError):       # half written, or being replaced right now
         return None
 
 
