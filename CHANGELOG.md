@@ -5,6 +5,7 @@
 - An address in a listing now passes the check only if a person recorded it: the page of something you ship, or an address you confirmed for that field. Before, an agent could resend a passing draft that pointed at another repository.
 - Each address field says whether it is recorded. **This is my address** records one.
 - Changing the page of something you ship stops an older draft with the old address from being copied.
+- Agents can no longer fill a listing record until you cannot save. Once it reaches 4 MB only a person can add to it; your limit stays 8 MB and no draft is deleted.
 - A draft that passed before this change and holds an address you never recorded now reads Unreviewed until you record it and check again.
 - Needs a server restart and a hard reload.
 

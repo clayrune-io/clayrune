@@ -484,6 +484,10 @@ there is no route for registry publishing or arbitrary remote fetch.
 | `GET /drafts/<revision_id>/export?content_hash=` | none | anyone, through the gate |
 | `POST /outcomes` | `checklist_revision, entry_id, revision_id, content_hash, outcome, listing_url, reason, supersedes, passcode` | person with passcode |
 
+- Added 2026-12-25 after the security review: `POST /entries`, `/drafts` and
+  `/recheck` answer 409 `record_full_for_agents` to a caller who is not a person
+  once the record on disk is 4 MiB or more (`mc/desk_agent_room.py`). People
+  keep the full 8 MiB. No draft is deleted.
 - "Person" is `mc.human_only_gate` (browser Origin and process attribution).
   Outcomes add `desk_routes._human_only`, the Desk's passcode gate.
 - New stored fields on the checklist: `artifacts_declared` and

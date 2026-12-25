@@ -49,6 +49,7 @@ MAX_ARTIFACTS = 50
 MAX_FIELDS_PER_REVISION = 64
 MAX_FINDINGS = 500
 MAX_RECORD_BYTES = 8 * 1024 * 1024   # whole checklist.json; refuse beyond
+AGENT_RECORD_BYTES = 4 * 1024 * 1024  # from here only a person may add (desk_agent_room)
 
 # -- stable vocabularies ------------------------------------------------------
 # Section 3's five core surfaces, plus the two documentation cards that are not

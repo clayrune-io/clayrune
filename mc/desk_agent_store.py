@@ -306,6 +306,17 @@ class AgentChannelStore:
         path = self._path(pid, cid)
         return self._read(path, pid, cid)
 
+    def record_bytes(self, project_id: Any, campaign_id: Any) -> int:
+        """Size of the campaign's record on disk; 0 when there is none."""
+        pid, cid = self._owned(project_id, campaign_id)
+        try:
+            return self._path(pid, cid).stat().st_size
+        except FileNotFoundError:
+            return 0
+        except OSError as e:
+            _log(f'[desk-agent] size check failed: {type(e).__name__}: {e}', level='error')
+            raise StoreIOError('agent-channel record could not be read') from e
+
     def _require_doc(self, project_id: Any, campaign_id: Any) -> dict:
         doc = self.get_checklist(project_id, campaign_id)
         if doc is None:
