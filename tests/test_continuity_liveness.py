@@ -8,6 +8,10 @@ from mc import continuity_liveness as live, memory as mem, session_provenance as
 
 SID = '938e81dbb116'
 P = {'id': 'continuity-live'}
+# ML35: the label for a named session that is not running. It no longer
+# claims a restart; see the tests at the bottom of this file.
+NOT_RUNNING = ('SESSION NOT RUNNING (finished or lost; check its branch or '
+               'output before assuming either)')
 TEXT = f'Tobin fixing on branch ({SID})'
 
 
@@ -32,7 +36,7 @@ def test_dead_session_and_absent_branch_marked_lost(env, monkeypatch):
     monkeypatch.setattr(live, '_branch_exists', lambda p, b: False)
     mem.write_continuity(P, threads=[TEXT], owner='Dave')
     rendered = mem.render_continuity(P, owner='Dave')
-    assert f'LOST IN RESTART: {TEXT} (session {SID} not running; branch absent' in rendered
+    assert f'{NOT_RUNNING}: {TEXT} (session {SID} not running; branch absent' in rendered
     assert 'IN FLIGHT' not in rendered
     assert mem.read_continuity(P, owner='Dave')['threads'] == [TEXT]
 
@@ -40,13 +44,13 @@ def test_dead_session_and_absent_branch_marked_lost(env, monkeypatch):
 @pytest.mark.parametrize('status', ['stopped', 'completed', 'error'])
 def test_retained_terminal_registry_rows_are_not_live(env, status):
     state.agent_sessions[SID] = dict(project_id=P['id'], status=status)
-    assert 'LOST IN RESTART' in live.render_thread(P, f'Tobin session {SID}', 'age')
+    assert live.render_thread(P, f'Tobin session {SID}', 'age').startswith(NOT_RUNNING + ': ')
 
 
 def test_other_owners_threads_are_also_checked(env, monkeypatch):
     monkeypatch.setattr(live, '_branch_exists', lambda p, b: False)
     mem.write_continuity(P, threads=[TEXT], owner='Tobin')
-    assert f'Tobin — LOST IN RESTART: {TEXT}' in mem.render_continuity(P, owner='Dave')
+    assert f'Tobin — {NOT_RUNNING}: {TEXT}' in mem.render_continuity(P, owner='Dave')
 
 
 def test_dead_process_is_not_resurrected_by_running_status(env):
@@ -57,7 +61,7 @@ def test_dead_process_is_not_resurrected_by_running_status(env):
 
 def test_wrong_project_session_does_not_validate_claim(env):
     state.agent_sessions[SID] = dict(project_id='other', status='running')
-    assert 'LOST IN RESTART' in live.render_thread(P, f'session {SID}', 'age')
+    assert live.render_thread(P, f'session {SID}', 'age').startswith(NOT_RUNNING + ': ')
 
 
 def test_missing_branch_with_live_session_does_not_render_inflight(env, monkeypatch):
@@ -192,3 +196,37 @@ def test_a_path_like_name_after_branch_is_still_probed(env, monkeypatch, named):
     rendered = live.render_thread(P, f'session {SID} on branch {named}', 'age')
     assert probed == [named.strip('`')]
     assert rendered.startswith('STATE MISMATCH:') and 'branch absent' in rendered
+
+
+# ── MC-1179 pass 03 decided, ML35 (rest): the label does not claim a restart ─
+
+def test_a_session_that_finished_normally_is_not_called_lost_in_a_restart(env):
+    """A finished session and a session lost in a restart give the registry
+    the same answer (not running), and nothing in this module knows whether
+    anything restarted. The old label said LOST IN RESTART for both, in the
+    continuity block of every later system prompt."""
+    state.agent_sessions[SID] = dict(project_id=P['id'], status='completed')
+    rendered = live.render_thread(P, f'Tobin session {SID}: tests green', 'age')
+    assert 'RESTART' not in rendered.upper()
+    assert rendered == (
+        'SESSION NOT RUNNING (finished or lost; check its branch or output '
+        f'before assuming either): Tobin session {SID}: tests green '
+        f'(session {SID} not running) (age)')
+
+
+def test_a_session_absent_from_the_registry_gets_the_same_honest_label(env):
+    rendered = live.render_thread(P, f'Tobin session {SID}', 'age')
+    assert rendered.startswith(
+        'SESSION NOT RUNNING (finished or lost; check its branch or output '
+        'before assuming either): ')
+    assert 'RESTART' not in rendered.upper()
+
+
+def test_the_other_two_labels_are_unchanged(env, monkeypatch):
+    state.agent_sessions[SID] = dict(project_id=P['id'], status='running')
+    monkeypatch.setattr(live, '_branch_exists', lambda p, b: False)
+    assert live.render_thread(
+        P, f'session {SID} on branch fix/ticket', 'age').startswith('STATE MISMATCH:')
+    monkeypatch.setattr(live, '_branch_exists', lambda p, b: None)
+    assert live.render_thread(
+        P, f'session {SID} on branch fix/ticket', 'age').startswith('UNVERIFIED:')
