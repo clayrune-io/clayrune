@@ -186,8 +186,8 @@ async function runTone(browser, tone) {
   const campSlots = await page.$$eval(
     '[data-campaign-section]',
     els => els.length);
-  if (campSlots === 8) ok(`[${tone.name}] campaign shows the 8 campaign drawer sections`);
-  else fail(`[${tone.name}] expected 8 campaign drawer sections, got ${campSlots}`);
+  if (campSlots === 9) ok(`[${tone.name}] campaign shows the 9 campaign drawer sections`);
+  else fail(`[${tone.name}] expected 9 campaign drawer sections, got ${campSlots}`);
   const campBack = await page.textContent('.desk-v1-back').catch(() => null);
   const campTitle = await page.textContent('.desk-v1-crumb-title');
   // IA1: campaign's real parent is now the project page (Back reads the

@@ -232,6 +232,8 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
         return 'needs_review'
     if per_post and _recovery.waiting(piece, ver, camp, acc, now):
         return None
+    if not attended and _website.is_website(acc) and _website_release.busy(acc):
+        return None                      # one post at a time per site: the next pass tries again
 
     # An Autopilot release pins the files it saw; the publisher sends those or nothing.
     # Read before the release check, so that check sees the same bytes.
@@ -262,7 +264,7 @@ def _process(piece_id: str, version_id: str, *, attended: bool, now: datetime, p
                                   failure=None, now=now, attended=attended, **pinned) is None:
         return None
     if _website.is_website(acc):
-        return _website_release.start(piece, ver, camp, acc, body)
+        return _website_release.start(piece, ver, camp, acc, body, attended=attended, publish_now=publish_now)
     item = {'id': version_id, 'platform': acc.get('platform'), 'body': body, 'campaign_id': piece.get('campaign_id'),
             'organization_id': acc.get('organization_id') or '', 'account_id': acc.get('id')}
     try:
@@ -325,7 +327,7 @@ def approve_and_send(piece_id: str, version_id: str, *, scheduled_at: object = .
     now = now or _now()
     with _send_lock:
         before = _snapshot(piece_id, version_id)
-        if before and _website.is_website(before[4]) and (scheduled_at is not None or by_hand):
+        if before and _website.is_website(before[4]) and by_hand:
             raise _pieces.PieceError('Use Publish now to release this website post.', 409, code='website')
         out = _pieces.approve_version(piece_id, version_id, scheduled_at=scheduled_at, by=by, now=now,
                                       shown=shown, publish_now=scheduled_at is None, by_hand=by_hand)

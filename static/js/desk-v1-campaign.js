@@ -97,14 +97,16 @@
       if (result === 'deleted' && el.isConnected) window.deskV1Back();
     });
     const restore = el.querySelector('[data-camp-restore]');
-    if (restore) restore.onclick = () => _restoreCampaign(camp, () => deskV1FillCampaignSummary(el, params));
+    // The panel around this summary redraws with it when it said how (desk-v1-campaign-drawer.js).
+    const moved = params.onArchived || (() => deskV1FillCampaignSummary(el, params));
+    if (restore) restore.onclick = () => _restoreCampaign(camp, moved);
     const moreBtn = el.querySelector('[data-camp-more-btn]');
     if (moreBtn) moreBtn.onclick = (e) => {
       e.stopPropagation();
       deskV1OpenCampaignMoreMenu(moreBtn, camp.id, {
         onDone: (result) => {
           if (result === 'deleted' && el.isConnected) window.deskV1Back();
-          else deskV1FillCampaignSummary(el, params);
+          else moved();
         },
       });
     };
@@ -320,6 +322,17 @@
   }
   window.deskV1RestoreCampaign = _restoreCampaign;
 
+  // Asks first, in the one confirm sheet every Archive control uses.
+  function _confirmArchive(camp, onDone) {
+    DeskV1Kit.openConfirmSheet({
+      title: `Archive “${camp.plan.title}”?`,
+      body: 'Archiving stops future activity on this campaign and keeps its results and receipts. It does not remove any posts already on a platform. You can undo right after.',
+      confirmLabel: 'Archive', cancelLabel: 'Cancel',
+      onConfirm: () => _archiveCampaign(camp, onDone),
+    });
+  }
+  window.deskV1ConfirmArchiveCampaign = _confirmArchive;
+
   // triggerEl's own parent becomes the positioned host (same convention as
   // _openCardMenu below) — works whether triggerEl sits in the campaign
   // header's own wrapper or a Home card's, so one function serves both.
@@ -381,12 +394,7 @@
     if (archBtn) archBtn.onclick = (e) => {
       e.stopPropagation();
       close();
-      DeskV1Kit.openConfirmSheet({
-        title: `Archive “${camp.plan.title}”?`,
-        body: 'Archiving stops future activity on this campaign and keeps its results and receipts. It does not remove any posts already on a platform. You can undo right after.',
-        confirmLabel: 'Archive', cancelLabel: 'Cancel',
-        onConfirm: () => _archiveCampaign(camp, opts.onDone),
-      });
+      _confirmArchive(camp, opts.onDone);
     };
   }
   window.deskV1OpenCampaignMoreMenu = deskV1OpenCampaignMoreMenu;

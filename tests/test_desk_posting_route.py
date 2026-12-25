@@ -131,17 +131,17 @@ def test_several_blockers_are_all_listed(world, monkeypatch):
     assert codes(_posting.route_for(acct('x'))) == ['signin', 'post_permission']
 
 
-def test_website_with_complete_setup_needs_a_press(world, monkeypatch):
+def test_website_with_complete_setup_goes_out_by_itself(world, monkeypatch):
     from mc import desk_website
     monkeypatch.setattr(desk_website, 'config', lambda acc: {})
     rec = acct('blog', account_kind='own_website')
-    assert _posting.route_for(rec) == {'mode': 'post_it', 'blockers': []}
+    assert _posting.route_for(rec) == {'mode': 'automatic', 'blockers': []}
 
 
 def test_website_setup_incomplete(world):
     rec = acct('blog', account_kind='own_website', identity='https://example.com', website={})
     route = _posting.route_for(rec)
-    assert route['mode'] == 'post_it' and codes(route) == ['website_setup']
+    assert route['mode'] == 'automatic' and codes(route) == ['website_setup']
     assert route['blockers'][0]['fix'] is None
     assert 'site repository' in route['blockers'][0]['text']
 

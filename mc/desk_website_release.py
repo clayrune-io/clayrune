@@ -1,4 +1,9 @@
-"""Release one human-approved site version from a clean Git worktree."""
+"""Release one approved site version from a clean Git worktree.
+
+`desk_tick` starts it after the same checks as any other post: a person's Publish
+now, or, at the set time, the approval that covers that time (or the campaign's
+Autopilot). The checks run again just before the deploy.
+"""
 from __future__ import annotations
 
 import subprocess
@@ -19,7 +24,18 @@ def in_flight(piece_id: str, version_id: str) -> bool:
     return (piece_id, version_id) in _active
 
 
-def start(piece: dict, version: dict, campaign: dict | None, account: dict, body: str) -> str:
+def busy(account: dict | None) -> bool:
+    """Another post is being published to this site. A scheduled post waits for it."""
+    if not _active:
+        return False
+    try:
+        return Path(website.config(account or {})['repo']).resolve() in _active.values()
+    except website.WebsiteError:
+        return False        # `start` says what is wrong with the setup
+
+
+def start(piece: dict, version: dict, campaign: dict | None, account: dict, body: str, *,
+          attended: bool, publish_now: bool) -> str:
     from mc import desk_tick as tick
     from mc import desk_pieces as pieces
 
@@ -63,8 +79,6 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
         return finished
 
     try:
-        if (version.get('approved') or {}).get('publish_now') is not True:
-            raise website.WebsiteError('Press Publish now to approve this website release.')
         site = website.config(account)
         repo = Path(site['repo']).resolve()
         if repo in _active.values():
@@ -102,7 +116,7 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
                        'body': body, 'posted_at': now.isoformat(), 'verified_at': now.isoformat(),
                        'website_title': title}
             try:
-                tick._complete_from_receipt(piece, version, campaign, account, receipt, attended=True, now=now)
+                tick._complete_from_receipt(piece, version, campaign, account, receipt, attended=attended, now=now)
             finally:
                 cleanup()
 
@@ -119,7 +133,8 @@ def start(piece: dict, version: dict, campaign: dict | None, account: dict, body
                 cleanup()
                 return
             store, current, approved, camp, acc = snapshot
-            reason = tick._refusal(store, current, approved, camp, acc, tick._now(), attended=True, publish_now=True)
+            reason = tick._autopilot.decide(store, current, approved, camp, acc, tick._now(), attended=attended,
+                                            publish_now=publish_now, sending=True).reason
             if reason or not website.is_website(acc):
                 fail(str(reason or 'The website connection changed. Review the post again.'))
                 return

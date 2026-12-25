@@ -54,12 +54,11 @@ def _resolve(account: dict, pub: dict | None, vault: dict | None) -> dict:
     def state() -> dict:
         return pub if pub is not None else desk_accounts.publish_state(account, vault, open_entry=False)
 
-    # A website release is refused without a person's Publish now (`desk_website_release.start`).
     if desk_website.is_website(account):
         answer = state()
         if answer['ready']:
-            return _route(POST_IT)
-        return _route(POST_IT, _blocker('website_setup', f'The website setup is not finished. {answer["reason"]}', None))
+            return _route(AUTOMATIC)
+        return _route(AUTOMATIC, _blocker('website_setup', f'The website setup is not finished. {answer["reason"]}', None))
 
     if capability == 'assisted':
         if platform in desk_assisted_post.ROUTES and _signed_out(account):

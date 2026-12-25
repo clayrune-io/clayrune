@@ -2,7 +2,7 @@
 /**
  * An article draft with a time on it. Ron, 2026-12-25: he set 11:05 on a blog post nobody
  * had approved. The sheet closed without a word, nothing was posted, and an article had no
- * button that sends it to review. A website post also never goes out by the clock. Setting a time on a draft must say it will not post, and
+ * button that sends it to review. Setting a time on a draft must say it will not post, and
  * Send to review must open the review screen on it, from the calendar sheet and from the
  * piece page. A drag, an approved post and an Autopilot draft get no warning.
  *
@@ -120,7 +120,7 @@ async function run(browser, viewport) {
   try {
     await page.waitForFunction(() => window.DeskV1Store.state().campaigns.length > 0);
     const toasts = () => page.evaluate(() => document.body.innerText);
-    const NOTE = 'It will not post on its own. The time is saved, but a website post waits for you to press Publish now. Send it to review to get a reminder.';
+    const NOTE = 'Still a draft: it will not post yet. The time is saved, but you have to approve it first.';
     const open = (id) => page.evaluate((vid) => {
       const { families } = window.DeskV1Store.state();
       const fam = families.find((f) => f.versions.some((x) => x.id === vid));
@@ -131,7 +131,7 @@ async function run(browser, viewport) {
     await page.click('[data-home-filter="passed"]');
     await page.locator('[data-cal-move-it="v-late"]:visible').click();
     const sheet = page.locator('[data-cal-detail]');
-    check((await sheet.innerText()).includes('Nothing was posted at this time. Posts to your website go out when you press Publish now, never on their own. This is still a draft: send it to review first.'),
+    check((await sheet.innerText()).includes('Nothing was posted at this time: this is still a draft, and you have not approved it.'),
       'the sheet says why nothing was posted', 'sheet reads: ' + await sheet.innerText());
     const box = await sheet.locator('[data-draft-to-review]').boundingBox();
     check(box.x >= 0 && box.x + box.width <= viewport.width && (viewport.width > 960 || box.height >= 44), 'Send to review fits', 'button box ' + JSON.stringify(box));
@@ -170,8 +170,7 @@ async function run(browser, viewport) {
     await page.waitForSelector('.desk-v1-calendar button');
     await open('v-late');
     const note = page.locator('[data-draft-review]');
-    check((await note.innerText()).trim() === 'Posts to your website go out when you press Publish now, never on their own. You get a reminder at the set time.',
-      'a website post in review says it waits for Publish now', 'reads: ' + await note.innerText());
+    check(await page.locator('[data-cal-detail]').count() === 1 && await note.count() === 0, 'a website post in review gets no draft warning', 'a warning is shown');
     await open('v-x');
     check((await note.innerText()).includes('This is still a draft. It will not post until you approve it, even with a time set.'),
       'a draft for another account asks for approval', 'reads: ' + await note.innerText());

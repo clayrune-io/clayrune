@@ -1,13 +1,14 @@
 """Exercise the human release, actual local Git and owned jobs with a fake deploy."""
 import subprocess
 import time
+from datetime import timedelta
 
 import pytest
 import requests
 
 from mc import desk_pieces, desk_tick, desk_website_git, desk_website_release, project_ledger
 from mc.blueprints import agent_routes
-from test_desk_tick import edit_store, ledger, stored, version, world  # noqa: F401
+from test_desk_tick import NOW, edit_store, ledger, stored, version, world  # noqa: F401
 
 
 def git(repo, *args):
@@ -146,12 +147,12 @@ def test_site_job_checks_live_title_and_retries_a_single_commit(world, website, 
     assert git(repo, 'worktree', 'list').count('\n') == 0
 
 
-def test_site_release_needs_human_publish_now_and_a_checked_out_branch(world, website, monkeypatch):
+def test_site_release_needs_a_human_approval_and_a_checked_out_branch(world, website, monkeypatch):
     repo, deployed, piece, vid, _, completed = website
     monkeypatch.setattr(requests, 'get', lambda *a, **k: pytest.fail('Unexpected network call'))
-    assert approve(world, piece, vid, scheduled_at='2028-01-01T00:00:00Z').status_code == 409
     world.caller['unattended'] = True
     assert approve(world, piece, vid).status_code == 403
+    assert approve(world, piece, vid, scheduled_at='2028-01-01T00:00:00Z').status_code == 403
     world.caller['unattended'] = False
     git(repo, 'switch', '--detach')
     assert approve(world, piece, vid).status_code == 200
@@ -230,6 +231,66 @@ def test_site_release_rebases_once_if_checked_out_branch_advances(world, website
         assert 'source branch advanced' in final['failure']['reason']
         assert not completed and not deployed.exists()
         assert not list(repo.glob('blog-a-post-*.html'))
+
+
+def served(deployed):
+    return lambda url, **_: Response((deployed / url.rsplit('/', 1)[-1]).read_text(encoding='utf-8'))
+
+
+def test_an_approved_site_post_goes_out_at_its_time(world, website, monkeypatch):
+    repo, deployed, piece, vid, _, _ = website
+    monkeypatch.setattr(requests, 'get', served(deployed))
+    when = NOW + timedelta(hours=2)
+    assert approve(world, piece, vid, scheduled_at=when.isoformat()).status_code == 200
+    assert stored(piece, vid)['state'] == 'scheduled'
+    desk_tick.run_once(when - timedelta(minutes=1))
+    assert stored(piece, vid)['state'] == 'scheduled' and not deployed.exists()
+    monkeypatch.setattr(desk_tick, '_now', lambda: when + timedelta(seconds=30))
+    desk_tick.run_once(when + timedelta(seconds=30))
+    published = result(piece, vid)
+    assert published['state'] == 'verified_published', published
+    assert git(repo, 'log', '-1', '--format=%s') == 'Publish A post'
+    desk_tick.run_once(when + timedelta(minutes=2))
+    assert len(ledger()) == 1 and git(repo, 'rev-list', '--count', 'HEAD') == '2'
+
+
+def test_a_timed_site_post_nobody_approved_stays_put(world, website, monkeypatch):
+    _, deployed, piece, vid, _, completed = website
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: pytest.fail('Unexpected network call'))
+    when = NOW + timedelta(hours=2)
+    desk_pieces.update_version(piece, vid, {'scheduled_at': when.isoformat()})
+    desk_tick.run_once(when + timedelta(minutes=1))
+    assert stored(piece, vid)['state'] == 'needs_review'
+    assert not completed and not deployed.exists()
+
+
+def test_a_site_post_changed_after_approval_does_not_go_out(world, website, monkeypatch):
+    _, deployed, piece, vid, _, completed = website
+    monkeypatch.setattr(requests, 'get', lambda *a, **k: pytest.fail('Unexpected network call'))
+    when = NOW + timedelta(hours=2)
+    assert approve(world, piece, vid, scheduled_at=when.isoformat()).status_code == 200
+    edit_store(lambda data: data['pieces'][piece]['versions'][0].update(body='Not what was approved.'))
+    monkeypatch.setattr(desk_tick, '_now', lambda: when)
+    desk_tick.run_once(when)
+    result(piece, vid)
+    assert stored(piece, vid)['state'] in ('needs_review', 'held')
+    assert not completed and not deployed.exists()
+
+
+def test_two_site_posts_due_together_go_out_one_after_the_other(world, website, monkeypatch):
+    repo, deployed, piece, vid, _, _ = website
+    monkeypatch.setattr(requests, 'get', served(deployed))
+    second = version(world, account='ch-blog', cid=None, project_id='alpha', body='Another.', piece='p2', vid='v2')
+    when = NOW + timedelta(hours=2)
+    for key in ((piece, vid), second):
+        assert approve(world, *key, scheduled_at=when.isoformat()).status_code == 200
+    monkeypatch.setattr(desk_tick, '_now', lambda: when)
+    desk_tick.run_once(when)
+    states = {result(piece, vid)['state'], result(*second)['state']}
+    assert states == {'verified_published', 'scheduled'}
+    desk_tick.run_once(when)
+    assert {result(piece, vid)['state'], result(*second)['state']} == {'verified_published'}
+    assert git(repo, 'rev-list', '--count', 'HEAD') == '3'
 
 
 def test_website_title_is_part_of_the_displayed_version(world, website):

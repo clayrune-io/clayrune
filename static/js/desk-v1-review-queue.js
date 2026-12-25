@@ -45,7 +45,7 @@
     for (const family of workspace.families) {
       const campaign = campaigns.get(family.campaignId);
       if ((family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
-      if (family.archivedAt || window.DeskV1PostActions.skipped(family)) continue;
+      if (family.archivedAt || window.DeskV1PostActions.skipped(family) || window.DeskV1CampaignArchive.archived(campaign)) continue;
       for (const version of window.DeskV1ComposerChannels.versions(family)) {
         if (!marks().queued(version) || excludedAccounts.has(version.channelId)) continue;
         out.push({ family, version, campaign, channel: channels.get(version.channelId),

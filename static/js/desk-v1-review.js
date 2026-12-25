@@ -661,8 +661,7 @@
       : _byHand(channel) ? 'Approve and create publishing task'
       : retry ? (hasSchedule ? 'Approve again and schedule' : 'Approve again')
       : (hasSchedule ? 'Approve and schedule' : 'Approve');
-    const reasons = window.DeskV1PublishNow.approvalReasons(channel, _live());
-    if (stop) reasons.unshift(stop);
+    const reasons = stop ? [stop] : [];
     if (_live()) {
       // The server refuses all of these too (M19); saying them here is so the
       // button is never a click that can only come back with a 409.

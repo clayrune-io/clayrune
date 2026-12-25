@@ -10,7 +10,7 @@ or changes a post.
 
 What needs a person (`_condition`):
   due      a post a person presses once: the publishing task the tick wrote
-  website  a website post whose date has passed, waiting for Publish now
+  website  a website post whose date has passed and nobody approved
   failed, held, unknown   an automatic post that did not go out
   waiting  an approved post stopped until a person acts (`desk_send_recovery`)
   review   a dated post sent back to review instead of going out
@@ -101,7 +101,7 @@ def _words(kind: str, piece: dict, account: dict) -> tuple[str, str]:
     if kind == 'due':
         return f'Time to post on {where}', f'{post} is ready. Open it and press Post it.'
     if kind == 'website':
-        return 'A website post is waiting for you', f'{post} is due. Open it and press Post it.'
+        return 'A website post is waiting for you', f'{post} is due, but you have not approved it. Open it and press Post it.'
     if kind == 'failed':
         return 'A post did not go out', f'{post} did not post to {where}. Open it to see why.'
     if kind == 'unknown':

@@ -81,7 +81,7 @@ def prepare(root: Path, site: dict, piece: dict, version: dict, body: str) -> tu
     date = (piece.get('created_at') or '')[:10]
     paragraphs = [f'<p>{html.escape(p).replace(chr(10), "<br>")}</p>' for p in re.split(r'\n\s*\n', body) if p]
     paths = []
-    approved = dict(version['approved']['shown']['media'])
+    approved = dict(((version.get('approved') or {}).get('shown') or {}).get('media') or [])
     for number, asset in enumerate(piece.get('assets') or [], 1):
         src = _resolve_under_uploads(asset['path'])
         kind = asset_kind_for(src.name)

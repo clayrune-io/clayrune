@@ -133,9 +133,9 @@ def publish_state(acc: dict, vault: dict | None = None, *, open_entry: bool = Tr
         from mc import desk_website
         try:
             desk_website.config(acc)
-            return {'ready': True, 'reason': None, 'secret': None, 'unattended_ok': False}
+            return {'ready': True, 'reason': None, 'secret': None, 'unattended_ok': None}
         except (ValueError, OSError) as error:
-            return {'ready': False, 'reason': str(error), 'secret': None, 'unattended_ok': False}
+            return {'ready': False, 'reason': str(error), 'secret': None, 'unattended_ok': None}
     if acc.get('capability') == 'none':
         return {'ready': False, 'reason': 'read-only account: the Desk reads it and does not publish there',
                 'secret': None, 'unattended_ok': None}

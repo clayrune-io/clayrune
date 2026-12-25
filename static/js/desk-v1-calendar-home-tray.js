@@ -41,7 +41,7 @@ import { cardLine } from './desk-v1-post-missing-card.js';
   function html(workspace, state, colors, suggested) {
     const { versions } = window.DeskV1ComposerChannels;
     const groups = new Map(workspace.campaigns
-      .filter((campaign) => !state.excludedCampaigns.has(campaign.id))
+      .filter((campaign) => !state.excludedCampaigns.has(campaign.id) && !window.DeskV1CampaignArchive.archived(campaign))
       .map((campaign) => [campaign.id, { campaign, cards: [], suggestions: [] }]));
     if (!state.excludedCampaigns.has('')) groups.set(null, { campaign: null, cards: [], suggestions: [] });
     const channels = new Map(workspace.channels.map((channel) => [channel.id, channel]));

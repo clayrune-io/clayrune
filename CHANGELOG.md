@@ -7,11 +7,21 @@
 - `GET /api/agent/providers` reports `key_saved` as true or false. It never returns the key.
 - Needs a server restart and a hard reload.
 
+## [2026-12-25] - Desk: website posts go out at their set time, and Archive is easy to find
+
+- A post to your own website that you approved with a time now publishes at that time, like any other account. Before, only **Publish now** released it. **Approve and schedule** works for it on the review screen.
+- An Autopilot campaign can send its website posts at their time too.
+- A post nobody approved, or one changed after it was approved, still does not go out.
+- Two website posts due at the same time go out one after the other.
+- An open calendar now shows a post once it has been published, without a reload.
+- The campaign panel ends with **Archive campaign**. It was only in a small menu at the top.
+- An archived campaign leaves the campaign list, the review queue and the unscheduled tray. What it posted stays on the calendar. **Archived campaigns** at the end of the list opens it again, with **Restore campaign**.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-25] - Desk: a time that will not post by itself now says so
 
 - Setting a time on a draft used to close without a word, and nothing was posted at that time. The reschedule sheet and the piece page now say the post still needs approval, and offer **Send to review**.
 - An article draft had no button that sent it to review. **Send to review** is now on its page and in the calendar's reschedule sheet.
-- Posts to your own website go out only when you press **Publish now**. The Desk now says that where you set the time. Once the post is in review, the set time brings a reminder; a draft gets none.
 - **Review** on an article with no campaign opens the review screen instead of the post composer.
 - Needs a hard reload. No server restart.
 

@@ -79,8 +79,9 @@
       if (family.suggestion) continue;
       const campaign = campaigns.get(family.campaignId);
       if ((family.campaignId && !campaign) || excludedCampaigns.has(campaign?.id ?? '')) continue;
-      const versions = family.versions || [];
-      if (family.archivedAt || window.DeskV1PostActions.skipped(family)) {
+      const shelf = window.DeskV1CampaignArchive;
+      const versions = shelf.posts(campaign, family.versions || []);
+      if (family.archivedAt || window.DeskV1PostActions.skipped(family) || (shelf.archived(campaign) && !versions.length)) {
         if (!versions.length || versions.some((version) => !excludedAccounts.has(version.channelId))) {
           attentionPosts.archived.push({ family, campaign });
         }
@@ -88,7 +89,7 @@
       }
       const byDay = new Map();
       const matches = { review: [], passed: [] };
-      for (const version of window.DeskV1ComposerChannels.versions(family)) {
+      for (const version of shelf.posts(campaign, window.DeskV1ComposerChannels.versions(family))) {
         if (excludedAccounts.has(version.channelId)) continue;
         const reserved = reservations.get(version.id);
         const when = dates.versionWhen(version) || (reserved && !isNaN(reserved) ? reserved : null);

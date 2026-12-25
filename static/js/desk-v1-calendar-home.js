@@ -46,6 +46,7 @@
     });
   }
 
+  const archive = () => window.DeskV1CampaignArchive;
   function campaignChoice(campaign, excluded, colors) {
     const id = campaign?.id ?? '';
     const name = title(campaign);
@@ -82,8 +83,9 @@
       <div id="dc-filter-options" class="dc-filter-options" ${state.filtersOpen ? 'data-open' : ''}>
         <div class="dc-rail-heading"><strong>Campaigns</strong><button type="button" data-home-new-campaign>+ New campaign</button></div>
         ${state.previousCampaignTicks ? '<button type="button" data-home-restore-campaigns>Restore campaign filters</button>' : ''}
-        ${workspace.campaigns.map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
+        ${workspace.campaigns.filter((campaign) => !archive().archived(campaign)).map((campaign) => campaignChoice(campaign, state.excludedCampaigns, colors)).join('')}
         ${campaignChoice(null, state.excludedCampaigns, colors)}
+        ${archive().railHTML(workspace.campaigns, state.archivedCampaignsOpen, (campaign) => campaignChoice(campaign, state.excludedCampaigns, colors))}
         <div class="dc-rail-heading"><strong>Accounts</strong><button type="button" data-home-connect>+ Connect</button></div>
         ${workspace.channels.map((channel) => `<label class="dc-account-choice"><input type="checkbox" data-home-account="${esc(channel.id)}" ${state.excludedAccounts.has(channel.id) ? '' : 'checked'}>${mark(channel)}<span>${esc(accountName(channel))}</span></label>`).join('') || '<p class="dc-accounts-empty">No accounts connected yet.</p>'}
       </div>
@@ -181,6 +183,7 @@
     el.querySelectorAll('[data-home-open-campaign]').forEach((btn) => {
       btn.onclick = () => openCampaign(btn.dataset.homeOpenCampaign);
     });
+    archive().bindRail(el, state, repaint);
     el.querySelector('[data-home-new-campaign]').onclick = () => window.DeskV1CampaignSheet.open({ host: el,
       created: (campaign) => focusAfter(`[data-home-campaign="${CSS.escape(campaign.id)}"]`) });
     el.querySelector('[data-home-ask-suggestions]').onclick = (event) => window.DeskV1AskSuggestions.open(event.currentTarget, store(), state, repaint);
@@ -301,6 +304,7 @@
     // Every answer to the Autopilot read, one asked before this calendar was drawn
     // included, repaints it once nothing of the person's is open (a repaint closes it).
     window.DeskV1CalendarSettle.follow(el, repaint);
+    window.DeskV1CalendarSending.follow(el, repaint);
     repaint();
   }
   window.deskV1RenderCalendarHome = render;

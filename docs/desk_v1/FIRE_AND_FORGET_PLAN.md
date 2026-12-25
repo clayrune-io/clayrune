@@ -36,9 +36,9 @@ fix with a button that opens that step. Connect says Ready only with zero
 blockers. Leaving early stays allowed; the tile then says what is left.
 No change to who may approve, to passcodes, or to what the publisher checks.
 
-Built (MC-1301). One correction to the list above: a website release still needs
-a person's **Publish now** (`desk_website_release.start`), so a website is `post_it`,
-not `automatic`. A service Clayrune has no account type for is saved by Connect as
+Built (MC-1301). A website first shipped as `post_it`: its release needed a person's
+**Publish now**. Since 2026-12-25 (Ron) it is `automatic`: an approved time, or the
+campaign's Autopilot, releases it from `desk_tick` like any other account. A service Clayrune has no account type for is saved by Connect as
 reference information only, so it has no route to show until it can be an account.
 
 ### Unit 2: Post it

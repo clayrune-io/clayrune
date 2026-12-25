@@ -198,11 +198,9 @@ def _sentence(code: str, acc: dict | None, reason: str) -> str:
 def on_refusal(piece: dict, ver: dict, acc: dict | None, reason: str) -> bool:
     """The release checks refused an approved version. True when a person can
     clear the reason, or it ends by itself (the minimum gap), and the version
-    keeps its approval; False leaves it to the normal hold. A website post is
-    released by a click only, so it is never kept waiting here."""
-    from mc import desk_website
+    keeps its approval; False leaves it to the normal hold."""
     code = getattr(reason, 'code', None)
-    if code not in CHECK_CODES | {GAP_CODE} or desk_website.is_website(acc):
+    if code not in CHECK_CODES | {GAP_CODE}:
         return False
     old = record(ver) or {}
     clears_at = getattr(reason, 'clears_at', None)

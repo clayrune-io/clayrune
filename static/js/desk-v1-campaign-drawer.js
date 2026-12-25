@@ -120,6 +120,7 @@
             <div id="dc-campaign-${key}" data-campaign-editor="${key}" hidden></div>
           </section>`).join('')}
           <section class="dc-campaign-card" data-campaign-section="log"><h3>Log</h3><div data-launch-log></div></section>
+          <section class="dc-campaign-card" data-campaign-section="archive"></section>
           ${window.DeskV1Store.live() ? '' : `<section class="dc-campaign-card" data-campaign-section="conversation">
             <details class="dc-campaign-conversation" open><summary>Campaign conversation</summary>
               <div id="desk-v1-camp-rightcol"></div></details>
@@ -131,7 +132,12 @@
     const paintCalendar = () => window.deskV1RenderCalendarHome(el.querySelector('.dc-campaign-backdrop'), home);
     paintCalendar();
     window.DeskV1CampaignPalette.mountSwatch(drawer.querySelector('[data-campaign-colour]'), campaign, paintCalendar);
-    window.deskV1FillCampaignSummary(drawer.querySelector('#desk-v1-camp-summary'), params);
+    // Undo can come after the panel was closed: the calendar behind it draws then.
+    const archiveChanged = () => {
+      if (drawer.isConnected) render(el, params, home);
+      else if (document.querySelector('#desk-v1-body > .desk-v1-calendar-home')) window.deskV1Render();
+    };
+    window.deskV1FillCampaignSummary(drawer.querySelector('#desk-v1-camp-summary'), { ...params, onArchived: archiveChanged });
     // What the campaign's agent reads before it answers (the line the old chat box carried).
     if (window.DeskV1Store.live()) {
       const project = window.DeskV1Store.state().projects.find((row) => row.id === campaign.projectId);
@@ -144,6 +150,7 @@
     const sample = drawer.querySelector('#desk-v1-camp-rightcol');
     if (sample) window.deskV1FillCampaignRightColumn(sample, params);
     window.DeskV1KeepReady.mount(drawer.querySelector('[data-campaign-section="keep-ready"]'), campaign.id);
+    window.DeskV1CampaignArchive.mount(drawer.querySelector('[data-campaign-section="archive"]'), campaign, archiveChanged);
     drawer.querySelector('[data-campaign-close]').onclick = window.deskV1Back;
     el.querySelector('.dc-campaign-scrim').onclick = window.deskV1Back;
     drawer.querySelector('[data-campaign-edit-dates]').onclick = () => {

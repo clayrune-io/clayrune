@@ -77,7 +77,7 @@
   gap: .5em;
   margin-top: .45em;
 }
-.dc-campaign-drawer button:is([data-stop], [data-campaign-close], [data-campaign-only],
+.dc-campaign-drawer button:is([data-stop], [data-stop-campaign], [data-campaign-close], [data-campaign-only],
   [data-campaign-edit-dates], [type="submit"]),
 .dc-slot button, .dc-calendar-home button[data-home-restore-campaigns] {
   color: var(--text);
@@ -89,7 +89,7 @@
   cursor: pointer;
 }
 .dc-campaign-drawer button[data-campaign-close] { font-size: 1.15em; line-height: 1; }
-.dc-campaign-drawer button:is([data-stop], [data-campaign-only], [data-campaign-edit-dates]):hover,
+.dc-campaign-drawer button:is([data-stop], [data-stop-campaign], [data-campaign-only], [data-campaign-edit-dates]):hover,
 .dc-slot button:hover { background: var(--surface3); }
 .dc-campaign-drawer [data-campaign-editor]:not([hidden]) { margin-top: .65em; }
 .dc-campaign-drawer :is(.desk-v1-rules-textinput, .desk-v1-goal-select, .desk-v1-goal-dateinput) {
@@ -110,6 +110,6 @@
   .dc-campaign-scroll { padding: .55em .65em 1em; }
   .dc-campaign-card { padding: .6em .7em; }
   .dc-campaign-section-head, .dc-campaign-drawer .desk-v1-rules-inlinerow { flex-wrap: wrap; }
-  .dc-campaign-drawer button:is([data-stop], [data-campaign-close], [data-campaign-only],
+  .dc-campaign-drawer button:is([data-stop], [data-stop-campaign], [data-campaign-close], [data-campaign-only],
     [data-campaign-edit-dates]) { min-height: 2.4em; }
 }
