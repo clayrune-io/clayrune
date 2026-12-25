@@ -532,6 +532,11 @@ def test_a_key_run_is_never_retried_on_codexs_unnamed_default_model(world):
     proc = SimpleNamespace(_mc_codex_turn=billing.Turn(MODEL, billing._runs['mc-1']))
     assert world.runtime.retry_without_model(handle, proc) is False
     assert len(world.calls()) == 1
+    # The gate would refuse such a start too, but by then the chat has announced a
+    # retry and later turns would keep asking for the unnamed model.
+    assert not any('retrying this turn' in str(line) for line in session['log_lines'])
+    assert not session.get('_codex_native_model')
+    assert not session.get('_codex_retried_without_model')
 
 
 # ── errors Codex recovers from ───────────────────────────────────────────────

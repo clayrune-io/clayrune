@@ -7,6 +7,8 @@
 - Each key run is counted while it runs and stopped when one more request might not fit. If the count, the spend record or the vault cannot be read, the run is refused.
 - A turn that hits the limit before doing anything is run once more on the key. A turn that already did something is not repeated: the chat says it stopped part-way, and the next message continues on the key.
 - Runs on the key use the standard price tier. Sub-agents, image generation and hosted web search are off on them.
+- The key stays in the Clayrune server. Codex, your Codex hooks and your `notify` program only get a token that works for that one run, and your hooks keep running.
+- If the spend record is lost or damaged, nothing is spent until a person restarts the count with the passcode. The damaged file is kept.
 - The settings screen and the chat badge are not in this change. The API is `/api/codex-key/*` in `data/agent_reference/CLAYRUNE_API.md`; the design is `docs/CODEX_KEY_BILLING_SPEC.md`.
 - Needs a server restart.
 
