@@ -62,6 +62,8 @@
     storyboard:    { parent: 'campaign', label: _storyboardLabel, render: () => window.deskV1RenderVideoEditor || window.deskV1RenderStoryboard },
     // MC-1024: Studio's own creation page, no campaign: {kind} opens a new
     // video/image, {itemId} an item Studio already made. Back is `‹ Studio`.
+    // MC-1151: the campaign's manual agent-listings checklist (desk-v1-agent-channel.js).
+    listings:      { parent: 'campaign', label: 'Agent listings', render: () => window.deskV1RenderAgentListings },
     'studio-create': { parent: 'studio', label: (params) => (window.deskV1StudioCreateLabel ? window.deskV1StudioCreateLabel(params) : 'New'), render: () => window.deskV1RenderStudioCreate },
   };
 

@@ -205,9 +205,11 @@
         <div class="desk-v1-where-sources-title">Sources — select accounts for this campaign</div>
         <div class="desk-v1-where-sources-row">${src.bound.map((ch) => _sourceHTML(camp, ch)).join('')}${src.off.map(_offSourceHTML).join('')}${src.readOnly.map(_readOnlySourceHTML).join('')}${window.DeskV1WhereServices.html(_fx().channels || [])}</div>
       </section>
+      <div class="desk-v1-al-mount" data-agent-listings-entry></div>
     </div>`;
     _wire(el, camp);
     window.DeskV1WhereServices.bind(el, _repaint);
+    window.deskV1RenderAgentListingsEntry?.(el.querySelector('[data-agent-listings-entry]'), camp);
   }
 
   function _wire(el, camp) {

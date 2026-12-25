@@ -110,7 +110,7 @@ prompt space in every future turn that touches its subject.
 
 ## Desk connection removal
 
-Desk agent listings (no screen yet): `/api/desk/agent-listings/<project_id>/<campaign_id>`.
+Desk agent listings (screen: campaign → Agent listings): `/api/desk/agent-listings/<project_id>/<campaign_id>`.
 `GET` reads everything, `POST` opens the checklist, `POST …/entries`, `POST …/drafts`
 and `POST …/drafts/<revision_id>/recheck` are agent-callable, and
 `GET …/drafts/<revision_id>/export?content_hash=` returns text only when it passed

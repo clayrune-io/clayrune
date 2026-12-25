@@ -1,5 +1,16 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk agent listings: the screen (MC-1151)
+
+- A campaign's channel overview now has **Agent listings**: a checklist for directories and documentation that AI tools read. You submit everything yourself. Nothing is posted, sent or installed.
+- Say what your product ships, answer what each place requires, add your evidence, and write one draft per place. The check lists why it held a draft, and each reason moves you to the field.
+- Copy and download hand out exactly the text that passed. If the browser refuses to copy, the text is shown for you to select.
+- You can record what happened afterwards. It is shown as your report, never as something Clayrune confirmed.
+- If the checklist changed elsewhere, nothing is saved, what you typed stays, and you can load the new version.
+- The text check no longer holds honest English such as "Atlas Search finds issues in a tracker." Only the pair "in a" followed by a word counts; either word alone still does not.
+- The listing read now also returns the words for each check rule and the drafts that have passed.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - The memory index is kept inside what Claude loads (MC-1134, unit 1)
 
 - Claude Code loads only the first 200 lines or 25,000 characters of a project's `MEMORY.md` and drops whole lines after that. Only the agent was told. Lines past the cut reached no chat, and no search found them.

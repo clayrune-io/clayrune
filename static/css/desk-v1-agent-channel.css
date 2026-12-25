@@ -1,0 +1,71 @@
+/* Desk v1 — Agent listings (MC-1151 P4b). One unit, one file; load order is in static/js/desk-v1-entry.js.
+   Everything is text: a state is a word, never only a colour. */
+.desk-v1-al {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+  width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 4px 2px 24px;
+  font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); color: var(--text);
+}
+/* The body scrolls; a child of a column must not be squeezed to fit it. */
+.desk-v1-al > * { flex: 0 0 auto; min-width: 0; }
+.desk-v1-al p { margin: 0; overflow-wrap: anywhere; }
+.desk-v1-al-head { display: flex; flex-direction: column; gap: 6px; }
+.desk-v1-al-h { margin: 4px 0 0; font-size: calc(var(--desk-zoom-font, 13px) * 16 / 13); font-weight: 700; }
+.desk-v1-al-card, .desk-v1-al-entry {
+  border: 1px solid var(--border2); border-radius: 10px; background: var(--surface);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.desk-v1-al h3 { margin: 0; font-size: calc(var(--desk-zoom-font, 13px) * 14 / 13); font-weight: 700; }
+.desk-v1-al h4 { margin: 0; font-size: calc(var(--desk-zoom-font, 13px) * 13 / 13); font-weight: 700; overflow-wrap: anywhere; }
+.desk-v1-al-dim { font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); color: var(--text-dim); font-weight: 400; overflow-wrap: anywhere; }
+.desk-v1-al-url { overflow-wrap: anywhere; word-break: break-word; color: var(--accent); }
+.desk-v1-al-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.desk-v1-al-list:empty { display: none; }
+.desk-v1-al-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+/* .btn-secondary never wraps; a finding is a sentence and must, at 390px. */
+.desk-v1-al button.desk-v1-al-btn { min-height: 34px; max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.desk-v1-al-btn[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 700; }
+.desk-v1-al-btn[disabled] { opacity: 0.55; cursor: default; }
+.desk-v1-al-fieldset { border: 1px solid var(--border2); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; }
+.desk-v1-al-fieldset legend { font-weight: 600; padding: 0 4px; }
+.desk-v1-al-label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.desk-v1-al input[type="text"], .desk-v1-al textarea, .desk-v1-al select {
+  width: 100%; max-width: 100%; box-sizing: border-box; font: inherit; font-weight: 400; color: var(--text);
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; padding: 7px 9px;
+}
+.desk-v1-al textarea { resize: vertical; }
+.desk-v1-al-item { border-top: 1px solid var(--border2); padding-top: 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.desk-v1-al-statuses { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 0; }
+.desk-v1-al-statuses div { display: flex; gap: 6px; }
+.desk-v1-al-statuses dt { color: var(--text-dim); }
+.desk-v1-al-statuses dd { margin: 0; font-weight: 700; }
+.desk-v1-al-reqs, .desk-v1-al-findings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+/* The three answers differ by word, mark and border shape, not by colour alone. */
+.desk-v1-al-req { border: 1px solid var(--border2); border-left-width: 4px; border-radius: 6px; padding: 8px 10px; display: flex; flex-direction: column; gap: 5px; overflow-wrap: anywhere; }
+.desk-v1-al-req[data-state="confirmed"] { border-left: 4px solid var(--border2); }
+.desk-v1-al-req[data-state="missing"] { border-left: 4px double var(--amber-text); }
+.desk-v1-al-req[data-state="not_answered"] { border-style: dashed; }
+.desk-v1-al-editor { display: flex; flex-direction: column; gap: 12px; border-top: 1px dashed var(--border2); padding-top: 10px; min-width: 0; }
+.desk-v1-al-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.desk-v1-al-evidencebox { display: flex; flex-direction: column; gap: 6px; border-left: 2px solid var(--border2); padding-left: 10px; min-width: 0; }
+.desk-v1-al-cite { display: flex; gap: 8px; align-items: flex-start; }
+.desk-v1-al-excerpt { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.desk-v1-al-details summary { cursor: pointer; font-weight: 600; padding: 3px 0; }
+.desk-v1-al-details[open] > summary { margin-bottom: 6px; }
+.desk-v1-al-details > *:not(summary) { margin-bottom: 8px; }
+.desk-v1-al-steps { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.desk-v1-al-preview, .desk-v1-al-fallback {
+  white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin: 0; max-height: 320px; overflow: auto;
+  font-family: ui-monospace, Consolas, monospace; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13);
+  background: var(--surface2); border: 1px solid var(--border2); border-radius: 6px; padding: 10px; user-select: text; -webkit-user-select: text;
+}
+.desk-v1-al-quote { font-family: ui-monospace, Consolas, monospace; font-size: calc(var(--desk-zoom-font, 13px) * 12 / 13); white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-dim); padding: 3px 0 0 8px; }
+.desk-v1-al-result { font-weight: 700; }
+.desk-v1-al-evidence { font-style: italic; }
+.desk-v1-al-msg { border: 1px solid var(--border2); border-radius: 6px; padding: 8px 10px; font-weight: 600; display: flex; flex-direction: column; gap: 8px; overflow-wrap: anywhere; }
+.desk-v1-al-msg[hidden] { display: none; }
+.desk-v1-al-msg[data-tone="warn"], .desk-v1-al-msg[data-tone="error"] { border-color: var(--amber-text); color: var(--amber-text); }
+.desk-v1-al :focus-visible, .desk-v1-al-entry button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.desk-v1-al-entry { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 12px; }
+.desk-v1-al-entry > div { min-width: 0; flex: 1 1 200px; }
+.desk-v1-al-entry-title { font-weight: 700; }
+.desk-v1-al-mount:empty { display: none; }

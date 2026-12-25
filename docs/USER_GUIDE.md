@@ -3178,6 +3178,39 @@ The agent's campaign-suggestion brief also includes a short digest of the most
 recent completed campaign in the same project, with measurement coverage.
 These results reuse existing engagement reads and do not trigger platform calls.
 
+### Agent listings
+
+Agent listings is a checklist for places AI tools read, such as the MCP
+Registry, plugin and skill directories, and documentation files. You submit
+every listing yourself. Nothing here is posted, sent or installed, and being
+listed has no measured effect on recommendations.
+
+Open a campaign, find **Agent listings** in its channel overview and choose
+**Open agent listings**. The back button returns to the campaign.
+
+1. Choose **Start the checklist**.
+2. Under **What you ship**, add each item: an MCP server, plugin, skill,
+   library or app integration, with its public address. If you ship nothing
+   you can install, say so.
+3. Each card says whether that place applies and why. Answer the questions on
+   it with **I have this** or **I do not have it**. An unanswered question is
+   shown as **Not answered**.
+4. Choose **Write the listing**, fill in the fields, and add evidence: the
+   exact words from your own public page and its address. Tick the evidence
+   that backs each field.
+5. Choose **Prepare and check the draft**. If the draft is held, pick a reason
+   to jump to the field. The check reads English only. It does not check that
+   your evidence is true or open any link.
+6. When the card says **Ready to copy**, use **Copy draft** or **Download as a
+   file**, then submit it on the directory's own site. **How to submit it
+   yourself** lists the steps and the official pages.
+7. Under **Record what you did with it**, note whether you submitted it or it
+   was listed, rejected or withdrawn. This asks for your dashboard passcode
+   and is stored as your report.
+
+If the checklist changed while you were typing, nothing is saved and your text
+stays. **Load the new version** brings in the change.
+
 ## Desk Connections: add or check a service
 
 To remove a connection, open its tile and choose **Remove**, then confirm in the shared sheet. This also works for a failed software setup that was never registered. Software and generation-engine removal ask for your dashboard passcode. Cancelling either prompt changes nothing; a refusal keeps the connection and shows the reason. Confirmed removal has no Undo.

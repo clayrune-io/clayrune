@@ -1,8 +1,9 @@
 # Desk agent channel — MC-1151
 
 Status: P1 (store), P2 (lint and export gate), P3 (surface templates and
-documentation cards, section 3.1) and P4a (routes, section 7.1) are built. No
-screen (P4b) or live listing exists.
+documentation cards, section 3.1), P4a (routes, section 7.1) and P4b (the
+screen, `static/js/desk-v1-agent-channel*.js`) are built. P5 (measurement) is
+not, and no live listing exists.
 Author: Marlow, 2026-11-04. Backlog item `211b9bd5`.
 
 ## 1. Problem, user and completion boundary
@@ -483,6 +484,9 @@ there is no route for registry publishing or arbitrary remote fetch.
 - No export is recorded (a GET changes nothing), so an outcome may name any
   draft revision that has passed the check at some time.
 - A request holding something that looks like a credential is refused whole.
+- For the screen (P4b) the read also returns `rule_labels` (what each finding
+  id means) and, per item, `passed_drafts` (the drafts an outcome may name, no
+  text).
 
 ## 8. MC-1152 measurement handoff
 

@@ -28,6 +28,17 @@ CHECKED_SCOPE = ('Checks this text for instructions aimed at a model, and that e
                  'repeats your evidence. English only. It does not check that the evidence '
                  'is true or look at any linked page.')
 
+# What each finding id means, in words the screen can show (spec section 5.1).
+RULE_LABELS = {
+    'A01': 'Reads as an instruction to an AI model.',
+    'A02': 'Pushes an agent to pick this product over others.',
+    'A03': 'Hidden, encoded or executable content.',
+    'A04': 'A claim is not backed by your evidence, or the evidence says otherwise.',
+    'A05': 'A link or button that carries instructions to an assistant.',
+    'A06': 'The check could not read this, for example an empty required field, another '
+           'language or an unknown format.',
+}
+
 
 def _lint_view(doc: dict, rev: dict, versions: dict, surface_id: str) -> dict | None:
     ev_hash = revision_evidence_hash(doc, rev)
@@ -47,6 +58,18 @@ def _lint_view(doc: dict, rev: dict, versions: dict, surface_id: str) -> dict | 
                         == versions['template_versions'].get(surface_id))}
 
 
+def _passed_drafts(doc: dict, entry: dict) -> list[dict]:
+    """The drafts an outcome may name: the ones that passed the check at some
+    time (the rule `report_outcome` applies). No text."""
+    passed = {x['revision_id']: x['content_hash'] for x in doc['lint_results'].values()
+              if x['result'] == 'pass'}
+    return sorted(
+        ({k: r[k] for k in ('id', 'number', 'content_hash', 'created_at')}
+         for r in doc['revisions'].values()
+         if r['entry_id'] == entry['id'] and passed.get(r['id']) == r['content_hash']),
+        key=lambda r: r['number'], reverse=True)
+
+
 def _item(doc: dict | None, checklist: dict, surface_id: str, now: Assessment,
           entry: dict | None, versions: dict) -> dict:
     surface = R.SURFACES[surface_id]
@@ -64,6 +87,7 @@ def _item(doc: dict | None, checklist: dict, surface_id: str, now: Assessment,
         'prefill': prefill(surface, artifact),
         'entry_id': None, 'preparation': None, 'draft': None,
         'outcome': 'not_reported', 'outcome_basis': 'user_reported', 'outcome_history': [],
+        'passed_drafts': [],
     }
     if doc is None or entry is None:
         return out
@@ -73,6 +97,7 @@ def _item(doc: dict | None, checklist: dict, surface_id: str, now: Assessment,
     out['outcome'] = P.external_state(doc, entry)
     out['outcome_history'] = [e for e in doc['submission_events']
                               if e['entry_id'] == entry['id']]
+    out['passed_drafts'] = _passed_drafts(doc, entry)
     rev = current_revision(doc, entry)
     if rev is not None:
         out['draft'] = {k: rev[k] for k in (
@@ -144,4 +169,5 @@ def view(project_id: str, campaign_id: str, doc: dict | None) -> dict:
                         'summary': c.summary, 'label': c.label} for c in CARDS],
         'checked_scope': CHECKED_SCOPE,
         'rules_version': L.RULES_VERSION,
+        'rule_labels': dict(RULE_LABELS),
     }
