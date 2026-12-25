@@ -374,10 +374,10 @@ class KeyRun:
             return
         self.stopped = why
         _log(f'[codex-key] stopping run {self.run_id[:8]} ({why})', flush=True)
-        self._cut_off()
+        self.cut_off()
         self.end_process()
 
-    def _cut_off(self) -> None:
+    def cut_off(self) -> None:
         if self.cut is not None:
             try:
                 self.cut()
@@ -404,6 +404,17 @@ class KeyRun:
         except Exception as e:
             _log(f'[codex-key] stop failed for run {self.run_id[:8]}: {type(e).__name__}',
                  flush=True)
+
+    def end_then(self, fn: Callable[[], None]) -> None:
+        """Keep trying to end the process, then call `fn`. For a one-shot, which
+        has no metering step of its own."""
+        def work() -> None:
+            while self._alive():
+                self.end_process()
+                time.sleep(POLL_S)
+            fn()
+        threading.Thread(target=work, daemon=True,
+                         name=f'codex-key-end-{self.run_id[:8]}').start()
 
     def running(self) -> bool:
         """True until the process is known to have ended."""
@@ -463,7 +474,7 @@ class KeyRun:
 
     def finish(self) -> None:
         """Settle once the process is gone. Safe to call twice."""
-        self._cut_off()
+        self.cut_off()
         usd, how, tokens = final_cost(self)
         for attempt in range(3):
             try:
