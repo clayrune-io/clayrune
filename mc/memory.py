@@ -60,6 +60,7 @@ from mc.memory_note_frontmatter import topic_note_head as _topic_note_head  # ML
 import mc.condense_agent_mode as _condense_agent_mode  # ML16: agent-mode "anything to do" test + prompt
 import mc.condense_restore as _condense_restore  # ML21: locked, conditional restore/heal after an agent run
 import mc.condense_mode as _condense_mode  # ML16: which executor a config selects; the one default
+import mc.archive_append as _archive_append  # ML26: append-mode archive write, no read-back
 
 from mc import state
 from mc.provider_env_scope import claude_child_env
@@ -2841,8 +2842,9 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
         scored.append({'file': u['file'], 'score': round(score, 4),
                        'cls': u['cls'], '_cover': _cover,
                        'uid': u.get('uid'),
-                       'head': _head(u['text']),
-                       'snippet': _mem_snippet(u['text'], terms)})
+                       # `head` and `snippet` are built after the top-k cut,
+                       # for the hits that are returned (ML26).
+                       '_text': u['text']})
     scored.sort(key=lambda r: (-r['score'], r['file']))
 
     # Head substitution (Condition 19/20, §6.3-6.4, MC-944 step 6). Runs over
@@ -2890,6 +2892,13 @@ def _memory_search(project, query, topk=3, expand=None, record=None,
                 break
         scored = kept
     hits = _reserved + scored[:max(1, topk - len(_reserved))]
+    # A redirect stub (`_mem_redirect_hit`) already carries its own pair.
+    for _h in hits:
+        _t = _h.pop('_text', '')
+        if 'head' not in _h:
+            _h['head'] = _head(_t)
+        if 'snippet' not in _h:
+            _h['snippet'] = _mem_snippet(_t, terms)
     n_expand = max(0, int(expand or 0))
     if n_expand:
         hits = hits + _mem_expand_links(
@@ -4906,18 +4915,17 @@ def _over_floor(text, hard_floor):
 
 def _append_to_archive(project, lines):
     """Append raw '- [' lines to the project's permanent archive, creating the
-    file + header on first write. Read-modify-write under the caller's leaf
-    lock; the archive is append-only cold storage — never truncated (SPEC D3).
+    file + header on first write. An append-mode write under the caller's leaf
+    lock (ML26): the archive is append-only cold storage — never truncated
+    (SPEC D3) — and is no longer read back and rewritten whole per eviction.
+    A repeat left by a commit that failed after this step is collapsed by the
+    reader (`_mem_file_units` -> `_dedupe_archive_lines`); see
+    mc/archive_append.py for the crash cases.
     Shared by _commit_managed_entry (mechanical floor) and _condense_apply."""
     if not lines:
         return
-    ap = _get_archive_path(project)
-    ap.parent.mkdir(parents=True, exist_ok=True)
-    prev = ap.read_text(encoding='utf-8').rstrip() if ap.exists() else ''
-    if _MEM_ARCHIVE_HEADER not in prev:
-        prev = (prev + f'\n\n{_MEM_ARCHIVE_HEADER}'
-                if prev else _MEM_ARCHIVE_HEADER)
-    _atomic_write_text(ap, prev + '\n' + '\n'.join(lines) + '\n')
+    _archive_append.append_lines(_get_archive_path(project), lines,
+                                 _MEM_ARCHIVE_HEADER)
 
 
 def _supersedable_hashes(wm_markers):
