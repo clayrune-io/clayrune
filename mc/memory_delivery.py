@@ -39,6 +39,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from mc import state
+from mc import state_file_aside as _aside  # ML27: a corrupt sidecar is kept, not written over
 from mc.core import _atomic_write_text, _log
 
 # Beside the notes, not among them.
@@ -71,7 +72,9 @@ def _stats_path(project) -> Path:
 
 
 def read_stats(project):
-    """The counters. Never raises — an unreadable sidecar reads as empty."""
+    """The counters, for a read-only caller. Never raises — an unreadable
+    sidecar reads as empty. A writer must not use this: `record` reads through
+    `_read_for_update`, which never hands back "empty" for a damaged file."""
     try:
         p = _stats_path(project)
         if not p.is_file():
@@ -81,6 +84,18 @@ def read_stats(project):
     except Exception as e:
         _log(f'[delivery] stats unreadable: {e}')
         return {}
+
+
+def _read_for_update(project):
+    """The counters for `record`'s read-modify-write, under `_lock` (ML27).
+
+    A sidecar that exists but does not parse is moved aside to
+    `delivery_stats.json.corrupt-<UTC stamp>` and logged, and `{}` comes back.
+    One that could not be read, or could not be moved, raises
+    `StateFileUnreadable`: nothing is written over it."""
+    return _aside.load_for_update(
+        _stats_path(project),
+        log=lambda m: _log(f'[delivery] {m}'), what='delivery stats')
 
 
 def _write(project, stats):
@@ -103,7 +118,7 @@ def record(project, hits, *, context='read_floor', corpus_size=None):
         return
     try:
         with _lock:
-            stats = read_stats(project) or {}
+            stats = _read_for_update(project)
             stats.setdefault('version', 1)
             stats.setdefault('since', _now_iso())
             units = stats.setdefault('units', {})
@@ -133,6 +148,8 @@ def record(project, hits, *, context='read_floor', corpus_size=None):
                 rec['last'] = now
             stats['updated'] = now
             _write(project, stats)
+    except _aside.StateFileUnreadable:
+        pass  # logged by the reader; this delivery is not counted
     except Exception as e:
         _log(f'[delivery] record failed for {(project or {}).get("id")}: {e}')
 
