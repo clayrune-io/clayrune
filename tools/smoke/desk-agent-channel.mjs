@@ -239,6 +239,19 @@ async function run(browser, { width, tone }) {
     assert.equal(download.suggestedFilename(), 'mcp-registry.md');
     assert.equal(readFileSync(await download.path(), 'utf8'), bytes, 'the file is the same bytes');
 
+    // ── 6b. words typed while a save is on its way are kept ─────────────────
+    let letGo;
+    const held = new Promise((ok) => { letGo = ok; });
+    await page.route(`${api}/drafts`, async (route) => { await held; await route.continue(); });
+    await fid(`prepare:${key}`).click();
+    await page.waitForFunction(() => document.querySelector('.desk-v1-al').getAttribute('aria-busy') === 'true');
+    await fid(`f:${key}:description`).fill(EDITED);
+    letGo();
+    await settled();
+    await page.unroute(`${api}/drafts`);
+    assert.equal(await fid(`f:${key}:description`).inputValue(), EDITED, 'typing during a save is not lost');
+    assert.equal(await item.locator('[data-unsaved]').isVisible(), true);
+
     // ── 7. a stale edit keeps what was typed ───────────────────────────────
     await fid(`f:${key}:description`).fill(EDITED);
     await fetch(`${origin}/__bump`);

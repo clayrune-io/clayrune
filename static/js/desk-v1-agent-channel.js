@@ -196,10 +196,13 @@
     const cited = {};
     for (const f of found.surface.fields) { const ids = NS.cited(st, found, f.name); if (ids.length) cited[f.name] = ids; }
     delete st.fallback[key];
+    const sent = Object.assign({}, st.forms.drafts[key]);
     const view = await write(st, key, 'POST', '/drafts',
       { checklist_revision: revision(st), entry_id: found.item.entry_id, fields, field_evidence: cited });
     if (!view) return;
-    delete st.forms.drafts[key];
+    // Every edit makes a new object, so a change made while this was saving is kept.
+    const now = st.forms.drafts[key] || {};
+    if (now.fields === sent.fields && now.evidence === sent.evidence) delete st.forms.drafts[key];
     NS.note(st, key, view.result === 'pass' ? 'ok' : 'warn',
       view.result === 'pass' ? 'Draft saved. It passed the check.' : 'Draft saved. The check held it; the reasons are listed below.');
     paint(st, `result:${key}`);
@@ -230,8 +233,7 @@
     if (!view) return;
     const draft = st.forms.drafts[key] = st.forms.drafts[key] || {};
     draft.evidence = Object.assign({}, draft.evidence, { [name]: [...NS.cited(st, NS.find(st, key), name), view.evidence_id] });
-    delete st.forms.evidence[slot];
-    st.opened.delete(`add:${slot}`);
+    if ((st.forms.evidence[slot] || form) === form) { delete st.forms.evidence[slot]; st.opened.delete(`add:${slot}`); }
     NS.note(st, key, 'ok', 'Evidence saved and ticked for this field. Prepare the draft to check it.');
     paint(st, `ev:${slot}:${view.evidence_id}`);
   }
