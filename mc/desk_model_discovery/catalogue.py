@@ -13,6 +13,7 @@ from mc.desk_model_discovery import google, higgsfield, higgsfield_mcp, openai
 from mc.desk_model_discovery.common import MAX_BYTES, project
 
 TTL_SECONDS = 24 * 60 * 60
+CACHE_VERSION = 2     # 1 kept no vendor description or tags
 ADAPTERS = {'google': google.discover_models, 'openai': openai.discover_models,
             'higgsfield': higgsfield.discover_models, 'higgsfield_mcp': higgsfield_mcp.discover_models}
 
@@ -31,7 +32,7 @@ def _cached(path: Path) -> dict | None:
         if not isinstance(doc, dict):
             raise ValueError('malformed model cache')
         age = time.time() - doc['captured_at']
-        if doc.get('version') == 1 and 0 <= age < TTL_SECONDS and isinstance(doc.get('models'), list):
+        if doc.get('version') == CACHE_VERSION and 0 <= age < TTL_SECONDS and isinstance(doc.get('models'), list):
             return doc
     except FileNotFoundError:
         return None
@@ -41,7 +42,9 @@ def _cached(path: Path) -> dict | None:
 
 
 def discover(engine_id: str, *, kind: str, query: str = '', project_id: str | None = None,
-             unattended: bool = False, refresh: bool = False) -> dict:
+             unattended: bool = False, refresh: bool = False, vendor_text: bool = False) -> dict:
+    """`vendor_text` also returns each model's bounded description and tags, for
+    server-side matching only: no route passes it to a page or an agent."""
     if engine_id not in ADAPTERS:
         raise engines.Refused('unknown_engine', 'Unknown generation engine', 400)
     if kind not in ('image', 'video') or not isinstance(query, str) or len(query) > 1024:
@@ -56,7 +59,7 @@ def discover(engine_id: str, *, kind: str, query: str = '', project_id: str | No
     if doc is None:
         models = ADAPTERS[engine_id](creds, kind=kind, query=query)
         unique = {m['model_id']: m for m in models}
-        doc = {'version': 1, 'captured_at': time.time(), 'models': list(unique.values())}
+        doc = {'version': CACHE_VERSION, 'captured_at': time.time(), 'models': list(unique.values())}
         if len(json.dumps(doc).encode()) > MAX_BYTES:
             raise engines.EngineError('engine', 'The model catalogue exceeds the cache size limit')
         try:
@@ -70,7 +73,8 @@ def discover(engine_id: str, *, kind: str, query: str = '', project_id: str | No
         if not isinstance(raw, dict):
             raise engines.EngineError('engine', 'The model cache is malformed')
         model = project(raw.get('model_id'), raw.get('kind'), raw.get('label'), raw={
-            'durations': raw.get('durations_sec'), 'aspect_ratios': raw.get('aspect_ratios')})
+            'durations': raw.get('durations_sec'), 'aspect_ratios': raw.get('aspect_ratios'),
+            'description': raw.get('vendor_description'), 'tags': raw.get('vendor_tags')})
         if model is None or model['kind'] != kind:
             raise engines.EngineError('engine', 'The model cache contains an invalid model')
         capabilities = raw.get('catalogue_inputs')
@@ -96,6 +100,9 @@ def discover(engine_id: str, *, kind: str, query: str = '', project_id: str | No
                 model['resolutions'] = list(known.resolutions)
         model['render_supported'] = known is not None
         model['quote_supported'] = engine_id == 'higgsfield_mcp'
+        if not vendor_text:
+            model.pop('vendor_description', None)
+            model.pop('vendor_tags', None)
         models.append(model)
     from mc.desk_higgsfield_models import annotate
     models = annotate(models, engine_id, kind)

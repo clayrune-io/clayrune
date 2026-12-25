@@ -2568,6 +2568,8 @@ _desk_engines.JOBS_PATH = DESK_ENGINE_JOBS_PATH
 _desk_engines.UPLOADS_ROOT = UPLOADS_DIR
 from mc.blueprints import desk_model_discovery_routes as _bp_desk_model_discovery
 app.register_blueprint(_bp_desk_model_discovery.bp)
+from mc.blueprints import desk_model_suggest_routes as _bp_desk_model_suggest
+app.register_blueprint(_bp_desk_model_suggest.bp)
 
 
 # ── Workflow builder (docs/WORKFLOW_BUILDER_SPEC.md, MC-871) ─────────────────

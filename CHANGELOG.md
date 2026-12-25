@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Studio: suggests which video model suits your scenes
+
+- Tick scenes and press **Suggest a model**: up to three models (**Best match**, **Best value**, one other), each with a free price for all ticked scenes and one reason.
+- One press picks a model. Nothing is rendered or spent, and Render keeps its passcode and price check.
+- Changing the scenes or shape marks the suggestions out of date and removes their prices.
+- A reason from Higgsfield's own description says so; Clayrune has not measured any model's quality.
+- English words only, and at most 8 models are checked. Needs **Higgsfield (sign in)**.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Desk: Post it fills in a LinkedIn post
 
 - On a LinkedIn account you post by hand, **Post it** now opens LinkedIn in the browser pane with the approved text and files already in the composer. You press **Post**; Clayrune never does.

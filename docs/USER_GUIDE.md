@@ -2005,6 +2005,26 @@ Editing scenes or changing engine/model/shape clears the offer. Uncertain or
 interrupted submissions use the same engine-dashboard acknowledgement below;
 no missing scene or paid call is retried automatically.
 
+### Ask which video model suits your scenes
+
+Tick **Select** on the scenes you want, then press **Suggest a model** above the
+video model picker (you need **Higgsfield (sign in)**). Clayrune reads your saved
+scenes, rules out models whose Higgsfield description shows they cannot make
+them, and shows up to three: **Best match**, **Best value** and one other. Each
+has the price of all the ticked scenes together, in credits, from a free price
+check, and one reason. A reason that starts **Higgsfield describes it as** is the
+maker's own claim; Clayrune has not tested the quality of any model.
+
+- **Use this model** only picks it in the list. Nothing is rendered, and Render
+  still asks for your passcode and shows the price.
+- If you change a ticked scene, its picture, the story, the shape or which scenes
+  are ticked, the suggestions are marked out of date and their prices are
+  removed. Press **Suggest again**.
+- If nothing stands out, you see the cheapest model that fits. If nothing fits,
+  you see why. A model that could not be priced is counted, never shown as cheap.
+- Nothing is generated and no credits are spent. It checks at most 8 models and
+  prices at most 4, so it can take a little while.
+
 ### Higgsfield storyboard pictures and pricing
 
 Studio's model picker reads the saved generation connection's catalogue for the
