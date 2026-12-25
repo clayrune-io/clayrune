@@ -3966,9 +3966,6 @@ async function loadEarlierConversationPart(projectId, sessionId) {
   const linkCsid = chain[idx];
   const btn = document.getElementById(`rollover-load-${sessionId}`);
   if (btn) { btn.style.pointerEvents = 'none'; btn.style.opacity = '0.4'; }
-  const el = document.getElementById(`agent-output-${sessionId}`);
-  const prevScrollHeight = el ? el.scrollHeight : 0;
-  const prevScrollTop = el ? el.scrollTop : 0;
   try {
     const r = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/transcript/${encodeURIComponent(linkCsid)}/full-buffer`);
     if (!r.ok) { showToast('Could not load earlier conversation', 3000); return; }
@@ -3982,15 +3979,13 @@ async function loadEarlierConversationPart(projectId, sessionId) {
     // refreshModal() alone does not repaint an already-mounted agent-output
     // node (it preserves it for scroll/perf — see _repaintAgentOutput's own
     // docstring); _repaintAgentOutput is what actually replays the grown
-    // buffer, and restores the rollover button itself (_restoreRolloverButton).
+    // buffer, restores the rollover button itself (_restoreRolloverButton), and
+    // keeps the line being read where it is (grewAbove).
     refreshModal();
-    window._repaintAgentOutput?.(sessionId);
-    // Keep the reader's viewport anchored to the content they were looking at
-    // instead of the freshly-taller pane jumping them back to the old top.
-    requestAnimationFrame(() => {
-      const el2 = document.getElementById(`agent-output-${sessionId}`);
-      if (el2) el2.scrollTop = prevScrollTop + (el2.scrollHeight - prevScrollHeight);
-    });
+    window._repaintAgentOutput?.(sessionId, true);
+    // The repaint wiped the "Working" line; put it back as switchAgentTab does.
+    const c = agentStatusCache[sessionId] || {};
+    if (c.status === 'running' && !c.waitingForPlanApproval && !c.waitingForQuestion) showTypingIndicator(sessionId);
   } catch (e) {
     showToast('Could not load earlier conversation', 3000);
   }

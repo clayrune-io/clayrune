@@ -669,6 +669,9 @@ function _scheduleAgentPinScroll(sessionId, el, freshMount) {
   });
 }
 
+// Forget a queued scroll-to-bottom: the caller has just put the reader back.
+function _dropAgentPinScroll(sessionId) { _pinScrollQueue.delete(sessionId); }
+window._dropAgentPinScroll = _dropAgentPinScroll;
 
 // ── interop: window re-exposure for inline/generated/cross-module callers ──
 window.formatAgentText = formatAgentText;
