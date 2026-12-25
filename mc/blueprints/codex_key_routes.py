@@ -82,4 +82,6 @@ def codex_key_retry():
         budget.clear_halt()
     except budget.Unreadable as e:
         return jsonify({'error': f'{e}'}), 409
+    except OSError as e:
+        return jsonify({'error': f'the stop could not be cleared: {type(e).__name__}'}), 500
     return jsonify(billing.status())

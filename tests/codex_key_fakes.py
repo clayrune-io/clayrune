@@ -26,6 +26,9 @@ _FAKE_CLI = textwrap.dedent(r'''
 
     root = Path(os.environ['FAKE_CODEX_ROOT'])
     argv = sys.argv[1:]
+    if '--version' in argv:         # the runtime's own check, not a run
+        print('codex-cli 0.180.0')
+        sys.exit(0)
     prompt = sys.stdin.read()
     n = len(list(root.glob('call-*.json')))
     (root / f'call-{n}.json').write_text(json.dumps({
