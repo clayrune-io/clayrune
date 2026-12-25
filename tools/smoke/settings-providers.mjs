@@ -54,9 +54,9 @@ const check = (cond, good, badMsg) => (cond ? ok(good) : fail(badMsg));
 const providers = [
   { name: 'claude', display_name: 'Claude Code', installed: true, version: '2.1.0', auth_status: 'ok',
     remote_login: true, install_hint: '', capabilities: {}, default: true, in_use: true },
-  { name: 'codex', display_name: 'Codex CLI', installed: true, version: '2.1.0', auth_status: 'ok',
+  { name: 'codex', display_name: 'Codex CLI', installed: true, version: '2.1.0', auth_status: 'ok', key_saved: false,
     remote_login: true, install_hint: '', capabilities: {}, default: false, in_use: false },
-  { name: 'gemini', display_name: 'Gemini CLI', installed: true, version: '0.9.0', auth_status: 'not_logged_in',
+  { name: 'gemini', display_name: 'Gemini CLI', installed: true, version: '0.9.0', auth_status: 'not_logged_in', key_saved: true,
     remote_login: false, install_hint: '', capabilities: { auth_probe_spends_quota: true }, default: false, in_use: false,
     cli_update: { status: 'update_failed', text: 'Auto-update failed (2026-10-02): npm EACCES' } },
   { name: 'qwen', display_name: 'Qwen Code', installed: false, version: null, auth_status: 'unknown',
@@ -212,6 +212,18 @@ const assertLayout = async (label) => {
   check(c === x,
     `[${label}] Claude row is identical to Codex row (same state) once name/label are blanked`,
     `[${label}] Claude row differs structurally from Codex row:\n${c}\n---\n${x}`);
+  // "saved" follows the server's key_saved, never the sign-in state: Codex is
+  // signed in with no key, Gemini has a key and is not signed in.
+  const boxes = await page.evaluate(() => ['codex', 'gemini'].map((n) => {
+    const el = document.getElementById(`settings-prov-key-${n}`);
+    return { text: el?.placeholder, value: el?.value, shown: !!el?.getBoundingClientRect().width };
+  }));
+  check(boxes[0].shown && boxes[0].text === 'paste API key' && boxes[0].value === '',
+    `[${label}] signed in without a saved key: the key box does not say saved`,
+    `[${label}] codex key box: ${JSON.stringify(boxes[0])}`);
+  check(boxes[1].shown && boxes[1].text === '(saved, paste to replace)' && boxes[1].value === '',
+    `[${label}] key saved: the key box says so, even when not signed in`,
+    `[${label}] gemini key box: ${JSON.stringify(boxes[1])}`);
   const geo = await page.evaluate(() => {
     const body = document.getElementById('settings-body');
     const win = document.getElementById('settings-body').closest('.modal-window') || body;

@@ -91,6 +91,7 @@ from mc.hivemind_worker import RosterRecoveryHeld, revive_roster_worker
 from mc import provider_preferences as _provider_preferences
 from mc import api_credits_session as _credits_session
 from mc import provider_env_scope as _provider_env_scope  # saved keys stay with their provider
+from mc import provider_saved_key as _provider_saved_key  # key box: is a key saved, yes/no
 from mc import run_ledger, run_ledger_chat  # dac7c0e5: every vendor call leaves a run record
 from mc import launch_marker as _launch_marker  # per-launch unattended marker (fence fail-open, MC-1040)
 from mc import proc_kill as _proc_kill
@@ -2527,6 +2528,12 @@ def agent_providers():
     except Exception:
         in_use = {default_name}
     quota_by_provider = _quota_failures_by_provider()
+    try:
+        with _provider_env_lock:
+            saved_env = _load_provider_env_file(strict=False)
+    except (OSError, ValueError) as e:
+        _log(f'[provider-env] read failed for the provider list: {type(e).__name__}')
+        saved_env = {}
     for rt in _agent_runtime.available_runtimes():
         try:
             h = rt.health_check()
@@ -2626,6 +2633,8 @@ def agent_providers():
             'cli_update': _cli_update.provider_summary(rt.name),
             'auth_status': h.auth_state.status if h.auth_state else 'unknown',
             'auth_error_text': h.auth_state.error_text if h.auth_state else None,
+            # Separate from auth_status: signed in does not mean a key is saved.
+            'key_saved': _provider_saved_key.is_saved(rt.name, saved_env),
             'capabilities': caps_dict,
             'quota_warnings': warnings,
             **({'selected_model': sel_model,

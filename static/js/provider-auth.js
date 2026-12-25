@@ -366,6 +366,7 @@ async function settingsClaudeAuthCheck() {
 // One env var per provider. Gemini needs a paid GEMINI_API_KEY (Google AI
 // Studio, billed by Google); a Google sign-in only works with a Gemini Code
 // Assist Standard or Enterprise license.
+// Keep in step with KEY_FIELD in mc/provider_saved_key.py (test-pinned).
 const PROVIDER_AUTH_KEYS = {
   gemini:   'GEMINI_API_KEY',
   // codex exec ignores a bare OPENAI_API_KEY (live-verified, see
@@ -959,7 +960,7 @@ function _renderProviderRow(p, opts) {
   const extra = envKey ? `<div class="prov-row-extra" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 8px 0">
               <span style="font-size:11px;color:var(--text-faint);min-width:130px">${esc(envKey)}</span>
               <input id="settings-prov-key-${n}" type="password" class="settings-input" style="flex:1;min-width:140px"
-                placeholder="${authOk ? '(saved, paste to replace)' : 'paste API key'}" autocomplete="off">
+                placeholder="${p.key_saved === true ? '(saved, paste to replace)' : 'paste API key'}" autocomplete="off">
               <button type="button" class="${rowBtnCls}" onclick="settingsProviderSetEnv('${n}','${esc(envKey)}',this)">Save</button>
             </div>` : '';
   // Setup mode: the outer row itself is the selectable card (border/radius/

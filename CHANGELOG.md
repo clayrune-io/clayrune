@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Agent Providers: the key box says "saved" only when a key is saved
+
+- In Settings and first-run setup, a provider's API key box said **(saved, paste to replace)** whenever that provider was signed in, even with no key. Codex signed in through ChatGPT showed it.
+- It now says that only when a key for that provider was saved in Clayrune. A key set in your shell does not count, and neither does one you cleared.
+- `GET /api/agent/providers` reports `key_saved` as true or false. It never returns the key.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-25] - Desk: a time that will not post by itself now says so
 
 - Setting a time on a draft used to close without a word, and nothing was posted at that time. The reschedule sheet and the piece page now say the post still needs approval, and offer **Send to review**.
