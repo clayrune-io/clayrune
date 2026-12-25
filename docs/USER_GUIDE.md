@@ -2439,6 +2439,34 @@ In an Autopilot campaign, sending a draft for another account to **To review**
 keeps approvals already given to the other accounts. Other unapproved drafts
 and planned versions of the same post also go to **To review**.
 
+### Keep 7 days of posts ready
+
+Open a campaign and tick **Keep 7 days of posts ready** under **Posts ready**,
+then enter your dashboard passcode. It is off until you do, and the Desk agent
+cannot switch it on.
+
+While the campaign is running, Clayrune looks every few minutes. When the dated
+posts ahead cover less than 7 days, your Desk agent drafts the next ones, up to
+10 at a time, inside the campaign's accounts, **Posts a week**, gap, end date and
+post cap. The drafts are text only. They go to **To review**; in an Autopilot
+campaign they go out like any other new draft. Accounts that need a picture or a
+video, and websites, get no drafts.
+
+**Drafting runs a week, at most** limits how often it may draft (3 unless you
+change it, at most 7). Each run spends your engine's allowance. Raising the
+number asks for the passcode; lowering it or switching off does not.
+
+The line under the switch says how many posts are dated in the next 7 days, when the last run was and
+what it made, and how many runs are left. If it is not drafting, it says why: the
+campaign is not running, the end date or post cap leaves no room, the weekly
+limit is used, or the engine's allowance is used up. A run that fails or returns
+nothing counts toward the limit, and the next try is at least a day later. It
+needs a Desk agent on Claude, Gemini or Qwen.
+
+You get one notice for a campaign when posts wait for review and the approved
+ones cover less than 7 days. It comes with the switch on or off, and needs
+**Posts a week** set in Limits.
+
 To change a colour, open the campaign and select the colour dot beside its name.
 The ticks, post cards and slots follow at once. A campaign you have not picked a
 colour for keeps the one it had.

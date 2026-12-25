@@ -73,6 +73,7 @@ from mc.blueprints.secrets_routes import _require_human_passcode
 from mc.blueprints import desk_post_delete_routes
 from mc.blueprints import desk_campaign_restore_routes
 from mc.blueprints import desk_autopilot_routes
+from mc.blueprints import desk_keep_ready_routes
 from mc.blueprints import desk_piece_duplicate_routes
 from mc.core import _log
 from mc.unattended import is_unattended_caller
@@ -81,6 +82,7 @@ bp = Blueprint('desk_routes', __name__)
 bp.register_blueprint(desk_post_delete_routes.bp)
 bp.register_blueprint(desk_campaign_restore_routes.bp)
 bp.register_blueprint(desk_autopilot_routes.bp)
+bp.register_blueprint(desk_keep_ready_routes.bp)
 bp.register_blueprint(desk_piece_duplicate_routes.bp)
 
 # -- wired by server.py (see wire()) ------------------------------------------
