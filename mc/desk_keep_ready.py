@@ -121,7 +121,7 @@ def layout(store: dict, camp: dict, now: datetime) -> dict:
     bounds = _autopilot.live_bounds(camp)
     cadence, end, term = bounds['cadence'] or {}, bounds['end'] or {}, bounds['term'] or {}
     per_week = cadence.get('per_week')
-    out: dict = {'code': None, 'days_ready': 0, 'slots': []}
+    out: dict = {'code': None, 'days_ready': 0, 'dated': 0, 'slots': []}
     if type(per_week) is not int or per_week < 1:
         return {**out, 'code': 'no_cadence'}
     cal = _runway.Calendar(per_week, cadence.get('min_gap_h') or 0, now)
@@ -131,6 +131,7 @@ def layout(store: dict, camp: dict, now: datetime) -> dict:
     sent = [at for row in rows if (at := _runway.when(row.get('published_at'))) is not None]
     days = [cal.offset(at) for _, at in ahead] + [cal.offset(at) for at in sent]
     out['days_ready'] = cal.days_ready(days)
+    out['dated'] = sum(cal.offset(at) <= _runway.HORIZON for _, at in ahead)
     out['calendar'], out['days'], out['accounts'] = cal, days, text_accounts(store, camp)
 
     accounts = out['accounts']
@@ -431,9 +432,11 @@ def status(campaign_id: str, project: dict | None = None, now: datetime | None =
         if rec is None:
             blocked = (str(code), str(words))
     used = runs_used(camp, now)
-    days = plan['days_ready']
+    # The count people can check on the calendar. `days_ready` stops at the first day with
+    # room, so posts dated after an open tomorrow would read "0 days" beside them.
+    dated = plan['dated']
     last = conf['runs'][-1] if conf['runs'] else None
-    ready = f'{days} {"day" if days == 1 else "days"} ready.'
+    ready = f'{dated or "No"} {"post" if dated == 1 else "posts"} dated in the next {_runway.HORIZON} days.'
     parts = [ready if conf['enabled'] else f'Off. {ready}']
     if last:
         at = _runway.when(last.get('at'))
@@ -451,5 +454,5 @@ def status(campaign_id: str, project: dict | None = None, now: datetime | None =
         else:
             parts.append(f'Not drafting: {blocked[1].rstrip(".")}.')
     return {'enabled': conf['enabled'], 'runs_per_week': conf['runs_per_week'], 'runs_used': used,
-            'days_ready': days, 'code': blocked[0] if blocked else None,
+            'days_ready': plan['days_ready'], 'dated': dated, 'code': blocked[0] if blocked else None,
             'last_run': copy.deepcopy(last), 'line': ' '.join(parts)}

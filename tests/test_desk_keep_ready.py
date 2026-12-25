@@ -156,6 +156,16 @@ def test_which_posts_count(world, how, counts):
     assert days_ready() == (1 if counts else 0)
 
 
+def test_the_line_counts_posts_not_filled_days(world):
+    """Three posts after an open tomorrow: the week is not filled, but the line says three."""
+    campaign(world, per_week=7)
+    for day in (2, 3, 4, 9):
+        dated(world, f'p{day}', day)
+    said = kr.status(CID, PROJECTS[0], now=NOW)
+    assert (said['days_ready'], said['dated']) == (0, 3)
+    assert said['line'] == 'Off. 3 posts dated in the next 7 days.'
+
+
 # -- a run --------------------------------------------------------------------------
 
 def test_run_fills_the_week_with_dated_posts_in_review(world, model):

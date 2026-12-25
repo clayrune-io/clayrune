@@ -112,7 +112,7 @@ async function run(browser, width) {
     // 1. Off by default.
     await open();
     check(!(await box.isChecked()) && (await runs.inputValue()) === '3', 'off by default, 3 runs a week');
-    await said(/^Off\. 0 days ready\.$/, 'the line says it is off');
+    await said(/^Off\. 3 posts dated in the next 7 days\.$/, 'the line says it is off');
     check((await saved()) === undefined, 'and nothing is stored');
     await fits('off');
     await shot('off');
@@ -157,7 +157,7 @@ async function run(browser, width) {
 
     // 6. Off.
     await box.click();
-    await said(/^Off\. \d+ days? ready\./, 'turning it off saves at once');
+    await said(/^Off\. \d+ posts? dated in the next 7 days\./, 'turning it off saves at once');
     check((await passInput.count()) === 0 && (await saved()).enabled === false, 'without a passcode');
     check(!errors.length, `no page errors${errors.length ? ': ' + errors.join(' | ') : ''}`);
   } finally {

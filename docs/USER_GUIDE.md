@@ -2456,7 +2456,7 @@ video, and websites, get no drafts.
 change it, at most 7). Each run spends your engine's allowance. Raising the
 number asks for the passcode; lowering it or switching off does not.
 
-The line under the switch says how many days are ready, when the last run was and
+The line under the switch says how many posts are dated in the next 7 days, when the last run was and
 what it made, and how many runs are left. If it is not drafting, it says why: the
 campaign is not running, the end date or post cap leaves no room, the weekly
 limit is used, or the engine's allowance is used up. A run that fails or returns
