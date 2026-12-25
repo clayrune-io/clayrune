@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk agent listings: fixes from the security review (MC-1151)
+
+- An address in a listing now passes the check only if a person recorded it: the page of something you ship, or an address you confirmed for that field. Before, an agent could resend a passing draft that pointed at another repository.
+- Each address field says whether it is recorded. **This is my address** records one.
+- Changing the page of something you ship stops an older draft with the old address from being copied.
+- Agents can no longer fill a listing record until you cannot save. Once it reaches 4 MB only a person can add to it; your limit stays 8 MB and no draft is deleted.
+- **Remove** under What you ship now works for an item that has listings. They stay on screen with their drafts and your reports, marked Does not apply, and cannot be edited or copied. Before, the removal was refused.
+- A draft that passed before this change and holds an address you never recorded now reads Unreviewed until you record it and check again.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-25] - Loading earlier conversation no longer moves the chat
 
 - **Load earlier conversation** now only adds lines above. The text you are reading stays where it is, so you can keep scrolling up from there. On a phone the chat used to jump to its last message.

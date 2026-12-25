@@ -52,6 +52,7 @@ from typing import Any, Callable, Generator, Optional
 
 from mc.atomic_json import read_text_with_retry, write_json_atomic
 from mc.core import _log, now_iso, path_is_within
+from mc import desk_agent_removed as removed
 from mc import desk_agent_schema as S
 
 CampaignResolver = Callable[[str], Optional[dict]]
@@ -306,6 +307,17 @@ class AgentChannelStore:
         path = self._path(pid, cid)
         return self._read(path, pid, cid)
 
+    def record_bytes(self, project_id: Any, campaign_id: Any) -> int:
+        """Size of the campaign's record on disk; 0 when there is none."""
+        pid, cid = self._owned(project_id, campaign_id)
+        try:
+            return self._path(pid, cid).stat().st_size
+        except FileNotFoundError:
+            return 0
+        except OSError as e:
+            _log(f'[desk-agent] size check failed: {type(e).__name__}: {e}', level='error')
+            raise StoreIOError('agent-channel record could not be read') from e
+
     def _require_doc(self, project_id: Any, campaign_id: Any) -> dict:
         doc = self.get_checklist(project_id, campaign_id)
         if doc is None:
@@ -409,8 +421,9 @@ class AgentChannelStore:
 
     def set_artifacts(self, project_id: Any, campaign_id: Any, expected_revision: Any,
                       artifacts: Any, *, derive: Derive = None) -> dict:
-        """Replace the owner-provided artifact facts. An artifact id that an
-        entry references may be corrected but not dropped."""
+        """Replace the owner-provided artifact facts. An item that listings
+        refer to may be dropped: they stay, with their history, and `derive`
+        marks them as not applicable (`desk_agent_removed`)."""
         if not isinstance(artifacts, list) or len(artifacts) > S.MAX_ARTIFACTS:
             raise S.SchemaError(f'artifacts: must be a list of at most {S.MAX_ARTIFACTS}')
         clean = [S.normalize_artifact(a) for a in artifacts]
@@ -418,10 +431,6 @@ class AgentChannelStore:
         if len(ids) != len(set(ids)):
             raise S.SchemaError('artifacts: duplicate artifact id')
         with self._mutate(project_id, campaign_id, expected_revision) as doc:
-            referenced = {e['artifact_id'] for e in doc['entries'].values()
-                          if e['artifact_id']}
-            if referenced - set(ids):
-                raise S.SchemaError('artifacts: an entry still references a removed artifact')
             doc['checklist']['artifacts'] = clean
             # Tells "nothing installable" ([]) apart from "not said yet".
             doc['checklist']['artifacts_declared'] = True
@@ -631,7 +640,8 @@ class AgentChannelStore:
             now = self._clock()
             for old_id in source['checklist']['entry_ids']:
                 old = source['entries'][old_id]
-                if old['lifecycle'] != 'active':
+                if old['lifecycle'] != 'active' \
+                        or removed.is_removed(source['checklist'], old['artifact_id']):
                     continue
                 entry = {
                     'id': S.new_id('entry'),

@@ -33,6 +33,25 @@
     </div>`;
   }
 
+  // Whether the address is recorded is the server's word (`item.addresses`), and it
+  // holds only for the text and the ticks it was given on. After a change the
+  // line says to prepare the draft; this file never matches addresses itself.
+  function addressHTML(st, found, field, value) {
+    const known = found.item.addresses[field.name];
+    const ticked = [...NS.cited(st, found, field.name)].sort().join();
+    const draft = found.item.draft;
+    const sameTicks = ticked === [...((draft && draft.field_evidence[field.name]) || [])].sort().join();
+    const current = !!known && value === known.value && sameTicks;
+    const judged = !known ? '' : known.recorded
+      ? '<div class="desk-v1-al-dim">Recorded as your address.</div>'
+      : `<div class="desk-v1-al-msg" data-tone="warn">Not recorded as your address, so the check holds it.</div>
+        <div class="desk-v1-al-actions">${NS.button('my-address', `mine:${found.key}:${field.name}`, 'This is my address', { data: { key: found.key, name: field.name }, disabled: !!st.busy })}</div>`;
+    return `<div data-address="${e(field.name)}">
+      <div data-judged="${e(known ? known.value : '')}" data-same-ticks="${sameTicks}" data-state="${known && known.recorded ? 'recorded' : 'unrecorded'}"${current ? '' : ' hidden'}>${judged}</div>
+      <div class="desk-v1-al-dim" data-changed${!current && value ? '' : ' hidden'}>Prepare the draft to check this address.</div>
+    </div>`;
+  }
+
   function fieldHTML(st, found, field, value) {
     const id = `al-${NS.domId(found.key)}-${field.name}`;
     const limit = field.max_chars ? `, at most ${field.max_chars} characters` : '';
@@ -43,7 +62,7 @@
     return `<div class="desk-v1-al-field" data-field="${e(field.name)}">
       <label class="desk-v1-al-label" for="${e(id)}">${e(fieldLabel(field.name))} <span class="desk-v1-al-dim">(${field.required ? 'required' : 'optional'}${e(limit)})</span></label>
       ${control}
-      ${field.kind === 'url' ? '' : evidenceHTML(st, found, field)}
+      ${field.kind === 'url' ? addressHTML(st, found, field, value) : evidenceHTML(st, found, field)}
     </div>`;
   }
 
@@ -57,6 +76,10 @@
       const id = ids.find((x) => finding.field === `evidence_${x.toLowerCase().replace(/[^a-z0-9]/g, '').slice(-32)}`);
       if (!id) continue;
       const record = st.data.evidence.find((ev) => ev.id === id);
+      // An address field lists no excerpts: point at the field itself.
+      if (surface.fields.some((f) => f.name === name && f.kind === 'url')) {
+        return { to: `f:${key}:${name}`, label: fieldLabel(name), text: record && record.excerpt };
+      }
       return { to: `ev:${key}:${name}:${id}`, label: `Evidence for ${fieldLabel(name).toLowerCase()}`, text: record && record.excerpt };
     }
     return { to: `preview:${key}`, label: 'The whole text', text: item.draft.rendered_text };
@@ -91,6 +114,7 @@
     }).join('')}</ul>`;
     return `<p class="desk-v1-al-result" data-result="${e(lint.result)}" tabindex="-1" data-fid="result:${e(key)}">Draft ${e(draft.number)}: ${e(RESULT[lint.result] || lint.result)}</p>
       ${lint.current ? '' : '<p class="desk-v1-al-msg" data-tone="warn" role="status">This result is from older rules. Check it again.</p>'}
+      ${draft.address_changed ? '<p class="desk-v1-al-msg" data-tone="warn" role="status">An address in this draft is not one you have recorded now, so it cannot be copied.</p>' : ''}
       ${findings}
       <div class="desk-v1-al-actions">${again}</div>`;
   }

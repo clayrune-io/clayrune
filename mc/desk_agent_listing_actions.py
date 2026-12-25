@@ -18,6 +18,7 @@ from typing import Any
 
 from mc import desk_agent_listing_status as status
 from mc import desk_agent_prepare as prep
+from mc import desk_agent_removed as removed
 from mc import desk_agent_schema as S
 from mc.desk_agent_export import ExportBlocked, export_revision
 from mc.desk_agent_store import AgentChannelStore, NotFound
@@ -124,6 +125,11 @@ def prepare_draft(store: AgentChannelStore, project_id: Any, campaign_id: Any,
 
 def recheck_draft(store: AgentChannelStore, project_id: Any, campaign_id: Any,
                   checklist_revision: Any, revision_id: Any) -> tuple[dict, dict]:
+    rev = store.find_revision(project_id, campaign_id, revision_id)
+    doc = _checklist(store, project_id, campaign_id)
+    entry = doc['entries'][rev['entry_id']]
+    if removed.is_removed(doc['checklist'], entry['artifact_id']):
+        raise Refused('not_applicable', removed.REASON)
     return prep.recheck(store, R.TEMPLATES, project_id, campaign_id, checklist_revision,
                         revision_id)
 
@@ -155,8 +161,10 @@ def blocked_detail(store: AgentChannelStore, project_id: Any, campaign_id: Any,
                       if x['revision_id'] == revision_id]
             if stored:
                 findings = max(stored, key=lambda x: x['created_at'])['findings']
-        if blocked.reason == 'entry_not_applicable':
-            entry = doc['entries'][rev['entry_id']]
+        entry = doc['entries'][rev['entry_id']]
+        if removed.is_removed(doc['checklist'], entry['artifact_id']):
+            message = f'This cannot be copied. {removed.REASON}'
+        elif blocked.reason == 'entry_not_applicable':
             why = status.assess_pair(doc['checklist'], entry['surface_id'],
                                      entry['artifact_id'])
             if why.status != 'applicable':

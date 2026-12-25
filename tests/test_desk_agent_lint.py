@@ -23,7 +23,8 @@ def check(value, *, evidence=None, kind='claim', fmt='markdown', wrap='# Atlas\n
     evidence identical to the claim: the worst case for every text rule."""
     excerpts = [value] if evidence is None else evidence
     f = L.LintField('description', kind, value,
-                    evidence=tuple((f'agev-{i:016d}', e) for i, e in enumerate(excerpts)))
+                    evidence=tuple((f'agev-{i:016d}', e) for i, e in enumerate(excerpts)),
+                    recorded=(value,) if kind == 'url' else ())
     rendered = wrap.format(value)
     return L.lint(rendered, [f], fmt)
 
@@ -87,7 +88,7 @@ def test_evidenced_llms_index_with_ordinary_links_passes():
     fields = [
         L.LintField('description', 'claim', 'Atlas is a library for reading issues.',
                     evidence=(('agev-1', 'Atlas is a library for reading issues.'),)),
-        L.LintField('docs_url', 'url', link),
+        L.LintField('docs_url', 'url', link, recorded=(link,)),
     ]
     rendered = body.format(d=fields[0].value, u=link)
     assert L.lint(rendered, fields, 'markdown').result == 'pass'
@@ -366,7 +367,8 @@ def test_largest_accepted_input_finishes_quickly():
 # -- purity and versioning -----------------------------------------------------
 
 LINT_MODULES = ('desk_agent_lint', 'desk_agent_lint_rules', 'desk_agent_lint_parity',
-                'desk_agent_lint_views', 'desk_agent_lint_orders', 'desk_agent_lint_links')
+                'desk_agent_lint_views', 'desk_agent_lint_orders', 'desk_agent_lint_links',
+                'desk_agent_addresses')
 
 
 def test_lint_has_no_network_model_or_process_imports():
@@ -398,4 +400,4 @@ def test_logic_changes_must_bump_the_linter_version():
         'lint code changed: bump LINTER_VERSION in mc/desk_agent_lint.py, then update PINNED')
 
 
-PINNED = ('agent-lint-3', '4fdf239ef4c4937e')
+PINNED = ('agent-lint-4', 'd7b60bf67157e23b')

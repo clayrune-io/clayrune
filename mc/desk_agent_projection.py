@@ -23,6 +23,8 @@ to the entry's CURRENT revision bytes and evidence AND to the linter/rules/
 template versions the caller says are current. P2 owns those versions; until
 a caller supplies them (`current_versions=None`, every P1 caller) a pass is
 reported as `unreviewed`, because a pass under unknown rules is not a pass.
+So is a pass whose address is no longer one a person recorded (the artifact's
+page changed since): that text can no longer be copied.
 
 Pure: reads the document it is given, never the store or the campaign.
 """
@@ -30,6 +32,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from mc import desk_agent_addresses as A
 from mc import desk_agent_schema as S
 from mc.desk_agent_store import current_revision, revision_evidence_hash
 
@@ -77,6 +80,9 @@ def preparation_state(doc: dict, entry: dict,
         return 'unreviewed'
     want_template = (current_versions.get('template_versions') or {}).get(entry['surface_id'])
     if want_template != rev['template_version']:
+        return 'unreviewed'
+    addresses = (current_versions.get('address_fields') or {}).get(entry['surface_id'], ())
+    if A.unrecorded(doc, entry, rev, addresses):
         return 'unreviewed'
     return 'ready_to_copy'
 

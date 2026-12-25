@@ -65,6 +65,14 @@
     </section>`;
   }
 
+  // The counts leave out listings that do not apply, so "none" is not "none started".
+  NS.readinessLine = function (view) {
+    const r = view.readiness;
+    if (r.applicable) return `Listings started that apply: ${r.applicable}. Ready to copy: ${r.ready_to_copy}.`;
+    const started = view.surfaces.some((s) => s.items.some((i) => i.entry_id));
+    return started ? 'No started listing applies now.' : 'No listing started yet.';
+  };
+
   // ── one listing ────────────────────────────────────────────────────────
   function requirementsHTML(st, key, item) {
     if (!item.requirements.length) return '';
@@ -86,8 +94,20 @@
     return `<h4>${a ? `${e(a.name)} <span class="desk-v1-al-dim">${e(NS.word('kind', a.kind))}</span>` : 'An item you removed'}</h4>`;
   }
 
+  // A listing that does not apply any more has no editor. Its draft is history.
+  function keptDraftHTML(st, key, draft) {
+    const body = `<pre class="desk-v1-al-preview" tabindex="0" data-fid="preview:${e(key)}" aria-label="Exact text">${e(draft.rendered_text)}</pre>`;
+    return NS.detailsHTML(st, `kept:${key}`, `Read draft ${draft.number} (kept, cannot be copied)`, body);
+  }
+
   function copyHTML(st, key, item) {
     if (!item.draft) return '';
+    if (item.status === 'not_applicable') {
+      return '<p class="desk-v1-al-dim">Copy is off: this listing does not apply.</p>';
+    }
+    if (item.draft.address_changed) {
+      return '<p class="desk-v1-al-dim">Copy is off: an address in this draft is not one you have recorded now. Open the draft to fix it.</p>';
+    }
     if (item.preparation !== 'ready_to_copy') {
       return '<p class="desk-v1-al-dim">Copy is off until the check passes this draft.</p>';
     }
@@ -97,9 +117,9 @@
   function itemHTML(st, surface, item) {
     const key = NS.itemKey(surface.surface_id, item.artifact_id);
     const writable = item.status !== 'not_applicable' && (surface.product_level || st.data.artifacts.some((a) => a.id === item.artifact_id));
-    const open = st.open === key && item.entry_id;
+    const open = writable && st.open === key && item.entry_id;
     const label = open ? 'Close the draft' : item.draft ? 'Open the draft' : 'Write the listing';
-    const fallback = st.fallback[key];
+    const fallback = writable ? st.fallback[key] : undefined;
     return `<div class="desk-v1-al-item" data-item="${e(key)}">
       ${artifactLine(st, surface, item)}
       <dl class="desk-v1-al-statuses">
@@ -114,6 +134,7 @@
       ${fallback === undefined ? '' : `<textarea class="desk-v1-al-fallback" readonly rows="10" data-fid="fallback:${e(key)}" aria-label="Text to copy">${e(fallback)}</textarea>`}
       ${writable ? `<div class="desk-v1-al-actions">${NS.button('open', `open:${key}`, label, { data: { key }, disabled: !!st.busy })}</div>` : ''}
       ${open ? NS.editorHTML(st, { surface, item, key }) : ''}
+      ${!writable && item.draft ? keptDraftHTML(st, key, item.draft) : ''}
       ${item.entry_id ? NS.reportHTML(st, { surface, item, key }) : ''}
     </div>`;
   }
@@ -169,13 +190,12 @@
         ? `<div class="desk-v1-al-msg" data-tone="error" role="alert">Could not load agent listings: ${e(st.loadError)}</div>${NS.button('retry', 'retry', 'Try again')}`
         : '<div class="desk-v1-al-dim" role="status">Loading agent listings…</div>';
     }
-    const r = d.readiness;
     const head = `<header class="desk-v1-al-head">
       <h2 class="desk-v1-al-h">Agent listings</h2>
       <p>A checklist for directories and documentation that AI tools read. You submit everything yourself: nothing here is posted, sent or installed.</p>
       <p class="desk-v1-al-dim">${e(d.listings_note)}</p>
       <p class="desk-v1-al-dim">${e(d.checked_scope)}</p>
-      ${d.exists ? `<p data-readiness>${r.applicable ? `Listings started that apply: ${e(r.applicable)}. Ready to copy: ${e(r.ready_to_copy)}.` : 'No listing started yet.'}</p>` : ''}
+      ${d.exists ? `<p data-readiness>${e(NS.readinessLine(d))}</p>` : ''}
     </header>`;
     const conflict = st.conflict ? `<div class="desk-v1-al-msg" data-tone="warn" role="alert" data-conflict>
       The checklist changed since you loaded it. What you typed is still here.

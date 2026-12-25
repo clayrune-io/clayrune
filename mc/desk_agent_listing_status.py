@@ -14,6 +14,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from mc import desk_agent_removed as removed
 from mc.desk_agent_surfaces import registry as R
 from mc.desk_agent_surfaces.applicability import Assessment, assess, assess_product
 
@@ -37,6 +38,8 @@ def artifact_by_id(checklist: dict, artifact_id: str | None) -> dict | None:
 
 def assess_pair(checklist: dict, surface_id: str, artifact_id: str | None) -> Assessment:
     surface = R.SURFACES[surface_id]
+    if not surface.product_level and removed.is_removed(checklist, artifact_id):
+        return Assessment(surface_id, artifact_id, 'not_applicable', removed.REASON)
     artifact = None if surface.product_level else artifact_by_id(checklist, artifact_id)
     return assess(surface, artifact,
                   answers_for(checklist, surface_id,

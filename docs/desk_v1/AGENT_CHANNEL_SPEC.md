@@ -214,6 +214,19 @@ export artifact, refuse the unsupported format rather than inspect its filename
 alone. Linking an existing repository checks the worksheet, not the contents of
 everything hosted there; disclose that boundary.
 
+**Addresses (added 2026-12-25 after the security review).** A non-empty address
+field passes only when a person recorded that exact address: it is the public
+page of an artifact in this checklist (for a listing about one artifact, that
+artifact's page), or the source page of an `owner_provided` evidence record
+cited for that same field. Anything else is unreviewed (A04) on that field. The
+match is exact, with nothing normalised beyond what saving an address already
+does. Both sources are written by person-only routes, so an agent can reuse an
+address but cannot introduce one. It is judged in the shared path, so prepare,
+recheck and export all enforce it, and changing an artifact's page stops an
+older draft that used the old one from being copied. Linter `agent-lint-4`,
+module `mc/desk_agent_addresses.py`. It does not check that the address is
+really the owner's, or what is behind it.
+
 Fact parity compares each generated claim with its bound excerpt; v1 templates
 may reproduce supported facts and formatting without inventing stronger claims.
 If paraphrase/translation cannot be established by the implemented checker, it
@@ -402,6 +415,22 @@ the old report. It never claims the external listing was updated. Other campaign
 may refer to the same public listing, but each records the revision/history it
 actually used; there is no global completion checkbox across campaigns.
 
+### 6.1 Removing something you ship (added 2026-12-25, security review)
+
+The owner may remove an item from what they ship, listings started for it or
+not. It leaves the list. Its listings stay, with their drafts and reports, and:
+
+- read as **Does not apply**, with the reason "You removed this item from what
+  you ship.", and are not counted in readiness;
+- cannot be drafted, checked again or copied (409), and cannot be opened or
+  answered, because the item is not in the checklist;
+- still take a report on a draft that passed earlier;
+- are left behind when a checklist is copied to another campaign.
+
+Nothing extra is stored: a listing is about a removed item when it names an item
+the checklist no longer has (`mc/desk_agent_removed.py`). The screen shows the
+last draft read-only.
+
 ## 7. Screen, integration and module ownership
 
 The screen is **Agent listings**, entered from a campaign's channel overview as
@@ -471,6 +500,10 @@ there is no route for registry publishing or arbitrary remote fetch.
 | `GET /drafts/<revision_id>/export?content_hash=` | none | anyone, through the gate |
 | `POST /outcomes` | `checklist_revision, entry_id, revision_id, content_hash, outcome, listing_url, reason, supersedes, passcode` | person with passcode |
 
+- Added 2026-12-25 after the security review: `POST /entries`, `/drafts` and
+  `/recheck` answer 409 `record_full_for_agents` to a caller who is not a person
+  once the record on disk is 4 MiB or more (`mc/desk_agent_room.py`). People
+  keep the full 8 MiB. No draft is deleted.
 - "Person" is `mc.human_only_gate` (browser Origin and process attribution).
   Outcomes add `desk_routes._human_only`, the Desk's passcode gate.
 - New stored fields on the checklist: `artifacts_declared` and
@@ -487,6 +520,12 @@ there is no route for registry publishing or arbitrary remote fetch.
 - For the screen (P4b) the read also returns `rule_labels` (what each finding
   id means) and, per item, `passed_drafts` (the drafts an outcome may name, no
   text).
+- Each item also has `addresses{field: {value, recorded}}` for the current
+  draft, or for the prefilled values when there is no draft, and each draft has
+  `address_changed` (it passed once but an address is no longer recorded). The
+  screen shows these and offers **This is my address** for an unrecorded one,
+  which saves the address through `POST /evidence` as its own excerpt and page
+  and ticks it for the field.
 
 ## 8. MC-1152 measurement handoff
 

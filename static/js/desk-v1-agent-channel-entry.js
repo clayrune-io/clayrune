@@ -5,9 +5,7 @@
   const seen = new Map();   // campaign id -> the last summary line, so a repaint does not flash
 
   function summary(view) {
-    if (!view.exists) return 'No checklist yet.';
-    const r = view.readiness;
-    return r.applicable ? `Listings started that apply: ${r.applicable}. Ready to copy: ${r.ready_to_copy}.` : 'No listing started yet.';
+    return view.exists ? NS.readinessLine(view) : 'No checklist yet.';
   }
 
   async function render(mount, camp) {

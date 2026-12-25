@@ -13,6 +13,9 @@ WHO MAY CALL WHAT
                             (spec sections 3 and 4)
   A person with passcode    report a submission outcome
 
+Opening, preparing and rechecking add to the record. Once it is large, only a
+person may (`desk_agent_room`).
+
 Nothing here fetches a URL, calls a model, installs or submits anything.
 """
 from __future__ import annotations
@@ -30,6 +33,7 @@ from mc.core import _log
 from mc.desk_agent_export import ExportBlocked
 from mc.desk_agent_listing_view import view
 from mc.desk_agent_public_data import carries_credential
+from mc.desk_agent_room import leave_room_for_people
 from mc.desk_agent_schema import SchemaError
 from mc.human_only_gate import human_only, refuse_non_human
 
@@ -168,6 +172,7 @@ def add_evidence(project_id: str, campaign_id: str):
 
 @bp.post(f'{BASE}/entries')
 @_answer
+@leave_room_for_people(_s)
 def open_entry(project_id: str, campaign_id: str):
     d = _body()
     entry = actions.open_listing(_s(), project_id, campaign_id, d.get('surface_id'),
@@ -177,6 +182,7 @@ def open_entry(project_id: str, campaign_id: str):
 
 @bp.post(f'{BASE}/drafts')
 @_answer
+@leave_room_for_people(_s)
 def prepare(project_id: str, campaign_id: str):
     d = _body()
     _doc, rev, result = actions.prepare_draft(
@@ -188,6 +194,7 @@ def prepare(project_id: str, campaign_id: str):
 
 @bp.post(f'{BASE}/drafts/<revision_id>/recheck')
 @_answer
+@leave_room_for_people(_s)
 def recheck(project_id: str, campaign_id: str, revision_id: str):
     d = _body()
     _doc, result = actions.recheck_draft(_s(), project_id, campaign_id,
