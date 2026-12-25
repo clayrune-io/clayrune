@@ -247,3 +247,50 @@ key runs.
 Unit A: everything except section 9's screens (the chat text lines are in A).
 Unit B: the screens, after A is reviewed. Unit A documents the status and
 settings JSON in `data/agent_reference/CLAYRUNE_API.md`; unit B builds on that.
+
+## 14. As built (unit A, 2026-12-25)
+
+**Worst-case overshoot past the cap, in dollars.** Codex has no per-request
+output limit, so this assumes a full 272,000-token request with nothing cached
+and 128,000 tokens of output, plus the input of the request sent before the stop
+takes effect. The meter looks once a second. `price_list()` computes these.
+
+| Model | Reserve per run | Overshoot, one run | Overshoot, two runs (default) |
+|---|---|---|---|
+| gpt-5.6-luna | 0.09 | 0.29 | 0.58 |
+| gpt-5.6-sol | 2.18 | 7.24 | 14.48 |
+| gpt-5.6-terra | 0.87 | 2.90 | 5.79 |
+| gpt-6-astra | 4.20 | 13.20 | 26.40 |
+| gpt-6-luna | 0.04 | 0.13 | 0.26 |
+| gpt-6-sol | 0.84 | 2.64 | 5.28 |
+| gpt-6.1-sol | 0.84 | 2.64 | 5.28 |
+| gpt-6.1-terra | 0.42 | 1.32 | 2.64 |
+| gpt-6.2-astra | 3.36 | 10.56 | 21.12 |
+| gpt-6.2-sol | 0.84 | 2.64 | 5.28 |
+| gpt-6.3-astra | 3.36 | 10.56 | 21.12 |
+
+**Pins on a key run**, measured with codex-cli 0.180.0 against a fake local API
+and a fake key: `service_tier="default"`, `features.fast_mode=false` (the tier
+alone does not undo a resumed thread's saved priority tier),
+`model_context_window=272000`, `web_search="disabled"`,
+`features.multi_agent=false`,
+`features.multi_agent_v2.max_concurrent_threads_per_session=1`,
+`features.image_generation=false`, `features.memories=false`, and
+`shell_environment_policy.exclude` with `CODEX_API_KEY` added to the user's own
+list. Not `agents.enabled=false`: the thread saves it, so sub-agents would stay
+off on the subscription afterwards.
+
+**Where Codex starts.** Turns that can bill: `_mode_a_dispatch` (first turn) and
+`CodexRuntime._spawn_turn` (follow-up, retry without a model, second start), both
+through `codex_key_billing.spawn_turn`; and `CodexRuntime.oneshot`, through
+`codex_key_billing.oneshot`. A new Codex start must use one of these. The rest
+never get the key and call no model: `--version`, `login status`, `login`, and
+the app-server quota and usage reads.
+
+**Also refused**, beyond section 3: a Codex config that points at another server
+than OpenAI, one that hands `CODEX_API_KEY` to an MCP server, a config.toml that
+cannot be read, and a resumed conversation whose past usage cannot be read.
+
+**Restart survival.** A key run never uses the restart shim, whose output file
+would hold the CLI's raw output. It ends with the server and is booked on the
+next start.

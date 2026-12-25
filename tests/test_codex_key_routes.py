@@ -5,6 +5,7 @@ The passcode check itself is shared with the vault routes and tested there. Here
 a stand-in answers for it, so these tests prove WHEN the routes ask for it and
 that a refusal changes nothing."""
 import json
+from datetime import timedelta
 
 import pytest
 from flask import Flask, jsonify
@@ -134,6 +135,22 @@ def test_no_answer_carries_a_key_and_the_figures_say_whose_count_they_are(client
     assert 'not OpenAI' in got['cost_basis']
     assert got['worst_case_overshoot_usd']['gpt-6.2-sol'] > 0
     assert world.opened == 0
+
+
+def test_a_chats_cost_is_answered_while_it_runs_and_after(client, world):
+    put(client, PASSCODE, **ON)
+    held = budget.reserve(session_id='s1', model='gpt-6.2-sol', baseline={},
+                          resets_at=(budget.now() + timedelta(days=3)).isoformat(),
+                          secret_version='v1')
+    get = lambda: client.get('/api/codex-key/status?session_id=s1').get_json()
+    assert get()['session'] == {'session_id': 's1', 'cost_usd': 0.0, 'running': True}
+    budget.settle(held.run_id, 0.25, how='counted')
+    got = get()
+    assert got['session'] == {'session_id': 's1', 'cost_usd': 0.25, 'running': False}
+    assert [(r['session_id'], r['usd']) for r in got['recent']] == [('s1', 0.25)]
+    assert 'session' not in client.get('/api/codex-key/status').get_json()
+    budget.ledger_path().write_bytes(b'\0' * 100)
+    assert get()['session']['cost_usd'] is None      # unknown is not "nothing spent"
 
 
 def test_the_server_registers_the_routes():

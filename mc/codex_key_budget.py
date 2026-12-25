@@ -39,6 +39,7 @@ DEFAULT_MAX_RUNS = 2
 MAX_CAP_USD = 10_000.0
 MAX_RUNS_LIMIT = 10
 ENTRIES_KEPT = 500
+RECENT_SHOWN = 20
 CLOSED_WINDOWS_KEPT = 8
 
 # A weekly window ends at most seven days out; anything later is not a weekly
@@ -472,13 +473,14 @@ def running() -> Dict[str, Dict[str, Any]]:
         return dict(_read_ledger()['runs'])
 
 
-def session_cost(session_id: str) -> float:
-    """Clayrune's count of what this chat has spent on the key (kept entries)."""
+def session_cost(session_id: str) -> Optional[float]:
+    """Clayrune's count of what this chat has spent on the key (kept entries).
+    None = the record cannot be read, which is not the same as nothing spent."""
     if not ledger_path().exists():
         return 0.0
     led = _read_ledger_or_none()
     if led is None:
-        return 0.0
+        return None
     return round(sum(float(e.get('usd') or 0) for e in led['entries']
                      if e.get('session_id') == session_id)
                  + sum(float(r['live_usd']) for r in led['runs'].values()
@@ -556,7 +558,7 @@ def status() -> Dict[str, Any]:
         'cost_basis': "Clayrune's own count (tokens x price), not OpenAI's bill",
         'price_source': prices.SOURCE_URL, 'prices_read_on': prices.READ_ON,
         'tier': 'standard', 'context_window': prices.KEY_CONTEXT_WINDOW,
-        'window': None, 'running': [], 'halt': None}
+        'window': None, 'running': [], 'recent': [], 'halt': None}
     try:
         s = load_settings()
     except Unreadable as e:
@@ -591,6 +593,9 @@ def status() -> Dict[str, Any]:
             'run_id': rid, 'session_id': r['session_id'], 'model': r['model'],
             'live_usd': r['live_usd'], 'started_at': r.get('started_at')}
             for rid, r in led['runs'].items()]
+        base['recent'] = [{k: e.get(k) for k in (
+            'run_id', 'session_id', 'kind', 'model', 'usd', 'how', 'started_at', 'settled_at')}
+            for e in led['entries'][:-RECENT_SHOWN - 1:-1]]
         h = led.get('halt')
         if h:
             base['halt'] = {'kind': h.get('kind'), 'reason': h.get('reason'), 'at': h.get('at')}

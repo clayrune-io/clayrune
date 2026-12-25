@@ -1,6 +1,7 @@
 """Codex on an OpenAI API key: status and settings (docs/CODEX_KEY_BILLING_SPEC.md).
 
-    GET  /api/codex-key/status     settings, window, spend, running runs, prices
+    GET  /api/codex-key/status     settings, window, spend, running and recent runs, prices;
+                                   ?session_id= adds what that chat has cost
     PUT  /api/codex-key/settings   any of enabled, cap_usd, secret_name, max_runs, prices
     POST /api/codex-key/retry      clear a halt ("Try again")
 
@@ -37,7 +38,12 @@ def _unattended_refusal():
 
 @bp.get('/api/codex-key/status')
 def codex_key_status():
-    return jsonify(billing.status())
+    out = billing.status()
+    session_id = request.args.get('session_id')
+    if session_id:
+        out['session'] = {'session_id': session_id, 'cost_usd': budget.session_cost(session_id),
+                          'running': any(r['session_id'] == session_id for r in out['running'])}
+    return jsonify(out)
 
 
 @bp.put('/api/codex-key/settings')
