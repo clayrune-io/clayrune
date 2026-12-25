@@ -398,4 +398,4 @@ def test_logic_changes_must_bump_the_linter_version():
         'lint code changed: bump LINTER_VERSION in mc/desk_agent_lint.py, then update PINNED')
 
 
-PINNED = ('agent-lint-2', 'de3c747fb1cc7fc2')
+PINNED = ('agent-lint-3', '4fdf239ef4c4937e')

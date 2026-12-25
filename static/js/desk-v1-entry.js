@@ -68,6 +68,8 @@ const MODULES = [
   'desk-v1-studio-title', 'desk-v1-studio-engine', 'desk-v1-video-open', 'desk-v1-studio-capture',
   'desk-v1-conversations', 'desk-v1-engagement', 'desk-v1-results',
   'desk-v1-channel-impact', 'desk-v1-retro',
+  'desk-v1-agent-channel', 'desk-v1-agent-channel-cards', 'desk-v1-agent-channel-editor',
+  'desk-v1-agent-channel-report', 'desk-v1-agent-channel-entry',
   'desk-v1-review-confirm', 'desk-v1-review-queue',
 ];
 
@@ -83,7 +85,7 @@ const STYLES = [
   'desk-v1-campaign', 'desk-v1-review', 'desk-v1-review-publish-now', 'desk-v1-post-it',
   'desk-v1-calendar', 'desk-v1-video',
   'desk-v1-conversations', 'desk-v1-results',
-  'desk-v1-channel-impact', 'desk-v1-map',
+  'desk-v1-channel-impact', 'desk-v1-map', 'desk-v1-agent-channel',
   'desk-v1-where', 'desk-v1-autopilot', 'desk-v1-keep-ready',
   'desk-v1-what', 'desk-v1-what-add-modal',
   'desk-v1-piece-media', 'desk-v1-studio',
