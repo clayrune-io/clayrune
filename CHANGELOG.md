@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Studio: Higgsfield can render with many more video models
+
+- With **Higgsfield (sign in)**, Studio now renders with any video model whose own description shows it can make a scene from words and/or a picture, not only Kling 3.0 and Seedance 2.5. Choosing a model reads its description (free, nothing is generated).
+- A model that cannot be used says why in plain words. One that edits or upscales says **Works on a video you already have**.
+- If Higgsfield will make a different length or shape than the scene asks for, that is shown with the price, before you press Render.
+- Models with the same name are told apart by their ID.
+- Only Kling 3.0 and Seedance 2.5 were allowed before; a price does not prove a paid render works on a newly allowed model.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-24] - Desk: a campaign can keep 7 days of posts ready
 
 - New switch on the campaign screen, **Keep 7 days of posts ready**. It is off until you turn it on with your passcode. When the dated posts ahead drop below 7 days, the Desk agent drafts the next ones by itself, inside the campaign's accounts, posts a week, end date and post cap.

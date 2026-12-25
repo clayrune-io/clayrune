@@ -32,8 +32,21 @@ export function discoveryBlocksRender(picked) {
     || (picked.model?.price?.state === 'unknown' && !picked.model.quote_supported);
 }
 
+// A model Clayrune has not read yet is read when it is chosen, one at a time:
+// the answer (free, nothing generated) says whether it can be rendered and why not.
+export async function readContract(api, picked, projectId) {
+  const model = picked.model;
+  if (model?.contract_state !== 'unread') return;
+  const out = await api('GET', `/api/desk/engines/${encodeURIComponent(picked.engine.id)}/models/contract`
+    + `?model_id=${encodeURIComponent(model.model_id)}`
+    + (projectId ? `&project_id=${encodeURIComponent(projectId)}` : ''));
+  Object.assign(model, out);
+}
+
 export async function discoveryPrice(api, picked, body, kind) {
   if (!picked.model || picked.model.price?.state !== 'unknown') return null;
+  // Its price depends on the video it is given, which Studio does not send.
+  if (picked.model.contract_state === 'video_tool') return { price_unknown: true, note: picked.model.why };
   if (!picked.model.quote_supported) return { price_unknown: true,
     note: 'Price unknown: this service offers no verified free quote.' };
   // Registered Higgsfield models keep the existing picture-aware pricing and
@@ -45,6 +58,8 @@ export async function discoveryPrice(api, picked, body, kind) {
   else fields.prompt = body.prompt;
   const out = await api('POST', `/api/desk/engines/${encodeURIComponent(picked.engine.id)}/models/quote`, fields);
   if (out.price?.state !== 'quoted') return { price_unknown: true, note: out.note || 'Price unknown.' };
+  // A model with its own reason states it once, beside the disabled button.
   return { estimate: { usd: 0, credits: out.price.credits, note: out.note },
-    refusal: { message: 'This model is available to explore and quote. Rendering it is not wired yet.' } };
+    refusal: picked.model.why ? null
+      : { message: 'This model is available to explore and quote. Rendering it is not wired yet.' } };
 }

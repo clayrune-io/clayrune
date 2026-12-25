@@ -33,6 +33,8 @@ def prepare_plan(plan: dict, *, unattended: bool) -> None:
     for row in plan['rows']:
         row['prepared'] = prepare(adapter, model, row['req'], creds)
         if row['prepared']:
+            from mc.desk_higgsfield_models import check_picture_quote
+            check_picture_quote(row['est'].adjustments, row['prepared'].estimate.adjustments)
             row['est'] = row['prepared'].estimate
     plan['total_usd'] = round(sum(r['est'].usd for r in plan['rows']), 6)
     plan['total_amount'] = round(sum(eng._amount(r['est'], plan['engine_id']) for r in plan['rows']), 6)

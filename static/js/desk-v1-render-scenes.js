@@ -13,6 +13,8 @@ const price = (q) => {
   if (!Number.isFinite(n)) return 'Price unavailable';
   return q.estimate.credits != null ? `${n} credits` : `$${Number(n.toFixed(6))}`;
 };
+// Scenes whose length or shape will not be what was asked, said before Render.
+const changed = (q) => (q?.estimate?.changes ? ` ${q.estimate.changes.join('. ')}.` : '');
 
 export function mountSceneRenderControls(root, toolbar, opts) {
   // request(ids) reads the shared engine/model/shape pick. refresh() must be
@@ -149,7 +151,7 @@ export function mountSceneRenderControls(root, toolbar, opts) {
       // A refusal or a missing price is drawn by the reason block at the button.
       const why = fresh.refusal?.message
         || (Number.isFinite(amount(st.quotes[k])) ? '' : 'This service did not return a price. Nothing was sent.');
-      if (!why) report(`Selected scene price: ${price(st.quotes[k])}. Press Render to approve.`);
+      if (!why) report(`Selected scene price: ${price(st.quotes[k])}.${changed(st.quotes[k])} Press Render to approve.`);
       else report(drawnBesideAButton(chosen) ? '' : why);
     } catch (e) {
       if (alive() && mine === epoch) {
@@ -190,7 +192,7 @@ export function mountSceneRenderControls(root, toolbar, opts) {
         method: 'POST', body: JSON.stringify({ ...request, idempotency_key: uid(), shown_total: shown }),
       }, {
         title: chosen.length === 1 ? 'Render this scene' : `Render selected (${chosen.length})`,
-        description: `Re-enter your dashboard passcode to render ${chosen.length} selected scene${chosen.length === 1 ? '' : 's'} for ${price(q)}. Only those clips are generated; existing clips are reused to rebuild the video.${q.estimate?.picture_pending ? ' Your pictures are uploaded and priced after approval; a higher price requires another Render click before generation.' : ''}`,
+        description: `Re-enter your dashboard passcode to render ${chosen.length} selected scene${chosen.length === 1 ? '' : 's'} for ${price(q)}. Only those clips are generated; existing clips are reused to rebuild the video.${q.estimate?.picture_pending ? ' Your pictures are uploaded and priced after approval; a higher price requires another Render click before generation.' : ''}${changed(q)}`,
       });
       if (out === null) { report('The passcode was not entered. Nothing was sent.'); return; }
       if (!out.ok) {
