@@ -112,6 +112,7 @@
             <div class="dc-campaign-counts"><span data-campaign-counts></span>
               <button type="button" data-campaign-only>Show only this on the calendar</button></div>
           </section>
+          <section class="dc-campaign-card" data-campaign-section="keep-ready"></section>
           ${Object.entries(sections).map(([key, [title, label]]) => `<section class="dc-campaign-card" data-campaign-section="${key}">
             <div class="dc-campaign-section-head"><h3>${title}</h3>
               <button type="button" data-stop="${key}" aria-label="${label} ${title.toLowerCase()}" aria-controls="dc-campaign-${key}">${label}</button></div>
@@ -142,6 +143,7 @@
     // Live, the one Desk conversation is the campaign's chat; only the sample board keeps its own box.
     const sample = drawer.querySelector('#desk-v1-camp-rightcol');
     if (sample) window.deskV1FillCampaignRightColumn(sample, params);
+    window.DeskV1KeepReady.mount(drawer.querySelector('[data-campaign-section="keep-ready"]'), campaign.id);
     drawer.querySelector('[data-campaign-close]').onclick = window.deskV1Back;
     el.querySelector('.dc-campaign-scrim').onclick = window.deskV1Back;
     drawer.querySelector('[data-campaign-edit-dates]').onclick = () => {

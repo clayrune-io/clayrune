@@ -75,6 +75,15 @@ the Desk agent drafts the next ones; the person gets one notice if posts are
 waiting on review and the runway is under 7 days. Drafting spends allowance, so
 it is a per-campaign switch with a visible limit.
 
+Built (MC-1301 unit 4): `mc/desk_keep_ready.py` (switch, checks, timer),
+`mc/desk_keep_ready_runway.py` (days ready and slots),
+`mc/desk_keep_ready_draft.py` (the run), `mc/desk_keep_ready_notice.py`,
+`mc/blueprints/desk_keep_ready_routes.py`, `static/js/desk-v1-keep-ready.js`.
+Checked every 5 minutes. A run is one tool-free model call made as the Desk
+agent, not an agent session: it has no tool to approve, publish or change
+anything with, and it does not appear in the agent log. It needs an engine that
+can switch every tool off (Claude, Gemini or Qwen).
+
 ### Unit 5: LinkedIn personal profile, automatic
 Publisher support for the member route (`linkedin-member-api` in the profile).
 Connect walks through the app setup. Pages stay `post_it` until LinkedIn

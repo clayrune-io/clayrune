@@ -1,5 +1,14 @@
 # Clayrune — Changelog
 
+## [2026-12-24] - Desk: a campaign can keep 7 days of posts ready
+
+- New switch on the campaign screen, **Keep 7 days of posts ready**. It is off until you turn it on with your passcode. When the dated posts ahead drop below 7 days, the Desk agent drafts the next ones by itself, inside the campaign's accounts, posts a week, end date and post cap.
+- Drafts are text only and land in **To review**. Under Autopilot they go out like any later draft.
+- You set how many drafting runs it may start a week (3 unless you change it, at most 7). Each run spends your engine's allowance.
+- The card says how many days are ready, the last run and its result, the runs left, or why it is not drafting. A failed or empty run counts, and the next try is a day later at the earliest.
+- One notice per campaign when posts wait for review and approved ones cover less than 7 days.
+- Needs a server restart and a page reload.
+
 ## [2026-12-24] - Studio: pricing many scenes no longer drops the connection on a phone
 
 - Scenes are priced up to four at a time instead of one after another, so a storyboard with many scenes gets its price in a fraction of the time.
