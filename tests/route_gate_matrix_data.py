@@ -309,6 +309,10 @@ ROWS = (
     ('POST', '/api/desk/campaigns/<campaign_id>/chat', 'open',
      'Allows campaign chat and model calls. The dispatch tool retains its existing caller check.',
      ''),
+    ('POST', '/api/desk/campaigns/<campaign_id>/keep-ready', 'human_only',
+     'human_only_gate before any read or write; turning it on or raising the weekly limit also needs '
+     '_require_human_passcode (desk_keep_ready_routes.py).',
+     ''),
     ('POST', '/api/desk/campaigns/<campaign_id>/materialize', 'open',
      "Desk content or workflow operation that materializes a campaign's planned pieces into the library.",
      ''),
