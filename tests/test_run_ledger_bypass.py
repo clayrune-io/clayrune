@@ -19,6 +19,7 @@ VENDOR_HOST_FILES = {
     'mc/agent_runtime.py': 'GeminiRuntime._probe_live_quota is recorded; other hits are messages',
     'mc/api_credits_transport.py': 'recorded',
     'mc/cli_install.py': 'install instructions, no call',
+    'mc/desk_agent_lint_links.py': 'chat hosts a listing may not link to, no call',
     'mc/desk_engines.py': 'submit is recorded',
     'mc/desk_net_errors.py': 'error texts, no call',
     'mc/desk_oauth.py': 'free list-models read behind the Test connection button',
