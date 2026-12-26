@@ -129,6 +129,18 @@ def record_exhaustion(vendor: str, *, limit_kind: str = '',
         _save()
 
 
+def note_credit_balance(vendor: str, recorded_at: str, balance: float) -> None:
+    """Keep the bought credits seen right after a refusal with its record
+    (mc/codex_key_billing.py compares later balances to it). A newer refusal is
+    a new record and starts without one."""
+    vendor = (vendor or '').strip().lower()
+    with _lock:
+        entry = _STATE.get(vendor)
+        if entry is not None and entry.get('recorded_at') == recorded_at:
+            entry['credit_balance'] = float(balance)
+            _save()
+
+
 def clear_exhaustion(vendor: str, *, include_models: bool = False) -> None:
     """Called on the next successful run for a vendor (VENDOR_AGNOSTIC_PROGRAM
     §4: "cleared at resets_at or on the next successful run")."""

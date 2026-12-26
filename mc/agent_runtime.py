@@ -6958,7 +6958,7 @@ def _mode_a_reader(proc: subprocess.Popen, handle: SessionHandle,
             rc = -1
         else:
             _mcp_launch_files.run_ended(getattr(proc, 'args', None))
-        _codex_key.reader_done(proc, rc)
+        _codex_key.reader_done(proc, rc, session)
         if cleanup is not None:
             cleanup()
 

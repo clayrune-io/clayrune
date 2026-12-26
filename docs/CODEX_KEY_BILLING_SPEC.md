@@ -75,9 +75,13 @@ unreadable, feature off.
 
 ## 4. The child process
 
-Only a key-billed child gets `CODEX_API_KEY`, in its own env dict. Never in
-`os.environ`, `provider_env.json`, a spec file, argv, the session record or a log.
-The shim launch path persists env NAMES only: verify that still holds.
+The key stays inside the server (`mc/codex_key_relay.py`, review round 1). Codex
+gives its whole environment to the user's hooks and to the `notify` program, so a
+key-billed child gets a token for this one run as `CODEX_API_KEY`, in its own env
+dict, and `openai_base_url` pinned to a loopback relay that puts the real key on
+the request. The key is never in any environment, `provider_env.json`, a spec
+file, argv, the session record or a log. The shim launch path persists env NAMES
+only: verify that still holds.
 
 A key-billed child is also started so that nothing can spend outside its count:
 
@@ -116,6 +120,10 @@ subscription turns). See `mc/codex_usage_checkpoint.py` for its known traps.
 - Price per REQUEST, because long-context pricing depends on one request's size.
   Cross-check the sum against the change in the cumulative total and book the
   higher of the two.
+- `token_count` leaves out the requests that compact a conversation. A rollout
+  also has one `token_usage_record` per answer, compaction included: count those,
+  once per `response_id`, and book the higher of the two counts. A rollout without
+  them books the price of one more request for each compaction.
 - `input_tokens` includes the cached part. Price the cached part at the cached
   rate and ALL the rest at the 30-minute cache-write rate (1.25 times input).
   OpenAI bills written tokens at that rate, and Codex rollouts reported
@@ -127,6 +135,10 @@ subscription turns). See `mc/codex_usage_checkpoint.py` for its known traps.
   its rollout. If that cannot be read, book the whole reserve. A row whose
   process is still alive is adopted and keeps being metered.
 - A damaged ledger is never overwritten by any writer.
+- Only the first time the feature is turned on creates a ledger. One that is
+  missing or damaged later refuses every run, whatever is saved in settings, until
+  a person restarts the count with the passcode
+  (`POST /api/codex-key/restart-count`). The damaged file is kept.
 
 ## 6. Stopping a run at the cap
 
@@ -140,7 +152,12 @@ It also stops the run if it cannot read usage: no usage record within 60 s of th
 first model output, or a record it cannot parse. Unmetered is not allowed to
 continue.
 
-Kill only the pid this run started, through the existing process-tree helper.
+Kill only the pid this run started, through the existing process-tree helper, and
+check pid and start time again before every try. Stopping first closes the run's
+relay lane, which cuts the request under way and refuses the next. The kill is
+then tried again at every metering step until the process is confirmed gone; after
+5 tries a person is told once. Until then the run keeps its row, and its spend
+and reserve keep counting against the cap.
 
 Remaining overshoot: requests already in flight, one per running key run. Look for
 a per-request output limit in Codex; if there is none, the worst case uses the
@@ -160,7 +177,9 @@ computed from the price table.
   `mc/limit_resume.py` parks such runs today and do not let both act on one run.
 - A key-billed run stopped at the cap: same, no replay, and the message says the
   cap was reached.
-- Key rejected (401) or balance empty: halt the feature, one notice, no retry.
+- Key rejected (401) or balance empty, and the run ENDS on it: halt the feature,
+  one notice, no retry. Codex prints "Reconnecting... 1/5" for errors it goes on to
+  recover from; those halt nothing, and later output or usage clears them.
   The halt clears when a person saves the settings with the passcode or presses
   Try again, or when the vault entry's `updated_at` changes.
 
@@ -171,6 +190,9 @@ error before any output, start a fresh thread once with the existing
 
 ## 8. Decisions taken for the build
 
+- ChatGPT credits bought after the subscription refused: the balance in the first
+  reading after the refusal is kept with the record. Only a HIGHER balance later
+  clears the record, and the subscription is tried again.
 - Standard tier on every key run, never priority: priority costs exactly twice as
   much for these models. No Fast option in this build; Settings says so. This
   replaces "tier" and "choose Fast" wherever section 9 lists them.
@@ -197,6 +219,7 @@ New modules, one concern each: `mc/codex_key_prices.py` (data, source URL, date)
 `mc/codex_key_budget.py` (settings, window, ledger, reservations),
 `mc/codex_key_billing.py` (the decision, child env and args),
 `mc/codex_key_meter.py` (follow, stop, settle, recover),
+`mc/codex_key_relay.py` (holds the key, passes a run's requests to OpenAI),
 `mc/blueprints/codex_key_routes.py`, `static/js/codex-key-billing.js`. Edits to
 `mc/agent_runtime.py` and `agent_routes.py` are call sites only. Records live in
 `data/`, never `data/projects/`, and are gitignored. No operator-specific values
@@ -294,3 +317,20 @@ cannot be read, and a resumed conversation whose past usage cannot be read.
 **Restart survival.** A key run never uses the restart shim, whose output file
 would hold the CLI's raw output. It ends with the server and is booked on the
 next start.
+
+**After a hard server crash** nobody meters a run, and nobody can spend on it
+either: the relay dies with the server. Measured with codex-cli 0.180.0 and a fake
+API, killing the server while one long answer was streaming: the request was cut
+0.1 s later and Codex had ended by then. With the key in Codex's own hands the
+same request ran to its end, 5.9 s after the crash, and Codex ended at its next
+line of output. The run's row is settled on the next server start.
+
+**Known limits.**
+
+- A request that a reconnect dropped is not booked. Codex reports no usage for it,
+  and it is not proven whether OpenAI bills it.
+- The cap and the spend record are files in `data/`. Anyone, or any agent, that can
+  write files there can change them. The passcode guards the API, not the disk.
+- The token a hook or `notify` program can see works on this computer only, for
+  this run only, and only for model requests. A hook that used it on purpose would
+  spend on the key without being counted, for as long as that run lasts.

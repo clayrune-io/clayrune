@@ -692,6 +692,7 @@ Design: `docs/CODEX_KEY_BILLING_SPEC.md`. No route accepts or returns a key.
 | GET | `/api/codex-key/status` | Everything below. Agents may read it. `?session_id=<chat>` adds `session`. |
 | PUT | `/api/codex-key/settings` | Any of `enabled`, `cap_usd` (0 to 10,000), `secret_name` (a vault entry's name), `max_runs` (1 to 10), `prices`. Human-only. `passcode` is needed to turn on, raise `cap_usd` or `max_runs`, or change `secret_name` or `prices`. Lowering or turning off needs none. Returns the status. 400 bad field, 403 passcode or unattended caller, 409 the settings changed meanwhile. |
 | POST | `/api/codex-key/retry` | `{passcode}` clears a halt ("Try again"). Human-only. Returns the status, or 409 when the spend record cannot be read. |
+| POST | `/api/codex-key/restart-count` | `{passcode}` starts a new spend record at $0.00 when the old one is missing or damaged (`can_restart_count`). Human-only. A damaged file is kept beside it, never deleted. Returns the status plus `message` (show it: the earlier spend this week is no longer counted) and `kept_file` (its name, or `""` when it was missing). 403 passcode or unattended caller, 409 the record is in order or was never started, 500 the file could not be opened or replaced and nothing changed. |
 
 Status fields:
 
@@ -699,6 +700,9 @@ Status fields:
   `halted`, `unreadable` (nothing may be spent), or `not_applicable` (the server
   already has `CODEX_API_KEY`, so this feature does nothing). `reason` is one
   sentence for a person. `applies` is false only for `not_applicable`.
+- `can_restart_count`: true when the spend record is missing or damaged. Nothing
+  can be spent until a person calls `restart-count`; saving settings does not
+  repair it.
 - `settings`: `{enabled, cap_usd, secret_name, max_runs, prices}`, or null when
   unreadable. `prices` holds overrides only: `{model: {input, cached, write,
   output}}` in dollars per million tokens, and replaces a model's whole row.

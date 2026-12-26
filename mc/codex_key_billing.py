@@ -8,9 +8,11 @@ process, so `spawn_turn` decides again for each one:
   proven out, gate refuses      KeyRefused, naming the cause; nothing starts
 
 `decide` is the proof, `codex_key_budget.reserve` is the gate. The key's value
-exists in two places only: the child's own env dict and this module's local
-variables. It is never put in os.environ, argv, a session record, a file or a
-log, and a key-billed child's output is scrubbed of it before anyone reads it.
+stays inside this server: Codex gets a token that only works at this run's lane
+of mc/codex_key_relay.py, because Codex passes its environment on to the user's
+hooks and `notify` program. The key is never put in an environment, argv, a
+session record, a file or a log, and a key-billed child's output is scrubbed of
+it (OpenAI's error text could repeat it) before anyone reads it.
 
 Wording rule for chat lines and errors here: say "weekly allowance", never
 "quota", "usage limit" or "rate limit". agent_routes and explain_exit_error
@@ -32,6 +34,7 @@ from mc import allowance_state as _allowance
 from mc import codex_key_budget as budget
 from mc import codex_key_meter as meter
 from mc import codex_key_prices as prices
+from mc import codex_key_relay as relay
 from mc.core import _log
 
 KEY_ENV = 'CODEX_API_KEY'
@@ -41,6 +44,8 @@ PROBE_RETRY_S = 30.0
 SHORT_WINDOW = timedelta(hours=5)
 WEEK_MINUTES = 7 * 24 * 60
 SETTLE_WAIT_S = 15.0
+_UNLIMITED = 1e15          # credits, kept in a JSON file
+_SOME = 1e-6
 ONESHOT_TIMEOUT_S = 180
 
 # Measured against codex-cli 0.180.0 with a fake local API (2026-12-25):
@@ -167,9 +172,35 @@ def weekly_out(snapshot: Mapping[str, Any]) -> Optional[datetime]:
     return None
 
 
-def _has_credits(snapshot: Mapping[str, Any]) -> bool:
+def _credit_balance(snapshot: Mapping[str, Any]) -> float:
+    """Bought ChatGPT credits left, as a number that can be compared. An entry
+    that says there are some but not how many counts as the least amount."""
     credits = (snapshot.get('rate_limits') or {}).get('credits')
-    return isinstance(credits, dict) and bool(credits.get('has_credits') or credits.get('unlimited'))
+    if not isinstance(credits, dict):
+        return 0.0
+    if credits.get('unlimited'):
+        return _UNLIMITED
+    try:
+        balance = float(credits.get('balance') or 0)
+    except (TypeError, ValueError):
+        balance = 0.0
+    balance = min(balance, _UNLIMITED) if balance > 0 else 0.0      # NaN is 0 too
+    return balance or (_SOME if credits.get('has_credits') else 0.0)
+
+
+def _has_credits(snapshot: Mapping[str, Any]) -> bool:
+    return _credit_balance(snapshot) > 0
+
+
+def _credits_were_bought(rec: Mapping[str, Any], snapshot: Mapping[str, Any]) -> bool:
+    """More credits than when the subscription refused. The first reading after
+    a refusal is kept with it; only a HIGHER balance later is a purchase, so an
+    old balance that Codex would not use is not tried again at every message."""
+    balance, seen = _credit_balance(snapshot), rec.get('credit_balance')
+    if isinstance(seen, bool) or not isinstance(seen, (int, float)):
+        _allowance.note_credit_balance('codex', str(rec.get('recorded_at') or ''), balance)
+        return False
+    return balance > seen
 
 
 def _record_proof(rec: Mapping[str, Any]) -> Optional[datetime]:
@@ -183,7 +214,8 @@ def _record_proof(rec: Mapping[str, Any]) -> Optional[datetime]:
 
 def proven_out() -> Optional[datetime]:
     """The weekly reset time when the weekly allowance is PROVEN used up, else
-    None. A live answer that says usage is allowed also clears the record."""
+    None. A live answer that says usage is allowed also clears the record, and so
+    does one that shows credits bought since the refusal."""
     from mc.allowance_probe import ordinary_usage_allowed_from
     rec = _allowance.get('codex')
     snapshot = _fresh_reading(_moment(rec.get('recorded_at')) if rec else None)
@@ -195,6 +227,9 @@ def proven_out() -> Optional[datetime]:
         if rec:
             _allowance.clear_exhaustion('codex')
         return None
+    if rec and _credits_were_bought(rec, snapshot):
+        _allowance.clear_exhaustion('codex')
+        return None         # the subscription is tried again; a refusal is a new record
     if not rec and _has_credits(snapshot):
         return None         # bought ChatGPT credits may still carry the run
     return weekly_out(snapshot)
@@ -340,21 +375,23 @@ def argv_thread(cmd: Sequence[Any]) -> str:
 class Turn:
     """What the reader of one Codex process needs to know about its billing."""
 
-    def __init__(self, model: str = '', run: Optional[meter.KeyRun] = None, secret: str = '',
-                 replay: bool = False) -> None:
+    def __init__(self, model: str = '', run: Optional[meter.KeyRun] = None,
+                 secrets: Sequence[str] = (), replay: bool = False) -> None:
         self.model = model
         self.run = run
         self.replay = replay        # already the one automatic second start
         self.produced = False       # any output or tool call
         self.started = False        # the thread was announced
         self.limit: Optional[Dict[str, Any]] = None
+        self.failed = False         # the last error line ended the turn
         self.error_shown = False
-        self._secret = secret
+        self._secret = [x for x in secrets if x]
 
     def scrub(self, text: str) -> str:
         if self._secret:
             from mc.secrets_store import redaction_forms
-            for form in sorted({self._secret, *redaction_forms(self._secret)}, key=len, reverse=True):
+            forms = {f for x in self._secret for f in (x, *redaction_forms(x))}
+            for form in sorted(forms, key=len, reverse=True):
                 if form:
                     text = text.replace(form, '[OpenAI API key]')
         return text
@@ -409,9 +446,10 @@ def _unattended(session: Mapping[str, Any]) -> bool:
 
 def _open_run(*, session_id: str, model: str, thread_id: str, resets_at: Any, kind: str,
               project_id: str, unattended: bool, cwd: Any, env: Mapping[str, str]
-              ) -> 'Tuple[meter.KeyRun, List[str], str]':
-    """Every check, then the reservation, then the key. Raises KeyRefused with
-    nothing held."""
+              ) -> 'Tuple[meter.KeyRun, List[str], Dict[str, str], List[str]]':
+    """Every check, then the reservation, then the key. Gives the run, the argv
+    pins, the child's environment and what must not be shown from its output.
+    Raises KeyRefused with nothing held."""
     def refuse(r: budget.Refusal) -> KeyRefused:
         return KeyRefused(r, resets_at)
 
@@ -443,12 +481,21 @@ def _open_run(*, session_id: str, model: str, thread_id: str, resets_at: Any, ki
         row = prices.rates(model, budget.load_settings()['prices'])
         if row is None:             # changed between the reservation and here
             why = budget.Refusal('unpriced', f'Clayrune has no API price for the model "{model}"')
-    if why is not None or row is None:
+    lane = None
+    if why is None:
+        try:
+            lane = relay.open_lane(secret)
+        except OSError as e:
+            _log(f'[codex-key] the relay did not start: {type(e).__name__}', flush=True)
+            why = budget.Refusal('relay', "Clayrune's connection to OpenAI could not be opened")
+    if why is not None or row is None or lane is None:
         budget.release(held.run_id)
         raise refuse(why or budget.Refusal('unpriced', 'the model has no API price'))
     return (meter.KeyRun(run_id=held.run_id, session_id=session_id, model=model, row=row,
                          reserve_usd=held.reserve_usd, baseline=baseline, thread_id=thread_id,
-                         secret_name=name, secret_version=version), pins, secret)
+                         secret_name=name, secret_version=version, cut=lane.close),
+            [*pins, '-c', f'openai_base_url={json.dumps(relay.base_url())}'],
+            {**relay.without_proxy(env), KEY_ENV: lane.token}, [secret, lane.token])
 
 
 def _abandon(run: meter.KeyRun, error: BaseException) -> None:
@@ -456,6 +503,7 @@ def _abandon(run: meter.KeyRun, error: BaseException) -> None:
     if run.pid is not None:
         run.stop('start_failed')    # its meter settles it
         return
+    run.cut_off()
     never = isinstance(error, FileNotFoundError) or getattr(error, '_mc_prechild_refusal', False)
     try:
         if never:
@@ -497,11 +545,10 @@ def spawn_turn(cmd: Sequence[Any], *, session: Dict[str, Any], session_id: str, 
             choice.resets_at)
     _drain()
     base = dict(os.environ if env is None else env)
-    run, pins, secret = _open_run(
+    run, pins, child_env, hidden = _open_run(
         session_id=session_id, model=model, thread_id=argv_thread(cmd),
         resets_at=choice.resets_at, kind='turn', project_id=str(session.get('project_id') or ''),
         unattended=_unattended(session), cwd=cwd, env=base)
-    base[KEY_ENV] = secret
 
     def begin(p: Any) -> None:
         if run.pid is None:
@@ -516,7 +563,7 @@ def spawn_turn(cmd: Sequence[Any], *, session: Dict[str, Any], session_id: str, 
     # Never under the restart shim: its out.log would hold the child's raw output.
     cfg = {**state.CONFIG, 'agent_survive_restart_enabled': False}
     try:
-        proc = spawn([*cmd, *pins], session_id=session_id, engine=engine, cwd=cwd, env=base,
+        proc = spawn([*cmd, *pins], session_id=session_id, engine=engine, cwd=cwd, env=child_env,
                      deliver=deliver_metered if deliver is not None else None, cfg=cfg)
         begin(proc)
     except BaseException as e:
@@ -524,7 +571,7 @@ def spawn_turn(cmd: Sequence[Any], *, session: Dict[str, Any], session_id: str, 
         raise
     with _runs_lock:
         _runs[session_id] = run
-    _attach(proc, Turn(model, run, secret, replay=replay))
+    _attach(proc, Turn(model, run, hidden, replay=replay))
     for flag in ('_limit_resume_exhaustion', '_allowance_exhausted'):
         session.pop(flag, None)     # the key carries this turn; nothing waits for the reset
     if not session.get('_codex_on_key'):
@@ -588,6 +635,7 @@ _REJECTED = re.compile(r'\b401\b|invalid_api_key|incorrect api key', re.I)
 _NO_BALANCE = re.compile(r'insufficient_quota|exceeded your current quota|quota exceeded|'
                          r'billing_hard_limit|billing details', re.I)
 _FOREIGN_THREAD = re.compile(r'invalid_encrypted_content|encrypted[ _]content', re.I)
+_TRYING_AGAIN = re.compile(r'reconnecting\W*\d+/\d+', re.I)
 _THROTTLED = re.compile(r'rate.?limit|\b429\b|too many requests|quota|usage.?limit|'
                         r'resource_exhausted', re.I)
 
@@ -609,10 +657,13 @@ def classify(text: str) -> str:
 
 
 def _note_failure(run: meter.KeyRun, text: str) -> None:
+    """The run ENDED on `text`. Codex also prints errors it goes on to recover
+    from ("Reconnecting... 1/5"); those are only `run.trouble`, and a run that
+    ended on one of them may have had its next try under way."""
     kind = classify(text)
     if not kind or run.failure:
         return
-    run.note_failure(kind, nothing_in_flight=True)
+    run.note_failure(kind, nothing_in_flight=not _TRYING_AGAIN.search(text))
     if kind in budget.HALT_TEXT:
         budget.halt(kind, secret_name=run.secret_name, secret_version=run.secret_version)
 
@@ -638,11 +689,14 @@ def observe_line(proc: Any, line: str) -> str:
             item = msg.get('item')
             # `error` items are notices the CLI prints before it does any work.
             if not (isinstance(item, dict) and item.get('type') == 'error'):
-                turn.produced = True
+                turn.produced, turn.error_shown = True, False
                 if run is not None:
                     run.note_output()
         elif kind in ('error', 'turn.failed') and run is not None:
-            _note_failure(run, line)
+            turn.failed = kind == 'turn.failed'
+            run.trouble = line
+            if turn.failed:
+                _note_failure(run, line)
     except ValueError:
         pass
     except Exception as e:
@@ -663,11 +717,14 @@ def observe_event(proc: Any, ev: Any) -> Any:
         return ev
     if ev.type not in (EventType.ALLOWANCE_EXHAUSTED, EventType.ERROR, EventType.AUTH_ERROR):
         return ev
-    turn.error_shown = True
     text = str(ev.payload.get('text') or ev.payload.get('raw_ref') or '')
+    if turn.failed or not (classify(text) or _THROTTLED.search(text)):
+        turn.error_shown, shown = True, _key_error_text(turn, text)
+    else:
+        shown = 'A request to OpenAI failed'     # Codex may try again and succeed
     return AgentEvent(type=EventType.ERROR, provider=ev.provider, session_id=ev.session_id,
                       mc_session_id=ev.mc_session_id, timestamp=ev.timestamp,
-                      payload={'text': _key_error_text(turn, text)}, raw=None)
+                      payload={'text': shown}, raw=None)
 
 
 def _key_error_text(turn: Turn, text: str) -> str:
@@ -680,12 +737,18 @@ def _key_error_text(turn: Turn, text: str) -> str:
     return turn.scrub(text) or 'The run on the OpenAI API key failed'
 
 
-def reader_done(proc: Any, rc: Any) -> None:
+def reader_done(proc: Any, rc: Any, session: Mapping[str, Any]) -> None:
     """The process has ended and its output is read to the end."""
     turn = turn_of(proc)
-    if turn is not None and turn.run is not None and rc != 0 and not turn.started:
+    if turn is None or turn.run is None or rc == 0:
+        return
+    run = turn.run
+    if not turn.started:
         # The CLI gave up before opening a conversation: it sent no request.
-        turn.run.note_failure('never_started', nothing_in_flight=True)
+        run.note_failure('never_started', nothing_in_flight=True)
+    elif run.trouble and not run.stopped and (
+            session.get('_interrupted_pid') != getattr(proc, 'pid', None)):
+        _note_failure(run, run.trouble)     # it ended by itself, on this error
 
 
 # ── after the turn ───────────────────────────────────────────────────────────
@@ -828,12 +891,10 @@ def oneshot(cmd: Sequence[Any], prompt: str, *, cwd: str,
     choice = decide()
     if choice.kind != 'key':
         return None
-    env = dict(os.environ)
-    run, pins, secret = _open_run(
+    run, pins, env, hidden = _open_run(
         session_id='', model=argv_value(cmd, '-m'), thread_id='', resets_at=choice.resets_at,
-        kind='oneshot', project_id='', unattended=True, cwd=None, env=env)
-    turn = Turn(run.model, run, secret)
-    env[KEY_ENV] = secret
+        kind='oneshot', project_id='', unattended=True, cwd=None, env=os.environ)
+    turn = Turn(run.model, run, hidden)
     full = [*cmd, *pins]
     try:
         proc = subprocess.Popen(full, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -846,13 +907,7 @@ def oneshot(cmd: Sequence[Any], prompt: str, *, cwd: str,
     err: List[str] = []
     timed_out = False
     try:
-        run.pid = proc.pid
-        try:
-            known = budget.attach(run.run_id, pid=proc.pid, create_time=meter.create_time(proc.pid))
-        except (budget.Unreadable, OSError):
-            known = False
-        if not known:
-            run.stop('unreadable')
+        run.bind(proc.pid, alive=lambda: proc.poll() is None)
 
         def read_out() -> None:
             for line in proc.stdout or ():
@@ -887,7 +942,11 @@ def oneshot(cmd: Sequence[Any], prompt: str, *, cwd: str,
         for t in threads:
             t.join(5)
     finally:
-        _settle_oneshot(run, ''.join(out), ''.join(err), proc.returncode)
+        run.cut_off()
+        if proc.poll() is None:         # its reserve stays held until it is gone
+            run.end_then(lambda: _settle_oneshot(run, ''.join(out), ''.join(err), proc.returncode))
+        else:
+            _settle_oneshot(run, ''.join(out), ''.join(err), proc.returncode)
     if timed_out:
         raise subprocess.TimeoutExpired('codex', ONESHOT_TIMEOUT_S)
     rc = proc.returncode if not run.stopped else (proc.returncode or 1)
@@ -899,9 +958,14 @@ def oneshot(cmd: Sequence[Any], prompt: str, *, cwd: str,
 def _settle_oneshot(run: meter.KeyRun, out: str, err: str, rc: Any) -> None:
     usd, how, tokens = meter.oneshot_cost(out, run.row, run.reserve_usd)
     if rc != 0 and not tokens and not run.stopped:
-        errors = '\n'.join(x for x in out.splitlines() if '"error"' in x or '"turn.failed"' in x)
-        _note_failure(run, f'{errors}\n{err}')
-        if run.failure:
+        errors: List[str] = []
+        for line in out.splitlines():
+            if '"turn.failed"' in line or '"type":"error"' in line.replace(' ', ''):
+                errors.append(line)
+            elif '"item.' in line:
+                errors.clear()          # it recovered from those
+        _note_failure(run, errors[-1] if errors else err)
+        if run.failure and run.nothing_in_flight:
             usd, how = 0.0, 'no request was accepted'
     try:
         budget.settle(run.run_id, usd, how=how, tokens=tokens)
