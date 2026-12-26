@@ -16,6 +16,7 @@ from typing import Any, Callable
 
 from mc import caller_attribution as ca, test_run_store as runs
 from mc.core import _log
+from mc.parent_chain import parent_pids
 from mc.test_run_ingest import IngestRefused, OwnerBinding, ProducerReceipt, TestRunIngest
 
 
@@ -58,7 +59,7 @@ def peer_process_identity(caller: ca.Attribution, peer_addr: str, peer_port: Any
         _, created = proc_identity(pid)
         if (type(created) not in (int, float) or not math.isfinite(created) or created < 0):
             return None
-        chain = [pid] + [int(p.pid) for p in psutil.Process(pid).parents()][:ca._MAX_CHAIN]
+        chain = [pid] + parent_pids(psutil, psutil.Process(pid))[:ca._MAX_CHAIN]
         for ancestor in chain:
             if ancestor in roots:
                 if ancestor != caller.pid or roots[ancestor] != caller.session_id:

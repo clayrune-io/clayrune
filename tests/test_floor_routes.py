@@ -795,7 +795,7 @@ def test_a_project_persona_reaches_the_bench_and_says_where_it_lives(floor):
     fr, c, sessions, projects, chars = floor
     projects.append({'id': 'w', 'name': 'Website', 'project_path': '/w'})
     chars.append({'name': 'dave', 'agent_name': 'Dave', 'scope': 'global'})
-    fr.list_characters = lambda project_path=None, project_id=None: (
+    fr.list_characters = lambda project_path=None, project_id=None, **kw: (
         chars if not project_path else chars + [
             {'name': 'social-media-strategist', 'agent_name': 'Posy',
              'scope': 'project', 'description': 'writes the posts'}])
@@ -814,7 +814,7 @@ def test_a_project_type_only_counts_rooms_in_its_own_project(floor):
     projects += [{'id': 'w', 'name': 'Website', 'project_path': '/w'},
                  {'id': 'x', 'name': 'Other', 'project_path': '/x'}]
     ch = {'name': 'scout', 'agent_name': 'Scout', 'scope': 'project'}
-    fr.list_characters = lambda project_path=None, project_id=None: (
+    fr.list_characters = lambda project_path=None, project_id=None, **kw: (
         [] if not project_path else [dict(ch)])
     sessions['1'] = _session('x', '1', character={'name': 'scout',
                                                   'agent_name': 'Scout',
