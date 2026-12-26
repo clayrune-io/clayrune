@@ -1386,6 +1386,13 @@ user's messages, the assistant's text, and `[tool: X]` markers for tool
 invocations. The transcript reads from Claude's own JSONL transcript on
 disk so it survives Clayrune restarts.
 
+In a chat that moved to fresh context, scroll to the top and click **Load earlier
+conversation** to open an earlier part. The chat checks from the newest earlier
+part backward and skips each complete part it confirms. At the first part it
+cannot confirm, the button offers that part and any older parts still unconfirmed.
+If a part is already visible farther back, loading it can repeat those messages.
+The button disappears when there are no more parts to load.
+
 ---
 
 ## Mobile remote access

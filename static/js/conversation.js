@@ -3,6 +3,7 @@
 import { openAttendUnlockDialog } from './attend-unlock-dialog.js';
 import { confirmRegularChat, regularChatControl, regularChatFields } from './regular-chat.js';
 import { historySpawner } from './conversation-lineage.js';
+import { resetRolloverLoads, rolloverHistoryHTML } from './rollover-history.js';
 import { hideSkillAnnouncement } from './skill-announcement.js';
 import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
@@ -1352,14 +1353,6 @@ function agentPanelHTML(p) {
       // narration bubble of the visible buffer, same as a fresh open.
       _msgAttrResetPending(activeSessionId);
       const _attrChar = activeSession && activeSession.character;
-      // MC-978: a rolled-over chat's older links (`rolled_from` on its
-      // /conversations row, oldest first) never made it into this buffer —
-      // seeding only ever replays the HEAD transcript. Look the chain up
-      // fresh off conversationsCache (not off agentStatusCache, which a
-      // status poll overwrites wholesale) so it survives live refreshes.
-      const _rolloverChain = _rolloverChainFor(p.id, activeSessionId);
-      const _rolloverLoaded = rolloverLoadedCounts[activeSessionId] || 0;
-      const _rolloverRemaining = Math.max(0, _rolloverChain.length - _rolloverLoaded);
       const fullBuf = (agentOutputBuffers[activeSessionId] || []).flatMap(splitAgentLines);
       // Parallel per-line ts (MC-954), same flatMap shape as fullBuf — a raw
       // buffer line split into several sub-lines shares its single source
@@ -1639,14 +1632,7 @@ function agentPanelHTML(p) {
       if (truncated) {
         result = `<div class="agent-line" style="text-align:center;padding:8px;opacity:0.6;cursor:pointer" onclick="expandAgentOutput('${esc(activeSessionId)}')">&#x25B2; ${fullBuf.length - MAX_RENDER_LINES} earlier lines — click to load all &#x25B2;</div>` + result;
       }
-      // MC-978: the outermost control — reveals an entire earlier ROLLOVER
-      // LINK (a whole prior transcript), one at a time, oldest loaded last.
-      // Placed above the truncated-lines button: that one only re-reveals
-      // buffer already fetched, this one goes to the server for more.
-      if (_rolloverRemaining > 0) {
-        result = _rolloverButtonHTML(p.id, activeSessionId, _rolloverRemaining, _rolloverChain.length + 1) + result;
-      }
-      return agentTimeTagsHTML(result);
+      return agentTimeTagsHTML(rolloverHistoryHTML(p.id, activeSessionId) + result);
     })();
 
     // MC-987: wrapped in a stable slot so updateStopButtonUI (index.html) can
@@ -3898,101 +3884,6 @@ async function _openConversationByCsid(projectId, csid, _seq) {
 }
 window._openConversationByCsid = _openConversationByCsid;
 
-// Shared markup for the "Load earlier conversation" control — used by the
-// cold tabContent render (above) AND by loadEarlierConversationPart's own
-// incremental repaint (below), which cannot go through that render path (see
-// the comment on the _repaintAgentOutput call there) and must reinsert it by hand.
-function _rolloverButtonHTML(projectId, sessionId, remaining, total) {
-  return `<div class="agent-line rollover-load-part" id="rollover-load-${esc(sessionId)}" style="text-align:center;padding:8px;opacity:0.7;cursor:pointer" onclick="loadEarlierConversationPart('${window.jsAttr(projectId)}','${esc(sessionId)}')">&#x25B2; Load earlier conversation (part ${remaining} of ${total}) &#x25B2;</div>`;
-}
-
-// MC-978: fetch ONE earlier rollover-chain link (a whole prior transcript,
-// nearest-to-head first) and prepend it to the open chat's buffer. The
-// button that calls this only renders when conversationsCache's row for the
-// open session's claude_session_id still carries `rolled_from` entries this
-// session hasn't loaded yet (rolloverLoadedCounts) — see the render site in
-// the tabContent IIFE above. Reuses GET .../transcript/<csid>/full-buffer
-// (chat-search's "complete history" route) unmodified: it already renders
-// ANY given csid, head or link, with the same preamble/handoff stripping
-// (agent_runtime.strip_injected_preamble) — a link's own first turn is
-// exactly a handoff block when it isn't the chain's oldest link.
-// The open session's rollover chain (its /conversations row's `rolled_from`,
-// oldest first), keyed by claude_session_id. That row also covers an
-// engine/session HANDOFF: the server chains a "=== Prior conversation ...
-// handed off here ===" transcript to its predecessor the same way it chains a
-// token rollover (agent_runtime.handoff_lineage), so one mechanism serves both.
-// A csid with no row in the cache (older than the page's 20 freshest chats)
-// triggers ONE refetch, which `include`s the open chat's csid (agent-log.js
-// _loadConversationsInner) and re-runs _restoreRolloverButton when it lands.
-const _rolloverRowRequested = new Set();
-function _rolloverChainFor(projectId, sessionId) {
-  const csid = (agentStatusCache[sessionId] || {}).claudeSessionId;
-  if (!projectId || !csid) return [];
-  const list = conversationsCache[projectId];
-  const row = (list || []).find(c => c.claude_session_id === csid);
-  if (!row && list && !_rolloverRowRequested.has(csid)
-      && activeAgentTab[projectId] === sessionId) {
-    _rolloverRowRequested.add(csid);
-    // A fetch already in flight was sent without this csid; loadConversations
-    // hands back that same promise, so ask once more after it lands.
-    const _has = () => (conversationsCache[projectId] || []).some(c => c.claude_session_id === csid);
-    setTimeout(() => loadConversations(projectId)
-      .then(() => { if (!_has()) return loadConversations(projectId); }), 0);
-  }
-  return (row && row.rolled_from) || [];
-}
-
-// Put the control back after anything that rebuilt the output node without
-// going through the tabContent render — _repaintAgentOutput calls this, the way
-// it already restores question forms. Before this lived there, only
-// loadEarlierConversationPart reinserted it, so every other repaint wiped it:
-// switchAgentTab repaints after fetchAgentStatus, which is every rail open.
-// Measured on a 9-link Dave chat: button in the DOM at 50ms, gone by 300ms.
-function _restoreRolloverButton(sessionId) {
-  const el = document.getElementById(`agent-output-${sessionId}`);
-  if (!el || document.getElementById(`rollover-load-${sessionId}`)) return;
-  const projectId = (agentStatusCache[sessionId] || {}).projectId
-    || (agentHistory.find(h => h.sessionId === sessionId) || {}).projectId;
-  const chain = _rolloverChainFor(projectId, sessionId);
-  const remaining = chain.length - (rolloverLoadedCounts[sessionId] || 0);
-  if (remaining > 0) el.insertAdjacentHTML('afterbegin', _rolloverButtonHTML(projectId, sessionId, remaining, chain.length + 1));
-}
-window._restoreRolloverButton = _restoreRolloverButton;
-
-async function loadEarlierConversationPart(projectId, sessionId) {
-  const chain = _rolloverChainFor(projectId, sessionId);
-  const loaded = rolloverLoadedCounts[sessionId] || 0;
-  const idx = chain.length - 1 - loaded;
-  if (idx < 0) return;
-  const linkCsid = chain[idx];
-  const btn = document.getElementById(`rollover-load-${sessionId}`);
-  if (btn) { btn.style.pointerEvents = 'none'; btn.style.opacity = '0.4'; }
-  try {
-    const r = await fetch(API_BASE + `/api/project/${encodeURIComponent(projectId)}/transcript/${encodeURIComponent(linkCsid)}/full-buffer`);
-    if (!r.ok) { showToast('Could not load earlier conversation', 3000); return; }
-    const rd = await r.json();
-    agentOutputBuffers[sessionId] = (rd.log_lines || []).concat(agentOutputBuffers[sessionId] || []);
-    agentOutputTimestamps[sessionId] = (rd.log_line_ts || []).concat(agentOutputTimestamps[sessionId] || []);
-    rolloverLoadedCounts[sessionId] = loaded + 1;
-    // A newly-revealed link is itself full-length — the MAX_RENDER_LINES
-    // truncation button would otherwise hide it again right after loading it.
-    expandedOutputSessions.add(sessionId);
-    // refreshModal() alone does not repaint an already-mounted agent-output
-    // node (it preserves it for scroll/perf — see _repaintAgentOutput's own
-    // docstring); _repaintAgentOutput is what actually replays the grown
-    // buffer, restores the rollover button itself (_restoreRolloverButton), and
-    // keeps the line being read where it is (grewAbove).
-    refreshModal();
-    window._repaintAgentOutput?.(sessionId, true);
-    // The repaint wiped the "Working" line; put it back as switchAgentTab does.
-    const c = agentStatusCache[sessionId] || {};
-    if (c.status === 'running' && !c.waitingForPlanApproval && !c.waitingForQuestion) showTypingIndicator(sessionId);
-  } catch (e) {
-    showToast('Could not load earlier conversation', 3000);
-  }
-}
-window.loadEarlierConversationPart = loadEarlierConversationPart;
-
 function conversationListHTML(p, sessions) {
   // Pinned chats (keyed on the durable claude_session_id) lead the list.
   const _pinnedList = p.pinned_conversations || [];
@@ -6136,10 +6027,7 @@ async function fetchAgentStatus(projectId) {
         // rebuilt server buffer made a reply vanish until the next message.
         // See _mergeShorterHistory (resume-preview.js).
         if (!window._mergeShorterHistory?.(sid, _incoming, 'status-poll', _incomingTs)) {
-          // Wholesale replace drops any prepended rollover parts (MC-978): reset
-          // the count, as the stream-reset twin does (_settleHistoryReplay), or
-          // "Load earlier conversation" skips the part that just vanished.
-          delete rolloverLoadedCounts[sid];
+          resetRolloverLoads(sid);
           agentOutputBuffers[sid] = _incoming;
           agentOutputTimestamps[sid] = _incomingTs;
         }
