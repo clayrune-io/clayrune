@@ -2546,6 +2546,12 @@ posts already waiting**. Choose **Activate**, read the limits, choose
 **Confirm** and enter your dashboard passcode. Activate and Confirm answer to a
 click or tap only, not to Enter or Space. The Desk agent cannot do any of this.
 
+Autopilot checks whether the same account already has the same text or video,
+including posts archived in Desk. **Preview** gives the reason, and a repeat
+goes back to **To review** when it is due. If an earlier send may have gone out,
+check the account first. To send a repeat on purpose, open it in Review, choose
+**Post it again anyway**, then approve it for the scheduled time.
+
 While it is on, the block shows who turned it on and when, this week's count,
 the next three sends and **Turn off** (no passcode). Lowering a limit saves at
 once and names the posts that now wait for you. Raising one asks first, because

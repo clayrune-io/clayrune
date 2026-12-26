@@ -654,7 +654,7 @@ def test_activation_exclusions_and_attribution(world, include):
     when = NOW + timedelta(minutes=2)
     first = date_version(version(world), when)
     approved = activate(include_waiting=include)['approved']
-    date_version(version(world, piece='p2', vid='v2', review=False), when)
+    date_version(version(world, piece='p2', vid='v2', review=False, body='A post drafted after activation.'), when)
     row = queue()['v1']
     if not include:
         assert row['code'] == 'excluded_at_activation'
@@ -675,8 +675,8 @@ def test_preview_counts_hand_approved_and_matches_tick(world):
     when = NOW + timedelta(minutes=2)
     hand = date_version(version(world, piece='hand', vid='hand'), when)
     tick.approve_and_send(*hand, now=NOW)
-    date_version(version(world, piece='auto', vid='auto'), when + timedelta(minutes=1))
-    date_version(version(world, piece='over', vid='over'), when + timedelta(minutes=2))
+    date_version(version(world, piece='auto', vid='auto', body='The second post this week.'), when + timedelta(minutes=1))
+    date_version(version(world, piece='over', vid='over', body='The third post this week.'), when + timedelta(minutes=2))
     house = desk.STORE_PATH
     assert house is not None
     before = house.read_bytes()
