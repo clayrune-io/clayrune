@@ -1,6 +1,7 @@
 import { deferChatRefresh } from './chat-selection.js';
 import { clearTierFallback, restoreTierFallback } from './tier-fallback-card.js';
 import { engineDispatchOverride, showLimitOffer } from './engine-offer-card.js';
+import { clearRolloverHistory, hasLoadedRolloverHistory, resetRolloverLoads, restoreRolloverButton } from './rollover-history.js';
 
 let sseRetryCount = {};       // session_id → number of consecutive reconnect attempts
 // ── Resume-conversation inline preview ───────────────────────────────────────
@@ -274,6 +275,7 @@ function closeAgentTab(projectId, sessionId) {
 
   // Remove from frontend state
   clearTierFallback(sessionId);
+  clearRolloverHistory(sessionId);
   delete agentStatusCache[sessionId];
   delete agentOutputBuffers[sessionId];
   delete agentServerLines[sessionId];
@@ -688,7 +690,7 @@ async function _readAgentBuffer(projectId, sessionId) {
       // Re-anchor the cursor so the slice recovery below can fire again, but
       // keep the rendered history when it is longer (_mergeShorterHistory).
       if (!_mergeShorterHistory(sessionId, serverLines, 'reconcile', serverTs)) {
-        delete rolloverLoadedCounts[sessionId];  // MC-978: see _settleHistoryReplay
+        resetRolloverLoads(sessionId);
         agentOutputBuffers[sessionId] = serverLines.slice();
         agentOutputTimestamps[sessionId] = serverTs.slice();
         _repaintAgentOutput(sessionId);
@@ -816,9 +818,7 @@ function _settleHistoryReplay(sessionId) {
   if (!rp) return;
   delete _historyReplay[sessionId];
   if (_mergeShorterHistory(sessionId, rp.lines, 'stream-reset', rp.ts)) return;
-  // Wholesale replace drops any prepended rollover parts (MC-978) — reset the
-  // count so the "Load earlier conversation" control offers them again.
-  delete rolloverLoadedCounts[sessionId];
+  resetRolloverLoads(sessionId);
   agentOutputBuffers[sessionId] = rp.lines;
   agentOutputTimestamps[sessionId] = rp.ts;
   _repaintAgentOutput(sessionId);
@@ -1009,13 +1009,11 @@ function connectAgentStream(projectId, sessionId) {
         if (!agentOutputTimestamps[sessionId]) agentOutputTimestamps[sessionId] = [];
         agentOutputBuffers[sessionId].push(msg.text);
         agentOutputTimestamps[sessionId].push(msg.ts || null);
-        // Cap buffer to prevent unbounded memory growth. Waived once the human
-        // has pulled earlier rollover parts in (MC-978): the cap would drop
-        // exactly the history they asked for, and rolloverLoadedCounts would
-        // still say it is on screen, so the button would not come back.
-        if (agentOutputBuffers[sessionId].length > 2000 && !(rolloverLoadedCounts[sessionId] > 0)) {
+        // Keep previous parts the reader explicitly opened.
+        if (agentOutputBuffers[sessionId].length > 2000 && !hasLoadedRolloverHistory(sessionId)) {
           agentOutputBuffers[sessionId] = agentOutputBuffers[sessionId].slice(-1500);
           agentOutputTimestamps[sessionId] = agentOutputTimestamps[sessionId].slice(-1500);
+          restoreRolloverButton(sessionId);
         }
         // Detect terminal launch marker from agent
         const termMatch = msg.text && msg.text.match(/^\[terminal:([^:]+):(.+)\]$/);
@@ -1121,6 +1119,7 @@ function connectAgentStream(projectId, sessionId) {
           _historyReplay[sessionId] = { lines: [], ts: [], timer: null };
           _scheduleReplaySettle(sessionId);
         } else {
+          resetRolloverLoads(sessionId);
           agentOutputBuffers[sessionId] = [];
           agentOutputTimestamps[sessionId] = [];
           _repaintAgentOutput(sessionId);

@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Earlier conversation skips parts already in the chat
+
+- **Load earlier conversation** counts the earlier parts you can still load. It goes away when the chat already has them all. A part with missing lines remains available.
+- Needs a hard reload.
+
 ## [2026-12-25] - Browser pane: upload links work in every tab
 
 - An upload link did nothing when the page was in any tab other than the pane's first one. The pane's file picker now opens in every tab you open.

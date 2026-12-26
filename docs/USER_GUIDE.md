@@ -1386,6 +1386,11 @@ user's messages, the assistant's text, and `[tool: X]` markers for tool
 invocations. The transcript reads from Claude's own JSONL transcript on
 disk so it survives Clayrune restarts.
 
+In a chat that moved to fresh context, scroll to the top and click **Load earlier
+conversation** to open an earlier part. The button skips complete parts the chat
+already has and disappears once all earlier parts are available. It still offers
+a part if some of its messages are missing from the chat.
+
 ---
 
 ## Mobile remote access
