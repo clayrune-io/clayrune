@@ -51,9 +51,13 @@ async function exercise(width, mode) {
       near.log_lines.splice(2, 0, '[stop-hook-redo:length]');
       near.log_line_ts.splice(2, 0, null);
     }
+    if (mode === 'rolled-prompt') {
+      near.log_lines.push('\n> Ron: one more thing\n');
+      near.log_line_ts.push(time(14));
+    }
     if (mode === 'reused-run') parts.oldest = near;
     const stopsEarly = ['trimmed', 'missing-user', 'boundary'].includes(mode);
-    const complete = ['open', 'late-user', 'prefixed-user', 'untimed-marker'].includes(mode) || provider === 'codex';
+    const complete = ['open', 'late-user', 'prefixed-user', 'untimed-marker', 'rolled-prompt'].includes(mode) || provider === 'codex';
     const row = {
       claude_session_id: provider === 'claude' ? 'head' : '',
       provider_session_id: provider === 'codex' ? 'head' : '',
@@ -126,6 +130,12 @@ async function exercise(width, mode) {
       if (mode === 'boundary') {
         shownLines.splice(2, 0, rollover);
         shownTimes.splice(2, 0, null);
+      }
+      // The rollover wrote this part's first prompt, so the chat never showed it.
+      if (mode === 'rolled-prompt') {
+        shownLines[0] = '[Session context is 190k tokens — starting fresh]';
+        shownLines.splice(3, 0, 'Live-only notice after the last reply');
+        shownTimes.splice(3, 0, time(12.5));
       }
       append(shownLines, shownTimes);
       append([provider === 'codex' ? '[Now on Codex. The conversation so far was carried over.]' : rollover], [time(19)]);
@@ -219,7 +229,7 @@ async function exercise(width, mode) {
 try {
   for (const width of [1440, 390]) {
     for (const mode of ['open', 'reopened', 'trimmed', 'handoff', 'handoff-reopened', 'late-user', 'prefixed-user',
-      'untimed-marker', 'missing-user', 'boundary', 'reused-run']) await exercise(width, mode);
+      'untimed-marker', 'rolled-prompt', 'missing-user', 'boundary', 'reused-run']) await exercise(width, mode);
   }
   console.log(`${checks - failures}/${checks} checks passed`);
   process.exitCode = failures ? 1 : 0;
