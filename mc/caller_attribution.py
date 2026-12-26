@@ -58,6 +58,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 
 from mc.core import _log
+from mc.parent_chain import parent_pids
 
 ATTRIBUTED = 'attributed'
 CLAIMED = 'claimed'             # broken chain, but the environment names a live session
@@ -296,7 +297,7 @@ def _attribute(peer_addr, peer_port, server_port, roots, own_pid, psutil_mod):
 
     try:
         proc = psutil.Process(owner)
-        chain = [owner] + [int(p.pid) for p in proc.parents()][:_MAX_CHAIN]
+        chain = [owner] + parent_pids(psutil, proc)[:_MAX_CHAIN]
     except Exception as e:
         return Attribution(UNAVAILABLE, detail=f'process {owner} not inspectable: {e!r}')
     for pid in chain:

@@ -618,8 +618,9 @@ def test_visible_chat_grant_reuse_and_copy_require_resolved_dashboard(env, frame
     monkeypatch.setattr(caller_attribution, 'request_attribution', env.real_attribution)
     monkeypatch.setattr(caller_attribution, '_owner_pid_system_wide', lambda _ps, peer, port:
                         7000 if (peer, port) == (51234, 5199) else None)
+    monkeypatch.setattr(caller_attribution, 'parent_pids', lambda _ps, _proc: [])
     monkeypatch.setattr(psutil, 'Process', lambda pid: SimpleNamespace(
-        pid=pid, parents=lambda: [], environ=lambda: {}))
+        pid=pid, environ=lambda: {}))
     response = env.client.post(f'/api/browser/{endpoint}', json=payload,
                                headers={'Origin': 'https://phone.example.test', 'Sec-Fetch-Site': 'same-origin'},
                                environ_overrides={'REMOTE_PORT': '51234', 'SERVER_PORT': '5199'})

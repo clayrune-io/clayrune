@@ -622,13 +622,13 @@ def floor():
             if not pp:
                 continue
             try:
-                own = list_characters(project_path=pp, project_id=p.get('id'))
+                own = list_characters(project_path=pp, project_id=p.get('id'),
+                                      include_global=False)
             except Exception as e:
                 _log(f"[floor] roster unreadable for {p.get('id')}: {e}")
                 continue
             for c in (own or []):
-                # `list_characters` returns the globals alongside a project's
-                # own; those are already on the bench once.
+                # Globals are on the bench once already, from the read above.
                 if (c.get('scope') or '') != 'project':
                     continue
                 bench.append(_bench_card(c, p.get('id') or '',

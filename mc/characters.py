@@ -347,11 +347,17 @@ def _scan_dir(dirpath: Path, scope: str, project_id: str | None,
 
 def list_characters(project_path: str | None = None,
                     project_id: str | None = None,
-                    include_body: bool = False) -> list[dict[str, Any]]:
+                    include_body: bool = False,
+                    include_global: bool = True) -> list[dict[str, Any]]:
     """Global pool + (when a project is given) that project's pool.
     Project-scope entries shadow-flag a same-named global, mirroring the
-    Skills surface semantics."""
-    items = _scan_dir(GLOBAL_AGENTS_DIR, 'global', None, include_body)
+    Skills surface semantics.
+
+    ``include_global=False`` reads the project's pool alone. A caller that
+    walks every project already holds the globals, and re-reading them once
+    per project is what made the Floor slow on a busy disk (MC-1225)."""
+    items = (_scan_dir(GLOBAL_AGENTS_DIR, 'global', None, include_body)
+             if include_global else [])
     if project_path:
         proj = _scan_dir(project_agents_dir(project_path), 'project',
                          project_id, include_body)
