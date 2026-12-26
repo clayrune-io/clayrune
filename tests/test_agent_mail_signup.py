@@ -19,6 +19,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey,
 
 from mc.agent_mail_enrollment_keys import EnrollmentRefused, IdentitySeal
 from mc.agent_mail_factory import GuardedMailStore
+from agent_mail_db_fixture import signup_store
 from mc.agent_mail_service_manifest import ServiceKeyCandidate
 from mc.agent_mail_signup import Signup, START, STATUS, TTL
 
@@ -63,16 +64,7 @@ class Harness:
         self.remote_state = 'pending'
         self.mutate = lambda value, headers, status: (value, headers, status)
         self.after = lambda: None
-        self.store = GuardedMailStore(folder / 'agent_mail.sqlite3', creating=True)
-        contract = (ROOT / 'docs/AGENT_MAIL_PULL_CONTRACT.md').read_text(encoding='utf-8')
-        section = contract.split('## 9. NEW local schema:', 1)[1]
-        sql = section.split('```sql\n', 1)[1].split('```', 1)[0]
-        with self.store._tx() as db:
-            # executescript would implicitly commit; execute each frozen statement
-            # individually to retain the explicit fixture transaction.
-            for statement in sql.split(';'):
-                if statement.strip():
-                    db.execute(statement)
+        self.store = signup_store(folder / 'agent_mail.sqlite3')
         self.seal = IdentitySeal(folder / 'identity', key=lambda: self.master)
 
     def client(self, transport=None):

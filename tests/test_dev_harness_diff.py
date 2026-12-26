@@ -2,31 +2,12 @@
 from __future__ import annotations
 
 import os
-import subprocess
 from pathlib import Path
 
 import pytest
 
 from mc import dev_harness_diff as dh
-
-
-def git(repo, *args):
-    result = subprocess.run(['git', *args], cwd=repo, capture_output=True,
-                            stdin=subprocess.DEVNULL, check=True)
-    return result.stdout.decode('utf-8').strip()
-
-
-@pytest.fixture
-def repo(tmp_path):
-    git(tmp_path, 'init', '-q', '-b', 'master')
-    git(tmp_path, 'config', 'user.name', 'Fixture')
-    git(tmp_path, 'config', 'user.email', 'fixture@localhost')
-    git(tmp_path, 'config', 'core.autocrlf', 'false')
-    (tmp_path / '.gitignore').write_text('.clayrune/\n__pycache__/\n*.out\n', encoding='utf-8')
-    (tmp_path / 'app.py').write_text('value = 1\n', encoding='utf-8')
-    git(tmp_path, 'add', '.gitignore', 'app.py')
-    git(tmp_path, 'commit', '-qm', 'baseline')
-    return tmp_path
+from dev_harness_repo_fixture import git, repo  # noqa: F401
 
 
 def branch(repo):

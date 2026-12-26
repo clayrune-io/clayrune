@@ -17,10 +17,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 import pytest
 
 from mc.agent_mail_pull_receiver import FRAME_BYTES, PAYLOAD_BYTES, PullReceiver
-from mc.agent_mail_pull_schema import PullSchemaCorrupt, initialize
+from mc.agent_mail_pull_schema import PullSchemaCorrupt
 from mc.agent_mail_service_manifest import ServiceKeyCandidate
 from mc.agent_mail_signing import IngressRefused
 from mc.agent_mail_store import MailStore, MailStoreError, _bounded_digest
+from agent_mail_db_fixture import receiver_store
 
 NOW = 1794508800000
 INSTALL = 'a' * 32
@@ -69,10 +70,8 @@ def event(**updates):
 class Harness:
     def __init__(self, tmp_path):
         self.now = NOW
-        self.store = MailStore(tmp_path / 'agent_mail.sqlite3', clock=lambda: self.now / 1000)
-        initialize(self.store)
-        self.store.register(INSTALL)
-        self.store.bind_thread(INSTALL, TOKEN, 'project', 'session', expires_at=THREAD_END / 1000)
+        self.store = receiver_store(tmp_path / 'agent_mail.sqlite3', clock=lambda: self.now / 1000,
+                                    registration=INSTALL, token=TOKEN, expires_at=THREAD_END / 1000)
         self.private = Ed25519PrivateKey.generate()
         self.pin = ServiceKeyCandidate(ORIGIN, 1, 'service1',
             encoded(self.private.public_key().public_bytes_raw()), 'f' * 64, (), NOW + 86400000)

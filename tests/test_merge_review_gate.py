@@ -28,16 +28,9 @@ import mc.agent_worktree as w  # noqa: E402
 import mc.merge_review_gate as gate  # noqa: E402
 from mc.blueprints import merge_review_routes as rr, project_routes  # noqa: E402
 from mc.state import agent_sessions  # noqa: E402
+from merge_review_repo_fixture import copy_hook_sources, git as _git, repo  # noqa: E402,F401
 
 CHECK = REPO_ROOT / 'tools' / 'merge-review-check.py'
-
-
-def _git(cwd, *args, check=True):
-    r = subprocess.run(['git', *args], cwd=str(cwd), capture_output=True, text=True,
-                       stdin=subprocess.DEVNULL)
-    if check and r.returncode != 0:
-        raise RuntimeError(f'git {" ".join(args)}: {r.stderr.strip()}')
-    return r.stdout.strip()
 
 
 @pytest.fixture(scope='module', autouse=True)
@@ -51,21 +44,6 @@ def _register():
 @pytest.fixture(autouse=True)
 def _store(tmp_path, monkeypatch):
     monkeypatch.setattr(gate, 'STORE_DIR', tmp_path / 'reviews')
-
-
-@pytest.fixture
-def repo():
-    d = Path(tempfile.mkdtemp(prefix='mrg_test_'))
-    _git(d, 'init', '-q', '-b', 'master')
-    _git(d, 'config', 'user.email', 't@t.local')
-    _git(d, 'config', 'user.name', 'T')
-    (d / 'app.py').write_text('def one():\n    return "orig one"\n', encoding='utf-8')
-    (d / 'other.py').write_text('X = 1\n', encoding='utf-8')
-    (d / '.gitignore').write_text('.clayrune/\n', encoding='utf-8')
-    _git(d, 'add', '.')
-    _git(d, 'commit', '-q', '-m', 'baseline')
-    yield d
-    shutil.rmtree(d, ignore_errors=True)
 
 
 @pytest.fixture
@@ -518,30 +496,14 @@ def _hooked_repo(repo, tmp_path, **record_extra):
     """Copy the gate's files into `repo`, run the REAL installer from it, and
     point the gate's store at the data root the hooks' check script will read.
     Returns the hooks dir."""
-    install = tmp_path / 'install'
-    # The whole mc and steward packages: the check script's --merge-head path
-    # imports mc.dev_harness_pending_merge, whose chain reaches mc.agent_runtime
-    # and so steward.fence, so a hand-picked module list goes stale every time
-    # that chain grows.
-    for package in ('mc', 'steward'):
-        shutil.copytree(REPO_ROOT / package, install / package,
-                        ignore=shutil.ignore_patterns('__pycache__'))
-    for rel in ('tools/merge-review-check.py',
-                'tools/install-merge-review-hook.sh', 'tools/git-hooks/pre-merge-commit',
-                'tools/git-hooks/commit-msg'):
-        (install / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(REPO_ROOT / rel, install / rel)
-    _install_project_record(install, repo, **record_extra)
     hooks = repo / '.git' / 'hooks'
     assert not (hooks / 'pre-merge-commit').exists(), 'must not be installed automatically'
     assert not (hooks / 'commit-msg').exists(), 'must not be installed automatically'
-    shutil.copytree(install / 'tools', repo / 'tools')
-    for package in ('mc', 'steward'):
-        shutil.copytree(install / package, repo / package)
+    copy_hook_sources(REPO_ROOT, repo)
     r = subprocess.run(['sh', str(repo / 'tools' / 'install-merge-review-hook.sh')],
                        cwd=str(repo), capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 0, r.stderr
-    shutil.copytree(install / 'data', repo / 'data', dirs_exist_ok=True)
+    _install_project_record(repo, repo, **record_extra)
     gate.STORE_DIR = repo / 'data' / gate.STORE_DIRNAME
     _git(repo, 'add', '-A')
     _git(repo, 'commit', '-q', '-m', 'tooling')

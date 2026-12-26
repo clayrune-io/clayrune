@@ -8,17 +8,8 @@ The cost is pinned by connection count, not wall time, so it cannot flake.
 Behaviour is pinned beside it: a source that really is missing from the outbox
 is still rebuilt, a revoked one is not, and a delivered row is left alone.
 """
-from mc.delegation_delivery import DeliveryStore, callback_payload, drain_once
-
-
-def _record(store, i, *, enqueue=True, parent='parent'):
-    eid = f'child{i}:turn:1'
-    payload = callback_payload(
-        {'session_id': f'child{i}', 'status': 'completed', 'task': 't'}, f'result {i}', eid)
-    store.record_completion_source(eid, 'p', parent, payload)
-    if enqueue:
-        assert store.enqueue(eid, 'p', parent, payload)
-    return eid
+from mc.delegation_delivery import DeliveryStore, drain_once
+from delegation_recovery_fixture import record as _record, seeded_history
 
 
 def _count_connects(store, monkeypatch):
@@ -29,9 +20,7 @@ def _count_connects(store, monkeypatch):
 
 
 def test_recover_sources_cost_does_not_grow_with_recorded_completions(tmp_path, monkeypatch):
-    store = DeliveryStore(tmp_path / 'delivery.db')
-    for i in range(200):
-        _record(store, i)
+    store = seeded_history(tmp_path / 'delivery.db', 200)
     opened = _count_connects(store, monkeypatch)
 
     assert store.recover_sources() == 0
@@ -41,12 +30,7 @@ def test_recover_sources_cost_does_not_grow_with_recorded_completions(tmp_path, 
 
 
 def test_drain_once_cost_does_not_grow_with_recorded_completions(tmp_path, monkeypatch):
-    store = DeliveryStore(tmp_path / 'delivery.db')
-    for i in range(200):
-        _record(store, i)
-    for _ in range(200):
-        row = store.claim_outbox()
-        store.ack_outbox(row['event_id'], row['fence_token'])
+    store = seeded_history(tmp_path / 'delivery.db', 200, delivered=True)
     opened = _count_connects(store, monkeypatch)
 
     assert drain_once(store, send_outbox=lambda r: None, process_inbox=lambda r: None) == 0
