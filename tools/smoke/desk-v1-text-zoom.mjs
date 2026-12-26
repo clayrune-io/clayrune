@@ -90,7 +90,10 @@ async function boot(browser, width, names) {
     if (path === '/') return route.fulfill({ contentType: 'text/html', body: index });
     if (assets[path]) return route.fulfill({ contentType: assets[path][0], body: assets[path][1] });
     if (path === '/api/config') return route.fulfill({ json: { desk_v1_live: false } });
-    if (path === '/api/projects') return route.fulfill({ json: fixtures.projects.map(p => ({ ...p, status: 'active', roster: [] })) });
+    if (path === '/api/projects') return route.fulfill({ json: fixtures.projects.map(p => ({
+      ...p, status: 'active', roster: [],
+      ...(p.id === workspaceProject && { project_path: '/smoke/clayrune' }),
+    })) });
     if (path === '/api/characters') return route.fulfill({
       json: names ? [{ scope: 'global', name: 'claydo', agent_name: names.agent }] : [],
     });
@@ -123,8 +126,6 @@ async function measure(page, scope) {
       return {
         id: el.localName + (classNames ? '.' + classNames.replaceAll(' ', '.') : ''),
         px: parseFloat(fontSize),
-        addedSwatch: !!el.closest('button:is([onclick^="setProjectColor("], [onclick^="setDomainColorFromMenu("])[onclick*="var(--project-"]:not([onclick*="var(--project-orange)"])'),
-        projectIcon: el.matches('.modal-header .project-chat-icon'),
         agentBar: !!el.closest('.desk-v1-agent-bar'),
         ask: !!el.closest('.desk-v1-agent-button'),
         mediaPrompt: el.matches('[data-composer-render-brief] textarea'),
@@ -271,24 +272,38 @@ async function setZoom(page, modal, target) {
   assert.equal(await value(), target, `zoom for ${modal}`);
 }
 
-async function checkProjectChat(page, fixtures) {
-  await page.evaluate(id => window.openProjectModal(id), workspaceProject);
-  await page.locator(`${project} .agent-panel`).first().waitFor({ state: 'attached' });
+async function checkProjectChat(page, width) {
+  const sid = 'text-zoom-chat';
+  await page.evaluate(({ pid, sid }) => {
+    const csid = 'text-zoom-conversation';
+    const startedAt = new Date().toISOString();
+    const task = 'Check project chat text zoom';
+    agentHistory.unshift({ projectId: pid, sessionId: sid, task, status: 'idle', startedAt });
+    agentStatusCache[sid] = { projectId: pid, task, status: 'idle', startedAt, claudeSessionId: csid };
+    agentOutputBuffers[sid] = ['> Ron: Check project chat text zoom', 'The project chat is ready.'];
+    window.openProjectModal(pid);
+    return window.openConversation(pid, csid, sid, true);
+  }, { pid: workspaceProject, sid });
+  const output = page.locator(`${project} #agent-output-${sid}`);
+  const prompt = output.locator('.agent-line-prompt');
+  const reply = output.locator('.agent-line').filter({ hasText: 'The project chat is ready.' });
+  const composer = page.locator(`${project} #agent-followup-${sid}`);
+  const fontSize = locator => locator.evaluate(el => parseFloat(getComputedStyle(el).fontSize));
+  await composer.fill('A follow-up message');
+
+  // The project menu and palette can change independently of chat zoom.
+  // Exercise the transcript and composer with the same gesture as the Desk.
   for (const zoom of projectSizes) {
     await setZoom(page, project, zoom);
-    const name = `project-chat-${zoom}`;
-    const rows = await measure(page, project);
-    // MC-1292 put the project's icon in the header and eight more colors in
-    // the project and domain pickers. The rest is still pinned to master, so
-    // capture and comparison both leave those rows out.
-    const pinned = rows.filter(row => !row.projectIcon && !row.addedSwatch);
-    if (capturing) fixtures[name] = sizes(pinned);
-    else {
-      assert.deepEqual(sizes(rows.filter(row => row.projectIcon)),
-        [['span.project-chat-icon.project-chat-initial', 20]], `${name}: project icon`);
-      assert.equal(rows.filter(row => row.addedSwatch).length, 2 * 8 * 2, `${name}: added color swatches`);
-      compareDefault(pinned, fixtures[name], name);
+    const label = `${width} project chat, zoom ${zoom}`;
+    const actual = await Promise.all([prompt, reply, composer].map(fontSize));
+    const expected = [zoom, zoom === 13 ? 12.5 : zoom, zoom];
+    assert.deepEqual(actual, expected, `${label}: prompt, reply and composer font sizes`);
+    if (zoom === 24) {
+      const clipped = await clippedControls(page, `${project} .agent-chat-input`, label);
+      assert.deepEqual(clipped, [], `${label}: composer controls fit`);
     }
+    console.log(`PASS ${label}: prompt, reply and composer at ${actual.join('/')}px`);
   }
   await page.evaluate(id => window.closeModalById(id), workspaceProject);
 }
@@ -377,7 +392,7 @@ try {
     const { page, context, errors } = await boot(browser, width);
     try {
       const fixtures = capturing ? (baseline.viewports[width] = {}) : baseline.viewports[width];
-      await checkProjectChat(page, fixtures);
+      if (!capturing) await checkProjectChat(page, width);
       await openDesk(page);
       for (const [name, ready, show, scope = desk] of screens) {
         await show(page);
@@ -433,7 +448,7 @@ try {
   if (capturing) writeBaseline();
   else {
     assert.equal(failures.length, 0, [...new Set(failures)].join('\n'));
-    console.log('PASS Desk text scales at 16 and 24, clip checks pass, and project chat matches 412a8267');
+    console.log('PASS Desk and project chat text scale at 16 and 24, and Desk clip checks pass');
   }
 } finally {
   await browser.close();
