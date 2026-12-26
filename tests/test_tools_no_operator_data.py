@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+from source_inventory_case import check_source_inventory
+
 ROOT = Path(__file__).resolve().parent.parent
 EVAL = ROOT / 'tools' / 'memory-eval'
 for p in (str(ROOT), str(EVAL)):
@@ -400,14 +402,20 @@ _TOUCHED = ['tools/memory-eval/retrieval_probe.py', 'tools/memory-eval/codex_mis
             'tools/smoke/_capture-holistic.mjs']
 
 
-@pytest.mark.parametrize('rel', _TOUCHED)
-def test_no_drive_letter_path_or_account_name(rel):
-    text = (ROOT / rel).read_text(encoding='utf-8')
-    assert not re.search(r'\b[A-Za-z]:\\{1,2}[A-Za-z]', text), rel
-    assert not re.search(r'\b[A-Za-z]--Users-', text), rel
+def test_no_drive_letter_path_or_account_name():
     acct = Path.home().name.lower()
-    if len(acct) > 3:
-        assert acct not in text.lower(), rel
+
+    def violations(text):
+        reasons = []
+        if re.search(r'\b[A-Za-z]:\\{1,2}[A-Za-z]', text):
+            reasons.append('drive-letter path')
+        if re.search(r'\b[A-Za-z]--Users-', text):
+            reasons.append('encoded user path')
+        if len(acct) > 3 and acct in text.lower():
+            reasons.append('operator account name')
+        return reasons
+
+    check_source_inventory(ROOT, (ROOT / rel for rel in _TOUCHED), violations)
 
 
 def _tracked_smoke_scripts():
@@ -424,13 +432,19 @@ def _tracked_smoke_scripts():
     return sorted((ROOT / 'tools' / 'smoke').glob('*.mjs'))
 
 
-@pytest.mark.parametrize('path', _tracked_smoke_scripts(), ids=lambda path: path.name)
-def test_smoke_scripts_have_no_operator_paths(path):
-    text = path.read_text(encoding='utf-8')
-    # Browser fixtures deliberately include Windows paths and stand-in users.
-    profiles = re.findall(r'\b[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2}([^/\\\'"\s]+)',
-                          text, re.IGNORECASE)
-    assert {name.lower() for name in profiles} <= {'smoke', 'x', 'you'}
-    assert not re.search(r'\b[A-Za-z]--Users-', text, re.IGNORECASE)
-    assert not re.search(r'\b[A-Za-z]:[/\\]{1,2}[^\'"\r\n]*[/\\]{1,2}_claude[/\\]',
-                         text, re.IGNORECASE)
+def test_smoke_scripts_have_no_operator_paths():
+    def violations(text):
+        reasons = []
+        # Browser fixtures deliberately include Windows paths and stand-in users.
+        profiles = re.findall(r'\b[A-Za-z]:[/\\]{1,2}Users[/\\]{1,2}([^/\\\'"\s]+)',
+                              text, re.IGNORECASE)
+        if {name.lower() for name in profiles} - {'smoke', 'x', 'you'}:
+            reasons.append('unexpected Windows profile')
+        if re.search(r'\b[A-Za-z]--Users-', text, re.IGNORECASE):
+            reasons.append('encoded user path')
+        if re.search(r'\b[A-Za-z]:[/\\]{1,2}[^\'"\r\n]*[/\\]{1,2}_claude[/\\]',
+                     text, re.IGNORECASE):
+            reasons.append('local checkout path')
+        return reasons
+
+    check_source_inventory(ROOT, _tracked_smoke_scripts(), violations)

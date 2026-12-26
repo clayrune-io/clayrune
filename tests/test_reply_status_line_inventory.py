@@ -108,34 +108,21 @@ def _expanded(templates):
     return [t.format(x=x) for t in templates for x in EMBEDDED]
 
 
-@pytest.mark.parametrize('line', _expanded(INTERPOLATED))
-def test_interpolated_status_lines_with_plain_and_bracketed_text(line):
-    assert rlk.is_status_line(line), line
-
-
-@pytest.mark.parametrize('line', [t.format(x=x) for t in INTERPOLATED
-                                  for x in (UNBALANCED, STRAY_CLOSE)
-                                  if not t.startswith('[terminal:')
-                                  and 'unattended' not in t and 'launch note' not in t
-                                  and 'usage reset' not in t])
-def test_interpolated_status_lines_with_unbalanced_exception_text(line):
-    assert rlk.is_status_line(line), line
-
-
-@pytest.mark.parametrize('line', FIXED)
-def test_fixed_status_lines(line):
-    assert rlk.is_status_line(line), line
-
-
-@pytest.mark.parametrize('line', LABELLED)
-def test_labelled_status_lines(line):
-    assert rlk.is_status_line(line), line
-
-
-@pytest.mark.parametrize('line', _expanded(INTERPOLATED) + FIXED + LABELLED)
-def test_every_inventory_form_ends_the_reply_walk(line):
-    assert collect(['The real reply.', line]) == 'The real reply.'
-    assert collect(['Old.', line, 'New ', 'reply']) == 'New reply'
+def test_status_line_inventory():
+    reply_boundaries = _expanded(INTERPOLATED) + FIXED + LABELLED
+    unbalanced = [t.format(x=x) for t in INTERPOLATED for x in (UNBALANCED, STRAY_CLOSE)
+                  if not t.startswith('[terminal:')
+                  and 'unattended' not in t and 'launch note' not in t
+                  and 'usage reset' not in t]
+    failures = [f'Expected a status line for {line!r}'
+                for line in reply_boundaries + unbalanced if not rlk.is_status_line(line)]
+    for line in reply_boundaries:
+        if collect(['The real reply.', line]) != 'The real reply.':
+            failures.append(f'Changed the reply before {line!r}')
+        if collect(['Old.', line, 'New ', 'reply']) != 'New reply':
+            failures.append(f'Kept the old reply before {line!r}')
+    if failures:
+        pytest.fail('\n'.join(failures), pytrace=False)
 
 
 def test_crash_tail_keeps_the_real_reply():
@@ -151,7 +138,7 @@ def test_denied_line_does_not_become_the_reply():
     assert collect(['The answer.', '[denied: Bash] ls']) == 'The answer.'
 
 
-@pytest.mark.parametrize('line', [
+MODEL_TEXT = [
     '[Docs](http://x) are here',
     '[1, 2, 3] is the list',
     '[docs](x)',
@@ -170,10 +157,18 @@ def test_denied_line_does_not_become_the_reply():
     '[test verdicts] are listed below',
     '[test] verdict pending',
     '[{"a": 1}, {"b": 2}] are the rows',
-])
-def test_model_text_that_begins_with_a_bracket_is_reply_text(line):
-    assert not rlk.is_status_line(line), line
-    assert collect(['Earlier.', '[tool: Read] x', line]) == line
+]
+
+
+def test_model_text_that_begins_with_a_bracket_is_reply_text():
+    failures = []
+    for line in MODEL_TEXT:
+        if rlk.is_status_line(line):
+            failures.append(f'Classified reply text as status for {line!r}')
+        if collect(['Earlier.', '[tool: Read] x', line]) != line:
+            failures.append(f'Did not keep the reply {line!r}')
+    if failures:
+        pytest.fail('\n'.join(failures), pytrace=False)
 
 
 def test_non_bracket_lines_are_never_status():
