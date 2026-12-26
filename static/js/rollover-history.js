@@ -64,7 +64,7 @@ function transcriptLines(lines, times) {
     const text = line.trim();
     if (!text) continue;
     if (isBoundary(text)) {
-      result.push({ kind: 'boundary', index });
+      result.push({ kind: 'boundary', index, rolled: !!window.isRolloverLine?.(text) });
       segment++;
       continue;
     }
@@ -81,15 +81,25 @@ function transcriptLines(lines, times) {
   return result;
 }
 
-function edgeWithUsers(buffer, anchor, needed, step) {
+function edgeWithUsers(buffer, anchor, needed) {
   let edge = anchor;
   while (needed > 0) {
-    edge += step;
-    const kind = buffer[edge]?.kind;
+    const kind = buffer[--edge]?.kind;
     if (kind === 'user') needed--;
     else if (kind !== 'marker') return -1;
   }
   return edge;
+}
+
+// A mid-task rollover writes the next part's first prompt itself. That prompt
+// is in the transcript but never in the chat, so its marker stands in for it.
+function startWithUsers(buffer, anchor, needed) {
+  const edge = edgeWithUsers(buffer, anchor, needed);
+  if (edge >= 0) return edge;
+  const shown = edgeWithUsers(buffer, anchor, needed - 1);
+  let before = shown - 1;
+  while (buffer[before]?.kind === 'marker') before--;
+  return shown >= 0 && buffer[before]?.rolled ? shown : -1;
 }
 
 function matchingOffsets(buffer, offsets, line) {
@@ -112,7 +122,13 @@ function matchingEnd(buffer, matches, anchors, first, trailingUsers) {
     if (!candidates.length) return -1;
     previous = candidates[0];
   }
-  return edgeWithUsers(buffer, previous, trailingUsers, 1);
+  // Notices the transcript does not keep can follow the last reply too.
+  while (trailingUsers > 0) {
+    const kind = buffer[++previous]?.kind;
+    if (!kind || kind === 'boundary') return -1;
+    if (kind === 'user') trailingUsers--;
+  }
+  return previous;
 }
 
 function retainedRange(buffer, offsets, part) {
@@ -124,7 +140,7 @@ function retainedRange(buffer, offsets, part) {
   const matches = anchors.map(line => matchingOffsets(buffer, offsets, line));
   let range = null;
   for (const anchor of matches[0]) {
-    const start = edgeWithUsers(buffer, anchor, anchors[0].usersBefore, -1);
+    const start = startWithUsers(buffer, anchor, anchors[0].usersBefore);
     if (start < 0) continue;
     const end = matchingEnd(buffer, matches, anchors, anchor, trailingUsers);
     if (end === null) return null;
