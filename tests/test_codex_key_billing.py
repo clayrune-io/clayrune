@@ -453,7 +453,9 @@ def test_with_the_feature_off_a_limit_ends_the_turn_as_today(world):
 
 @pytest.mark.parametrize('text,kind', [
     ('unexpected status 401 Unauthorized: Incorrect API key provided', 'key_rejected'),
-    ('Quota exceeded. Check your plan and billing details.', 'balance_empty')])
+    ('Quota exceeded. Check your plan and billing details.', 'balance_empty'),
+    ('unexpected status 429 Too Many Requests: {"code": "credit_balance_exhausted"}',
+     'balance_empty')])
 def test_a_rejected_key_or_empty_balance_halts_without_a_retry(world, text, kind):
     world.enable()
     world.exhaust()
@@ -465,6 +467,18 @@ def test_a_rejected_key_or_empty_balance_halts_without_a_retry(world, text, kind
     assert len(world.notices) == 1
     assert world.spent() == 0
     assert al.get('codex')['recorded_at'] == before['recorded_at'], 'not the subscription failing'
+
+
+def test_an_ordinary_rate_limit_halts_nothing(world):
+    world.enable()
+    world.exhaust()
+    text = 'unexpected status 429 Too Many Requests: {"code": "rate_limit_exceeded"}'
+    assert billing.classify(text) == ''
+    world.plan([{'thread': 1}, {'out': {'type': 'turn.failed', 'error': {'message': text}}},
+                {'exit': 1}])
+    world.run()
+    assert world.ledger().get('halt') is None and world.notices == []
+    assert isinstance(world.reserve(), budget.Reservation)
 
 
 def test_a_conversation_the_key_cannot_read_starts_fresh_once(world):
@@ -586,6 +600,69 @@ def test_a_run_that_was_ended_from_outside_does_not_halt_on_a_passing_error(worl
     billing.reader_done(proc, 1, session)
     assert run.failure == '' and world.ledger().get('halt') is None
     assert meter.final_cost(run)[0] == held.reserve_usd
+
+
+# ── an organization OpenAI does not let run Codex ────────────────────────────
+
+# What api.openai.com answered (HTTP 400) before any model work.
+ORG_BARRED = (
+    '{ "error": { "code": "codex_byok_restricted_by_api_credit_promo", "message": "This '
+    'organization cannot be used for Codex usage because it is enrolled in the monthly API '
+    'Credits benefit with ChatGPT subscriptions. To enable Codex usage, an Organization Owner '
+    'must cancel the benefit on https://platform.openai.com/settings/organization/billing/'
+    'overview.", "param": null, "type": "invalid_request_error" } }')
+ORG_EVENTS = [{'out': {'type': 'error', 'message': ORG_BARRED}},
+              {'out': {'type': 'turn.failed', 'error': {'message': ORG_BARRED}}}]
+ORG_FAILED = [{'thread': 1}, *ORG_EVENTS,
+              {'fail': {'message': ORG_BARRED, 'codex_error_info': 'other'}}, {'exit': 1}]
+
+
+@pytest.mark.parametrize('text', [
+    ORG_BARRED,
+    'unexpected status 400 Bad Request: {"code": "codex_byok_restricted_by_something_else"}',
+    'This organization cannot be used for Codex usage.'],
+    ids=['as received', 'a sibling code', 'the sentence alone'])
+def test_an_organization_barred_from_codex_is_its_own_failure(text):
+    assert billing.classify(text) == 'org_not_allowed'
+
+
+def test_a_barred_organization_halts_once_books_nothing_and_stays_stopped(world):
+    world.enable()
+    world.exhaust()
+    world.plan(ORG_FAILED, OK)
+    _handle, session = world.run()
+    halt = world.ledger()['halt']
+    assert halt['kind'] == 'org_not_allowed'
+    assert 'monthly API credits benefit' in halt['reason']
+    assert len(world.notices) == 1
+    assert world.spent() == 0 and world.ledger()['runs'] == {}
+    assert 'Codex runs on the key are stopped' in text_of(session)
+    with pytest.raises(billing.KeyRefused) as e:
+        world.dispatch(session)
+    assert e.value.code == 'halted_org_not_allowed'
+    assert 'monthly API credits benefit' in str(e.value)
+    assert len(world.calls()) == 1 and len(world.notices) == 1
+
+
+def test_a_one_shot_of_a_barred_organization_halts_and_books_nothing(world):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, *ORG_EVENTS, {'exit': 1}])
+    assert not world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
+    assert world.ledger()['halt']['kind'] == 'org_not_allowed'
+    assert world.spent() == 0 and world.ledger()['runs'] == {}
+    assert len(world.notices) == 1
+    assert not world.runtime.oneshot(prompt='text', system_prompt='sys', model=MODEL)
+    assert len(world.calls()) == 1 and len(world.notices) == 1
+
+
+def test_requests_counted_before_the_organization_was_barred_stay_booked(world):
+    world.enable()
+    world.exhaust()
+    world.plan([{'thread': 1}, {'say': 'working'}, {'usage': [10_000, 0, 100]}, *ORG_FAILED[1:]])
+    world.run()
+    assert world.ledger()['halt']['kind'] == 'org_not_allowed'
+    assert world.spent() == pytest.approx(OK_USD)
 
 
 # ── one-shots ────────────────────────────────────────────────────────────────

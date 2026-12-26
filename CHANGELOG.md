@@ -10,6 +10,7 @@
 - The key stays in the Clayrune server. Codex, your Codex hooks and your `notify` program only get a token that works for that one run, and your hooks keep running.
 - If the spend record is lost or damaged, nothing is spent until a person restarts the count with the passcode. The damaged file is kept. **Start a new count** on the Codex card does this. It first says that the earlier spend this week stops counting, so up to the full cap can be spent again.
 - **Settings > Agent Providers > Codex** has the switch, the weekly cap, the vault entry, the number of runs at once, the spend so far, the worst case past the cap, and **Try again** after a stop. The Usage report shows the spend, the reset time and the runs. A chat on the key carries an **OpenAI API key** badge with the chat's cost, on a phone too. The API is `/api/codex-key/*` in `data/agent_reference/CLAYRUNE_API.md`; the design is `docs/CODEX_KEY_BILLING_SPEC.md`.
+- If OpenAI refuses the key because its organization is enrolled in the monthly API credits benefit, or because it has no credits left, runs on the key stop with one notice that says so.
 - Needs a server restart and a hard reload.
 
 ## [2026-12-25] - Agent Providers: the key box says "saved" only when a key is saved

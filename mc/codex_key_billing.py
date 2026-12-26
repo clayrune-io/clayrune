@@ -633,13 +633,20 @@ def gate(vendor: str, model: str = '', project: Optional[Mapping[str, Any]] = No
 
 _REJECTED = re.compile(r'\b401\b|invalid_api_key|incorrect api key', re.I)
 _NO_BALANCE = re.compile(r'insufficient_quota|exceeded your current quota|quota exceeded|'
-                         r'billing_hard_limit|billing details', re.I)
+                         r'credit_balance_exhausted|billing_hard_limit|billing details', re.I)
+# The code is matched by its start: OpenAI names the reason after it.
+_ORG_BARRED = re.compile(r'codex_byok_restricted|organization cannot be used for Codex', re.I)
 _FOREIGN_THREAD = re.compile(r'invalid_encrypted_content|encrypted[ _]content', re.I)
 _TRYING_AGAIN = re.compile(r'reconnecting\W*\d+/\d+', re.I)
 _THROTTLED = re.compile(r'rate.?limit|\b429\b|too many requests|quota|usage.?limit|'
                         r'resource_exhausted', re.I)
 
 _FAILURE_TEXT = {
+    'org_not_allowed': "OpenAI does not let this organization's key run Codex while it is enrolled "
+                       'in the monthly API credits benefit. Codex runs on the key are stopped. The '
+                       "organization owner can cancel the benefit in OpenAI's billing settings, or "
+                       'you can use a key from another organization. Then press Try again in '
+                       'Settings > Agent Providers > Codex',
     'key_rejected': 'OpenAI rejected the API key. Codex runs on the key are stopped. Check it in '
                     'Settings > Agent Providers > Codex',
     'balance_empty': 'The OpenAI account has no API credit left. Codex runs on the key are stopped. '
@@ -649,8 +656,8 @@ _FAILURE_TEXT = {
 
 
 def classify(text: str) -> str:
-    for kind, pattern in (('key_rejected', _REJECTED), ('balance_empty', _NO_BALANCE),
-                          ('foreign_thread', _FOREIGN_THREAD)):
+    for kind, pattern in (('org_not_allowed', _ORG_BARRED), ('key_rejected', _REJECTED),
+                          ('balance_empty', _NO_BALANCE), ('foreign_thread', _FOREIGN_THREAD)):
         if pattern.search(text or ''):
             return kind
     return ''

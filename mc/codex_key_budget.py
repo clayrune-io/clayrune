@@ -576,6 +576,10 @@ def session_cost(session_id: str) -> Optional[float]:
 HALT_TEXT = {
     'key_rejected': 'OpenAI rejected the API key',
     'balance_empty': 'the OpenAI account has no API credit left',
+    'org_not_allowed': "OpenAI does not let this organization's key run Codex while it is enrolled "
+                       'in the monthly API credits benefit. The organization owner can cancel the '
+                       "benefit in OpenAI's billing settings, or you can use a key from another "
+                       'organization',
 }
 
 

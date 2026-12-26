@@ -182,6 +182,15 @@ computed from the price table.
   recover from; those halt nothing, and later output or usage clears them.
   The halt clears when a person saves the settings with the passcode or presses
   Try again, or when the vault entry's `updated_at` changes.
+- `balance_empty` includes HTTP 429 with code `credit_balance_exhausted` (no
+  credits left). An ordinary 429 rate limit halts nothing.
+- `org_not_allowed`: the code starts with `codex_byok_restricted`, or the message
+  says the organization cannot be used for Codex. OpenAI answers HTTP 400 while
+  the organization is enrolled in the monthly API credits benefit. It is checked
+  before the other kinds and halts the same way. Nothing was accepted, so a run
+  whose first request got it is booked at $0; requests already counted stay
+  booked. The organization owner cancels the benefit, or another organization's
+  key is used. Any other 400 is handled as before.
 
 Resuming a subscription-made thread on the key may be refused, because stored
 encrypted reasoning can belong to the other account. If the API returns that

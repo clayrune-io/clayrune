@@ -713,7 +713,9 @@ Status fields:
 - `running`: `[{run_id, session_id, model, live_usd, started_at}]`.
 - `recent`: the last 20 finished runs, newest first: `{run_id, session_id, kind
   (turn or oneshot), model, usd, how, started_at, settled_at}`.
-- `halt`: null or `{kind: key_rejected | balance_empty, reason, at}`.
+- `halt`: null or `{kind: key_rejected | balance_empty | org_not_allowed, reason, at}`.
+  `org_not_allowed`: OpenAI refuses Codex on this organization's key while it is
+  enrolled in the monthly API credits benefit.
 - `models`: `{model: {input, cached, write, output, reserve_usd,
   overshoot_per_run_usd}}` for every priced model. Any other model is refused.
 - `worst_case_overshoot_usd`: `{model: dollars}`, for `max_runs` runs at once.
