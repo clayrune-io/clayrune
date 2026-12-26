@@ -3,6 +3,7 @@
 ## [2026-12-26] - Faster Floor and agent status refreshes
 
 - Floor and agent status reuse Claude's worktree transcript lookups between polls, even for projects with many worktrees. Polling can reuse a missing result for up to five seconds. Opening or resuming a chat checks immediately.
+- The Floor reads each shared agent file once per refresh instead of once per project, and checks each project's test-run folder once instead of on every refresh.
 - Needs a server restart.
 
 ## [2026-12-25] - Desk Autopilot stops repeat posts

@@ -412,6 +412,9 @@ class TestRunStore:
         ):
             raise ValueError('Telemetry must live outside data/projects/')
         self.root = base / 'test_runs'
+        # Project folders already checked against the root, for the run index.
+        # Every run file is still checked by _path when it is read.
+        self._index_folders: dict[str, Path] = {}
 
     def _path(self, project_id: str, run_id: str) -> Path:
         _text(project_id, 'project_id', 128)
@@ -851,7 +854,11 @@ class TestRunStore:
             return snapshot
 
     def _runtime_index(self, project_id: str) -> tuple[Path, RuntimeRunIndex]:
-        folder = self._path(project_id, '0' * 32).parent
+        # Resolving a path costs several disk reads, and the Floor asks for
+        # every project's index on every poll (MC-1225): check each folder once.
+        folder = self._index_folders.get(project_id)
+        if folder is None:
+            folder = self._index_folders[project_id] = self._path(project_id, '0' * 32).parent
         index = _RUNTIME.for_folder(folder)
 
         def scan() -> None:
