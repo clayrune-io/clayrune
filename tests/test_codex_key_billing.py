@@ -548,7 +548,7 @@ RETRY_401 = {'out': {'type': 'error', 'message': (
 @pytest.mark.parametrize('then', [
     [{'say': 'ok'}, {'usage': [1000, 0, 10]}, {'done': {}}],
     [{'say': 'ok'}, {'usage': [1000, 0, 10]}, {'exit': 1}],
-    [{'usage': [1000, 0, 10]}, {'sleep': 1}, {'exit': 1}]],
+    [{'usage': [1000, 0, 10]}, {'sleep': 4}, {'exit': 1}]],
     ids=['finished', 'failed later on something else', 'only usage was seen'])
 def test_an_error_codex_recovers_from_halts_nothing(world, then):
     world.enable()
