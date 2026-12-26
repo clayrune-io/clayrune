@@ -195,10 +195,13 @@ def _agent_provider_for_save(body: dict, how: dict, stored: Optional[dict], load
 def availability_error(provider: str, model: str = '') -> str:
     """Why `provider` (and `model`) cannot run right now, or ''. Read-only: it spends
     no trial run and never picks another provider."""
-    from mc import agent_runtime, allowance_state
+    from mc import agent_runtime, allowance_state, codex_key_billing
+    on_key = codex_key_billing.gate(provider, model, native_model=False)   # '' = the API key carries it
+    if on_key:
+        return on_key
     key = allowance_state.blocking_key(provider, model)
     entry = allowance_state.get(key)
-    if entry:
+    if entry and on_key is None:
         from mc import allowance_unverified
         if not allowance_unverified.is_unverified(entry):   # an unverified record lets one trial run through
             return allowance_state.refusal_message(key)

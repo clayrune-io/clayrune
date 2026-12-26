@@ -52,6 +52,8 @@ data/steward/
 data/api_credits.json
 data/api_credits_ledger.json
 data/api_credits_pending.json
+# Codex on an OpenAI API key: settings, spend record and its lock.
+data/codex_key_*
 data/grid_layout.json
 data/schedules.json
 # Extracted from the operator's own claude binary — version-specific, so it is

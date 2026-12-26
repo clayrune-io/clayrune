@@ -21,7 +21,8 @@ function _renderProviderSettings(cfg) {
       selectInHeader: true, // the batch-install tick lives on the card header
       preferencesHTML: EnginePreferences.renderConnection(p.name),
     }),
-    extraHTML: p.name === 'claude' && window.ApiCredits ? window.ApiCredits.render() : '',
+    extraHTML: p.name === 'claude' && window.ApiCredits ? window.ApiCredits.render()
+      : p.name === 'codex' && window.CodexKeyBilling ? window.CodexKeyBilling.render() : '',
   })).join('');
 
   // Section toolbar: batch install of the ticked not-installed rows (one

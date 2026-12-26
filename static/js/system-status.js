@@ -1192,6 +1192,7 @@ function openUsageReport() {
   // minimized modal is exactly the bug that finding fixed.
   fetchUsageBreakdown();
   fetchUsageWindows();
+  window.CodexKeyBilling?.loadUsage();   // Codex on the OpenAI API key (codex-key-billing.js)
   window.UsageBackground?.load();   // background calls + unexplained use (usage-background.js)
 
   if (openModals.has(modalId)) {
@@ -1220,6 +1221,7 @@ function openUsageReport() {
     </div>
     <div style="padding:4px 24px 20px 28px;overflow-y:auto">
       <div class="sys-status-popover ssp-inline" id="usage-report-surface"></div>
+      <div class="sys-status-popover ssp-inline" id="usage-codex-key-surface"></div>
       <div class="sys-status-popover ssp-inline" id="usage-background-surface"></div>
     </div>`;
   win.appendChild(content);

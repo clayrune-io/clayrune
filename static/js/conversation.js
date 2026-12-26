@@ -1849,7 +1849,7 @@ function agentPanelHTML(p) {
         ${document.documentElement.classList.contains('mc-popout') ? `<div class="project-popout-cue" ${projectIdentityAttrs(p)}>${projectChatCueHTML(p)}</div>` : ''}
         <span class="agent-status-dot ${st}"></span>
         <span class="agent-status-label ${st}">${esc(consoleStatusLabelText)}</span>
-        ${_provBadge}${window.ApiCreditsSession.badge(activeSession?.billing)}
+        ${_provBadge}${window.ApiCreditsSession.badge(activeSession?.billing)}${window.CodexKeyBilling.badge(activeSession, activeSessionId)}
         ${_charBadge}
         ${_apkBadge}
         ${_attendBadge}
@@ -1870,6 +1870,7 @@ function agentPanelHTML(p) {
         ${orchHmId ? `<button class="btn-hm-dash" onclick="openHivemindDashboard('${esc(orchHmId)}')">Dashboard &#8599;</button>` : ''}
       </div>
       <div class="agent-chat">
+        ${window.CodexKeyBilling.strip(activeSession, activeSessionId)}
         ${regularChatControl(activeSession, activeSessionId)}
         ${(typeof chatSearchBarHTML === 'function') ? chatSearchBarHTML(p.id, activeSessionId) : ''}
         ${_dispatchedByBannerHTML(activeSessionId)}

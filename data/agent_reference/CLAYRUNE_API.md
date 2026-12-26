@@ -681,6 +681,47 @@ model/effort/background writes after cutover return 409 instead of being ignored
 Agent identity, turn/tool policy and reply defaults are edited on the Floor;
 global and project engine defaults are edited in Providers.
 
+## Codex on an OpenAI API key
+
+When the Codex weekly allowance is proven used up, Codex runs can bill an OpenAI
+API key from the vault, under a dollar cap per weekly window. Off by default.
+Design: `docs/CODEX_KEY_BILLING_SPEC.md`. No route accepts or returns a key.
+
+| Verb | Path | Purpose |
+|---|---|---|
+| GET | `/api/codex-key/status` | Everything below. Agents may read it. `?session_id=<chat>` adds `session`. |
+| PUT | `/api/codex-key/settings` | Any of `enabled`, `cap_usd` (0 to 10,000), `secret_name` (a vault entry's name), `max_runs` (1 to 10), `prices`. Human-only. `passcode` is needed to turn on, raise `cap_usd` or `max_runs`, or change `secret_name` or `prices`. Lowering or turning off needs none. Returns the status. 400 bad field, 403 passcode or unattended caller, 409 the settings changed meanwhile. |
+| POST | `/api/codex-key/retry` | `{passcode}` clears a halt ("Try again"). Human-only. Returns the status, or 409 when the spend record cannot be read. |
+| POST | `/api/codex-key/restart-count` | `{passcode}` starts a new spend record at $0.00 when the old one is missing or damaged (`can_restart_count`). Human-only. A damaged file is kept beside it, never deleted. Returns the status plus `message` (show it: the earlier spend this week is no longer counted) and `kept_file` (its name, or `""` when it was missing). 403 passcode or unattended caller, 409 the record is in order or was never started, 500 the file could not be opened or replaced and nothing changed. |
+
+Status fields:
+
+- `state`: `off`, `ready`, `needs_setup` (no vault entry chosen), `cap_reached`,
+  `halted`, `unreadable` (nothing may be spent), or `not_applicable` (the server
+  already has `CODEX_API_KEY`, so this feature does nothing). `reason` is one
+  sentence for a person. `applies` is false only for `not_applicable`.
+- `can_restart_count`: true when the spend record is missing or damaged. Nothing
+  can be spent until a person calls `restart-count`; saving settings does not
+  repair it.
+- `settings`: `{enabled, cap_usd, secret_name, max_runs, prices}`, or null when
+  unreadable. `prices` holds overrides only: `{model: {input, cached, write,
+  output}}` in dollars per million tokens, and replaces a model's whole row.
+- `window`: null before the first key run, else `{opened_at, resets_at, ended,
+  spent_usd, live_usd, held_usd, left_usd, runs}`. `live_usd` is spend of runs in
+  progress, `held_usd` what is set aside for them, `left_usd` is cap minus spent
+  minus live.
+- `running`: `[{run_id, session_id, model, live_usd, started_at}]`.
+- `recent`: the last 20 finished runs, newest first: `{run_id, session_id, kind
+  (turn or oneshot), model, usd, how, started_at, settled_at}`.
+- `halt`: null or `{kind: key_rejected | balance_empty, reason, at}`.
+- `models`: `{model: {input, cached, write, output, reserve_usd,
+  overshoot_per_run_usd}}` for every priced model. Any other model is refused.
+- `worst_case_overshoot_usd`: `{model: dollars}`, for `max_runs` runs at once.
+- `tier` (`standard`), `context_window`, `price_source`, `prices_read_on`,
+  `cost_basis` (the label to show beside every dollar figure).
+- `session` (only with `?session_id=`): `{session_id, cost_usd, running}`.
+  `cost_usd` is null when the spend record cannot be read.
+
 ## Project-open timing (MC-1264)
 
 | Verb | Path | Purpose |

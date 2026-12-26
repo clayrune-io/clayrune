@@ -56,6 +56,13 @@ def get_order(config: Optional[dict]) -> List[Dict[str, str]]:
     return out
 
 
+def _codex_key_gate(provider: str, model: str) -> Optional[str]:
+    """'' when an exhausted Codex subscription can be carried by the API key
+    (mc/codex_key_billing.py). Imported late: it reaches agent_runtime."""
+    from mc import codex_key_billing
+    return codex_key_billing.gate(provider, model, native_model=False)
+
+
 def resolve_fallback(blocked_provider: str, config: Optional[dict],
                      is_available: Callable[[str], bool]) -> Optional[Dict[str, str]]:
     """First entry in the configured order that can actually run right now,
@@ -74,7 +81,8 @@ def resolve_fallback(blocked_provider: str, config: Optional[dict],
         provider = entry['provider']
         if not provider or provider == blocked_provider:
             continue
-        if _allowance_state.is_exhausted(provider, entry['model']):
+        if (_allowance_state.is_exhausted(provider, entry['model'])
+                and _codex_key_gate(provider, entry['model']) != ''):
             continue
         try:
             if not is_available(provider):
