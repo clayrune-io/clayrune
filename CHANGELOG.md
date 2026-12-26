@@ -2,7 +2,8 @@
 
 ## [2026-12-25] - Earlier conversation skips parts already in the chat
 
-- **Load earlier conversation** counts the earlier parts you can still load. It goes away when the chat already has them all. A part with missing lines remains available.
+- **Load earlier conversation** counts the earlier parts you can still load. It goes away when the chat confirms that it already has them all. A part with missing lines remains available.
+- The check accounts for delays and notices added to sent messages. It stops at the first part it cannot confirm, so older parts are loaded on demand.
 - Needs a hard reload.
 
 ## [2026-12-25] - Browser pane: upload links work in every tab
