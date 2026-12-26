@@ -20,7 +20,7 @@ def _windows_table(psutil: Any) -> dict[int, int] | None:
     """{pid: parent pid}, or None when psutil has no such listing (another
     system, a test double, a future psutil)."""
     fn: Any = getattr(getattr(psutil, '_pswindows', None), 'ppid_map', None)
-    return fn() if callable(fn) else None
+    return None if fn is None else fn()
 
 
 def parent_pids(psutil: Any, proc: Any) -> list[int]:
