@@ -47,6 +47,12 @@ def app_modules() -> dict:
             and (name == "server" or name == "mc" or name.startswith("mc."))}
 
 
+def _still_loading(mod) -> bool:
+    """Another thread is in the middle of importing it. Its namespace is half
+    filled, so as a "before" copy it would report, then delete, the rest."""
+    return bool(getattr(mod.__dict__.get("__spec__"), "_initializing", False))
+
+
 def env_now() -> dict:
     return {k: v for k, v in os.environ.items() if not k.startswith(_ENV_IGNORE)}
 
@@ -68,8 +74,9 @@ class Snapshot:
     def __init__(self):
         self.server, self.app = _marker()
         self.modules = {name: (mod, dict(mod.__dict__))
-                        for name, mod in app_modules().items()}
-        state = sys.modules.get("mc.state")
+                        for name, mod in app_modules().items()
+                        if not _still_loading(mod)}
+        state =sys.modules.get("mc.state")
         self.config = getattr(state, "CONFIG", None)
         self.config_items = ({k: _copy_value(v) for k, v in self.config.items()}
                              if isinstance(self.config, dict) else {})

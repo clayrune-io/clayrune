@@ -178,3 +178,35 @@ def test_reloading_another_module_is_put_back_with_the_same_objects(tmp_path):
                 assert not hasattr(github_sync, 'mc1299_added')
         """)
     assert code == 0, out
+
+
+def test_a_module_another_thread_is_still_importing_is_not_a_leak(tmp_path):
+    slow = tmp_path / "extra" / "mc1299_slow.py"
+    slow.parent.mkdir()
+    slow.write_text("import sys\nsys.mc1299_started.set()\n"
+                    "assert sys.mc1299_go.wait(20)\nlate = object()\n", encoding="utf-8")
+    code, out = _run(
+        tmp_path,
+        test_a_half_loaded=f"""
+            import importlib, sys, threading
+            import mc
+
+            mc.__path__.append({str(slow.parent)!r})
+            sys.mc1299_started, sys.mc1299_go = threading.Event(), threading.Event()
+            loader = threading.Thread(target=importlib.import_module, args=('mc.mc1299_slow',))
+            loader.start()
+            assert sys.mc1299_started.wait(20)
+
+            def test_the_import_finishes_during_the_file():
+                sys.mc1299_go.set()
+                loader.join(20)
+                assert sys.modules['mc.mc1299_slow'].late
+        """,
+        test_b_later="""
+            import sys
+
+            def test_the_module_is_whole():
+                assert sys.modules['mc.mc1299_slow'].late
+        """)
+    assert code == 0, out
+    assert "2 passed" in out, out
