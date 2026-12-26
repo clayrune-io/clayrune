@@ -67,10 +67,10 @@ def activate(*, include_waiting=False, accounts=('ch-x',), confirmation=None):
     return preview
 
 
-def post(world, files=(), *, piece='p1', vid='v1', account='ch-x', kind='post', at=WHEN):
+def post(world, files=(), *, piece='p1', vid='v1', account='ch-x', kind='post', at=WHEN,
+         body='We shipped restore points.'):
     """A dated draft carrying [(name, bytes, asset kind)]."""
-    version(world, piece=piece, vid=vid, account=account, kind=kind, review=False,
-            body='We shipped restore points.')
+    version(world, piece=piece, vid=vid, account=account, kind=kind, review=False, body=body)
     paths = [attach(world, piece, name, data, kind=akind) for name, data, akind in files]
     _pieces.update_version(piece, vid, {'scheduled_at': at.isoformat()})
     return paths
@@ -182,7 +182,8 @@ def test_permission_revoked_mid_campaign(world, api, policy):
     agree(world, 'seen.png', png(b'1'))
     agree(world, 'seen2.png', png(b'2'), piece='seen2', vid='seen2-v')
     post(world, [('a.png', png(b'1'), 'image')])
-    post(world, [('b.png', png(b'2'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(minutes=10))
+    post(world, [('b.png', png(b'2'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(minutes=10),
+         body='The new version is ready.')
     run()
     assert len(api.tweets) == 1
     policy('ch-x', post=True)
@@ -559,7 +560,8 @@ def test_what_the_grant_itself_sent_is_not_thereby_approved(world, api):
     assert ver['state'] == 'submitted' and not ver['approved'] and ver['autopilot_files']
     _autopilot.turn_off(CID)
     activate()
-    post(world, [('b.png', png(b'seen'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(days=1))
+    post(world, [('b.png', png(b'seen'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(days=1),
+         body='A new post using the same picture.')
     assert run(WHEN + timedelta(days=1))['sent'] == [] and len(api.tweets) == 1
     assert stored('p2', 'v2')['autopilot_deferred']['code'] == 'media_unapproved'
 
@@ -574,7 +576,8 @@ def test_approving_the_held_post_makes_its_file_usable_later(world, api):
     assert r.status_code == 200, r.get_json()
     run()
     assert len(api.tweets) == 1 and stored('p1', 'v1')['state'] == 'submitted'
-    post(world, [('b.png', png(b'new'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(days=1))
+    post(world, [('b.png', png(b'new'), 'image')], piece='p2', vid='v2', at=WHEN + timedelta(days=1),
+         body='A new post using the approved picture.')
     run(WHEN + timedelta(days=1))                        # the sent post's approval still counts
     assert len(api.tweets) == 2 and stored('p2', 'v2')['autopilot_files']
 

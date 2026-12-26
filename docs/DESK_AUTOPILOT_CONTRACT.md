@@ -90,4 +90,12 @@ Preview and tick check the same approval, destination and cadence rules. Preview
 
 A brand-new post the agent drafts may send under the grant. Versions added to a post with a held-back version require their own approval on any account. Copies and versions on a post moved into a campaign also require their own approval. A revision request or a person's send-back of a version already in review or approved holds every unsent version of the post for its own approval, while **Skip** applies to the selected account. The revision hold lands before dispatch, even if dispatch fails. Moving a drafting or planned version to review keeps approvals on its other accounts and holds unstamped drafts. Sending the whole post to review, or receiving a replacement text proposal in its Desk chat, also holds its unstamped draft versions. The proposed text still needs to be saved. A chat message by itself holds nothing. Use **Revise** to stop all unsent versions. These cases use `review_required`.
 
+The grant refuses repeats with `already_posted`. The check scans the saved versions
+on the same account across campaigns and includes archived posts. Shared video paths
+and matching trimmed text count, with receipt text taking precedence where available.
+Pictures may be reused. Confirmed sends take precedence over uncertain sends, then
+the latest receipt wins. Deleted versions and the candidate itself are skipped.
+Preview uses saved send history and the tick checks it again for each release.
+Per-post approvals can still schedule a deliberate repeat.
+
 Only API accounts can send on Autopilot; pictures and video follow the rules under **Pictures and video** below. A grant cannot send an attachment as a text-only substitute. Per-post approvals keep their text, account, sign-in, time, campaign and media checks. A send under the grant adds `autopilot: {by, at, agent}` to the ledger row and an `autopilot_send` event to the campaign log. Hand-approved sends count against the campaign ceiling while on.

@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Desk Autopilot stops repeat posts
+
+- Autopilot returns a post to Review if the same account already has its text or video, even if the earlier post was archived in Desk. Preview shows the reason. If the earlier send is uncertain, Desk asks you to check the account first.
+- You can still choose **Post it again anyway** in Review and approve the repeat for a scheduled time.
+- Needs a server restart.
+
 ## [2026-12-25] - Browser pane: upload links work in every tab
 
 - An upload link did nothing when the page was in any tab other than the pane's first one. The pane's file picker now opens in every tab you open.

@@ -182,7 +182,7 @@ def _valid_grant(camp: dict, approved: dict) -> bool:
 
 def _grant_refusal(store: dict, piece: dict, version: dict, camp: dict, approved: dict, acc: dict | None,
                    *, sending: bool) -> str | None:
-    from mc import desk_autopilot_media, desk_pieces as pieces, desk_sign_in
+    from mc import desk_already_posted, desk_autopilot_media, desk_pieces as pieces, desk_sign_in
     mark = approved['autopilot']
     state = version.get('state')
     if state not in GRANT_STATES and not (sending and state == 'sending'):
@@ -210,6 +210,8 @@ def _grant_refusal(store: dict, piece: dict, version: dict, camp: dict, approved
     # unattended send.
     if acc.get('capability') in ('manual', 'assisted'):
         return Refusal('This account requires a person to post it.', 'manual_account')
+    if hit := desk_already_posted.find(store, piece, version):
+        return Refusal(desk_already_posted.message(hit, acc), 'already_posted')
     if reason := desk_autopilot_media.refusal(store, piece, approved, acc):
         return reason
     if not pieces._effective_body(piece, version):
