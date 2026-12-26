@@ -48,12 +48,15 @@
 .ckb-card { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); min-width: 0; }
 .ckb-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .ckb-title { font-size: 13px; font-weight: 600; color: var(--text); cursor: pointer; }
+.ckb-repair { margin: 8px 0; padding: 10px; border: 1px solid var(--border2); border-radius: 6px; }
+.ckb-repair-warn { margin: 6px 0 10px; font-size: 12px; line-height: 1.45; font-weight: 600; color: var(--text); }
 .ckb-row > div { flex: 1; min-width: 0; }
 .ckb-row > .settings-input { width: 96px; flex: none; }
 .ckb-row > .settings-select { flex: none; width: 210px; max-width: 100%; }
 .ckb-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 10px; }
 .ckb-actions .btn-add:disabled { opacity: .5; cursor: default; }
-.ckb-msg { margin-top: 6px; font-size: 12px; color: var(--text-dim); }
+/* The margin keeps an answer scrolled into view clear of the phone tab bar. */
+.ckb-msg { margin-top: 6px; font-size: 12px; color: var(--text-dim); scroll-margin-block: 90px; }
 .ckb-msg:empty { display: none; }
 .ckb-msg[data-kind="ok"] { color: var(--green-text); }
 .ckb-msg[data-kind="bad"] { color: var(--red-text); }

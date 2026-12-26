@@ -12,7 +12,9 @@
  *   3. A refused passcode and a cancelled prompt change nothing and say so.
  *   4. The badge with the cost is on screen in a chat on the key, also with the
  *      phone's folded header; never in a chat that has not used the key.
- *   5. No key value is on the page, and nothing runs off the side.
+ *   5. Start a new count is there exactly when the server says can_restart_count,
+ *      warns before the passcode, and shows the server's answer (200/403/409/500).
+ *   6. No key value is on the page, and nothing runs off the side.
  *
  * Hermetic: page and assets from THIS checkout, every /api answer canned.
  * RUN: node tools/smoke/codex-key-billing.mjs   (screenshots: _scratch/codex_key_billing)
@@ -46,15 +48,18 @@ const row = (over) => ({ input: 1, cached: 0.1, write: 1.25, output: 5, reserve_
 
 /** The shape of mc/codex_key_budget.status(). */
 function makeStatus(kind) {
-  const settings = { enabled: kind !== 'off', cap_usd: 25, secret_name: kind === 'off' ? '' : 'openai-work', max_runs: 2, prices: {} };
+  const settings = kind === 'badsettings' ? null : { enabled: !kind.startsWith('off'), cap_usd: 25, secret_name: kind.startsWith('off') ? '' : 'openai-work', max_runs: 2, prices: {} };
   const spent = { near: 21.4, cap: 25.6, on: 3.1, halted: 3.1 }[kind];
   const live = kind === 'on' ? 0.42 : 0;
   const reason = { halted: 'OpenAI rejected the API key', cap: 'the cap for this window is spent',
-    unreadable: 'the Codex API key spend record could not be read' }[kind] || '';
+    unreadable: 'the Codex API key spend record could not be read', missing: 'the Codex API key spend record is missing',
+    badsettings: 'the Codex API key settings file could not be read' }[kind] || '';
   return {
     cost_basis: "Clayrune's own count (tokens x price), not OpenAI's bill", tier: 'standard', applies: true,
     price_source: 'https://example.test/pricing', prices_read_on: '2026-12-25', context_window: 272000,
-    state: { off: 'off', on: 'ready', near: 'ready', cap: 'cap_reached', halted: 'halted', unreadable: 'unreadable' }[kind],
+    state: { off: 'off', on: 'ready', near: 'ready', cap: 'cap_reached', halted: 'halted', unreadable: 'unreadable',
+      missing: 'unreadable', offmissing: 'off', badsettings: 'unreadable' }[kind],
+    can_restart_count: ['unreadable', 'missing', 'offmissing'].includes(kind),
     reason, settings,
     window: spent === undefined ? null : { opened_at: at(-48), resets_at: at(70), ended: false, spent_usd: spent, live_usd: live,
       held_usd: live ? 0.84 : 0, left_usd: Math.max(0, 25 - spent - live), runs: 7 },
@@ -73,7 +78,7 @@ const browser = await chromium.launch();
 async function open(width, kind) {
   const context = await browser.newContext({ viewport: { width, height: width < 500 ? 844 : 1000 } });
   const page = await context.newPage();
-  const srv = { status: makeStatus(kind), writes: [], passcodes: 0, errors: [], chatCost: 1.69, chatRunning: true };
+  const srv = { status: makeStatus(kind), writes: [], passcodes: 0, errors: [], chatCost: 1.69, chatRunning: true, restart: 'ok', kept: '' };
   page.on('pageerror', (e) => srv.errors.push(e.message));
   await page.addInitScript(() => { localStorage.setItem('walkthrough_done', '1'); });
   await page.route('**/*', (route) => {
@@ -95,8 +100,20 @@ async function open(width, kind) {
       { name: 'codex', display_name: 'Codex CLI', installed: true, version: '1.0.0', auth_status: 'ok', capabilities: {}, default: true, in_use: true }] });
     if (path === '/api/codex-key/status') {
       const sid = url.searchParams.get('session_id');
-      return json(sid ? { ...srv.status, session: { session_id: sid, cost_usd: sid === 'key-chat' ? srv.chatCost : 0,
+      return json(sid ? { ...srv.status, session: { session_id: sid, cost_usd: sid === 'key-chat' || srv.chatCost === null ? srv.chatCost : 0,
         running: sid === 'key-chat' && srv.chatRunning } } : srv.status);
+    }
+    if (path === '/api/codex-key/restart-count') {
+      const body = JSON.parse(req.postData() || '{}');
+      if (srv.restart === 'unattended') return json({ error: 'this action needs a human; an unattended agent session cannot change how Codex runs are paid for' }, 403);
+      srv.passcodes++;
+      if (body.passcode !== PASSCODE) return json({ error: 'bad_passcode', message: 'wrong passcode' }, 403);
+      if (srv.restart === '409') { srv.status = makeStatus('on'); return json({ error: 'the spend record is in order, so there is nothing to repair' }, 409); }
+      if (srv.restart === '500') return json({ error: 'the spend record could not be opened or replaced, so nothing was changed: PermissionError' }, 500);
+      srv.writes.push({ path, change: {}, withPasscode: true });
+      Object.assign(srv.status, { can_restart_count: false, reason: '', state: srv.status.settings.enabled ? 'ready' : 'off' });
+      return json({ ...srv.status, kept_file: srv.kept, message: 'The count starts again at $0.00. What Codex already spent on the OpenAI API key this week is no longer counted, '
+        + 'so up to $25.00 more can be spent before the weekly allowance is back.' + (srv.kept ? ` The damaged record was kept as ${srv.kept}.` : '') });
     }
     if (path === '/api/codex-key/settings' || path === '/api/codex-key/retry') {
       const body = JSON.parse(req.postData() || '{}');
@@ -138,6 +155,11 @@ async function openCard(page) {
 const text = (page, sel) => page.locator(sel).innerText();
 const prompt = (page) => page.locator('[id^="hp-passcode-"]');
 const settle = (page) => page.waitForFunction(() => { const m = document.getElementById('ckb-msg'); return m && m.textContent && m.dataset.kind !== 'pending'; });
+/** The answer line is really in view, not below the fold or behind something. */
+const answerInView = (page) => page.waitForFunction(() => {
+  const m = document.getElementById('ckb-msg'); const r = m.getBoundingClientRect();
+  return r.height > 0 && [r.top + 3, r.bottom - 3].every((y) => m.contains(document.elementFromPoint(r.left + 8, y)));
+}, null, { timeout: 3000 }).then(() => true, () => false);
 async function confirm(page, code) {
   await prompt(page).waitFor();
   await prompt(page).fill(code);
@@ -244,6 +266,73 @@ async function settings(width) {
   }
 }
 
+/** Start a new count: when it shows, what it says first, and every answer. */
+async function restartCount(width) {
+  const w = width + ': restart count, ';
+  for (const kind of ['off', 'on', 'halted', 'badsettings']) {
+    const { page, srv, context } = await open(width, kind);
+    await openCard(page);
+    check(await page.locator('#ckb-restart, #ckb-repair').count() === 0, `${w}${kind}: no button when the server says false`);
+    check(srv.errors.length === 0, `${w}${kind}: no page errors`, srv.errors.join('; '));
+    await context.close();
+  }
+  const WARNING = /already spent on the key this week stops counting, so up to the full \$25\.00 cap can be spent again/;
+  for (const [kind, kept] of [['unreadable', 'codex_key_ledger.damaged-20261225T233000Z-a1b2c3.json'], ['missing', ''], ['offmissing', '']]) {
+    const { page, srv, context } = await open(width, kind);
+    srv.kept = kept;
+    await openCard(page);
+    const card = () => text(page, '#codex-key-card');
+    check(await page.locator('#ckb-restart').isVisible() && WARNING.test(await text(page, '#ckb-repair')), `${w}${kind}: button and warning are shown`);
+    check(!/of \$25\.00 used/.test(await card()), `${w}${kind}: no spend figure is claimed`);
+    check((await outside(page, '#codex-key-card')).length === 0, `${w}${kind}: nothing runs off the side`);
+    await shootCard(page, `restart-${kind}-${width}`);
+
+    await page.click('#ckb-restart'); await prompt(page).waitFor();
+    check(WARNING.test(await text(page, '[id^="hp-body-"]')) && srv.passcodes === 0, `${w}${kind}: the prompt says it too, before anything is sent`);
+    if (kind === 'unreadable') await page.screenshot({ path: resolve(SHOTS, `restart-prompt-${width}.png`) });
+    await confirm(page, 'wrong');
+    await page.waitForFunction(() => /Wrong dashboard passcode/.test(document.querySelector('[id^="hp-body-"]')?.innerText || ''));
+    check(srv.writes.length === 0, `${w}${kind}: 403 wrong passcode is said in the prompt, nothing changed`);
+    await page.locator('[id^="hp-body-"] .btn-secondary').click(); await settle(page);
+    check(/Cancelled\. Nothing was changed\./.test(await text(page, '#ckb-msg')) && await page.locator('#ckb-restart').isEnabled(), `${w}${kind}: cancel keeps the button`);
+
+    const fail = async (mode, words) => {
+      srv.restart = mode;
+      await page.click('#ckb-restart'); await confirm(page, PASSCODE); await settle(page);
+      const said = await text(page, '#ckb-msg');
+      check(said.startsWith('No new count was started.') && words.test(said) && await page.getAttribute('#ckb-msg', 'data-kind') === 'bad', `${w}${kind}: ${mode} shows the server's reason`, said);
+      check(await answerInView(page), `${w}${kind}: ${mode} answer is in view`);
+      if (kind === 'unreadable' && mode === '500') await page.screenshot({ path: resolve(SHOTS, `restart-failed-${width}.png`) });
+      check(srv.writes.length === 0 && await page.locator('#ckb-restart').isEnabled(), `${w}${kind}: ${mode} leaves the button for another try`);
+    };
+    await fail('unattended', /This action needs a human/);
+    await fail('500', /could not be opened or replaced, so nothing was changed/);
+
+    srv.restart = 'ok';
+    await page.click('#ckb-restart'); await confirm(page, PASSCODE); await settle(page);
+    const said = await text(page, '#ckb-msg');
+    check(/starts again at \$0\.00/.test(said) && /no longer counted/.test(said) && (!kept || said.includes(kept)), `${w}${kind}: 200 shows the server's message${kept ? ' with the kept file' : ''}`, said);
+    check(await answerInView(page), `${w}${kind}: 200 answer is in view`);
+    check(await page.locator('#ckb-restart').count() === 0 && srv.writes.length === 1, `${w}${kind}: the button goes`);
+    check((await text(page, '#ckb-state')).startsWith(kind === 'offmissing' ? 'Off.' : 'On.'), `${w}${kind}: the state line follows`);
+    check((await outside(page, '#codex-key-card')).length === 0, `${w}${kind}: the answer fits the width`);
+    if (kind === 'unreadable') await shootCard(page, `restart-done-${width}`);
+    check(srv.errors.length === 0, `${w}${kind}: no page errors`, srv.errors.join('; '));
+    await context.close();
+  }
+  // 409: the record is fine after all, so the page was out of date.
+  const { page, srv, context } = await open(width, 'unreadable');
+  srv.restart = '409';
+  await openCard(page);
+  await page.click('#ckb-restart'); await confirm(page, PASSCODE); await settle(page);
+  await page.waitForFunction(() => !document.getElementById('ckb-restart'));
+  check(/No new count was started\. The spend record is in order/.test(await text(page, '#ckb-msg')), w + '409 shows the reason', await text(page, '#ckb-msg'));
+  check(/\$3\.52 of \$25\.00 used/.test(await text(page, '#codex-key-card')) && srv.writes.length === 0, w + '409 reloads the card: real spend shown, button gone');
+  check(await answerInView(page), w + '409 answer is in view');
+  check(srv.errors.length === 0, w + '409: no page errors', srv.errors.join('; '));
+  await context.close();
+}
+
 async function usage(width) {
   const w = width + ': ';
   for (const kind of ['on', 'off', 'halted', 'unreadable']) {
@@ -277,10 +366,8 @@ const badgeOnScreen = (page) => page.evaluate(() => [...document.querySelectorAl
   return top === b || b.contains(top);
 }).map((b) => b.textContent));
 
-async function chat(width) {
-  const w = width + ': ';
-  const { page, srv, context } = await open(width, 'on');
-  const show = (sid, provider) => page.evaluate(([pid, id, prov]) => {
+/** Opens a chat with the two account-switch lines in it. */
+const shower = (page) => (sid, provider) => page.evaluate(([pid, id, prov]) => {
     const now = new Date().toISOString();
     if (!agentHistory.some((s) => s.sessionId === id)) agentHistory.unshift({ projectId: pid, sessionId: id, projectName: 'Codex key preview', task: 'Weekly report', status: 'completed', startedAt: now, provider: prov });
     agentStatusCache[id] = { projectId: pid, status: 'completed', task: 'Weekly report', provider: prov };
@@ -289,6 +376,24 @@ async function chat(width) {
     activeAgentTab[pid] = id; window.openProjectModal(pid); activeAgentTab[pid] = id; window.refreshModal();
   }, [PID, sid, provider]);
 
+/** A cost of null is unknown: never $0.00, and never "used", which is unknown too. */
+async function chatUnknownCost(width) {
+  const { page, srv, context } = await open(width, 'missing');
+  srv.chatCost = null; srv.chatRunning = false;
+  await shower(page)('key-chat', 'codex');
+  await page.waitForFunction(() => document.querySelector('.codex-key-badge'));
+  await page.waitForTimeout(400);
+  const seen = await badgeOnScreen(page);
+  check(seen.length === 1 && seen[0] === 'OpenAI API key · cost unknown', width + ': an unknown cost says so, never $0.00', JSON.stringify(seen));
+  check(srv.errors.length === 0, width + ': unknown cost: no page errors', srv.errors.join('; '));
+  await context.close();
+}
+
+async function chat(width) {
+  const w = width + ': ';
+  await chatUnknownCost(width);
+  const { page, srv, context } = await open(width, 'on');
+  const show = shower(page);
   await show('key-chat', 'codex');
   await page.waitForFunction(() => document.querySelector('.codex-key-badge'));
   await page.waitForTimeout(400);
@@ -316,7 +421,7 @@ async function chat(width) {
 
 try {
   // Each part opens its own browser contexts, so they do not affect each other.
-  await Promise.all([1440, 390].flatMap((width) => [settings(width), usage(width), chat(width)]));
+  await Promise.all([1440, 390].flatMap((width) => [settings(width), restartCount(width), usage(width), chat(width)]));
 } finally { await browser.close(); }
 console.log(`${checks - bad} of ${checks} checks passed`);
 process.exit(bad ? 1 : 0);

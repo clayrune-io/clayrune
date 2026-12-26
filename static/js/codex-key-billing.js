@@ -62,7 +62,7 @@
     const { w, cap, used, part, tone } = spend(st);
     const pct = Math.min(100, Math.round(part * 100));
     return `<div class="ckb-spend" data-tone="${tone}">
-      <div class="ckb-spend-line"><b>${usd(used)}</b> of ${usd(cap)} used${w ? '' : ' (no runs on the key this week)'}</div>
+      <div class="ckb-spend-line"><b>${usd(used)}</b> of ${usd(cap)} used${w ? '' : ' (no runs counted this week)'}</div>
       <div class="ckb-bar" role="progressbar" aria-label="Spent against the weekly cap" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>
       ${w ? `<div class="ckb-dim">${plural(w.runs, 'run', 'runs')} on the key. Resets ${esc(when(w.resets_at))}.</div>` : ''}
     </div>`;
@@ -79,9 +79,11 @@
     const c = chats.get(sid);
     if (!c || (!c.running && c.cost === 0)) return '';      // never used the key
     const cost = c.cost == null ? 'cost unknown' : usd(c.cost);
-    const title = `${c.running ? 'This run is billed to your OpenAI API key.' : 'This chat has used your OpenAI API key.'} `
-      + `${c.cost == null ? 'The spend record cannot be read.' : `Total for this chat: ${cost}, by Clayrune's count, not OpenAI's bill.`}`;
-    return `<span class="provider-badge codex-key-badge" data-running="${!!c.running}" title="${esc(title)}">OpenAI API key${c.running ? '' : ' used'} · ${cost}</span>`;
+    // An unknown cost is also unknown use: such a chat may never have run on the key.
+    const used = !c.running && c.cost != null;
+    const title = `${c.running ? 'This run is billed to your OpenAI API key. ' : used ? 'This chat has used your OpenAI API key. ' : ''}`
+      + `${c.cost == null ? 'What this chat spent on the key is unknown, because the spend record is missing or damaged. See Settings > Agent Providers > Codex.' : `Total for this chat: ${cost}, by Clayrune's count, not OpenAI's bill.`}`;
+    return `<span class="provider-badge codex-key-badge" data-running="${!!c.running}" title="${esc(title)}">OpenAI API key${used ? ' used' : ''} · ${cost}</span>`;
   }
 
   function chatSlot(kind, session, sid) {
@@ -136,7 +138,7 @@
     const live = st.running.map((r) => row(r.model, usd(r.live_usd) + ' so far', `Running since ${when(r.started_at)}`));
     const done = st.recent.map((r) => row(r.model, usd(r.usd),
       `${r.kind === 'oneshot' ? 'Background call' : 'Chat turn'}, ${when(r.settled_at)}${/^reserve/.test(r.how || '') ? '. Real cost unknown, so the amount set aside was counted' : ''}`));
-    if (!live.length && !done.length) return '<div class="ssp-empty">No runs on the key yet.</div>';
+    if (!live.length && !done.length) return '<div class="ssp-empty">No runs counted on the key yet.</div>';
     return live.join('') + (done.length
       ? `<details class="ckb-more"${live.length ? '' : ' open'}><summary>Last ${plural(done.length, 'finished run', 'finished runs')}</summary>${done.join('')}</details>` : '');
   }
@@ -249,6 +251,22 @@
       </details>`;
   }
 
+  // The spend record is missing or damaged, so nothing can run on the key until a
+  // person starts a new one. That forgets this week's spend: said here, next to
+  // the button, and again in the passcode prompt.
+  const restartWarning = () => 'What Codex already spent on the key this week stops counting, so up to the full '
+    + `${status.settings ? usd(status.settings.cap_usd) + ' ' : ''}cap can be spent again.`;
+
+  function repairHTML(off) {
+    if (!status.can_restart_count) return '';
+    return `<div class="ckb-repair" id="ckb-repair">
+        <div class="settings-label">Start a new spend count at $0.00</div>
+        <div class="settings-hint">The record of what Codex spent on the key is missing or damaged. Nothing can run on the key without one. A damaged record is kept, not deleted.</div>
+        <div class="ckb-repair-warn">${esc(restartWarning())}</div>
+        <button type="button" class="btn-secondary" id="ckb-restart" ${off} onclick="CodexKeyBilling.restartCount()">Start a new count</button>
+      </div>`;
+  }
+
   function saveHint() {
     const c = changes();
     if (!Object.keys(c).length) return '';
@@ -276,6 +294,7 @@
         <span>${esc(s.text)}</span>
         ${status.state === 'halted' ? `<button type="button" class="btn-secondary" id="ckb-retry" ${off} onclick="CodexKeyBilling.retry()">Try again</button>` : ''}
       </div>
+      ${repairHTML(off)}
       ${showSpend(status) ? barHTML(status) : ''}
 
       <div class="settings-row ckb-row">
@@ -350,11 +369,11 @@
   // One request, with the passcode prompt when it is needed. If this page's copy
   // of the settings was old and the server asks after all, prompt then.
   // -> null when the person cancelled.
-  async function send(method, path, body, reasons) {
+  async function send(method, path, body, reasons, ask) {
     const opts = { method, body: JSON.stringify(body), headers: { 'Content-Type': 'application/json' } };
     const prompt = () => window.humanProofFetch(API_BASE + path, opts, {
       title: 'OpenAI API key billing',
-      description: reasons.length ? `Enter your dashboard passcode to ${reasons.join(' and ')}.` : 'Enter your dashboard passcode to save this change.',
+      description: ask || (reasons.length ? `Enter your dashboard passcode to ${reasons.join(' and ')}.` : 'Enter your dashboard passcode to save this change.'),
       busyText: 'Saving…',
     });
     if (reasons.length) return prompt();
@@ -363,22 +382,30 @@
     return r.status === 403 && out.body.error === 'passcode_required' ? prompt() : out;
   }
 
-  async function apply(method, path, body, reasons, done) {
+  // `done` is what to say afterwards; without it the server's own message is shown.
+  // `ask` replaces the prompt's text, `failed` the start of an error line.
+  async function apply(method, path, body, reasons, done, { ask = '', failed = 'Not saved.' } = {}) {
     if (busy) return;
     busy = true; message = { text: reasons.length ? 'Waiting for your passcode…' : 'Saving…', kind: 'pending' };
+    let stale = false;
     repaint();
     try {
-      const res = await send(method, path, body, reasons);
+      const res = await send(method, path, body, reasons, ask);
       if (res === null) message = { text: 'Cancelled. Nothing was changed.', kind: 'bad' };
-      else if (!res.ok) message = { text: `Not saved. ${sentence(res.body.message || res.body.error || 'HTTP ' + res.status)}`, kind: 'bad' };
-      else {
+      else if (!res.ok) {
+        message = { text: `${failed} ${sentence(res.body.message || res.body.error || 'HTTP ' + res.status)}`, kind: 'bad' };
+        stale = res.status === 409;      // things are not as this page shows them
+      } else {
         status = res.body; loadedAt = Date.now();
         for (const k of Object.keys(body)) delete edits[k];
-        message = { text: done, kind: 'ok' };
+        message = { text: done || res.body.message || 'Done.', kind: 'ok' };
       }
-    } catch (e) { message = { text: `Not saved. ${sentence((e && e.message) || 'The server did not answer')}`, kind: 'bad' }; }
+    } catch (e) { message = { text: `${failed} ${sentence((e && e.message) || 'The server did not answer')}`, kind: 'bad' }; }
     busy = false;
     repaint();
+    if (stale) await load();
+    // The answer sits under Save, which can be a screen away from the button used.
+    el('ckb-msg')?.scrollIntoView({ block: 'nearest' });
   }
 
   function save() {
@@ -399,9 +426,14 @@
 
   const retry = () => apply('POST', '/api/codex-key/retry', {}, ['let runs use the key again'], 'Cleared. The next run will try the key again.');
 
+  const restartCount = () => apply('POST', '/api/codex-key/restart-count', {}, ['start a new count'], '', {
+    ask: `${restartWarning()} Enter your dashboard passcode to start a new count.`,
+    failed: 'No new count was started.',
+  });
+
   window.CodexKeyBilling = {
     badge: (session, sid) => chatSlot('badge', session, sid),
     strip: (session, sid) => chatSlot('strip', session, sid),
-    loadUsage, render, edit, save, toggle, retry, reload: load,
+    loadUsage, render, edit, save, toggle, retry, restartCount, reload: load,
   };
 })();
