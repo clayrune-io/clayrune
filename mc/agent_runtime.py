@@ -47,6 +47,7 @@ from mc import incognito_registry as _incognito_registry
 from mc import session_row_store as _session_row_store
 from mc import runtime_turn_ownership as _runtime_turn_ownership
 from mc import claude_paths as _claude_paths
+from mc import claude_transcript_lookup as _claude_transcript_lookup
 from mc import delegation_pull as _delegation_pull
 from mc import vendor_fence
 from mc import test_run_detection as _test_run_detection
@@ -2606,62 +2607,12 @@ class ClaudeRuntime(AgentRuntime):
         return [_CLAUDE_HOME / e for e in
                 cls._encoded_dir_candidates(_transform_sandbox.neutral_cwd())]
 
-    def transcript_path(self, project_path: str, session_id: str) -> Optional[Path]:
-        """Locate the Claude Code transcript JSONL for a given session, or None.
-
-        Mirrors _find_transcript_file() in server.py exactly.
-        Checks every encoded-directory variant the CLI is known to produce —
-        see _encoded_dir_candidates() — and then the per-agent worktree dirs.
-
-        Returns the Path if the file exists, None otherwise. Callers that need
-        to build the path without existence-checking should use
-        _build_transcript_path() instead.
-        """
-        if not re.fullmatch(r'[A-Za-z0-9_-]+', session_id or ''):
-            return None
-        encodings = self._encoded_dir_candidates(project_path)
-        if not encodings:
-            return None
-        for e in encodings:
-            f = _CLAUDE_HOME / e / f'{session_id}.jsonl'
-            try:
-                if f.exists():
-                    return f
-            except OSError:
-                continue
-        # Worktree-isolated agents (b264200a) run with cwd
-        # `<project>/.clayrune/agents/<sid>`, and the CLI keys its transcript
-        # directory on the CWD — so those chats live in
-        # `<encoded>--clayrune-agents-<sid>`, not the project's own dir.
-        # list_sessions() already globs those, which is why such a chat is
-        # LISTED; without the same glob here it could not be OPENED (both
-        # /transcript/<csid> and /session/<id>/reconstruct 404, and the FE
-        # click silently does nothing).
-        #
-        # The older fallback in `mc.memory._find_transcript_file` scanned the
-        # LOCAL `<project>/.clayrune/agents/*` dirs instead, so it went blind
-        # the moment a worktree was cleaned up — the transcript on disk
-        # OUTLIVES the worktree that produced it. Globbing ~/.claude/projects
-        # has no such dependency. Only runs after the primary lookup misses.
-        for e in encodings:
-            try:
-                for d in _CLAUDE_HOME.glob(f'{e}--clayrune-agents-*'):
-                    f = d / f'{session_id}.jsonl'
-                    if f.exists():
-                        return f
-            except OSError:
-                continue
-        # Last: a transform's own transcript (see _transform_dirs). Before
-        # 8d7f4a5a these lived in the project dir and the first lookup found
-        # them; asking for one by id must still work.
-        for d in self._transform_dirs():
-            f = d / f'{session_id}.jsonl'
-            try:
-                if f.exists():
-                    return f
-            except OSError:
-                continue
-        return None
+    def transcript_path(self, project_path: str, session_id: str, *,
+                        polling: bool = False) -> Optional[Path]:
+        """Locate a Claude transcript. Polling may briefly reuse a worktree miss."""
+        return _claude_transcript_lookup.find_transcript(
+            _CLAUDE_HOME, project_path, session_id, self._encoded_dir_candidates,
+            self._transform_dirs, polling=polling)
 
     def _build_transcript_path(self, project_path: str, session_id: str) -> Optional[Path]:
         """Return the canonical .jsonl path without existence check.
@@ -3049,7 +3000,7 @@ class ClaudeRuntime(AgentRuntime):
         # per-agent-worktree fallback (b264200a) — reusing it means a
         # worktree-isolated session's subagents resolve correctly here too,
         # without re-deriving that encoding logic.
-        parent_file = self.transcript_path(project_path, claude_session_id)
+        parent_file = self.transcript_path(project_path, claude_session_id, polling=True)
         if parent_file is None:
             return []
         subagents_dir = parent_file.parent / claude_session_id / 'subagents'

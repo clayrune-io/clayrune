@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-26] - Faster Floor and agent status refreshes
+
+- Floor and agent status reuse Claude's worktree transcript lookups between polls, even for projects with many worktrees. Polling can reuse a missing result for up to five seconds. Opening or resuming a chat checks immediately.
+- Needs a server restart.
+
 ## [2026-12-25] - Desk Autopilot stops repeat posts
 
 - Autopilot returns a post to Review if the same account already has its text or video, even if the earlier post was archived in Desk. Preview shows the reason. If the earlier send is uncertain, Desk asks you to check the account first.
