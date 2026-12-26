@@ -2607,11 +2607,12 @@ class ClaudeRuntime(AgentRuntime):
         return [_CLAUDE_HOME / e for e in
                 cls._encoded_dir_candidates(_transform_sandbox.neutral_cwd())]
 
-    def transcript_path(self, project_path: str, session_id: str) -> Optional[Path]:
-        """Locate an existing Claude transcript, including removed worktrees."""
+    def transcript_path(self, project_path: str, session_id: str, *,
+                        polling: bool = False) -> Optional[Path]:
+        """Locate a Claude transcript. Polling may briefly reuse a worktree miss."""
         return _claude_transcript_lookup.find_transcript(
             _CLAUDE_HOME, project_path, session_id, self._encoded_dir_candidates,
-            self._transform_dirs)
+            self._transform_dirs, polling=polling)
 
     def _build_transcript_path(self, project_path: str, session_id: str) -> Optional[Path]:
         """Return the canonical .jsonl path without existence check.
@@ -2999,7 +3000,7 @@ class ClaudeRuntime(AgentRuntime):
         # per-agent-worktree fallback (b264200a) — reusing it means a
         # worktree-isolated session's subagents resolve correctly here too,
         # without re-deriving that encoding logic.
-        parent_file = self.transcript_path(project_path, claude_session_id)
+        parent_file = self.transcript_path(project_path, claude_session_id, polling=True)
         if parent_file is None:
             return []
         subagents_dir = parent_file.parent / claude_session_id / 'subagents'

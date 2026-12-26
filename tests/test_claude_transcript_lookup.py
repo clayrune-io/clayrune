@@ -185,3 +185,149 @@ def test_concurrent_lookups_share_the_same_listing(lookup, listings):
         futures = [pool.submit(read) for _ in range(8)]
         assert [f.result(timeout=5) for f in futures] == [path] * 8
     assert len(listings) == 1
+
+
+@pytest.mark.parametrize("exists", [True, False], ids=["found", "missing"])
+def test_repeat_poll_disk_checks_do_not_grow_with_worktrees(lookup, monkeypatch, exists):
+    rt, home, project = lookup
+    prefix = f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-"
+    original_stat = Path.stat
+    original_exists = Path.exists
+    checks = []
+
+    def count(method):
+        def checked(path, *args, **kwargs):
+            if path == home or home in path.parents:
+                checks.append(path)
+            return method(path, *args, **kwargs)
+        return checked
+
+    monkeypatch.setattr(Path, "stat", count(original_stat))
+    monkeypatch.setattr(Path, "exists", count(original_exists))
+    monkeypatch.setattr(transcript_lookup, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(transcript_lookup, "_queue_miss", lambda *_: None)
+
+    def repeat_cost(size):
+        for i in range(size):
+            (home / f"{prefix}{i:04}").mkdir(exist_ok=True)
+        if exists:
+            last = list(home.glob(prefix + "*"))[-1]
+            _write(home, last.name, f"chat-{size}")
+        rt.list_running_subagents(str(project), f"chat-{size}")
+        checks.clear()
+        assert rt.list_running_subagents(str(project), f"chat-{size}") == []
+        return len(checks)
+
+    small, large = repeat_cost(10), repeat_cost(1500)
+    assert large <= small and large <= 20, (small, large)
+
+
+def test_poll_miss_expires_and_does_not_leak_into_open(lookup, monkeypatch):
+    rt, home, project = lookup
+    prefix = f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-"
+    (home / (prefix + "existing")).mkdir()
+    now = 0.0
+    monkeypatch.setattr(transcript_lookup, "monotonic", lambda: now)
+    monkeypatch.setattr(transcript_lookup, "_queue_miss", lambda *_: None)
+
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    path = _write(home, prefix + "existing")
+    now = 4.999
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    assert rt.transcript_path(str(project), "chat") == path
+    now = 5.0
+    assert rt.transcript_path(str(project), "chat", polling=True) == path
+
+
+def test_new_folder_invalidates_a_poll_miss_immediately(lookup, monkeypatch):
+    rt, home, project = lookup
+    monkeypatch.setattr(transcript_lookup, "monotonic", lambda: 0.0)
+    monkeypatch.setattr(transcript_lookup, "_queue_miss", lambda *_: None)
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    path = _write(home, f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-new")
+    assert rt.transcript_path(str(project), "chat", polling=True) == path
+
+
+def test_poll_hit_rechecks_direct_files_deletion_and_earlier_worktrees(lookup, monkeypatch):
+    rt, home, project = lookup
+    first, *_, last = rt._encoded_dir_candidates(str(project))
+    earlier = first + "--clayrune-agents-earlier"
+    (home / earlier).mkdir()
+    late_path = _write(home, last + "--clayrune-agents-later")
+    # Keep the direct directory present so adding a file does not reset the index.
+    (home / first).mkdir()
+    now = 0.0
+    monkeypatch.setattr(transcript_lookup, "monotonic", lambda: now)
+    assert rt.transcript_path(str(project), "chat", polling=True) == late_path
+
+    early_path = _write(home, earlier)
+    direct = _write(home, first)
+    assert rt.transcript_path(str(project), "chat", polling=True) == direct
+    direct.unlink()
+    now = 29.999
+    assert rt.transcript_path(str(project), "chat", polling=True) == late_path
+    now = 30.0
+    assert rt.transcript_path(str(project), "chat", polling=True) == early_path
+    early_path.unlink()
+    assert rt.transcript_path(str(project), "chat", polling=True) == late_path
+
+
+def test_miss_refresh_keeps_five_second_polls_off_the_scan_path(lookup, monkeypatch):
+    rt, home, project = lookup
+    directory = f"{rt._encoded_dir_candidates(str(project))[0]}--clayrune-agents-helper"
+    (home / directory).mkdir()
+    now = 0.0
+    jobs = []
+    searches = []
+    search = transcript_lookup._find_worktree
+
+    class DeferredThread:
+        def __init__(self, *, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            jobs.append(self.target)
+
+    def counted(*args):
+        searches.append(now)
+        return search(*args)
+
+    monkeypatch.setattr(transcript_lookup, "monotonic", lambda: now)
+    monkeypatch.setattr(transcript_lookup, "Thread", DeferredThread)
+    monkeypatch.setattr(transcript_lookup, "_find_worktree", counted)
+
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    assert len(jobs) == 1
+    now = 4.0
+    jobs.pop()()
+    now = 5.0
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
+    assert searches == [0.0, 4.0]
+    expected = _write(home, directory)
+    now = 8.0
+    jobs.pop()()
+    now = 10.0
+    assert rt.transcript_path(str(project), "chat", polling=True) == expected
+    assert searches == [0.0, 4.0, 8.0]
+
+
+def test_poll_results_are_bounded_and_scoped(lookup, monkeypatch):
+    rt, home, project = lookup
+    other = project.with_name("other")
+    suffix = "--clayrune-agents-helper"
+    first = _write(home, rt._encoded_dir_candidates(str(project))[0] + suffix)
+    second = _write(home, rt._encoded_dir_candidates(str(other))[0] + suffix)
+    monkeypatch.setattr(transcript_lookup, "_MAX_POLL_RESULTS", 1)
+    monkeypatch.setattr(transcript_lookup, "_queue_miss", lambda *_: None)
+
+    assert rt.transcript_path(str(project), "chat", polling=True) == first
+    assert rt.transcript_path(str(other), "chat", polling=True) == second
+    assert len(transcript_lookup._poll_results) == 1
+    assert rt.transcript_path(str(project), "chat", polling=True) == first
+    assert len(transcript_lookup._poll_results) == 1
+
+    alternate = home.with_name("other-vendor-home")
+    alternate.mkdir()
+    monkeypatch.setattr(runtime, "_CLAUDE_HOME", alternate)
+    assert rt.transcript_path(str(project), "chat", polling=True) is None
