@@ -2191,6 +2191,11 @@ def _run_cdp(session):
                     try:
                         send('Page.enable', {}, session_id=sid)
                         _clip.install(send, session, sid)
+                        # Interception is per target, so the root tab's arming in setup does
+                        # not reach here: without it an upload link in this tab does nothing.
+                        # Agent tabs stay unarmed, or their picker would cover the human's view.
+                        if disposition == 'focus':
+                            send('Page.setInterceptFileChooserDialog', {'enabled': True}, session_id=sid)
                         if disposition == 'agent-control':
                             send('Emulation.setFocusEmulationEnabled', {'enabled': True}, session_id=sid)
                         if trace and trace.on:

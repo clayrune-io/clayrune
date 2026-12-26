@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-25] - Browser pane: upload links work in every tab
+
+- An upload link did nothing when the page was in any tab other than the pane's first one. The pane's file picker now opens in every tab you open.
+- Tabs an agent opens for itself still show no picker.
+- Needs a server restart.
+
 ## [2026-12-25] - Codex can continue on an OpenAI API key when the weekly allowance is out
 
 - When the Codex subscription's weekly allowance is proven used up, Codex runs can continue on an OpenAI API key from the vault, up to a dollar cap per weekly window (25 dollars unless changed). After the reset they go back to the subscription.
