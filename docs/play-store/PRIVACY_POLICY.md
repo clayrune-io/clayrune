@@ -1,6 +1,6 @@
 # Clayrune — Privacy Policy
 
-**Effective date:** 2026-05-27
+**Effective date:** 2026-12-27
 **App name:** Clayrune
 **Developer:** Clayrune
 **Contact:** leviran1@gmail.com
@@ -10,10 +10,11 @@ This privacy policy explains what data the Clayrune Android app
 
 ## Summary
 
-**The app collects nothing.** It is a thin, authenticated client to a
-server you operate yourself. We have no servers that observe your
-activity, no analytics, no advertising, no third-party SDKs that
-phone home.
+The app is a client for a server you run yourself. It has no analytics
+and no advertising, and we do not receive your prompts, files or voice.
+Two things go somewhere other than your own server: if you start voice
+mode, your microphone audio goes to Google's Gemini service, and the app
+contacts our sign-in service to keep your phone paired.
 
 ## What you provide to the app
 
@@ -36,11 +37,20 @@ configured.
 Every request the app makes goes to the tunnel URL you configured.
 That URL points at a Cloudflare Tunnel that you (or the Clayrune
 control plane on your behalf) provisioned, which forwards traffic to
-your own Mission Control server. The app does not contact any other
-host.
+your own Mission Control server.
+
+The app also contacts these services:
+
+- **Clayrune's sign-in service** (`api.clayrune.io`), if your phone was
+  paired with a Clayrune sign-in: the app sends its pairing token to
+  renew the session. It sends no prompts, files or audio there.
+- **Google's Gemini service**, only while you use voice mode: your
+  microphone audio, and text about the chat you are talking about, go to
+  Google to produce the spoken conversation. Nothing is sent until you
+  start voice mode, and it stops when you end it. Google handles this
+  data under its own terms.
 
 Specifically, the app does **not** send data to:
-- Clayrune (us). We do not run a backend that the app talks to.
 - Analytics services (Firebase Analytics, Google Analytics, etc.).
 - Advertising networks.
 - Crash reporting services.
@@ -50,16 +60,19 @@ Specifically, the app does **not** send data to:
 - **INTERNET** — required to reach your tunnel URL.
 - **POST_NOTIFICATIONS** (Android 13+) — used only if you opt in to
   push notifications from your own server.
+- **RECORD_AUDIO** and **MODIFY_AUDIO_SETTINGS** — used only for voice
+  dictation and voice mode, after Android asks you. Dictation uses the
+  speech recognition service on your phone, which may process audio
+  online under that service's own terms. Voice mode sends audio to
+  Google's Gemini service. We never receive your audio.
+- **Storage** (Android 9 and older only) — used to save files you
+  download from your dashboard.
 
 The app does **not** request:
 - Camera (the QR scanner is provided by Google Play Services in a
   separate process; the app itself never accesses the camera).
 - Location.
 - Contacts.
-- Microphone (except for the optional dashboard voice-input feature,
-  which is gated behind a runtime prompt; recordings are processed by
-  Android's on-device speech recognizer and never sent to us).
-- Storage.
 
 ## Third-party services
 

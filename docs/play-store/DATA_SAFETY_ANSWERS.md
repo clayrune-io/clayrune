@@ -52,7 +52,8 @@ server.
 ## 2. Data types — each question and answer
 
 When the form asks about each data type, the answer is **"No, my app
-doesn't collect or share this type of user data"** for ALL of:
+doesn't collect or share this type of user data"** for all of these
+except Audio files:
 
 - **Personal info** (name, email, address, phone, etc.) — No
 - **Financial info** — No
@@ -61,7 +62,17 @@ doesn't collect or share this type of user data"** for ALL of:
   - *Rationale*: chat prompts the user types in the app go to the
     user's own server, not a third party. See §1 above.
 - **Photos and videos** — No
-- **Audio files** — No
+- **Audio files** — **Yes, "Voice or sound recordings" only** (since
+  1.7.5; every other audio type is No)
+  - Collected: **Yes**. Google counts any data the app sends off the
+    device, including to a third party. Optional voice mode streams the
+    microphone to Google's Gemini service (`static/js/voice-gemini.js`).
+  - Shared: **No**. The user starts voice mode and expects the audio to
+    be sent (Google's user-initiated exemption). Google's page does not
+    name this case, so this is our reading of the rule.
+  - Required or optional: **Optional**. Purpose: **App functionality**.
+  - Processed ephemerally: answer **No**. We cannot vouch for how long
+    Google keeps it.
 - **Files and docs** — No
 - **Calendar** — No
 - **Contacts** — No

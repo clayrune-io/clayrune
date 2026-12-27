@@ -46,7 +46,7 @@ WHAT YOU CAN DO
 • Approve plans, answer agent questions, pause runs
 • Get push notifications when an agent needs your attention or
   completes a long task
-• Voice-to-text input for prompts (optional, on-device)
+• Voice-to-text input for prompts (optional)
 
 PRIVACY
 
