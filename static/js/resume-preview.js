@@ -879,6 +879,7 @@ function _repaintAgentOutput(sessionId, grewAbove = false) {
     // The session anchor dates the divider only, never an undated prompt.
     appendAgentLine(sessionId, line, hint, (_ts || [])[i] || false);
   });
+  window.mountSplitOutput?.(sessionId, el);
   if (putBack) el.dataset.scrollInitialized = '1';
   // An unanswered mc:question form is a DOM element, not a buffered log line, so
   // the clear above destroys it and the append loop cannot bring it back — the

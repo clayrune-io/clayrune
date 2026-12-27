@@ -282,13 +282,33 @@ def note_user_message(session, text, *, mid_turn=False):
         message = text.strip()
         session['_mt_latest_user_msg'] = message
         if not mid_turn:
+            session.pop('_mt_latest_user_message_id', None)
             session['_mt_turn_prompt'] = message
         else:
             msgs = session.setdefault('_mt_unanswered_msgs', [])
-            msgs.append({'ts': datetime.now(timezone.utc).strftime('%H:%M:%SZ'),
-                         'text': message})
+            entry = {'ts': datetime.now(timezone.utc).strftime('%H:%M:%SZ'), 'text': message}
+            message_id = getattr(text, 'message_id', '')
+            if message_id:
+                entry['message_id'] = message_id
+                session['_mt_latest_user_message_id'] = message_id
+            else:
+                session.pop('_mt_latest_user_message_id', None)
+            msgs.append(entry)
     except Exception as e:
         _log(f"[midturn-rollover] note_user_message failed: {e}")
+
+
+def withdraw_user_message(session, message_id):
+    """Remove only this queued/steered message from future rollover prompts."""
+    msgs = session.get('_mt_unanswered_msgs') or []
+    msgs[:] = [entry for entry in msgs if entry.get('message_id') != message_id]
+    if session.get('_mt_latest_user_message_id') == message_id:
+        session.pop('_mt_latest_user_message_id', None)
+        session.pop('_mt_latest_user_msg', None)
+        if msgs:
+            session['_mt_latest_user_msg'] = msgs[-1]['text']
+            if msgs[-1].get('message_id'):
+                session['_mt_latest_user_message_id'] = msgs[-1]['message_id']
 
 
 def note_turn_prompt(session, text):

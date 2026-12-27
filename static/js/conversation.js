@@ -9,6 +9,7 @@ import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
 import { splitAgentLines } from './code-block.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
+import { mountSplitSend, waitingLine } from './split-send.js';
 import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback } from './tier-fallback-card.js';
@@ -1412,7 +1413,8 @@ function agentPanelHTML(p) {
         tableTime = false;
       }
       for (let _i = 0; _i < buf.length; _i++) {
-        const line = buf[_i];
+        const marked = waitingLine(buf[_i]);
+        const line = marked?.text ?? buf[_i];
         // Per-line day boundary (MC-954): insert before this line's own
         // content whenever its known date differs from the last divider
         // emitted. A line with no known ts (`bufTs[_i]` falsy) never starts
@@ -1596,7 +1598,8 @@ function agentPanelHTML(p) {
                 data-source-label="${esc(_activeSessionPersonName(activeSession, p))}"
                 onclick="brainstormFromMessage('${window.jsAttr(p.id)}', this)">&#128161;</button>`
             : '';
-          const div = `<div class="${cls}" dir="auto"${cls === 'agent-line' ? agentTimeAttrs(bufTs[_i]) : ''}>${html}${_brainstormBtn}</div>`;
+          const waitingAttr = marked ? ` data-split-message="${marked.id}"` : '';
+          const div = `<div class="${cls}" dir="auto"${waitingAttr}${cls === 'agent-line' ? agentTimeAttrs(bufTs[_i]) : ''}>${html}${_brainstormBtn}</div>`;
           // Tool lines and user prompts reset plan-block accumulator
           if (cls.includes('agent-line-tool') || cls.includes('agent-line-prompt')) {
             // Codex preamble: narration that a tool line follows is interim,
@@ -2244,6 +2247,7 @@ window._isStewardConvo = _isStewardConvo;
 // /conversations payload but dropped here, so Ron found it nowhere in the UI.
 // The Chats tab keeps routing scheduled runs to the ⋮ Agent Log side flow.
 function _isNoiseConvoRow(c, opts) {
+  if (c.split_returned && !c.waiting_for_question) return true;
   const AGENT_TRIGGERS = new Set(['schedule', 'hivemind_worker', 'hivemind_orchestrator', 'hivemind', 'auto', 'housekeeping']);
   const AGENT_SOURCES = new Set(['agent', 'api', 'cron']);  // programmatic dispatch → side flow
   if (_isStewardConvo(c)) return false;
@@ -2299,6 +2303,7 @@ function _userInitiatedConvos(projectId, includeHidden, snapshot) {
   const hidden = _hiddenConvSet(projectId);
   const showHidden = !!includeHidden || !!_showHiddenConvos[projectId];
   const _keep = (c) => {
+    if (c.split_returned && !c.waiting_for_question) return false;
     // Stewards are the one automated-trigger exception — always surfaced (unless
     // the user explicitly hid this one).
     if (_isStewardConvo(c)) return showHidden || !hidden.has(_convHideKey(c));
@@ -2351,6 +2356,7 @@ function _userInitiatedConvos(projectId, includeHidden, snapshot) {
       // Same reasoning as `trigger_type`: the noise gate keys on this, so an
       // aged-out human-joined scheduled chat must carry it or it is dropped.
       human_joined: !!e.human_joined,
+      split_returned: !!e.split_returned,
       mtime: Date.parse(e.ts || e.started_at || '') / 1000 || 0,
       source: e.source || '', live: false,
       resumable: !!(csid || (psid && caps.supports_session_resume)),
@@ -4795,6 +4801,12 @@ function _maybeInsertDateDivider(container, dateHint) {
   container.appendChild(div);
 }
 
+function mountSplitOutput(sessionId, el) {
+  const project = agentStatusCache[sessionId]?.projectId;
+  mountSplitSend(project, sessionId, el, text => appendAgentLine(sessionId, '> ' + text));
+}
+window.mountSplitOutput = mountSplitOutput;
+
 function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
   const el = document.getElementById(`agent-output-${sessionId}`);
   if (!el) return;
@@ -4913,6 +4925,8 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
     }
   }
 
+  const marked = waitingLine(text);
+  if (marked) text = marked.text;
   const div = document.createElement('div');
   const cls = agentLineCls(text);
   if (cls === 'agent-line' && hideSkillAnnouncement((agentStatusCache[sessionId] || {}).provider, text)) return;
@@ -4949,6 +4963,10 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
     div.innerHTML = browserChatControlHTML(text, agentStatusCache[sessionId]?.projectId) || formatAgentText(text);
   }
   el.appendChild(div);
+  if (marked) {
+    div.dataset.splitMessage = marked.id;
+    mountSplitOutput(sessionId, el);
+  }
   if (cls === 'agent-line') stampAgentNarration(div, promptTs);
   if (cls.includes('agent-line-tool') && isInterimDimProvider((agentStatusCache[sessionId] || {}).provider)) {
     markInterimNarration(el, div);
@@ -5655,6 +5673,10 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     signal: sendTimeout.signal
   }).then(r => r.json()).then(async data => {
     sendTimeout.finish();
+    if (data.waiting_message_id && sendEcho?.isConnected) {
+      sendEcho.dataset.splitMessage = data.waiting_message_id;
+      mountSplitOutput(sessionId, sendEcho.parentElement);
+    }
     if (sendEcho?.classList.contains('agent-echo-pending')) {
       sendEcho.classList.remove('agent-echo-pending');
       sendEcho.firstChild.textContent = `> ${message}`;
@@ -5979,6 +6001,8 @@ async function fetchAgentStatus(projectId) {
       // real list — leaving the rail showing ONLY this one conversation.
       const _csid = s.claude_session_id || '';
       const _psid = s.provider_session_id || '';
+      const splitOutput = document.getElementById(`agent-output-${sid}`);
+      if (splitOutput?.querySelector('[data-split-message]')) mountSplitOutput(sid, splitOutput);
       if (!s.hivemind_ws_id && Array.isArray(conversationsCache[projectId])) {
         upsertConversationCache(projectId, _csid, '', s.status, {
           mcSessionId: sid,
@@ -5988,6 +6012,7 @@ async function fetchAgentStatus(projectId) {
           touch: false,
           character: s.character || null,
           identity: s.identity || null,
+          splitReturned: !!s.split_returned,
         });
       }
       // Question-form reconciliation (parity with _reconcileAgentBuffer). The

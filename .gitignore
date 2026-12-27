@@ -38,6 +38,7 @@ data/media/*
 # Archived agent-worktree _scratch/ (MC-1029): copied out before a worktree is
 # deleted. Untracked here would make the main tree 'dirty' and block merge-back.
 data/agent_scratch/
+data/split-sends/
 # Merge review records (MC-1075): who reviewed which commit on this machine.
 data/merge_reviews/
 # learning outcome records (mc/learning_outcomes_store.py): per-install, never shipped

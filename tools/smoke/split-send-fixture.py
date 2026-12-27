@@ -1,0 +1,88 @@
+﻿"""Isolated dashboard fixture. Run only from split-send-ui.mjs."""
+
+import json
+import os
+from pathlib import Path
+import sys
+
+from werkzeug.serving import make_server
+
+root = Path(__file__).resolve().parents[2]
+isolated = Path(os.environ['MC_DATA_DIR']).resolve()
+assert isolated != root and not (isolated / 'config.json').exists()
+sys.path.insert(0, str(root))
+
+import server
+from mc.blueprints import agent_routes, split_send_routes
+from mc.core import TimestampedLines, now_iso
+
+PROJECT = 'split_send_smoke'
+server.CONFIG.update(user_name='Ron', setup_completed=True, walkthrough_done=True)
+server.save_project(PROJECT, {
+    'id': PROJECT, 'name': 'Clayrune Test', 'project_path': str(isolated),
+    'status': 'active', 'domain': 'general', 'emoji': '🧪', 'provider': 'codex',
+})
+
+
+class FixtureProcess:
+    def poll(self):
+        return None
+
+
+for sid in ('parent-wide', 'parent-phone'):
+    provider = 'codex' if sid == 'parent-wide' else 'claude'
+    agent_routes.agent_sessions[sid] = {
+        'session_id': sid, 'project_id': PROJECT, 'task': 'Review the chat delivery changes.',
+        'status': 'running', 'provider': provider, 'model': 'gpt-6' if provider == 'codex' else 'haiku',
+        'mode': 'A' if provider == 'codex' else 'B', 'process_alive': True, 'proc': FixtureProcess(),
+        'started_at': now_iso(), 'log_lines': TimestampedLines([
+            '> Ron: Review the chat delivery changes.',
+            'I’m checking how the current chat handles a turn that is still running.',
+        ]),
+    }
+
+claude_parent = agent_routes.agent_sessions['parent-phone']
+split_send_routes.observe(claude_parent, claude_parent['proc'], {
+    'type': 'system', 'subtype': 'init', 'claude_code_version': '2.1.358',
+})
+
+
+def write(proc, raw, **kwargs):
+    assert proc is claude_parent['proc']
+    frame = json.loads(raw)
+    if frame['type'] == 'user':
+        message_id, phase = frame['uuid'], 'queued'
+    else:
+        message_id, phase = frame['request']['message_uuid'], 'cancelled'
+    split_send_routes.observe(claude_parent, proc, {
+        'type': 'command_lifecycle', 'command_uuid': message_id, 'state': phase,
+    })
+    return {'ack': 'written'}
+
+
+def dispatch(project, task, **opts):
+    parent = agent_routes.agent_sessions[opts['notify_session']]
+    assert project == PROJECT and opts['provider_override'] == parent['provider']
+    sid = opts['reuse_session_id']
+    agent_routes.agent_sessions[sid] = {
+        'session_id': sid, 'project_id': project, 'task': opts['display_task'],
+        'status': 'idle', 'provider': parent['provider'], 'model': parent['model'], 'mode': 'A',
+        'started_at': now_iso(), 'source': opts['source'], 'trigger_id': opts['trigger_id'],
+        'trigger_type': 'manual', '_notify_session': opts['notify_session'],
+        '_notify_session_sent': True,
+        '_spawned_by': opts['notify_session'], 'log_lines': TimestampedLines([
+            '> Ron: ' + opts['display_task'], 'The composer keeps the original attachment references.',
+        ]),
+    }
+    split_send_routes.returned(project, agent_routes.agent_sessions[sid])
+    return sid
+
+
+# Only the external provider is replaced. The dashboard, queue, handoff routes,
+# persistence and click handlers all run in the isolated Flask app.
+agent_routes._dispatch_agent_internal = dispatch
+agent_routes._bounded_stdin_write = write
+
+with make_server('127.0.0.1', int(os.environ['MC_PORT']), server.app, threaded=True) as instance:
+    print('SPLIT_SMOKE_READY', flush=True)
+    instance.serve_forever()

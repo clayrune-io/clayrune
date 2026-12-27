@@ -13,7 +13,7 @@ _LIST_FIELDS = (
     'session_id', 'claude_session_id', 'provider_session_id', 'provider',
     'status', 'ts', 'ts_relative', 'num_turns', 'trigger_type', 'human_joined',
     'source', 'billing', 'spawned_by_session_id', 'rolled_into', 'synthesized',
-    'hivemind_ws_id', 'plan_file', 'incognito', 'off_record', 'redacted',
+    'hivemind_ws_id', 'plan_file', 'incognito', 'off_record', 'redacted', 'split_returned',
 )
 _CHARACTER_FIELDS = ('name', 'scope', 'agent_name', 'display_name', 'avatar', 'deleted')
 _IDENTITY_FIELDS = ('key', 'name', 'avatar')

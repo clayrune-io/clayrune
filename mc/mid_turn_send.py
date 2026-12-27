@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import json
 import time
+from contextlib import nullcontext
 from typing import Any, Callable, Optional, Tuple
 
 from mc.core import _log
+from mc import split_send
 from mc.triggered_turns import user_turn_line
 
 STEER = 'steer'
@@ -105,18 +107,22 @@ def queue_message(session: dict, message: str, user_label: str) -> None:
     """Hold `message` for the next turn. Same shape Mode A's /agent/followup
     queue uses: `pending_followups` plus a `> [queued]` chat line."""
     session.setdefault('pending_followups', []).append(message)
-    session['log_lines'].append(user_turn_line(f'[queued] {user_label}', message, framed=False))
+    session['log_lines'].append(split_send.tagged(
+        user_turn_line(f'[queued] {user_label}', message, framed=False), message))
     session.pop('_send_already_logged', None)
 
 
-def build_steer_payload(content: str) -> str:
-    return json.dumps({'type': 'user', 'message': {'role': 'user', 'content': content}}) + '\n'
+def build_steer_payload(content: str, message_id: str = '') -> str:
+    frame = {'type': 'user', 'message': {'role': 'user', 'content': content}}
+    if message_id:
+        frame['uuid'] = message_id
+    return json.dumps(frame) + '\n'
 
 
 def steer_live(session: dict, *, content: str,
                write: Callable[..., Optional[dict]],
                owner: Optional[Tuple[str, str]] = None,
-               ack_timeout: float = 5.0) -> dict:
+               ack_timeout: float = 5.0, message_id: str = '') -> dict:
     """Write `content` to the live Claude process's stdin so the CLI folds it
     into the turn it is running. No kill, no respawn, no new delegation turn
     (it is the same CLI turn; the one `result` it ends with covers both).
@@ -133,7 +139,7 @@ def steer_live(session: dict, *, content: str,
     session.pop('pending_questions', None)
     session['waiting_for_question'] = False
     session['waiting_for_plan_approval'] = False
-    ack = write(session['proc'], build_steer_payload(content), session=session,
+    ack = write(session['proc'], build_steer_payload(content, message_id), session=session,
                 lock=session.get('stdin_lock'), wait_for_ack=ack_timeout,
                 context='steer-B')
     ack = ack or {'ack': 'unknown'}
@@ -171,7 +177,7 @@ def steer_with_callback(session: dict, *, content: str, notify_session: str,
 
 # ── vendor queue drain ──────────────────────────────────────────────────────
 
-def drain_next(session: dict, deliver: Callable[[dict, str], Tuple[bool, str]]) -> bool:
+def drain_next(session: dict, deliver: Callable[[dict, str], Tuple[bool, str]], *, lock=None) -> bool:
     """Deliver the oldest queued message of a NON-claude session now that its
     turn has ended. Returns True if one was handed off.
 
@@ -183,16 +189,17 @@ def drain_next(session: dict, deliver: Callable[[dict, str], Tuple[bool, str]]) 
     """
     if (session.get('provider') or 'claude').lower() == 'claude':
         return False
-    pending = session.get('pending_followups') or []
-    # 'stopped' / user-interrupted turns: _stop_session already cleared the
-    # queue, and anything left is stale by the user's own act.
-    if not pending or session.get('status') not in ('completed', 'idle', 'error'):
-        return False
-    if session.get('_interrupted'):
-        return False
-    msg = pending.pop(0)
-    if not pending:
-        session.pop('pending_followups', None)
+    with lock if lock is not None else nullcontext():
+        pending = session.get('pending_followups') or []
+        if not pending or session.get('status') not in ('completed', 'idle', 'error'):
+            return False
+        if session.get('_interrupted'):
+            return False
+        msg = pending.pop(0)
+        if isinstance(msg, split_send.WaitingMessage):
+            (session.get('_split_waiting') or {}).pop(msg.message_id, None)
+        if not pending:
+            session.pop('pending_followups', None)
     try:
         ok, err = deliver(session, msg)
     except Exception as e:
