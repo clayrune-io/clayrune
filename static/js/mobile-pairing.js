@@ -294,7 +294,7 @@ function _mobilePairFormHTML(url, cid, secret) {
     <div style="display:flex;flex-direction:column;gap:8px">
       <div>
         <div class="settings-label">Tunnel URL</div>
-        <div class="settings-hint" style="margin-bottom:4px">e.g. <code>https://ronl.clayrune.io</code></div>
+        <div class="settings-hint" style="margin-bottom:4px">e.g. <code>https://yourname.clayrune.io</code></div>
         <input id="mobile-pair-url" class="settings-input" type="text" value="${esc(url || '')}" placeholder="https://your.clayrune.io" style="width:100%">
       </div>
       <div>

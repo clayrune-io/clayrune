@@ -832,7 +832,7 @@ what moved, commit SHA, gate results.
     charset=utf-8`, Content-Length 61585, `Cache-Control: no-cache`.
   - Headless Chromium against that server (seeded `walkthrough_done=1`;
     **strictly read-only** — the deployment is LIVE-enrolled
-    (ronl.clayrune.io, online): no enable/disable/pause/resume/disconnect/
+    (yourname.clayrune.io, online): no enable/disable/pause/resume/disconnect/
     sign-out/revoke/subscribe clicked) — **24/24 PASS, 0 console errors,
     0 uncaught page errors**: all 24 window.* interop functions callable;
     `window._pushState.swState='activated'` (boot-block ordering intact);

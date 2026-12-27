@@ -261,7 +261,7 @@ field: `rumPageloadEventsAdaptiveGroups` returns "unknown field" under
 
 Every figure is a multiple of ten because **`avg{sampleInterval}` = 10 on every
 row** (MEASURED). Retention: a query wider than "13w2d" is refused, so roughly
-three months. Also present: `ronl.clayrune.io` (the operator's tunnel host)
+three months. Also present: `yourname.clayrune.io` (the operator's tunnel host)
 emits RUM events, so this dataset needs the same host filter as `cf_funnel.py`.
 
 - **What it settles:** the 08-04 record day shows **10 sampled visits with no

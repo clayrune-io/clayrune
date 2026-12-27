@@ -258,7 +258,7 @@ def test_alert_body_is_actionable_and_never_raises(sup):
     orig = sp.run
     sp.run = FakeRun()
     try:
-        sup._send_down_alert(3600, "ronl.clayrune.io")
+        sup._send_down_alert(3600, "yourname.clayrune.io")
     finally:
         sp.run = orig
 
@@ -267,7 +267,7 @@ def test_alert_body_is_actionable_and_never_raises(sup):
         joined = " ".join(cmd)
         assert "--subject" in joined and "--body" in joined
         body = cmd[cmd.index("--body") + 1]
-        assert "ronl.clayrune.io" in body
+        assert "yourname.clayrune.io" in body
         assert "Reconnect" in body, "alert should say how to fix it"
 
 

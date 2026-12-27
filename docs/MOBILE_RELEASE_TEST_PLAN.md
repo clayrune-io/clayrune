@@ -112,7 +112,7 @@ Do a short manual pass on a **real device or the shipping APK** before a release
 the harness uses a hermetic dev build over native transport, so it does **not**
 exercise the Cloudflare path or the custom `EventSource`/native-POST bridge:
 
-- [ ] Real phone, real `ronl.clayrune.io` tunnel: start a long agent turn, lock the phone ~30s, unlock → all output present, status correct.
+- [ ] Real phone, real `yourname.clayrune.io` tunnel: start a long agent turn, lock the phone ~30s, unlock → all output present, status correct.
 - [ ] Switch between 3+ conversations rapidly while two are streaming → no missing/duplicated/cross-pasted text.
 - [ ] Send a follow-up to a chat that was backgrounded mid-turn → it lands and the reply renders.
 - [ ] Minimise the modal mid-stream, restore → output continues, scroll pinned to bottom.

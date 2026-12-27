@@ -8591,7 +8591,7 @@ opened?"
 of dead MC servers.** Measured before cleanup: **910 MB** resident, **3,698
 CPU-seconds**, and **96 live QUIC sessions** to Cloudflare's edge (each
 connector opens 4). Every one was still a *registered connector* on
-`ronl.clayrune.io`, so CF was load-balancing real traffic across 23 dead
+`yourname.clayrune.io`, so CF was load-balancing real traffic across 23 dead
 servers' leftovers — which also means tunnel and zone analytics have been
 reading as noise for days. They also accounted for 24 of the 54 `conhost.exe`
 entries (one console host each), the second half of the same question.
