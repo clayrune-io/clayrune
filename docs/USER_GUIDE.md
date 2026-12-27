@@ -316,6 +316,8 @@ Child reports, questions from dispatched agents, and background job results stay
 
 While an agent is working, a waiting message can show **Send to new chat**. Select it to withdraw that message and start a separate chat with the same agent, model, effort and attachments. The control goes away once the original agent picks up the message. It is available in dashboard chats on supported Claude versions and for messages Clayrune holds in a provider queue. Off-the-record chats keep their messages in the original chat.
 
+If two waiting messages have the same wording, use **Send to new chat** on the specific bubble you want to move.
+
 Use **Moved to a new chat** on the original bubble to open the new chat. Its answer returns to the original chat, and the finished chat stays available from the bubble. A chat waiting for your answer stays in Chats.
 
 If Clayrune cannot confirm withdrawal, choose **Leave it here** or **Send to new chat anyway**. Sending anyway may run the message in both chats. Clayrune keeps the message visible while it is checking or if a launch cannot be confirmed. **Retry** is available once Clayrune can confirm the original message was withdrawn and no new chat started.

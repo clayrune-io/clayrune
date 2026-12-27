@@ -1,4 +1,4 @@
-﻿"""Transfer waiting Claude steers between the CLI processes of a rollover."""
+"""Transfer waiting Claude steers between the CLI processes of a rollover."""
 from __future__ import annotations
 
 import threading

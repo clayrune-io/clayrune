@@ -1,4 +1,4 @@
-﻿import assert from 'node:assert/strict';
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -57,45 +57,122 @@ try {
     await page.goto(host);
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
     await open();
+    if (width === 1280) {
+      const delays = await page.evaluate(async () => {
+        const { splitPollDelay } = await import('/static/js/split-send.js');
+        const phases = ['waiting', 'withdrawing', 'launching', 'unconfirmed', 'left', 'launch_unknown', 'moved'];
+        return phases.map(phase => splitPollDelay([{ phase }]));
+      });
+      assert.deepEqual(delays, [500, 500, 500, 5000, 5000, 5000, null]);
+    }
     const message = 'Check whether the chat composer keeps its attachments.';
-    await page.locator(`#agent-followup-${sid}`).fill(message);
+    const expectedLine = width === 1280 ? `> [queued] Ron: ${message}` : `\n> Ron: ${message}\n`;
+    const output = page.locator(`#agent-output-${sid}`);
     const send = page.locator(width === 1280 ? '.agent-chat-input-row .btn-dispatch:visible'
       : '.agent-chat-input-row .btn-send-arrow:visible');
-    const [response] = await Promise.all([
-      page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/agent/send')),
-      width === 1280 ? send.click() : send.tap(),
-    ]);
-    assert.equal(response.status(), 200);
-    const addressed = await response.json();
-    assert.equal(addressed.route, width === 1280 ? 'queue' : 'steer');
-    assert(addressed.waiting_message_id, JSON.stringify(addressed));
-    const move = page.getByRole('button', { name: 'Send to new chat', exact: true });
-    try {
-      await move.waitFor({ state: 'visible', timeout: 6000 });
-    } catch (error) {
-      const snapshot = await page.evaluate(async ({ project, sid }) => {
-        const state = await fetch(`/api/project/${project}/agent/split-send/${sid}`);
-        return { width: innerWidth, state: await state.json(),
-          output: document.getElementById(`agent-output-${sid}`)?.innerText };
-      }, { project, sid });
-      console.error(JSON.stringify({ snapshot, pageErrors }));
-      throw error;
+    const ids = [];
+    const moveButton = bubble => bubble.getByRole('button', { name: 'Send to new chat', exact: true });
+    const bubbleFor = id => output.locator(`[data-split-message="${id}"]:not([data-split-copy])`);
+    for (let copy = 0; copy < 2; copy++) {
+      await page.locator(`#agent-followup-${sid}`).fill(message);
+      const [response] = await Promise.all([
+        page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/agent/send')),
+        width === 1280 ? send.click() : send.tap(),
+      ]);
+      assert.equal(response.status(), 200);
+      const addressed = await response.json();
+      assert.equal(addressed.route, width === 1280 ? 'queue' : 'steer');
+      assert(addressed.waiting_message_id && !ids.includes(addressed.waiting_message_id), JSON.stringify(addressed));
+      ids.push(addressed.waiting_message_id);
+      await moveButton(bubbleFor(ids[copy])).waitFor({ state: 'visible' });
     }
+    const checkBindings = async () => {
+      for (const id of ids) {
+        const bubble = bubbleFor(id);
+        await moveButton(bubble).waitFor({ state: 'visible' });
+        assert((await bubble.innerText()).includes(message));
+        assert.equal(await bubble.locator(':scope > div[dir="auto"]').first().innerText(), `> Ron: ${message}`);
+      }
+      const marked = output.locator('[data-split-message]');
+      assert.deepEqual(await marked.evaluateAll(bubbles => bubbles.map(b => b.dataset.splitMessage)), ids);
+    };
+    const readStatus = () => page.evaluate(async ({ project, sid }) => {
+      const response = await fetch(`/api/project/${project}/agent/status`);
+      return (await response.json()).sessions.find(session => session.session_id === sid);
+    }, { project, sid });
+    const beforeReload = await readStatus();
+    const addressedPositions = Object.keys(beforeReload.split_message_ids).map(Number);
+    assert.deepEqual(Object.values(beforeReload.split_message_ids), ids);
+    assert.deepEqual(addressedPositions.map(index => beforeReload.log_lines[index]), [expectedLine, expectedLine]);
+    const streamed = await page.evaluate(({ project, sid, since }) => new Promise((resolve, reject) => {
+      const stream = new EventSource(`/api/project/${project}/agent/stream?session=${sid}&since=${since}`);
+      const lines = [];
+      const timer = setTimeout(() => {
+        stream.close();
+        reject(new Error('Did not receive two waiting lines on the stream'));
+      }, 5000);
+      stream.onmessage = event => {
+        const data = JSON.parse(event.data);
+        if (data.type !== 'output') return;
+        lines.push([data.split_message_id, data.text]);
+        if (lines.length === 2) {
+          clearTimeout(timer);
+          stream.close();
+          resolve(lines);
+        }
+      };
+    }), { project, sid, since: addressedPositions[0] });
+    assert.deepEqual(streamed, ids.map(id => [id, expectedLine]));
+    assert.deepEqual(await page.evaluate(({ log, positions, expectedLine, message }) => {
+      const detect = window.mcSendTimeout.hasNewPrompt;
+      const baseline = log.slice(0, positions[1]);
+      return [detect(baseline, log, message), detect(baseline, [...baseline, expectedLine], message),
+        detect(baseline, baseline.slice(), message)];
+    }, { log: beforeReload.log_lines, positions: addressedPositions, expectedLine, message }), [true, true, false]);
+    await checkBindings();
+
     await page.reload();
     await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
-    if (!(await move.isVisible())) await open();
-    await move.waitFor({ state: 'visible' });
-    const bubble = page.locator('[data-split-message]').filter({ has: move });
-    assert((await bubble.innerText()).includes(message));
-    assert(!(await bubble.innerText()).includes('[split-send:'));
+    if (!(await output.isVisible())) await open();
+    await checkBindings();
+    if (width === 412) {
+      const [first, waiting] = await page.evaluate(({ sid, id }) => {
+        const output = document.getElementById(`agent-output-${sid}`);
+        const first = output.querySelector('.agent-line-prompt > div[dir="auto"]');
+        const waiting = output.querySelector(`[data-split-message="${id}"] > div[dir="auto"]`);
+        return [first.offsetTop - first.parentElement.offsetTop,
+          waiting.offsetTop - waiting.parentElement.offsetTop];
+      }, { sid, id: ids[0] });
+      assert.equal(waiting, first);
+    }
+    const move = moveButton(bubbleFor(ids[1]));
     const bounds = await move.boundingBox();
     assert(bounds && bounds.x >= 0 && bounds.x + bounds.width <= width);
     if (width === 412) assert(bounds.height >= 44);
     await move.scrollIntoViewIfNeeded();
     await page.screenshot({ path: resolve(out, `split-send-${width}.png`) });
+
+    if (width === 1280) {
+      const result = await page.request.post(`${host}/__split_smoke/rebuild/${sid}`);
+      assert.equal(result.status(), 200);
+      const rebuilt = await readStatus();
+      assert.equal(rebuilt.log_epoch, 1);
+      assert.equal(rebuilt.log_lines.filter(line => line === expectedLine).length, 3);
+      assert.deepEqual(Object.values(rebuilt.split_message_ids), ids);
+      assert.notDeepEqual(Object.keys(rebuilt.split_message_ids).map(Number), addressedPositions);
+      await page.evaluate(({ project, sid }) => window._reconcileAgentBuffer(project, sid), { project, sid });
+      await checkBindings();
+      await page.reload();
+      await page.waitForSelector('#projects-col .card, #projects-col .mc-chat-row');
+      if (!(await output.isVisible())) await open();
+      await checkBindings();
+      console.log('PASS server trim at 2000 lines and buffer rebuild preserve both identities');
+    }
     await move.click();
     const moved = page.getByRole('button', { name: 'Moved to a new chat', exact: true });
     await moved.waitFor({ state: 'visible' });
+    assert(await bubbleFor(ids[1]).getByRole('button', { name: 'Moved to a new chat', exact: true }).isVisible());
+    assert(await moveButton(bubbleFor(ids[0])).isVisible());
     const handoff = await page.evaluate(async ({ project, sid }) => {
       const response = await fetch(`/api/project/${project}/agent/split-send/${sid}`);
       return (await response.json()).items.find(item => item.phase === 'moved');
@@ -109,7 +186,7 @@ try {
     await back.click();
     await moved.waitFor({ state: 'visible' });
     assert.deepEqual(pageErrors, []);
-    console.log(`PASS ${width}px: waiting bubble survives reload, moves, and links both ways`);
+    console.log(`PASS ${width}px: identical sends survive reload, the selected copy moves, and both chats link`);
     await context.close();
   }
 } catch (error) {

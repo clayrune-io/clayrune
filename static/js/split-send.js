@@ -1,9 +1,49 @@
-﻿const marker = /^(\s*> )\[split-send:([\da-f-]{36})\] /;
+const bufferIds = new WeakMap();
 const outputs = new WeakMap();
 
-export function waitingLine(text) {
-  const match = marker.exec(text);
-  return match ? { id: match[2], text: text.replace(marker, '$1').replace(/^(\s*> )\[queued\] /, '$1') } : null;
+// Indices belong to a particular buffer, including through browser replay.
+export function splitLineIds(lines) {
+  return bufferIds.get(lines) || [];
+}
+
+export function rememberSplitId(lines, index, id) {
+  if (!id) return;
+  if (!bufferIds.has(lines)) bufferIds.set(lines, []);
+  bufferIds.get(lines)[index] = id;
+}
+
+export function withSplitIds(lines, ids, offset = 0) {
+  for (const [index, id] of Object.entries(ids || {})) {
+    rememberSplitId(lines, Number(index) + offset, id);
+  }
+  return lines;
+}
+
+export function trimSplitLines(lines, times, keep) {
+  const cut = lines.length - keep;
+  if (cut <= 0) return [lines, times];
+  const ids = splitLineIds(lines);
+  const kept = [];
+  const keptTimes = [];
+  lines.forEach((line, index) => {
+    if (index < cut && !ids[index]) return;
+    rememberSplitId(kept, kept.length, ids[index]);
+    kept.push(line);
+    keptTimes.push(times[index]);
+  });
+  return [kept, keptTimes];
+}
+
+export function splitDisplayLine(text) {
+  // A steer's framing newlines otherwise add blank rows to the prompt bubble.
+  if (text.startsWith('\n> ') && text.endsWith('\n')) text = text.slice(1, -1);
+  return text.replace(/^> \[queued\] /, '> ');
+}
+
+export function splitPollDelay(items) {
+  if (items.some(({ phase }) => ['waiting', 'withdrawing', 'launching'].includes(phase))) return 500;
+  if (items.some(({ phase }) => ['unconfirmed', 'left', 'launch_unknown'].includes(phase))) return 5000;
+  return null;
 }
 
 function button(label, run) {
@@ -81,7 +121,7 @@ export function mountSplitSend(project, session, output, render) {
   let busy = false;
   let focused = '';
   let timer;
-  let requesting = false;
+  let moveVersion = 0;
   const open = (sid, live) => window.openConversation(project, '', sid, !!live);
   const schedule = delay => {
     clearTimeout(timer);
@@ -95,6 +135,7 @@ export function mountSplitSend(project, session, output, render) {
     if (busy) return;
     if (action === 'anyway' && !window.confirm(
       'The original agent may still run this message. Send it to a new chat as well?')) return;
+    moveVersion++;
     busy = true;
     focused = id;
     repaint();
@@ -126,6 +167,10 @@ export function mountSplitSend(project, session, output, render) {
     const byId = new Map(records.map(record => [record.id, record]));
     for (const [id, bubble] of bubbles) {
       if (!byId.has(id)) {
+        if (bubble.hasAttribute('data-split-copy')) {
+          bubble.remove();
+          continue;
+        }
         bubble.querySelector('.mc-split-actions')?.remove();
         delete bubble.dataset.splitState;
       }
@@ -135,7 +180,10 @@ export function mountSplitSend(project, session, output, render) {
       if (!bubble && record.text && record.phase !== 'picked_up') {
         render(record.text);
         bubble = output.lastElementChild;
-        if (bubble) bubble.dataset.splitMessage = record.id;
+        if (bubble) {
+          bubble.dataset.splitMessage = record.id;
+          bubble.dataset.splitCopy = '';
+        }
       }
       if (!bubble) continue;
       const phase = busy && focused === record.id && record.phase === 'waiting' ? 'withdrawing' : record.phase;
@@ -148,30 +196,30 @@ export function mountSplitSend(project, session, output, render) {
   }
 
   async function refresh() {
-    view.active = false;
-    if (!output.isConnected) return;
-    if (requesting || busy) {
-      schedule(500);
+    if (!output.isConnected || busy) {
+      view.active = false;
       return;
     }
-    requesting = true;
+    const version = moveVersion;
     try {
       const response = await fetch(endpoint);
-      if (!response.ok) return;
-      const data = await response.json();
-      records = data.items || [];
-      parent = data.parent;
-      parentLive = data.parent_live;
-      repaint();
+      if (response.ok) {
+        const data = await response.json();
+        if (version === moveVersion) {
+          records = data.items || [];
+          parent = data.parent;
+          parentLive = data.parent_live;
+          repaint();
+        }
+      }
     } catch (error) {
       // An open chat will retry on its next repaint or stream update.
       console.warn('Could not refresh waiting messages', error);
-    } finally {
-      requesting = false;
     }
-    if (records.some(record => ['waiting', 'withdrawing', 'unconfirmed', 'launching', 'launch_unknown', 'left'].includes(record.phase))) {
-      schedule(500);
-    }
+    if (version !== moveVersion) return;
+    view.active = false;
+    const next = splitPollDelay(records);
+    if (next !== null) schedule(next);
   }
   schedule(0);
 }

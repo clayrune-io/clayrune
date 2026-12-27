@@ -14859,7 +14859,7 @@ def agent_send(project_id):
                 _midturn.note_user_message(session, message)  # MC-1088: latest user message
             if decision == 'steer':
                 message = _split_routes.track(session, message, 'steer')
-            session['log_lines'].append(_split_send.tagged(
+            session['log_lines'].append(_split_send.bind_line(
                 _triggered_turns.user_turn_line(user_label, message), message))
             session['_send_already_logged'] = True
             # Mark followup as in-flight under the same lock so the SSE generate()
@@ -15256,7 +15256,10 @@ def agent_stream(project_id):
                 # legitimate repeated messages.
                 for line_index, line in enumerate(lines[sent:], start=sent + 1):
                     _ts = ts_list[line_index - 1] if line_index - 1 < len(ts_list) else None
-                    yield f"data: {json.dumps({'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts})}\n\n"
+                    output = {'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts}
+                    if isinstance(line, _split_send.SplitUserTurnLine):
+                        output['split_message_id'] = line.message_id
+                    yield f"data: {json.dumps(output)}\n\n"
                 sent = len(lines)
 
             # Send pending AskUserQuestion data. We keep `pending_questions`
@@ -17486,9 +17489,12 @@ def agent_status(project_id):
             _raw_ts = getattr(_raw_lines, 'ts', None) or []
             _kept_lines = []
             _kept_ts = []
+            _split_ids = {}
             for _li, _l in enumerate(_raw_lines):
                 if _l.startswith('[terminal:') and _l.split(':')[1] not in terminal_sessions:
                     continue
+                if isinstance(_l, _split_send.SplitUserTurnLine):
+                    _split_ids[len(_kept_lines)] = _l.message_id
                 _kept_lines.append(_l)
                 _kept_ts.append(_raw_ts[_li] if _li < len(_raw_ts) else None)
             sessions.append({
@@ -17504,6 +17510,7 @@ def agent_status(project_id):
                 'status': s['status'],
                 'task': (s.get(_lead_checkin.TURN) or {}).get('title') or s['task'],
                 'log_lines': _kept_lines,
+                **({_split_send.LINE_IDS: _split_ids} if _split_ids else {}),
                 'log_line_ts': _kept_ts,
                 # Backlog 7aeb4922: 0 for a session whose log_lines has only
                 # ever been appended to; bumped whenever revive-from-log

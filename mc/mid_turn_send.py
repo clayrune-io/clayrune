@@ -107,7 +107,7 @@ def queue_message(session: dict, message: str, user_label: str) -> None:
     """Hold `message` for the next turn. Same shape Mode A's /agent/followup
     queue uses: `pending_followups` plus a `> [queued]` chat line."""
     session.setdefault('pending_followups', []).append(message)
-    session['log_lines'].append(split_send.tagged(
+    session['log_lines'].append(split_send.bind_line(
         user_turn_line(f'[queued] {user_label}', message, framed=False), message))
     session.pop('_send_already_logged', None)
 

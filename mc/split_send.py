@@ -16,10 +16,12 @@ from uuid import uuid4
 
 from mc.atomic_json import write_json_atomic
 from mc.claude_cli_min_version import version_tuple
+from mc.triggered_turns import UserTurnLine
 
 SOURCE = 'split-send'
 IDS = re.compile(r'[0-9a-f-]{36}\Z')
 TIMEOUT = 3.0
+LINE_IDS = 'split_message_ids'
 
 
 class WaitingMessage(str):
@@ -50,12 +52,34 @@ def track(session: dict, message: str, route: str, content: str = '') -> Waiting
     return text
 
 
-def tagged(line: str, message: str) -> str:
-    if isinstance(message, WaitingMessage):
-        # Keep the original user-turn classification and put the marker on
-        # the first line, where the renderer can strip it before formatting.
-        return type(line)(line.replace('> ', f'> [split-send:{message.message_id}] ', 1))
-    return line
+class SplitUserTurnLine(UserTurnLine):
+    """A normal user line with a live bubble identity outside its text."""
+
+    message_id: str
+
+
+def bind_line(line: UserTurnLine, message: str) -> UserTurnLine:
+    return _identified_line(line, message.message_id) if isinstance(message, WaitingMessage) else line
+
+
+def _identified_line(line: UserTurnLine, message_id: str) -> SplitUserTurnLine:
+    bound = SplitUserTurnLine(line)
+    bound.message_id = message_id
+    return bound
+
+
+def line_ids(lines: list) -> dict[str, str]:
+    return {str(index): line.message_id for index, line in enumerate(lines)
+            if isinstance(line, SplitUserTurnLine)}
+
+
+def restore_line_ids(lines: list, ids: Any) -> None:
+    if not isinstance(ids, dict):
+        return
+    for index, line in enumerate(lines):
+        message_id = ids.get(str(index))
+        if isinstance(line, UserTurnLine) and isinstance(message_id, str) and IDS.fullmatch(message_id):
+            lines[index] = _identified_line(line, message_id)
 
 
 def queue_index(session: dict, text: str) -> int | None:

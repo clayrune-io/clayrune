@@ -1,3 +1,5 @@
+import { splitLineIds, withSplitIds } from './split-send.js';
+
 // rolled_from describes lineage. Only the current buffer can show whether a
 // transcript is still available after an engine change, rebuild or trim.
 const requestedRows = new Set();
@@ -271,7 +273,10 @@ async function loadEarlierConversationPart(projectId, sessionId) {
     const previous = current.chain.slice(0, current.chain.indexOf(id)).findLast(link => current.retained.has(link));
     const insert = previous === undefined ? 0 : current.retained.get(previous) + 1;
     const alignedTimes = lines.map((_, i) => times[i] || null);
-    agentOutputBuffers[sessionId] = lines.slice(0, insert).concat(part.lines, lines.slice(insert));
+    const ids = splitLineIds(lines);
+    const combined = lines.slice(0, insert).concat(part.lines, lines.slice(insert));
+    withSplitIds(combined, ids.slice(0, insert));
+    agentOutputBuffers[sessionId] = withSplitIds(combined, ids.slice(insert), insert + part.lines.length);
     agentOutputTimestamps[sessionId] = alignedTimes.slice(0, insert).concat(part.times, alignedTimes.slice(insert));
     history.loaded.add(id);
     expandedOutputSessions.add(sessionId);

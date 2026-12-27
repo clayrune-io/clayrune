@@ -1,4 +1,4 @@
-﻿"""Isolated dashboard fixture. Run only from split-send-ui.mjs."""
+"""Isolated dashboard fixture. Run only from split-send-ui.mjs."""
 
 import json
 import os
@@ -13,8 +13,10 @@ assert isolated != root and not (isolated / 'config.json').exists()
 sys.path.insert(0, str(root))
 
 import server
+from mc import agent_shim_adopt, log_lines_trim
 from mc.blueprints import agent_routes, split_send_routes
 from mc.core import TimestampedLines, now_iso
+from mc.split_send import SplitUserTurnLine
 
 PROJECT = 'split_send_smoke'
 server.CONFIG.update(user_name='Ron', setup_completed=True, walkthrough_done=True)
@@ -82,6 +84,30 @@ def dispatch(project, task, **opts):
 # persistence and click handlers all run in the isolated Flask app.
 agent_routes._dispatch_agent_internal = dispatch
 agent_routes._bounded_stdin_write = write
+
+
+@server.app.post('/__split_smoke/rebuild/<sid>')
+def rebuild(sid):
+    with agent_routes.get_manager(PROJECT).lock:
+        session = agent_routes.agent_sessions[sid]
+        originals = session['log_lines']
+        last = next(line for line in reversed(originals) if isinstance(line, SplitUserTurnLine))
+        # A rebuilt buffer can insert a plain entry with the same text. Then
+        # the real server trim pins user lines, shifting their stream positions.
+        source = TimestampedLines(
+            ['> Ron: Recovered earlier prompt.', str(last), *originals],
+            ts=[None, None, *originals.ts])
+        source.extend(f'Fixture output {i}' for i in range(2001))
+        trimmed = log_lines_trim.trim(source)
+        # The restart checkpoint serializes the lines as strings and restores
+        # their types from sidecar data, exercising a true buffer rebuild.
+        checkpoint = agent_shim_adopt.project_session({'log_lines': trimmed}, log_tail=len(trimmed))
+        session['log_lines'] = agent_shim_adopt.restore_session(json.loads(json.dumps(checkpoint)))['log_lines']
+        session['log_lines'].insert(0, '[terminal:gone:fixture]', ts=None)
+        session['log_epoch'] = 1
+        assert len(session['log_lines']) < 2000
+    return {'ok': True}
+
 
 with make_server('127.0.0.1', int(os.environ['MC_PORT']), server.app, threaded=True) as instance:
     print('SPLIT_SMOKE_READY', flush=True)

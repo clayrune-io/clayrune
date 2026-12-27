@@ -1,4 +1,4 @@
-﻿from types import SimpleNamespace
+from types import SimpleNamespace
 import json
 import threading
 
@@ -6,8 +6,12 @@ import pytest
 from flask import Flask
 
 from mc import midturn_rollover, off_record, split_send
+from mc.agent_mail_conversation_line import conversation_label
+from mc.agent_runtime import _last_real_error_line
 from mc.blueprints import agent_routes, split_send_routes as routes
 from mc import human_only_gate
+from mc.memory import _habit_source_statements, _render_log_lines_as_transcript
+from mc.triggered_turns import user_turn_line
 
 
 @pytest.fixture
@@ -57,6 +61,31 @@ def lifecycle(h, message, state):
 
 def post(h, message, action='move'):
     return h.app.test_client().post(h.url, json={'id': message.message_id, 'action': action}).get_json()
+
+
+@pytest.mark.parametrize('label,framed', [('Ron', True), ('[queued] Ron', False)])
+def test_tracked_user_line_is_identical_for_existing_readers(monkeypatch, label, framed):
+    from mc import state
+
+    monkeypatch.setitem(state.CONFIG, 'user_name', 'Ron')
+    text = 'Please check the attachment markers before sending.'
+    ordinary = user_turn_line(label, text, framed=framed)
+    tracked = split_send.bind_line(
+        user_turn_line(label, text, framed=framed), split_send.WaitingMessage(text))
+    assert isinstance(tracked, split_send.SplitUserTurnLine)
+    assert tracked.encode('utf-8') == ordinary.encode('utf-8')
+    assert json.loads(json.dumps(tracked)) == ordinary
+    tracked_session = {'log_lines': [tracked], 'task': 'Older conversation topic'}
+    plain_session = dict(tracked_session, log_lines=[ordinary])
+    assert _habit_source_statements(tracked_session) == _habit_source_statements(plain_session)
+    if framed:
+        assert _habit_source_statements(tracked_session) == [text]
+    assert conversation_label(tracked_session, 's1') == conversation_label(plain_session, 's1') == text
+    error = 'Provider failed to open the connection'
+    assert _last_real_error_line(f'{error}\n{tracked}') == _last_real_error_line(f'{error}\n{ordinary}')
+    if framed:
+        assert _last_real_error_line(f'{error}\n{tracked}') == error
+    assert _render_log_lines_as_transcript([tracked]) == _render_log_lines_as_transcript([ordinary])
 
 
 @pytest.mark.parametrize('signal', ['reply', 'lifecycle'])

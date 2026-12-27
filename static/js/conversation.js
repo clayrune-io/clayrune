@@ -9,7 +9,7 @@ import { deferChatRefresh } from './chat-selection.js';
 import { agentTimeAttrs, agentTimeTagsHTML, stampAgentNarration } from './agent-time-tag.js';
 import { splitAgentLines } from './code-block.js';
 import { browserChatControlHTML } from './browser-chat-marker.js';
-import { mountSplitSend, waitingLine } from './split-send.js';
+import { mountSplitSend, rememberSplitId, splitDisplayLine, splitLineIds, trimSplitLines, withSplitIds } from './split-send.js';
 import './send-timeout.js';
 import './send-refusal.js';
 import { clearTierFallback } from './tier-fallback-card.js';
@@ -1354,18 +1354,25 @@ function agentPanelHTML(p) {
       // narration bubble of the visible buffer, same as a fresh open.
       _msgAttrResetPending(activeSessionId);
       const _attrChar = activeSession && activeSession.character;
-      const fullBuf = (agentOutputBuffers[activeSessionId] || []).flatMap(splitAgentLines);
+      const rawBuf = agentOutputBuffers[activeSessionId] || [];
+      const rawIds = splitLineIds(rawBuf);
+      const fullBuf = [];
       // Parallel per-line ts (MC-954), same flatMap shape as fullBuf — a raw
       // buffer line split into several sub-lines shares its single source
       // timestamp across all of them.
       const _rawTs = agentOutputTimestamps[activeSessionId] || [];
-      const fullBufTs = (agentOutputBuffers[activeSessionId] || []).flatMap((l, _j) => {
-        return splitAgentLines(l).map(() => _rawTs[_j] || null);
+      const fullBufTs = [];
+      rawBuf.forEach((line, index) => {
+        rememberSplitId(fullBuf, fullBuf.length, rawIds[index]);
+        for (const piece of splitAgentLines(line)) {
+          fullBuf.push(piece);
+          fullBufTs.push(_rawTs[index] || null);
+        }
       });
       const forceAll = expandedOutputSessions.has(activeSessionId);
-      const truncated = !forceAll && fullBuf.length > MAX_RENDER_LINES;
-      const buf = truncated ? fullBuf.slice(-MAX_RENDER_LINES) : fullBuf;
-      const bufTs = truncated ? fullBufTs.slice(-MAX_RENDER_LINES) : fullBufTs;
+      const [buf, bufTs] = forceAll ? [fullBuf, fullBufTs] : trimSplitLines(fullBuf, fullBufTs, MAX_RENDER_LINES);
+      const truncated = buf.length < fullBuf.length;
+      const splitIds = splitLineIds(buf);
       // §7: the latest ExitPlanMode gets the actionable plan card ONLY when the
       // session is genuinely plan-pending (server-authoritative live_agent, or
       // the client cache flag). Earlier/stale ExitPlanModes keep the inert
@@ -1413,8 +1420,8 @@ function agentPanelHTML(p) {
         tableTime = false;
       }
       for (let _i = 0; _i < buf.length; _i++) {
-        const marked = waitingLine(buf[_i]);
-        const line = marked?.text ?? buf[_i];
+        const splitId = splitIds[_i];
+        const line = splitId ? splitDisplayLine(buf[_i]) : buf[_i];
         // Per-line day boundary (MC-954): insert before this line's own
         // content whenever its known date differs from the last divider
         // emitted. A line with no known ts (`bufTs[_i]` falsy) never starts
@@ -1598,7 +1605,7 @@ function agentPanelHTML(p) {
                 data-source-label="${esc(_activeSessionPersonName(activeSession, p))}"
                 onclick="brainstormFromMessage('${window.jsAttr(p.id)}', this)">&#128161;</button>`
             : '';
-          const waitingAttr = marked ? ` data-split-message="${marked.id}"` : '';
+          const waitingAttr = splitId ? ` data-split-message="${esc(splitId)}"` : '';
           const div = `<div class="${cls}" dir="auto"${waitingAttr}${cls === 'agent-line' ? agentTimeAttrs(bufTs[_i]) : ''}>${html}${_brainstormBtn}</div>`;
           // Tool lines and user prompts reset plan-block accumulator
           if (cls.includes('agent-line-tool') || cls.includes('agent-line-prompt')) {
@@ -1633,7 +1640,7 @@ function agentPanelHTML(p) {
       flushTable();
       result += planBlock; // flush any remaining non-plan text
       if (truncated) {
-        result = `<div class="agent-line" style="text-align:center;padding:8px;opacity:0.6;cursor:pointer" onclick="expandAgentOutput('${esc(activeSessionId)}')">&#x25B2; ${fullBuf.length - MAX_RENDER_LINES} earlier lines — click to load all &#x25B2;</div>` + result;
+        result = `<div class="agent-line" style="text-align:center;padding:8px;opacity:0.6;cursor:pointer" onclick="expandAgentOutput('${esc(activeSessionId)}')">&#x25B2; ${fullBuf.length - buf.length} earlier lines — click to load all &#x25B2;</div>` + result;
       }
       return agentTimeTagsHTML(rolloverHistoryHTML(p.id, activeSessionId) + result);
     })();
@@ -4807,7 +4814,7 @@ function mountSplitOutput(sessionId, el) {
 }
 window.mountSplitOutput = mountSplitOutput;
 
-function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
+function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint, splitId) {
   const el = document.getElementById(`agent-output-${sessionId}`);
   if (!el) return;
   // The instant any real line streams in, the typing indicator is stale — drop
@@ -4925,8 +4932,7 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
     }
   }
 
-  const marked = waitingLine(text);
-  if (marked) text = marked.text;
+  if (splitId) text = splitDisplayLine(text);
   const div = document.createElement('div');
   const cls = agentLineCls(text);
   if (cls === 'agent-line' && hideSkillAnnouncement((agentStatusCache[sessionId] || {}).provider, text)) return;
@@ -4963,8 +4969,9 @@ function appendAgentLine(sessionId, text, dateHint, promptTs = dateHint) {
     div.innerHTML = browserChatControlHTML(text, agentStatusCache[sessionId]?.projectId) || formatAgentText(text);
   }
   el.appendChild(div);
-  if (marked) {
-    div.dataset.splitMessage = marked.id;
+  if (splitId) {
+    el.querySelector(`[data-split-copy][data-split-message="${CSS.escape(splitId)}"]`)?.remove();
+    div.dataset.splitMessage = splitId;
     mountSplitOutput(sessionId, el);
   }
   if (cls === 'agent-line') stampAgentNarration(div, promptTs);
@@ -5673,10 +5680,6 @@ async function sendFollowup(projectId, sessionId, sendMode, retryRequest) {
     signal: sendTimeout.signal
   }).then(r => r.json()).then(async data => {
     sendTimeout.finish();
-    if (data.waiting_message_id && sendEcho?.isConnected) {
-      sendEcho.dataset.splitMessage = data.waiting_message_id;
-      mountSplitOutput(sessionId, sendEcho.parentElement);
-    }
     if (sendEcho?.classList.contains('agent-echo-pending')) {
       sendEcho.classList.remove('agent-echo-pending');
       sendEcho.firstChild.textContent = `> ${message}`;
@@ -6042,11 +6045,13 @@ async function fetchAgentStatus(projectId) {
         // first message would disappear from the chat. Prepend it back when
         // missing so the chat survives a refresh.
         const _hasPrompt = s.log_lines.some(l => (l || '').trimStart().startsWith('> '));
-        const _incoming = (!_hasPrompt && s.task) ? [`> ${s.task}`, ...s.log_lines] : s.log_lines;
+        const _prependPrompt = !_hasPrompt && s.task;
+        const _incoming = withSplitIds(_prependPrompt ? [`> ${s.task}`, ...s.log_lines] : s.log_lines,
+          s.split_message_ids, _prependPrompt ? 1 : 0);
         // Parallel per-line ts (MC-954) — the prepended synthetic prompt line
         // above has no server-side timestamp of its own (`null`, same
         // "unknown" contract as any other unstamped line).
-        const _incomingTs = (!_hasPrompt && s.task)
+        const _incomingTs = _prependPrompt
           ? [null, ...(s.log_line_ts || [])] : (s.log_line_ts || []);
         // Never replace rendered history with a shorter copy: a forked or
         // rebuilt server buffer made a reply vanish until the next message.
