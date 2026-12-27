@@ -1,9 +1,9 @@
 # Clayrune — Data Safety form answers
 
 Pre-filled answers for the Play Console **Data Safety** section
-(App content → Data safety). Most questions can be answered "No" /
-"None collected" because the app is a self-hosted-client architecture
-with no Clayrune backend.
+(App content → Data safety). Two data types are collected, both only in
+optional voice mode: voice recordings, and text about the chat. Every other
+type is "No", because the app talks to the user's own server.
 
 ---
 
@@ -11,24 +11,19 @@ with no Clayrune backend.
 
 ### Does your app collect or share any of the required user data types?
 
-**No.**
+**Yes.** Optional voice mode (since 1.7.5) sends microphone audio, and text
+about the chat, to Google's Gemini service. Google's
+[Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469)
+counts data the app sends off the device as collected, including data sent to
+a third party. See §2 for the two types to declare.
 
-The app sends user-typed content (chat prompts, etc.) to the
-**user's own server** at a URL they configured. There is no Clayrune
-server that observes this traffic. Per Google's
-[Data safety guidance](https://support.google.com/googleplay/android-developer/answer/10787469),
-data sent from the device directly to a user-controlled endpoint
-without passing through a third-party service is **not** considered
-"collection" or "sharing".
+Everything else the user types or opens goes to the **user's own server** at a
+URL they configured, and Clayrune does not receive it. We do not declare that
+traffic as collected. Google's page does not name the self-hosted case, so this
+is our reading of the rule.
 
-> "Data is considered collected when it's transferred off the user's
-> device — except in cases where the app processes data on the user's
-> device or the data is transferred to and processed only on the
-> user's own device."
-
-The CF Access service-token credentials never leave the device except
-as HTTP request headers to the user's tunnel URL, which is the user's
-own server.
+Sign-in details go to the user's own tunnel URL, and the pairing token goes to
+Clayrune's sign-in service (`api.clayrune.io`) to renew the session.
 
 ### Is all of the user data collected by your app encrypted in transit?
 
@@ -44,8 +39,9 @@ HTTP (`android:usesCleartextTraffic="false"`, Capacitor config
 - Android Settings → Apps → Clayrune → Storage → Clear data
 - Uninstall
 
-No off-device data exists to delete; the user controls their own
-server.
+Chats and files are on the user's own server, which they control. Clayrune
+holds no voice or chat data to delete. Google keeps voice mode data under its
+own terms.
 
 ---
 
@@ -53,7 +49,7 @@ server.
 
 When the form asks about each data type, the answer is **"No, my app
 doesn't collect or share this type of user data"** for all of these
-except Audio files:
+except Audio files and App activity:
 
 - **Personal info** (name, email, address, phone, etc.) — No
 - **Financial info** — No
@@ -76,7 +72,13 @@ except Audio files:
 - **Files and docs** — No
 - **Calendar** — No
 - **Contacts** — No
-- **App activity** (in-app interactions, search history, etc.) — No
+- **App activity** — **Yes, "Other user-generated content" only** (every
+  other type here is No)
+  - Collected: **Yes**. Voice mode sends Gemini text about the chat, such as
+    the agent's replies, so it can talk about them.
+  - Shared: **No**, on the same user-initiated reading as Audio above.
+  - Required or optional: **Optional**. Purpose: **App functionality**.
+  - Processed ephemerally: **No**.
 - **Web browsing** — No
 - **App info and performance** (crash logs, diagnostics) — No
   - *Rationale*: no Crashlytics, no analytics SDK. Crashes are not
@@ -93,16 +95,14 @@ except Audio files:
 If a reviewer pushes back on "Messages = No" because the app's
 primary UI surfaces chat-style input, use this exact response:
 
-> The app does not transmit user messages to any third party,
-> including Clayrune. All chat input is sent to the user's own
-> self-hosted server at a URL the user configures. Per Google's Data
-> Safety policy, data sent only to a user-controlled endpoint without
-> passing through a third-party service is not "collected" or
-> "shared" by the app. The app has no backend.
+> Chat input is sent to the user's own self-hosted server at a URL the
+> user configures. Clayrune does not receive it. The one exception is
+> optional voice mode, which the user starts: it sends microphone audio
+> and text about the chat to Google's Gemini service. Both are declared
+> in this form, as voice recordings and other user-generated content.
 
 If they still insist, mark "Messages — collected — not shared, used
-for App functionality, processed ephemerally, user-controlled". That
-should satisfy.
+for App functionality, optional".
 
 ---
 
@@ -116,7 +116,7 @@ When the form asks about security practices:
 - **Committed to follow the Play Families Policy**: skip — only
   required for apps targeting children
 - **Independent security review**: **No** (and that's fine for an
-  app with no backend)
+  app of this size)
 
 ---
 
@@ -124,5 +124,6 @@ When the form asks about security practices:
 
 `https://clayrune.io/privacy`
 
-(Must be live and reachable before submission. Content lives at
-`docs/play-store/PRIVACY_POLICY.md`.)
+(Live with the Android section since 2026-12-27. The page is in the website
+project; `docs/play-store/PRIVACY_POLICY.md` is the longer version. Change both
+together.)

@@ -28,13 +28,13 @@ scanning a QR code from your own Clayrune dashboard):
   server.
 
 These values are stored locally on your device using Android's
-EncryptedSharedPreferences, backed by the Android Keystore. They never
-leave your device except as HTTP headers sent to the tunnel URL you
-configured.
+EncryptedSharedPreferences, backed by the Android Keystore. They are
+used only to connect to the tunnel URL you configured and to renew your
+sign-in.
 
 ## What the app sends, and where
 
-Every request the app makes goes to the tunnel URL you configured.
+What you type, attach and open goes to the tunnel URL you configured.
 That URL points at a Cloudflare Tunnel that you (or the Clayrune
 control plane on your behalf) provisioned, which forwards traffic to
 your own Mission Control server.
@@ -102,16 +102,13 @@ Access credentials.
 
 ## Children
 
-The app is not directed at children under 13. Because the app
-collects no data, no special handling for children is needed beyond
-this disclosure.
+The app is not directed at children under 13.
 
 ## Changes to this policy
 
-If we ever start collecting data (we don't plan to), we'll publish a
-new version of this policy at the same URL and bump the "Effective
-date" above. There is no in-app mechanism to notify you of changes —
-this is consistent with the no-backend posture.
+If this policy changes, we publish the new version at the same URL and
+update the "Effective date" above. The app does not notify you of
+changes.
 
 ## Contact
 
