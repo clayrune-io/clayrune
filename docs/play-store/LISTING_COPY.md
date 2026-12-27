@@ -74,7 +74,7 @@ The Mission Control backend is open source:
 https://github.com/clayrune-io/clayrune
 ```
 
-## What's new (release notes, for v1.7.5 / versionCode 15)
+## What's new (release notes, for v1.7.6 / versionCode 16; same text as 1.7.5)
 
 Keep under 500 chars:
 
