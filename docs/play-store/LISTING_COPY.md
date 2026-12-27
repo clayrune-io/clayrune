@@ -74,19 +74,20 @@ The Mission Control backend is open source:
 https://github.com/clayrune-io/clayrune
 ```
 
-## What's new (release notes — for v1.3 / versionCode 4)
+## What's new (release notes, for v1.7.5 / versionCode 15)
 
 Keep under 500 chars:
 
 ```
-First public release.
+Welcome to the Clayrune early access test.
 
-• Scan a QR code from Settings → Pair Mobile App to set up the app
-  with zero typing
-• Per-device pairing tokens — revoke a phone from the dashboard and
-  it's kicked out within seconds
-• Push notifications when agents need your attention
-• Voice input for prompts (optional)
+• Pair your phone by scanning a QR code from your Clayrune dashboard
+• Talk to your agents with optional voice mode
+• Chats now move smoothly with the keyboard
+• Videos play all the way through, and documents download inside the app
+• Better fit on Android 15 and newer
+
+You need Clayrune running on your computer. Found a problem? Send feedback from the app's Google Play page.
 ```
 
 ## App category
