@@ -26,10 +26,10 @@ Clayrune is the official Android client for your self-hosted Clayrune
 Mission Control dashboard — a multi-project management surface for
 Claude Code agents.
 
-This app is a thin, authenticated WebView to YOUR server. There is no
-Clayrune cloud, no shared backend, no account on our side. Every
-request goes through the secure Cloudflare Tunnel you provisioned to
-the Mission Control instance you run on your own machine.
+This app is a thin, authenticated WebView to YOUR server. Your chats
+and files go through your secure Cloudflare Tunnel to the Mission
+Control instance you run on your own machine, not to us. Optional voice
+mode sends your microphone audio to Google's Gemini service.
 
 ONE-TAP SETUP
 
@@ -46,14 +46,17 @@ WHAT YOU CAN DO
 • Approve plans, answer agent questions, pause runs
 • Get push notifications when an agent needs your attention or
   completes a long task
-• Voice-to-text input for prompts (optional, on-device)
+• Voice-to-text input for prompts (optional)
 
 PRIVACY
 
-• Zero data collection. No analytics, no ads, no tracking.
+• No analytics, no ads, no tracking. We do not receive your prompts,
+  files or voice.
+• Optional voice mode sends your microphone audio, and text about the
+  chat, to Google's Gemini service. Nothing is sent until you start it.
 • Your credentials are stored in the Android Keystore via
-  EncryptedSharedPreferences — never transmitted anywhere except as
-  request headers to your tunnel URL.
+  EncryptedSharedPreferences, and used only to connect to your server
+  and keep your phone signed in.
 • The QR scanner runs in Google Play Services and never sends image
   data anywhere; the app itself doesn't request camera permission.
 • Full privacy policy: https://clayrune.io/privacy
