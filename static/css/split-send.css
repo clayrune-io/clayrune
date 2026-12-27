@@ -1,0 +1,37 @@
+.mc-split-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+  margin-top: 0.35rem;
+  font-size: 0.78rem;
+  white-space: normal;
+}
+
+.mc-split-actions:empty { display: none; }
+
+.mc-split-actions button,
+.mc-split-parent {
+  min-height: 28px;
+  align-self: start;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid #9cabbc;
+  border-radius: 0.5rem;
+  background: #fbfcff;
+  color: #1c3957;
+  font: inherit;
+  cursor: pointer;
+}
+
+.mc-split-actions button:focus-visible,
+.mc-split-parent:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.mc-split-actions button:disabled { opacity: 0.72; cursor: default; }
+
+@media (max-width: 960px) {
+  .mc-split-actions button,
+  .mc-split-parent { min-height: 44px; }
+}

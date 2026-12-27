@@ -1992,6 +1992,8 @@ _bp_agent.wire(
     runtime_lifecycle_service=_runtime_lifecycle_service,
 )
 app.register_blueprint(_bp_agent.bp)
+from mc.blueprints import split_send_routes as _bp_split_send  # noqa: E402
+app.register_blueprint(_bp_split_send.bp)
 from mc.blueprints import regular_chat_routes as _bp_regular_chat  # noqa: E402
 app.register_blueprint(_bp_regular_chat.bp)
 from mc.blueprints import chat_engine_routes as _bp_chat_engine  # noqa: E402

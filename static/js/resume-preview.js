@@ -2,6 +2,7 @@ import { deferChatRefresh } from './chat-selection.js';
 import { clearTierFallback, restoreTierFallback } from './tier-fallback-card.js';
 import { engineDispatchOverride, showLimitOffer } from './engine-offer-card.js';
 import { clearRolloverHistory, hasLoadedRolloverHistory, resetRolloverLoads, restoreRolloverButton } from './rollover-history.js';
+import { rememberSplitId, splitLineIds, trimSplitLines, withSplitIds } from './split-send.js';
 
 let sseRetryCount = {};       // session_id → number of consecutive reconnect attempts
 // ── Resume-conversation inline preview ───────────────────────────────────────
@@ -670,7 +671,8 @@ async function _readAgentBuffer(projectId, sessionId) {
         catch (_) {}
       }
     }
-    const serverLines = sess.log_lines || [];
+    const serverLines = withSplitIds(sess.log_lines || [], sess.split_message_ids);
+    const serverSplitIds = splitLineIds(serverLines);
     const serverTs = sess.log_line_ts || [];
     const have = agentServerLines[sessionId] || 0;
     // MC backlog 7aeb4922: a revive-from-log rebuild replaces log_lines under
@@ -691,7 +693,7 @@ async function _readAgentBuffer(projectId, sessionId) {
       // keep the rendered history when it is longer (_mergeShorterHistory).
       if (!_mergeShorterHistory(sessionId, serverLines, 'reconcile', serverTs)) {
         resetRolloverLoads(sessionId);
-        agentOutputBuffers[sessionId] = serverLines.slice();
+        agentOutputBuffers[sessionId] = withSplitIds(serverLines.slice(), serverSplitIds);
         agentOutputTimestamps[sessionId] = serverTs.slice();
         _repaintAgentOutput(sessionId);
       }
@@ -711,6 +713,9 @@ async function _readAgentBuffer(projectId, sessionId) {
       if ((agentServerLines[sessionId] || 0) >= have + _mi + 1) continue;
       if (!agentOutputBuffers[sessionId]) agentOutputBuffers[sessionId] = [];
       if (!agentOutputTimestamps[sessionId]) agentOutputTimestamps[sessionId] = [];
+      const buffer = agentOutputBuffers[sessionId];
+      const splitId = serverSplitIds[have + _mi];
+      rememberSplitId(buffer, buffer.length, splitId);
       agentOutputBuffers[sessionId].push(text);
       agentOutputTimestamps[sessionId].push(missingTs[_mi] || null);
       agentServerLines[sessionId] = (agentServerLines[sessionId] || 0) + 1;
@@ -725,7 +730,7 @@ async function _readAgentBuffer(projectId, sessionId) {
       }
       // null/undefined ts → `false` (no date known — never guess "now" for
       // a reconciled historical line).
-      appendAgentLine(sessionId, text, missingTs[_mi] || false);
+      appendAgentLine(sessionId, text, missingTs[_mi] || false, missingTs[_mi] || false, splitId);
     }
     return sess;
   } catch (e) {
@@ -750,12 +755,15 @@ window._historyShrinkLog = window._historyShrinkLog || [];
 function _mergeShorterHistory(sessionId, incoming, source, incomingTs) {
   const shown = agentOutputBuffers[sessionId] || [];
   if (!Array.isArray(incoming) || incoming.length >= shown.length) return false;
+  const shownIds = splitLineIds(shown);
+  const incomingIds = splitLineIds(incoming);
   let anchor = -1;
   for (let k = shown.length - 1; k >= 0; k--) {
     const t = (shown[k] || '').trim();
     if (!t) continue;
     for (let j = incoming.length - 1; j >= 0; j--) {
-      if ((incoming[j] || '').trim() === t) { anchor = j; break; }
+      const same = shownIds[k] || incomingIds[j] ? shownIds[k] === incomingIds[j] : (incoming[j] || '').trim() === t;
+      if (same) { anchor = j; break; }
     }
     break;
   }
@@ -775,9 +783,10 @@ function _mergeShorterHistory(sessionId, incoming, source, incomingTs) {
     const fresh = incoming.filter(l => (l || '').trim());
     disjoint = fresh.length > 0 && !fresh.some(l => onScreen.has(l.trim()));
   }
-  const tail = anchor >= 0 ? incoming.slice(anchor + 1) : (disjoint ? incoming.slice() : []);
+  const start = anchor >= 0 ? anchor + 1 : (disjoint ? 0 : incoming.length);
+  const tail = incoming.slice(start);
   const tailTs = Array.isArray(incomingTs)
-    ? (anchor >= 0 ? incomingTs.slice(anchor + 1) : (disjoint ? incomingTs.slice() : [])) : [];
+    ? incomingTs.slice(start) : [];
   const key = `${source}:${shown.length}:${incoming.length}`;
   if (_historyShrinkWarned[sessionId] !== key) {
     _historyShrinkWarned[sessionId] = key;
@@ -788,6 +797,8 @@ function _mergeShorterHistory(sessionId, incoming, source, incomingTs) {
   }
   if (!agentOutputTimestamps[sessionId]) agentOutputTimestamps[sessionId] = [];
   tail.forEach((line, i) => {
+    const splitId = incomingIds[start + i];
+    rememberSplitId(shown, shown.length, splitId);
     shown.push(line);
     agentOutputTimestamps[sessionId].push(tailTs[i] || null);
     // Same echo-dedup as the SSE and reconcile append paths: the real
@@ -798,7 +809,7 @@ function _mergeShorterHistory(sessionId, incoming, source, incomingTs) {
     }
     // null/undefined ts → `false` ("no date known", never guess "now" for a
     // reconciled historical line — see _maybeInsertDateDivider's contract).
-    appendAgentLine(sessionId, line, tailTs[i] || false);
+    appendAgentLine(sessionId, line, tailTs[i] || false, tailTs[i] || false, splitId);
   });
   agentOutputBuffers[sessionId] = shown;
   return true;
@@ -873,12 +884,14 @@ function _repaintAgentOutput(sessionId, grewAbove = false) {
   // older server, or a path that hasn't been backfilled) — better than
   // stamping nothing on a conversation that's otherwise entirely undated.
   const _ts = agentOutputTimestamps[sessionId];
+  const ids = splitLineIds(buf);
   const _replayAnchor = (agentStatusCache[sessionId] || {}).startedAt || false;
   buf.forEach((line, i) => {
     const hint = Array.isArray(_ts) ? (_ts[i] || false) : (i === 0 ? _replayAnchor : false);
     // The session anchor dates the divider only, never an undated prompt.
-    appendAgentLine(sessionId, line, hint, (_ts || [])[i] || false);
+    appendAgentLine(sessionId, line, hint, (_ts || [])[i] || false, ids[i]);
   });
+  window.mountSplitOutput?.(sessionId, el);
   if (putBack) el.dataset.scrollInitialized = '1';
   // An unanswered mc:question form is a DOM element, not a buffered log line, so
   // the clear above destroys it and the append loop cannot bring it back — the
@@ -1000,6 +1013,8 @@ function connectAgentStream(projectId, sessionId) {
         }
         if (_historyReplay[sessionId]) {
           // Replay after a `reset`: hold it, decide once it settles (see reset).
+          const { lines } = _historyReplay[sessionId];
+          rememberSplitId(lines, lines.length, msg.split_message_id);
           _historyReplay[sessionId].lines.push(msg.text);
           _historyReplay[sessionId].ts.push(msg.ts || null);
           _scheduleReplaySettle(sessionId);
@@ -1007,12 +1022,14 @@ function connectAgentStream(projectId, sessionId) {
         }
         if (!agentOutputBuffers[sessionId]) agentOutputBuffers[sessionId] = [];
         if (!agentOutputTimestamps[sessionId]) agentOutputTimestamps[sessionId] = [];
+        const buffer = agentOutputBuffers[sessionId];
+        rememberSplitId(buffer, buffer.length, msg.split_message_id);
         agentOutputBuffers[sessionId].push(msg.text);
         agentOutputTimestamps[sessionId].push(msg.ts || null);
         // Keep previous parts the reader explicitly opened.
         if (agentOutputBuffers[sessionId].length > 2000 && !hasLoadedRolloverHistory(sessionId)) {
-          agentOutputBuffers[sessionId] = agentOutputBuffers[sessionId].slice(-1500);
-          agentOutputTimestamps[sessionId] = agentOutputTimestamps[sessionId].slice(-1500);
+          [agentOutputBuffers[sessionId], agentOutputTimestamps[sessionId]] =
+            trimSplitLines(buffer, agentOutputTimestamps[sessionId], 1500);
           restoreRolloverButton(sessionId);
         }
         // Detect terminal launch marker from agent
@@ -1050,7 +1067,7 @@ function connectAgentStream(projectId, sessionId) {
         // never Date.now(): a reconnect can deliver a line seconds-to-minutes
         // after the server actually produced it, close enough to matter right
         // at a midnight boundary.
-        appendAgentLine(sessionId, msg.text, msg.ts || undefined);
+        appendAgentLine(sessionId, msg.text, msg.ts || undefined, msg.ts || undefined, msg.split_message_id);
         // §4 fix: appendAgentLine removed the typing indicator above. While the
         // turn is still running (e.g. after an interrupt ack like "[Got your
         // message]", or between streamed lines), re-add it so it trails the

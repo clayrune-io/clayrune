@@ -173,6 +173,8 @@ import mc.identity as _identity            # ws_005: shared no-persona identity 
 import mc.skills as _skills                # _skills_catalog_block
 from mc import skill_watch as _skill_watch  # MC-1294: decode-and-run skills
 import mc.skill_scoping as _skill_scoping  # per-agent skill scoping
+from mc import split_send as _split_send, split_send_rollover as _split_rollover
+from mc.blueprints import split_send_routes as _split_routes
 import mc.agent_worktree as _agent_worktree  # per-agent worktree isolation (b264200a)
 import mc.agent_worktree_followup as _agent_worktree_followup  # MC-1081: follow-up into a removed worktree
 from mc import worktree_lifecycle as _worktree_lifecycle  # MC-1165: resume vs worktree-removal exclusion
@@ -6893,6 +6895,7 @@ def _read_agent_stream_b(proc, session):
                     _note_claude_sid(session, msg['session_id'])
                 floor_probe.observe(session, msg, _agent_runtime._find_claude_transcript,
                                     _agent_runtime.normalize_context_tokens)
+                _split_routes.observe(session, my_proc, msg)
                 # See Mode A reader: refresh the system-status cache.
                 _capture_system_init(msg)
                 _limit_resume.observe_claude(session, msg)
@@ -9775,7 +9778,8 @@ def _maybe_notify_spawner(session, summary):
         # A pause is not a finish, but the spawner still has to hear the
         # question (it decides, the child waits). Distinct callback, own
         # dedupe, never touches `_notify_session_sent` -- see mc/question_callback.py.
-        if not _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or ''):
+        if (session.get('source') != _split_send.SOURCE
+                and not _desk_dispatch_launch.is_desk_sink(session.get('_notify_session') or '')):
             _question_callback.notify_spawner_of_question(session, _delivery_store)
         return
     if _resume_handoff_held(session):
@@ -9796,6 +9800,7 @@ def _maybe_notify_spawner(session, summary):
         # a crash in that window used to lose the only notification forever.
         if _notify_agent_spawner(session.get('project_id', ''), notify_sid, session, summary) is not False:
             session['_notify_session_sent'] = True
+            _split_routes.returned(session.get('project_id', ''), session)
     elif has_spawner:
         _log(f"[notify-spawner] callback suppressed for {session.get('session_id', '')}: "
              f"spawner latch _notify_session_sent already set for turn "
@@ -11365,7 +11370,7 @@ def _runtime_log_completion(ev, session):
     # MC-1086: a vendor turn just ended; send the next message queued mid-turn.
     try:
         _mid_turn_send.drain_next(session, lambda s, m: _mid_turn_send.deliver_via_followup(
-            _delegation_app, agent_followup, s, m))
+            _delegation_app, agent_followup, s, m), lock=get_manager(session['project_id']).lock)
     except Exception as e:
         _log(f"[runtime-completion] queued follow-up drain failed: {e}")
 
@@ -13477,7 +13482,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         provider_override = prepared_context.assignment['provider']
         model_override = prepared_context.assignment['model']
         effort_override = prepared_context.assignment['effort']
-    elif _prior == '' and not character:
+    elif (_prior == '' or source == _split_send.SOURCE) and not character:
         # It ran with no persona. Keep it that way — don't hand it the project
         # default just because a resume passed through here.
         character_meta, character_body = None, ''
@@ -13563,7 +13568,8 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
     if tier_fallback_once and tier_mode == 'auto':
         tier_mode = 'ask'  # A one-time choice applies to the selected model only.
     lead_turn = (session_metadata or {}).get(_lead_checkin.TURN)
-    tier_allowed = prepared_context is None and not desk_engine_pick and not lead_turn
+    split_engine_pick = source == _split_send.SOURCE
+    tier_allowed = prepared_context is None and not desk_engine_pick and not lead_turn and not split_engine_pick
     tier_model = allowance_model or ''
     if tier_allowed and tier_mode != 'off' and provider_name in ('claude', 'codex'):
         if tier_model.startswith('tier:') or (not tier_model and not resume_id):
@@ -13583,7 +13589,7 @@ def _dispatch_agent_internal(project_id, task, resume_id='', incognito=False,
         # a resume keeps today's hard refusal. Fresh dispatches (a new chat,
         # every workflow step, and a schedule fire that isn't continuing a
         # prior session) get the swap.
-        if desk_engine_pick:
+        if desk_engine_pick or split_engine_pick:
             raise ValueError(_allowance_block)
         _engine_fallback_record = _tier_fallback.resolve(
             provider_name, tier_model, _allowance_block, mode=tier_mode,
@@ -14839,6 +14845,7 @@ def agent_send(project_id):
             if not _desk_dispatch_launch.redirect_live(_delivery_store, session):
                 return jsonify({'error': 'The Desk callback could not be revoked. Try again.'}), 503
         if session and decision == 'queue':
+            message = _split_routes.track(session, message, 'queue')
             _mid_turn_send.queue_message(
                 session, message, state.CONFIG.get('user_name') or 'User')
             _midturn.note_user_message(session, message, mid_turn=True)  # MC-1088
@@ -14850,7 +14857,10 @@ def agent_send(project_id):
             _prompt_before = session.get('_mt_turn_prompt')
             if decision != 'steer':  # a steer is noted mid_turn=True after its ack
                 _midturn.note_user_message(session, message)  # MC-1088: latest user message
-            session['log_lines'].append(_triggered_turns.user_turn_line(user_label, message))
+            if decision == 'steer':
+                message = _split_routes.track(session, message, 'steer')
+            session['log_lines'].append(_split_send.bind_line(
+                _triggered_turns.user_turn_line(user_label, message), message))
             session['_send_already_logged'] = True
             # Mark followup as in-flight under the same lock so the SSE generate()
             # loop sees the signal immediately. Without this, an eagerly-opened
@@ -14866,6 +14876,8 @@ def agent_send(project_id):
                     content=_clock_wrap(p, session, _apply_mobile_brief(message, data), message),
                     notify_session=notify_session, write=_bounded_stdin_write,
                     allocate_turn=_allocate_delegation_turn, owner=(_TURN_OWNER_KEY, _OWNER_SPAWNER))
+            elif isinstance(message, _split_send.WaitingMessage):
+                steer_ack = _split_routes.submit_steer(p, session, message, data)
 
     # Route to the appropriate handler. Each does its own lock acquisition
     # for the actual mutation; the decision above is just to pick the path.
@@ -14874,25 +14886,29 @@ def agent_send(project_id):
     # route taken (useful for debugging; FE doesn't act on it).
     if decision == 'queue':
         return jsonify({'ok': True, 'queued': True, 'session_id': session_id,
-                        'route': 'queue'})
+                        'route': 'queue', 'waiting_message_id': getattr(message, 'message_id', '')})
     if decision == 'steer':
         assert session is not None
+        message_id = getattr(message, 'message_id', '')
         ack = steer_ack or _mid_turn_send.steer_live(
             session,
-            content=_clock_wrap(p, session,
-                                _apply_mobile_brief(message, data), message),
-            write=_bounded_stdin_write,
-            owner=(_TURN_OWNER_KEY, _OWNER_HUMAN))
+            content=_clock_wrap(p, session, _apply_mobile_brief(message, data), message),
+            write=_bounded_stdin_write, owner=(_TURN_OWNER_KEY, _OWNER_HUMAN))
         _log_agent_activity(project_id, f"Agent steered mid-turn: {message[:100]}")
         if ack.get('ack') != 'failed':
             # MC-1088: the CLI folds a steer into the running turn, so a roll
             # before that turn ends would otherwise lose it.
-            _midturn.note_user_message(session, message, mid_turn=True)
+            if not message_id:
+                _midturn.note_user_message(session, message, mid_turn=True)
             return jsonify({'ok': True, 'session_id': session_id, 'route': 'steer',
-                            'stdin_write_ack': ack.get('ack')})
+                            'stdin_write_ack': ack.get('ack'), 'waiting_message_id': message_id})
         # Write failed (pipe gone): the message was not delivered, so fall
         # back to the old interrupt-and-resume rather than drop it.
         _log(f"[send] {session_id[:12]} steer write failed ({ack.get('error')}); interrupting")
+        if message_id:
+            with get_manager(project_id).lock:
+                session['_split_waiting'].pop(message_id, None)
+                _midturn.withdraw_user_message(session, message_id)
         _midturn.note_user_message(session, message)  # it will open its own turn
         decision = 'interrupt'
         with get_manager(project_id).lock:
@@ -15240,7 +15256,10 @@ def agent_stream(project_id):
                 # legitimate repeated messages.
                 for line_index, line in enumerate(lines[sent:], start=sent + 1):
                     _ts = ts_list[line_index - 1] if line_index - 1 < len(ts_list) else None
-                    yield f"data: {json.dumps({'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts})}\n\n"
+                    output = {'type': 'output', 'text': line, 'line_index': line_index, 'ts': _ts}
+                    if isinstance(line, _split_send.SplitUserTurnLine):
+                        output['split_message_id'] = line.message_id
+                    yield f"data: {json.dumps(output)}\n\n"
                 sent = len(lines)
 
             # Send pending AskUserQuestion data. We keep `pending_questions`
@@ -16421,7 +16440,7 @@ _STDIN_WRITE_KILL_TIMEOUT = 20.0
 
 def _bounded_stdin_write(proc, data, *, session=None, lock=None, close_after=False,
                           timeout=_STDIN_WRITE_KILL_TIMEOUT, wait_for_ack=None, context='',
-                          defer_ack=False):
+                          defer_ack=False, kill_on_timeout=True):
     """Write `data` to `proc.stdin` (then flush, and optionally close) on a
     helper thread, so the calling thread is never blocked by it directly.
 
@@ -16511,6 +16530,9 @@ def _bounded_stdin_write(proc, data, *, session=None, lock=None, close_after=Fal
     def _watchdog():
         started = _time.time()
         if done.wait(timeout):
+            return
+        if not kill_on_timeout:
+            _log(f'[stdin-write] PID {proc.pid} ({context}) did not drain control input')
             return
         # The CLI reads no stdin until its SessionStart hooks finish, and
         # prints hook_progress while they run: a child still talking is slow,
@@ -17014,7 +17036,10 @@ def agent_interrupt(project_id, *, _internal=None):
                 # _bounded_stdin_write.
                 _bounded_stdin_write(proc, stdin_msg, session=session,
                                       lock=session['stdin_lock'],
-                                      context='interrupt-resume-B')
+                                      context='interrupt-resume-B',
+                                      wait_for_ack=5 if is_midturn else None)
+                if is_midturn:
+                    _split_rollover.replay(sys.modules[__name__], _split_routes, session, proc)
             else:
                 # Mode A
                 claude_respawn_msg = _apply_mobile_brief(respawn_msg, data)
@@ -17066,6 +17091,7 @@ def agent_interrupt(project_id, *, _internal=None):
                 threading.Thread(target=_read_agent_stream,
                                  args=(proc, session), daemon=True).start()
                 if is_midturn:
+                    _split_rollover.replay(sys.modules[__name__], _split_routes, session, proc)
                     # After the reader is draining stdout: a prompt larger than
                     # the pipe buffer must not block against an unread pipe.
                     # Also bounded (close_after=True keeps the write-then-EOF
@@ -17100,7 +17126,7 @@ def agent_interrupt(project_id, *, _internal=None):
     return _ret({'ok': True, 'session_id': session_id})
 
 
-def _maybe_midturn_roll(session, proc=None):
+def _maybe_midturn_roll(session, proc=None, *, split_prepared=False):
     """Called by both Claude stream readers at a tool_result boundary, with the
     process whose reader is calling. When `midturn_rollover_enabled` is on and
     the main conversation's context has crossed `context_rollover_tokens`,
@@ -17111,6 +17137,10 @@ def _maybe_midturn_roll(session, proc=None):
     try:
         decision = _midturn.roll_decision(session)
         if decision is None:
+            return
+        if not split_prepared and _split_rollover.park_for_roll(
+                sys.modules[__name__], _split_routes, session, proc,
+                lambda: _maybe_midturn_roll(session, proc, split_prepared=True)):
             return
         session['_mt_roll_requested'] = True
         session['_mt_attempt_decision'] = decision
@@ -17459,13 +17489,19 @@ def agent_status(project_id):
             _raw_ts = getattr(_raw_lines, 'ts', None) or []
             _kept_lines = []
             _kept_ts = []
+            _split_ids = {}
             for _li, _l in enumerate(_raw_lines):
                 if _l.startswith('[terminal:') and _l.split(':')[1] not in terminal_sessions:
                     continue
+                if isinstance(_l, _split_send.SplitUserTurnLine):
+                    _split_ids[len(_kept_lines)] = _l.message_id
                 _kept_lines.append(_l)
                 _kept_ts.append(_raw_ts[_li] if _li < len(_raw_ts) else None)
             sessions.append({
                 'session_id': s['session_id'],
+                'split_returned': (s.get('source') == _split_send.SOURCE
+                                   and bool(s.get('_notify_session_sent'))
+                                   and not s.get('waiting_for_question')),
                 'claude_session_id': s.get('claude_session_id', ''),
                 # Provider-neutral thread id (Codex/Qwen). The frontend rail
                 # receives the MC session id immediately, then enriches that
@@ -17474,6 +17510,7 @@ def agent_status(project_id):
                 'status': s['status'],
                 'task': (s.get(_lead_checkin.TURN) or {}).get('title') or s['task'],
                 'log_lines': _kept_lines,
+                **({_split_send.LINE_IDS: _split_ids} if _split_ids else {}),
                 'log_line_ts': _kept_ts,
                 # Backlog 7aeb4922: 0 for a session whose log_lines has only
                 # ever been appended to; bumped whenever revive-from-log
@@ -17736,6 +17773,10 @@ def get_agent_log(project_id):
         for entry in log:
             if _off_record.is_off_record(entry, registry):
                 entry['off_record'] = True
+    _returned_splits = _split_routes.returned_ids(project_id)
+    if _returned_splits:
+        log = [dict(row, split_returned=True) if row.get('session_id') in _returned_splits else row
+               for row in log]
     return agent_log_views.list_response(log) if view == 'list' else jsonify(log)
 
 
@@ -19330,6 +19371,10 @@ def get_project_conversations(project_id):
                 seen.add(row.get('mc_session_id'))
     out.sort(key=lambda r: r['mtime'], reverse=True)
     out = _chat_engine.fold_rows(out, [*_full_log, *agent_sessions.copy().values()])
+    _returned_splits = _split_routes.returned_ids(project_id)
+    for row in out:
+        if row.get('mc_session_id') in _returned_splits:
+            row['split_returned'] = True
     # The final union-wide cut (ws001/D6): up to 3 independently-limited
     # sources compete for `limit` slots here, so a row that's actually LIVE
     # right now (the transcript-level must_include above only covers the

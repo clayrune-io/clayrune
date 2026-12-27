@@ -29,7 +29,7 @@ It runs on your machine against your own Claude CLI.
 - Converse with individual agents, each with their own persona, voice and face.
 - Hire new agents as you need them through Floor management, where you see everything happening right now.
 - 🔀 Multi-vendor and multi-model at the same time: Claude Code first-class, plus Gemini, Codex, Aider, OpenCode and Goose.
-- Read output as it streams; interrupt mid-task without killing the session.
+- Read output as it streams, interrupt mid-task, or move a waiting message to a new chat.
 - Agents working on the same project are protected by git worktree isolation when you choose it.
 
 ### Desk connections

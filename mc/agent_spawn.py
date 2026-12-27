@@ -363,8 +363,10 @@ def _capture_prompt(deliver: Callable[[Any], None], session_id: str, engine: str
 
 
 from mc.agent_mail_continuation import spawn_boundary as mail_spawn_boundary
+from mc.split_send import watch_spawn as _watch_split_spawn
 
 
+@_watch_split_spawn
 @_run_ledger_chat.boundary
 @_launch_transaction.spawn_boundary
 @mail_spawn_boundary

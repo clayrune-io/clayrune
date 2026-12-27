@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-27] - Send a waiting message to a new chat
+
+- Move a waiting message and its attachments into a new chat with the same agent and model. The original bubble links to the new chat, and the answer returns to the original chat.
+- Identical waiting messages keep separate move controls after reload. Chat history keeps the original message text.
+- If Clayrune cannot confirm withdrawal, the original bubble keeps the message and shows the available actions.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-26] - Faster Floor and agent status refreshes
 
 - Floor and agent status reuse Claude's worktree transcript lookups between polls, even for projects with many worktrees. Polling can reuse a missing result for up to five seconds. Opening or resuming a chat checks immediately.
