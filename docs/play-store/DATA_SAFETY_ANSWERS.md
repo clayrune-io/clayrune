@@ -32,16 +32,19 @@ Cloudflare's Tunnel infrastructure. The app does not permit cleartext
 HTTP (`android:usesCleartextTraffic="false"`, Capacitor config
 `cleartext: false`).
 
-### Do you provide a way for users to request that their data be deleted?
+### Which methods of account creation does your app support?
 
-**Yes.** The user can delete all locally-stored data via:
-- Long-press reset gesture in-app (top-left corner, 1.5s)
-- Android Settings → Apps → Clayrune → Storage → Clear data
-- Uninstall
+**My app does not allow users to create an account.** The app only pairs with
+a Clayrune the user already runs.
 
-Chats and files are on the user's own server, which they control. Clayrune
-holds no voice or chat data to delete. Google keeps voice mode data under its
-own terms.
+### Do you provide a way for users to request that their data is deleted? (optional)
+
+**No.** The only data declared here is voice mode audio and text, which goes to
+Google's Gemini service. Clayrune does not hold it and cannot delete it, so
+"Yes" would claim more than we can do. Google keeps it under its own terms.
+
+Users can still remove what the app stores on the phone (long-press reset,
+Clear data, or uninstall), and chats and files stay on their own server.
 
 ---
 
@@ -112,7 +115,7 @@ When the form asks about security practices:
 
 - **Data is encrypted in transit**: **Yes** (HTTPS via CF Tunnel)
 - **You provide a way for users to request that their data be
-  deleted**: **Yes** (see §1)
+  deleted**: **No** (see §1)
 - **Committed to follow the Play Families Policy**: skip — only
   required for apps targeting children
 - **Independent security review**: **No** (and that's fine for an
