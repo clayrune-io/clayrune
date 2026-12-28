@@ -72,6 +72,55 @@ def test_strip_leaves_a_plain_message_alone():
     assert art.strip_injected_preamble(msg) == msg
 
 
+LEGACY_WAITING = ('=== Still waiting on 1 dispatched session(s) '
+                  '— do not re-dispatch these, they will notify back when done ===\n'
+                  '- c78550863fc0 (running): First line')
+MID_TASK = ('=== Mid-task rollover state ===\n--- Original task ---\nfix it\n'
+            '=== End of mid-task rollover state ===\n\n' + ROLL_MESSAGE)
+
+
+def test_strip_legacy_waiting_task_before_mid_task_state():
+    first_task = ('First line\n\nA later task paragraph.' + 'x' * 200)[:200]
+    waiting = LEGACY_WAITING.replace('1 dispatched', '2 dispatched')
+    text = (f'{waiting.removesuffix("First line")}{first_task}\n'
+            f'- cd50eb7f5079 (running): Second task\n\n{MID_TASK}')
+    assert art.strip_injected_preamble(text) == ''
+
+
+def test_strip_legacy_waiting_task_before_user_message():
+    text = f'{LEGACY_WAITING}\nSecond line of the task.\n\nPlease keep my message.'
+    assert art.strip_injected_preamble(text) == 'Please keep my message.'
+
+
+def test_legacy_waiting_task_can_contain_equals_headings():
+    text = f'{LEGACY_WAITING}\n=== Run these checks ===\nCompare results.\n\n{MID_TASK}'
+    assert art.strip_injected_preamble(text) == ''
+
+
+def test_user_message_can_contain_equals_headings():
+    message = '=== My next steps ===\nPlease keep this.\n\n=== Another heading ==='
+    text = f'{LEGACY_WAITING}\nSecond line of the task.\n\n{message}'
+    assert art.strip_injected_preamble(text) == message
+
+
+def test_new_handoff_formats_task_on_one_line_and_keeps_user_message(monkeypatch):
+    from mc.blueprints import agent_routes as ar
+
+    monkeypatch.setattr(ar, '_build_handoff_context', lambda *a, **k: ('PRIOR', {}))
+    monkeypatch.setattr(ar._mail_rollover, 'expect', lambda *a, **k: None)
+    monkeypatch.setattr(ar, '_in_flight_children', lambda *a: [
+        {'session_id': 'c78550863fc0', 'status': 'running',
+         'task': 'First line\r\n=== Inside the task ===\nLast line'},
+    ])
+    handoff, _, _ = ar._auto_fresh_handoff(
+        '.', 'codex', 'old', 'p1', 'parent', reason='tokens', detail=200000)
+    section = handoff.split('PRIOR\n\n', 1)[1]
+    assert section.splitlines()[1] == (
+        '- c78550863fc0 (running): First line === Inside the task === Last line')
+    message = f'=== My message ===\nI quoted this block myself.\n\n{MID_TASK}'
+    assert art.strip_injected_preamble(f'{section}\n\n{message}') == message
+
+
 def test_handoff_lineage_reads_both_header_forms():
     assert art.handoff_lineage(_handoff('User: a', native_id='abc-123'))[:2] == ('claude', 'abc-123')
     prov, nid, body = art.handoff_lineage(_handoff('User: a\n\nAssistant: b'))

@@ -61,6 +61,7 @@ from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
 from mc import agent_send_target
+from mc import dispatched_handoff
 from mc import claude_paths as _claude_paths
 from mc import documents_presented as _documents_presented
 from mc import documents_tab as _documents_tab
@@ -13074,7 +13075,7 @@ def _in_flight_children(project_id, session_id):
                 or _open_agent_job_count(s) > 0):
             continue
         out.append({'session_id': s.get('session_id', ''),
-                    'task': (s.get('task') or '')[:200],
+                    'task': (s.get('task') or '')[:dispatched_handoff.TASK_LIMIT],
                     'status': s.get('status', 'unknown')})
     return out
 
@@ -13136,12 +13137,7 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
             f"the earlier session {_source_sid} instead.]\n\n{handoff_text}")
     children = _in_flight_children(project_id, session_id)
     if children:
-        lines = '\n'.join(f"- {c['session_id']} ({c['status']}): {c['task']}"
-                          for c in children)
-        handoff_text += (
-            f"\n\n=== Still waiting on {len(children)} dispatched session(s) "
-            f"— do not re-dispatch these, they will notify back when done ===\n"
-            f"{lines}")
+        handoff_text += f'\n\n{dispatched_handoff.render(children)}'
     # A mid-task roll names them in its state block (`quoted`), not twice.
     if _open_job_note.STATE_HEAD not in quoted:
         still_running = _open_job_note.handoff_section(

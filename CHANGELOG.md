@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Rollover keeps dispatched task text out of chat labels (MC-1309)
+
+- Rollover writes one line per waiting session. Older handoffs also strip the multiline task list before reconstructing the user's message.
+
 ## [2026-12-28] - Misnamed agent send targets are rejected (MC-1300)
 
 - The HTTP send route reports `target_session_id` as an invalid field when `session_id` is missing or blank, before it can start a new chat.
