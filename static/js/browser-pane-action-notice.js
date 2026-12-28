@@ -2,6 +2,7 @@ const messages = {
   navigation_blocked: 'Page load blocked',
   navigation_failed: 'Page could not load',
   navigation_http_error: 'Site answered with an error',
+  http_signin_human_only: 'Only a person can answer this site’s sign-in',
   popup_blocked: 'Popup outside approved sites was closed',
   popup_closed: 'Browser pane closed a popup',
   popup_ended_lease: 'Agent tab ended because its popup closed',

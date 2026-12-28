@@ -8,12 +8,18 @@ from threading import Lock
 from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
+from mc import browser_http_signin
+
 
 Kind = Literal['navigation_blocked', 'navigation_failed', 'navigation_http_error',
-               'popup_blocked', 'popup_closed', 'popup_ended_lease']
+               'popup_blocked', 'popup_closed', 'popup_ended_lease', 'http_signin_human_only']
 
 
-class Notice(TypedDict):
+class _NoticeDetail(TypedDict, total=False):
+    message: str
+
+
+class Notice(_NoticeDetail):
     kind: Kind
     host: str | None
 
@@ -87,12 +93,14 @@ class _Page:
     target: str
     opener: str | None
     host: str | None
+    main_request: str | None = None
 
 
 @dataclass(frozen=True)
 class _Navigation:
     scope: _Scope
     host: str | None
+    method: str
 
 
 class DocumentOutcomes:
@@ -161,6 +169,8 @@ class DocumentOutcomes:
         if method == 'Network.responseReceived' and params.get('response', {}).get('status', 0) < 400:
             return
         navigation = self.requests.pop(key, None)
+        if method == 'Network.responseReceived' and self._signin(page, params, navigation):
+            return
         if navigation is None or method == 'Network.loadingFinished':
             return
         if method == 'Network.responseReceived':
@@ -174,8 +184,22 @@ class DocumentOutcomes:
             return
         self._publish(navigation.scope, {'kind': kind, 'host': navigation.host})
 
+    def _signin(self, page: _Page, params: dict[str, Any], navigation: _Navigation | None) -> bool:
+        response = params.get('response', {})
+        if response.get('status') != 401 or not browser_http_signin.challenge_scheme(response.get('headers', {})):
+            return False
+        url = response.get('url', '')
+        if page.scope.guarded:
+            self._publish(page.scope, {'kind': 'http_signin_human_only', 'host': hostname(url),
+                                      'message': browser_http_signin.HUMAN_ONLY})
+            return True
+        return bool(navigation and params.get('frameId') == page.target
+                    and params.get('requestId') == page.main_request
+                    and browser_http_signin.offer(self.pane, page.target, url, navigation.method))
+
     def _started(self, key: tuple[str, str], page: _Page, params: dict[str, Any]) -> None:
-        host = hostname(params.get('request', {}).get('url', ''))
+        req = params.get('request', {})
+        host = hostname(req.get('url', ''))
         scope = page.scope
         if previous := self.requests.get(key):
             scope = previous.scope  # redirects keep the original action's scope
@@ -185,9 +209,12 @@ class DocumentOutcomes:
             page.opener = None
         if params.get('frameId') == page.target:
             page.host = host
+            page.main_request = key[1]
+            if not scope.guarded and self.pane.get('http_signin'):
+                browser_http_signin.forget(self.pane, page.target)
         if key not in self.requests and len(self.requests) >= 128:
             self.requests.pop(next(iter(self.requests)))
-        self.requests[key] = _Navigation(scope, host)
+        self.requests[key] = _Navigation(scope, host, req.get('method', ''))
 
     def _publish(self, scope: _Scope, notice: Notice) -> None:
         if not scope.guarded and scope.target not in self.pane.get('tabs', {}):

@@ -356,6 +356,8 @@ require a redirected engine return an error.
 | GET | `/api/project/<project_id>/browser/status` | Live sessions for this project. |
 | POST | `/api/browser/stop` | Dashboard callers may stop the pane. A managed caller may close its own lease by passing its `agent-tab-...` handle. |
 | GET | `/api/browser/frames`, `/api/browser/stream` | Dashboard-only frame streams for the given `session_id`. Dialog updates include `target_id` and `dialog_generation`. |
+| POST | `/api/browser/select-menu` | Dashboard-only. Answer the visible `select_menu` stream update with `session_id`, `target_id`, `id` and the option's integer `index`. Use `index: null` to dismiss. An answer for a replaced menu returns `409`. |
+| POST | `/api/browser/http-signin` | Dashboard-only. Answer the visible `http_signin` stream update with `session_id`, `target_id`, `id` and `action: "submit"` or `"cancel"`. Submit accepts `username` and `password` over the dashboard connection. The stream includes `origin` and `retryable`. An outdated prompt or non-retryable submission returns `409`. Managed launch and navigate return `http_signin_human_only` when they encounter a challenge. |
 | POST | `/api/browser/dialog` | Dashboard-only. Reply with `session_id`, `target_id`, `dialog_generation`, `accept` and optional `text`. HTTP 409 means the dialog changed. |
 | POST | `/api/browser/auth-trace` | Opt-in redacted auth diagnostics for one running pane: `{"session_id":"...","on":true\|false}`. Default off; 500 in-memory events. No headers, request bodies, URL queries or successful auth bodies. |
 | GET | `/api/browser/auth-trace?session_id=...` | Read that pane's sanitized diagnostic snapshot. Keep it open until capture is read. Contract: `docs/BROWSER_AUTH_DIAGNOSTICS.md`. |

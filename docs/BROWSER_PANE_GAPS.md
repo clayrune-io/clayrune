@@ -1,8 +1,25 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-27: dropdown menus and permission measurements (MC-1315)
+
+The pane displays the options from an open native `<select>` on desktop and phone. Chromium commits the choice through its own menu, producing trusted `input` and `change` events. Selects that already display their options in the page, including multiple-selection lists, keep their native controls. The date, time, datetime-local, month, week and colour popup overlays remain open work. On installed Chrome 159 and bundled Chromium 151, native date-popup arrows generated intermediate page `input` events, a plain text insert left the value empty, and the tested colour-popup keys did not commit a new colour. Script-generated events would expose `isTrusted === false`.
+
+On the two engines, fresh permission queries reported `prompt`, but a native notification request returned `denied` and location returned error 1. A DevTools grant for a loopback test origin changed the permission query to `granted` for all five kinds in both the visible tab and a same-origin agent background tab in the same browser context. After the grant, location timed out after 2.5 seconds, and each engine enumerated one video input and four audio inputs on the Windows host. The probe did not open media streams, read clipboard data, display a notification, or return coordinates. Location, camera, microphone, notifications and clipboard read remain refused. Browser-context grants would reach the agent tab that shares the signed-in profile.
+
+### HTTP sign-in
+
+In both engines a top-level Basic or Digest challenge generates a Network 401 with `WWW-Authenticate` while Fetch is disabled. The existing Network observer identifies the challenge and the dashboard names the origin. After a person submits the prompt, the reader enables Fetch for that exact document GET and disables it when the retry answers. Other document methods receive a dismissible notice. Subresource, embedded-frame and proxy sign-in have no dashboard prompt. Agent-controlled tabs keep their separate Fetch lease and receive a human-only refusal notice. Chromium can reuse sign-in state across tabs in the same browser context. The pane omits the answered tab's traffic from the auth trace after sending the values to Chromium.
+
+Ordinary navigation benchmark on Windows, 40 warm loads per arm and engine. Each loopback document loaded 12 uncached resources. The baseline was the picker-only commit. **Fetch enabled zero times in 160 navigations.**
+
+| Engine | Pane command to load marker, median / p95 | Chromium load event, median / p95 |
+|---|---|---|
+| Chrome 159 | 38.40 / 69.54 → 40.18 / 63.92 ms | 18.35 / 20.70 → 19.45 / 26.12 ms |
+| Playwright Chromium 151 | 31.17 / 141.65 → 30.94 / 136.00 ms | 22.80 / 29.25 → 22.25 / 26.67 ms |
+
 ## 2026-12-27: measured against installed Chrome (Ron: "behave more like real browser")
 
-Method: the real `_launch_browser`, throwaway profiles, a local page. The same
+Baseline before the dropdown and HTTP sign-in changes above. Method: the real `_launch_browser`, throwaway profiles, a local page. The same
 probe ran in the pane on its bundled Chromium 151, in the pane on installed
 Chrome 159 (`MC_BROWSER_CHROMIUM`), and in a normal headed Chrome 159.
 

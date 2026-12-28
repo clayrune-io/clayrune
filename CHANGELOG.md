@@ -1,5 +1,15 @@
 # Clayrune — Changelog
 
+## [2026-12-27] - Browser pane prompts for HTTP sign-in
+
+- The pane shows the site's address, a username and password box, and Cancel when a page requests Basic or Digest sign-in. Only a person at the dashboard can answer.
+- Needs a server restart and a hard reload.
+
+## [2026-12-27] - Browser pane shows website dropdown menus
+
+- Tap or click a website dropdown to see its options in the pane. Long lists scroll, groups stay together, and unavailable options stay disabled. The page receives Chromium's native selection events.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-27] - Browser panes use installed Google Chrome
 
 - New panes use Google Chrome Stable when available and fall back to Playwright Chromium. Either way, page and worker user agents carry the version of the browser actually running.
