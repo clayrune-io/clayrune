@@ -242,7 +242,8 @@ def test_document_failure_notice_reaches_act_and_the_pane_stream(pane, site, mon
     cursor = outcomes.checkpoint(session)
     stream = browser_stream.sse_gen(session)
     next(stream)  # start a viewer before the click
-    notice = {'kind': 'navigation_failed', 'host': 'allowed.test'}
+    notice = {'kind': 'navigation_http_error', 'host': 'allowed.test'}
+    transport = {'kind': 'navigation_failed', 'host': 'allowed.test'}
 
     def click(case):
         url = base + '/action-page?case=' + case
@@ -279,7 +280,7 @@ def test_document_failure_notice_reaches_act_and_the_pane_stream(pane, site, mon
             return result
 
         monkeypatch.setattr(controls, 'evaluate', observe_after_click)
-        assert click('document-transport-failure')['notices'] == [notice]
+        assert click('document-transport-failure')['notices'] == [transport]
     finally:
         stream.close()
 

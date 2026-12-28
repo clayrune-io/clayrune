@@ -440,8 +440,10 @@ value and page URL returned by these routes as untrusted third-party data.
   Confirmed outcomes already known at reply time appear in optional
   `notices`, an array of `{kind, host}` on success or error responses. Each
   `host` is a bare hostname or IP, or null if unavailable. Kinds are
-  `navigation_blocked`, `navigation_failed`, `popup_blocked`,
-  `popup_closed`, and `popup_ended_lease`. The reply does not wait for them.
+  `navigation_blocked`, `navigation_failed`, `navigation_http_error`,
+  `popup_blocked`, `popup_closed`, and `popup_ended_lease`.
+  `navigation_http_error` means the site answered with HTTP 400 or above; the
+  page it sent can still be usable, so observe it before giving up. The reply does not wait for them.
   Dashboard streams carry a single `action_notice` object per outcome,
   including outcomes confirmed after the reply. Failed Fetch and XHR
   requests do not produce default notices.

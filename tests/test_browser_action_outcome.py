@@ -28,9 +28,9 @@ def test_notice_payload_and_viewer_scope():
     assert outcomes.notices_after(pane, 0, allow_chat_grant=False) == (1, [])
 
     response('human', 'Document', 'visible.test')
-    notice = {'kind': 'navigation_failed', 'host': 'visible.test'}
+    notice = {'kind': 'navigation_http_error', 'host': 'visible.test'}
     assert action.fields() == {'notices': [notice]}
     assert outcomes.notices_after(pane, 0, allow_chat_grant=False) == (2, [notice])
     assert outcomes.notices_after(pane, 0)[1] == [
-        {'kind': 'navigation_failed', 'host': 'private.test'}, notice,
+        {'kind': 'navigation_http_error', 'host': 'private.test'}, notice,
     ]

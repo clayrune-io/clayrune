@@ -9,7 +9,8 @@ from typing import Any, Literal, TypedDict
 from urllib.parse import urlsplit
 
 
-Kind = Literal['navigation_blocked', 'navigation_failed', 'popup_blocked', 'popup_closed', 'popup_ended_lease']
+Kind = Literal['navigation_blocked', 'navigation_failed', 'navigation_http_error',
+               'popup_blocked', 'popup_closed', 'popup_ended_lease']
 
 
 class Notice(TypedDict):
@@ -162,8 +163,11 @@ class DocumentOutcomes:
         navigation = self.requests.pop(key, None)
         if navigation is None or method == 'Network.loadingFinished':
             return
-        if params.get('blockedReason'):
-            kind: Kind = 'navigation_blocked'
+        if method == 'Network.responseReceived':
+            # The site answered, and its page may be usable (a sign-in or bot-check page).
+            kind: Kind = 'navigation_http_error'
+        elif params.get('blockedReason'):
+            kind = 'navigation_blocked'
         elif not params.get('canceled') and params.get('errorText') != 'net::ERR_ABORTED':
             kind = 'navigation_failed'
         else:
