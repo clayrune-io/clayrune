@@ -15,6 +15,7 @@ from flask import jsonify, request
 
 from mc import browser_agent_read as policy
 from mc import browser_action_outcome as outcomes
+from mc import browser_http_signin
 from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, browser_route_access, browser_session_grant, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
@@ -325,8 +326,13 @@ def navigation_url(access: PageAccess, url: Any) -> str:
 def navigate(conn: PageConnection, access: PageAccess, url: str):
     url = navigation_url(access, url)
     count = access.lease.refused[0] if access.lease else 0
+    window = (outcomes.ActionWindow(access.pane, access.target_id, outcomes.checkpoint(access.pane))
+              if access.lease and access.pane is not None and access.target_id else None)
     result = conn.call('Page.navigate', {'url': url})
     access.blocked_since(count)
+    if window and (result.get('errorText') == 'net::ERR_INVALID_AUTH_CREDENTIALS' or any(
+            notice['kind'] == 'http_signin_human_only' for notice in window.fields().get('notices', []))):
+        raise PageError('http_signin_human_only', browser_http_signin.HUMAN_ONLY, 409)
     if result.get('errorText') or result.get('isDownload'):
         raise PageError('navigation_failed', 'the page did not load', 502)
     return access.frame(conn)

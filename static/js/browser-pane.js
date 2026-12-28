@@ -1140,6 +1140,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('dialog' in d) _bpRenderDialog(win, d.dialog);
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
     if ('select_menu' in d) renderSelectMenu(d.select_menu);
+    if ('http_signin' in d) renderHttpSignIn(d.http_signin);
     if (d.action_notice) showActionNotice(d.action_notice);
   };
   if (_bpES) { try { _bpES.close(); } catch (e) {} }   // never overwrite a live stream handle
@@ -1153,6 +1154,17 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       selectMenu = makeSelectMenu(win, imeShadow, () => _bpSession);
       selectMenu(latestSelectMenu);
     }).catch(() => window.showToast?.('The option menu could not open.'));
+  };
+  let httpSignIn;
+  let latestSignIn;
+  const renderHttpSignIn = data => {
+    latestSignIn = data;
+    if (httpSignIn) httpSignIn(data);
+    else if (data) import('./browser-pane-http-signin.js').then(({ makeHttpSignIn }) => {
+      if (!win.isConnected || httpSignIn) return;
+      httpSignIn = makeHttpSignIn(win, imeShadow, () => _bpSession);
+      httpSignIn(latestSignIn);
+    }).catch(() => window.showToast?.('The site’s sign-in prompt could not open.'));
   };
   _bpES = openStream(_bpSession, onStream);
   _bpES.onerror = () => { if (spin) spin.style.color = '#e57373'; };

@@ -58,6 +58,13 @@ def site(tmp_path):
             from browser_action_fixture import serve_action_fixture
             if serve_action_fixture(self, outside, nested):
                 return
+            if path == '/http-signin-required':
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Basic realm="local fixture"')
+                self.send_header('Content-Type', 'text/html')
+                self.end_headers()
+                self.wfile.write(b'<title>Authentication required</title>')
+                return
             if path == '/download.bin':
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/octet-stream')
@@ -253,6 +260,40 @@ def pane(request, monkeypatch, tmp_path, tmp_path_factory, site):
             yield app.test_client(), session
     finally:
         br._kill_browser_session(session)
+
+
+def test_http_signin_challenge_in_a_controlled_tab_is_human_only(pane, site, monkeypatch):
+    from mc import browser_action_outcome, browser_http_signin
+
+    client, session = pane
+    base, seen, _ = site
+    policy.set_operate_domains('test-profile', ['allowed.test'])
+    start = client.post('/api/browser/act', json={
+        'session_id': session['session_id'], 'action': 'navigate', 'url': base + '/attended-controls',
+    })
+    assert start.status_code == 200, start.json
+    sid = start.json['session_id']
+    tab = browser_agent_tabs.get_tab(sid)
+    assert tab and tab.control
+    seq = browser_action_outcome.checkpoint(session)
+    result = client.post('/api/browser/act', json={
+        'session_id': sid, 'action': 'navigate', 'url': base + '/http-signin-required',
+    })
+    assert result.status_code == 409 and result.json['error'] == 'http_signin_human_only', result.json
+    expected = {'kind': 'http_signin_human_only', 'host': 'allowed.test',
+                'message': 'Only a person can answer a site sign-in in a dashboard browser tab.'}
+    assert expected in result.json.get('notices', []), result.json
+    assert browser_action_outcome.notices_after(session, seq, target=tab.target_id)[1] == [expected]
+    assert browser_http_signin.visible(session, tab.target_id) is None
+    assert len([path for _, _, path in seen if path == '/http-signin-required']) == 1
+    assert session['live_url'] == base + '/dashboard'
+    monkeypatch.setattr(browser_route_access, 'classify_caller',
+                        lambda *_, **__: (True, 'dispatch', 'signin-launch-probe'))
+    launch = client.post('/api/browser/launch', json={
+        'profile': 'test-profile', 'url': base + '/http-signin-required',
+    })
+    assert launch.status_code == 409 and launch.json['error'] == 'http_signin_human_only', launch.json
+    assert launch.json['detail'] == expected['message']
 
 
 def test_controls_are_fenced_before_local_documents_reach_the_server(pane, site, monkeypatch):

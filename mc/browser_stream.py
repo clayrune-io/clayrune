@@ -36,7 +36,7 @@ import threading
 import time as _time
 from typing import Any, Iterator
 
-from mc import state
+from mc import browser_http_signin, state
 from mc import browser_action_outcome as outcomes
 
 FRAMES_MIMETYPE = 'application/x-clayrune-frames'
@@ -102,6 +102,7 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
     last_select_menu = 0
+    last_http_signin = (0, None)
     last_notice = outcomes.checkpoint(session)
     fps = max_fps()
     # Token bucket, not "at least 1/fps since the last frame": the screencast arrives every
@@ -164,6 +165,11 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
             last_select_menu = menu_seq
             menu = session.get('select_menu')
             yield ('msg', {'select_menu': menu if menu and menu['target_id'] == session.get('active_target_id') else None}, None)
+            sent = True
+        http_seq = session.get('http_signin_seq', 0)
+        if http_seq and (stamp := (http_seq, session.get('active_target_id'))) != last_http_signin:
+            last_http_signin = stamp
+            yield ('msg', {'http_signin': browser_http_signin.visible(session, stamp[1])}, None)
             sent = True
         if session.get('action_notices_seq', 0) > last_notice:
             last_notice, notices = outcomes.notices_after(session, last_notice, allow_chat_grant=allow_chat_grant)

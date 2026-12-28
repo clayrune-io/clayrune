@@ -96,6 +96,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
+from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
@@ -114,6 +115,7 @@ from mc import browser_read_redact as _read_redact
 
 bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
+_http_signin.register_routes(bp)
 _pickers.register_routes(bp)
 
 # The CONTENT viewport we aim to give the page. The pane seeds its coordinate
@@ -1690,6 +1692,7 @@ def _run_cdp(session):
     _id = [100]
     requests = ReaderRequests(session, _active_session_id, _guard_set_ua)
     zoom = Zoom(session, (VIEW_W, VIEW_H))
+    http_signin = None
 
     def _next_id():
         _id[0] += 1
@@ -1761,6 +1764,7 @@ def _run_cdp(session):
 
         send = requests.sender(ws, _next_id)
         pickers = _pickers.SelectMenus(session, send)
+        http_signin = _http_signin.SignIn(session, send)
 
         def start_screencast(session_id=None):
             # The caps only DOWNSCALE an oversized frame; they must stay at
@@ -1900,6 +1904,7 @@ def _run_cdp(session):
         while session['status'] == 'running':
             requests.expire(rearm_after_capture)
             pickers.expire()
+            http_signin.expire()
             if session.get('control_close_retry'):
                 browser_lease_cleanup.poll(session, send)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
@@ -1916,6 +1921,7 @@ def _run_cdp(session):
                             continue
                         method, params = command
                         pickers.before_input(method, params)
+                        http_signin.cancel_for_input(method, params)
                         if method == '_auth_trace':
                             _auth_diagnostics.control(session, params['trace'], params['on'], send)
                         elif method == '_page_call':
@@ -1961,6 +1967,8 @@ def _run_cdp(session):
                             _bump(session, 'file_chooser_seq')
                         elif method == '_select_menu_answer':
                             pickers.answer(params)
+                        elif method == '_http_signin_answer':
+                            http_signin.start(params['id'])
                         elif not _first_paint.defer(session, method, params, queued=queued):
                             sent = send(method, params, session_id=_active_session_id(session))
                             pickers.after_input(method, params, sent)
@@ -2014,12 +2022,12 @@ def _run_cdp(session):
             except Exception:
                 continue
             if (not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture)
-                    or pickers.event(msg)):
+                    or pickers.event(msg) or http_signin.event(msg)):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
             trace = session.get('auth_trace')
-            if trace and trace.on:
+            if trace and trace.on and http_signin.trace_allowed(msg_sid):
                 try:
                     trace.handle(msg, send)
                 except Exception as e:
@@ -2275,6 +2283,8 @@ def _run_cdp(session):
         session['error'] = str(e)
     finally:
         requests.close()
+        if http_signin is not None:
+            http_signin.close()
         _auth_diagnostics.session_ended(session)
         # If we fell out of the loop for any reason other than an explicit
         # /stop, make it observable — never leave status 'running' with a dead
