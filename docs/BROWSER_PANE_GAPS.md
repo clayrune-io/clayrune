@@ -1,5 +1,52 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-27: measured against installed Chrome (Ron: "behave more like real browser")
+
+Method: the real `_launch_browser`, throwaway profiles, a local page. The same
+probe ran in the pane on its bundled Chromium 151, in the pane on installed
+Chrome 159 (`MC_BROWSER_CHROMIUM`), and in a normal headed Chrome 159.
+
+**Identity.** The pane runs Playwright's Chromium 151 while current Chrome is
+159. Pointing it at the installed Chrome removes every difference found except
+the reported screen size:
+
+| | Pane, Chromium 151 | Pane, Chrome 159 | Normal Chrome 159 |
+|---|---|---|---|
+| Brand | Chromium 151 | Google Chrome 159 | Google Chrome 159 |
+| Protected video (Widevine) | no | yes | yes |
+| Speech voices | 4 | 23 | 23 |
+| languages | en-US | en-US, en | en-US, en |
+| formFactors | empty | Desktop | Desktop |
+
+`browser_default_ua._full_version` returns None for the installed Chrome layout
+(its manifest is in the version subfolder), so no `--user-agent` is passed and
+shared workers would say HeadlessChrome again, the MC-1090 failure. Fix that
+before switching engines.
+
+A cookie and localStorage saved by 151 survived opening in 159 and going back
+to 151 (Windows only; macOS and Linux keep the key under a different name for
+Chrome and Chromium, not measured).
+
+**Behaviour.** Same result on both engines:
+
+| Feature | In the pane |
+|---|---|
+| Dropdown (`<select>`) | works by keyboard, but the open list is never drawn |
+| Date picker | the calendar is never drawn |
+| Location, notifications, camera, clipboard read | denied at once, the user is never asked |
+| HTTP sign-in box (basic auth) | never asked, blank page |
+| Save file picker | aborted |
+| Print | returns at once, nothing happens, no message |
+| `mailto:` and app links | nothing happens, no message |
+| Drag and drop, PDF viewer, pointer lock | work |
+| Fullscreen | the page is told 1920x1024 whatever the pane size |
+
+Not measured yet: sound (no audio path exists in the code) and passkey prompts.
+
+Build order: (1) installed Chrome, (2) dropdowns and date/colour pickers,
+permission questions, HTTP sign-in, (3) save, print, app links, fullscreen,
+(4) sound and passkeys, after measuring.
+
 ## 2026-10-07: Google "This browser or app may not be secure" is back, pipe cause
 
 Cause: the CDP pipe transport (`f01d0d6a`, 2026-10-05, backlog 6b313cb6)
