@@ -64,10 +64,11 @@ export async function paneFixture() {
     },
   } : undefined);
 
-  async function open(url, width) {
+  async function open(url, width, { sse = false } = {}) {
     const mobile = width < 960;
     const context = await browser.newContext({ viewport: { width, height: 840 }, hasTouch: mobile });
     const page = await context.newPage();
+    if (sse) await page.route('**/api/browser/frames?*', route => route.abort());
     await page.goto(base);
     await page.waitForFunction(() => typeof window.openBrowserPane === 'function');
     const launched = page.waitForResponse(res => res.url().endsWith('/api/browser/launch'));

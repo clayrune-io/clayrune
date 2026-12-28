@@ -74,7 +74,7 @@ async function newPage({ android = true, firstPostDelayMs = 0, editDelayMs = 0, 
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (/\/(browser-pane-stream|browser-pane-action-notice|live-connections)\.js$/.test(url))   // browser-pane.js imports these modules; this stub serves files by hand
+    if (/\/(browser-pane-stream|browser-pane-address-display|browser-pane-action-notice|live-connections)\.js$/.test(url))   // browser-pane.js imports these modules; this stub serves files by hand
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.endsWith('/static/js/mobile.js'))
       return route.fulfill({ contentType: 'application/javascript', body: MOBILE_JS });
@@ -379,7 +379,7 @@ async function testTapAndLongPress() {
   await page.touchscreen.tap(r.x, r.y);
   await page.waitForTimeout(300);
   const m = mouse();
-  if (m.filter(p => p.action === 'mousePressed').length !== 1) fail(`tap: expected ONE mousePressed, got ${m.filter(p => p.action === 'mousePressed').length} (${JSON.stringify(m)})`);
+  if (m.length !== 1 || m[0].action !== 'click' || m[0].button !== 'left') fail(`tap: expected one left click, got ${JSON.stringify(m)}`);
   else ok('tap: one click reaches the page (no double press from the synthesized mouse events)');
   if (!(await page.evaluate(() => document.activeElement && document.activeElement.dataset.bp === 'ime-shadow'))) fail('tap: the typing input did not take focus');
   else ok('tap: focus moves to the typing input (keyboard opens)');
@@ -523,11 +523,12 @@ async function testTapQueuesBehindTyping() {
   if (!posts.some(p => p.type === 'wheel')) fail('tap ordering: wheel was queued behind typing (it must stay fire-and-forget)');
   else ok('tap ordering: wheel/scroll still goes out immediately, not queued behind typing');
   await page.waitForTimeout(2200);
-  const seq = posts.filter(p => p.type === 'edit' || (p.type === 'mouse' && p.action !== 'mouseMoved')).map(p => p.type === 'edit' ? 'E' : p.action[5].toUpperCase());
-  const firstMouse = seq.findIndex(x => x === 'P' || x === 'R'), lastEdit = seq.lastIndexOf('E');
+  const seq = posts.filter(p => p.type === 'edit' || (p.type === 'mouse' && p.action === 'click'))
+    .map(p => p.type === 'edit' ? 'E' : 'C');
+  const firstMouse = seq.indexOf('C'), lastEdit = seq.lastIndexOf('E');
   if (firstMouse < 0) fail(`tap ordering: the click never arrived (${seq.join('')})`);
   else if (firstMouse < lastEdit) fail(`tap ordering: a click overtook queued edits -> ${seq.join('')}`);
-  else ok(`tap ordering: all edits land before the tap's press/release (${seq.join('')})`);
+  else ok(`tap ordering: all edits land before the tap's click (${seq.join('')})`);
   await context.close();
 }
 
@@ -576,9 +577,9 @@ async function testTapDismissesHostMenu() {
   if (hm !== 'mousedown,mouseup,click') fail(`menu dismiss: host document should see one mousedown/mouseup/click for a tap, saw ${hm}`);
   else ok('menu dismiss: host document-level listeners see the tap (mousedown, mouseup, click)');
   const m = posts.filter(x => x.type === 'mouse');
-  if (m.filter(x => x.action === 'mousePressed').length !== 1 || m.filter(x => x.action === 'mouseReleased').length !== 1)
+  if (m.length !== 1 || m[0].action !== 'click' || m[0].button !== 'left')
     fail(`menu dismiss: the replay must not double-send the click to the page: ${JSON.stringify(m)}`);
-  else ok('menu dismiss: the page still gets exactly one press + one release');
+  else ok('menu dismiss: the page still gets one complete left click');
   await context.close();
 }
 

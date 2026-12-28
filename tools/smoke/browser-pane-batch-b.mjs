@@ -39,7 +39,7 @@ async function newPage({ sseBody } = {}) {
       return route.fulfill({ contentType: 'application/javascript', body: JS });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (/\/(browser-pane-stream|browser-pane-action-notice|live-connections)\.js$/.test(url))   // browser-pane.js imports these modules; this stub serves files by hand
+    if (/\/(browser-pane-stream|browser-pane-address-display|browser-pane-action-notice|live-connections)\.js$/.test(url))   // browser-pane.js imports these modules; this stub serves files by hand
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',

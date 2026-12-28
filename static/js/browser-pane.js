@@ -8,6 +8,7 @@
 
 import { openStream, makeBlobPainter } from './browser-pane-stream.js';
 import { makeActionNoticeLine } from './browser-pane-action-notice.js';
+import { updateAddress } from './browser-pane-address-display.js';
 import { inputTiming } from './browser-input-timing.js';
 
 // Human-opened panes default to this persistent profile instead of a
@@ -1068,8 +1069,9 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       // edit the blur flushes is ordered ahead of the press, not after it.
       _endShadowComposition();
       const c = _bpCoords(img, { clientX: touch.sx, clientY: touch.sy });
-      _bpSend({ type: 'mouse', action: 'mousePressed', button: 'left', buttons: 1, clickCount: 1, ...c });
-      _bpSend({ type: 'mouse', action: 'mouseReleased', button: 'left', buttons: 0, clickCount: 1, ...c });
+      // A full click positions Chromium's pointer before the press. Native picker
+      // indicators use that position, and a phone tap has no preceding mousemove.
+      _bpSend({ type: 'mouse', action: 'click', button: 'left', ...c });
       // Keyboard focus, as the suppressed mousedown used to do it.
       const r = img.getBoundingClientRect();
       imeShadow.style.left = (touch.sx - r.left) + 'px'; imeShadow.style.top = (touch.sy - r.top) + 'px';
@@ -1117,7 +1119,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if (d.s) pageScale = d.s;
     if (d.blob) { paintBlob(d.blob); spin.style.color = '#4caf50'; }
     else if (d.img) { img.src = 'data:image/jpeg;base64,' + d.img; spin.style.color = '#4caf50'; }
-    if (d.url && document.activeElement !== urlInput) urlInput.value = _bpDisplayUrl(d.url);
+    updateAddress(urlInput, d, _bpDisplayUrl);
     if (d.status && d.status !== 'running') {
       spin.textContent = '×'; spin.style.color = '#e57373';
       // A session that died before its first tab attached never sends `tabs`,
@@ -1140,6 +1142,8 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('dialog' in d) _bpRenderDialog(win, d.dialog);
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
     if ('select_menu' in d) renderSelectMenu(d.select_menu);
+    if ('date_picker' in d) renderDatePicker(d.date_picker);
+    if (d.date_picker_failed) datePicker?.failure(d.date_picker_failed);
     if ('http_signin' in d) renderHttpSignIn(d.http_signin);
     if (d.action_notice) showActionNotice(d.action_notice);
   };
@@ -1154,6 +1158,17 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       selectMenu = makeSelectMenu(win, imeShadow, () => _bpSession);
       selectMenu(latestSelectMenu);
     }).catch(() => window.showToast?.('The option menu could not open.'));
+  };
+  let datePicker;
+  let latestDatePicker;
+  const renderDatePicker = data => {
+    latestDatePicker = data;
+    if (datePicker) datePicker.render(data);
+    else if (data) import('./browser-pane-date-picker.js').then(({ makeDatePicker }) => {
+      if (!win.isConnected || datePicker) return;
+      datePicker = makeDatePicker(win, imeShadow, () => _bpSession);
+      datePicker.render(latestDatePicker);
+    }).catch(() => window.showToast?.('The date or time picker could not open.'));
   };
   let httpSignIn;
   let latestSignIn;

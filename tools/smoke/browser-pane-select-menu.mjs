@@ -82,6 +82,9 @@ async function run(width) {
       console.log(`PASS ${width} ${control}: one trusted input and change`);
     };
     const openMenu = async (y) => {
+      // The site's change event can arrive before the pane has dismissed the
+      // preceding dashboard dialog. Wait for the frame to accept clicks again.
+      await menu.waitFor({ state: 'detached' });
       await click(y, true);
       await menu.waitFor({ state: 'visible', timeout: 12000 });
     };
