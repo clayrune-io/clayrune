@@ -28,6 +28,7 @@ export function makeSelectMenu(win, keyboard, sessionId) {
     footer.style.cssText = 'padding:8px 12px;border-top:1px solid #665445;display:flex;justify-content:end';
     const cancel = document.createElement('button');
     cancel.type = 'button';
+    cancel.className = 'btn-secondary';
     cancel.textContent = 'Cancel';
     cancel.style.minHeight = '44px';
     footer.append(cancel);

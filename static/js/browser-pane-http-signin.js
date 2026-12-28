@@ -72,6 +72,7 @@ export function makeHttpSignIn(win, keyboard, sessionId) {
     actions.style.cssText = 'display:flex;justify-content:end;gap:8px';
     const cancel = document.createElement('button');
     cancel.type = 'button';
+    cancel.className = 'btn-secondary';
     cancel.textContent = 'Cancel';
     cancel.style.minHeight = '44px';
     actions.append(cancel);
