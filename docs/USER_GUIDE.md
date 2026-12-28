@@ -2244,6 +2244,26 @@ Update if on an old version.
 Was a real `sizeAgentChat` measurement loop. Fixed in `[2026-05-06]`.
 Update.
 
+### Choose the browser pane engine
+
+New browser panes use the host's installed Google Chrome Stable when available,
+with Playwright Chromium as the fallback. The pane uses its own profile
+directory and starts with its own cookies and sign-ins.
+
+To prefer Playwright Chromium, set `"browser_pane_prefer_chrome": false` in
+`config.json` and restart Clayrune. A valid `MC_BROWSER_CHROMIUM` executable
+override takes precedence. Studio product capture continues to use Playwright
+Chromium by default.
+
+Clayrune skips Chrome if a managed `UserDataDir` policy would redirect it
+away from the pane's profile directory.
+
+On Windows, an existing saved pane profile follows the engine choice. On
+macOS and Linux, saved profiles keep the engine that created them so their
+sign-ins remain usable. Profiles saved before this setting use Playwright
+Chromium by default. If a saved Chrome profile requires Chrome while Playwright
+is forced, enable Chrome again or use a different profile.
+
 ### Move a browser pane between phone and PC
 
 Opening or restoring the same running pane on another device, returning to

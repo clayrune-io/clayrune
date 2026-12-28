@@ -68,7 +68,6 @@ plaintext to anything running as this user — the same honest caveat the secret
 vault makes about its file key backend.
 """
 
-import glob
 from urllib.parse import urlsplit as _urlsplit, quote as _urlquote
 import json
 import os
@@ -105,7 +104,8 @@ from mc import browser_first_load as _first_load
 from mc.browser_zoom import Zoom
 from mc import browser_pane_clipboard as _clip
 from mc.browser_profile_owner import profile_owner as _profile_owner
-from mc.browser_paths import browser_home
+from mc import browser_engine, browser_processes
+from mc.browser_paths import browser_home, is_profile_child
 from mc import browser_lease_cleanup, browser_lease_network
 from mc import browser_profile_sizes
 from mc import browser_page_read as _page_read
@@ -506,7 +506,9 @@ def _profile_dir(name):
     name = (name or '').strip().lower()
     if not _PROFILE_NAME_RE.match(name) or '..' in name:
         return None
-    return os.path.join(_named_profiles_root(), name)
+    root = _named_profiles_root()
+    path = os.path.join(root, name)
+    return path if is_profile_child(path, root) else None
 
 
 def _session_using_profile(name):
@@ -557,7 +559,7 @@ def sweep_orphan_profiles():
     removed = freed = 0
     for name in os.listdir(root):
         path = os.path.join(root, name)
-        if path in live or not os.path.isdir(path):
+        if path in live or not is_profile_child(path, root) or not os.path.isdir(path):
             continue
         try:
             freed += _dir_size(path)
@@ -568,31 +570,6 @@ def sweep_orphan_profiles():
     if removed:
         print(f'[browser] swept {removed} orphaned profile dir(s), '
               f'freed {freed // (1024 * 1024)} MB', flush=True)
-
-
-_UDD_FLAG_RE = re.compile(r'--user-data-dir=("[^"]*"|\S+)')
-_PORT_FLAG_RE = re.compile(r'--remote-debugging-port=(\d+)')
-
-
-def _cmdline_user_data_dir(cmdline):
-    """The `--user-data-dir` value off a Chromium command line, unquoted, or
-    None if the flag isn't present."""
-    m = _UDD_FLAG_RE.search(cmdline or '')
-    if not m:
-        return None
-    val = m.group(1)
-    if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
-        val = val[1:-1]
-    return val
-
-
-def _under_root(path, root):
-    """True if `path` is `root` itself or nested under it — both sides
-    case-normalised, matching `test_named_root_is_not_inside_the_swept_root`'s
-    own comparison so a Windows drive-letter case difference can't defeat it."""
-    p = os.path.normcase(os.path.abspath(path))
-    r = os.path.normcase(os.path.abspath(root))
-    return p == r or p.startswith(r + os.sep)
 
 
 def sweep_leaked_pane_chromiums():
@@ -611,7 +588,7 @@ def sweep_leaked_pane_chromiums():
     (`browser_sessions`). What happens next depends on where that
     user-data-dir lives:
 
-      - under `_profiles_root()` (throwaway) or `_named_profiles_root()`
+      - a direct profile dir in `_profiles_root()` or `_named_profiles_root()`
         (saved login) → close it via `_cdp_browser_close`. A NAMED
         profile is never hard-killed if Browser.close doesn't make it exit —
         only Browser.close flushes cookies (see `_graceful_close`'s
@@ -651,26 +628,35 @@ def sweep_leaked_pane_chromiums():
                      for s in browser_sessions.values() if s.get('user_data_dir')}
 
     closed, failed, reported = [], [], []
-    for pid, cmd in rows:
-        if '--type=' in cmd or '--headless' not in cmd:
+    for pid, argv in rows:
+        switches = browser_processes.switches(argv)
+        if not switches or '--type' in switches or '--headless' not in switches:
             continue  # a child process, or a visible (non-pane) Chromium
-        m = _PORT_FLAG_RE.search(cmd)
-        udd = _cmdline_user_data_dir(cmd)
-        if not m or not udd:
+        port_flag = switches.get('--remote-debugging-port', '')
+        udd = switches.get('--user-data-dir')
+        if not port_flag.isascii() or not port_flag.isdecimal() or len(port_flag) > 5 or not udd:
             continue
-        port = int(m.group(1))
+        port = int(port_flag)
+        if not 0 < port <= 65535:
+            continue
         if os.path.normcase(os.path.abspath(udd)) in live_dirs:
             continue  # a session this process itself is driving — not a leak
 
-        under_named = _under_root(udd, named_root)
-        under_eph = not under_named and _under_root(udd, eph_root)
+        under_named = is_profile_child(udd, named_root)
+        under_eph = is_profile_child(udd, eph_root)
         if not (under_named or under_eph):
             reported.append({'pid': pid, 'user_data_dir': udd, 'port': port})
+            continue
+        if browser_engine.profile_redirected(argv[0]):
             continue
 
         entry = {'pid': pid, 'user_data_dir': udd, 'port': port,
                  'named': under_named}
-        ok, err = _cdp_browser_close(port)
+        if (browser_processes.still_matches(pid, argv)
+                and browser_processes.owns_debug_port(pid, port)):
+            ok, err = _cdp_browser_close(port)
+        else:
+            ok, err = False, 'cannot verify the pane owns its debugging port'
         exited = False
         if ok:
             deadline = _time.time() + 5
@@ -692,7 +678,8 @@ def sweep_leaked_pane_chromiums():
             print(f'[browser] leak sweep: leaked NAMED-profile Chromium pid {pid} '
                   f'at {udd} did not respond to Browser.close ({err}) — left '
                   f'running, never hard-killed', flush=True)
-        elif _kill_pid_fn is not None and _kill_pid_fn(pid, tree=True):
+        elif (is_profile_child(udd, eph_root) and browser_processes.still_matches(pid, argv)
+              and _kill_pid_fn is not None and _kill_pid_fn(pid, tree=True)):
             entry['action'] = 'killed'
             closed.append(entry)
             print(f'[browser] leak sweep: hard-killed leaked throwaway pane '
@@ -714,41 +701,7 @@ def sweep_leaked_pane_chromiums():
 
 
 def _find_chromium():
-    """Locate the Chromium binary from the Playwright browser cache (or an
-    explicit override). Returns None if not found."""
-    override = os.environ.get('MC_BROWSER_CHROMIUM')
-    if override and os.path.exists(override):
-        return override
-    root = os.path.join(os.path.expanduser('~'), 'AppData', 'Local', 'ms-playwright')
-    if os.name != 'nt':
-        root = os.path.join(os.path.expanduser('~'), '.cache', 'ms-playwright')
-    # Playwright's cache on macOS is ~/Library/Caches, not ~/.cache.
-    mac_root = os.path.join(os.path.expanduser('~'), 'Library', 'Caches', 'ms-playwright')
-    pats = [
-        os.path.join(root, 'chromium-*', 'chrome-win64', 'chrome.exe'),
-        os.path.join(root, 'chromium-*', 'chrome-win', 'chrome.exe'),
-        os.path.join(root, 'chromium-*', 'chrome-linux', 'chrome'),
-        os.path.join(root, 'chromium-*', 'chrome-mac', 'Chromium.app', 'Contents', 'MacOS', 'Chromium'),
-        # Chrome for Testing layouts, what Playwright installs on Linux x64
-        # and macOS now (playwright-core 1.60 EXECUTABLE_PATHS): the two above
-        # never matched them, so the pane found no Chromium on those hosts.
-        os.path.join(root, 'chromium-*', 'chrome-linux64', 'chrome'),
-        os.path.join(mac_root, 'chromium-*', 'chrome-mac-*', 'Google Chrome for Testing.app',
-                     'Contents', 'MacOS', 'Google Chrome for Testing'),
-    ]
-    found = []
-    for p in pats:
-        found.extend(glob.glob(p))
-    if not found:
-        return None
-    # Highest chromium-<N> build wins.
-    def _rev(path):
-        try:
-            seg = [s for s in path.split(os.sep) if s.startswith('chromium-')][0]
-            return int(seg.split('-')[1])
-        except Exception:
-            return 0
-    return sorted(found, key=_rev)[-1]
+    return browser_engine.pane_executable(state.CONFIG.get(browser_engine.PREFER_CHROME, True) is not False)
 
 
 def _free_port():
@@ -1107,6 +1060,7 @@ def _start_ua_guard(session, port):
         return
     try:
         ver = _cdp_version(session, timeout=2)
+        session['wheel_deltas_use_css_pixels'] = browser_engine.wheel_deltas_use_css_pixels(ver.get('Browser'))
         ws = _cdp_browser_conn(session, ver, timeout=3)
     except Exception as e:
         session['error'] = f'UA guard connect failed: {e}'
@@ -2387,6 +2341,13 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
         err = _release_held_profile(profile, udd)
         if err:
             return None, err
+        try:
+            chromium = browser_engine.named_profile_executable(
+                chromium, udd, state.CONFIG.get(browser_engine.PREFER_CHROME, True) is not False)
+        except (OSError, ValueError) as e:
+            return None, f"could not open profile '{profile}': {e}"
+    if browser_engine.profile_redirected(chromium):
+        return None, 'a managed browser policy overrides the pane profile directory'
     global _swept_orphans
     if not _swept_orphans:
         # Lazy, once per process, and only when the pane is actually used —
@@ -2398,6 +2359,8 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
     port = None if use_pipe else _free_port()
     if profile is None:
         udd = os.path.join(_profiles_root(), sid)
+        if not is_profile_child(udd, _profiles_root()):
+            return None, 'invalid throwaway browser profile directory'
     os.makedirs(udd, exist_ok=True)
     dpr = _clamp_dpr(dpr)
     view = (_clamp_view(*view) if view else None) or (VIEW_W, VIEW_H)
@@ -2424,6 +2387,9 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
         # The flag turns off only that marker; the pipe and what it closes stay.
         _NO_AUTOMATION_MARKER,
         '--no-first-run', '--no-default-browser-check',
+        # Chrome 159's legacy screenshot path can wait on an unpresented frame
+        # in a background Agent tab. A new compositor surface avoids the wait.
+        '--enable-features=CDPScreenshotNewSurface',
         f'--window-size={view[0] + WINDOW_CHROME_W},{view[1] + WINDOW_CHROME_H}',
     ]
     # GPU on and a real-sized screen that carries the dpr (MC-1090): see
@@ -2449,6 +2415,8 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
     from mc import browser_default_ua
     args += browser_default_ua.default_ua_args(
         chromium, enabled=bool(state.CONFIG.get('browser_pane_default_ua', True)))
+    if browser_processes.switches(args) is None:
+        return None, 'conflicting browser profile or debugging flags'
     args.append('about:blank')
     cdp = None
     try:
@@ -2562,59 +2530,31 @@ def _profile_dir_locked(udd):
         return False
 
 
-def _scan_chromium_processes():
-    """``[(pid, cmdline), ...]`` for every running process whose image matches
-    the resolved Chromium binary — browser AND child (`--type=renderer` etc.)
-    processes alike, unfiltered. None on enumeration failure (fail closed);
-    callers must not read that as "no Chromiums running".
-
-    Shared by `_profile_holder` (one profile's holder, used on the launch
-    path) and `sweep_leaked_pane_chromiums` (every leaked one, used by the
-    MC-997 sweep) so there is exactly one process-table scan implementation,
-    not one per caller."""
-    image = os.path.basename(_find_chromium() or 'chrome.exe')
-    rows = []
-    try:
-        if sys.platform == 'win32':
-            ps = ("Get-CimInstance Win32_Process -Filter \"Name='%s'\" | "
-                  "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress" % image)
-            out = subprocess.run(['powershell', '-NoProfile', '-Command', ps],
-                                 capture_output=True, text=True, encoding='utf-8', errors='replace',
-                                 timeout=15, creationflags=_POPEN_FLAGS, startupinfo=_STARTUPINFO).stdout
-            data = json.loads(out) if out.strip() else []
-            for r in (data if isinstance(data, list) else [data]):
-                rows.append((int(r.get('ProcessId') or 0), r.get('CommandLine') or ''))
-        else:
-            out = subprocess.run(['ps', '-eo', 'pid=,args='], capture_output=True,
-                                 text=True, encoding='utf-8', errors='replace', timeout=15).stdout
-            for line in out.splitlines():
-                pid, _, args = line.strip().partition(' ')
-                if pid.isdigit():
-                    rows.append((int(pid), args))
-    except Exception as e:
-        print(f'[browser] chromium process scan failed: {e}', flush=True)
-        return None
-    return rows
+_scan_chromium_processes = browser_processes.scan
 
 
 def _profile_holder(udd):
     """``(pid, cmdline)`` of the browser process holding ``udd``, or None.
 
     Only called once _profile_dir_locked has said the dir IS held, so the
-    process-table scan (~0.8s via CIM on Windows) is paid on the failure
+    process-table scan is paid on the failure
     path alone. Child processes (`--type=renderer` etc.) carry the same
     --user-data-dir, so they are excluded to land on the browser process.
     """
+    if not (is_profile_child(udd, _named_profiles_root()) or is_profile_child(udd, _profiles_root())):
+        return None
     rows = _scan_chromium_processes()
     if rows is None:
         return None
-    flag = f'--user-data-dir={udd}'
-    for pid, cmd in rows:
-        if '--type=' in cmd:
+    for pid, argv in rows:
+        switches = browser_processes.switches(argv)
+        if not switches or '--type' in switches:
             continue
-        i = cmd.find(flag)
-        if i >= 0 and cmd[i + len(flag):i + len(flag) + 1] in ('', ' ', '"'):
-            return pid, cmd
+        path = switches.get('--user-data-dir')
+        if (path and os.path.isabs(path)
+                and os.path.normcase(os.path.abspath(path)) == os.path.normcase(os.path.abspath(udd))
+                and not browser_engine.profile_redirected(argv[0])):
+            return pid, argv
     return None
 
 
@@ -2739,8 +2679,10 @@ def _graceful_close(session, timeout=10):
         return False
     if _cdp_transport(session) is not None:
         ok, err = _cdp_pipe_close(session)
+    elif (port := session.get('port')) and browser_processes.owns_debug_port(proc.pid, port):
+        ok, err = _cdp_browser_close(port)
     else:
-        ok, err = _cdp_browser_close(session.get('port'))
+        ok, err = False, 'cannot verify the pane owns its debugging port'
     if not ok:
         print(f'[browser] graceful close failed for '
               f'{session.get("session_id")}: {err}', flush=True)
@@ -2781,7 +2723,16 @@ def close_all_sessions(timeout=2.5):
 def _kill_browser_session(session):
     session['status'] = 'stopped'
     _auth_diagnostics.session_ended(session)
-    proc = session.get('proc')
+    udd = session.get('user_data_dir')
+    root = _named_profiles_root() if session.get('profile') else _profiles_root()
+    owned = is_profile_child(udd, root)
+    proc = session.get('proc') if owned else None
+    if proc is not None:
+        argv = getattr(proc, 'args', None)
+        switches = browser_processes.switches(argv) if isinstance(argv, (list, tuple)) else None
+        owned = bool(switches and switches.get('--user-data-dir') == udd)
+        if not owned:
+            proc = None
     # A named profile IS the saved login, so it must reach disk before the
     # process dies — ask Chromium to close itself and only fall back to the
     # hard kill. Throwaway profiles are deleted below, so there is nothing to
@@ -2804,7 +2755,8 @@ def _kill_browser_session(session):
             proc.wait(timeout=5)
         except Exception as e:
             print(f'[browser] session process wait failed: {e}', flush=True)
-    _close_cdp_transport(session)
+    if owned:
+        _close_cdp_transport(session)
     from mc import browser_agent_tabs
     browser_agent_tabs.browser_closed(session)
     # Drop the throwaway Chromium profile. Must happen AFTER the process is
@@ -2817,7 +2769,7 @@ def _kill_browser_session(session):
     if session.get('profile'):
         return
     udd = session.get('user_data_dir')
-    if udd:
+    if owned:
         try:
             shutil.rmtree(udd, ignore_errors=True)
         except Exception as e:
@@ -3038,7 +2990,7 @@ def _inverse_page_scale(page_scale):
     return 1.0 / ps if 0.1 <= ps <= 10 else 1.0
 
 
-def _input_commands(data, page_scale=1.0):
+def _input_commands(data, page_scale=1.0, *, wheel_deltas_use_css_pixels=False):
     """Translate one /api/browser/input request into the CDP commands to queue.
 
     Pure (no session, no socket) so the translation is unit-testable, and the
@@ -3052,8 +3004,8 @@ def _input_commands(data, page_scale=1.0):
     home page) is laid out 980px wide and drawn at 412/980. Unscaled, every tap
     on such a page lands ~2.4x too close to the origin: the soft keyboard opens
     (the pane's own input is focused) and the page's field never gets the
-    text. Wheel x/y follow the same convention; wheel DELTAS do not -- Chromium
-    already scales those (pinned in test_browser_input_live.py)."""
+    text. Wheel x/y follow the same convention. Chromium before M158 scales
+    the wheel deltas itself. From M158 they are CSS pixels on the wire."""
     kind = data.get('type')
     inv = _inverse_page_scale(page_scale)
     if kind == 'mouse':
@@ -3082,9 +3034,11 @@ def _input_commands(data, page_scale=1.0):
             'buttons': int(data.get('buttons', 0)),
         })]
     if kind == 'wheel':
+        delta_scale = inv if wheel_deltas_use_css_pixels else 1.0
         return [('Input.dispatchMouseEvent', {
             'type': 'mouseWheel', 'x': float(data['x']) * inv, 'y': float(data['y']) * inv,
-            'deltaX': float(data.get('deltaX', 0)), 'deltaY': float(data.get('deltaY', 0)),
+            'deltaX': float(data.get('deltaX', 0)) * delta_scale,
+            'deltaY': float(data.get('deltaY', 0)) * delta_scale,
         })]
     if kind == 'text':
         return [('Input.insertText', {'text': data.get('text', '')})]
@@ -3230,7 +3184,8 @@ def browser_input():
             else:
                 threading.Thread(target=_apply_view, args=(session, view, mobile), daemon=True).start()
         else:
-            for cmd in _input_commands(data, page_scale=session.get('page_scale', 1.0)):
+            for cmd in _input_commands(data, page_scale=session.get('page_scale', 1.0),
+                                       wheel_deltas_use_css_pixels=session.get('wheel_deltas_use_css_pixels', False)):
                 put(cmd)
     except (KeyError, ValueError, TypeError) as e:
         return jsonify({'error': f'bad input payload: {e}'}), 400
@@ -4011,7 +3966,7 @@ def browser_profiles():
     if os.path.isdir(root):
         for name in sorted(os.listdir(root)):
             path = os.path.join(root, name)
-            if os.path.isdir(path):
+            if is_profile_child(path, root) and os.path.isdir(path):
                 found.append((name, path))
     sizes = browser_profile_sizes.cached_sizes([p for _n, p in found], _dir_size)
     out = []

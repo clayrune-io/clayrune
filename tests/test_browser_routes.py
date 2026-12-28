@@ -75,6 +75,8 @@ def profiles(tmp_path, monkeypatch):
     # The sweep is server-process-only (see SWEEP_ENABLED); these tests are
     # exercising it deliberately, against redirected roots under tmp_path.
     monkeypatch.setattr(br, 'SWEEP_ENABLED', True)
+    monkeypatch.setattr(br.browser_processes, 'owns_debug_port', lambda pid, port: True)
+    monkeypatch.setattr(br.browser_processes, 'still_matches', lambda pid, argv: True)
     browser_sessions.clear()
     yield eph, named
     browser_sessions.clear()
@@ -224,8 +226,9 @@ def test_invalid_profile_is_rejected_before_anything_launches(profiles, monkeypa
 # directory survived to look healthy.
 
 class _FakeProc:
-    def __init__(self, exits=True):
+    def __init__(self, exits=True, profile=None):
         self.pid, self._exits, self.killed, self.waited = 4242, exits, False, False
+        self.args = ['chrome.exe', f'--user-data-dir={profile}'] if profile else ['chrome.exe']
 
     def kill(self):
         self.killed = True
@@ -242,7 +245,7 @@ def test_named_profile_is_closed_gracefully_not_killed(profiles, monkeypatch):
     saved.mkdir()
     calls = []
     monkeypatch.setattr(br, '_graceful_close', lambda s, **k: calls.append(s) or True)
-    proc = _FakeProc()
+    proc = _FakeProc(profile=saved)
     br._kill_browser_session({'user_data_dir': str(saved), 'profile': 'reddit',
                               'proc': proc, 'port': 1})
     assert len(calls) == 1, 'a saved login must be flushed before the process dies'
@@ -254,7 +257,7 @@ def test_a_hung_chromium_still_gets_killed(profiles, monkeypatch):
     saved = profiles[1] / 'reddit'
     saved.mkdir()
     monkeypatch.setattr(br, '_graceful_close', lambda s, **k: False)
-    proc = _FakeProc()
+    proc = _FakeProc(profile=saved)
     br._kill_browser_session({'user_data_dir': str(saved), 'profile': 'reddit',
                               'proc': proc, 'port': 1})
     assert proc.killed
@@ -267,7 +270,7 @@ def test_throwaway_profiles_are_not_waited_on(profiles, monkeypatch):
     throwaway.mkdir()
     monkeypatch.setattr(br, '_graceful_close',
                         lambda s, **k: pytest.fail('should not flush a throwaway'))
-    proc = _FakeProc()
+    proc = _FakeProc(profile=throwaway)
     br._kill_browser_session({'user_data_dir': str(throwaway), 'profile': None,
                               'proc': proc, 'port': 1})
     assert proc.killed and not throwaway.exists()
@@ -1838,7 +1841,7 @@ def _chromium_row(pid, udd, port=9333, headless=True, child=False):
         parts.append('--type=renderer')
     parts.append(f'--remote-debugging-port={port}')
     parts.append(f'--user-data-dir={udd}')
-    return (pid, ' '.join(parts))
+    return pid, parts
 
 
 # ── _cdp_browser_close: the one shared Browser.close call site ─────────────
@@ -1880,33 +1883,27 @@ def test_cdp_browser_close_sends_browser_close(monkeypatch):
 
 # ── _profile_holder now delegates to _scan_chromium_processes ──────────────
 
-def test_profile_holder_fails_closed_on_scan_failure(monkeypatch):
+def test_profile_holder_fails_closed_on_scan_failure(profiles, monkeypatch):
     monkeypatch.setattr(br, '_scan_chromium_processes', lambda: None)
-    assert br._profile_holder('/p/main') is None
+    assert br._profile_holder(str(profiles[1] / 'main')) is None
 
 
-def test_profile_holder_filters_child_processes(monkeypatch):
-    rows = [(1, 'chrome.exe --type=renderer --user-data-dir=/p/main'),
-            (2, 'chrome.exe --user-data-dir=/p/main')]
+def test_profile_holder_filters_child_processes(profiles, monkeypatch):
+    path = str(profiles[1] / 'main')
+    rows = [_chromium_row(1, path, child=True), _chromium_row(2, path)]
     monkeypatch.setattr(br, '_scan_chromium_processes', lambda: rows)
-    assert br._profile_holder('/p/main') == (2, rows[1][1])
+    assert br._profile_holder(path) == rows[1]
 
 
 # ── pure helpers ─────────────────────────────────────────────────────────────
 
-def test_cmdline_user_data_dir_extracts_and_unquotes():
-    assert br._cmdline_user_data_dir('chrome.exe --user-data-dir=/p/main --x') == '/p/main'
-    assert br._cmdline_user_data_dir('chrome.exe --user-data-dir="C:/a b/c" --x') == 'C:/a b/c'
-    assert br._cmdline_user_data_dir('chrome.exe --headless') is None
-
-
-def test_under_root_matches_root_itself_and_nested(tmp_path):
-    root = tmp_path / 'root'
-    root.mkdir()
-    child = root / 'sub'
-    assert br._under_root(str(root), str(root)) is True
-    assert br._under_root(str(child), str(root)) is True
-    assert br._under_root(str(tmp_path / 'sibling'), str(root)) is False
+def test_process_switches_keep_spaces_and_reject_ambiguous_profile_flags():
+    path = 'C:/a b/c'
+    argv = ['chrome.exe', f'--user-data-dir={path}', '--headless']
+    assert br.browser_processes.switches(argv)['--user-data-dir'] == path
+    assert br.browser_processes.switches(argv + ['--user-data-dir=other']) is None
+    assert br.browser_processes.switches(argv + ['-user-data-dir=other']) is None
+    assert '--user-data-dir' not in br.browser_processes.switches(['chrome.exe', '--x=--user-data-dir=A'])
 
 
 # ── sweep_leaked_pane_chromiums: candidate selection + close/kill policy ────
@@ -1978,6 +1975,56 @@ def test_leak_sweep_reports_only_outside_clayrune_roots(profiles, monkeypatch, t
     assert [r['pid'] for r in report['reported']] == [333]
 
 
+def test_everyday_chrome_is_not_a_pane_process(profiles, tmp_path, monkeypatch):
+    eph, named = profiles
+    everyday = tmp_path / 'Google Chrome User Data'
+    everyday.mkdir()
+    cookie = everyday / 'Cookies'
+    cookie.write_text('fixture only', encoding='utf-8')
+    lookalike_flag = f'--other=--user-data-dir={named / "main"}'
+    rows = [
+        (11, ['chrome.exe', '--restore-last-session']),
+        _chromium_row(12, str(everyday)),
+        (13, ['chrome.exe', '--headless', '--remote-debugging-port=9333', lookalike_flag]),
+        (14, ['chrome.exe', '--headless', '--remote-debugging-port=9333',
+              f'--user-data-dir={everyday}', f'--user-data-dir={eph / "duplicate"}']),
+    ]
+    monkeypatch.setattr(br, '_scan_chromium_processes', lambda: rows)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail('attempted to manage an unrelated browser')
+
+    monkeypatch.setattr(br, '_cdp_browser_close', forbidden)
+    monkeypatch.setattr(br, '_kill_pid_fn', forbidden)
+    monkeypatch.setattr(br, '_close_cdp_transport', forbidden)
+    monkeypatch.setattr(br.shutil, 'rmtree', forbidden)
+    assert br._profile_holder(str(everyday)) is None
+    assert br._profile_holder(str(named / 'main')) is None
+    assert not br.sweep_leaked_pane_chromiums()['closed']
+    br.sweep_orphan_profiles()
+    for profile in (None, 'main'):
+        proc = _FakeProc(profile=everyday)
+        br._kill_browser_session({'user_data_dir': str(everyday), 'profile': profile, 'proc': proc})
+        assert not proc.killed
+    proc = _FakeProc(profile=everyday)
+    br._kill_browser_session({'user_data_dir': str(eph / 'different'), 'profile': None, 'proc': proc})
+    assert not proc.killed
+    assert cookie.read_text(encoding='utf-8') == 'fixture only'
+
+
+def test_leak_sweep_cannot_close_another_browsers_debug_port(profiles, monkeypatch):
+    eph, _named = profiles
+    monkeypatch.setattr(br, '_scan_chromium_processes',
+                        lambda: [_chromium_row(42, str(eph / 'orphan'))])
+    monkeypatch.setattr(br.browser_processes, 'owns_debug_port', lambda pid, port: False)
+    monkeypatch.setattr(br.browser_processes, 'still_matches', lambda pid, argv: False)
+    monkeypatch.setattr(br, '_cdp_browser_close', lambda port: pytest.fail('port belongs to another PID'))
+    monkeypatch.setattr(br, '_kill_pid_fn', lambda *a, **k: pytest.fail('pane PID has exited'))
+    report = br.sweep_leaked_pane_chromiums()
+    assert report['closed'] == []
+    assert report['failed'][0]['action'] == 'kill_failed'
+
+
 def test_leak_sweep_skips_a_non_headless_chromium(profiles, monkeypatch):
     eph, _named = profiles
     udd = str(eph / 'visible')
@@ -1992,8 +2039,8 @@ def test_leak_sweep_skips_a_non_headless_chromium(profiles, monkeypatch):
 def test_leak_sweep_skips_a_chromium_with_no_debug_port(profiles, monkeypatch):
     eph, _named = profiles
     udd = str(eph / 'noport')
-    pid, cmd = _chromium_row(555, udd)
-    row = (pid, cmd.replace('--remote-debugging-port=9333', ''))
+    pid, argv = _chromium_row(555, udd)
+    row = (pid, [arg for arg in argv if not arg.startswith('--remote-debugging-port=')])
     monkeypatch.setattr(br, '_scan_chromium_processes', lambda: [row])
     monkeypatch.setattr(br, '_cdp_browser_close',
                         lambda port: pytest.fail('no port means no CDP endpoint to identify it by'))

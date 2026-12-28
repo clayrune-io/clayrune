@@ -564,6 +564,8 @@ def _load_config():
         # make the 🌐 Browser button reuse one persistent, signed-in profile.
         # Per-launch opt-out: POST /api/browser/launch {"ephemeral": true}.
         'browser_default_profile': '',
+        # Prefer installed Google Chrome for new panes. False uses Playwright.
+        'browser_pane_prefer_chrome': True,
         'browser_unattended_operate_enabled': False,
         # Browser pane transport: True (default) speaks CDP over a pipe, so no
         # debugging port exists for another local process to attach to

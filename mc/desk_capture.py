@@ -11,7 +11,7 @@ import threading
 import time
 from urllib.parse import urljoin, urlsplit
 
-from mc import browser_cdp_pipe, browser_first_load, desk, desk_pieces
+from mc import browser_cdp_pipe, browser_engine, browser_first_load, desk, desk_pieces
 from mc.blueprints import browser_routes
 from mc.core import _log
 from mc.desk_capture_network import CaptureProxy, address, origin
@@ -97,7 +97,7 @@ def target(project_id: str, page, *, load_project, local_url: str) -> tuple[str,
 
 
 def screenshot(url: str, allowed: set, *, project_id: str, page_id=None) -> bytes:
-    chrome = browser_routes._find_chromium()
+    chrome = browser_engine.playwright_executable()
     if not chrome:
         raise Error('Chromium is not installed on this server. Capture is unavailable.', 503)
     proxy = CaptureProxy(allowed=allowed, max_tunnels=512)
