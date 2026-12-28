@@ -1,5 +1,23 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: mail and app links (MC-1315)
+
+Device handoff remains unavailable. At 390 and 1280 on Chrome 159 and
+Playwright Chromium 151, same-tab anchors and scripted navigations to an
+unregistered app scheme emitted Page navigation notifications.
+Target-blank links emitted a window-open notification. The HTTP redirect
+emitted notifications for its HTTP URL. Fetch interception at request and
+response stages paused the HTTP request and its 302 response, but produced no
+pause for the app URL in any of those cases. Without a browser-side gate
+that can hold the launch before the host sees it, a dashboard confirmation
+would be too late. The test did not invoke a registered local handler.
+
+A future device handoff needs an explicit scheme allow-list limited to known
+protocols. A refuse-list alone would let newly installed operating system
+handlers through. Any browser-side interception also needs to cover direct
+links, scripts, popups, frames and redirects before emitting a dashboard
+prompt. No forwarding rule was added.
+
 ## 2026-12-28: print to PDF (MC-1315)
 
 The dashboard's **Print to PDF** control and Ctrl+P save through the pane's
