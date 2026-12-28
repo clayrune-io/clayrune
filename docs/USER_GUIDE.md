@@ -2267,6 +2267,10 @@ the top-bar X remains available.
 When an agent suggests a page in chat, select **Open in browser pane** beside
 the shown destination. Select **Attach browser pane** to view a running pane.
 
+The pane shows a status line when a page cannot load, when a site answers with
+an error, when the pane closes a popup,
+or when a closing popup ends the agent's tab. The line appears above the page.
+
 In a manual chat, ask the agent to take a browser pane screenshot, read a
 chart, or find and operate a visible control. The agent can open the saved PNG,
 list the page's links and form controls, and target a control directly. For

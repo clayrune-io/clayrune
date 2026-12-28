@@ -55,6 +55,9 @@ def site(tmp_path):
             port = self.server.server_port
             outside = f'https://outside.test:{port}'
             nested = f'https://nested.test:{port}'
+            from browser_action_fixture import serve_action_fixture
+            if serve_action_fixture(self, outside, nested):
+                return
             if path == '/download.bin':
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/octet-stream')

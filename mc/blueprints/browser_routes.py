@@ -1261,6 +1261,9 @@ def _start_ua_guard(session, port):
                                                        'flatten': True}}))
                     if control:
                         document_guard.attached(msg, *control)
+                    elif document_guard.outcomes.watch(msg):
+                        ws.send(json.dumps({'id': 0, 'sessionId': sid, 'method': 'Network.enable',
+                                            'params': {'maxPostDataSize': 0}}))
                 finally:
                     if p.get('waitingForDebugger') and not control:
                         ws.send(json.dumps({'id': 0, 'sessionId': sid,

@@ -1,5 +1,11 @@
 # Clayrune — Changelog
 
+## [2026-12-27] - Browser pane explains blocked pages and closed popups
+
+- Agent element clicks can now open popups that need user activation. If the click changes tabs, the agent is told to observe the current tab before acting again.
+- The pane shows a line when a page load is blocked or fails, a site answers with an error, a popup is closed by the pane, or a closing popup ends the agent's tab.
+- Needs a server restart and a hard reload.
+
 ## [2026-12-27] - Send a waiting message to a new chat
 
 - Move a waiting message and its attachments into a new chat with the same agent and model. The original bubble links to the new chat, and the answer returns to the original chat.
