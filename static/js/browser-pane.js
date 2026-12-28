@@ -1162,6 +1162,16 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('select_menu' in d) renderSelectMenu(d.select_menu);
     if ('date_picker' in d) renderDatePicker(d.date_picker);
     if ('fullscreen' in d) renderFullscreen(d.fullscreen);
+    if (d.save_picker_notice) {
+      const { target_id: target } = d.save_picker_notice;
+      import('./browser-pane-save-picker.js').then(({ showSavePickerNotice }) => {
+        if (win.isConnected && win._bpActiveTab === target) showSavePickerNotice();
+      }).catch(() => {
+        if (win.isConnected && win._bpActiveTab === target) {
+          window.showToast?.('The site’s file picker could not open.');
+        }
+      });
+    }
     if (d.date_picker_failed) datePicker?.failure(d.date_picker_failed);
     if ('http_signin' in d) renderHttpSignIn(d.http_signin);
     if (d.action_notice) showActionNotice(d.action_notice);

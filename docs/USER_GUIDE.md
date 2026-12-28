@@ -2260,6 +2260,13 @@ If the site rejects the entry, the pane asks you to check the field.
 
 If a page requests HTTP Basic or Digest sign-in, the pane shows **Site sign-in** with the site's address and fields for your username and password. Select **Sign in** or **Cancel**. Chromium may reuse a successful sign-in in other tabs of that pane. An agent tab that encounters its own challenge asks for a person to sign in through a dashboard tab. A challenged form submission can be retried from the site after you sign in.
 
+### Save files offered by a website
+
+If a site's file picker is unavailable, the pane shows a notice. If the
+site offers a download option, use it and select **Open / download** when
+the file is ready. Regular website upload fields still open a file chooser
+on your device.
+
 ### Leave a site's fullscreen view
 
 A site's fullscreen content fits inside the pane. Press Escape while the

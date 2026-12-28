@@ -101,6 +101,7 @@ from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
 from mc import browser_pane_print as _print_pdf
 from mc import browser_pane_fullscreen as _fullscreen
+from mc import browser_pane_save_picker as _save_picker
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
@@ -2291,8 +2292,11 @@ def _run_cdp(session):
                 _dialogs.update(session, _target_id_for_sid(session, msg_sid), None)
             elif method == 'Page.fileChooserOpened':
                 p = msg.get('params') or {}
+                target = _target_id_for_sid(session, msg_sid)
+                if _save_picker.take_node_less_chooser(session, target, p):
+                    continue
                 session['file_chooser'] = {
-                    'target_id': _target_id_for_sid(session, msg_sid),
+                    'target_id': target,
                     'mode': p.get('mode'),  # 'selectSingle' | 'selectMultiple'
                     'backend_node_id': p.get('backendNodeId'),
                 }

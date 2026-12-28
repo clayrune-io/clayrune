@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Browser pane explains unavailable native file pickers
+
+- The pane shows a notice when a site's native file picker is unavailable. A website fallback can still send a normal download.
+
 ## [2026-12-28] - Browser fullscreen fits the pane
 
 - A site's fullscreen view fits the browser pane. Press Escape or select **Exit fullscreen** to restore its normal size.

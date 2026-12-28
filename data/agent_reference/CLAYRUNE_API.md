@@ -384,6 +384,11 @@ the active human page enters fullscreen and `fullscreen: null` on exit
 or when the tab is no longer visible. The exit button sends Escape through
 the existing dashboard input route.
 
+A `save_picker_notice: {target_id, id}` dashboard stream update means Chromium
+canceled a native File System Access chooser without an HTML input node.
+The page gets Chromium's native cancellation. A site's fallback can use the
+existing download path.
+
 Surfacing it to the user (chat markers, each on its OWN line):
 
 - `[browser:https://example.com]` renders **Open in browser pane** with the URL.

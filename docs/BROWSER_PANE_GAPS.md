@@ -1,5 +1,26 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: native save picker notice (MC-1315)
+
+At 390 and 1280, Chrome 159 and Playwright Chromium 151 expose
+`showSaveFilePicker` and reject it with `AbortError` in the pane. The legacy
+DevTools file-chooser event has no input node or chooser request ID. Both builds
+returned `-32601` for `Page.handleFileChooser`. A newer [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-handleFileChooser)
+documents that command, but neither installed engine can give the page a
+native handle over this route.
+
+The actual [browser-fs-access](https://github.com/GoogleChromeLabs/browser-fs-access)
+0.40.0 library chose its native branch in all four cases and propagated
+the rejection. An explicit catch followed by a Blob and download anchor
+delivered the file in all four cases. Feature detection alone can leave a
+web app without its download fallback.
+
+The pane reports an unavailable native picker in the active human tab.
+The event also covers other native File System Access choosers because these
+engines do not identify the type. Repeated requests share a five-second
+notice limit. The existing HTML file input flow and normal download path
+continue to handle uploads and website fallback downloads.
+
 ## 2026-12-28: fullscreen fits the pane (MC-1315)
 
 On Chrome 159 and Playwright Chromium 151 at a dashboard width of 1280,
