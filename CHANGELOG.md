@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Browser fullscreen fits the pane
+
+- A site's fullscreen view fits the browser pane. Press Escape or select **Exit fullscreen** to restore its normal size.
+
 ## [2026-12-28] - Print browser pane pages to PDF
 
 - Save PDFs through the pane's download link using **Print to PDF** or Ctrl+P. If Chrome reports a busy print job after the site's Print button, reload and use the pane control.

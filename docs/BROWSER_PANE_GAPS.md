@@ -1,5 +1,23 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: fullscreen fits the pane (MC-1315)
+
+On Chrome 159 and Playwright Chromium 151 at a dashboard width of 1280,
+a native fullscreen request initially enlarged the page from 1120×685 to
+1920×1024. The pane now fits the fullscreen viewport and frame back to
+1120×685. The browser can report the initial larger size until its native
+fullscreen event is processed and a resize follows. At width 390, the
+existing phone viewport already kept the page at 390×732.
+
+Setting window bounds while fullscreen exited fullscreen on both engines.
+Updating screen dimensions alone changed the reported screen while leaving
+the large viewport. A target-local viewport override sized both the page
+and the screencast. Clearing it on exit alone restored the fullscreen
+compositor size even though the browser window bounds were back to normal.
+Restoring the visible size after clearing the override also restores the
+page's original viewport and screen readings. Escape, the site's exit and
+the dashboard's Exit fullscreen button all use Chromium's native exit.
+
 ## 2026-12-28: mail and app links (MC-1315)
 
 Device handoff remains unavailable. At 390 and 1280 on Chrome 159 and

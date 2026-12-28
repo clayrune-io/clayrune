@@ -1161,11 +1161,25 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
     if ('select_menu' in d) renderSelectMenu(d.select_menu);
     if ('date_picker' in d) renderDatePicker(d.date_picker);
+    if ('fullscreen' in d) renderFullscreen(d.fullscreen);
     if (d.date_picker_failed) datePicker?.failure(d.date_picker_failed);
     if ('http_signin' in d) renderHttpSignIn(d.http_signin);
     if (d.action_notice) showActionNotice(d.action_notice);
   };
   if (_bpES) { try { _bpES.close(); } catch (e) {} }   // never overwrite a live stream handle
+  let fullscreenControl;
+  let latestFullscreen;
+  function renderFullscreen(data) {
+    latestFullscreen = data;
+    if (fullscreenControl) fullscreenControl(data);
+    else if (data) import('./browser-pane-fullscreen.js').then(({ makeFullscreenControl }) => {
+      if (!win.isConnected || fullscreenControl) return;
+      fullscreenControl = makeFullscreenControl(win, imeShadow,
+        () => _bpSend({ type: 'key', key: 'Escape', code: 'Escape', keyCode: 27 }));
+      fullscreenControl(latestFullscreen);
+    }).catch(() => window.showToast?.('Use Escape to leave fullscreen.'));
+  }
+
   let selectMenu;
   let latestSelectMenu;
   const renderSelectMenu = data => {

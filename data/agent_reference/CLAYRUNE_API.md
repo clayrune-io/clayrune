@@ -379,6 +379,11 @@ require a redirected engine return an error.
 | DELETE | `/api/browser/profiles/<name>/session-grants/<agent_session_id>` | Dashboard only. Send `{"passcode":"..."}` to revoke access. |
 | DELETE | `/api/browser/profiles/<name>` | Forget a profile — **this is the sign-out. Destructive; ask first. Human-only: agent and unattended callers get 403.** |
 
+The dashboard frame and SSE streams send `fullscreen: {target_id}` when
+the active human page enters fullscreen and `fullscreen: null` on exit
+or when the tab is no longer visible. The exit button sends Escape through
+the existing dashboard input route.
+
 Surfacing it to the user (chat markers, each on its OWN line):
 
 - `[browser:https://example.com]` renders **Open in browser pane** with the URL.

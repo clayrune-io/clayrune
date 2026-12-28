@@ -11,7 +11,7 @@ from uuid import uuid4
 from flask import jsonify, request
 
 from mc import state
-from mc.browser_route_access import dashboard_only, refuse_unresolved_dashboard
+from mc.browser_route_access import active_human_tab, dashboard_only, refuse_unresolved_dashboard
 from mc.browser_stream import bump
 
 _WORLD = 'clayrune-browser-print'
@@ -27,15 +27,6 @@ if (window === top) {
 _TIMEOUT = 30
 _INPUT_WINDOW = 1.0
 _CHUNK_SIZE = 256 * 1024
-
-
-def _human_tab(pane: dict, target: str | None) -> dict | None:
-    tab = (pane.get('tabs') or {}).get(target)
-    if (not tab or pane.get('active_target_id') != target or tab.get('agent_control')
-            or target in pane.get('chat_grant_targets', ())
-            or (pane.get('page_disposition') or {}).get(target) in ('agent-control', 'agent-popup', 'hidden')):
-        return None
-    return tab
 
 
 def _printable(tab: dict) -> bool:
@@ -57,7 +48,7 @@ def register_routes(bp):
             return jsonify(error='invalid_target'), 400
         if refused := refuse_unresolved_dashboard(pane, target_id=target):
             return refused
-        tab = _human_tab(pane, target)
+        tab = active_human_tab(pane, target)
         if not tab:
             return jsonify(error='tab_changed', message='Select a tab you control to print it.'), 409
         if not _printable(tab):
@@ -94,7 +85,6 @@ class Print:
 
     def install(self, sid: str | None = None) -> None:
         try:
-            self.send('Runtime.enable', {}, session_id=sid)
             self.send('Runtime.addBinding', {'name': _BINDING, 'executionContextName': _WORLD}, session_id=sid)
             self.send('Page.addScriptToEvaluateOnNewDocument',
                       {'source': _SOURCE, 'worldName': _WORLD, 'runImmediately': True}, session_id=sid)
@@ -108,19 +98,19 @@ class Print:
         if not (click or key) or self.job:
             return
         target = self.pane.get('active_target_id')
-        if isinstance(target, str) and (tab := _human_tab(self.pane, target)):
+        if isinstance(target, str) and (tab := active_human_tab(self.pane, target)):
             self.input_for = target, tab.get('loader_id'), monotonic() + _INPUT_WINDOW
 
     def requested(self, method: str, params: dict) -> bool:
         if method != _COMMAND:
             return False
-        tab = _human_tab(self.pane, params['target_id'])
+        tab = active_human_tab(self.pane, params['target_id'])
         if tab and tab.get('loader_id') == params['loader_id']:
             self.start(params['target_id'])
         return True
 
     def start(self, target: str) -> None:
-        tab = _human_tab(self.pane, target)
+        tab = active_human_tab(self.pane, target)
         profile_dir = self.pane.get('download_dir')
         if self.job or not tab or not self.pane.get('profile') or not profile_dir:
             return
@@ -150,7 +140,7 @@ class Print:
         if msg.get('method') == 'Runtime.bindingCalled' and params.get('name') == _BINDING:
             arm = self.input_for
             if arm and self.target_for_sid(self.pane, msg.get('sessionId')) == arm[0]:
-                tab = _human_tab(self.pane, arm[0])
+                tab = active_human_tab(self.pane, arm[0])
                 self.input_for = None
                 if tab and tab.get('loader_id') == arm[1] and monotonic() <= arm[2]:
                     self.start(arm[0])
@@ -180,7 +170,7 @@ class Print:
                 self.close('Chromium could not print this page.')
             return
         result = msg.get('result') or {}
-        tab = _human_tab(self.pane, job.target)
+        tab = active_human_tab(self.pane, job.target)
         if not tab or tab.get('loader_id') != job.loader:
             job.stream = job.stream or result.get('stream')
             self.close('The tab changed before the PDF was ready.')
@@ -214,7 +204,7 @@ class Print:
         job = self.job
         if job is None:
             return
-        tab = _human_tab(self.pane, job.target)
+        tab = active_human_tab(self.pane, job.target)
         if not tab or tab.get('loader_id') != job.loader:
             self.close('The tab changed before the PDF was ready.')
         elif monotonic() >= job.deadline:

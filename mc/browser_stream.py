@@ -101,7 +101,7 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     freeze), so downloads_seq is the ONLY way progress or completion reaches the pane; tabs and
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
-    picker_sequences = dict.fromkeys(('select_menu', 'date_picker', 'date_picker_failed'), (0, None))
+    picker_sequences = dict.fromkeys(('select_menu', 'date_picker', 'date_picker_failed', 'fullscreen'), (0, None))
     last_http_signin = (0, None)
     last_notice = outcomes.checkpoint(session)
     fps = max_fps()

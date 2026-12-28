@@ -100,6 +100,7 @@ from mc import browser_address_display as _address_display
 from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
 from mc import browser_pane_print as _print_pdf
+from mc import browser_pane_fullscreen as _fullscreen
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
@@ -1500,6 +1501,9 @@ def _fit_windows(session, target_ids=None, reset_device=False):
                     if wid in done and not reset_device:
                         continue
                     b = win.get('bounds') or {}
+                    if (b.get('windowState') == 'fullscreen' and not reset_device
+                            and _fullscreen.keep_window_bounds(session, tid, view)):
+                        continue
                     if b.get('windowState', 'normal') != 'normal':
                         call('Browser.setWindowBounds',
                              {'windowId': wid, 'bounds': {'windowState': 'normal'}})
@@ -1785,6 +1789,9 @@ def _run_cdp(session):
                 session['error'] = f'capture screencast rearm failed: {e}'
 
         send('Page.enable')
+        send('Runtime.enable')
+        fullscreen = _fullscreen.Fullscreen(session, send, _target_id_for_sid)
+        fullscreen.install()
         printer = _print_pdf.Print(session, send, _target_id_for_sid, _finalize_download, _DOWNLOAD_MAX_BYTES)
         printer.install()
         if session.get('init_script'):
@@ -2033,7 +2040,7 @@ def _run_cdp(session):
             except Exception:
                 continue
             if (not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture)
-                    or pickers.event(msg) or http_signin.event(msg) or printer.event(msg)):
+                    or pickers.event(msg) or http_signin.event(msg) or printer.event(msg) or fullscreen.event(msg)):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
@@ -2177,6 +2184,8 @@ def _run_cdp(session):
                     try:
                         send('Page.enable', {}, session_id=sid)
                         if disposition == 'focus':
+                            send('Runtime.enable', {}, session_id=sid)
+                            fullscreen.install(sid)
                             printer.install(sid)
                         _clip.install(send, session, sid)
                         # Interception is per target, so the root tab's arming in setup does
