@@ -1,5 +1,18 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Browser pane explains unavailable native file pickers
+
+- The pane shows a notice when a site's native file picker is unavailable. A website fallback can still send a normal download.
+
+## [2026-12-28] - Browser fullscreen fits the pane
+
+- A site's fullscreen view fits the browser pane. Press Escape or select **Exit fullscreen** to restore its normal size.
+- Site print and fullscreen observers run in an isolated world without enabling DevTools console serialization on the page.
+
+## [2026-12-28] - Print browser pane pages to PDF
+
+- Save PDFs through the pane's download link using **Print to PDF** or Ctrl+P. If Chrome reports a busy print job after the site's Print button, reload and use the pane control.
+
 ## [2026-12-28] - Browser pane shows website date and time pickers
 
 - Open a native date, time, date-and-time, month, or week picker from the desktop or phone pane. Apply a choice within the site's limits, or clear an optional field. The page receives Chromium's trusted keyboard edits.

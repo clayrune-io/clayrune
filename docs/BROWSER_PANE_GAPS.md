@@ -1,5 +1,88 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: native save picker notice (MC-1315)
+
+At 390 and 1280, Chrome 159 and Playwright Chromium 151 expose
+`showSaveFilePicker` and reject it with `AbortError` in the pane. The legacy
+DevTools file-chooser event has no input node or chooser request ID. Both builds
+returned `-32601` for `Page.handleFileChooser`. A newer [DevTools protocol](https://chromedevtools.github.io/devtools-protocol/tot/Page/#method-handleFileChooser)
+documents that command, but neither installed engine can give the page a
+native handle over this route.
+
+The actual [browser-fs-access](https://github.com/GoogleChromeLabs/browser-fs-access)
+0.40.0 library chose its native branch in all four cases and propagated
+the rejection. An explicit catch followed by a Blob and download anchor
+delivered the file in all four cases. Feature detection alone can leave a
+web app without its download fallback.
+
+The pane reports an unavailable native picker in the active human tab.
+The event also covers other native File System Access choosers because these
+engines do not identify the type. Repeated requests share a five-second
+notice limit. The existing HTML file input flow and normal download path
+continue to handle uploads and website fallback downloads.
+
+## 2026-12-28: fullscreen fits the pane (MC-1315)
+
+On Chrome 159 and Playwright Chromium 151 at a dashboard width of 1280,
+a native fullscreen request initially enlarged the page from 1120×685 to
+1920×1024. The pane now fits the fullscreen viewport and frame back to
+1120×685. The browser can report the initial larger size until its native
+fullscreen event is processed and a resize follows. At width 390, the
+existing phone viewport already kept the page at 390×732.
+
+Setting window bounds while fullscreen exited fullscreen on both engines.
+Updating screen dimensions alone changed the reported screen while leaving
+the large viewport. A target-local viewport override sized both the page
+and the screencast. Clearing it on exit alone restored the fullscreen
+compositor size even though the browser window bounds were back to normal.
+Restoring the visible size after clearing the override also restores the
+page's original viewport and screen readings. Escape, the site's exit and
+the dashboard's Exit fullscreen button all use Chromium's native exit.
+
+## 2026-12-28: mail and app links (MC-1315)
+
+Device handoff remains unavailable. At 390 and 1280 on Chrome 159 and
+Playwright Chromium 151, same-tab anchors and scripted navigations to an
+unregistered app scheme emitted Page navigation notifications.
+Target-blank links emitted a window-open notification. The HTTP redirect
+emitted notifications for its HTTP URL. Fetch interception at request and
+response stages paused the HTTP request and its 302 response, but produced no
+pause for the app URL in any of those cases. Without a browser-side gate
+that can hold the launch before the host sees it, a dashboard confirmation
+would be too late. The test did not invoke a registered local handler.
+
+A future device handoff needs an explicit scheme allow-list limited to known
+protocols. A refuse-list alone would let newly installed operating system
+handlers through. Any browser-side interception also needs to cover direct
+links, scripts, popups, frames and redirects before emitting a dashboard
+prompt. No forwarding rule was added.
+
+## 2026-12-28: print to PDF (MC-1315)
+
+The dashboard's **Print to PDF** control and Ctrl+P save through the pane's
+existing download path. An isolated-world observer catches trusted top-level
+site prints immediately after a dashboard click or activation key. Neither
+path uses a printer on the server. It requires a named profile and a
+human-controlled web tab.
+
+| Trigger | Chrome 159 | Playwright Chromium 151 |
+|---|---|---|
+| Pane control and Ctrl+P at 390 and 1280 | PDF delivered | PDF delivered |
+| Site print button at both widths | Native beforeprint, then CDP reports a busy print job | Native beforeprint, then PDF delivered |
+
+Chrome 159 stays busy after the site's own print request. A delayed retry
+and a probe with the disable-printing flag returned the same CDP error. No
+print-preview target appeared. The pane reports the busy job. Reloading
+restores the pane control, verified at both widths. Other tabs and documents
+are excluded, and the page still sees Chromium's native window.print.
+
+Print and fullscreen share a context-scoped DevTools binding in the top
+frame's isolated world. The pane reattaches it on cross-document navigation
+and history restoration and drops replies from the previous document. This
+setup leaves the Runtime domain disabled. The smoke checks that console
+serialization invokes neither the page's Error stack formatter nor its
+Proxy key trap, and that the binding is absent from the page's window.
+
 ## 2026-12-28: date and time controls (MC-1315)
 
 The dashboard shows a picker for open native date, time, date-and-time, month

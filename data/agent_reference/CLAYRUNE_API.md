@@ -361,6 +361,7 @@ require a redirected engine return an error.
 | POST | `/api/browser/stop` | Dashboard callers may stop the pane. A managed caller may close its own lease by passing its `agent-tab-...` handle. |
 | GET | `/api/browser/frames`, `/api/browser/stream` | Dashboard-only frame streams for the given `session_id`. Dialog updates include `target_id` and `dialog_generation`. |
 | POST | `/api/browser/select-menu` | Dashboard-only. Answer the visible `select_menu` stream update with `session_id`, `target_id`, `id` and the option's integer `index`. Use `index: null` to dismiss. An answer for a replaced menu returns `409`. |
+| POST | `/api/browser/print` | Dashboard-only. Queue PDF output for the active human web tab with `session_id` and `target_id`. Returns `202`; the completed PDF or an error arrives in the existing `downloads` stream. Temporary profiles and agent callers are refused. |
 | POST | `/api/browser/date-picker` | Dashboard-only. Answer the visible `date_picker` stream update with `session_id`, `target_id`, `id` and `action: "apply"` with a site-format `value`, or `action: "cancel"`. Apply an empty string to clear an optional field. Invalid values return `400` and stale prompts return `409`. The stream sends `date_picker_failed` if the field does not retain the chosen value. |
 | POST | `/api/browser/http-signin` | Dashboard-only. Answer the visible `http_signin` stream update with `session_id`, `target_id`, `id` and `action: "submit"` or `"cancel"`. Submit accepts `username` and `password` over the dashboard connection. The stream includes `origin` and `retryable`. An outdated prompt or non-retryable submission returns `409`. Managed launch and navigate return `http_signin_human_only` when they encounter a challenge. |
 | POST | `/api/browser/dialog` | Dashboard-only. Reply with `session_id`, `target_id`, `dialog_generation`, `accept` and optional `text`. HTTP 409 means the dialog changed. |
@@ -377,6 +378,16 @@ require a redirected engine return an error.
 | POST | `/api/browser/profiles/<name>/session-grants` | Dashboard only. `{"agent_session_id":"...","hosts":["192.168.1.1"],"passcode":"..."}` creates or replaces the chat's grant for this profile. |
 | DELETE | `/api/browser/profiles/<name>/session-grants/<agent_session_id>` | Dashboard only. Send `{"passcode":"..."}` to revoke access. |
 | DELETE | `/api/browser/profiles/<name>` | Forget a profile — **this is the sign-out. Destructive; ask first. Human-only: agent and unattended callers get 403.** |
+
+The dashboard frame and SSE streams send `fullscreen: {target_id}` when
+the active human page enters fullscreen and `fullscreen: null` on exit
+or when the tab is no longer visible. The exit button sends Escape through
+the existing dashboard input route.
+
+A `save_picker_notice: {target_id, id}` dashboard stream update means Chromium
+canceled a native File System Access chooser without an HTML input node.
+The page gets Chromium's native cancellation. A site's fallback can use the
+existing download path.
 
 Surfacing it to the user (chat markers, each on its OWN line):
 

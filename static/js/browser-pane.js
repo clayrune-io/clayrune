@@ -450,6 +450,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       <div data-bp="mobmenu" style="display:none;flex-direction:column;position:absolute;right:6px;bottom:calc(100% + 6px);min-width:200px;background:#2a2a2a;border:1px solid #444;border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.5);overflow:hidden;z-index:6;font-size:13px;color:#eee">
         <button data-bp="mm-paste" style="background:none;border:none;color:#eee;text-align:left;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px">&#128203; Paste clipboard</button>
         <button data-bp="mm-copy" style="background:none;border:none;color:#eee;text-align:left;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px">${_BP_COPY_ICON_SVG} Copy selection</button>
+        <button data-bp="print" style="background:none;border:0;color:#eee;text-align:left;padding:12px 16px;cursor:pointer">Print to PDF</button>
         <button data-bp="mm-pick" style="background:none;border:none;color:#eee;text-align:left;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px">${_BP_PICK_ICON_SVG} Pick element</button>
         <button data-bp="mm-desktop" role="menuitemcheckbox" aria-checked="false" style="background:none;border:none;color:#eee;text-align:left;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:10px;border-top:1px solid #3a3a3a"><span data-bp="mm-desktop-box" style="display:inline-block;width:16px;height:16px;border:2px solid #888;border-radius:3px;box-sizing:border-box;text-align:center;line-height:12px;font-size:12px;color:#111"></span> Desktop site</button>
         <button data-bp="mm-profile" style="background:none;border:none;color:#eee;text-align:left;padding:12px 16px;cursor:pointer;display:flex;align-items:center;gap:8px;border-top:1px solid #3a3a3a">Profile: <span data-bp="profile" style="color:#9ecb9e"></span></button>
@@ -472,6 +473,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
       <button data-bp="reload" title="Reload"  style="background:none;border:none;color:#ddd;font-size:15px;cursor:pointer;padding:2px 6px">&#8635;</button>
       <button data-bp="paste"  title="Paste clipboard into the page" style="background:none;border:none;color:#ddd;font-size:13px;cursor:pointer;padding:2px 6px">&#128203;</button>
       <button data-bp="copy"   title="Copy page selection to clipboard" style="background:none;border:none;color:#ddd;font-size:13px;cursor:pointer;padding:2px 6px;display:flex;align-items:center">${_BP_COPY_ICON_SVG}</button>
+      <button data-bp="print" title="Print to PDF" aria-label="Print to PDF" style="background:none;border:0;color:#ddd;cursor:pointer;padding:2px 6px">&#128424;</button>
       <button data-bp="pick"   title="Pick an element and attach it to the chat" aria-label="Pick an element" style="background:none;border:none;color:#ddd;font-size:13px;cursor:pointer;padding:2px 6px;display:flex;align-items:center">${_BP_PICK_ICON_SVG}</button>
       <button data-bp="sessions" title="Browser sessions" style="background:none;border:none;color:#ddd;font-size:15px;cursor:pointer;padding:2px 6px;position:relative">&#9776;<span data-bp="sesscount" style="position:absolute;top:-3px;right:-3px;background:#4caf50;color:#000;font-size:9px;font-weight:700;border-radius:8px;padding:0 4px;line-height:14px;display:none"></span></button>
       <form data-bp="urlform" style="display:contents">
@@ -527,6 +529,17 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
   const showActionNotice = makeActionNoticeLine(img.parentElement);
   const imeShadow = $('ime-shadow');
   inputTiming.observeInput(imeShadow);
+  const printButton = $('print');
+  const printPage = () => {
+    if (printButton.hidden || !win._bpActiveTab) return;
+    const menu = $('mobmenu');
+    if (menu) menu.style.display = 'none';
+    const sid = _bpSession;
+    const targetId = win._bpActiveTab;
+    import('./browser-pane-print.js').then(module => module.printPage(sid, targetId))
+      .catch(() => window.showToast?.('The print control could not open.'));
+  };
+  printButton.addEventListener('click', printPage);
 
   // Profile indicator — the sessions menu already lets you SWITCH profile,
   // but gave no ambient sign of which one a pane is currently on. A signed-in
@@ -841,6 +854,11 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if (e.isComposing) return;
     const mod = (e.ctrlKey || e.metaKey) && !e.altKey;
     const k = (e.key || '').toLowerCase();
+    if (mod && !e.shiftKey && k === 'p') {
+      e.preventDefault();
+      if (!e.repeat) printPage();
+      return;
+    }
     // ── clipboard bridge (host clipboard <-> the page in the pane) ──
     if (mod && k === 'v') {                       // paste: host clipboard → page
       // Deliberately NO preventDefault here. Cancelling the Ctrl+V keydown also
@@ -1143,11 +1161,35 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
     if ('select_menu' in d) renderSelectMenu(d.select_menu);
     if ('date_picker' in d) renderDatePicker(d.date_picker);
+    if ('fullscreen' in d) renderFullscreen(d.fullscreen);
+    if (d.save_picker_notice) {
+      const { target_id: target } = d.save_picker_notice;
+      import('./browser-pane-save-picker.js').then(({ showSavePickerNotice }) => {
+        if (win.isConnected && win._bpActiveTab === target) showSavePickerNotice();
+      }).catch(() => {
+        if (win.isConnected && win._bpActiveTab === target) {
+          window.showToast?.('The site’s file picker could not open.');
+        }
+      });
+    }
     if (d.date_picker_failed) datePicker?.failure(d.date_picker_failed);
     if ('http_signin' in d) renderHttpSignIn(d.http_signin);
     if (d.action_notice) showActionNotice(d.action_notice);
   };
   if (_bpES) { try { _bpES.close(); } catch (e) {} }   // never overwrite a live stream handle
+  let fullscreenControl;
+  let latestFullscreen;
+  function renderFullscreen(data) {
+    latestFullscreen = data;
+    if (fullscreenControl) fullscreenControl(data);
+    else if (data) import('./browser-pane-fullscreen.js').then(({ makeFullscreenControl }) => {
+      if (!win.isConnected || fullscreenControl) return;
+      fullscreenControl = makeFullscreenControl(win, imeShadow,
+        () => _bpSend({ type: 'key', key: 'Escape', code: 'Escape', keyCode: 27 }));
+      fullscreenControl(latestFullscreen);
+    }).catch(() => window.showToast?.('Use Escape to leave fullscreen.'));
+  }
+
   let selectMenu;
   let latestSelectMenu;
   const renderSelectMenu = data => {
@@ -1390,9 +1432,13 @@ function _bpToggleMaximize(win, grip, btn, sendView) {
 
 let _bpDoneToasted = new Set();
 
-function _bpRenderDownloads(win, downloads) {
+function _bpRenderDownloads(win, downloads = win?._bpDownloads) {
   const box = win && win.querySelector('[data-bp="downloads"]');
   if (!box) return;
+  win._bpDownloads = downloads;
+  if (win._bpTabs?.find(tab => tab.target_id === win._bpActiveTab)?.agent_control) {
+    downloads = downloads?.filter(download => !download.printed);
+  }
   // 'canceled' used to be filtered out here — but a cap-cancel or a
   // denied-in-a-throwaway-session download IS the outcome, not noise, and
   // hiding it left the pane looking exactly as frozen as the no-signal-at-all
@@ -1447,6 +1493,9 @@ function _bpRenderTabs(win, tabs, activeId) {
   tabs = tabs || [];
   win._bpTabs = tabs;
   win._bpActiveTab = activeId;
+  if (win._bpDownloads) _bpRenderDownloads(win);
+  const print = win.querySelector('[data-bp="print"]');
+  if (print) print.hidden = Boolean(tabs.find(tab => tab.target_id === activeId)?.agent_control);
   // MC-980: the mobile sheet has no tab STRIP at all — tabs are a full-screen
   // switcher (_bpRenderMobileTabSwitcher) opened from the bottom bar's count
   // button. Stash the data on `win` either way (the switcher, opened later

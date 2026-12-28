@@ -60,6 +60,15 @@ def is_chat_grant_target(pane: dict, target_id: str | None) -> bool:
     return target_id in pane.get('chat_grant_targets', ())
 
 
+def active_human_tab(pane: dict, target: str | None) -> dict | None:
+    tab = (pane.get('tabs') or {}).get(target)
+    if (not tab or pane.get('active_target_id') != target or tab.get('agent_control')
+            or is_chat_grant_target(pane, target)
+            or (pane.get('page_disposition') or {}).get(target) in ('agent-control', 'agent-popup', 'hidden')):
+        return None
+    return tab
+
+
 def dashboard_unresolved() -> bool:
     return attribution().status == caller_attribution.UNAVAILABLE
 

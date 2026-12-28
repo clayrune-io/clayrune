@@ -38,6 +38,7 @@ from typing import Any, Iterator
 
 from mc import browser_address_display, browser_http_signin, state
 from mc import browser_action_outcome as outcomes
+from mc.browser_route_access import active_human_tab
 
 FRAMES_MIMETYPE = 'application/x-clayrune-frames'
 FRAMES_MAGIC = b'CRF1'          # first 4 bytes of a /frames response: proves the body is ours
@@ -101,8 +102,9 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     freeze), so downloads_seq is the ONLY way progress or completion reaches the pane; tabs and
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
-    picker_sequences = dict.fromkeys(('select_menu', 'date_picker', 'date_picker_failed'), (0, None))
+    picker_sequences = dict.fromkeys(('select_menu', 'date_picker', 'date_picker_failed', 'fullscreen'), (0, None))
     last_http_signin = (0, None)
+    last_save_picker = session.get('save_picker_notice_seq', 0)
     last_notice = outcomes.checkpoint(session)
     fps = max_fps()
     # Token bucket, not "at least 1/fps since the last frame": the screencast arrives every
@@ -174,6 +176,13 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
                 visible = (data and data['target_id'] == active and not tab.get('agent_control')
                            and disposition not in ('agent-control', 'agent-popup', 'hidden'))
                 yield ('msg', {kind: data if visible else None}, None)
+                sent = True
+        save_seq = session.get('save_picker_notice_seq', 0)
+        if save_seq != last_save_picker:
+            last_save_picker = save_seq
+            notice = session.get('save_picker_notice')
+            if notice and active_human_tab(session, notice.get('target_id')):
+                yield ('msg', {'save_picker_notice': notice}, None)
                 sent = True
         http_seq = session.get('http_signin_seq', 0)
         if http_seq and (stamp := (http_seq, session.get('active_target_id'))) != last_http_signin:
