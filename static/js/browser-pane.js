@@ -8,6 +8,7 @@
 
 import { openStream, makeBlobPainter } from './browser-pane-stream.js';
 import { makeActionNoticeLine } from './browser-pane-action-notice.js';
+import { updateAddress } from './browser-pane-address-display.js';
 import { inputTiming } from './browser-input-timing.js';
 
 // Human-opened panes default to this persistent profile instead of a
@@ -1117,7 +1118,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if (d.s) pageScale = d.s;
     if (d.blob) { paintBlob(d.blob); spin.style.color = '#4caf50'; }
     else if (d.img) { img.src = 'data:image/jpeg;base64,' + d.img; spin.style.color = '#4caf50'; }
-    if (d.url && document.activeElement !== urlInput) urlInput.value = _bpDisplayUrl(d.url);
+    updateAddress(urlInput, d, _bpDisplayUrl);
     if (d.status && d.status !== 'running') {
       spin.textContent = '×'; spin.style.color = '#e57373';
       // A session that died before its first tab attached never sends `tabs`,

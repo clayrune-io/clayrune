@@ -96,6 +96,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
+from mc import browser_address_display as _address_display
 from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
@@ -2101,6 +2102,7 @@ def _run_cdp(session):
                     if tid in tabs:
                         tabs[tid]['url'] = fr['url']
                         tabs[tid]['loader_id'] = fr.get('loaderId')
+                        _address_display.observe(tabs[tid], fr)
                         _bump(session, 'tabs_seq')
                     if tid == session.get('active_target_id'):
                         session['live_url'] = fr['url']

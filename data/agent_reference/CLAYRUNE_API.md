@@ -330,6 +330,10 @@ their phone over the tunnel). **Use this instead of opening the host's browser**
 (`start` / `open` / `xdg-open` / `webbrowser.open` / a local Playwright window)
 whenever a task means visiting a web page.
 
+Dashboard frame and tab messages can include `display_url` when Chromium shows
+an error document. It is the failed address for the address bar. The frame's
+`url` still identifies the live Chromium document.
+
 The server selects Google Chrome Stable when installed and falls back to
 Playwright Chromium. Set `"browser_pane_prefer_chrome": false` in
 `config.json` and restart the server to force Playwright for new panes. A valid

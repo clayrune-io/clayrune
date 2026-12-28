@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Browser pane shows the address that failed
+
+- When a page fails to load, the address bar shows the site's address, including on an HTTP sign-in error page.
+
 ## [2026-12-27] - Browser pane prompts for HTTP sign-in
 
 - The pane shows the site's address, a username and password box, and Cancel when a page requests Basic or Digest sign-in. Only a person at the dashboard can answer.

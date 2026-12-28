@@ -1,5 +1,12 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: address on a failed load (MC-1315)
+
+When a top-level navigation ends at Chromium's error document, the address bar
+shows the address reported in the frame's `unreachableUrl`. The pane's live
+document URL still identifies the error document for reads and access checks.
+Each tab has its own failed address and a successful navigation clears it.
+
 ## 2026-12-27: dropdown menus and permission measurements (MC-1315)
 
 The pane displays the options from an open native `<select>` on desktop and phone. Chromium commits the choice through its own menu, producing trusted `input` and `change` events. Selects that already display their options in the page, including multiple-selection lists, keep their native controls. The date, time, datetime-local, month, week and colour popup overlays remain open work. On installed Chrome 159 and bundled Chromium 151, native date-popup arrows generated intermediate page `input` events, a plain text insert left the value empty, and the tested colour-popup keys did not commit a new colour. Script-generated events would expose `isTrusted === false`.

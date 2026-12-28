@@ -135,6 +135,7 @@ def _session_state(sid):
     if not s:
         return {'error': 'unknown session'}, 404
     return {'view': s.get('view'), 'frame': [s.get('frame_w'), s.get('frame_h')],
+            'live_url': s.get('live_url'),
             'page_scale': s.get('page_scale'),
             'desktop_site': s.get('desktop_site'), 'device_mode': s.get('device_mode'),
             'mobile': s.get('mobile'), 'ua': (s.get('ua_override') or {}).get('userAgent'),

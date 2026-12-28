@@ -36,7 +36,7 @@ import threading
 import time as _time
 from typing import Any, Iterator
 
-from mc import browser_http_signin, state
+from mc import browser_address_display, browser_http_signin, state
 from mc import browser_action_outcome as outcomes
 
 FRAMES_MIMETYPE = 'application/x-clayrune-frames'
@@ -133,7 +133,8 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
                                  'url': session.get('live_url') or session.get('url'),
                                  'w': session.get('frame_w'),
                                  'h': session.get('frame_h'),
-                                 's': session.get('page_scale')}, frame)
+                                 's': session.get('page_scale'),
+                                 **browser_address_display.stream_fields(session)}, frame)
                 sent = True
             else:
                 gate = (_TOKEN_SLACK - tokens) / fps
@@ -150,7 +151,8 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
                      'opener_id': t.get('opener_id'),
                      **({'agent_control': True} if t.get('agent_control') else {})}
                     for tid, t in (session.get('tabs') or {}).items()]
-            yield ('msg', {'tabs': tabs, 'active_target_id': session.get('active_target_id')}, None)
+            yield ('msg', {'tabs': tabs, 'active_target_id': session.get('active_target_id'),
+                           **browser_address_display.stream_fields(session)}, None)
             sent = True
         if 'dialog' in session and dialog_seq != last_dialog:
             last_dialog = dialog_seq
@@ -197,7 +199,8 @@ def sse_gen(session, *, allow_chat_grant=True):
         if kind == 'frame':
             # key order is part of the wire format the tests and older panes see
             payload = json.dumps({'seq': ev[1]['seq'], 'img': ev[2], 'url': ev[1]['url'],
-                                  'w': ev[1]['w'], 'h': ev[1]['h'], 's': ev[1]['s']})
+                                  'w': ev[1]['w'], 'h': ev[1]['h'], 's': ev[1]['s'],
+                                  **({'display_url': ev[1]['display_url']} if 'display_url' in ev[1] else {})})
             yield f'data: {payload}\n\n'
         elif kind == 'msg' or kind == 'end':
             yield f'data: {json.dumps(ev[1])}\n\n'
