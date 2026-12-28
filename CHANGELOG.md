@@ -7,6 +7,7 @@
 ## [2026-12-28] - Browser fullscreen fits the pane
 
 - A site's fullscreen view fits the browser pane. Press Escape or select **Exit fullscreen** to restore its normal size.
+- Site print and fullscreen observers run in an isolated world without enabling DevTools console serialization on the page.
 
 ## [2026-12-28] - Print browser pane pages to PDF
 

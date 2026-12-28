@@ -24,7 +24,7 @@ const site = http.createServer((req, res) => {
       addEventListener('afterprint', e => report('afterprint', e.isTrusted));
       addEventListener('keydown', e => report('key', e.key));
       document.querySelector('button').onclick = () => { print(); report('site-click'); };
-      report('ready', String(window.print), typeof window.clayrunePrintRequested);
+      report('ready', String(window.print), typeof window.clayruneDocumentEvent);
     </script>`);
 });
 site.listen(0, '127.0.0.1');

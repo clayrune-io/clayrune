@@ -101,6 +101,7 @@ from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
 from mc import browser_pane_print as _print_pdf
 from mc import browser_pane_fullscreen as _fullscreen
+from mc.browser_pane_document_observers import DocumentObservers
 from mc import browser_pane_save_picker as _save_picker
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
@@ -1790,11 +1791,13 @@ def _run_cdp(session):
                 session['error'] = f'capture screencast rearm failed: {e}'
 
         send('Page.enable')
-        send('Runtime.enable')
         fullscreen = _fullscreen.Fullscreen(session, send, _target_id_for_sid)
-        fullscreen.install()
-        printer = _print_pdf.Print(session, send, _target_id_for_sid, _finalize_download, _DOWNLOAD_MAX_BYTES)
-        printer.install()
+        printer = _print_pdf.Print(session, send, _finalize_download, _DOWNLOAD_MAX_BYTES)
+        observers = DocumentObservers(send)
+        observers.register('fullscreen', _fullscreen.OBSERVER, fullscreen.changed)
+        observers.register('print', _print_pdf.OBSERVER, printer.site_requested)
+        if root_id:
+            observers.attach(root_id)
         if session.get('init_script'):
             send('Page.addScriptToEvaluateOnNewDocument', {'source': session['init_script']})
         _clip.install(send, session)
@@ -2041,7 +2044,8 @@ def _run_cdp(session):
             except Exception:
                 continue
             if (not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture)
-                    or pickers.event(msg) or http_signin.event(msg) or printer.event(msg) or fullscreen.event(msg)):
+                    or observers.event(msg) or pickers.event(msg) or http_signin.event(msg)
+                    or printer.event(msg) or fullscreen.event(msg)):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
@@ -2184,10 +2188,8 @@ def _run_cdp(session):
                     _bump(session, 'tabs_seq')
                     try:
                         send('Page.enable', {}, session_id=sid)
-                        if disposition == 'focus':
-                            send('Runtime.enable', {}, session_id=sid)
-                            fullscreen.install(sid)
-                            printer.install(sid)
+                        if disposition == 'focus' and tid:
+                            observers.attach(tid, sid)
                         _clip.install(send, session, sid)
                         # Interception is per target, so the root tab's arming in setup does
                         # not reach here: without it an upload link in this tab does nothing.

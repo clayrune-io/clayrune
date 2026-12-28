@@ -6,14 +6,10 @@ from typing import Any, Callable
 from mc.browser_route_access import active_human_tab
 from mc.browser_stream import bump
 
-_WORLD = 'clayrune-browser-fullscreen'
-_BINDING = 'clayruneFullscreenChanged'
-_OBSERVER = """
-if (window === top) {
-    document.addEventListener('fullscreenchange', event => {
-        if (event.isTrusted) globalThis.clayruneFullscreenChanged(document.fullscreenElement ? 'on' : 'off');
-    });
-}
+OBSERVER = """
+document.addEventListener('fullscreenchange', event => {
+    if (event.isTrusted) report(document.fullscreenElement ? 'on' : 'off');
+});
 """
 
 
@@ -30,10 +26,11 @@ class Fullscreen:
         self.target_for_sid = target_for_sid
         self.overrides: dict[str, str | None] = {}
 
-    def install(self, sid: str | None = None) -> None:
-        self._send('Runtime.addBinding', {'name': _BINDING, 'executionContextName': _WORLD}, sid)
-        self._send('Page.addScriptToEvaluateOnNewDocument',
-                   {'source': _OBSERVER, 'worldName': _WORLD, 'runImmediately': True}, sid)
+    def changed(self, target: str, sid: str | None, value: str) -> None:
+        if value == 'on':
+            self._entered(target, sid)
+        elif value == 'off':
+            self._exited(target)
 
     def _send(self, method: str, params: dict, sid: str | None) -> bool:
         try:
@@ -77,13 +74,6 @@ class Fullscreen:
         method = msg.get('method')
         params = msg.get('params') or {}
         sid = msg.get('sessionId')
-        if method == 'Runtime.bindingCalled' and params.get('name') == _BINDING:
-            if target := self.target_for_sid(self.pane, sid):
-                if params.get('payload') == 'on':
-                    self._entered(target, sid)
-                elif params.get('payload') == 'off':
-                    self._exited(target)
-            return True
         if method == 'Page.frameNavigated' and not (params.get('frame') or {}).get('parentId'):
             if target := self.target_for_sid(self.pane, sid):
                 self._exited(target)

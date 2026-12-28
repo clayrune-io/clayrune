@@ -76,6 +76,13 @@ print-preview target appeared. The pane reports the busy job. Reloading
 restores the pane control, verified at both widths. Other tabs and documents
 are excluded, and the page still sees Chromium's native window.print.
 
+Print and fullscreen share a context-scoped DevTools binding in the top
+frame's isolated world. The pane reattaches it on cross-document navigation
+and history restoration and drops replies from the previous document. This
+setup leaves the Runtime domain disabled. The smoke checks that console
+serialization invokes neither the page's Error stack formatter nor its
+Proxy key trap, and that the binding is absent from the page's window.
+
 ## 2026-12-28: date and time controls (MC-1315)
 
 The dashboard shows a picker for open native date, time, date-and-time, month

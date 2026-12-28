@@ -41,7 +41,7 @@ def test_navigation_closes_a_pdf_stream_that_arrives_after_canceling(tmp_path):
     tab = {'url': 'https://example.org/', 'loader_id': 'original', 'session_id': 'cdp-page'}
     pane = {'active_target_id': 'page', 'tabs': {'page': tab}, 'profile': 'saved', 'download_dir': str(tmp_path)}
     send = Mock(side_effect=[42, 43])
-    printer = browser_pane_print.Print(pane, send, Mock(), Mock(), 1024)
+    printer = browser_pane_print.Print(pane, send, Mock(), 1024)
     printer.start('page')
     tab['loader_id'] = 'replacement'
     printer.expire()

@@ -26,7 +26,7 @@ const site = http.createServer((req, res) => {
     <script>
       const sample = () => [innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement];
       const report = (kind, trusted) => navigator.sendBeacon('/event?data='+encodeURIComponent(
-        JSON.stringify({kind,trusted,screen:sample(),binding:typeof window.clayruneFullscreenChanged})));
+        JSON.stringify({kind,trusted,screen:sample(),binding:typeof window.clayruneDocumentEvent})));
       for (const kind of ['resize','fullscreenchange']) addEventListener(kind,e=>report(kind,e.isTrusted));
       document.querySelector('button').onclick = async () => {
         if (document.fullscreenElement) await document.exitFullscreen();

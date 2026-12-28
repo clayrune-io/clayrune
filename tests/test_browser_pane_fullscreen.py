@@ -5,11 +5,6 @@ import pytest
 from mc.browser_pane_fullscreen import Fullscreen
 
 
-def native_event(state):
-    return {'method': 'Runtime.bindingCalled',
-            'params': {'name': 'clayruneFullscreenChanged', 'payload': state}}
-
-
 @pytest.mark.parametrize('tab_fields,disposition,active,grants', [
     ({'agent_control': True}, 'agent-control', 'page', set()),
     ({}, 'agent-popup', 'page', set()),
@@ -23,7 +18,7 @@ def test_agent_and_background_tabs_do_not_publish_fullscreen(tab_fields, disposi
             'page_disposition': {'page': disposition}, 'chat_grant_targets': grants}
     send = Mock()
     fullscreen = Fullscreen(pane, send, lambda *_: 'page')
-    assert fullscreen.event(native_event('on'))
+    fullscreen.changed('page', None, 'on')
     assert 'fullscreen' not in pane
     send.assert_not_called()
 
@@ -33,8 +28,8 @@ def test_phone_fullscreen_leaves_mobile_device_metrics_alone():
             'tabs': {'page': {'url': 'https://example.org/'}}}
     send = Mock()
     fullscreen = Fullscreen(pane, send, lambda *_: 'page')
-    assert fullscreen.event(native_event('on'))
+    fullscreen.changed('page', None, 'on')
     assert pane['fullscreen'] == {'target_id': 'page'}
-    assert fullscreen.event(native_event('off'))
+    fullscreen.changed('page', None, 'off')
     assert pane['fullscreen'] is None
     send.assert_not_called()

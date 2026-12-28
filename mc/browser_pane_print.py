@@ -14,15 +14,11 @@ from mc import state
 from mc.browser_route_access import active_human_tab, dashboard_only, refuse_unresolved_dashboard
 from mc.browser_stream import bump
 
-_WORLD = 'clayrune-browser-print'
-_BINDING = 'clayrunePrintRequested'
 _COMMAND = '_print_pdf'
-_SOURCE = """
-if (window === top) {
-    window.addEventListener('beforeprint', event => {
-        if (event.isTrusted) globalThis.clayrunePrintRequested('');
-    });
-}
+OBSERVER = """
+window.addEventListener('beforeprint', event => {
+    if (event.isTrusted) report('');
+});
 """
 _TIMEOUT = 30
 _INPUT_WINDOW = 1.0
@@ -72,24 +68,22 @@ class Job:
 
 
 class Print:
-    def __init__(self, pane: dict, send: Callable[..., int], target_for_sid: Callable,
-                 finalize: Callable, max_bytes: int):
+    def __init__(self, pane: dict, send: Callable[..., int], finalize: Callable, max_bytes: int):
         self.pane = pane
         self.send = send
-        self.target_for_sid = target_for_sid
         self.finalize = finalize
         self.max_bytes = max_bytes
         self.job: Job | None = None
         self.abandoned: dict[int, str | None] = {}
         self.input_for: tuple[str, str | None, float] | None = None
 
-    def install(self, sid: str | None = None) -> None:
-        try:
-            self.send('Runtime.addBinding', {'name': _BINDING, 'executionContextName': _WORLD}, session_id=sid)
-            self.send('Page.addScriptToEvaluateOnNewDocument',
-                      {'source': _SOURCE, 'worldName': _WORLD, 'runImmediately': True}, session_id=sid)
-        except Exception as exc:
-            print(f'[browser] print observer setup failed: {type(exc).__name__}', flush=True)
+    def site_requested(self, target: str, _sid: str | None, _value: str) -> None:
+        arm = self.input_for
+        if arm and target == arm[0]:
+            tab = active_human_tab(self.pane, target)
+            self.input_for = None
+            if tab and tab.get('loader_id') == arm[1] and monotonic() <= arm[2]:
+                self.start(target)
 
     def note_input(self, method: str, params: dict) -> None:
         click = (method == 'Input.dispatchMouseEvent' and params.get('type') in ('mousePressed', 'mouseReleased')
@@ -136,15 +130,6 @@ class Print:
             self._failed(exc)
 
     def event(self, msg: dict[str, Any]) -> bool:
-        params = msg.get('params') or {}
-        if msg.get('method') == 'Runtime.bindingCalled' and params.get('name') == _BINDING:
-            arm = self.input_for
-            if arm and self.target_for_sid(self.pane, msg.get('sessionId')) == arm[0]:
-                tab = active_human_tab(self.pane, arm[0])
-                self.input_for = None
-                if tab and tab.get('loader_id') == arm[1] and monotonic() <= arm[2]:
-                    self.start(arm[0])
-            return True
         command_id = msg.get('id')
         if command_id is not None and command_id in self.abandoned:
             sid = self.abandoned.pop(command_id)
