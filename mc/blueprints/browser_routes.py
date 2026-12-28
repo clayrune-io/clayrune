@@ -99,6 +99,7 @@ from mc import browser_auth_diagnostics as _auth_diagnostics
 from mc import browser_address_display as _address_display
 from mc import browser_http_signin as _http_signin
 from mc import browser_pane_pickers as _pickers
+from mc import browser_pane_print as _print_pdf
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
@@ -118,6 +119,7 @@ bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
 _http_signin.register_routes(bp)
 _pickers.register_routes(bp)
+_print_pdf.register_routes(bp)
 
 # The CONTENT viewport we aim to give the page. The pane seeds its coordinate
 # space with these and then adopts the real numbers off the first frame.
@@ -1694,6 +1696,7 @@ def _run_cdp(session):
     requests = ReaderRequests(session, _active_session_id, _guard_set_ua)
     zoom = Zoom(session, (VIEW_W, VIEW_H))
     http_signin = None
+    printer = None
 
     def _next_id():
         _id[0] += 1
@@ -1782,6 +1785,8 @@ def _run_cdp(session):
                 session['error'] = f'capture screencast rearm failed: {e}'
 
         send('Page.enable')
+        printer = _print_pdf.Print(session, send, _target_id_for_sid, _finalize_download, _DOWNLOAD_MAX_BYTES)
+        printer.install()
         if session.get('init_script'):
             send('Page.addScriptToEvaluateOnNewDocument', {'source': session['init_script']})
         _clip.install(send, session)
@@ -1906,6 +1911,7 @@ def _run_cdp(session):
             requests.expire(rearm_after_capture)
             pickers.expire()
             http_signin.expire()
+            printer.expire()
             if session.get('control_close_retry'):
                 browser_lease_cleanup.poll(session, send)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
@@ -1970,7 +1976,11 @@ def _run_cdp(session):
                             pickers.answer(params)
                         elif method == '_http_signin_answer':
                             http_signin.start(params['id'])
+                        elif printer.requested(method, params):
+                            continue
                         elif not _first_paint.defer(session, method, params, queued=queued):
+                            if queued[0] == method:
+                                printer.note_input(method, params)
                             sent = send(method, params, session_id=_active_session_id(session))
                             pickers.after_input(method, params, sent)
                     except Exception as e:
@@ -2023,7 +2033,7 @@ def _run_cdp(session):
             except Exception:
                 continue
             if (not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture)
-                    or pickers.event(msg) or http_signin.event(msg)):
+                    or pickers.event(msg) or http_signin.event(msg) or printer.event(msg)):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
@@ -2166,6 +2176,8 @@ def _run_cdp(session):
                     _bump(session, 'tabs_seq')
                     try:
                         send('Page.enable', {}, session_id=sid)
+                        if disposition == 'focus':
+                            printer.install(sid)
                         _clip.install(send, session, sid)
                         # Interception is per target, so the root tab's arming in setup does
                         # not reach here: without it an upload link in this tab does nothing.
@@ -2285,6 +2297,8 @@ def _run_cdp(session):
         session['error'] = str(e)
     finally:
         requests.close()
+        if printer is not None:
+            printer.close()
         if http_signin is not None:
             http_signin.close()
         _auth_diagnostics.session_ended(session)

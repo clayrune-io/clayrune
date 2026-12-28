@@ -6,22 +6,18 @@ import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import net from 'node:net';
 import { registerBrowserSmokeProcess } from './browser-smoke-processes.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 
 export async function paneFixture() {
-  const listener = net.createServer().listen(0, '127.0.0.1');
-  await once(listener, 'listening');
-  const { port } = listener.address();
-  await new Promise(resolve => listener.close(resolve));
   const tmp = mkdtempSync(join(tmpdir(), 'pane-fixture-'));
   const child = spawn(process.env.PYTHON || 'python',
-    [join(repo, 'tools/smoke/browser_pane_harness.py'), String(port), tmp],
+    [join(repo, 'tools/smoke/browser_pane_harness.py'), '0', tmp],
     { cwd: repo, stdio: ['pipe', 'pipe', 'pipe'] });
   const exit = once(child, 'exit');
   let output = '';
+  let port;
   let launcher;
   let browser;
 
@@ -42,13 +38,17 @@ export async function paneFixture() {
       const timer = setTimeout(() => reject(new Error(`Harness startup timed out\n${output}`)), 30_000);
       child.stdout.on('data', chunk => {
         output += chunk;
-        if (/READY \d+ \d+/.test(output)) { clearTimeout(timer); resolve(); }
+        const started = output.match(/^READY (\d+) (\d+)\r?$/m);
+        if (started) {
+          clearTimeout(timer);
+          resolve(Number(started[1]));
+        }
       });
       child.stderr.on('data', chunk => { output += chunk; });
       exit.then(([code]) => { clearTimeout(timer); reject(new Error(`Harness exited ${code}\n${output}`)); });
     });
     await registerBrowserSmokeProcess(child.pid, 'Browser smoke harness', 'browser_pane_harness.py');
-    await ready;
+    port = await ready;
     launcher = await chromium.launchServer();
     await registerBrowserSmokeProcess(launcher.process().pid, 'Browser smoke viewer', 'Playwright Chromium');
     browser = await chromium.connect(launcher.wsEndpoint());

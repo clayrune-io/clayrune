@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Print browser pane pages to PDF
+
+- Save PDFs through the pane's download link using **Print to PDF** or Ctrl+P. If Chrome reports a busy print job after the site's Print button, reload and use the pane control.
+
 ## [2026-12-28] - Browser pane shows website date and time pickers
 
 - Open a native date, time, date-and-time, month, or week picker from the desktop or phone pane. Apply a choice within the site's limits, or clear an optional field. The page receives Chromium's trusted keyboard edits.

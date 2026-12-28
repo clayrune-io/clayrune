@@ -2260,6 +2260,14 @@ If the site rejects the entry, the pane asks you to check the field.
 
 If a page requests HTTP Basic or Digest sign-in, the pane shows **Site sign-in** with the site's address and fields for your username and password. Select **Sign in** or **Cancel**. Chromium may reuse a successful sign-in in other tabs of that pane. An agent tab that encounters its own challenge asks for a person to sign in through a dashboard tab. A challenged form submission can be retried from the site after you sign in.
 
+### Print a page from the browser pane
+
+In a saved browser profile, select **Print to PDF** in the toolbar or in the
+phone pane's **Menu**. With focus in the pane, Ctrl+P or Command+P does the same
+thing. Use **Open / download** in the pane to get the PDF on your device.
+On some Chrome versions a site's Print button leaves a busy print job.
+If the pane reports this, reload the page and use **Print to PDF**.
+
 ### Choose the browser pane engine
 
 New browser panes use the host's installed Google Chrome Stable when available,

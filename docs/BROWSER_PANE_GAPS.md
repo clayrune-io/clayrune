@@ -1,5 +1,24 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-28: print to PDF (MC-1315)
+
+The dashboard's **Print to PDF** control and Ctrl+P save through the pane's
+existing download path. An isolated-world observer catches trusted top-level
+site prints immediately after a dashboard click or activation key. Neither
+path uses a printer on the server. It requires a named profile and a
+human-controlled web tab.
+
+| Trigger | Chrome 159 | Playwright Chromium 151 |
+|---|---|---|
+| Pane control and Ctrl+P at 390 and 1280 | PDF delivered | PDF delivered |
+| Site print button at both widths | Native beforeprint, then CDP reports a busy print job | Native beforeprint, then PDF delivered |
+
+Chrome 159 stays busy after the site's own print request. A delayed retry
+and a probe with the disable-printing flag returned the same CDP error. No
+print-preview target appeared. The pane reports the busy job. Reloading
+restores the pane control, verified at both widths. Other tabs and documents
+are excluded, and the page still sees Chromium's native window.print.
+
 ## 2026-12-28: date and time controls (MC-1315)
 
 The dashboard shows a picker for open native date, time, date-and-time, month

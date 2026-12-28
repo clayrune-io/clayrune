@@ -11,7 +11,7 @@ redirected into a temp dir so it can never touch a real signed-in profile.
 It deliberately does NOT import server.py (that would start schedulers,
 stewards, the reaper...). Only the blueprint.
 
-  python tools/smoke/browser_pane_harness.py <port> <tmpdir>
+  python tools/smoke/browser_pane_harness.py <port or 0> <tmpdir>
 
 Also serves two test pages from a SECOND port (the pane refuses its own
 origin): /page.html (a coloured page) and /popup.html (window.open()).
@@ -33,6 +33,7 @@ tmp = Path(sys.argv[2])
 tmp.mkdir(parents=True, exist_ok=True)
 
 from flask import Flask, request  # noqa: E402
+from werkzeug.serving import make_server  # noqa: E402
 from mc.blueprints import browser_routes as br  # noqa: E402
 from mc.state import browser_sessions  # noqa: E402
 
@@ -81,11 +82,14 @@ def _unregister(pid):
     registered.pop(pid, None)
 
 
-br.wire(register_process_fn=_register, unregister_process_fn=_unregister,
-        popen_flags=0, startupinfo=None, server_port=port, uploads_dir=str(tmp / 'uploads'))
-
 app = Flask(__name__, static_folder=str(REPO / 'static'), static_url_path='/static')
 app.register_blueprint(br.bp)
+# Exercise the real download allowlist with the harness's own upload root.
+from mc.blueprints import project_routes  # noqa: E402
+project_routes.UPLOADS_DIR = tmp / 'uploads'
+project_routes._DATA_ROOT = str(tmp)
+project_routes.load_projects = lambda: []
+app.add_url_rule('/api/serve-file', view_func=project_routes.serve_file)
 from mc import browser_input_timing  # noqa: E402
 app.register_blueprint(browser_input_timing.bp)
 from mc.blueprints import browser_clipboard_routes  # noqa: E402
@@ -282,6 +286,12 @@ class _Pages(http.server.BaseHTTPRequestHandler):
         pass
 
 
+# Keep the dashboard listener bound while the OS chooses the sample site's
+# port. On Windows the two listeners could claim the same freed port.
+server = make_server('127.0.0.1', port, app, threaded=True)
+port = server.server_port
+br.wire(register_process_fn=_register, unregister_process_fn=_unregister,
+        popen_flags=0, startupinfo=None, server_port=port, uploads_dir=str(tmp / 'uploads'))
 pages = http.server.ThreadingHTTPServer(('127.0.0.1', 0), _Pages)
 threading.Thread(target=pages.serve_forever, daemon=True).start()
 
@@ -306,6 +316,6 @@ def _stdin_watch():
 threading.Thread(target=_stdin_watch, daemon=True).start()
 print(f'READY {port} {pages.server_address[1]}', flush=True)
 try:
-    app.run(host='127.0.0.1', port=port, threaded=True, use_reloader=False)
+    server.serve_forever()
 finally:
     _teardown()
