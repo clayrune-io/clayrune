@@ -1209,7 +1209,9 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     window.addEventListener('resize', _bpResizeHandler);
   }
 
-  setTimeout(() => imeShadow.focus(), 100);
+  // Not when the address bar already has the cursor: taking it away mid-word let the
+  // next stream event reset the bar, and the typed address was sent empty (MC-1314).
+  setTimeout(() => { if (document.activeElement !== urlInput) imeShadow.focus(); }, 100);
   // Remember the open session so a page refresh (which wipes the SPA DOM but
   // leaves the backend Chromium running) can re-attach instead of orphaning it.
   try { localStorage.setItem('mc_browser_pane_open', JSON.stringify({ sid: _bpSession, pid })); } catch (e) {}

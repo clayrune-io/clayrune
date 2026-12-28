@@ -6,6 +6,7 @@
 - On macOS and Linux, saved profiles keep their original browser engine to preserve sign-ins. On Windows, saved pane profiles can follow the engine switch.
 - Background agent-tab screenshots and wheel scrolling on zoomed pages work with the newer Chrome engine.
 - Set `"browser_pane_prefer_chrome": false` in `config.json` to use Playwright for new panes. Needs a server restart.
+- An address typed right after a pane opens is no longer cleared before it is sent.
 
 ## [2026-12-27] - Browser pane explains blocked pages and closed popups
 

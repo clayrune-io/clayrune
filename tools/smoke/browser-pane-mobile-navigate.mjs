@@ -88,18 +88,23 @@ async function openPane(initialUrl) {
   return page;
 }
 
-// Polls the address bar's live value (fed by the backend's confirmed
-// Page.frameNavigated URL over SSE, not just the requested one -- a redirect
-// or a dead navigate would otherwise pass this by accident).
+// Waits for the ACTIVE TAB's address as the backend confirmed it (the tab list the
+// stream delivers), then for the bar to show it. The bar alone is not evidence: right
+// after typing it still holds the typed text, so a navigate that never left passed.
 async function waitForAddress(page, predicate, label, timeoutMs = 30000) {
   const t0 = Date.now();
   let last = '';
   while (Date.now() - t0 < timeoutMs) {
-    last = await page.locator('#mc-browser-pane [data-bp="url"]').inputValue();
-    if (predicate(last)) return last;
+    const [tab, bar] = await page.evaluate(() => {
+      const w = document.querySelector('#mc-browser-pane');
+      const t = (w._bpTabs || []).find(x => x.target_id === w._bpActiveTab);
+      return [(t && t.url) || '', w.querySelector('[data-bp="url"]').value];
+    });
+    last = `tab ${tab} / bar ${bar}`;
+    if (/^https?:/.test(tab) && predicate(tab) && predicate(bar)) return bar;
     await page.waitForTimeout(300);
   }
-  fail(`${label} — address bar never reflected it, stuck at "${last}" after ${timeoutMs}ms`);
+  fail(`${label} — the tab never got there, stuck at "${last}" after ${timeoutMs}ms`);
   return last;
 }
 
