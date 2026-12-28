@@ -1139,9 +1139,21 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('tabs' in d) _bpRenderTabs(win, d.tabs, d.active_target_id);
     if ('dialog' in d) _bpRenderDialog(win, d.dialog);
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
+    if ('select_menu' in d) renderSelectMenu(d.select_menu);
     if (d.action_notice) showActionNotice(d.action_notice);
   };
   if (_bpES) { try { _bpES.close(); } catch (e) {} }   // never overwrite a live stream handle
+  let selectMenu;
+  let latestSelectMenu;
+  const renderSelectMenu = data => {
+    latestSelectMenu = data;
+    if (selectMenu) selectMenu(data);
+    else if (data) import('./browser-pane-select-menu.js').then(({ makeSelectMenu }) => {
+      if (!win.isConnected || selectMenu) return;
+      selectMenu = makeSelectMenu(win, imeShadow, () => _bpSession);
+      selectMenu(latestSelectMenu);
+    }).catch(() => window.showToast?.('The option menu could not open.'));
+  };
   _bpES = openStream(_bpSession, onStream);
   _bpES.onerror = () => { if (spin) spin.style.color = '#e57373'; };
   _bpES.onclose = () => { stopTimingFrames(); paintBlob.release(); };

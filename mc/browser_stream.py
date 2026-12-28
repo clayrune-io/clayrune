@@ -101,6 +101,7 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     freeze), so downloads_seq is the ONLY way progress or completion reaches the pane; tabs and
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
+    last_select_menu = 0
     last_notice = outcomes.checkpoint(session)
     fps = max_fps()
     # Token bucket, not "at least 1/fps since the last frame": the screencast arrives every
@@ -158,6 +159,11 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
             last_file_chooser = file_chooser_seq
             fc = session.get('file_chooser')
             yield ('msg', {'file_chooser': {'mode': fc.get('mode')} if fc else None}, None)
+            sent = True
+        if (menu_seq := session.get('select_menu_seq', 0)) != last_select_menu:
+            last_select_menu = menu_seq
+            menu = session.get('select_menu')
+            yield ('msg', {'select_menu': menu if menu and menu['target_id'] == session.get('active_target_id') else None}, None)
             sent = True
         if session.get('action_notices_seq', 0) > last_notice:
             last_notice, notices = outcomes.notices_after(session, last_notice, allow_chat_grant=allow_chat_grant)

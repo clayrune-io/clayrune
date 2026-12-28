@@ -2244,6 +2244,10 @@ Update if on an old version.
 Was a real `sizeAgentChat` measurement loop. Fixed in `[2026-05-06]`.
 Update.
 
+### Choose an option on a website
+
+Tap or click a website dropdown to open its options in the pane. Scroll to see the rest of a long list, choose an available option, or select **Cancel**. On a keyboard, use the arrow keys and Enter or press Escape to close the list. Multiple-selection lists that show their options on the page still use the site's controls.
+
 ### Choose the browser pane engine
 
 New browser panes use the host's installed Google Chrome Stable when available,

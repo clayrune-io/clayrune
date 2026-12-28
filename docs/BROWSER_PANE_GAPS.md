@@ -1,5 +1,11 @@
 # Browser pane — gap list vs. a real browser
 
+## 2026-12-27: dropdown menus and permission measurements (MC-1315)
+
+The pane displays the options from an open native `<select>` on desktop and phone. Chromium commits the choice through its own menu, producing trusted `input` and `change` events. Selects that already display their options in the page, including multiple-selection lists, keep their native controls. The date, time, datetime-local, month, week and colour popup overlays remain open work. On installed Chrome 159 and bundled Chromium 151, native date-popup arrows generated intermediate page `input` events, a plain text insert left the value empty, and the tested colour-popup keys did not commit a new colour. Script-generated events would expose `isTrusted === false`.
+
+On the two engines, fresh permission queries reported `prompt`, but a native notification request returned `denied` and location returned error 1. A DevTools grant for a loopback test origin changed the permission query to `granted` for all five kinds in both the visible tab and a same-origin agent background tab in the same browser context. After the grant, location timed out after 2.5 seconds, and each engine enumerated one video input and four audio inputs on the Windows host. The probe did not open media streams, read clipboard data, display a notification, or return coordinates. Location, camera, microphone, notifications and clipboard read remain refused. Browser-context grants would reach the agent tab that shares the signed-in profile.
+
 ## 2026-12-27: measured against installed Chrome (Ron: "behave more like real browser")
 
 Method: the real `_launch_browser`, throwaway profiles, a local page. The same

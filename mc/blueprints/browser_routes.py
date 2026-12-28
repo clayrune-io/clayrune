@@ -96,6 +96,7 @@ from mc.browser_stream import bump as _bump
 from mc.core import _log
 from mc.state import browser_sessions, browser_lock
 from mc import browser_auth_diagnostics as _auth_diagnostics
+from mc import browser_pane_pickers as _pickers
 from mc.browser_cdp_requests import PanePage, ReaderRequests, TargetChanged, visible_target
 from mc import browser_frame_guard as _frame_guard
 from mc import browser_screencast_rearm as _rearm
@@ -113,6 +114,7 @@ from mc import browser_read_redact as _read_redact
 
 bp = Blueprint('browser_routes', __name__)
 _auth_diagnostics.register_routes(bp)
+_pickers.register_routes(bp)
 
 # The CONTENT viewport we aim to give the page. The pane seeds its coordinate
 # space with these and then adopts the real numbers off the first frame.
@@ -1758,6 +1760,7 @@ def _run_cdp(session):
         session['file_chooser_seq'] = 0
 
         send = requests.sender(ws, _next_id)
+        pickers = _pickers.SelectMenus(session, send)
 
         def start_screencast(session_id=None):
             # The caps only DOWNSCALE an oversized frame; they must stay at
@@ -1896,6 +1899,7 @@ def _run_cdp(session):
         errors = 0  # consecutive non-timeout recv errors before we give up
         while session['status'] == 'running':
             requests.expire(rearm_after_capture)
+            pickers.expire()
             if session.get('control_close_retry'):
                 browser_lease_cleanup.poll(session, send)
             # 1. drain queued outbound commands (input / navigate / tab & dialog
@@ -1911,6 +1915,7 @@ def _run_cdp(session):
                         if command is None:
                             continue
                         method, params = command
+                        pickers.before_input(method, params)
                         if method == '_auth_trace':
                             _auth_diagnostics.control(session, params['trace'], params['on'], send)
                         elif method == '_page_call':
@@ -1954,8 +1959,11 @@ def _run_cdp(session):
                                      session_id=fc_sid)
                             session['file_chooser'] = None
                             _bump(session, 'file_chooser_seq')
+                        elif method == '_select_menu_answer':
+                            pickers.answer(params)
                         elif not _first_paint.defer(session, method, params, queued=queued):
-                            send(method, params, session_id=_active_session_id(session))
+                            sent = send(method, params, session_id=_active_session_id(session))
+                            pickers.after_input(method, params, sent)
                     except Exception as e:
                         session['error'] = f'send failed: {e}'
             except queue.Empty:
@@ -2005,7 +2013,8 @@ def _run_cdp(session):
                 msg = json.loads(raw)
             except Exception:
                 continue
-            if not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture):
+            if (not isinstance(msg, dict) or requests.resolve(msg, rearm_after_capture)
+                    or pickers.event(msg)):
                 continue
             method = msg.get('method')
             msg_sid = msg.get('sessionId')  # flat-mode target routing (top-level field)
