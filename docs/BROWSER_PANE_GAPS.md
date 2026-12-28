@@ -59,6 +59,12 @@ CDP recording as a Chrome-only candidate if fragment cadence and independent
 host suppression can be demonstrated. An OS mix is unsuitable for the
 shared-browser design.
 
+**Decided 2026-12-28.** Throwaway panes launch with `--mute-audio`. Saved
+profiles stay audible on the host. Streaming a tab's sound to the viewer is
+not being built yet; test the extension route first if it is picked up.
+Passkeys get a User Guide note, with no in-pane notice, because no reliable
+signal says when a native prompt is open.
+
 ### Passkeys today and options
 
 The page saw `PublicKeyCredential` on both builds.

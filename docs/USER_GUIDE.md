@@ -2281,6 +2281,17 @@ thing. Use **Open / download** in the pane to get the PDF on your device.
 On some Chrome versions a site's Print button leaves a busy print job.
 If the pane reports this, reload the page and use **Print to PDF**.
 
+### Sound and passkeys in the browser pane
+
+Sound plays on the computer that runs Clayrune. If you are viewing the pane
+from a phone or another computer, you will not hear it. Panes that agents open
+without a saved profile are silent.
+
+A site's passkey prompt also opens on the computer that runs Clayrune, outside
+the pane. You can answer it only from that computer, and closing the pane does
+not close the prompt. From anywhere else, choose the site's password or code
+sign-in instead.
+
 ### Choose the browser pane engine
 
 New browser panes use the host's installed Google Chrome Stable when available,

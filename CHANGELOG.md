@@ -1,5 +1,10 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Agents' temporary browser panes are silent
+
+- A browser pane opened without a saved profile no longer plays sound on the computer that runs Clayrune. Saved profiles still do.
+- The User Guide explains where a pane's sound and passkey prompts appear.
+
 ## [2026-12-28] - Browser pane explains unavailable native file pickers
 
 - The pane shows a notice when a site's native file picker is unavailable. A website fallback can still send a normal download.

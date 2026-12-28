@@ -2442,6 +2442,12 @@ def _launch_browser(project_id, url, profile=None, ephemeral=False, dpr=None, vi
         '--enable-features=CDPScreenshotNewSurface',
         f'--window-size={view[0] + WINDOW_CHROME_W},{view[1] + WINDOW_CHROME_H}',
     ]
+    if profile is None:
+        # Sound plays on the host's speakers, not the viewer's (MC-1315). A
+        # throwaway pane is an agent's, so keep it quiet. Saved profiles stay
+        # audible: a person may be at the host, and one Chromium holds every
+        # tab. Measured: playback timing and state look the same to the page.
+        args.append('--mute-audio')
     # GPU on and a real-sized screen that carries the dpr (MC-1090): see
     # mc/browser_display_flags.py for what --disable-gpu and the 800x600
     # headless screen were telling sites, and why the dpr moved out of
