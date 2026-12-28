@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-27] - Browser pane action tests
+
+- Added local Chromium fixtures for popup handoffs, passkeys, cross-site frames and requests, and failed requests. The fixtures compare direct browser input, pane input, and agent clicks.
+
 ## [2026-12-27] - Send a waiting message to a new chat
 
 - Move a waiting message and its attachments into a new chat with the same agent and model. The original bubble links to the new chat, and the answer returns to the original chat.
