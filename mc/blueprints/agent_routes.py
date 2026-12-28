@@ -60,6 +60,7 @@ from mc import empty_turn as _empty_turn
 from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
+from mc import agent_send_target
 from mc import claude_paths as _claude_paths
 from mc import documents_presented as _documents_presented
 from mc import documents_tab as _documents_tab
@@ -14699,6 +14700,11 @@ def agent_send(project_id):
     Frontend never picks the route. It just sends intent. Phase 2 of the
     2026-04-27 race-condition consolidation — see CHANGELOG `[2026-04-27i]`.
     """
+    data = request.get_json() or {}
+    session_id = (data.get('session_id') or '').strip()
+    if error := agent_send_target.target_error(data, session_id):
+        return jsonify({'error': error}), 400
+
     p = load_project(project_id)
     if not p and project_id == INCOGNITO_PROJECT_ID:
         p = _ensure_incognito_project()
@@ -14708,9 +14714,7 @@ def agent_send(project_id):
     if not pp or not Path(pp).is_dir():
         return jsonify({'error': 'project_path not set'}), 400
 
-    data = request.get_json() or {}
     message = (data.get('message') or '').strip()
-    session_id = (data.get('session_id') or '').strip()
     notify_session = (data.get('notify_session') or '').strip()
     if _desk_dispatch_launch.is_desk_sink(notify_session):
         return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403

@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Misnamed agent send targets are rejected (MC-1300)
+
+- The HTTP send route reports `target_session_id` as an invalid field when `session_id` is missing or blank, before it can start a new chat.
+
 ## [2026-12-28] - Agents' temporary browser panes are silent
 
 - A browser pane opened without a saved profile no longer plays sound on the computer that runs Clayrune. Saved profiles still do.
