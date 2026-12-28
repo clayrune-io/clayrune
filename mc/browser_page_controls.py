@@ -411,7 +411,17 @@ def evaluate(conn: PageConnection, page: dict[str, Any], script: str, *,
     params = {'contextId': world['executionContextId'], 'returnByValue': True, 'expression': expression}
     if user_gesture:
         params['userGesture'] = True
-    data = conn.call('Runtime.evaluate', params)
+    try:
+        data = conn.call('Runtime.evaluate', params)
+    except browser_cdp_requests.DispatchedTargetChanged as exc:
+        if not user_gesture or exc.result is None:
+            raise
+        # A returned result can still distinguish a rejected click from one
+        # that ran. Preflight reads never enter this reply handler.
+        data = exc.result
+        changed = True
+    else:
+        changed = False
     if data.get('exceptionDetails'):
         raise PageError('cdp_error', 'could not evaluate the page operation', 502)
     result = data.get('result', {}).get('value')
@@ -424,6 +434,8 @@ def evaluate(conn: PageConnection, page: dict[str, Any], script: str, *,
     }
     if result.get('error') in errors:
         raise PageError(*errors[result['error']])
+    if changed and not result.get('error'):
+        result['tab_changed'] = True
     return result
 
 

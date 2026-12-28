@@ -12,6 +12,7 @@ from mc import browser_page_controls as pc
 from mc.blueprints import browser_routes as br
 from mc.blueprints.browser_screenshot_routes import capture_to_file
 from mc.browser_control_dom import HELPERS
+from mc.browser_cdp_requests import DispatchedTargetChanged, DocumentChanged, TargetChanged
 
 bp = Blueprint('browser_act_routes', __name__)
 
@@ -208,14 +209,22 @@ def browser_act(conn, pane, access, data):
             raise pc.PageError('bad_request', 'click coordinates must be inside the current viewport', 400)
         pc.check_input_target(action_conn, access, page, layout_point)
         pc.assert_same_document(page, access.observed_frame(action_conn, data))
-        _send_input(action_conn, {'type': 'mouse', **layout_point})
-        result = {}
+        result = _coordinate_click(action_conn, layout_point)
     else:
         page, result = _act_on_element(conn, access, action, ref, selector, value, data)
+    if result.get('tab_changed'):
+        if access.lease:
+            access.lease.require_current()
+        result.update(_click_tab_changed())
+        return _body(conn, pane, access, action, page, None, result, False)
     try:
         access.blocked_since(count)
         final = access.frame(conn)
     except Exception as exc:
+        if action == 'click' and isinstance(exc, TargetChanged):
+            if access.lease:
+                access.lease.require_current()
+            return _body(conn, pane, access, action, page, None, _click_tab_changed(), False)
         if 'committed' not in result:
             raise
         error = pc.cdp_error(exc, 'act')
@@ -242,8 +251,14 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
     page = access.observed_frame(conn, data, check_children=action in ('type', 'key', 'fill'))
     conn = pc.document_connection(conn, page)
     script = _ACT_JS.replace('__HELPERS__', HELPERS).replace('__ARGS__', json.dumps(args))
-    result = pc.evaluate(conn, page, script, recheck_document=True,
-                         user_gesture=action == 'click')
+    try:
+        result = pc.evaluate(conn, page, script, recheck_document=True,
+                             user_gesture=action == 'click')
+    except DispatchedTargetChanged as exc:
+        # The preceding isolated-world and frame reads can also lose the tab.
+        if action == 'click' and exc.method == 'Runtime.evaluate':
+            return page, _click_tab_changed()
+        raise
     if result.get('error') in _ACTION_ERRORS:
         detail, status = _ACTION_ERRORS[result['error']]
         raise pc.PageError(result['error'], detail, status)
@@ -258,6 +273,24 @@ def _act_on_element(conn, access, action, ref, selector, value, data):
         _send_input(conn, {'type': 'text', 'text': value} if action == 'type'
                     else {'type': 'key', 'key': key})
     return page, result
+
+
+def _click_tab_changed():
+    return {'tab_changed': True, 'guidance': 'Click input was sent. Observe the current tab before acting again.'}
+
+
+def _coordinate_click(conn, point):
+    pressed = False
+    for method, params in br._input_commands({'type': 'mouse', **point}):
+        click_input = params['type'] != 'mouseMoved'
+        try:
+            conn.call(method, params)
+        except (TargetChanged, DocumentChanged) as exc:
+            if pressed or (click_input and isinstance(exc, DispatchedTargetChanged)):
+                return _click_tab_changed()
+            raise
+        pressed = click_input
+    return {}
 
 
 def _send_input(conn, payload):

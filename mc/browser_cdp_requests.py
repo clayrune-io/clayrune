@@ -15,6 +15,15 @@ class TargetChanged(RuntimeError):
     """The requested tab stopped being the pane's active input target."""
 
 
+class DispatchedTargetChanged(TargetChanged):
+    """The target changed after the command was sent to Chromium."""
+
+    def __init__(self, method: str, detail: str, result: dict[str, Any] | None = None):
+        super().__init__(detail)
+        self.method = method
+        self.result = result
+
+
 class DocumentChanged(RuntimeError):
     """The target committed a different main-frame document."""
 
@@ -159,7 +168,8 @@ class ReaderRequests:
         if pending.deadline <= monotonic():
             pending.reply.set_exception(TimeoutError(pending.method))
         elif self._target_changed(pending):
-            pending.reply.set_exception(TargetChanged('the browser tab changed'))
+            pending.reply.set_exception(DispatchedTargetChanged(
+                pending.method, 'the browser tab changed', msg.get('result')))
         elif 'error' in msg:
             pending.reply.set_exception(RuntimeError(str(msg['error'].get('message') or 'CDP error')))
         else:
@@ -183,5 +193,5 @@ class ReaderRequests:
 
     def close(self):
         for pending in self.pending.values():
-            pending.reply.set_exception(TargetChanged('the browser session stopped'))
+            pending.reply.set_exception(DispatchedTargetChanged(pending.method, 'the browser session stopped'))
         self.pending.clear()

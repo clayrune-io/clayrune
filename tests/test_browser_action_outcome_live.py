@@ -113,9 +113,15 @@ def _outcome(page, base, case, click, targets):
 
 def _clicked_outcome(page, case, click, targets):
     response = click()
-    if response is not None and response.status_code in (403, 409) and response.json['error'] != 'stale':
+    if response is not None and response.status_code in (403, 409):
+        assert response.json['error'] != 'stale', response.json
         return response.json['error']
-    status = ' (act returned stale)' if response is not None and response.status_code == 409 else ''
+    status = ''
+    if response is not None and response.json.get('tab_changed'):
+        assert response.status_code == 200 and response.json['ok'] is True
+        assert response.json['url_after'] is None
+        assert 'Observe the current tab' in response.json['guidance']
+        status = ' (tab changed)'
     if case in ('iframe-off-list', 'opener', 'popup-off-list'):
         try:
             result = _wait(lambda: _read(page, 'window.outcome'), f'{case} no callback', timeout=2)
@@ -199,7 +205,30 @@ def test_pane_actions(pane, site, monkeypatch):
         if mode == 'attended-selector':
             assert results['activation'] == 'false/true'
             for case in ('immediate', 'awaited', 'opener'):
-                assert results[case].split(' (act returned stale)')[0] == PLAIN_RESULTS[case]
+                assert results[case].split(' (tab changed)')[0] == PLAIN_RESULTS[case]
+        if mode.startswith('attended-'):
+            assert any(results[case].endswith(' (tab changed)') for case in ('immediate', 'opener', 'popup-off-list'))
+
+
+def test_click_refuses_an_old_document_before_dispatch(pane, site, monkeypatch):
+    client, session = pane
+    base, _, _ = site
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (False, 'dashboard', None))
+    sid = session['session_id']
+    page = controls.PanePage(session, session['root_target_id'])
+    observed = client.post('/api/browser/elements', json={'session_id': sid})
+    assert observed.status_code == 200, observed.json
+    url = base + '/action-page?case=activation'
+    page.call('Page.navigate', {'url': url})
+    _wait(lambda: _read(page, f'location.href === {json.dumps(url)} && !!document.querySelector("button")'),
+          'replacement document did not load')
+    for point in ({'selector': '#confirm'}, {'x': 65, 'y': 50}):
+        response = client.post('/api/browser/act', json={
+            'session_id': sid, 'action': 'click', **_identity(observed.json), **point,
+        })
+        assert response.status_code == 409 and response.json['error'] == 'stale', response.json
+        assert 'tab_changed' not in response.json
+    assert _read(page, 'window.outcome') is None
 
 
 def test_lease_actions(pane, site, monkeypatch):
