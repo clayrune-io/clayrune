@@ -49,6 +49,7 @@ from typing import Any, Callable
 from flask import Blueprint, abort, jsonify, request, send_file
 
 import mc.agent_runtime as _agent_runtime
+from mc import agent_log_file, agent_mail_deletion, project_deletion
 from mc import engine_selection
 from mc import job_view
 from mc import project_ledger as _ledger
@@ -935,7 +936,8 @@ def update_project(project_id):
         return result.result
 
     # Hold the delete/recreate guard until the new record and generation land.
-    with get_manager(project_id).lock:
+    with get_manager(project_id).lock, agent_log_file.process_lock(
+            filepath.with_name(f'{project_id}_agent_log.json')):
         if filepath.exists():
             # A creation exception must not authorize an existing-record edit.
             refusal = require_human_routing_write(routing_data, is_new=False)
@@ -1125,62 +1127,52 @@ def delete_project(project_id):
     if filepath is None or not filepath.exists():
         return jsonify({'error': 'not found'}), 404
 
-    # Revoke before deletion side effects, under the same manager guard used by
-    # the parent handoff. Delayed senders then fail closed.
-    with get_manager(project_id).lock:
+    project_id = project_deletion.canonical_id(filepath)
+    log = filepath.with_name(f'{project_id}_agent_log.json')
+
+    def revoke():
+        agent_mail_deletion.revoke_project(project_id)
         DeliveryStore(Path(DATA_DIR).parent / 'delegation_delivery.sqlite3').revoke_project(project_id)
         if _runtime_lifecycle_service is not None:
             _runtime_lifecycle_service.revoke_project(project_id)
-        # Agent mail: fence only this project's bindings/queue/tombstones, never
-        # the installation. Refuse deletion if it can be neither applied nor recorded.
-        from mc import agent_mail_deletion as _mail_deletion
+
+    with (get_manager(project_id).lock, _project_write_lock(project_id),
+          agent_log_file.process_lock(log)):
+        if not filepath.exists():
+            return jsonify({'error': 'not found'}), 404
+        p = load_project(project_id) or {}
+        attachments = [UPLOADS_DIR / att['stored_name']
+                       for item in p.get('backlog', []) for att in item.get('attachments', [])]
+        chats = [(sid, session) for sid, session in list(agent_sessions.items())
+                 if project_deletion.belongs_to(filepath, session['project_id'])]
+        with terminal_lock:
+            terminals = [sid for sid, session in terminal_sessions.items()
+                         if project_deletion.belongs_to(filepath, session['project_id'])]
         try:
-            _mail_deletion.revoke_project(project_id)
-        except _mail_deletion.DeletionRefused as exc:
+            project_deletion.delete_files(filepath, log, attachments, revoke,
+                                          [session for _, session in chats])
+        except agent_mail_deletion.DeletionRefused as exc:
             return jsonify({'error': 'agent_mail_revocation_failed', 'reason': exc.reason}), 503
-
-    # Clean up attachment files
-    p = load_project(project_id)
-    if p:
-        for item in p.get('backlog', []):
-            for att in item.get('attachments', []):
-                att_path = UPLOADS_DIR / att['stored_name']
-                if att_path.exists():
-                    att_path.unlink()
-
-    # Remove agent log file if exists
-    agent_log = _record_path(project_id, '_agent_log')
-    if agent_log is not None and agent_log.exists():
-        agent_log.unlink()
-
-    # Kill any running agent sessions for this project
-    with get_manager(project_id).lock:
-        to_remove = [sid for sid, s in agent_sessions.items() if s['project_id'] == project_id]
-        for sid in to_remove:
-            session = agent_sessions[sid]
+        except OSError as exc:
+            _log(f'[project-delete] {project_id}: {exc}')
+            return jsonify({'error': 'Project files could not be removed. Retry the deletion.'}), 503
+        for sid, session in chats:
             if session['status'] == 'running' and session.get('proc'):
                 try:
                     session['proc'].kill()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    _log(f'[project-delete] could not stop chat {sid}: {exc}')
                 _unregister_process(session['proc'].pid)
             agent_sessions.pop(sid, None)
-    try:  # closes a bind that raced the first pass; the intent is durable on failure
-        _mail_deletion.revoke_project(project_id)
-    except _mail_deletion.DeletionRefused:
-        pass
-
-    # Kill any running terminal sessions for this project
-    with terminal_lock:
-        to_remove = [sid for sid, s in terminal_sessions.items() if s['project_id'] == project_id]
-        for sid in to_remove:
-            session = terminal_sessions[sid]
-            if session['status'] == 'running':
-                _kill_terminal_session(session)
-            terminal_sessions.pop(sid, None)
-
-    # Delete project file
-    filepath.unlink()
+        try:  # closes a bind that raced the first pass; the intent is durable on failure
+            agent_mail_deletion.revoke_project(project_id)
+        except agent_mail_deletion.DeletionRefused as exc:
+            _log(f'[project-delete] mail recheck for {project_id} failed: {exc.reason}')
+        with terminal_lock:
+            for sid in terminals:
+                session = terminal_sessions.pop(sid, None)
+                if session and session['status'] == 'running':
+                    _kill_terminal_session(session)
     return jsonify({'ok': True})
 
 

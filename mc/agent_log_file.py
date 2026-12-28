@@ -17,23 +17,36 @@ _held = threading.local()
 
 
 @contextmanager
-def transaction(path: Path) -> Iterator[None]:
+def process_lock(path: Path) -> Iterator[None]:
+    # Case aliases must share a lock even while the log has been moved out.
+    # Serializing distinct case-only names on case-sensitive disks is harmless.
+    key = str(path.parent.resolve() / path.name).casefold()
+    with _guard:
+        lock = _locks.setdefault(key, threading.RLock())
+    with lock:
+        yield
+
+
+@contextmanager
+def transaction(path: Path, *, create: bool = True) -> Iterator[None]:
     """ReviewStore's OS byte-lock pattern; no transcript/model I/O here.
 
     The .lock sidecar is not JSON, so project discovery never treats it as a
     project. Closing releases the OS lock, including after a process crash.
     """
     key = os.path.normcase(str(path.resolve()))
-    with _guard:
-        lock = _locks.setdefault(key, threading.RLock())
-    with lock:
+    with process_lock(path):
         held = getattr(_held, 'paths', set())
-        if key in held:
+        sidecar = path.with_suffix('.lock')
+        # Deletion may refuse and must not leave a new file behind. With no
+        # sidecar the process lock still excludes the server's readers.
+        if key in held or (not create and not sidecar.exists()):
             yield
             return
-        path.parent.mkdir(parents=True, exist_ok=True)
-        with path.with_suffix('.lock').open('a+b') as stream:
-            if stream.tell() == 0:
+        if create:
+            path.parent.mkdir(parents=True, exist_ok=True)
+        with sidecar.open('a+b' if create else 'r+b') as stream:
+            if create and stream.tell() == 0:
                 stream.write(b'0')
                 stream.flush()
             deadline = time.monotonic() + 10

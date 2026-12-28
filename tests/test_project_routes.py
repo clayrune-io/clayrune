@@ -612,6 +612,92 @@ def test_delete_project_404(client, monkeypatch):
     assert revoked == []
 
 
+def test_locked_chat_log_refuses_delete_before_changing_project_files(client, monkeypatch):
+    att = client.uploads / 'tproj_attachment.png'
+    att.write_bytes(b'attachment')
+    _seed(client, backlog=[{'id': 'it1', 'attachments': [{'stored_name': att.name}]}])
+    record = client.data_dir / 'tproj.json'
+    log = client.data_dir / 'tproj_agent_log.json'
+    log.write_text('[{"session_id":"old"}]', encoding='utf-8')
+    files = {path: path.read_bytes() for path in (record, log, att)}
+    before = {path.relative_to(client.tmp) for path in client.tmp.rglob('*')}
+    replace, unlink = Path.replace, Path.unlink
+
+    def locked_replace(path, target):
+        if path == log:
+            raise PermissionError(13, 'chat log is in use')
+        return replace(path, target)
+
+    def locked_unlink(path, *args, **kwargs):
+        if path == log:
+            raise PermissionError(13, 'chat log is in use')
+        return unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'replace', locked_replace)
+    monkeypatch.setattr(Path, 'unlink', locked_unlink)
+    try:
+        response = client.delete('/api/project/tproj', headers=HUMAN)
+    except PermissionError:
+        # Flask testing propagates the old handler's uncaught sharing error.
+        assert att.exists(), 'the refused delete removed the attachment'
+        raise
+    assert response.status_code == 503
+    assert {path: path.read_bytes() for path in files} == files
+    assert {path.relative_to(client.tmp) for path in client.tmp.rglob('*')} == before
+
+
+def test_deleted_chat_reader_cannot_write_before_or_after_project_recreate(client, monkeypatch):
+    from mc.blueprints import agent_routes as ar
+
+    monkeypatch.setattr(ar, 'DATA_DIR', client.data_dir)
+    monkeypatch.setattr(ar, '_compute_code_delta', lambda session: {})
+    monkeypatch.setattr(ar, '_notify_spawner_unless_jobs_open', lambda *a: None)
+    monkeypatch.setattr(ar, '_write_session_memory', lambda *a: False)
+    _seed(client)
+    log = client.data_dir / 'tproj_agent_log.json'
+    ar._save_agent_log('tproj', [{'session_id': 'old', 'task': 'old task'}])
+    old = {'project_id': 'tproj', 'session_id': 'old', 'provider': 'qwen',
+           'proc': FakeProc(), 'status': 'running', 'task': 'old task',
+           'log_lines': ['old answer']}
+    client.state.agent_sessions['old'] = old
+
+    assert client.delete('/api/project/tproj', headers=HUMAN).status_code == 200
+    old['status'] = 'completed'
+    ar._runtime_note_init(None, old)
+    ar._log_agent_completion_body(old)
+    recreated_by_reader = log.exists()
+    assert client.post('/api/project/tproj', json={'name': 'Replacement'},
+                       headers=HUMAN).status_code == 200
+    ar._log_agent_completion_body(old)
+    assert (recreated_by_reader, ar._load_agent_log('tproj')) == (False, [])
+    new = {'project_id': 'tproj', 'session_id': 'new', 'provider': 'qwen',
+           'status': 'completed', 'task': 'new task', 'log_lines': ['new answer']}
+    ar._log_agent_completion_body(new)
+    assert [row['session_id'] for row in ar._load_agent_log('tproj')] == ['new']
+
+
+def test_delete_project_matches_disk_case_aliases(client):
+    _seed(client, pid='Camel')
+    if not (client.data_dir / 'camel.json').is_file():
+        pytest.skip('temporary directory uses case-sensitive file names')
+    proc = FakeProc()
+    client.state.agent_sessions['agent'] = {
+        'project_id': 'Camel', 'status': 'running', 'proc': proc}
+    client.state.terminal_sessions['terminal'] = {
+        'project_id': 'Camel', 'status': 'running'}
+    _seed(client, pid='other')
+    other = FakeProc()
+    client.state.agent_sessions['other'] = {
+        'project_id': 'other', 'status': 'running', 'proc': other}
+
+    response = client.delete('/api/project/camel', headers=HUMAN)
+    assert response.status_code == 200
+    assert not (client.data_dir / 'Camel.json').exists()
+    assert proc.killed and 'agent' not in client.state.agent_sessions
+    assert 'terminal' not in client.state.terminal_sessions
+    assert not other.killed and 'other' in client.state.agent_sessions
+
+
 # ── backlog CRUD ─────────────────────────────────────────────────────────────
 
 def test_backlog_get_post_patch_delete_roundtrip(client):

@@ -356,7 +356,9 @@ The **3-dot menu** (top-right of the modal) holds:
 - **Memory & Rules** — edit `MEMORY.md` and per-project agent rules
 - 🧩 **Skills** / 🔌 **MCP servers** — this project's skills and MCP
   server loadout
-- **Delete Project**
+- **Delete Project** — removes the project from Clayrune, including its
+  chat log and backlog attachments. If Clayrune reports that it couldn't
+  remove a project file, close the app holding the file open and retry.
 
 On mobile, the same menu also contains the per-project **tab navigation**
 (Agent / Backlog / Agent Log / Plans / Activity) since the desktop tab

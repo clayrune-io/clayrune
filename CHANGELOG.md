@@ -1,5 +1,9 @@
 # Clayrune — Changelog
 
+## [2026-12-28] - Project deletion leaves chat history consistent (MC-1305)
+
+- If a project file is held open and deletion is refused, the project, attachments, and chat log remain in place. Readers from a deleted project can no longer put its old chat rows into a replacement project. Case aliases are handled on disks that treat them as the same file.
+
 ## [2026-12-28] - Rollover keeps dispatched task text out of chat labels (MC-1309)
 
 - Rollover writes one line per waiting session. Older handoffs also strip the multiline task list before reconstructing the user's message.
