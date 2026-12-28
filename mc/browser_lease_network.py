@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 from threading import Lock
 from typing import Any, Callable
 
+from mc.browser_action_outcome import hostname
+
 RESOURCE_PATTERNS = [{'requestStage': 'Request'},
                      {'resourceType': 'Document', 'requestStage': 'Response'}]
 _BODY_LIMIT = 16 * 1024 * 1024
@@ -44,6 +46,8 @@ class _Response:
     lease: str
     sid: str
     params: dict[str, Any]
+    host: str | None
+    network_id: str | None
     handle: str | None = None
     body: bytearray = field(default_factory=bytearray)
 
@@ -109,13 +113,17 @@ class Documents:
     Chromium builds a fresh response. A failed read aborts the navigation.
     """
 
-    def __init__(self, send: Callable[..., int]):
+    def __init__(self, send: Callable[..., int],
+                 refused: Callable[[str, str | None, str | None], None] | None = None):
         self.send = send
+        self.refused = refused
         self.pending: dict[int, _Response] = {}
 
     def start(self, event: dict[str, Any], domains: tuple[str, ...], sid: str, lease: str,
               *, literal_hosts: tuple[str, ...] = ()) -> None:
         request = {'requestId': event['requestId']}
+        host = hostname(event.get('request', {}).get('url', ''))
+        network_id = event.get('networkId')
         code = event.get('responseStatusCode')
         headers: list[dict[str, str]] = list(event.get('responseHeaders') or ())
         is_attachment = any(h['name'].lower() == 'content-disposition'
@@ -124,7 +132,7 @@ class Documents:
         is_redirect = code in (301, 302, 303, 307, 308) and any(
             h['name'].lower() == 'location' and h['value'].strip() for h in headers)
         if is_attachment or code == 304:
-            self._abort(sid, request['requestId'])
+            self._abort(sid, request['requestId'], host, network_id)
         elif event.get('responseErrorReason') or code in (204, 205) or is_redirect:
             self.send('Fetch.continueResponse', request, sid)
         elif _budget.reserve(lease):
@@ -132,7 +140,8 @@ class Documents:
                 'content-encoding', 'content-length', 'transfer-encoding')]
             headers.append({'name': 'Content-Security-Policy',
                             'value': _document_policy(domains, literal_hosts)})
-            response = _Response(lease, sid, {**request, 'responseCode': code, 'responseHeaders': headers})
+            response = _Response(lease, sid, {**request, 'responseCode': code, 'responseHeaders': headers},
+                                 host, network_id)
             try:
                 msg_id = self.send('Fetch.takeResponseBodyAsStream', request, sid)
                 self.pending[msg_id] = response
@@ -140,7 +149,7 @@ class Documents:
                 _budget.release(response)
                 raise
         else:
-            self._abort(sid, request['requestId'])
+            self._abort(sid, request['requestId'], host, network_id)
 
     def event(self, msg: dict[str, Any], current: Callable[[str], bool]) -> bool:
         response = self.pending.pop(msg.get('id', -1), None)
@@ -163,7 +172,7 @@ class Documents:
             response.handle = result.get('stream')
         if 'error' in msg or response.handle is None or not current(response.sid):
             self._close(response)
-            self._abort(response.sid, request_id)
+            self._abort(response.sid, request_id, response.host, response.network_id)
             return None
         data = result.get('data', '')
         try:
@@ -172,11 +181,11 @@ class Documents:
             chunk = base64.b64decode(data, validate=True) if result.get('base64Encoded') else data.encode('utf-8')
         except ValueError:
             self._close(response)
-            self._abort(response.sid, request_id)
+            self._abort(response.sid, request_id, response.host, response.network_id)
             return None
         if not _budget.append(response, chunk):
             self._close(response)
-            self._abort(response.sid, request_id)
+            self._abort(response.sid, request_id, response.host, response.network_id)
         elif result.get('eof'):
             self._close(response)
             body = base64.b64encode(response.body).decode('ascii')
@@ -189,8 +198,10 @@ class Documents:
         if response.handle:
             self.send('IO.close', {'handle': response.handle}, response.sid)
 
-    def _abort(self, sid: str, request_id: str) -> None:
+    def _abort(self, sid: str, request_id: str, host: str | None, network_id: str | None) -> None:
         self.send('Fetch.failRequest', {'requestId': request_id, 'errorReason': 'Aborted'}, sid)
+        if self.refused:
+            self.refused(sid, host, network_id)
 
     def forget(self, sid: str) -> None:
         for msg_id, response in tuple(self.pending.items()):

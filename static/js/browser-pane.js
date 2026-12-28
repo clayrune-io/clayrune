@@ -7,6 +7,7 @@
 // window.* (see discovery_es_module_cross_boundary_globals).
 
 import { openStream, makeBlobPainter } from './browser-pane-stream.js';
+import { makeActionNoticeLine } from './browser-pane-action-notice.js';
 import { inputTiming } from './browser-input-timing.js';
 
 // Human-opened panes default to this persistent profile instead of a
@@ -522,6 +523,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
 
   const $ = sel => win.querySelector(`[data-bp="${sel}"]`);
   const img = $('screen'), urlInput = $('url'), spin = $('spin');
+  const showActionNotice = makeActionNoticeLine(img.parentElement);
   const imeShadow = $('ime-shadow');
   inputTiming.observeInput(imeShadow);
 
@@ -1137,6 +1139,7 @@ async function openBrowserPane(url, projectId, sessionId, profile) {
     if ('tabs' in d) _bpRenderTabs(win, d.tabs, d.active_target_id);
     if ('dialog' in d) _bpRenderDialog(win, d.dialog);
     if ('file_chooser' in d) _bpRenderFileChooser(win, d.file_chooser);
+    if (d.action_notice) showActionNotice(d.action_notice);
   };
   if (_bpES) { try { _bpES.close(); } catch (e) {} }   // never overwrite a live stream handle
   _bpES = openStream(_bpSession, onStream);

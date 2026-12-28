@@ -30,9 +30,9 @@ function htmlShell() {
   </body>`;
 }
 
-async function newPage({ sseBody, selectionText } = {}) {
+async function newPage({ sseBody, selectionText, viewport } = {}) {
   const posts = [];
-  const context = await browser.newContext();
+  const context = await browser.newContext({ viewport });
   // Real clipboard, granted explicitly — same approach as browser-paste.mjs,
   // which uses the actual OS/Chromium clipboard rather than stubbing
   // navigator.clipboard (assignment onto it is unreliable: it's a getter on
@@ -48,7 +48,7 @@ async function newPage({ sseBody, selectionText } = {}) {
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-agent-read.js', import.meta.url), 'utf8') });
     if (url.endsWith('/browser-input-timing.js'))
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/browser-input-timing.js', import.meta.url), 'utf8') });
-    if (/\/(browser-pane-stream|live-connections)\.js$/.test(url))   // browser-pane.js needs both; this stub serves files by hand
+    if (/\/(browser-pane-stream|browser-pane-action-notice|live-connections)\.js$/.test(url))   // browser-pane.js imports these modules; this stub serves files by hand
       return route.fulfill({ contentType: 'application/javascript', body: readFileSync(new URL('../../static/js/' + url.split('/').pop(), import.meta.url), 'utf8') });
     if (url.includes('/api/browser/launch'))
       return route.fulfill({ status: 201, contentType: 'application/json',
@@ -338,6 +338,30 @@ await testTabStrip();
 await testDialogs();
 await testCopyButton();
 await testAgentControl();
+
+for (const width of [390, 1280]) {
+  const notice = { kind: 'popup_blocked', host: 'outside.test' };
+  const { page } = await newPage({
+    viewport: { width, height: 850 },
+    sseBody: `data: ${JSON.stringify({ action_notice: notice })}\n\n`,
+  });
+  await page.evaluate(() => window.openBrowserPane('about:blank', 'p1'));
+  const line = page.locator('[data-bp="action-notice"]');
+  await line.waitFor({ state: 'visible' });
+  const layout = await line.evaluate(el => {
+    const row = el.getBoundingClientRect();
+    const controls = el.closest('#mc-browser-pane').querySelectorAll('[data-bp="bar"], [data-bp="screen"], [data-bp="bbar"]');
+    const overlaps = [...controls].some(control => {
+      const box = control.getBoundingClientRect();
+      return row.top < box.bottom && row.bottom > box.top && row.left < box.right && row.right > box.left;
+    });
+    return { text: el.textContent, readable: el.scrollWidth <= el.clientWidth, overlaps };
+  });
+  if (layout.text !== 'Popup outside approved sites was closed (outside.test)' || !layout.readable || layout.overlaps)
+    fail(`action notice at ${width}px: ${JSON.stringify(layout)}`);
+  else console.log(`PASS action notice at ${width}px: whole line visible outside the page controls`);
+  await page.context().close();
+}
 await browser.close();
 
 if (!fails.length) console.log('✅ PASS — browser-pane tab strip, JS dialogs, and copy button all verified against the real static/js/browser-pane.js.');

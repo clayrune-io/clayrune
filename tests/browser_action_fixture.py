@@ -25,6 +25,13 @@ document.querySelector('button').onclick = async event => {
             const dest = mode === 'popup-off-list' ? outside : '';
             const popup = open(dest + '/action-child?close=' + (mode === 'opener' ? '1' : '0'));
             if (!popup || mode !== 'opener') window.outcome = popup ? 'opened' : 'no popup';
+        } else if (mode === 'document-failure' || mode === 'document-transport-failure') {
+            const frame = document.createElement('iframe');
+            setTimeout(() => {
+                frame.src = mode === 'document-failure' ? '/action-http-failure?fixture=private' :
+                    '/action-wire-failure?fixture=private';
+                document.body.append(frame);
+            }, 700);
         } else if (mode === 'iframe' || mode === 'iframe-off-list') {
             const frame = document.createElement('iframe');
             frame.src = (mode === 'iframe' ? nested : outside) + '/action-frame';

@@ -10,6 +10,7 @@ from typing import Any
 
 from mc import browser_agent_read as policy, browser_operate, browser_session_grant
 from mc import browser_lease_network as network
+from mc.browser_action_outcome import DocumentOutcomes, hostname
 from mc.core import _log
 
 IDLE_SECONDS = 120
@@ -112,7 +113,8 @@ class DocumentGuard:
         self.by_id: dict[str, _Target] = {}
         self.pending: dict[int, tuple[str, _Target]] = {}
         self.ids = itertools.count(100)
-        self.documents = network.Documents(self._send)
+        self.outcomes = DocumentOutcomes(pane)
+        self.documents = network.Documents(self._send, self.outcomes.refused)
         self.next_tick = 0.0
 
     def _send(self, method, params, sid=None, pending=None):
@@ -150,6 +152,8 @@ class DocumentGuard:
             self.pane.setdefault('chat_grant_targets', set()).add(target.target_id)
         if is_root:
             lease.root = target.target_id
+        self.outcomes.watch(msg, lease_root=lease.root or target.target_id,
+                            private=isinstance(lease.grant, browser_session_grant.SessionGrant))
         if lease.stopped or (not is_root and not target.waiting):
             # The blank root has no network or scripts before the first command.
             # A child already running has no equivalent startup guarantee.
@@ -215,6 +219,7 @@ class DocumentGuard:
                 _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
                      'outcome=target_setup_timeout', flush=True)
                 if target.popup and target.children_confirmed:
+                    self.outcomes.expect_popup_close(target.sid, 'popup_closed')
                     self._close(target)
                 else:
                     self._stop(target.lease)
@@ -250,6 +255,7 @@ class DocumentGuard:
                 _log(f'[browser] lease profile={target.lease.profile} target={target.kind} '
                      f'phase={phase} outcome=cdp_failed', flush=True)
                 if target.popup and phase != 'children':
+                    self.outcomes.expect_popup_close(target.sid, 'popup_closed')
                     self._close(target)
                 else:
                     self._stop(target.lease)
@@ -283,9 +289,13 @@ class DocumentGuard:
                     # A close sends detach before destruction. A stray detach
                     # must stop execution while retaining the owned target id.
                     if not target.close_after:
+                        if target.popup and target.lease.alive():
+                            self.outcomes.expect_popup_close(target.sid, 'popup_ended_lease')
                         self._stop(target.lease)
+            self.outcomes.event(msg)
             return
 
+        self.outcomes.event(msg)
         if method == 'Target.targetDestroyed':
             target = self.by_id.pop(params.get('targetId', ''), None)
             if target:
@@ -315,6 +325,7 @@ class DocumentGuard:
                 if url and url != 'about:blank' and not target.lease.allows(url):
                     if not target.close_after:
                         target.lease.refuse(url)
+                        self.outcomes.expect_popup_close(target.sid, 'popup_blocked', url)
                     self._close(target)
             return
 
@@ -338,7 +349,11 @@ class DocumentGuard:
             if params.get('resourceType') == 'Document':
                 target.lease.refuse(url)
                 if target.popup:
+                    if not target.lease.allows(url):
+                        self.outcomes.expect_popup_close(target.sid, 'popup_blocked', url)
                     self._close(target)
+                else:
+                    self.outcomes.refused(target.sid, hostname(url), params.get('networkId'))
             self._send('Fetch.failRequest', {**reply, 'errorReason': 'Aborted'}, target.sid)
 
     def _may_respond(self, sid: str) -> bool:

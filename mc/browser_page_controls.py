@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from flask import jsonify, request
 
 from mc import browser_agent_read as policy
+from mc import browser_action_outcome as outcomes
 from mc import browser_agent_tabs, browser_cdp_requests, browser_operate, browser_route_access, browser_session_grant, state
 from mc.blueprints import browser_routes as br
 from mc.browser_cdp_requests import PanePage, TargetChanged, visible_target
@@ -46,6 +47,7 @@ class PageAccess:
         self.domains: list[str] = []
         self.grant: ControlGrant | None = None
         self.lease: Lease | None = None
+        self.pane: dict[str, Any] | None = None
         self.tab_session_id: str | None = None
         self.target_id: str | None = None
         self.has_observation = False
@@ -64,6 +66,7 @@ class PageAccess:
         return self.unattended or self.session_grant is not None
 
     def bind(self, pane: dict[str, Any], tab: browser_agent_tabs.AgentTab | None = None):
+        self.pane = pane
         self.profile = pane.get('profile')
         tab_grant = tab.control.grant if tab and tab.control else None
         if tab_grant is not None and tab is not None and tab.owner != self.owner:
@@ -347,6 +350,7 @@ def page_endpoint(operation: str):
             access = PageAccess(unattended, operation, owner, attended=attended,
                                 chat_cli=attended and browser_route_access.chat_cli_caller(att))
             outcome = 'ok'
+            action_window = None
             try:
                 if unattended and not attended and not browser_operate.enabled():
                     raise PageError('unattended_operate_disabled',
@@ -370,9 +374,15 @@ def page_endpoint(operation: str):
                         raise PageError('bad_request',
                                         'provide target_id and document_id from a browser observation', 400)
                 with target(access, data) as (conn, pane):
+                    if (operation == 'act' and data.get('action') in ('click', 'navigate', 'check', 'uncheck')
+                            and access.pane is not None and access.target_id is not None):
+                        action_window = outcomes.ActionWindow(access.pane, access.target_id,
+                                                              outcomes.checkpoint(access.pane))
                     result = fn(conn, pane, access, data)
                 if access.tab_session_id:
                     result['session_id'] = access.tab_session_id
+                if action_window is not None:
+                    result.update(action_window.fields())
                 return jsonify(ok=True, **result)
             except Exception as exc:
                 error = cdp_error(exc, operation)
@@ -381,7 +391,10 @@ def page_endpoint(operation: str):
                 outcome = error.kind
                 if not unattended and not isinstance(exc, PageError):
                     br._log(f'[browser] {operation} failed session={access.sid}: {type(exc).__name__}', flush=True)
-                return jsonify(error_body(error, operation, suggest_session_grant=attended and navigating)), error.status
+                body = error_body(error, operation, suggest_session_grant=attended and navigating)
+                if action_window is not None:
+                    body.update(action_window.fields())
+                return jsonify(body), error.status
             finally:
                 access.audit(outcome)
         return run

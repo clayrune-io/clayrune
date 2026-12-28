@@ -1,5 +1,6 @@
 """Compare real Chrome input and control-lease actions on a local HTTPS site."""
 
+from itertools import islice
 import json
 import os
 import subprocess
@@ -8,7 +9,8 @@ import urllib.request
 
 import pytest
 
-from mc import browser_agent_read as policy, browser_agent_tabs, browser_page_controls as controls
+from mc import browser_action_outcome as outcomes
+from mc import browser_agent_read as policy, browser_agent_tabs, browser_page_controls as controls, browser_stream
 from mc.blueprints import browser_routes as br
 from mc.browser_control_lease import DocumentGuard
 from mc.browser_hidden_read import _Conn
@@ -231,6 +233,57 @@ def test_click_refuses_an_old_document_before_dispatch(pane, site, monkeypatch):
     assert _read(page, 'window.outcome') is None
 
 
+def test_document_failure_notice_reaches_act_and_the_pane_stream(pane, site, monkeypatch):
+    client, session = pane
+    base, _, _ = site
+    monkeypatch.setattr(controls, 'classify_caller', lambda *_, **__: (False, 'dashboard', None))
+    sid = session['session_id']
+    page = controls.PanePage(session, session['root_target_id'])
+    cursor = outcomes.checkpoint(session)
+    stream = browser_stream.sse_gen(session)
+    next(stream)  # start a viewer before the click
+    notice = {'kind': 'navigation_failed', 'host': 'allowed.test'}
+
+    def click(case):
+        url = base + '/action-page?case=' + case
+        page.call('Page.navigate', {'url': url})
+        _wait(lambda: _read(page, f'location.href === {json.dumps(url)} && !!document.querySelector("button")'),
+              'fixture did not load')
+        observed = client.post('/api/browser/elements', json={'session_id': sid})
+        assert observed.status_code == 200, observed.json
+        response = client.post('/api/browser/act', json={
+            'session_id': sid, 'action': 'click', 'selector': '#confirm', **_identity(observed.json),
+        })
+        assert response.status_code == 200, response.json
+        return response.json
+
+    try:
+        assert 'notices' not in click('document-failure')
+        cursor, delivered = _wait(lambda: (data if (data := outcomes.notices_after(session, cursor))[1] else None),
+                                  'no HTTP navigation notice')
+        assert delivered == [notice]
+        for message in islice(stream, 8):
+            if '"action_notice"' in message:
+                assert json.loads(message.removeprefix('data: ')) == {'action_notice': notice}
+                break
+        else:
+            pytest.fail('the pane stream omitted the navigation notice')
+
+        evaluate = controls.evaluate
+
+        def observe_after_click(*args, **kwargs):
+            result = evaluate(*args, **kwargs)
+            if kwargs.get('user_gesture'):
+                # Force the other event order without adding a wait to /act.
+                _wait(lambda: outcomes.notices_after(session, cursor)[1], 'no transport failure notice')
+            return result
+
+        monkeypatch.setattr(controls, 'evaluate', observe_after_click)
+        assert click('document-transport-failure')['notices'] == [notice]
+    finally:
+        stream.close()
+
+
 def test_lease_actions(pane, site, monkeypatch):
     client, session = pane
     event = DocumentGuard.event
@@ -245,6 +298,7 @@ def test_lease_actions(pane, site, monkeypatch):
             popup_detaches.append(target.lease.stopped)
 
     monkeypatch.setattr(DocumentGuard, 'event', observe)
+    cursor = outcomes.checkpoint(session)
     results = _measure_pane('lease', client, session, site, monkeypatch)
     print('lease stopped on popup detach:', popup_detaches)
     for case in ('immediate', 'awaited', 'iframe', 'request', 'http-failure', 'wire-failure', 'noise'):
@@ -252,6 +306,14 @@ def test_lease_actions(pane, site, monkeypatch):
     _, seen, _ = site
     assert not any(host.split(':')[0] == 'outside.test' for _, host, _ in seen)
     assert results['request-off-list'] == 'TypeError'
+    assert popup_detaches == [True]
+    assert results['opener'] == 'lease_ended'
+    _, notices = outcomes.notices_after(session, cursor)
+    assert notices == [
+        {'kind': 'popup_ended_lease', 'host': 'allowed.test'},
+        {'kind': 'popup_blocked', 'host': 'outside.test'},
+        {'kind': 'navigation_blocked', 'host': 'outside.test'},
+    ]
 
 
 def test_selected_lease_passkey(pane, site, monkeypatch):

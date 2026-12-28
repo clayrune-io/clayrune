@@ -37,6 +37,7 @@ import time as _time
 from typing import Any, Iterator
 
 from mc import state
+from mc import browser_action_outcome as outcomes
 
 FRAMES_MIMETYPE = 'application/x-clayrune-frames'
 FRAMES_MAGIC = b'CRF1'          # first 4 bytes of a /frames response: proves the body is ours
@@ -100,6 +101,7 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
     freeze), so downloads_seq is the ONLY way progress or completion reaches the pane; tabs and
     dialogs are the same pattern."""
     last = last_dl = last_tabs = last_dialog = last_file_chooser = -1
+    last_notice = outcomes.checkpoint(session)
     fps = max_fps()
     # Token bucket, not "at least 1/fps since the last frame": the screencast arrives every
     # ~16.7 ms, so a min-gap of 33.3 ms landed a frame a hair early about half the time and
@@ -157,6 +159,11 @@ def events(session, *, allow_chat_grant=True) -> Iterator[tuple[str, Any, Any]]:
             fc = session.get('file_chooser')
             yield ('msg', {'file_chooser': {'mode': fc.get('mode')} if fc else None}, None)
             sent = True
+        if session.get('action_notices_seq', 0) > last_notice:
+            last_notice, notices = outcomes.notices_after(session, last_notice, allow_chat_grant=allow_chat_grant)
+            for notice in notices:
+                yield ('msg', {'action_notice': notice}, None)
+                sent = True
         now = _time.monotonic()
         if sent:
             last_out = now

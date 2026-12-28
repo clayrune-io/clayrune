@@ -1,8 +1,10 @@
 # Clayrune — Changelog
 
-## [2026-12-27] - Browser pane action tests
+## [2026-12-27] - Browser pane explains blocked pages and closed popups
 
-- Added local Chromium fixtures for popup handoffs, passkeys, cross-site frames and requests, and failed requests. The fixtures compare direct browser input, pane input, and agent clicks.
+- Agent element clicks can now open popups that need user activation. If the click changes tabs, the agent is told to observe the current tab before acting again.
+- The pane shows a line when a page load is blocked or fails, a popup is closed by the pane, or a closing popup ends the agent's tab.
+- Needs a server restart and a hard reload.
 
 ## [2026-12-27] - Send a waiting message to a new chat
 
