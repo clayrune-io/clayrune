@@ -60,6 +60,9 @@ from mc import empty_turn as _empty_turn
 from mc import watchdog_end as _watchdog_end
 from mc import harness_text as _harness_text  # MC-1230: model-written <system-reminder> never reaches the chat
 from mc import agent_log_views, off_record as _off_record
+from mc import agent_send_target
+from mc import dispatched_handoff
+from mc import project_deletion
 from mc import claude_paths as _claude_paths
 from mc import documents_presented as _documents_presented
 from mc import documents_tab as _documents_tab
@@ -7814,20 +7817,14 @@ def consume_attend_once_pass():
     return jsonify({'consumed': True, 'session_id': sid, 'mode': mode})
 
 
-_agent_log_mutation_locks = {}
-_agent_log_mutation_locks_guard = threading.Lock()
-
-
 def _update_agent_log(project_id, mutate):
     """Serialize a leaf-only read/modify/write; never hold this across model I/O.
 
     Lock order is manager -> log leaf. Mutators must not acquire a manager or
     dispatch work. In particular Scribe runs outside this transaction.
     """
-    with _agent_log_mutation_locks_guard:
-        lock = _agent_log_mutation_locks.setdefault(project_id, threading.RLock())
     from mc.agent_log_file import transaction
-    with lock, transaction(_agent_log_path(project_id)):
+    with transaction(_agent_log_path(project_id)):
         # Retry only the read, once, while holding both locks. No mutator,
         # save or provider launch is replayed. A second failure propagates
         # before either mutation or save; never consume a forgiving [] read.
@@ -7839,6 +7836,11 @@ def _update_agent_log(project_id, mutate):
         result = mutate(rows)
         _save_agent_log(project_id, rows)
         return result
+
+
+def _update_session_agent_log(session, mutate):
+    return project_deletion.write_log(
+        session, _agent_log_path(session['project_id']), _update_agent_log, mutate)
 
 
 def _save_agent_log(project_id, log):
@@ -9268,7 +9270,8 @@ def _note_claude_sid(session, sid):
             # that dies mid-chat still leaves a conversation to reopen. It
             # reads 'interrupted' until a completion overwrites it.
             _off_record.record_completion(
-                session, '', _update_agent_log, status='interrupted',
+                session, '', lambda _pid, mutate: _update_session_agent_log(session, mutate),
+                status='interrupted',
                 model=_requested_model_snapshot(session),
                 history=_session_transcript_history(session))
     elif not session.get('housekeeping'):
@@ -9580,7 +9583,8 @@ def _log_agent_dispatch_pending(session, *, identity_only=False, strict=False,
         prior_attempt = session.get('_delivery_attempt_id')
         try:
             if not skip_history:
-                _update_agent_log(project_id, upsert)
+                if _update_session_agent_log(session, upsert) is False:
+                    return False
                 if not identity_only and not superseded:
                     _ledger.record_dispatch(project_id, entry)
         except Exception as e:
@@ -10823,6 +10827,8 @@ def _log_agent_completion(session):
     `_maybe_notify_spawner` is latched, so the normal path's own call inside
     the body makes this a no-op.
     """
+    if project_deletion.retired(session):
+        return
     if session.get(_lead_checkin.TURN):
         try:
             _lead_checkin.complete(session, _last_reply_text(session), DATA_DIR, datetime.now(timezone.utc))
@@ -10905,7 +10911,7 @@ def _completion_row(project_id, key):
 
 def _log_agent_completion_body(session):
     project_id = session.get('project_id')
-    if not project_id:
+    if not project_id or project_deletion.retired(session):
         return
 
     # MC-1150 P4: a completion replayed at boot (the server died after the forced
@@ -10953,7 +10959,8 @@ def _log_agent_completion_body(session):
             _off_record.record_completion(
                 session, _agent_runtime._collect_trailing_reply_text(
                     session.get('log_lines', [])),
-                _update_agent_log, model=_requested_model_snapshot(session),
+                lambda _pid, mutate: _update_session_agent_log(session, mutate),
+                model=_requested_model_snapshot(session),
                 history=_session_transcript_history(session))
         return
 
@@ -11180,7 +11187,7 @@ def _log_agent_completion_body(session):
         entry['ts'] = _done_row.get('ts', entry['ts'])
         entry['scribed'] = bool(_done_row.get('scribed'))
     else:
-        if _update_agent_log(project_id, complete) is False:
+        if _update_session_agent_log(session, complete) is False:
             return
     if not is_housekeeping:
         _ledger.record_dispatch(project_id, entry, completed=True, code=_code_delta)
@@ -11261,6 +11268,8 @@ def _log_agent_completion_body(session):
     if (not session.pop('_lead_checkin_completed', False)
             and status in ('completed', 'error', 'stopped') and not (_done_row is not None and entry['scribed'])):
         def _scribe_step():
+            if project_deletion.retired(session):
+                return
             try:
                 p = load_project(project_id)
                 if p and _write_session_memory(p, session, status, summary,
@@ -11276,7 +11285,7 @@ def _log_agent_completion_body(session):
                                     and marker_attempt.owns_row(row)):
                                 row['scribed'] = True
                                 break
-                    _update_agent_log(project_id, mark_scribed)
+                    _update_session_agent_log(session, mark_scribed)
             except Exception as e:
                 _log(f'[agent-log] memory completion failed for {project_id}: {e}')
         # R38: the model call inside `_write_session_memory` must not run under
@@ -11310,6 +11319,8 @@ def _runtime_log_completion(ev, session):
     agent_stop. Never raises — a completion hook must not kill the reader
     thread during teardown.
     """
+    if project_deletion.retired(session):
+        return
     attempt_id = session.get('_delivery_attempt_id')
     try:
         _delegation_settlement.note_runtime_exit(session, _delivery_store)
@@ -11317,6 +11328,8 @@ def _runtime_log_completion(ev, session):
         if not project_id:
             return
         with _completion_scribe.window(_log), get_manager(project_id).lock:
+            if project_deletion.retired(session):
+                return
             if session.get('_delivery_attempt_id') != attempt_id:
                 _log(f'[runtime-completion] skipped superseded callback for {session.get("session_id", "")}')
                 return
@@ -11396,7 +11409,7 @@ def _runtime_note_init(_event, session):
                     and attempt.owns_row(row)):
                 row.update(fields)
                 return
-    _update_agent_log(session['project_id'], backfill)
+    _update_session_agent_log(session, backfill)
 
 
 def _persist_runtime_start_failure(session, attempt=None):
@@ -11416,7 +11429,7 @@ def _persist_runtime_start_failure(session, attempt=None):
                 row['summary'] = summary
                 return
     try:
-        _update_agent_log(session['project_id'], failed)
+        _update_session_agent_log(session, failed)
     except Exception as e:
         _log(f'[runtime-dispatch] could not save failure: {e}')
 
@@ -13073,7 +13086,7 @@ def _in_flight_children(project_id, session_id):
                 or _open_agent_job_count(s) > 0):
             continue
         out.append({'session_id': s.get('session_id', ''),
-                    'task': (s.get('task') or '')[:200],
+                    'task': (s.get('task') or '')[:dispatched_handoff.TASK_LIMIT],
                     'status': s.get('status', 'unknown')})
     return out
 
@@ -13135,12 +13148,7 @@ def _auto_fresh_handoff(pp, provider, claude_sid, project_id, session_id,
             f"the earlier session {_source_sid} instead.]\n\n{handoff_text}")
     children = _in_flight_children(project_id, session_id)
     if children:
-        lines = '\n'.join(f"- {c['session_id']} ({c['status']}): {c['task']}"
-                          for c in children)
-        handoff_text += (
-            f"\n\n=== Still waiting on {len(children)} dispatched session(s) "
-            f"— do not re-dispatch these, they will notify back when done ===\n"
-            f"{lines}")
+        handoff_text += f'\n\n{dispatched_handoff.render(children)}'
     # A mid-task roll names them in its state block (`quoted`), not twice.
     if _open_job_note.STATE_HEAD not in quoted:
         still_running = _open_job_note.handoff_section(
@@ -14699,6 +14707,11 @@ def agent_send(project_id):
     Frontend never picks the route. It just sends intent. Phase 2 of the
     2026-04-27 race-condition consolidation — see CHANGELOG `[2026-04-27i]`.
     """
+    data = request.get_json() or {}
+    session_id = (data.get('session_id') or '').strip()
+    if error := agent_send_target.target_error(data, session_id):
+        return jsonify({'error': error}), 400
+
     p = load_project(project_id)
     if not p and project_id == INCOGNITO_PROJECT_ID:
         p = _ensure_incognito_project()
@@ -14708,9 +14721,7 @@ def agent_send(project_id):
     if not pp or not Path(pp).is_dir():
         return jsonify({'error': 'project_path not set'}), 400
 
-    data = request.get_json() or {}
     message = (data.get('message') or '').strip()
-    session_id = (data.get('session_id') or '').strip()
     notify_session = (data.get('notify_session') or '').strip()
     if _desk_dispatch_launch.is_desk_sink(notify_session):
         return jsonify({'error': 'Only the Desk dispatch tool can use a Desk callback.'}), 403

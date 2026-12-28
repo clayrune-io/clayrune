@@ -104,7 +104,16 @@ def test_lookup_failure_without_origin_fails_closed_via_send(rig, monkeypatch):
     assert rig.captured['source'] == 'agent'
 
 
-def test_send_to_a_live_session_does_not_run_attribution(rig, monkeypatch):
+def test_send_refuses_misnamed_target_without_dispatching(rig):
+    resp = rig.client.post('/api/project/p1/agent/send',
+                           json={'message': 'hi', 'target_session_id': 'live-1'},
+                           headers=ORIGIN, environ_overrides=PEER)
+    assert (resp.status_code, rig.captured) == (400, {})
+    assert 'target_session_id' in resp.get_json()['error']
+
+
+@pytest.mark.parametrize('extra', [{}, {'target_session_id': 'ignored'}])
+def test_send_to_a_live_session_does_not_run_attribution(rig, monkeypatch, extra):
     """Attribution is only for the paths that start a child. A message to a
     session that exists is a followup and must not pay for a socket-table scan."""
     called = []
@@ -116,7 +125,7 @@ def test_send_to_a_live_session_does_not_run_attribution(rig, monkeypatch):
         'session_id': 'live-1', 'project_id': 'p1', 'status': 'idle',
         'log_lines': [], 'proc': SimpleNamespace(pid=1, poll=lambda: None)}
     resp = rig.client.post('/api/project/p1/agent/send',
-                           json={'message': 'hi', 'session_id': 'live-1'},
+                           json={'message': 'hi', 'session_id': 'live-1', **extra},
                            headers=ORIGIN, environ_overrides=PEER)
     assert resp.status_code == 200, resp.get_data(as_text=True)
     assert called == []

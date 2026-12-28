@@ -46,6 +46,7 @@ from mc.delivery_attempt import DeliveryAttempt
 from mc import incognito_registry as _incognito_registry
 from mc import session_row_store as _session_row_store
 from mc import runtime_turn_ownership as _runtime_turn_ownership
+from mc import dispatched_handoff
 from mc import claude_paths as _claude_paths
 from mc import claude_transcript_lookup as _claude_transcript_lookup
 from mc import delegation_pull as _delegation_pull
@@ -547,7 +548,6 @@ _LEADING_INJECTED_RE = re.compile(
     r'|=== Prior conversation, started on [^\n]*handed off here ===[\s\S]*'
     + re.escape(HANDOFF_FOOTER) +
     r'|\[Now \d{4}-\d{2}-\d{2} \d{2}:\d{2}[^\]\n]*\](?:\nSince your last reply:(?:\n- [^\n]*)*)?'  # mc/turn_clock.py header
-    r'|=== Still waiting on \d+ dispatched session[^\n]*===(?:\n- [^\n]*)*'
     r'|=== Still running: \d+ background job[^\n]*===(?:\n- [^\n]*)*'
     r'|\[Note: session [^\]\n]* this handoff is carried from [^\]\n]*\]'  # _auto_fresh_handoff
     r'|=== Mid-task rollover state ===[\s\S]*?=== End of mid-task rollover state ==='
@@ -559,7 +559,9 @@ def strip_injected_preamble(text: str) -> str:
     """Remove MC-injected agent-facing content from a user-message string."""
     out = _INJECTED_PREAMBLE_RE.sub('', text or '').strip()
     for _ in range(12):  # each pass peels one leading block; bounded, not a loop risk
-        nxt = _LEADING_INJECTED_RE.sub('', out, count=1)
+        nxt = dispatched_handoff.strip_leading(out)
+        if nxt == out:
+            nxt = _LEADING_INJECTED_RE.sub('', out, count=1)
         if nxt == out:
             break
         out = _INJECTED_PREAMBLE_RE.sub('', nxt).strip()

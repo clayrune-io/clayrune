@@ -8,9 +8,9 @@ from copy import deepcopy
 from contextlib import contextmanager
 from functools import wraps
 import json
-import threading
 from typing import Any, Callable, Iterator, ParamSpec, TypeVar
 
+from mc import project_deletion
 from mc.delivery_attempt import DeliveryAttempt
 
 
@@ -47,15 +47,13 @@ def _strict_rows(project_id: str) -> list[dict[str, Any]]:
 
 @contextmanager
 def _history_transaction(project_id: str, enabled: bool) -> Iterator[None]:
-    """Match manager -> leaf -> shared-file lock order, including nested writes."""
+    """Use the same reentrant log transaction as the writer and project delete."""
     if not enabled:
         yield
         return
     from mc.blueprints import agent_routes as ar
     from mc.agent_log_file import transaction
-    with ar._agent_log_mutation_locks_guard:
-        lock = ar._agent_log_mutation_locks.setdefault(project_id, threading.RLock())
-    with lock, transaction(ar._agent_log_path(project_id)):
+    with transaction(ar._agent_log_path(project_id)):
         yield
 
 
@@ -79,6 +77,8 @@ class LaunchTransaction:
     def reserve(self, action: Callable[[], Any], *, running: bool = False) -> Any:
         from mc.blueprints import agent_routes as ar
         with ar.get_manager(self.project_id).lock, _history_transaction(self.project_id, self.history):
+            if project_deletion.retired(self.session):
+                raise ReservationLost('project was deleted before launch reservation')
             if self.session.get('_launch_uncertain'):
                 raise RuntimeError('previous launch outcome requires review; not retried')
             self.before = {k: deepcopy(self.session[k]) for k in _TURN_KEYS if k in self.session}
@@ -120,7 +120,8 @@ class LaunchTransaction:
                 self.session.pop(key, None)
 
     def _owns_live(self) -> bool:
-        return self.session.get('_delivery_attempt_id', '') == self.attempt.attempt_id
+        return (not project_deletion.retired(self.session)
+                and self.session.get('_delivery_attempt_id', '') == self.attempt.attempt_id)
 
     def restore(self) -> bool:
         """CAS both live and durable owners before restoring a proven refusal."""
@@ -143,7 +144,7 @@ class LaunchTransaction:
                     rows[index] = deepcopy(self.prior_row)
 
             if self.history:
-                ar._update_agent_log(self.project_id, undo)
+                ar._update_session_agent_log(self.session, undo)
             if matched:
                 self._restore_live()
                 self.restored = True
@@ -166,7 +167,7 @@ class LaunchTransaction:
 
             if self.history:
                 try:
-                    ar._update_agent_log(self.project_id, mark)
+                    ar._update_session_agent_log(self.session, mark)
                 except Exception as exc:
                     ar._log(f'[launch-transaction] unknown-outcome save failed: {exc}')
 
