@@ -234,8 +234,8 @@ def chromium():
         srv.shutdown()
 
 
-def _send(call, data, page_scale=1.0):
-    for method, params in br._input_commands(data, page_scale=page_scale):
+def _send(call, data, page_scale=1.0, **kwargs):
+    for method, params in br._input_commands(data, page_scale=page_scale, **kwargs):
         assert 'error' not in call(method, params)
 
 
@@ -372,15 +372,13 @@ def test_wheel_over_a_scroller_scrolls_that_scroller(chromium):
     assert evaluate("document.getElementById('s').scrollTop") > 0
 
 
-def test_wheel_deltas_are_not_rescaled(chromium):
+def test_wheel_scroll_distance_stays_in_picture_pixels(chromium):
     call, evaluate, _wait = chromium
     scale = _mobile_page(chromium)
     evaluate("document.body.style.height = '3000px'")
-    # Chromium turns a delta given in picture px into layout px itself
-    # (100 picture px -> 100/scale layout px). Scaling it again here would
-    # scroll the page 1/scale^2 -- measured, so pinned.
+    product = call('Browser.getVersion')['result']['product']
     _send(call, {'type': 'wheel', 'x': 5, 'y': 5, 'deltaX': 0, 'deltaY': 100},
-          page_scale=scale)
+          page_scale=scale, wheel_deltas_use_css_pixels=br.browser_engine.wheel_deltas_use_css_pixels(product))
     time.sleep(0.5)
     assert abs(evaluate('window.scrollY') - 100 / scale) < 5
 

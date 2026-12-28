@@ -1,6 +1,6 @@
 """mc/browser_default_ua.py: the pane's launch-time default UA (MC-1090)."""
 
-import os
+import plistlib
 
 import pytest
 
@@ -8,10 +8,10 @@ from mc import browser_default_ua as dua
 
 
 @pytest.fixture
-def chromium(tmp_path):
+def chromium(tmp_path, monkeypatch):
     exe = tmp_path / 'chrome.exe'
     exe.write_text('')
-    (tmp_path / '151.0.7922.34.manifest').write_text('')
+    monkeypatch.setattr(dua, '_windows_file_version', lambda path: '151.0.7922.34')
     dua._cache.clear()
     return str(exe)
 
@@ -23,11 +23,38 @@ def test_default_ua_is_chromes_reduced_ua_without_headless(chromium):
     assert 'Headless' not in ua
 
 
-def test_no_flag_off_windows_or_without_a_version(chromium, tmp_path):
+def test_no_flag_off_windows_or_without_a_version(chromium, monkeypatch):
     assert dua.default_user_agent(chromium, platform_name='freebsd') is None
-    os.remove(tmp_path / '151.0.7922.34.manifest')
+    monkeypatch.setattr(dua, '_windows_file_version', lambda path: None)
     dua._cache.clear()
     assert dua.default_user_agent(chromium, platform_name='win32') is None
+
+
+def test_windows_reads_the_executable_even_during_an_update(tmp_path, monkeypatch):
+    exe = tmp_path / 'chrome.exe'
+    exe.touch()
+    for version in ('159.0.8154.113', '160.0.8200.1'):
+        folder = tmp_path / version
+        folder.mkdir()
+        (folder / f'{version}.manifest').touch()
+    monkeypatch.setattr(dua, '_windows_file_version', lambda path: (
+        '159.0.8154.113' if path == str(exe.resolve()) else None))
+    assert 'Chrome/159.0.0.0' in dua.default_user_agent(str(exe), 'win32')
+    exe.unlink()
+    exe.write_text('updated')
+    monkeypatch.setattr(dua, '_windows_file_version', lambda path: '160.0.8200.1')
+    assert 'Chrome/160.0.0.0' in dua.default_user_agent(str(exe), 'win32')
+
+
+def test_mac_reads_chrome_version_from_its_own_bundle(tmp_path, monkeypatch):
+    contents = tmp_path / 'Google Chrome.app' / 'Contents'
+    exe = contents / 'MacOS' / 'Google Chrome'
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    with (contents / 'Info.plist').open('wb') as out:
+        plistlib.dump({'CFBundleShortVersionString': '159.0.8154.113'}, out)
+    monkeypatch.setattr(dua, '_version_flag', lambda path: pytest.fail('opening Chrome'))
+    assert 'Chrome/159.0.0.0' in dua.default_user_agent(str(exe), 'darwin')
 
 
 def test_args_off_when_disabled_or_hints_not_derivable(chromium, monkeypatch):
@@ -110,13 +137,18 @@ def test_version_flag_never_runs_on_windows(tmp_path, monkeypatch):
     assert dua.default_user_agent(str(exe), platform_name='win32') is None
 
 
-def test_linux_no_flag_when_version_unreadable_or_not_x86(linux_chromium, monkeypatch):
+def test_linux_no_flag_when_version_unreadable(linux_chromium, monkeypatch):
     exe, _ = linux_chromium
     monkeypatch.setattr(dua.subprocess, 'run', lambda *a, **k: (_ for _ in ()).throw(OSError('no libnss3')))
     assert dua.default_ua_args(exe, platform_name='linux') == []
-    dua._cache.clear()
+
+
+def test_linux_arm_uses_the_reduced_linux_token(linux_chromium, monkeypatch):
+    exe, _ = linux_chromium
     monkeypatch.setattr(dua.platform, 'machine', lambda: 'aarch64')
-    assert dua.default_ua_args(exe, platform_name='linux') == []
+    (arg,) = dua.default_ua_args(exe, platform_name='linux')
+    assert 'X11; Linux x86_64' in arg
+    assert dua.fill_high_entropy({}, {}, exe, 'linux')['architecture'] == 'arm'
 
 
 def test_linux_fill_matches_headed_chromium(linux_chromium):

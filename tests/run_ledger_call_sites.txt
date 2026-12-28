@@ -98,7 +98,6 @@ other     mc/blueprints/browser_routes.py::_cdp_page_conn
 other     mc/blueprints/browser_routes.py::_cdp_targets
 other     mc/blueprints/browser_routes.py::_cdp_version
 other     mc/blueprints/browser_routes.py::_launch_browser
-other     mc/blueprints/browser_routes.py::_scan_chromium_processes
 other     mc/blueprints/coordination_routes.py::_deliver_interrupt
 other     mc/blueprints/mcp_routes.py::mcp_url_preview
 other     mc/blueprints/push_mobile.py::_mobile_pair_verify

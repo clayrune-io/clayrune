@@ -457,7 +457,7 @@ def test_graceful_close_of_a_pipe_session_sends_browser_close_down_the_pipe():
     fc.wait_for('Browser.close')
 
 
-def test_teardown_closes_the_pipe_so_chromium_sees_eof():
+def test_teardown_closes_the_pipe_so_chromium_sees_eof(tmp_path, monkeypatch):
     fc = FakeChromium(lambda msg, emit: _answer(msg, emit))
     conn = fc.transport.browser_conn(timeout=1)
 
@@ -469,7 +469,11 @@ def test_teardown_closes_the_pipe_so_chromium_sees_eof():
 
         def wait(self, timeout=None):
             return 0
-    session = {'proc': _Proc(), 'cdp': fc.transport, 'profile': None, 'user_data_dir': None}
+    monkeypatch.setattr(br, '_profiles_root', lambda: str(tmp_path))
+    udd = str(tmp_path / 'profile')
+    proc = _Proc()
+    proc.args = ['chrome.exe', f'--user-data-dir={udd}']
+    session = {'proc': proc, 'cdp': fc.transport, 'profile': None, 'user_data_dir': udd}
     br._kill_browser_session(session)
     assert fc.transport.closed
     with pytest.raises(websocket.WebSocketConnectionClosedException):

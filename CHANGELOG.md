@@ -1,5 +1,12 @@
 # Clayrune — Changelog
 
+## [2026-12-27] - Browser panes use installed Google Chrome
+
+- New panes use Google Chrome Stable when available and fall back to Playwright Chromium. Either way, page and worker user agents carry the version of the browser actually running.
+- On macOS and Linux, saved profiles keep their original browser engine to preserve sign-ins. On Windows, saved pane profiles can follow the engine switch.
+- Background agent-tab screenshots and wheel scrolling on zoomed pages work with the newer Chrome engine.
+- Set `"browser_pane_prefer_chrome": false` in `config.json` to use Playwright for new panes. Needs a server restart.
+
 ## [2026-12-27] - Browser pane explains blocked pages and closed popups
 
 - Agent element clicks can now open popups that need user activation. If the click changes tabs, the agent is told to observe the current tab before acting again.

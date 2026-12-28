@@ -36,18 +36,22 @@ Each supported OS was checked against headed Chromium 151.0.7922.34 on that OS:
   ``sw_vers -productVersion`` prints), 151.0.7922.34, formFactors ["Desktop"].
   Headless without the switch reports HeadlessChrome in all four contexts.
 
-Linux on ARM is not measured yet, so `default_ua_args` returns no flag there,
-which is the old behaviour.
+Chromium uses the same reduced Linux UA platform token on ARM. The architecture
+client hint still describes the host.
 """
 
 from __future__ import annotations
 
-import glob
+import ctypes
 import os
 import platform
+import plistlib
 import re
+import struct
 import subprocess
 import sys
+from ctypes import wintypes
+from pathlib import Path
 
 _VERSION_RE = re.compile(r'(\d+)\.(\d+)\.(\d+)\.(\d+)')
 # Chromium's reduced UA platform token, fixed since M110 (measured per OS).
@@ -60,20 +64,41 @@ _UA_TOKENS = {
 # GUI launchd hands apps a minimal PATH, so sw_vers is called by absolute path.
 _SW_VERS = '/usr/bin/sw_vers'
 _MAC_VERSION_RE = re.compile(r'\d+(\.\d+){0,2}')
-_cache: dict[tuple[str, float], str | None] = {}
+_cache: dict[tuple[str, str, int, int], str | None] = {}
 
 
 def _platform(platform_name: str | None = None) -> str:
     return platform_name or sys.platform
 
 
-def _manifest_version(chromium: str) -> str | None:
-    """Windows builds ship a "<full version>.manifest" next to chrome.exe."""
-    for path in glob.glob(os.path.join(os.path.dirname(chromium), '*.manifest')):
-        name = os.path.basename(path)[:-len('.manifest')]
-        if _VERSION_RE.fullmatch(name):
-            return name
-    return None
+def _windows_file_version(chromium: str) -> str | None:
+    """Read the PE version resource of this exe, even mid Chrome update."""
+    if sys.platform != 'win32':
+        return None
+    version = ctypes.WinDLL('version', use_last_error=True)
+    size = version.GetFileVersionInfoSizeW(chromium, None)
+    if not size:
+        return None
+    data = ctypes.create_string_buffer(size)
+    if not version.GetFileVersionInfoW(chromium, 0, size, data):
+        return None
+    value, length = ctypes.c_void_p(), wintypes.UINT()
+    if not version.VerQueryValueW(data, '\\', ctypes.byref(value), ctypes.byref(length)) or length.value < 16:
+        return None
+    signature, _, high, low = struct.unpack('=4I', ctypes.string_at(value, 16))
+    if signature != 0xFEEF04BD or not high:
+        return None
+    return f'{high >> 16}.{high & 0xffff}.{low >> 16}.{low & 0xffff}'
+
+
+def _mac_bundle_version(info: Path) -> str | None:
+    try:
+        with info.open('rb') as stream:
+            raw = plistlib.load(stream).get('CFBundleShortVersionString')
+    except (OSError, ValueError, plistlib.InvalidFileException) as e:
+        print(f'[browser] cannot read Chrome bundle version: {e}', flush=True)
+        return None
+    return raw if isinstance(raw, str) and _VERSION_RE.fullmatch(raw) else None
 
 
 def _version_flag(chromium: str) -> str | None:
@@ -91,15 +116,25 @@ def _version_flag(chromium: str) -> str | None:
 
 def _full_version(chromium: str, platform_name: str | None = None) -> str | None:
     """Chromium's full version (151.0.7922.34), read once per binary."""
+    name = _platform(platform_name)
     try:
-        key = (chromium, os.path.getmtime(chromium))
+        binary = Path(chromium).resolve()
+        info = binary.parent.parent / 'Info.plist'
+        bundle = name == 'darwin' and binary.parent.name == 'MacOS' and info.parent.name == 'Contents'
+        st = (info if bundle else binary).stat()
     except OSError:
         return None
+    key = (name, str(binary), st.st_mtime_ns, st.st_ino)
     if key not in _cache:
-        found = _manifest_version(chromium)
-        if not found and _platform(platform_name) != 'win32':
+        if name == 'win32':
+            found = _windows_file_version(str(binary))
+        elif bundle:
+            found = _mac_bundle_version(info)
+        else:
             found = _version_flag(chromium)
-        _cache[key] = found
+        if found:
+            _cache[key] = found
+        return found
     return _cache[key]
 
 
@@ -147,12 +182,7 @@ def _platform_version(platform_name: str | None = None) -> str | None:
 
 
 def _supported(platform_name: str | None = None) -> bool:
-    name = _platform(platform_name)
-    if name == 'linux':
-        # Only x86_64 was measured; an ARM build may carry another token.
-        return platform.machine().lower() in ('x86_64', 'amd64')
-    # darwin: the token is the same on both arches; the hints come from the machine.
-    return name in ('win32', 'darwin')
+    return _platform(platform_name) in _UA_TOKENS
 
 
 def default_user_agent(chromium: str, platform_name: str | None = None) -> str | None:
@@ -200,9 +230,10 @@ def fill_high_entropy(high: dict | None, low: dict | None, chromium: str | None,
              'version': full if str(b.get('version')) == major else f"{b.get('version')}.0.0.0"}
             for b in ((low or {}).get('brands') or [])],
     }
-    if _platform(platform_name) != 'win32' and not (low or {}).get('mobile'):
-        # Measured ["Desktop"] on headed Linux. Not filled on Windows, where
-        # the pane has reported [] since 362f4d2d (left as it is there).
+    branded_chrome = any(b.get('brand') == 'Google Chrome' for b in ((low or {}).get('brands') or []))
+    if (_platform(platform_name) != 'win32' or branded_chrome) and not (low or {}).get('mobile'):
+        # Installed Chrome reports Desktop on Windows. The bundled browser on
+        # Windows has historically exposed no formFactors in the pane.
         derived['formFactors'] = ['Desktop']
     for k, v in derived.items():
         if not out.get(k) and v:

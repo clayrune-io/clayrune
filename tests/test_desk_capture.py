@@ -169,7 +169,7 @@ def test_proxy_pins_ip_and_denies_redirect_destination():
 
 
 def test_real_chromium_capture_guard_and_cleanup(env, monkeypatch):
-    if not browser_routes._find_chromium():
+    if not capture.browser_engine.playwright_executable():
         pytest.skip('Chromium is not installed')
     hits, forbidden_hits = [], []
     class Sink(BaseHTTPRequestHandler):

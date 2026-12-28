@@ -325,10 +325,22 @@ dashboards, watchers). Surfaces in MC's pop-out terminal with full ANSI.
 
 ## Browser pane
 
-Clayrune's built-in Chromium, rendered live in the user's dashboard (and on
+Clayrune's browser pane, rendered live in the user's dashboard (and on
 their phone over the tunnel). **Use this instead of opening the host's browser**
 (`start` / `open` / `xdg-open` / `webbrowser.open` / a local Playwright window)
 whenever a task means visiting a web page.
+
+The server selects Google Chrome Stable when installed and falls back to
+Playwright Chromium. Set `"browser_pane_prefer_chrome": false` in
+`config.json` and restart the server to force Playwright for new panes. A valid
+`MC_BROWSER_CHROMIUM` override wins. The pane always uses a Clayrune profile
+directory. On macOS and Linux, saved profiles retain their original engine
+(Playwright for legacy profiles by default), so a saved Chrome profile
+requires Chrome to be available and enabled. Windows saved profiles can
+follow the switch. Studio product capture uses Playwright by default.
+A managed `UserDataDir` policy that overrides the pane profile directory
+causes automatic Chrome selection to fall back to Playwright. Launches that
+require a redirected engine return an error.
 
 | Verb | Path | Purpose |
 |---|---|---|
